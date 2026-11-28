@@ -80,7 +80,6 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -Python $python
 $artifactWorkspaceRoot=[string]$pathContext.artifact_root
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-$sourceRunner=Join-Path $workflowResources 'run_publish_bunch_source.ps1'
 $screeningRunner=Join-Path $workflowResources 'run_native_corridor_bunch_screening.ps1'
 $analysisModule='msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic'
 $focusFallbackSources=@{}
@@ -701,10 +700,8 @@ function Get-FocusFallbackSourceReceipt {
   $definitionPath=Join-Path $package.input_dir "focus_source_definition_p${HalfSpanPercent}.json"
   Write-RunJson -Path $definitionPath -Depth 30 -Value $definition
   $sourceId=New-StageRunId -Activity analysis -Scope python -Subject "mrtof-focus-source-p${HalfSpanPercent}"
-  & $sourceRunner -SourceDefinitionPath $definitionPath -GeometryContractPath $GeometryContract `
-    -AcceleratorProviderReceiptPath $AcceleratorProviderReceiptPath -RunId $sourceId -PythonExe $python `
-    -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot|Out-Host
-  $sourceRun=Join-Path $artifactRoot "runs\$sourceId"
+  $sourceResult=Publish-CandidateBunchSource -Definition $definitionPath -Geometry $GeometryContract -SourceRunId $sourceId
+  $sourceRun=[string]$sourceResult.run_directory
   $null=Assert-Manifest -RunPath $sourceRun -Status success -Mode deterministic_bunch_source_materialization
   $receipt=Join-Path $sourceRun 'results\bunch_source_receipt.json'
   $focusFallbackSources[$key]=$receipt
@@ -907,6 +904,26 @@ function Get-QualifiedCenterSeedManifest {
     throw 'Qualified workpoint handoff does not identify one centre-flight manifest.'
   }
   return (Resolve-Path -LiteralPath ([string]$matches[0].child_manifest)).Path
+}
+
+function Publish-CandidateBunchSource {
+  param([Parameter(Mandatory)][string]$Definition,[Parameter(Mandatory)][string]$Geometry,
+        [Parameter(Mandatory)][string]$SourceRunId)
+  $arguments=[ordered]@{SourceDefinitionPath=$Definition;GeometryContractPath=$Geometry
+    AcceleratorProviderReceiptPath=$AcceleratorProviderReceiptPath;RunId=$SourceRunId;PythonExe=$python
+    WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactWorkspaceRoot}
+  $requestPath=Join-Path $package.input_dir ($SourceRunId+'_source_arguments.json')
+  $resultPath=Join-Path $package.result_dir ($SourceRunId+'_source_store_result.json')
+  Write-RunJson -Path $requestPath -Depth 100 -Value $arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw 'Candidate source publication lacks its parent scientific-action broker.'}
+  $brokerRequest=Join-Path $brokerDirectory ($SourceRunId+'.source.request.json');$pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='source_publication';request_path=$requestPath;output_path=$resultPath})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw "Candidate source publication failed: $SourceRunId"}
+  return $result
 }
 
 function Invoke-CandidateWorkpointChild {
@@ -1302,11 +1319,9 @@ try{
     $null=Assert-Manifest -RunPath $diagnosticSourceRun -Status success -Mode deterministic_bunch_source_materialization
   }else{
     $diagnosticSourceId=New-StageRunId -Activity analysis -Scope python -Subject 'mrtof-source-diagnostic'
-    & $sourceRunner -SourceDefinitionPath $diagnosticSourceDefinition `
-      -GeometryContractPath (Join-Path $workpointRun 'inputs\contract.json') `
-      -AcceleratorProviderReceiptPath $AcceleratorProviderReceiptPath -RunId $diagnosticSourceId -PythonExe $python `
-      -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot
-    $diagnosticSourceRun=Join-Path $artifactRoot "runs\$diagnosticSourceId"
+    $diagnosticSourceResult=Publish-CandidateBunchSource -Definition $diagnosticSourceDefinition `
+      -Geometry (Join-Path $workpointRun 'inputs\contract.json') -SourceRunId $diagnosticSourceId
+    $diagnosticSourceRun=[string]$diagnosticSourceResult.run_directory
     $null=Assert-Manifest -RunPath $diagnosticSourceRun -Status success -Mode deterministic_bunch_source_materialization
     $diagnosticSourceReceipt=Join-Path $diagnosticSourceRun 'results\bunch_source_receipt.json'
   }
@@ -1316,11 +1331,9 @@ try{
     $null=Assert-Manifest -RunPath $formalSourceRun -Status success -Mode deterministic_bunch_source_materialization
   }else{
     $formalSourceId=New-StageRunId -Activity analysis -Scope python -Subject 'mrtof-source-formal-volume-n100'
-    & $sourceRunner -SourceDefinitionPath $formalSourceDefinition `
-      -GeometryContractPath (Join-Path $workpointRun 'inputs\contract.json') `
-      -AcceleratorProviderReceiptPath $AcceleratorProviderReceiptPath -RunId $formalSourceId -PythonExe $python `
-      -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot
-    $formalSourceRun=Join-Path $artifactRoot "runs\$formalSourceId"
+    $formalSourceResult=Publish-CandidateBunchSource -Definition $formalSourceDefinition `
+      -Geometry (Join-Path $workpointRun 'inputs\contract.json') -SourceRunId $formalSourceId
+    $formalSourceRun=[string]$formalSourceResult.run_directory
     $null=Assert-Manifest -RunPath $formalSourceRun -Status success -Mode deterministic_bunch_source_materialization
     $formalSourceReceipt=Join-Path $formalSourceRun 'results\bunch_source_receipt.json'
   }

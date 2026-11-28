@@ -6,7 +6,8 @@ param(
   [string]$RunId='',
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 Set-StrictMode -Version Latest
@@ -28,27 +29,14 @@ if([string]::IsNullOrWhiteSpace($RunId)){
 }
 
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-$artifactProjectRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactProjectRoot `
-  -RunId $RunId -Project $projectId -Mode 'deterministic_bunch_source_materialization' `
-  -Software @('Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
 $runConfig=$package.run_config
 $summary=$package.summary
 $resultDir=$package.result_dir
 $logDir=$package.log_dir
 $terminalized=$false
 $failureStage='preflight'
-$capacitySession=$null
 try{
-  $failureStage='capacity_startup'
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot ($artifactRoot) -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 1048576 -ProtectedPaths @($package.artifact_run_dir,$sourceDefinition,$geometryContract,$acceleratorProviderReceipt) `
-    -Owner "mrtof-publish-bunch-source:$RunId"
-  $startupPath=Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
-
   $failureStage='freeze_inputs'
   $frozenDefinition=Copy-VerifiedRunInput -Source $sourceDefinition `
     -Destination (Join-Path $package.input_dir 'bunch_source_definition.json')
@@ -93,34 +81,19 @@ try{
     source_receipt=$receiptData
   })
 
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession=$terminal.session
-  $terminalPath=Join-Path $resultDir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig `
-    -Status success -Software @('Python 3.11') `
-    -Outputs @($summary,$stateTable,$fly2,$receipt,$startupPath,$terminalPath,$retention,$log)
   $terminalized=$true
   Write-Host "MRTOF_BUNCH_SOURCE_RUN=PASS RUN_ID=$RunId N=$($receiptData.particle_count)"
 }catch{
   if(-not$terminalized){
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-      -SummaryRole 'mrtof_deterministic_bunch_source_run_summary' -Reason $_.Exception.Message `
-      -Software @('Python 3.11') -Status failed -FailureStage $failureStage
+    Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1
+      role='mrtof_deterministic_bunch_source_run_summary';status='failed';failure_stage=$failureStage;reason=$_.Exception.Message})
     $terminalized=$true
   }
   throw
 }finally{
-  try{
-    if(-not$terminalized-and(Test-Path -LiteralPath $runConfig)){
-      Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-        -SummaryRole 'mrtof_deterministic_bunch_source_run_summary' `
-        -Reason 'Bunch source publication stopped before terminal publication.' `
-        -Software @('Python 3.11') -Status interrupted -FailureStage $failureStage
-    }
-  }finally{
-    if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}
+  if(-not$terminalized-and(Test-Path -LiteralPath $runConfig)){
+    Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1
+      role='mrtof_deterministic_bunch_source_run_summary';status='interrupted';failure_stage=$failureStage
+      reason='Bunch source publication stopped before terminal publication.'})
   }
 }

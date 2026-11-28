@@ -58,7 +58,7 @@ class NativeCandidateChainRunnerTests(unittest.TestCase):
 
         source = RUNNER.read_text(encoding="utf-8-sig")
         start = source.index("$executionResources=Join-Path $packageRoot 'execution/resources'")
-        block = source[start:source.index("\n$sourceRunner=", start)]
+        block = source[start:source.index("\n$screeningRunner=", start)]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             workspace = root / "repo"
@@ -502,7 +502,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         source = RUNNER.read_text(encoding="utf-8-sig")
         stages = [
             "Invoke-CandidateWorkpointChild -Arguments $arguments",
-            "& $sourceRunner",
+            "Publish-CandidateBunchSource",
             "-Stage 'baseline-envelope'",
             "Invoke-Diagnostic -Stage 'baseline-envelope'",
             "-Stage 'baseline'",
@@ -516,7 +516,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         main_chain = source[source.index("$failureStage='n1_workpoint'"):]
         positions = [main_chain.index(stage) for stage in stages]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn("-GeometryContractPath (Join-Path $workpointRun 'inputs\\contract.json')", source)
+        self.assertIn("-Geometry (Join-Path $workpointRun 'inputs\\contract.json')", source)
         self.assertIn("source_selection='controlled_n13_diagnostic_and_independent_pure_volume_n100'", source)
         self.assertIn("[ValidateSet(3,13,100)][int]$ParticleCount=100", source)
         self.assertNotIn("[Parameter(Mandatory)][string]$Te1ReferencePath", source)
@@ -578,7 +578,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         self.assertIn("[string]$PublishedSourceReceiptPath=''", source)
         self.assertIn("if($PublishedSourceReceiptPath)", source)
         self.assertIn("-Mode deterministic_bunch_source_materialization", source)
-        self.assertIn("& $sourceRunner", source)
+        self.assertIn("Publish-CandidateBunchSource", source)
 
     def test_every_actual_source_call_receives_current_execution_and_scientific_inputs(self):
         shell = shutil.which("pwsh")
@@ -588,14 +588,12 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$tokens,[ref]$errors)
-$commands=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.Extent.Text.Contains('$sourceRunner')},$true))
+$commands=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.Extent.Text.Contains('Publish-CandidateBunchSource')},$true))
 if($commands.Count-ne3){throw "Expected three actual source calls, got $($commands.Count)"}
 $global:received=@()
-$sourceRunner={
-  param([Parameter(Mandatory)]$SourceDefinitionPath,[Parameter(Mandatory)]$GeometryContractPath,
-    [Parameter(Mandatory)]$AcceleratorProviderReceiptPath,[Parameter(Mandatory)]$RunId,
-    [Parameter(Mandatory)]$WorkspaceRoot,[Parameter(Mandatory)]$ArtifactRoot,[Parameter(Mandatory)]$PythonExe)
-  $global:received+=,@($SourceDefinitionPath,$GeometryContractPath,$AcceleratorProviderReceiptPath,$RunId,$WorkspaceRoot,$ArtifactRoot,$PythonExe)
+function Publish-CandidateBunchSource {
+  param([Parameter(Mandatory)]$Definition,[Parameter(Mandatory)]$Geometry,[Parameter(Mandatory)]$SourceRunId)
+  $global:received+=,@($Definition,$Geometry,'provider-receipt',$SourceRunId,'current-workspace','current-artifacts','current-python')
 }
 $definitionPath='focus-definition';$diagnosticSourceDefinition='diagnostic-definition';$formalSourceDefinition='formal-definition'
 $GeometryContract='focus-contract';$workpointRun='workpoint';$AcceleratorProviderReceiptPath='provider-receipt'

@@ -139,16 +139,24 @@ def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactSto
                     or not output.is_relative_to(session.artifact_run_dir)):
                 raise ValueError('OA–MR broker request escapes its workpoint run')
             try:
-                if envelope.get('kind') == 'workpoint':
-                    if workpoint_options is None:
-                        raise ValueError('Candidate workpoint broker is not configured')
-                    child_arguments = _read_json(source)
-                    result = _run_store_child(context, artifact_store=artifact_store,
-                        script_name='run_downstream_workpoint_iteration.ps1',
-                        mode='downstream_fixed_grid_workpoint_iteration', run_id=child_arguments['RunId'],
-                        arguments=child_arguments, **workpoint_options)
-                else:
+                child_kind = envelope.get('kind')
+                if child_kind is None:
                     result = run_oa_mr(context=context, artifact_store=artifact_store, request_path=source)
+                else:
+                    if workpoint_options is None:
+                        raise ValueError('Scientific child broker is not configured')
+                    child_arguments = _read_json(source)
+                    if child_kind == 'workpoint':
+                        script_name, mode = 'run_downstream_workpoint_iteration.ps1', 'downstream_fixed_grid_workpoint_iteration'
+                    elif child_kind == 'source_publication':
+                        script_name, mode = 'run_publish_bunch_source.ps1', 'deterministic_bunch_source_materialization'
+                    elif child_kind == 'fixed_grid':
+                        script_name, mode = 'run_downstream_fixed_grid_workpoint.ps1', 'downstream_fixed_grid_workpoint'
+                    else:
+                        raise ValueError('Unknown scientific child broker kind')
+                    result = _run_store_child(context, artifact_store=artifact_store,
+                        script_name=script_name, mode=mode, run_id=child_arguments['RunId'],
+                        arguments=child_arguments, **workpoint_options)
             except BaseException as failure:
                 result = dict(status='failed', error=dict(type=type(failure).__name__,
                     message=str(failure), notes=list(getattr(failure, '__notes__', ()))))
@@ -246,8 +254,12 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
     records = _child_records(arguments)
     operation = ('candidate_action' if mode == 'native_candidate_end_to_end_chain'
                  else 'workpoint_action' if mode == 'downstream_fixed_grid_workpoint_iteration'
+                 else 'source_action' if mode == 'deterministic_bunch_source_materialization'
+                 else 'fixed_grid_action' if mode == 'downstream_fixed_grid_workpoint'
                  else 'coverage_action' if mode.endswith('coverage') else 'continuation_action')
     software = (['SIMION 2020', 'Python 3.11', 'NumPy'] if operation in {'candidate_action', 'workpoint_action'}
+                else ['Python 3.11', 'NumPy'] if operation == 'fixed_grid_action'
+                else ['Python 3.11'] if operation == 'source_action'
                 else ['Python 3.11', 'SciPy'])
     return run_managed_stage(context, descriptor=dict(project=_PROJECT, mode=mode,
         software=software), run_id=run_id,
@@ -258,7 +270,8 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
                        limits=limits, source_records=records,
                        oa_mr_broker=(operation == 'workpoint_action'),
                        workpoint_broker=(dict(policy=policy, retention=retention, limits=limits,
-                           committed_new_bytes=committed_new_bytes) if operation == 'candidate_action' else None)),
+                           committed_new_bytes=committed_new_bytes)
+                           if operation in {'candidate_action', 'workpoint_action'} else None)),
         action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
         artifact_store=artifact_store)

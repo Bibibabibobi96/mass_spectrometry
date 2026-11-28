@@ -446,8 +446,8 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 |---|---|---|
 | OA 组件验收 | [OA提供者入口](../../../workflows/oa_focus_component.py) | 显式使用本项目现有request／release；provider receipt不授予整机资格 |
 | N=1 或 N>1 OA→MR完整飞行 | `msplatform.workflows.oa_mr.store_workflow` | 显式科学请求、ExecutionContext、ArtifactStore；冻结装配plan、几何、镜、Stripe、OA receipt、P1/P2电压及一种场消费输入；资格见集成状态 |
-| 束团源发布 | [run_publish_bunch_source.ps1](../../../workflows/resources/run_publish_bunch_source.ps1) | `-SourceDefinitionPath`、`-GeometryContractPath`、`-AcceleratorProviderReceiptPath`；发布 CSV/Fly2/receipt |
-| P/S 四列单步审计 | [run_downstream_fixed_grid_workpoint.ps1](../../../workflows/resources/run_downstream_fixed_grid_workpoint.ps1) | baseline 与四个独立单轴扰动 manifest，输出有界电压提议 |
+| 束团源发布 | `run_publish_bunch_source.ps1`（Candidate Store 作用域内的科学 action） | `-SourceDefinitionPath`、`-GeometryContractPath`、`-AcceleratorProviderReceiptPath`；原 CSV/Fly2/receipt 由嵌套 Store stage 发布 |
+| P/S 四列单步审计 | `run_downstream_fixed_grid_workpoint.ps1`（Workpoint Store 作用域内的科学 action） | baseline 与四个独立单轴扰动 manifest，输出有界电压提议；原 GATE lease 与来源 guard 保留 |
 | P/S 自动重闭合 | `run_downstream_workpoint_iteration.ps1`（condition/candidate Store 作用域内的科学 action） | 唯一初始工作点、seed 或 continuation；子飞行经显式 JSON 请求在同一父 Store 内执行，控制器记录与 checkpoint 保留 |
 | native 束团筛选 | [run_native_corridor_bunch_screening.ps1](../../../workflows/resources/run_native_corridor_bunch_screening.ps1) | 同一 checkpoint、冻结静态 cohort；受控小样本不提供正式峰宽 |
 | native Candidate／TE1 链 | `run_native_candidate_chain.ps1`（仅由 `mr_native_condition` 在当前 Store 作用域调用） | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较；不再创建独立 package/capacity owner |

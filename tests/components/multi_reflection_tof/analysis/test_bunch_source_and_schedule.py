@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import csv
 import json
-import subprocess
 import unittest
 import tempfile
 from pathlib import Path
@@ -116,39 +115,13 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
                         fly2_path=root / "source.fly2", receipt_path=root / "receipt.json",
                     )
 
-    def test_publisher_capacity_startup_uses_hard_gate(self) -> None:
-        script = r"""
-param($Source)
-$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$errors)
-if($errors.Count){throw ($errors|Out-String)}
-$node=$ast.Find({param($n)$n-is[Management.Automation.Language.CommandAst]-and
- $n.GetCommandName()-eq'Enter-ArtifactWorkflowCapacitySession'},$true)
-function Enter-ArtifactWorkflowCapacitySession {
- [CmdletBinding()]
- param($Python,$RepoRoot,$ArtifactRoot,$RunDirectory,$CommittedNewBytes,$ProtectedPaths,$Owner)
- @{status='active';protected_count=$ProtectedPaths.Count;
-   committed_bytes=$CommittedNewBytes;owner=$Owner}|ConvertTo-Json -Compress
-}
-$python='python';$repoRoot='repo';$workspaceRoot='workspace';$artifactRoot='artifacts';$RunId='fixture'
-$package=@{artifact_run_dir='artifact-run'};$sourceDefinition='source'
-$geometryContract='geometry';$acceleratorProviderReceipt='provider'
-Invoke-Expression $node.Extent.Text
-"""
-        with tempfile.TemporaryDirectory() as directory:
-            command = Path(directory) / "capacity_call.ps1"
-            command.write_text(script, encoding="utf-8")
-            result = subprocess.run([
-                "pwsh", "-NoProfile", "-File", str(command),
-                str(PROJECT.parents[3] / "src/msplatform/workflows/resources/run_publish_bunch_source.ps1")],
-                cwd=PROJECT.parents[3], capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=40)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        actual = json.loads(result.stdout)
-        self.assertEqual(actual["protected_count"], 4)
-        self.assertEqual(actual["committed_bytes"], 1048576)
-        self.assertEqual(actual["owner"], "mrtof-publish-bunch-source:fixture")
+    def test_publisher_uses_parent_store_without_capacity_owner(self) -> None:
+        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_publish_bunch_source.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("PackagePath", source)
+        for token in ("New-RunPackage", "Enter-ArtifactWorkflowCapacitySession",
+                      "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+                      "Write-VerifiedRunManifest", "Complete-FailedRun", "Apply-RunArtifactRetention"):
+            self.assertNotIn(token, source)
 
     def test_gaussian_formal_energy_receipt_and_pairing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

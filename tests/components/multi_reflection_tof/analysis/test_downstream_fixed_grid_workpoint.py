@@ -664,13 +664,14 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
         for retired in (".venv", "SIMULATION_PYTHON_EXE", "PYTHONPATH", "Invoke-RunToolRootContext"):
             self.assertNotIn(retired, source)
 
-    def test_runner_uses_ledger_lifecycle_and_one_capacity_session(self) -> None:
+    def test_runner_uses_parent_store_and_source_guards(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
-        for token in (
-            "-CapacityLedgerLifecycleEnabled", "Enter-ArtifactWorkflowCapacitySession",
-            "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
-        ):
+        for token in ("PackagePath", "Protect-FixedGridSourceRun", "Enter-RunTerminalConsumptionGuard"):
             self.assertIn(token, source)
+        for token in ("-CapacityLedgerLifecycleEnabled", "Enter-ArtifactWorkflowCapacitySession",
+                      "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+                      "Write-VerifiedRunManifest", "Complete-FailedRun"):
+            self.assertNotIn(token, source)
         self.assertNotIn("Invoke-ArtifactCapacityGate", source)
 
     @staticmethod

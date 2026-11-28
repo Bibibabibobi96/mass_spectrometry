@@ -2849,7 +2849,7 @@ if(@((Get-Content $history -Raw|ConvertFrom-Json).decisions).Count-ne0){throw 'b
             encoding="utf-8-sig"
         )
         self.assertEqual(
-            source.count("$auditRunner = Join-Path $packageRoot 'workflows/resources/run_downstream_fixed_grid_workpoint.ps1'"),
+            source.count("$fixedGridAuditRunner = 'Invoke-WorkpointFixedGridAudit'"),
             1,
         )
         self.assertIn(
@@ -3102,7 +3102,7 @@ function Invoke-MockAudit {param($BaselineManifest,$Stripe1PerturbationManifest,
   if($Stripe2PerturbationManifest-notlike'*-stencil-2-reverse*'){throw 'Invalid forward stencil reached audit'}
   $script:audits++
 }
-$trialRunner='Invoke-MockTrial';$auditRunner='Invoke-MockAudit'
+$trialRunner='Invoke-MockTrial';$fixedGridAuditRunner='Invoke-MockAudit'
 $script:scenario=$Scenario
   $artifactRoot=Join-Path $Root $script:scenario;New-Item -ItemType Directory -Path $artifactRoot|Out-Null
 $trialArtifactRoot=$artifactRoot
@@ -3173,7 +3173,7 @@ function Get-WorkpointBootstrapEvidence {param($Manifest,$Voltages)
 }
 function Save-WorkpointBootstrap {param($Bootstrap,$BootstrapPath)$script:saves+=@{attempts=$Bootstrap.attempts.Count;children=$Bootstrap.children.Count;signed_steps=@($Bootstrap.signed_steps_v)}}
 function Invoke-ReferenceAudit {param($WorkspaceRoot,$ArtifactRoot)}
-$auditRunner='Invoke-ReferenceAudit'
+$fixedGridAuditRunner='Invoke-ReferenceAudit'
 $bootstrap=[ordered]@{seed_voltages_v=@(-27.,54.,190.,-190.);forward_steps_v=@(.27,.54,1.9000000000000001,1.9000000000000001);stencil_step_scales=@(1.,.25,.05);children=@()}
 $null=Invoke-WorkpointStencil -Bootstrap $bootstrap -BootstrapPath 'unused'
 if($script:flights.Count-ne25-or$script:saves.Count-ne25){throw 'Changed full-tier dispatch/save count'}
@@ -3230,7 +3230,7 @@ function Invoke-MockAudit {param($BaselineManifest,$Stripe1PerturbationManifest,
   $script:audit++
 }
 function Write-RunJson {param($Path,$Depth,$Value) $script:events+=,@('json',$Path,$Value)}
-$trialRunner='Invoke-MockTrial';$auditRunner='Invoke-MockAudit'
+$trialRunner='Invoke-MockTrial';$fixedGridAuditRunner='Invoke-MockAudit'
 $bootstrap=[ordered]@{seed_voltages_v=@(1.,2.,3.,4.);forward_steps_v=@(.1,.1,.1,.1);children=@('old-parent-baseline')}
 $null=Invoke-WorkpointStencil -Bootstrap $bootstrap -BootstrapPath 'unused'
 if($script:flights.Count-ne4-or$script:flights[0]-ne'new-parent-stencil-1'-or$script:audit-ne1-or$script:checks-ne5){throw 'Resume duplicated a successful flight or reused failed ID'}
@@ -3397,7 +3397,7 @@ function Invoke-MockAudit {
   if($script:flights.Count-ne5-or$ContractPath-ne'frozen.json'-or$CapacityWorkflowSession.lease_id-ne'owner'){throw 'Audit ran before the full stencil'}
   if($BaselineManifest-notlike'*auto-baseline*'-or$Prism2PerturbationManifest-notlike'*auto-stencil-4*'){throw 'Wrong lineage'}
 }
-$trialRunner='Invoke-MockTrial';$auditRunner='Invoke-MockAudit'
+$trialRunner='Invoke-MockTrial';$fixedGridAuditRunner='Invoke-MockAudit'
 $bootstrap=[ordered]@{seed_voltages_v=@(-24.,51.,196.,-195.);forward_steps_v=@(.1,.1,.1,.1);children=@()}
 $result=Invoke-WorkpointStencil -Bootstrap $bootstrap -BootstrapPath 'unused'
 if($script:audits-ne1-or$result-notlike'*auto-jacobian*'){throw 'Missing automatic audit'}

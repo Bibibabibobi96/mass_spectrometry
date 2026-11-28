@@ -788,7 +788,9 @@ class NativeConditionStoreTests(unittest.TestCase):
 
     def invoke_prism_chain(self, run_id: str, *, fail_continuation: bool = False,
                            fail_candidate: bool = False, fail_workpoint: bool = False,
-                           exercise_broker: bool = False, exercise_candidate_workpoint: bool = False):
+                           exercise_broker: bool = False, exercise_candidate_workpoint: bool = False,
+                           exercise_source: bool = False, exercise_fixed_grid: bool = False,
+                           fail_source: bool = False):
         from msplatform.workflows.mr_native_condition import run_native_condition
 
         operations = []
@@ -829,6 +831,19 @@ class NativeConditionStoreTests(unittest.TestCase):
                 state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionCandidateStatePath") + 1])
                 write_candidate_state(state_path)
             else:
+                if exercise_source and operation_id == "candidate_action" and not fail_candidate:
+                    directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                    source = session.declare_file(session.input_dir/"fixture_source_arguments.json", "required_evidence")
+                    output = session.declare_file(session.result_dir/"fixture_source_result.json", "required_evidence")
+                    source.write_text(json.dumps({"RunId": "20261128_010010__analysis__python__fixture-source"}), encoding="utf-8")
+                    request = directory/"fixture-source.source.request.json"
+                    request.write_text(json.dumps({"kind": "source_publication", "request_path": str(source),
+                        "output_path": str(output)}), encoding="utf-8")
+                    deadline = time.monotonic()+60
+                    while not output.is_file():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("inert source broker request did not complete")
+                        time.sleep(.01)
                 if exercise_candidate_workpoint and operation_id == "candidate_action" and not fail_candidate:
                     directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
                     source = session.declare_file(session.input_dir/"fixture_reclosure_arguments.json", "required_evidence")
@@ -844,6 +859,19 @@ class NativeConditionStoreTests(unittest.TestCase):
                         time.sleep(.01)
                     if json.loads(output.read_text(encoding="utf-8-sig")).get("status") != "success":
                         raise RuntimeError("candidate workpoint broker returned failure")
+                if exercise_fixed_grid and operation_id == "workpoint_action" and not fail_workpoint:
+                    directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                    source = session.declare_file(session.input_dir/"fixture_audit_arguments.json", "required_evidence")
+                    output = session.declare_file(session.result_dir/"fixture_audit_result.json", "required_evidence")
+                    source.write_text(json.dumps({"RunId": "20261128_010011__analysis__python__fixture-audit"}), encoding="utf-8")
+                    request = directory/"fixture-audit.fixed-grid.request.json"
+                    request.write_text(json.dumps({"kind": "fixed_grid", "request_path": str(source),
+                        "output_path": str(output)}), encoding="utf-8")
+                    deadline = time.monotonic()+60
+                    while not output.is_file():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("inert fixed-grid broker request did not complete")
+                        time.sleep(.01)
                 if exercise_broker and operation_id == "workpoint_action" and not fail_workpoint:
                     directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
                     source = session.declare_file(session.input_dir/"fixture_oa_request.json", "required_evidence")
@@ -858,13 +886,16 @@ class NativeConditionStoreTests(unittest.TestCase):
                         time.sleep(.01)
                 failed = ((fail_continuation and operation_id == "continuation_action")
                           or (fail_candidate and operation_id == "candidate_action")
-                          or (fail_workpoint and operation_id == "workpoint_action"))
+                          or (fail_workpoint and operation_id == "workpoint_action")
+                          or (fail_source and operation_id == "source_action"))
                 role = {
                     "condition_finalize": "mrtof_native_candidate_single_condition_summary",
                     "coverage_action": "mrtof_two_prism_segmented_voltage_branch_coverage",
                     "continuation_action": "mrtof_two_prism_segmented_voltage_branch_continuation",
                     "candidate_action": "mrtof_native_candidate_end_to_end_chain_summary",
                     "workpoint_action": "mrtof_downstream_workpoint_iteration_summary",
+                    "source_action": "mrtof_deterministic_bunch_source_run_summary",
+                    "fixed_grid_action": "mrtof_downstream_fixed_grid_workpoint_summary",
                 }[operation_id]
                 summary = dict(schema_version=1, role=role,
                     status="failed" if failed else "continuation_complete"
@@ -982,6 +1013,16 @@ class NativeConditionStoreTests(unittest.TestCase):
             asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                 ("20261128_010009__test__python__fixture-reclosure",)).fetchone()[0]
         self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
+
+    def test_source_and_fixed_grid_leaves_use_parent_store(self) -> None:
+        source_result, source_operations = self.invoke_prism_chain(
+            "20261128_010010__test__python__store-source-leaf", exercise_source=True)
+        self.assertEqual(source_result["status"], "success")
+        self.assertIn("source_action", [name for _, name in source_operations])
+        audit_result, audit_operations = self.invoke_prism_chain(
+            "20261128_010011__test__python__store-audit-leaf", exercise_fixed_grid=True)
+        self.assertEqual(audit_result["status"], "success")
+        self.assertIn("fixed_grid_action", [name for _, name in audit_operations])
 
     def test_python_cli_requires_legacy_root_before_store_registration(self) -> None:
         result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_native_condition", "condition",

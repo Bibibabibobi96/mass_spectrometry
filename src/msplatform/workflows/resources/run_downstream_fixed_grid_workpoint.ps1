@@ -11,7 +11,8 @@ param(
   [string]$RunId = '',
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 # Production analysis entry: reads five completed flights; never launches SIMION.
@@ -35,36 +36,34 @@ if (($hasPrior -and $hasAnyPerturbation) -or (-not $hasPrior -and -not $hasAllPe
   throw 'Supply either PriorWorkpointManifest or all four perturbation manifests.'
 }
 if (-not $RunId) { $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__python__mrtof-downstream-fixed-grid-workpoint' }
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind component -OwnerId $project -Python $python) `
-  -RunId $RunId -Project $project -Mode downstream_fixed_grid_workpoint `
-  -Software @('Python 3.11', 'NumPy') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$terminalized = $false
-$lease = $null
-$capacitySession = $CapacityWorkflowSession
-$ownsCapacitySession = $null -eq $CapacityWorkflowSession
-if(-not $ownsCapacitySession -and [string]$capacitySession.status-ne'active'){throw 'Inherited workpoint capacity session is not active.'}
-$failureStage = 'freeze_inputs'
-try {
-  $failureStage = 'capacity_startup'
-  $protectedInputRuns = @($BaselineManifest, $PriorWorkpointManifest) + $perturbationPaths |
-    Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-    ForEach-Object { Split-Path -Parent (Resolve-Path -LiteralPath $_).Path }
-  if($ownsCapacitySession){
-    $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-      -ArtifactRoot ($artifactWorkspaceRoot) -RunDirectory $package.artifact_run_dir `
-      -CommittedNewBytes 1048576 -ProtectedPaths $protectedInputRuns `
-      -Owner "mrtof-downstream-fixed-grid-workpoint:$RunId"
-  }else{
-    $renewal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-      -Session $capacitySession -ProtectedPaths (@($protectedInputRuns)+@($package.artifact_run_dir))
-    $capacitySession=$renewal.session
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$terminalized=$false
+$lease=$null
+$capacitySession=$package.capacity_session
+if($null-ne$CapacityWorkflowSession-and([string]$CapacityWorkflowSession.status-ne'active'-or
+   [string]$CapacityWorkflowSession.lease_id-ne[string]$capacitySession.lease_id)){throw 'Fixed-grid Store capacity identity differs.'}
+$sourceGuards=[Collections.Generic.List[object]]::new()
+function Protect-FixedGridSourceRun {
+  param([Parameter(Mandatory)][string]$RunPath)
+  $ancestor=(Resolve-Path -LiteralPath $RunPath).Path
+  [void]$sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory $ancestor))
+  $manifestPath=Join-Path $ancestor 'run_manifest.json'
+  $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8|ConvertFrom-Json
+  $records=@($manifest.outputs)+@($manifest.inputs.PSObject.Properties|ForEach-Object{$_.Value})+@($manifest.run_config)
+  foreach($record in @($manifestPath)+@($records)){
+    $path=if($record-is[string]){$record}elseif([IO.Path]::IsPathRooted([string]$record.path)){[string]$record.path}else{Join-Path $ancestor ([string]$record.path)}
+    if(Test-Path -LiteralPath $path -PathType Leaf){[void]$sourceGuards.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
   }
-  $startupPath = Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
+}
+$failureStage='freeze_inputs'
+try {
+  $protectedInputRuns=@($BaselineManifest,$PriorWorkpointManifest)+$perturbationPaths|
+    Where-Object{-not[string]::IsNullOrWhiteSpace($_)}|ForEach-Object{Split-Path -Parent (Resolve-Path -LiteralPath $_).Path}
+  foreach($run in $protectedInputRuns){Protect-FixedGridSourceRun -RunPath $run}
+  $startupPath=Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
+  Write-RunJson -Path $startupPath -Depth 14 -Value @{session=$capacitySession;source_guard_count=$sourceGuards.Count;owner='parent_store'}
 
-  $failureStage = 'freeze_inputs'
+  $failureStage='freeze_inputs'
   $frozenContract = Copy-VerifiedRunInput -Source $contract -Destination (Join-Path $package.input_dir 'contract.json')
   $definitionPath = Join-Path $package.input_dir 'workpoint_definition.json'
   if ($hasPrior) {
@@ -146,35 +145,18 @@ try {
     jacobian_use = if ($proposal.ContainsKey('jacobian_use')) { $proposal.jacobian_use } else { 'measured_same_problem_forward_stencil' }
     required_next_action = 'reuse_response_fields_and_validate_proposal_with_real_center_flight'
   })
-  $failureStage = 'publish'
-  $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $terminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes $(if($ownsCapacitySession){0}else{$capacitySession.committed_new_bytes})
-  $capacitySession = $terminal.session
-  $terminalPath = Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success `
-    -Software @('Python 3.11', 'NumPy') `
-    -Outputs @($package.summary, $proposalPath, $analysisLog, $startupPath, $terminalPath, $retention)
-  $terminalized = $true
+  $terminalized=$true
   Write-Host "MRTOF_DOWNSTREAM_WORKPOINT=PASS RUN_ID=$RunId PROPOSAL=$proposalPath"
 } catch {
-  Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-    -SummaryRole mrtof_downstream_fixed_grid_workpoint_summary -Reason $_.Exception.Message `
-    -Software @('Python 3.11', 'NumPy') -Status failed -FailureStage $failureStage
-  $terminalized = $true
+  Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{schema_version=1
+    role='mrtof_downstream_fixed_grid_workpoint_summary';status='failed';failure_stage=$failureStage;reason=$_.Exception.Message})
+  $terminalized=$true
   throw
 } finally {
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-      -SummaryRole mrtof_downstream_fixed_grid_workpoint_summary -Reason 'Workpoint audit interrupted.' `
-      -Software @('Python 3.11', 'NumPy') -Status interrupted -FailureStage $failureStage
+  if(-not$terminalized){
+    Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{schema_version=1
+      role='mrtof_downstream_fixed_grid_workpoint_summary';status='interrupted';failure_stage=$failureStage;reason='Workpoint audit interrupted.'})
   }
-  try {
-    if ($lease) { Exit-HostExecutionLease -Lease $lease }
-  } finally {
-    if ($ownsCapacitySession -and $null -ne $capacitySession) {
-      $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
-    }
-  }
+  if($lease){Exit-HostExecutionLease -Lease $lease}
+  foreach($guard in $sourceGuards){$guard.Dispose()}
 }

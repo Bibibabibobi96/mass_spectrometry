@@ -76,7 +76,7 @@ $frozenPrismControllerPolicyPath=''
 $recoveryPolicySource=if($LocalModelRecoveryPolicyPath){(Resolve-Path -LiteralPath $LocalModelRecoveryPolicyPath).Path}else{Join-Path $projectRoot 'config/local_model_recovery_policy.json'}
 if($PrismControllerPolicyPath){$PrismControllerPolicyPath=(Resolve-Path -LiteralPath $PrismControllerPolicyPath).Path}
 $trialRunner = 'Invoke-OaMrStoreTrial'
-$auditRunner = Join-Path $packageRoot 'workflows/resources/run_downstream_fixed_grid_workpoint.ps1'
+$fixedGridAuditRunner = 'Invoke-WorkpointFixedGridAudit'
 $bunchScreeningRunner = Join-Path $packageRoot 'workflows/resources/run_native_corridor_bunch_screening.ps1'
 $artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind component -OwnerId $project -Python $python
 $trialArtifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind assembly -OwnerId instrument_assembly -Python $python
@@ -724,11 +724,29 @@ function Invoke-WorkpointStencil {
     if(-not$accepted){throw "Bootstrap physical gate failed for axis $axis; no further stencil is permitted."}
   }
   $auditId=$RunId+'-jacobian'
-  & $auditRunner -BaselineManifest $Bootstrap.children[0] `
-    -Stripe1PerturbationManifest $Bootstrap.children[1] -Stripe2PerturbationManifest $Bootstrap.children[2] `
-    -Prism1PerturbationManifest $Bootstrap.children[3] -Prism2PerturbationManifest $Bootstrap.children[4] `
-    -ContractPath $frozenContract -RunId $auditId -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -PythonExe $python -CapacityWorkflowSession $capacitySession | Out-Host
-  return Join-Path $artifactRoot "runs\$auditId\run_manifest.json"
+  $auditArguments=[ordered]@{BaselineManifest=$Bootstrap.children[0]
+    Stripe1PerturbationManifest=$Bootstrap.children[1];Stripe2PerturbationManifest=$Bootstrap.children[2]
+    Prism1PerturbationManifest=$Bootstrap.children[3];Prism2PerturbationManifest=$Bootstrap.children[4]
+    ContractPath=$frozenContract;RunId=$auditId;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactWorkspaceRoot
+    PythonExe=$python;CapacityWorkflowSession=$capacitySession}
+  return & $fixedGridAuditRunner @auditArguments
+}
+
+function Invoke-WorkpointFixedGridAudit {
+  param([Parameter(Mandatory)][Collections.IDictionary]$Arguments)
+  $auditId=[string]$Arguments.RunId
+  $auditRequest=Join-Path $package.input_dir ($auditId+'_arguments.json')
+  $auditResult=Join-Path $package.result_dir ($auditId+'_store_result.json')
+  Write-RunJson -Path $auditRequest -Depth 100 -Value $Arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw 'Fixed-grid audit lacks its parent scientific-action broker.'}
+  $brokerRequest=Join-Path $brokerDirectory ($auditId+'.fixed-grid.request.json');$pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='fixed_grid';request_path=$auditRequest;output_path=$auditResult})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $auditResult -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $auditResult -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw 'Fixed-grid audit scientific action failed.'}
+  return [string]$result.manifest.path
 }
 
 function Invoke-PreclosureDecision {
