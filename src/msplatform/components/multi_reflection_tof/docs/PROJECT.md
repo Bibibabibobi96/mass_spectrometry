@@ -63,7 +63,7 @@ Their direct Python calls use `-I -B` and the selected installed package; audite
 scientific defaults and child entry points resolve there instead of a checkout `.venv` or
 `PYTHONPATH`. Corridor finalization and IP/prism analysis therefore consume the selected installed
 implementation while retaining their run-local source/resource evidence. Native arguments,
-host/capacity leases, checkpoint recovery, source protection and public retirement remain owned
+host/capacity leases, checkpoint recovery, source protection and historical retirement verification remain owned
 by the existing mechanisms. This wiring change grants no native solver or scientific qualification.
 
 All IP/prism preparation, contour and replay resources now resolve from the selected installed/frozen

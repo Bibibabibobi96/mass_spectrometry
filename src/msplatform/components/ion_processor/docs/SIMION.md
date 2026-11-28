@@ -163,7 +163,7 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 `msplatform.backends.simion.ip_gui_replay`精确复制baseline冻结的GEM、source、HS1、RF、drive、builder和runtime；
 不复制、哈希或向供应商重新打开baseline原生PA族。具名轻量消费投影仅核验实际所需的配置JSON、GEM、
 冻结程序/源、summary、events、samples及canonical状态；原manifest中的PA记录仅作历史来源，不声称重新核验。
-如baseline已由公共owner-retirement退役，先调用公共`verify_retirement`核验完整收尾及保留库存，再核验所需记录，
+如baseline具有历史公共owner-retirement收据，先调用只读公共`verify_retirement`核验完整收尾及保留库存，再核验所需记录，
 并绑定receipt身份。未退役来源也只消费该明确子集；新族成员由冻结projection电极ID派生，不要求旧PA仍在位。
 新summary区分canonical `status=success/failed`与物理`functional_status`；历史格式只按其原资格解释。
 

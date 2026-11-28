@@ -80,7 +80,7 @@ consumers can therefore run concurrently with this negative case.
 | 创建 run、冻结输入、发布或消费 manifest | [初始化与冻结](#运行初始化与输入冻结)、[文件身份](#文件身份与读取)、[manifest](#manifest发布与消费) |
 | 配置终态保留、申请容量或维护台账 | [终态保留](#运行终态保留)、[容量准入与维护](#容量准入与维护)、[登记与租约](#容量登记租约与退休) |
 | 恢复精确旧载荷、账本或停止的 run | [精确恢复](#精确恢复与旧载荷处置)、[停止载荷收尾](#异常账本与停止载荷收尾)、[中断与旧身份](#中断与旧身份) |
-| 退役 solver_review 重型载荷 | [唯一退休入口及适用模式](#solver_review-被取代后的重型载荷退休) |
+| 核验历史 solver_review 退役收据 | [只读验证及适用范围](#solver_review-历史退役收据核验) |
 | 复用已完成阶段 | [阶段复用](#阶段复用) |
 | 交接粒子、注册坐标或仪器时钟 | [粒子状态与坐标](#粒子状态与坐标)、[时钟与运行初始化](#运行初始化与输入冻结) |
 | 发现项目、把需求变为可执行计划 | [项目发现](#项目发现)、[需求规划](#从自然语言到计划)、[执行预览](#执行dry-run) |
@@ -529,25 +529,16 @@ MR原生场provider、IP私有GUI准备和oaTOF跨求解器诊断在同次完整
 
 ### 精确恢复与旧载荷处置
 
-普通owner通过`msplatform.execution.solver_review_retirement`精确选择重型文件后，可在后续需求结束时继续退役另一个不相交子集。
-首份`solver_review_retirement_receipt.json`保持原字节；后续使用`solver_review_retirement_receipt_0002.json`等
-顺序收据，绑定上一份收据身份、同一原manifest及owner。上一批须完成并通过`seal-stopped-payload`精确收尾后
-才允许新批次；pending只能恢复原选择，不创建下一批。planner、apply、verifier和容量reseal共用同一收据选择器。
-验证按收据链核对历次合法移除与当前剩余文件；容量只在公共锁内按实际剩余库存（含全部收据）更新一次。
-原manifest、科学终态及旧收据不改写；runtime、prepared GUI和supersession退役仍使用原单批合同。
+既有solver-review run可能保留多份历史退役收据：首份`solver_review_retirement_receipt.json`保持原字节，后续使用
+`solver_review_retirement_receipt_0002.json`等顺序收据，绑定上一份收据身份、同一原manifest及owner。
+`msplatform.execution.solver_review_retirement`现在只读选择并验证这条收据链，核对历次合法移除、当前剩余文件、
+原manifest和科学终态；不再提供plan、apply、repair或PowerShell退役wrapper，也不改写原manifest和旧收据。
+pending、损坏、断链或范围不一致的历史收据失败关闭，不能据此恢复删除。
 
-For an unflown prepared GUI checkpoint, the owner may select an exact heavy-file
-subset in its first retirement batch. The public wrapper exposes
-`-PreparedGuiCheckpoint -ConfirmWritingStopped`, together with an explicit owner,
-abandonment reason and `-SelectedHeavyPaths`. The existing checkpoint, input,
-lease and consumer checks still apply; later GUI batches remain unsupported.
-Unselected surfaces, responses, IOBs and research results remain in place. This
-operation does not prove recoverability or preserve immediate GUI replay. A
-verified recovery source and explicit restore-before-open instructions must be
-established separately. Completed retirement verification rejects retired paths
-that reappear; restoration uses a separately prepared and rebound workbench.
+既有prepared GUI和stopped runtime收据也按同一历史只读边界验证。已完成退役验证拒绝已退役路径重新出现；
+需要恢复工作台时，必须另行准备并重新绑定来源，不能把历史receipt当作可直接重开原生载荷的授权。
 
-历史元数据消费者可调用同一`verify_retirement(run_dir, consumed_paths=[...])`，显式列出仍保留的规范run-relative路径。
+历史元数据消费者可调用`verify_retirement(run_dir, consumed_paths=[...])`，显式列出仍保留的规范run-relative路径。
 投影仍检查收据链、owner、终态、准确退役成员及其不存在事实，只核验实际消费的保留文件字节，
 结果标记`scope=consumer_projection`；省略参数仍执行完整验证。空、重复、非规范或已退役路径拒绝。
 该投影不证明其他保留载荷完整，不能授权已退役场重新使用；当前实际加载的PA及surface仍须沿其封存记录核验。
@@ -564,20 +555,6 @@ that reappear; restoration uses a separately prepared and rebound workbench.
 恢复只替换唯一原始键token，其余raw字节、resident/status/pin/bytes均保持，并完整校验候选账本。
 默认dry-run，`--apply`仍要求HostExecutionLease；复用原raw备份和pending journal，原子发布后可严格重放。
 历史完成恢复收据仍可认证原raw。其他损坏或完整账本拒绝，不重新校准、不扫描载荷。
-
-已完成退役的solver-review run若保留的普通PA出现缓冲／无缓冲读取分叉，owner可显式使用
-`src/msplatform/execution/resources/invoke_solver_review_retirement.ps1 -RepairPreservedFile <relative.pa> -RepairEvidenceRun <audit-run>`，
-同时提供原manifest／退役收据SHA及`-ConfirmWritingStopped`；这不是自动读取重试或持续损坏恢复。
-audit须为同项目规范run、`mode=owned_payload_view_repair`、solver_review保留类且启用容量生命周期。
-公共入口申请3倍载荷预算，两个独立`/J`快照均须经两种读取匹配原SHA，才隔离旧文件对象并以同字节
-新对象替换；原清单不变，旧对象和第二快照保留。pending journal支持两个rename边界重放；
-源只读、禁止源写入／flush，修复后两种读取仍不一致则失败关闭。仅限Windows、至少8 MiB、
-原成功run中已封存且唯一保留的`solver_native_binary`；Formal、原生family、未结束写入及其他消费者冲突拒绝。
-依据（Microsoft Win32、Windows 8+，2026-10-18查阅）：
-[CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)的
-`GENERIC_READ`和`FILE_SHARE_READ|FILE_SHARE_DELETE`允许只读保护下rename、禁止writer；
-[MoveFileExW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw)定义同卷替换限制。
-这是基于官方接口的仓库owner恢复协议，复用既有`snapshot_immutable_file`，不声称厂商推荐该恢复算法。
 
 `New-RunPackage`在创建前要求受管`ArtifactRoot`精确指向公共解析器给出的当前组件或Assembly owner根。
 历史误传导致的`projects/<owner>/runs/runs/<run-id>`轻证据包，可显式用
@@ -696,38 +673,18 @@ owner 必须先确认本次写入进程及子进程已结束，并承诺续算�
 不受 light-evidence 预算约束，也不将剩余 CSV
 改称轻量证据。未完成、身份不符或不能精确解释差额的收据仍拒绝；不重做删除、不改原科学三件套。
 
-同一 owner 的 completed-experiment 退役可用重复 `--selected-heavy-path <run-relative-path>`
-（PowerShell 包装器为 `-SelectedHeavyPaths`）选择原封存 manifest 中非空、唯一的重载荷子集。
-plan/apply 重新核对同一选择及完整保留库存，收据沿用原格式并记录 `selected_heavy_paths`；
-默认仍退役全部重载荷。启用容量生命周期的子集模式在同一执行租约内自动调用
-`run_capacity_lifecycle --action reseal-retired-payload --owner <project> --confirm-writing-stopped`，
-从原已封存账本决定取得保留理由，沿同一seal实现登记剩余载荷，保留pin和复核职责。
-它不接受新保留理由；即使总字节未变化，也完整核对退役收据和保留库存。
-删除后容量收尾失败会明确报告pending；恢复只重放上述reseal动作，不重复删除。
-未启用容量生命周期的历史范围不推断新保留决定，仍由原owner显式完成容量交接。
-所有下游引用、活动 consumer 与租约保护保持原判据，子集选择不绕过这些检查。
+历史completed-experiment收据可用`selected_heavy_paths`记录原封存manifest中的非空、唯一重载荷子集；
+缺省该字段表示原owner退役全部重载荷。只读验证器重新核对同一选择、完整保留库存及多批链，不接受空、重复、
+非规范、未封存或已超出原owner范围的路径。原容量reseal仍按上述`seal-stopped-payload`合同读取既有历史决定，
+不接受新保留理由；即使总字节未变化，也完整核对退役收据和保留库存。该收尾不重做删除。
 
-The Python `plan_retirement` API also accepts explicit `failed_equivalence_members`
-for an exact selected subset of a failed, capacity-sealed owner. Each member names
-a published successful geometry artifact and its keeper member. Manifest-bound
-failed completion and request records must prove stopped writers and ownership;
-the actual target and pinned keeper bytes must match. This does not infer safety
-from a failed status, filename or missing reference search.
+带有`failed_payload_equivalence`的历史收据同样只读验证：每个目标成员绑定已发布成功geometry artifact及其keeper成员，
+manifest-bound failed completion/request证明原writer停止和所有权，目标与keeper原字节身份必须一致。
+验证在临时keeper lease结束后仍重新核对保留keeper存在、pinned/ready及内容身份；keeper缺失、漂移、owner错误、
+证明范围变化或目标重载重现均拒绝。该历史读取不从failed状态或文件名推断安全，不授权删除唯一载荷，
+不改变原failed状态，也不移除配置、日志和结果。
 
-`apply_retirement` requires the matching live keeper lease, guards the keeper and
-target identities, and revalidates under the existing capacity-decision lock.
-Interrupted application resumes only the same frozen subset. Completed receipt
-verification and public capacity resealing recheck the retained keeper after the
-temporary lease has expired; the keeper must remain present, pinned and ready.
-Later retirement batches on this failed-equivalence path are refused. This API
-does not authorize loss of an unrecoverable unique payload, change the original
-failed status, or remove small configurations, logs and results. Hashing a keeper
-artifact can read its full declared closure and must be scheduled accordingly.
-Within one validation call, identical complete artifact references share that
-product read; each selected member and target still receives its own identity
-check. Nothing is cached across plan, apply or receipt verification.
-
-退役读取配置中的完整`file_record`（`path/exists/bytes/sha256`，可选`source_path`来源说明）时，
+验证器读取配置中的完整`file_record`（`path/exists/bytes/sha256`，可选`source_path`来源说明）时，
 要求其路径及身份与已验证manifest的input或output记录一致；来源说明不作为第二个消费文件。
 普通输入集合仍逐路径严格检查，不改写原封存配置或manifest，也不因这项解析额外扫描PA。
 
@@ -883,81 +840,27 @@ manifest/summary一致的`failed`或`interrupted` compact run。apply必须持�
 裁剪journal和唯一活动位置，并把旧manifest中的绝对路径按精确前缀映射到归档payload。仓库不再提供
 迁移、回滚或裁剪命令；现有归档保持不可变，`archived_verified`也不提供旧顶层路径fallback。
 
-### solver_review 被取代后的重型载荷退休
+### solver_review 历史退役收据核验
 
-[`msplatform.execution.solver_review_retirement`](../../src/msplatform/execution/solver_review_retirement.py)是既有完整terminal `success`或`failed`的 `solver_review` run 被明确更新成功运行取代后，退休其可重建
-求解器原生载荷的唯一公共入口。它不是普通容量清理：默认只生成plan；apply必须通过
-[`invoke_solver_review_retirement.ps1`](../../src/msplatform/execution/resources/invoke_solver_review_retirement.ps1)取得共享 `HostExecutionLease`，并逐个精确给出target、replacement
-和人工审阅后的兼容性说明，并逐项声明本设计线判定兼容所需的同名输入角色；历史角色改名则用
-`TARGET_ROLE=REPLACEMENT_ROLE`逐项映射，两端manifest记录的字节数和SHA-256必须相同。入口失败关闭检查
-target为一致的success/failed终态、replacement为success、两端均非Formal、replacement更新、项目与mode一致、
-两端均具备调用者声明的角色、target没有活动下游run_config引用，且不受活动容量保护租约
-覆盖；两端完整manifest记录与config/summary/输入绑定必须通过字节数和SHA验证，apply前再次复核。
-历史run引用由调用者以排序、去重的规范相对Markdown路径显式传入`--historical-document-reference`（可重复），
-冻结到plan/receipt审计；plan/apply/verify不调用Git或读取checkout，正常离仓流程以空列表为默认。这些引用不等于对
-重型载荷的活动依赖，apply沿用冻结审计而不重新扫描。旧run若具有精确的初始化
-checkpoint summary模板而manifest已是success，允许仅对target使用该兼容形状；replacement仍必须是summary/
-manifest一致、证据完整的success。
-下游扫描只把manifest缺失或非终态run中结构化配置值精确指向target run、路径或manifest的依赖作为活动阻塞；
-活动run_config无法解析时失败关闭。已经终态的相同引用只写入plan/receipt历史审计，不永久钉住被取代重载，
-apply会重新执行同一分类。
-对于非终态run，若run_config无法解析，退休入口先用有效manifest中绑定的本地
-`run_config`字节数和SHA-256核对实际文件：身份已损坏时只记录
-`corrupt_run_config_reference_unavailable`审计项，并继续检查manifest自身的结构化引用；身份仍匹配而仅解析失败时，
-仍按`run_config_unreadable_reference_uncertain`失败关闭。这样损坏的旧引用不会锁死所有target，真正不可判定的配置仍不会被忽略。
-只删除`solver_native_binary`和`dense_trajectory`，不删除轻量IOB、报告或三件套。
-已通过完整身份核验并绑定为input的外部来源manifest，包括冻结到本run `inputs/`的副本，
-仅作为provenance保留，不继承其引用的载荷。相同路径若也绑定为output，仍执行严格的本地child身份与owner校验。
+[`msplatform.execution.solver_review_retirement`](../../src/msplatform/execution/solver_review_retirement.py)只读核验既有完整退役收据，不再提供
+plan、apply、preserved-file repair、退役PowerShell wrapper或其他新载荷处置入口。公开API为
+`verify_retirement(run_dir, consumed_paths=None)`；只读CLI为
+`python -m msplatform.execution.solver_review_retirement --verify <retired-run>`。
+原`run_manifest.json`、科学终态、冻结输入和历史收据保持原字节，验证不调用Git、读取checkout、写入run或删除文件。
 
-同一入口也接受已结束成功或失败实验的 owner 明确退出：`-Owner <project>` 与
-`-OwnerAbandonmentReason "<完成用途及无人继续消费的具名原因>"`。此模式与 replacement/compatibility
-参数互斥，普通模式仅接受非Formal、manifest与summary一致的封存success/failed/interrupted solver_review；
-中断仅允许owner明确退出，superseded模式仍只接受success/failed；仍检查租约、活动下游依赖和精确载荷清单，
-保留全部小证据，不将实验退出冒称为被新run取代。待删除的本地重型文件继承manifest已封存身份，
-核对路径、类型和大小而不重复全文哈希；小证据仍校验内容。
-同run的局域子manifest仅在父manifest已封存该严格本地后代时继承；子终态、owner和小证据仍须一致，
-不从目录搜寻未封存manifest，子PA同样不重复全文哈希。已完整核验的外部input manifest仅作为来源记录保留，
-不继承其重载荷；外部output manifest仍拒绝，不能冒充本run的局域子运行。
-完成receipt标为`completed_experiment_payload_retired`，保留实际`target_terminal_status`，不将失败改为成功；由原`--verify`入口验证，原superseded模式及旧receipt语义不变。
+验证接受既有superseded与owner-completed收据，保留其原始`success/failed/interrupted/checkpoint`状态及适用的
+legacy initialization、compact stopped runtime和prepared GUI合同。它核对target身份、原manifest SHA、owner决定或
+替代run证据、精确removed/preserved清单、选定重型路径、多批收据链和实际不存在事实；替代run缺失或漂移、
+非终态／pending收据、owner冲突、已删载荷重现、保留文件缺失或身份变化均失败关闭。
+旧stopped-consumer与failed-payload-equivalence记录继续按原只读合同复核，不能借历史收据重新授权原生消费。
 
-已停止的compact checkpoint私有原生PA族仅可在同一owner入口显式提供
-`-RuntimeCheckpoint <manifest已封存的族清单> -ConfirmWritingStopped`后退出；普通checkpoint仍拒绝。
-族成员继承该小清单的既有身份，核对精确路径、大小和保护，不重哈希PA、不改原科学三件套。
-若用户已明确放弃仍引用此族的历史checkpoint，可用`-ApprovedStoppedConsumers <精确run数组>`逐项声明；
-owner须确认其writer及子进程均已停止，plan/receipt冻结各自小证据，apply及verify复核同一清单。
-该批准仅适用于本次目标；未列消费者、新消费者、身份漂移、租约和当前GUI继续阻塞。
-历史IOB保留但标为需重装配，不能将其称为仍可直接使用的交付。
-此checkpoint退役后以完整`--verify`通过的receipt沿原`seal-checkpoint`收尾实际light-evidence占用，
-仅该明确范围可解除原stopped-payload保留pin；不将checkpoint改为科学终态，也不放宽普通finalize-ready。
+多批验证从首份receipt起核对每份前序身份、remainder inventory及removed/preserved分区，最终removed字节为各批之和。
+首份receipt不被后续验证改写。容量生命周期若消费这些历史结果，只能调用同一只读验证器；原自动退役wrapper及其
+删除后reseal流程不再是活动入口。
 
-终态run经安装执行资源`invoke_solver_review_retirement.ps1 -Apply`退役且启用容量生命周期时，wrapper在同一租约内自动调用
-原`run_capacity_lifecycle --action finalize-ready`收尾；直接调用Python退役API时仍须显式收尾。
-收尾失败将非零退出并说明载荷已删、账本待恢复，此时只恢复容量收尾，不重复删除；checkpoint仍按上述专用`seal-checkpoint`路径处理。
-仅当普通`retention_actions.json`不存在时，
-该入口允许以原验证器通过的完整solver_review退役receipt作为处置完成证据；已有但损坏或未完成的普通receipt不得被替代。
-后续实际inventory、轻证据预算及无重载荷检查不变，不补造普通receipt，不改原科学终态或manifest。
-
-已明确停止写入、被更新 GUI 准备包取代的未飞行 `solver_review` checkpoint 可在同一
-`msplatform.execution.solver_review_retirement` plan/apply 入口显式提供 `--prepared-gui-checkpoint
---confirm-writing-stopped`。默认为 supersession：两端必须是 `checkpoint` manifest、
-`gui_replay_prepared` summary，以及具名 `native_gui_replay`、私有 Refine/IOB 未飞行合同；
-GUI Fly 和轨迹一致性标记必须为 false。两端须保留绑定的 GEM、IOB、连续编号 PA family 和
-冻结科学 source manifest 的身份，新包更新且项目/mode及声明兼容角色符合原合同。
-目标的重载荷沿用封存身份和精确大小，不为删除重新扫描 PA 内容；替代包仍完整复核。
-所有轻量文件、原三件套保留，普通下游依赖、容量租约和 current GUI source 保护继续适用。
-apply 仍必须在公共 HostExecutionLease 内执行；原 terminal 和 compact runtime 模式不接受此 summary 别名。
-同一 owner 也可在此显式 prepared GUI scope 下提供 `--owner` 和非空 `--owner-abandonment-reason`，
-明确放弃已停止且未飞行的准备包；此时不得提供 replacement 或兼容性声明，不推断替代包存在。
-目标仍须通过同一非 Formal、未飞行、停写、冻结库存与全部消费者/租约保护检查；仅删除原生重载荷，
-三件套、轻量证据和重建输入保留。收据沿用 `completed_experiment_payload_retired`，原科学状态保持 checkpoint。
-余量沿前述 `seal-stopped-payload` 原 owner/原保留理由闭合，不把 checkpoint 或 GUI 准备状态改称成功。
-
-apply前先在target内原子写入pending receipt，再按精确清单复核路径、常规文件类型和字节数后删除；
-重型载荷沿用已封存身份，不在删除时重复全文哈希。完成状态按上述模式写为`superseded_payload_retired`
-或`completed_experiment_payload_retired`；receipt保存完整清单、被删/保留集合、原manifest及适用的替代run绑定。
-原`run_manifest.json`保持不可变，但删除后不再代表当前磁盘完整性，也不得交给普通manifest verifier或
-下游消费者；只能用`--verify <retired-run>`验证“历史终态身份 + 明确被取代 + 重型载荷已退休”的新语义。
-pending receipt表示中断处置，必须人工恢复，不能当作完成或重新自动删除。
+默认验证检查全部保留文件；显式`consumed_paths`只核验所列保留文件及共同run身份，结果标为
+`scope=consumer_projection`，不证明未消费载荷完整。普通manifest verifier不能替代此历史语义：退役后的原manifest
+描述的是退役前库存，不再代表当前磁盘完整性。pending或损坏收据不能被当作完成，也不能触发任何自动恢复删除。
 
 ## 阶段复用
 

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -25,8 +24,10 @@ from msplatform.execution.run_capacity_lifecycle import (
     seal_checkpoint,
     reseal_retired_payload,
 )
-from msplatform.execution.solver_review_retirement import (
-    RECEIPT_NAME, apply_retirement, plan_retirement,
+from msplatform.execution.solver_review_retirement import RECEIPT_NAME
+from tests.contracts.test_solver_review_retirement import (
+    append_historical_retirement,
+    write_historical_retirement,
 )
 
 
@@ -173,11 +174,9 @@ class RunCapacityLifecycleTests(unittest.TestCase):
         register_writing(root, config)
         seal_checkpoint(root, config, owner="p", writing_stopped=True, retain_payload=True,
                         retention_reason="retain failed preparation evidence")
-        plan = plan_retirement(root, root, run, owner="p",
-                               owner_abandonment_reason="abandoned duplicate; original remains",
-                               selected_heavy_paths=["field.pa"] if additional_payload else None)
-        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "123"}):
-            apply_retirement(plan)
+        write_historical_retirement(
+            run, root, selected=["field.pa"] if additional_payload else None,
+        )
         return run, config
 
     def test_failed_retirement_finalizes_without_fabricating_retention_receipt(self) -> None:
@@ -297,11 +296,8 @@ class RunCapacityLifecycleTests(unittest.TestCase):
             before_ledger = load_capacity_ledger(root)
             before = {name: (run / name).read_bytes() for name in (
                 RECEIPT_NAME, "run_config.json", "summary.json", "run_manifest.json")}
-            plan = plan_retirement(root, root, run, owner="p",
-                owner_abandonment_reason="second field no longer needed", selected_heavy_paths=["second.pa"])
-            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "123"}):
-                apply_retirement(plan)
-            # Deletion does not subtract guessed bytes from the owner ledger.
+            append_historical_retirement(run, root, ["second.pa"])
+            # Constructing historical evidence does not update the owner ledger.
             self.assertEqual(load_capacity_ledger(root), before_ledger)
             expected = sum(p.stat().st_size for p in run.rglob("*") if p.is_file())
             result = seal_checkpoint(root, config, **options)
@@ -365,8 +361,7 @@ class RunCapacityLifecycleTests(unittest.TestCase):
         self._check_prepared_gui_retirement_remainder(owner_exit=True)
 
     def _check_prepared_gui_retirement_remainder(self, *, owner_exit: bool) -> None:
-        # Reuse the real prepared/unflown family fixture and actual retirement,
-        # rather than fabricating a successful receipt or mocking its verifier.
+        # Reuse the explicit prepared/unflown historical fixture, not a producer.
         from tests.contracts.test_solver_review_retirement import SolverReviewRetirementTest
         fixture = SolverReviewRetirementTest()
         fixture.setUp()
@@ -391,10 +386,10 @@ class RunCapacityLifecycleTests(unittest.TestCase):
                       retention_reason="retain user workbench")
         seal_checkpoint(root, config, **kwargs)
         original_entry = dict(load_capacity_ledger(root)["objects"][0])
-        plan = (fixture._owner_plan(prepared_gui_checkpoint=True, writing_stopped=True)
-                if owner_exit else fixture._gui_plan())
-        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "123"}):
-            apply_retirement(plan)
+        fixture.retire(
+            prepared_gui=True,
+            replacement=None if owner_exit else fixture.replacement,
+        )
         before = {str(path.relative_to(run)): path.read_bytes() for path in run.rglob("*") if path.is_file()}
         with self.assertRaisesRegex(ValueError, "not writing or already sealed"):
             seal_checkpoint(root, config, **{**kwargs, "retention_reason": "different decision"})
@@ -473,7 +468,7 @@ class RunCapacityLifecycleTests(unittest.TestCase):
                 self.assertEqual(files_before, {p.name: p.read_bytes() for p in run.iterdir() if p.is_file()})
 
     def retired_checkpoint_runtime_fixture(self, root: Path) -> tuple[Path, Path]:
-        """Use the real owner chain on a tiny sealed private runtime family."""
+        """Construct a tiny sealed private runtime family as historical evidence."""
         run, config = self.fixture(root, "20260101_000000__sim__simion__checkpoint")
         document = json.loads(config.read_text())
         document.update(schema_version=2, run_id=run.name, project="p", mode="runtime_iteration",
@@ -508,11 +503,7 @@ class RunCapacityLifecycleTests(unittest.TestCase):
         register_writing(root, config)
         seal_checkpoint(root, config, owner="p", writing_stopped=True, retain_payload=True,
                         retention_reason="private runtime retained for owner handoff")
-        plan = plan_retirement(root, root, run, owner="p",
-                               owner_abandonment_reason="old runtime experiment explicitly closed",
-                               runtime_checkpoint_path=checkpoint, writing_stopped=True)
-        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "123"}):
-            apply_retirement(plan)
+        write_historical_retirement(run, root, runtime_checkpoint=checkpoint)
         return run, config
 
     def test_retired_checkpoint_runtime_seals_light_without_terminalizing_or_reading_pa(self) -> None:
