@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 RF 原生 profile Store 接管（主线整合候选）
+
+Agent 14 的 `4899faae`、`c92900e1`、`9d63d71f`／主线 `cb9a81b1`、`8177fbe7`、`4344e7b7` 将五个 RF 原生 profile 的 finite COMSOL/SIMION、interface、mass-filter 和 campaign 步骤切到 `rf_native_transport`＋ArtifactStore；旧 `project_transport_launcher_support.ps1` 删除，PowerShell 仅保留科学 worker。Store 负责 package、来源保护、manifest、发布和恢复，旧容量 owner 调用退出；N700、原生出生／时钟、原场、整批恢复、`authorized_run_id` 与首错停派保持。stopped checkpoint 使用当前 `guard_historical_run` 扩展，不回读旧容量 owner。
+
+真实离仓 `test_installed_worker_resources` 两臂均 PASS：finite AnalyzeOnly 实际 worker／冻结资源／分析124.698s（作者轮），campaign DryRun 21.329s；主线核心组也均通过。主线核心262项首轮259 PASS、3 FAIL，恢复35项首轮33 PASS、2 FAIL；失败分别为旧 PA 函数截取、旧 AST 声明顺序／仓库 registry 期待，以及 PYTHONPATH 注入夹具不再被隔离 worker 接受。`c027104c` 只迁测试到当前安装布局，未改生产或科学断言；PA、两个 host-runtime 子例及正常 prepare 两个 family 子例后续全部 PASS（128.708s／210.267s），原失败保留不冒充首轮全绿。日志 `rf-store-main-core-4344e7b7.log`、`rf-store-main-recovery-4344e7b7.log`、`rf-runner-contract-fix-worktree-r2/r3.log`、`rf-comsol-normal-fixture-worktree.log`。CLOC 2.10 `674bb96b→c027104c`：total files +4、code +290，production files +2、code +301，tests files +2、code -11，unclassified=0；详见 `rf-store-main-c027104c-cloc.log`。未运行商业 COMSOL/SIMION、完整门禁或双安装。
+
 ### C2/C3 paired pulse Store 接管（主线整合候选）
 
 Agent 19 的 `8b44acb0`／主线 `202d6b90` 删除独立 `paired_accelerator_pulse.ps1` owner，新增 `workflows.paired_accelerator_pulse.store_workflow`，由 `standalone_native_store`＋`run_managed_stage` 唯一管理准备、原生执行、比较和恢复；科学 controller 保留原 IOB build/reopen、whole-unit Fly/replay、saved CPT、原ID／时钟及 inherited host lease，静态／saved CPT 模型以只读 OS guard 保护。旧独立入口和 paired `run_artifact_workflow` 注册删除，共享旧 owner／GC 留待其余消费者清零。
