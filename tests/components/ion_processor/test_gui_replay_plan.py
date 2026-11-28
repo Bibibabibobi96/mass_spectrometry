@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -264,6 +265,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.assertNotIn("extraction_force_audit",copied)
 
     def test_gui_limits_match_legacy_budget_without_copying_derived_budget(self) -> None:
+        from msplatform.workflows.ion_processor.gui_replay import _gui_profile, _native_execution_profile
         profile = json.loads((Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"/"config/runtime_profiles.json").read_text(encoding="utf-8"))
         profile["role"] = "ion_processor_execution_profiles"
         profile["profiles"][0]["limits"]["transient_run_directory_sample_interval_seconds"] = 17
@@ -283,17 +285,12 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.assertEqual(copied_profile.read_bytes(), profile_path.read_bytes())
         for path,record in source_records.items():
             self.assertEqual(file_record(path),record)
-        powershell = shutil.which("pwsh")
-        if not powershell:
-            self.skipTest("PowerShell 7 unavailable for the GUI limits projection")
-        script = (Path(__file__).resolve().parents[3]/"src/msplatform/backends/simion/resources/ip_prepare_gui_replay.ps1").read_text(encoding="utf-8")
-        projection = script[script.index(" $limits=$profile.limits"):script.index(" $runConfig=Get-Content")]
+        selected = _gui_profile(self.baseline)
+        execution = _native_execution_profile(selected)
         committed = profile["profiles"][0]["gui_preparation_committed_new_bytes"]
-        command = f"$profile=(Get-Content -Raw -LiteralPath '{copied_profile}'|ConvertFrom-Json).profiles[0];$guiCommitted=[long]{committed};" + projection + ";$limits|ConvertTo-Json -Compress"
-        result = subprocess.run([powershell,"-NoProfile","-NonInteractive","-Command",command],
-                                cwd=self.run,capture_output=True,text=True,encoding="utf-8",check=False,timeout=20)
-        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertEqual(json.loads(result.stdout),dict(old_limits,transient_run_directory_bytes=committed))
+        self.assertEqual(execution["limits"], dict(old_limits, transient_run_directory_bytes=committed))
+        self.assertEqual(execution["native_field_query_memory_bytes"],
+                         profile["profiles"][0]["native_field_query_memory_bytes"])
 
     def test_prepare_never_clones_native_baseline_family(self) -> None:
         plan = prepare_replay(self.run, self.baseline)
@@ -341,7 +338,9 @@ class GuiReplayPlanTests(unittest.TestCase):
         from msplatform.backends.simion.ip_gui_replay import _verify_active_gui_receipts
         project = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
         config = {name: json.loads((project / "config" / (name + ".json")).read_text(encoding="utf-8"))
-                  for name in ("baseline", "numerics", "source")}
+                  for name in ("numerics", "source")}
+        config["baseline"] = {"gas": {"mass_amu": 28, "temperature_k": 300,
+            "cross_section_m2": 2.27e-18, "mean_free_path_mm": -1}}
         config["source"]["particle_count"] = 1  # Synthetic receipt contract, no ion flight.
         self.prepare_native()
         (self.run / "simion/events.csv").write_bytes((self.baseline / "simion/events.csv").read_bytes())
@@ -511,6 +510,22 @@ class GuiReplayPlanTests(unittest.TestCase):
         with patch("msplatform.execution.solver_review_retirement.verify_retirement", side_effect=ValueError("receipt invalid")):
             with self.assertRaisesRegex(ValueError, "receipt invalid"):
                 validate_baseline_for_private_gui(self.baseline)
+
+    def test_store_baseline_guard_blocks_writes_and_rejects_tamper(self) -> None:
+        from contextlib import ExitStack
+        from msplatform.workflows.ion_processor.gui_replay import _guard_baseline
+        source = self.baseline / "simion/samples.csv"
+        with ExitStack() as guards:
+            _guard_baseline(guards, self.baseline)
+            with self.assertRaises(PermissionError):
+                source.write_bytes(b"blocked baseline writer")
+        original = source.read_bytes()
+        source.write_bytes(original + b" ")
+        try:
+            with ExitStack() as guards, self.assertRaisesRegex(AssertionError, "byte count"):
+                _guard_baseline(guards, self.baseline)
+        finally:
+            source.write_bytes(original)
 
     def test_local_pa0_mutation_is_explicit_and_source_stays_intact(self) -> None:
         source = (self.baseline / "simion/processor.pa0").read_bytes()
@@ -726,6 +741,184 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.assertFalse(result["repeated_fly_comparisons"][0]["sampled_trajectory"]["passed"])
         self.assertTrue(result["repeated_fly_comparisons"][1]["sampled_trajectory"]["passed"])
         self.assertFalse(result["gui_visual_review"])
+
+    def _install_store_profile(self) -> None:
+        project = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
+        registry = json.loads((project / "config/runtime_profiles.json").read_text(encoding="utf-8"))
+        registry["role"] = "ion_processor_execution_profiles"
+        profile = registry["profiles"][0]
+        profile.update(committed_new_bytes=64 * 1024**2,
+                       gui_preparation_committed_new_bytes=64 * 1024**2)
+        profile["limits"]["transient_run_directory_bytes"] = 64 * 1024**2
+        (self.baseline / "inputs/execution_profiles.json").write_text(
+            json.dumps(registry), encoding="utf-8")
+        self.publish_manifest()
+
+    def _store_context(self, root: Path):
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        powershell = shutil.which("pwsh")
+        if not powershell:
+            self.skipTest("PowerShell 7 required for managed inert native process")
+        simion = root / "simion.exe"
+        simion.write_bytes(b"inert executable identity; replaced before launch")
+        return ExecutionContext(workspace=root / "workspace",
+            python_executable=Path(sys.executable), powershell_executable=Path(powershell),
+            tools={"simion": simion}, host_state_path=root / "host.sqlite3",
+            policy_path=resource_path("host_resource_policy.json"),
+            execution_root=root / "aliases")
+
+    def _invoke_store_prepare(self, context, store, *, interrupt_publication=False,
+                              interrupt_seal=False):
+        from msplatform.execution.run_session import RunSession
+        from msplatform.workflows.ion_processor import gui_replay
+        root = Path(self.temporary.name)
+        native_script = root / "inert_gui_native.ps1"
+        commands = ["$ErrorActionPreference='Stop'", "$run=$env:MASS_SPECTROMETRY_RUN_DIRECTORY"]
+        for suffix in ["#", *map(str, range(16)), "-surf"]:
+            commands.append(f"[IO.File]::WriteAllText((Join-Path $run 'simion/processor.pa{suffix}'),'inert {suffix}')")
+        commands.extend([
+            "[IO.File]::WriteAllText((Join-Path $run 'simion/processor.iob'),'inert IOB')",
+            "[IO.File]::WriteAllText((Join-Path $run 'logs/refine.log'),'Fast adjust Refining completed')",
+            "[IO.File]::WriteAllText((Join-Path $run 'logs/workbench.log'),'ION_PROCESSOR_WORKBENCH=PASS')",
+        ])
+        native_script.write_text("\n".join(commands) + "\n", encoding="utf-8")
+        calls = []
+        real_run = RunSession.run_process
+        def inert_process(session, operation_id, **kwargs):
+            calls.append(operation_id)
+            arguments = list(kwargs["arguments"])
+            arguments[arguments.index("-File") + 1] = str(native_script)
+            return real_run(session, operation_id, **dict(kwargs, arguments=arguments))
+        patches = [patch.object(RunSession, "run_process", new=inert_process),
+                   patch("msplatform.execution.owner.enter_capacity_session",
+                         side_effect=AssertionError("legacy capacity session must not be selected"))]
+        if interrupt_publication:
+            real_replace = os.replace
+            def interrupted(source, destination):
+                if (Path(source).is_relative_to(store.root / "work")
+                        and Path(destination).is_relative_to(store.root / "runs")):
+                    raise OSError("GUI_PUBLICATION_SENTINEL")
+                return real_replace(source, destination)
+            patches.append(patch("msplatform.storage.store.os.replace", side_effect=interrupted))
+        if interrupt_seal:
+            original_inplace = store.inplace_asset
+            def inplace(*args, **kwargs):
+                from contextlib import contextmanager
+                original = original_inplace(*args, **kwargs)
+                @contextmanager
+                def wrapped():
+                    with original as (identity, destination, claim, seal):
+                        def interrupted_seal(**seal_kwargs):
+                            raise OSError("GUI_STAGE_SEAL_SENTINEL")
+                        yield identity, destination, claim, interrupted_seal
+                return wrapped()
+            patches.append(patch.object(store, "inplace_asset", new=inplace))
+        self.native_calls = calls
+        started = []
+        try:
+            for apply in patches:
+                apply.start()
+                started.append(apply)
+            result = gui_replay.prepare_gui_replay(context=context, artifact_store=store,
+                run_id="20261128_120000__test__simion__gui-store", baseline_run=self.baseline)
+        finally:
+            for apply in reversed(started):
+                apply.stop()
+        return result
+
+    def test_store_prepare_finalize_and_idempotent_recovery_preserve_sources(self) -> None:
+        from msplatform.storage import ArtifactStore
+        from msplatform.workflows.ion_processor import gui_replay
+        self._install_store_profile()
+        root = Path(self.temporary.name)
+        context = self._store_context(root)
+        store = ArtifactStore(root / "store")
+        baseline_before = {path.relative_to(self.baseline): path.read_bytes()
+                           for path in self.baseline.rglob("*") if path.is_file()}
+        prepared = self._invoke_store_prepare(context, store)
+        self.assertEqual(prepared["status"], "success")
+        self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
+        prepared_run = Path(prepared["replay_run_path"])
+        summary = json.loads((prepared_run / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["preparation_status"], "gui_replay_prepared")
+        self.assertTrue(summary["writers_stopped"])
+        self.assertFalse(gui_replay.recover_gui_stage(artifact_store=store,
+            native_stage_asset_id=prepared["native_stage_asset_ids"][0], context=context)["recovered"])
+        self.assertFalse(gui_replay.recover_gui_publication(artifact_store=store,
+            store_run_id=prepared["store_run_id"])["recovered"])
+        prepared_before = {path.relative_to(prepared_run): path.read_bytes()
+                           for path in prepared_run.rglob("*") if path.is_file()}
+        with store.claim_verified(prepared["native_stage_asset_ids"][0]):
+            pass
+        writable = root / "writable-replay"
+        shutil.copytree(prepared_run, writable)
+        for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
+            (writable / relative).write_bytes((self.baseline / relative).read_bytes())
+        def measured(run):
+            value = dict(schema_version=1, role="ion_processor_functional_summary",
+                         status="success", functional_status="functional_pass",
+                         source_profile="functional")
+            (run / "summary.json").write_text(json.dumps(value), encoding="utf-8")
+            return value
+        with patch("msplatform.workflows.ion_processor.analysis.analyze", side_effect=measured):
+            finalized = gui_replay.finalize_gui_replay(context=context, artifact_store=store,
+                replay_run=writable, run_id="20261128_120100__test__simion__gui-store-final")
+        self.assertEqual(finalized["status"], "success")
+        final_run = Path(finalized["replay_run_path"])
+        comparison = json.loads((final_run / "results/gui_comparison.json").read_text(encoding="utf-8"))
+        self.assertTrue(comparison["numerical_equivalence"])
+        self.assertFalse(comparison["gui_visual_review"])
+        final_plan = json.loads((final_run / "inputs/gui_replay_plan.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(Path(record["path"]).is_relative_to(final_run)
+                            for record in final_plan["local_native_pa_records"]),
+                        (final_run, final_plan["local_native_pa_records"]))
+        self.assertEqual({path.relative_to(self.baseline): path.read_bytes()
+                          for path in self.baseline.rglob("*") if path.is_file()}, baseline_before)
+        self.assertEqual({path.relative_to(prepared_run): path.read_bytes()
+                          for path in prepared_run.rglob("*") if path.is_file()}, prepared_before)
+        self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
+        self.assertFalse(gui_replay.recover_gui_stage(artifact_store=store,
+            native_stage_asset_id=finalized["native_stage_asset_ids"][0], context=context)["recovered"])
+        self.assertFalse(gui_replay.recover_gui_publication(artifact_store=store,
+            store_run_id=finalized["store_run_id"])["recovered"])
+        self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
+
+    def test_interrupted_store_publication_recovers_without_native_rerun(self) -> None:
+        from msplatform.storage import ArtifactStore
+        from msplatform.workflows.ion_processor import gui_replay
+        self._install_store_profile()
+        root = Path(self.temporary.name)
+        context = self._store_context(root)
+        store = ArtifactStore(root / "store")
+        with self.assertRaisesRegex(OSError, "GUI_PUBLICATION_SENTINEL") as caught:
+            self._invoke_store_prepare(context, store, interrupt_publication=True)
+        store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
+                        if note.startswith("IP GUI Store run_id: "))
+        self.assertEqual(store.run_status(store_id)["publication_status"], "publishing")
+        self.assertTrue(gui_replay.recover_gui_publication(
+            artifact_store=store, store_run_id=store_id)["recovered"])
+        self.assertFalse(gui_replay.recover_gui_publication(
+            artifact_store=store, store_run_id=store_id)["recovered"])
+        self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
+
+    def test_interrupted_stage_seal_recovers_without_native_rerun(self) -> None:
+        from msplatform.storage import ArtifactStore
+        from msplatform.workflows.ion_processor import gui_replay
+        self._install_store_profile()
+        root = Path(self.temporary.name)
+        context = self._store_context(root)
+        store = ArtifactStore(root / "store")
+        with self.assertRaisesRegex(OSError, "GUI_STAGE_SEAL_SENTINEL") as caught:
+            self._invoke_store_prepare(context, store, interrupt_seal=True)
+        asset_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
+                        if note.startswith("IP GUI native stage asset_id: "))
+        self.assertEqual(store.asset_status(asset_id)["state"], "publishing")
+        self.assertTrue(gui_replay.recover_gui_stage(artifact_store=store,
+            native_stage_asset_id=asset_id, context=context)["recovered"])
+        self.assertFalse(gui_replay.recover_gui_stage(artifact_store=store,
+            native_stage_asset_id=asset_id, context=context)["recovered"])
+        self.assertEqual(self.native_calls, [gui_replay.PREPARATION_OPERATION])
 
     def test_overlap_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "nonoverlapping"):

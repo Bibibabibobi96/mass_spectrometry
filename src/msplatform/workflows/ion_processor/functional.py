@@ -214,12 +214,10 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
 def main() -> None:
     """Single workflow boundary for preparation and solver-output analysis."""
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("prepare","adopt-native-field","analyze","prepare-replay","finalize-replay","prepare-dispatch","prepare-continuation","prepare-partial-continuation","restore-partial-batches","materialize-batches","merge-batches","publish-manifest","compare-extraction-study","compare-geometry-study"))
+    parser.add_argument("action",choices=("prepare","adopt-native-field","analyze","prepare-dispatch","prepare-continuation","prepare-partial-continuation","restore-partial-batches","materialize-batches","merge-batches","publish-manifest","compare-extraction-study","compare-geometry-study"))
     parser.add_argument("--run",required=True,type=Path)
     parser.add_argument("--simion-dir",type=Path)
     parser.add_argument("--baseline-run",type=Path)
-    parser.add_argument("--manual-gui-confirmed",action="store_true")
-    parser.add_argument("--repeat-fly-count",type=int,choices=(1,2),default=1)
     parser.add_argument("--native-field-run",type=Path)
     parser.add_argument("--batch-plan",type=Path)
     parser.add_argument("--native-pa0-record",type=json.loads,help=argparse.SUPPRESS)
@@ -270,20 +268,6 @@ def main() -> None:
         from msplatform.workflows.ion_processor.analysis import analyze
         result=analyze(args.run); print(json.dumps(result));
         if result["status"] != "success": raise SystemExit(2)
-    elif args.action=="prepare-replay":
-        from msplatform.backends.simion.ip_gui_replay import prepare_replay
-        if args.baseline_run is None: parser.error("prepare-replay requires --baseline-run")
-        print(json.dumps(prepare_replay(args.run,args.baseline_run,args.repeat_fly_count)))
-    else:
-        from msplatform.backends.simion.ip_gui_replay import finalize_replay
-        from msplatform.workflows.ion_processor.analysis import analyze
-        result=finalize_replay(args.run,args.manual_gui_confirmed,analyzer=analyze)
-        config=read_json(args.run/"run_config.json")
-        config["parameters"]["manual_gui_confirmed"]=args.manual_gui_confirmed
-        write_json(args.run/"run_config.json",config)
-        print(json.dumps(result))
-        if result["measured_functional_status"] not in {"functional_pass","exploration_pass"}:
-            raise SystemExit(2)
 
 if __name__=="__main__":
     main()

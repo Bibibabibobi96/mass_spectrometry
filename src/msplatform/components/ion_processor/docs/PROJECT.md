@@ -18,6 +18,21 @@ Store父run与native stage分别保留其实际身份；科学run ID仍绑定原
 Changed的卫生、文本、文档、开发标准和Ruff阶段通过；三个大型合同组仍被未修改的OA/SIMION迁移夹具
 Store-scope及错误文本问题阻断，因此本轮不声明Changed或全仓安装验收通过。
 
+## C 生命周期切片：IP GUI replay Store
+
+GUI准备与终态分析由`python -m msplatform.workflows.ion_processor.gui_replay`显式消费ExecutionContext和ArtifactStore；
+旧两个PowerShell owner及`functional.py`的`prepare-replay/finalize-replay`旁路已删除。新workflow复用
+`standalone_native_store/run_managed_stage`，原生科学资源只保留GEM→Refine→IOB→场查询和原4 GiB查询准入，
+不再调用旧容量会话、run package、manifest writer或`run_capacity_lifecycle`收尾。
+
+baseline轻量投影、只读`verify_retirement`、原GEM/程序/源/时钟、私有场族及分析比较算法保持；实际消费文件由OS guard
+阻止写入和替换。准备stage封存后不可原地Fly，用户在独立可写副本中操作；`finalize`以新run ID发布已停止副本的
+终态Store stage，不修改准备资产或baseline。stage/publication恢复只调用公共Store恢复，不重放科学动作。
+本轮仅执行求解器无关及inert真实进程软件验证，不启动SIMION、手动GUI或新科学资格；61项GUI规划/生命周期/正反/恢复回归及
+34项受影响的公共manifest合同测试通过，Ruff、PowerShell parser和文档StructureOnly通过。
+真实Store夹具覆盖准备与终态成功、source写拒绝/篡改、stage seal及父发布中断恢复和幂等；恢复未增加原生调用。
+完整命令与边界见[SIMION](SIMION.md#gui准备与批处理区别)。
+
 IP functional and GUI-replay Python consumers now share the explicit run-root context for both
 installed source (`src` plus root) and frozen closures. Direct `PYTHONPATH` assignment and checkout
 working-directory fallback are absent from those launchers; native path environments, recovery,
@@ -76,8 +91,8 @@ The precise fields from the earlier public CI failure were not retained in its l
 new failures report their differences without masking the primary assertion.
 
 本项目拥有HP／LP拓扑、RF驱动、气体与碰撞、捕获／转运／聚集／抬升／正交引出时序及独立验收。
-The P4 replay wrappers now call the canonical installed run-capacity lifecycle, and batching no longer
-imports an unused recovery alias. The original functional module passed all 38 tests after migration;
+The former P4 replay wrappers have been retired in favor of the current Store entry above; batching no longer
+imports an unused recovery alias. The original functional module passed all 38 tests after that earlier migration;
 this does not rerun GUI replay, Refine, Fly or qualify a new source/field model.
 公共收尾故障矩阵归common owner；`tests/components/ion_processor/test_owner_finalization_recovery.py`仅保留原CLI恢复与未知writer接线，避免重复执行完整公共矩阵。
 工作台运行资源冻结显式传递现有保留分类器，覆盖原大 PA 占位种子；未分类大输入仍拒绝，

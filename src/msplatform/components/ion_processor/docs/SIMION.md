@@ -159,26 +159,49 @@ HP入口按论文2 mm钢孔解释为圆孔直径；LP outer以中心4 mm、端�
 
 ## GUI准备与批处理区别
 
-唯一入口为`src/msplatform/backends/simion/resources/ip_prepare_gui_replay.ps1`，从明确、完整核验的baseline创建独立`solver_review`准备run。
+唯一生命周期入口为`python -m msplatform.workflows.ion_processor.gui_replay`。`prepare`从明确、完整核验的baseline创建独立
+`solver_review` Store stage，要求显式execution environment、profile、workspace和`--artifact-root`；旧
+`ip_prepare_gui_replay.ps1`与`ip_finalize_gui_replay.ps1`已删除，无转发入口。Python组合现有
+`standalone_native_store`与`run_managed_stage`，`ip_gui_replay_native.ps1`只执行原生科学命令，不建立容量会话、run package或终态。
 `msplatform.backends.simion.ip_gui_replay`精确复制baseline冻结的GEM、source、HS1、RF、drive、builder和runtime；
 不复制、哈希或向供应商重新打开baseline原生PA族。具名轻量消费投影仅核验实际所需的配置JSON、GEM、
 冻结程序/源、summary、events、samples及canonical状态；原manifest中的PA记录仅作历史来源，不声称重新核验。
 如baseline具有历史公共owner-retirement收据，先调用只读公共`verify_retirement`核验完整收尾及保留库存，再核验所需记录，
-并绑定receipt身份。未退役来源也只消费该明确子集；新族成员由冻结projection电极ID派生，不要求旧PA仍在位。
-新summary区分canonical `status=success/failed`与物理`functional_status`；历史格式只按其原资格解释。
+并绑定receipt身份。准备和分析期间由OS source guard保持这些实际消费字节不可写、不可替换；未退役来源也只消费该明确子集。
+新族成员由冻结projection电极ID派生，不要求旧PA仍在位。新summary区分canonical `status=success/failed`、
+`preparation_status=gui_replay_prepared`与物理`functional_status`；历史checkpoint格式只按其原资格解释。
 
-该入口通过公共容量和SIMION租约串行执行GEM→Refine→官方IOB builder→只读原生场查询，
-保留`.pa-surf`及完整新私有族、Refine日志、实际vendor姿态检查和IOB身份，最后发布checkpoint。
+准备stage通过Store受管进程及内部SIMION租约串行执行GEM→Refine→官方IOB builder→只读原生场查询，
+保留`.pa-surf`及完整新私有族、Refine日志、实际vendor姿态检查和IOB身份，随后证明writer停止并封存。
 不调用Fly，不操作GUI；Load/Fly及视觉确认由用户进行。它不使用仅支持surface=none的standalone导出，
-也不把旧raw family复制改名冒充新构建。新私有PA0允许用户工作台保存，编号响应与fractional surface身份单独记录。
+也不把旧raw family复制改名冒充新构建。准备stage封存后不可原地修改；用户先复制其run到独立可写目录，
+在副本中Load/Fly并关闭全部writer。`finalize --replay-run <可写副本> --run-id <新run>`在只读guard下复制该已停止副本，
+以新身份执行原分析和比较并发布终态Store stage，不重开准备资产或改写baseline。新私有PA0允许用户工作台保存，
+编号响应与fractional surface身份单独记录；终态复制的是本次GUI副本自己的场族，不是baseline PA。
 
-默认runtime逐字节来自baseline，不消费工作树runtime；只有显式RepeatFlyCount=2才追加可追溯编排，
+```powershell
+python -m msplatform.workflows.ion_processor.gui_replay prepare `
+  --run-id <准备run> --baseline-run <终态baseline> --repeat-fly-count 1 `
+  --execution-environment <deployment.json> --environment-profile <profile> `
+  --workspace <workspace> --artifact-root <store>
+# 将返回的replay_run_path复制到独立可写目录，在其中手动Load/Fly并关闭SIMION。
+python -m msplatform.workflows.ion_processor.gui_replay finalize `
+  --replay-run <可写副本> --run-id <新的终态run> --manual-gui-confirmed `
+  --execution-environment <deployment.json> --environment-profile <profile> `
+  --workspace <workspace> --artifact-root <store>
+```
+
+只有真实手动GUI确认后才传`--manual-gui-confirmed`。发布中断时以原`--native-stage-asset-id`调用`recover-stage`，
+父run发布中断时以原`--store-run-id`调用`recover-publication`；二者只重放Store收尾，不重放准备、Refine、Fly或分析。
+活writer、active binding、缺件和篡改均失败关闭；已ready对象重复恢复保持幂等。
+
+默认runtime逐字节来自baseline，不消费工作树runtime；只有显式`--repeat-fly-count 2`才追加可追溯编排，
 准备动作本身始终不执行Fly。配置仅重定位私有场和seed路径，物理参数、源6D与绝对RF时钟保持冻结。
 工作台使用新run的绝对路径保存IOB与载入FLY2，避免`wb:load`改变CWD后误写来源目录。
 builder不做Fast Adjust；运行时由冻结动态回调驱动电压。
 
 冻结profile中的GUI承诺仅覆盖私有求场、日志和IOB准备，不包含用户Fly后可能增长数GiB的TRJ轨迹。
-checkpoint只表示准备完成，不表示GUI视觉通过、轨迹等价或功能验收。重新Refine和随机碰撞条件下不预设逐轨迹相同；
+`preparation_status`只表示准备完成，不表示GUI视觉通过、轨迹等价或功能验收。重新Refine和随机碰撞条件下不预设逐轨迹相同；
 后续比较只能报告实测差异。只有用户真实手动确认，才可记录`gui_visual_review=true`。
 
 若baseline声明原生场诊断，准备结束默认生成`results/native_field_preparation_comparison.json`，
