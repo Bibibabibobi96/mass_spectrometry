@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C7 最小 native 验收输入盘点（未执行）
+
+只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
+
+气体／公共接线可另选一个真实 saved-field RF–IP 或 IP–MR 小例覆盖 canonical N₂/HS1，不另跑独立 IP／RF–IP／IP–MR 全矩阵。双锥 SDS 因 N₂与0.364 nm绑定变化，应以显式非零压力小母群＋已有静电场做一次真实 Fly；目前只找到历史N100来源，没有现成小N作者，不能静默启动完整CFD+N100。最终顺序为固定SHA→双普通安装／Repository→真实小例→同版复用与逐粒子状态核对；C0五点残差已完成且不设新阈值，不优化收集率。当前未启动任何新 native，历史证据路径和完整边界见 Agent 27 只读回执。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
