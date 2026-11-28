@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 solver-review 写入退役（主线整合候选）
+
+Agent 23 的 `01eab7c8`／主线 `81b4fe14` 将 `solver_review_retirement` 收敛为历史收据只读验证及 `--verify`，删除 plan/apply/repair、producer-only helpers 和 `invoke_solver_review_retirement.ps1`。验证测试直接构造明确的历史 retired receipts，保留 full/consumer、多批链、supersession、GUI/stopped runtime、nested manifest、完整性负例及路径重现检查；历史收据和 `docs/history` 字节未改。
+
+主线 retirement/lifecycle/shared contracts、MR static-field binding 与依赖闭包共186项全部 PASS（407.401s），日志 `solver-review-readonly-main-81b4fe14.log`。当前生产仅剩 `run_downstream_workpoint_iteration.ps1` 的已知 mutating-wrapper 调用，由 MR candidate 后续迁移关闭，故本项不冒充 CA19 全仓完成。CLOC 2.10 `095c4e47→81b4fe14`：total files -1、code -3150，production code -1159，tests code -1991，unclassified=0；详见 `solver-review-readonly-main-cloc.log`。未运行商业 native、完整门禁或双安装。
+
 ### C3 RF 原生 profile Store 接管（主线整合候选）
 
 Agent 14 的 `4899faae`、`c92900e1`、`9d63d71f`／主线 `cb9a81b1`、`8177fbe7`、`4344e7b7` 将五个 RF 原生 profile 的 finite COMSOL/SIMION、interface、mass-filter 和 campaign 步骤切到 `rf_native_transport`＋ArtifactStore；旧 `project_transport_launcher_support.ps1` 删除，PowerShell 仅保留科学 worker。Store 负责 package、来源保护、manifest、发布和恢复，旧容量 owner 调用退出；N700、原生出生／时钟、原场、整批恢复、`authorized_run_id` 与首错停派保持。stopped checkpoint 使用当前 `guard_historical_run` 扩展，不回读旧容量 owner。
