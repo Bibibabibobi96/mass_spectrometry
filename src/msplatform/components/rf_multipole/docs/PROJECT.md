@@ -4,6 +4,27 @@ RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatfor
 
 本轮退役收敛的三变体公开前置（发布、GEM 同步、L0/L1 合同及 65 个 PowerShell 文件语法）通过。完整 Static 在 2059.375 秒执行 353 个父测试／598 条记录，结果为 583 条成功、10 条失败、5 条错误，不能记为通过；其中迁移路径、runner 名称、隔离依赖及 Mathieu 环境问题对应的 12 个原失败父测试随后分别复验通过。`test_runner_host_permission_lifecycle_without_solver` 的两个 runner 子用例仍因 Host 准入停滞超时；不含 RF runner 的最小 Host 准入诊断也停滞，故保留为共享执行层待办而非 RF 功能失败。未执行原生 Refine/Fly，完整 Static 的最终全绿验收仍开放。
 
+## RF native ArtifactStore transport
+
+五个活动 execution-profile 原生步骤现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
+interface COMSOL／SIMION 和 SIMION mass-filter。Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、
+manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。
+旧 `project_transport_launcher_support.ps1` 已删除，五 worker 不再调用 `New-RunPackage`、capacity session 或私有
+finalization／recovery。campaign 的只读状态、diff 和 dry-run 保留直接检查，实际执行经 `campaign` 子命令；
+campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-solver`。这些变化不重写历史 owner 证据。
+
+迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
+field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。真实 COMSOL／SIMION、GUI/CAD
+和科学资格不由本次软件接线迁移授予。
+
+本轮 campaign/runtime/family 87 项及执行编译、架构、SIMION runner 来源与 Store 生命周期 121 项分组测试通过。
+后续定向回归覆盖 normal prepare 两个分支、owner/Store 成功与科学失败、worker 失败、seal 恢复幂等、源防写、
+manifest 独立复核、resume 篡改拒绝、interface 后继分析、COMSOL 分析恢复和冷提取、SIMION 批恢复及首错停派。
+interface 全链最终 90.371 秒通过；COMSOL 分析成功/resume 107.844 秒、科学负结果 102.064 秒、源不匹配与绘图失败
+两项 190.834 秒、冷提取 21.355 秒分别通过。RF 全资源 PowerShell parser、改动 Python Ruff、profile JSON 和 scoped
+diff 检查通过。未运行完整 Changed、商业 COMSOL/SIMION native、GUI/CAD 或 Formal；早期失败和中断日志不记为通过，
+仅由上述最终定向结果闭合其对应路径。
+
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 
 SelectedTestModules now validates the current `tests.components.rf_multipole_ion_optics` root rather than the retired `tests.projects` namespace. The isolated verifier fixture carries the actual execution package, and the field-solve fixture supplies the workspace host-state context used by the real branch. Nine affected verifier/field-solve tests passed in 121.030 seconds, including valid changed modules, duplicate/foreign-module refusal and failure propagation. This is software-selection evidence only; no native run or qualification is added.
@@ -286,13 +307,13 @@ RF 软件回归的恢复夹具在使用私有主机资源库时隔离调用者�
 
 RF SIMION 继承 host grant 时仍核验原 token，但 completion 记录实际子任务退出结果（继承许可没有独立 release transaction）；许可事实未知时拒绝发布，重复收尾不再次释放。该接线修复不授予物理资格。
 
-finite COMSOL 正常无碰撞 CLI 已接公共 PowerShell owner：原生前持久化 run 外小 Result、request 和实际容量会话，
-收尾使用 COMSOL wrapper 真实 PID／起时／退出和 host release receipt。原命令 `-ResumeFinalization -RunId`
-仅恢复原收尾，不重新解析科学输入或启动原生；明确路径及限制见[COMSOL说明](COMSOL.md#finite-原-cli-的收尾恢复)。
-源／求场／分析主错误与收尾错误分别保留；未知 writer／release 不释放保护。旧 run 若缺原始冻结 owner 事实，
+finite COMSOL 正常无碰撞公开入口现为 `python -m msplatform.workflows.rf_native_transport finite-comsol`。
+Python ArtifactStore 在原生前建立 package、request、容量承诺与输入保护，内部 PowerShell worker 继续提供 COMSOL wrapper
+真实 PID／起时／退出和 host release receipt。Store 发布中断使用 `resume --asset-id <资产ID> -RunId <原runID>`，
+仅恢复 Store seal／publish，不重新解析科学输入或启动 worker；明确路径及限制见[COMSOL说明](COMSOL.md#finite-的-store-执行与已解数据分析)。
+源／求场／分析主错误与收尾错误分别保留；未知 writer／release 不释放保护。旧 run 若缺 Store 身份，
 不会用当前默认值补造恢复资格。薄软件回归不等于真实求解、GUI 或科学资格；其他 COMSOL workflow 不由此自动获得恢复能力。
-无碰撞[正常COMSOL入口](../../../workflows/resources/run_finite_3d_transport.ps1)可用
-`-AnalyzeOnly -ParentManifestPath <原run_manifest.json> -EngineeringBudgetPath <分析自有预算> -PythonExe <正式解释器>`创建新analysis owner。
+无碰撞 Store 入口可用 `-AnalyzeOnly -ParentManifestPath <原run_manifest.json> -EngineeringBudgetPath <分析自有预算>`创建新analysis owner。
 父run须有完整manifest绑定events、两组canonical state及冻结design/source/numerics/evidence；
 通过原owner共享reader和SourceReferences保护原CSV，新run执行同一metrics／出口图／证据评价及公共收尾函数。
 准入还绑定原native report、原public prepared entrypoint、comsol_task及其code_inventory。当前完整export记录
@@ -345,11 +366,11 @@ compact 指标与出口诊断只消费状态和摘要。
 PA basis identity、Fly 物理投影和源状态也冻结进运行输入；逐批源生成器及其共享依赖由 code inventory 绑定。
 finite 3D、interface readiness 与 mass-filter 的正式批次通过公共 `Invoke-SimionBatchPhase` 统一首批观察、重规划与派发；
 项目 owner 继续负责 IOB 准备、批输入和结果合并。
-`workflows/no_collision_transport/run_simion.ps1` 的 `-ContinuationPredecessorManifestPath` 显式指定同项目终态前驱；
+`finite-simion` 的 `-ContinuationPredecessorManifestPath` 显式指定同项目终态前驱；
 新 run 验证冻结 Fly 输入和原批分区，并通过公共 whole-unit plan 引用被容量保护及只读锁保护的完整批次。
 全复用跳过 PA、IOB 和原生飞行；缺失的完整批次重飞。旧 run 若缺少完整批次 receipt 或冻结身份则不能复用。
 这是软件完成证据，不代表科学通过。
-公共收尾故障矩阵由common owner集中验证，项目原CLI恢复仅由`tests/analysis/test_owner_finalization_recovery.py`验证薄接线，避免公共／项目重复整流程。
+公共收尾故障矩阵由common owner集中验证，项目Store恢复由`tests/components/rf_multipole_ion_optics/analysis/test_owner_finalization_recovery.py`与`test_rf_store_worker_lifecycle.py`验证薄接线和真实成功／失败／seal恢复，避免公共／项目重复整流程。
 三条 SIMION 消费者共用 `runtime/simion_field_checkpoint_support.ps1` 的原 producer 场检查点：
 正常入口默认 `solver_review`，显式 campaign 的 retention 声明仍优先。
 `-NativeFieldRunPath` 可独立于粒子源/Fly 前驱指定原终态场 owner；静态 GEM（含 include）、网格、
@@ -364,18 +385,16 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 当前 fractional 几何不支持 surface=none 的 standalone cache 导出，显式旧策略报错并指向原 producer 检查点，
 不改变 surface 或静默忽略 `require_existing`。新增场身份仅核对实际原生输入的小文件，PA 验证复用公共受保护读取，
 不创建第二账本或复制不可变 cache 原生 family。原字段/布局准备事实不授予数值或科学资格。
-有限三维原 CLI 的 `-ResumeFinalization -RunId` 读取 run 外小 Result，沿公共 owner 只恢复收尾；
-阶段与总耗时随结果输出。显式前驱新 run 可复用完整 Fly 后重做分析，父终态保持原身份。
-finite、`interface_readiness/run_simion.ps1` 与 `mass_filter_reference/run_simion.ps1` 使用公共
-`Initialize-RunArtifactPowerShellOwner`／`Complete-RunArtifactPowerShellOwner` 绑定已有
-package、容量 session、冻结 PS 入口、原生退出和实际 host release；项目保留器件执行与 host 归属判断，
-不再自行拼装同义 request、wait、completion 或收尾恢复器。公共路径映射保留原 producer 来源，
-收尾失败继续使用同一小 Result，未知 writer／host release 不释放原保护。
-后两条原 CLI 的 `-ResumeFinalization -RunId [-ArtifactRootPath ...] [-ResultPath ...]` 不要求源表或其他科学必填参数，
-不进入场或 Fly 准备；默认小 Result 位于项目 `scratch/workflow_results/<run_id>/result.json`。
-已完成原生批次的原 PID／启动时刻与实际 host release 统一经 `simion_execution.ps1` 传入公共 owner；
-三入口只共享该实际事实桥，不复制发布或恢复控制。两正式 CLI 的 publication／seal 失败和 unknown writer
-已用无求解器 fixture 验证原 CLI 恢复、负科学结果保留和重复恢复终态字节不变，未据此补授真实器件资格。
+有限三维 Store 入口的 `resume --asset-id <资产ID> -RunId <原runID>` 只恢复 seal／publish，不读取 run 外 Result；
+阶段与总耗时仍随科学 summary 输出。显式前驱新 run 可复用完整 Fly 后重做分析，父终态保持原身份。
+`finite-simion`、`interface-simion` 与 `mass-filter-simion` 均由 Python ArtifactStore 绑定 package、容量承诺、
+冻结 PS worker、原生退出和实际 host release；项目保留器件执行与 host 归属判断。内部 `rf_store_worker.ps1`
+只运输路径、文件记录与完成事实，不复制 Store 发布或恢复控制。公共路径映射保留原 producer 来源，
+发布失败使用同一 Store 资产恢复，未知 writer／host release 不释放原保护。恢复不要求源表或其他科学必填参数，
+不进入场或 Fly 准备；旧 `-ResumeFinalization` 和项目 scratch Result 不再是活动入口。
+已完成原生批次的原 PID／启动时刻与实际 host release 统一经 `simion_execution.ps1` 传入 worker completion；
+两正式入口的 publication／seal 失败和 unknown writer
+已用无求解器 fixture 验证 Store 恢复、负科学结果保留和重复恢复终态字节不变，未据此补授真实器件资格。
 2026-10-30 的小型原生机制验收用 66.228 秒完成新建 9³ fractional 场、Refine=1、封存和 alias 清理，
 再由 child 完成必要 IOB 重绑定、原生 inspect 与 N=1 探索粒子 Fly；恢复 Refine=0，PA 写入被 guard 拒绝，
 父 manifest 字节不变且 child 封存。producer／consumer 为 `20261030_012708__test__simion__rf-field-` 前缀下
@@ -388,7 +407,7 @@ package、容量 session、冻结 PS 入口、原生退出和实际 host release
 再沿原解时间库存分窗读取，保留必要穿面邻接、区域极值、首末态及既有轨迹采样，不由绘图触发新推进。
 窗口大小是I/O批量而非时间降采样；实际physics identifier与原source ID由消费者显式传入。
 完整6D、晚出生、跨窗重叠和未知内部缺口有14项纯MATLAB回归；实际冻结wrapper及分析闭包8项Python回归通过。
-接口就绪仍保留完整母群MPH与显式GUI重算合同。源构造／提取收益只按后述已预声明N100实测范围解释，不外推一般规模；顺序分块探针不是生产默认路径。finite与interface的AnalyzeOnly／ResumeFinalization已接通各自原CLI，具体充分完成证据、0Compute或0native边界见本页相应段落。
+接口就绪仍保留完整母群MPH与显式GUI重算合同。源构造／提取收益只按后述已预声明N100实测范围解释，不外推一般规模；顺序分块探针不是生产默认路径。finite与interface的AnalyzeOnly及Store resume已接通各自Python子命令，具体充分完成证据、0Compute或0native边界见本页相应段落。
 
 实际公共提取器另经`20261030_212512__test__comsol__rf-window-read-n3`验证：冻结本次两个helper后，
 只读重开保存模型，以cpt／cpt2／cpt3分别消费201个原时刻、7个窗口；保留70／46／24个科学样本，
@@ -689,11 +708,11 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 
 ### 接口正常链的冻结执行与收尾
 
-`workflows/interface_readiness/run_comsol.ps1` 经公共运行 owner 执行；正常入口显式接收 `-LimitsPath`（公共 native Limits 的 JSON），并冻结该输入及由现主机 policy 派生的实际预算。机器 profile 的 `comsol_execution_limits_path` 为必填，缺失时不能编译为可执行计划。源码根、产物根、执行根由现公共路径上下文一次解析；持久配置保留清理执行 alias 后仍可消费的输入和包路径。
+`rf_native_transport.py interface-comsol` 经 Python ArtifactStore 执行；正常入口显式接收 `-LimitsPath`（公共 native Limits 的 JSON），并冻结该输入及由现主机 policy 派生的实际预算。机器 profile 的 `comsol_execution_limits_path` 为必填，缺失时不能编译为可执行计划。源码根、产物根、执行根由显式部署和 Store path context 一次解析；持久配置保留清理执行 alias 后仍可消费的输入和包路径。
 
 发布设计的新鲜度检查由 `New-RfPublishedDesignFreshnessPackage` 从所选项目纯解析器冻结并执行。接口 COMSOL/SIMION 和质量过滤 SIMION 消费实际检查后的 resolved 文件，不在检查后回退当前默认值。COMSOL 后的 metrics 与粒子状态合同同样从冻结 Python 包执行；GUI 读取本次冻结 config 指定的设计和接口，loader 只接受现 resolved schema 3。
 
-原 CLI 的 `-ResumeFinalization -ResultPath <稳定小Result>` 仅继续公共 owner 收尾，不重新求场或飞行。该模式只允许恢复参数及 Python/RunId；科学参数不能被静默忽略。native/GUI 的实际 completion receipt 进入公共聚合，继承的同 token 去重，writer 未知仍保留保护。
+Store 的 `resume --asset-id <资产ID> -RunId <原runID>` 仅继续 seal／publish，不重新求场或飞行。该模式只接受原 run 身份与显式部署上下文；科学参数不能被静默忽略。native/GUI 的实际 completion receipt 进入 worker 聚合，继承的同 token 去重，writer 未知仍保留保护。
 
 确定性四极杆和有限三维 solver 使用同一项目终态分类器。全局时间窗结束且晚出生粒子尚未获得完整运输时长时记 `unknown`，无终止原因不等于 electrode loss；原接受面和几何拒绝事实不变。canonical 状态及 metrics 分开报告 accepted/lost/timeout/unknown，原母群分母、ID、出生/终态时钟及命中率保持不变。软件接线、原生求解、GUI验收与科学资格分别报告。
 
@@ -708,8 +727,8 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 
 ## 显式研究请求的位置
 
-普通只读 campaign 可由原 `runtime/run_simion_transport_campaign.ps1 -CampaignPath <绝对JSON路径>` 接收。
-单文件名仍选 config/campaigns 具名案例；其他相对路径以仓库根为基准。JSON 内资源继续用原项目／仓库基准，
+普通只读 campaign 可由 `rf_native_transport.py campaign -CampaignPath <绝对JSON路径>` 接收；
+实际执行同样必须经该 Python Store 入口。单文件名仍选 config/campaigns 具名案例；其他相对路径以仓库根为基准。JSON 内资源继续用原项目／仓库基准，
 不按请求文件目录解释，也不允许引入外部代码。status、analysis preflight 与执行共用同一定位 API。
 正常入口保留读保护，冻结本次解析；输出仍由原 managed run owner 决定，不能覆盖正在读取的请求。
 标准案例、预注册、物理支持域与商业授权保持原合同；位置可读不等于获准运行。
@@ -724,16 +743,17 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 同一探针公共 ResumeFinalization 返回 REUSED（2.278秒），manifest字节不变、零新增native；此证据仅验证探针收尾；接口原CLI后继分析的独立范围见下节。090000父run四份小元数据保持原字节；原2GiB预约已按公共机制释放，141,074,317字节／238文件ready并pinned，交接未重新读hash或复制MPH。后继消费必须显式使用实际停止收据，不能改写父记录。
 
 
-### 接口原CLI的后继分析
+### 接口 Store 后继分析
 
-已经完成并保存的interface native transport可由原CLI创建后继分析run：
+已经完成并保存的interface native transport可由 `interface-comsol` 创建后继分析run：
 
 ```powershell
-pwsh -NoProfile -File src/msplatform/workflows/resources/run_comsol.ps1 `
+python -m msplatform.workflows.rf_native_transport interface-comsol `
+  --workspace <workspace> --execution-environment <environment.json> `
+  --environment-profile <profile> --artifact-root <artifact-store> `
   -AnalyzeOnly -ParentManifestPath <原run_manifest.json绝对路径> `
   -StoppedReceiptPath <原owner实际seal_stopped_payload收据绝对路径> `
-  -LimitsPath <本次分析Limits.json绝对路径> `
-  -RunId <新run身份> -ResultPath <新run外小Result.json> -PythonExe <解释器绝对路径>
+  -LimitsPath <本次分析Limits.json绝对路径> -RunId <新run身份>
 ```
 
 此入口只消费显式父冻结科学输入，不接受新的科学参数、Gate或StartupAttempts。示例针对checkpoint父；已终态success／failed父沿原公共保护读取，不要求另造停止收据。StoppedReceiptPath可省略，只有checkpoint父必须显式提供实际收据，缺失仍由公共SourceReferences在建包前拒绝。原生任务PASS、实际launcher停止／release、保存模型事实与完整source/native映射须同时成立；进程退出或存在MPH均不能单独证明阶段完成。checkpoint来源由公共SourceReferences核对实际停止收据及ready/pinned owner后准入，非法收据不创建新run或遗留新lease。父manifest、receipt和载荷保持原字节，不改父终态。
@@ -742,7 +762,7 @@ pwsh -NoProfile -File src/msplatform/workflows/resources/run_comsol.ps1 `
 
 结果明确scientific_result=NOT_EVALUATED、gui_verified=false、parent_request_completed=false，零COMSOL启动和新求解。source authority及canonical状态合同检查不冒充native精确birth echo。GUI Compute是另一个明确请求，执行它会新增实际求解，不能计入零求解后处理恢复。
 
-仅收尾失败沿同一原CLI `-ResumeFinalization -ResultPath <本次小Result> -PythonExe <解释器>`继续，已终态再次恢复REUSED。分析失败创建新的AnalyzeOnly后继，不重飞、不改父记录；原异常与收尾异常分别保留。ca9dfe21隔离源码的软件回归实际执行了完整原CLI：成功分析／幂等恢复、注入分析RuntimeError并保留stderr／失败终态恢复、非法收据回滚、父八个小文件及子manifest不变。最终定向方法38.232秒，unknown薄接线另已通过。此为软件夹具及真实Python进程验证，不是新COMSOL求解或科学资格；原090000保存结果的实际后继验收见下节。
+仅 Store 发布失败沿 `resume --asset-id <本次资产ID> -RunId <本次runID>` 继续，已 ready 资产重复恢复保持原字节。分析失败创建新的AnalyzeOnly后继，不重飞、不改父记录；原异常与收尾异常分别保留。历史 ca9dfe21 隔离源码的软件回归实际执行了当时的完整原CLI：成功分析／幂等恢复、注入分析RuntimeError并保留stderr／失败终态恢复、非法收据回滚、父八个小文件及子manifest不变。最终定向方法38.232秒，unknown薄接线另已通过。此为历史软件夹具及真实Python进程验证，不是新COMSOL求解或科学资格；原090000保存结果的实际后继验收见下节。
 
 
 #### 090000保存结果的原CLI后继验收
@@ -765,7 +785,7 @@ pwsh -NoProfile -File src/msplatform/workflows/resources/run_comsol.ps1 `
 
 比较前各持久写一次既有saved／computed提取record至本owner的gui_observations_saved.mat／gui_observations_computed.mat（MAT v7），携带完整原ID／birth／source metadata、单位／frame和绝对时钟；随后小gui_verification.json独立记录结论，正常CLI不再依赖stdout解析。原solver_review保留原始记录和必要原生解，输出进入原manifest。N100×7119时间点按9个double字段估计每侧约51.3MB、双侧约103MB加小metadata，实际压缩／字节以usage为准，沿原2GiB预算计量；不复制父MPH或80MBrawCSV。MAT可在无COMSOL的MATLAB中load并调用同一公开compare_rf_gui_observations函数作纯分析，不新增runner。
 
-原AnalyzeOnly在父native完成及来源保护充分时可复读已有GUI收据／JSON／snapshot角色，保留原PASS或FAIL并单列父GUI退出码，零Compute且不改父请求／科学终态。缺少after记录时明确需另行授权新的GUI动作取得它；原ResumeFinalization仍只补收尾。gui_verified仅表示原GUI操作／接受条件，不能解读为全轨迹数值等价。
+接口AnalyzeOnly在父native完成及来源保护充分时可复读已有GUI收据／JSON／snapshot角色，保留原PASS或FAIL并单列父GUI退出码，零Compute且不改父请求／科学终态。缺少after记录时明确需另行授权新的GUI动作取得它；Store resume仍只补发布。gui_verified仅表示原GUI操作／接受条件，不能解读为全轨迹数值等价。
 
 该修复不改变源、物理、场、接受面、GUI Study Compute或资源owner；AnalyzeOnly只消费完成证据，新的GUI Compute仍会新增真实求解。原owner用R2025b MCP验证本主题21项纯行为测试，修正MATLAB保留字persistent为persistentRun后21／21通过（0.78996秒）；首轮11 Passed／10 Failed／2 Incomplete的3.6307秒记录保留，其中Incomplete与Failed可重叠。Python薄报告消费测试通过1.064秒。实际COMSOL冷重开／GUI Compute与完整母群对照尚待原owner执行，纯测试不代表GUI或科学资格。
 

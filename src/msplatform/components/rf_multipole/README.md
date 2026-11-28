@@ -8,17 +8,21 @@
 冻结分析回归按真实包目录调用公共源码枚举器，并保留显式跨语言资源；隔离副本验证不回退活动源码。
 SIMION 正常入口以 `-NativeFieldRunPath` 显式复用原 producer 的 fractional 场，
 场、Fly 与分析依赖分别判断；公共检查点 API 及保留条件见[项目状态](docs/PROJECT.md#当前结论)。
-finite、interface_readiness 与 mass_filter_reference 的三条 SIMION CLI，request／completion 和收尾恢复默认接入公共 PowerShell owner API，
-项目只提供真实退出和 host release 事实；这三条 SIMION CLI 均可用 `-ResumeFinalization -RunId` 恢复收尾。
-正常启动、分析与恢复均须显式传 `-PythonExe <Python 3.11路径>`，或先设置 `SIMULATION_PYTHON_EXE`；不再从 checkout 默认查找 `.venv`，仓外 cwd 也使用同一显式解释器。
+finite COMSOL／SIMION、interface COMSOL／SIMION 与 SIMION mass-filter 的公开执行入口统一为
+`python -m msplatform.workflows.rf_native_transport <子命令>`，分别使用 `finite-comsol`、`finite-simion`、
+`interface-comsol`、`interface-simion`、`mass-filter-simion`。五条入口均由 Python ArtifactStore 独占 run 创建、
+输入保护、manifest 和发布；原 PowerShell 脚本仅是由该入口选择的科学 worker，不再接受直接公开调用。
+每次执行显式传 `--workspace`、`--execution-environment`、`--environment-profile`、`--artifact-root`，解释器由
+execution environment 选择。科学参数沿原合同传递；`-ContinuationPredecessorManifestPath` 和 `-NativeFieldRunPath`
+仍只由对应 SIMION worker 消费。仅恢复 Store 发布使用 `resume --asset-id <资产ID> -RunId <原runID>`，不重放科学 worker，
+也不再使用 `-ResumeFinalization` 或 run 外 Result。
+
 COMSOL 正常无碰撞入口支持 `-AnalyzeOnly -ParentManifestPath <原封存manifest> -EngineeringBudgetPath <分析自有预算>` 创建仅分析新run，
 复用充分封存CSV且不启动COMSOL；显式增加`-ReextractFromModel`才只读冷重开已解MPH并提取，所需原映射及边界见[项目状态](docs/PROJECT.md#当前结论)。
 两个 COMSOL solver 通过项目共用分窗 API 提取原解；保存、实际原生读取证据和范围见[项目状态](docs/PROJECT.md#当前结论)。
 
 有限三维 COMSOL 的显式网格最小尺寸、完整源的精确出生分组及未知末态语义见[项目状态](docs/PROJECT.md#当前结论)。两正式原生消费者共享同一项目分组器，不做相位近似。
-四极接口COMSOL正常入口须显式`-LimitsPath`；仅收尾使用原`-ResultPath`，不重新传科学输入。
-
-四极接口 COMSOL 可用 `-AnalyzeOnly -ParentManifestPath <原manifest> -LimitsPath <本次分析预算>` 创建后继分析run，复用已完成native阶段且不启动COMSOL；checkpoint父另须实际 `-StoppedReceiptPath`，科学与恢复范围见[项目状态](docs/PROJECT.md#接口原cli的后继分析)。
+四极接口COMSOL正常入口须显式`-LimitsPath`；可用 `-AnalyzeOnly -ParentManifestPath <原manifest> -LimitsPath <本次分析预算>` 创建后继分析run，复用已完成native阶段且不启动COMSOL；checkpoint父另须实际 `-StoppedReceiptPath`，科学与恢复范围见[项目状态](docs/PROJECT.md#接口原cli的后继分析)。
 
 ## 固定阅读顺序
 
@@ -77,9 +81,9 @@ remain necessary until those actual operations and fractional-field representati
 |---|---|
 | 预登记campaign与输入解释 | [运行与输入合同](docs/IMPLEMENTATION.md#粒子源与runtime-profile) |
 | 六／八极杆无加速设计的理想场、圆杆场筛选与传输 | [理想多极场传输](../../workflows/rf_ideal_transport.py)、[圆杆场筛选](../../workflows/resources/run_round_rod_field_screen.ps1)、[圆杆场传输](../../workflows/rf_round_rod_transport.py)；显式选择对应无加速DesignProfileId，其他设计拒绝 |
-| 三变体有限三维无碰撞传输 | [COMSOL](../../workflows/resources/run_finite_3d_transport.ps1)、[SIMION](../../workflows/resources/run_simion_finite_3d_transport.ps1) |
-| 四极接口就绪 | [COMSOL](../../workflows/resources/run_comsol.ps1)、[SIMION](../../workflows/resources/run_simion.ps1) |
-| 四极RF+DC质量过滤 | [COMSOL](../../workflows/resources/run_mass_filter_comsol.ps1)、[SIMION](../../workflows/resources/run_mass_filter_simion.ps1)、[响应比较](../../workflows/resources/compare_responses.ps1) |
+| 三变体有限三维无碰撞传输 | [Store 入口](../../workflows/rf_native_transport.py) 的 `finite-comsol`、`finite-simion` |
+| 四极接口就绪 | [Store 入口](../../workflows/rf_native_transport.py) 的 `interface-comsol`、`interface-simion` |
+| 四极RF+DC质量过滤 | [COMSOL](../../workflows/resources/run_mass_filter_comsol.ps1)、[Store SIMION](../../workflows/rf_native_transport.py) 的 `mass-filter-simion`、[响应比较](../../workflows/resources/compare_responses.ps1) |
 | 同求解器数值研究 | [比较入口](../../workflows/resources/run_comparison.ps1) |
 | 已记录四极轨迹的RF相位与横向差异 | [轨迹诊断](../../workflows/rf_transport_phase_diagnostics.py)；从仓库根用下方唯一模块入口，证据边界见[项目状态](docs/PROJECT.md#已记录轨迹相位诊断) |
 | 跨组件装配、外部光学与整机状态 | [统一集成入口](../../../../docs/ASSEMBLY.md) |

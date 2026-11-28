@@ -373,11 +373,12 @@ def _resolve_execution_profile(
     if (
         capabilities[0]["function"] != "ion_transport"
         or profile["action"] != "run"
-        or set(profile["required_bindings"]) != {"campaign_path", "experiment_id"}
+        or not {"campaign_path", "experiment_id"}.issubset(profile["required_bindings"])
         or solver not in profile["tools"]
         or not {"simulation_results", f"{solver}_model", "interface_state"}.issubset(profile["deliverable_outputs"])
         or len(run_steps) != 1
-        or run_steps[0]["entrypoint"] != "src/msplatform/workflows/resources/run_simion_transport_campaign.ps1"
+        or run_steps[0]["entrypoint"] != "src/msplatform/workflows/rf_native_transport.py"
+        or run_steps[0]["arguments"][-1:] != ["campaign"]
     ):
         raise ValueError(f"execution profile is not the governed {solver.upper()} campaign engineering workflow")
     return {

@@ -298,7 +298,7 @@ Invoke-Expression $resolvedBlock.Extent.Text
         registry_path = project_root / "config" / "execution_profiles.json"
         original_load = runtime_profile._load
         paths = (
-            ("src/msplatform/workflows/resources/run_simion_transport_campaign.ps1", True),
+            ("src/msplatform/workflows/rf_native_transport.py", True),
             ("runtime/run_simion_transport_campaign.ps1", False),
             ("runtime/../runtime/run_simion_transport_campaign.ps1", False),
             ("../../src/msplatform/workflows/resources/run_simion_transport_campaign.ps1", False),

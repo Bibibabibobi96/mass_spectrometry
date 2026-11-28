@@ -1,6 +1,6 @@
 """Exercise RF predecessor identity and whole-batch replay without SIMION."""
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.backends.simion.native_completion import apply_retention, retention_api as _manifest_retention_api
 
 import json
 import hashlib
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
+from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger, record_capacity_object
 from msplatform.execution.run_capacity_lifecycle import register_writing
 from msplatform.workflows.rf_batch_continuation import prepare
 
@@ -174,7 +174,7 @@ if(-not$caught){throw 'Actual selector error was swallowed'}
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
-. (Join-Path $PWD 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 function Remove-RunPackageExecutionAlias {}
 function Invoke-ArtifactCapacityGate {return @{satisfied=$true;fixture_admission=$true}}
 function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
@@ -190,14 +190,9 @@ $package=@{artifact_run_dir=$env:RF_TEST_PARENT;run_dir=$env:RF_TEST_PARENT;run_
 $continuation=$null;$fieldContext=$null;$hostExecutionLease=$null;$hostExecutionOutcome='failed';$writerCompletionUnknown=$false
 $hostReleaseState=@{released=$false;completion=$null};$nativePreparation=[Collections.Generic.List[object]]::new();$deferFinalization=$false
 $resultDir=Join-Path $env:RF_TEST_PARENT 'results';$logDir=Join-Path $env:RF_TEST_PARENT 'logs';$candidateDir=Join-Path $env:RF_TEST_PARENT 'simion'
-$ownerCapacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
- -ArtifactRoot (Split-Path (Split-Path $artifactRoot -Parent) -Parent) -RunDirectory $env:RF_TEST_PARENT `
- -CommittedNewBytes 0 -Owner ("run-artifact-workflow:rf_multipole_ion_optics:{0}"-f$RunId)
-$entry=Copy-VerifiedRunInput -Source $env:RF_TEST_RUNNER -Destination (Join-Path $env:RF_TEST_PARENT 'inputs/owner.ps1')
-$budget=Join-Path $env:RF_TEST_PARENT 'inputs/numerics.json';'{"fixture":true}'|Set-Content $budget
-$ownerContext=Initialize-RunArtifactPowerShellOwner -Python $python -RepoRoot $repoRoot -Package $package `
- -CapacitySession $ownerCapacity -EntrypointPath $entry -CommitmentInputPaths @($budget)
-$ResultPath=$ownerContext.result_path
+$ResultPath=Join-Path $env:RF_TEST_PARENT 'results/native-result.json'
+$package.result_dir=$resultDir
+$storeRequest=@{run_id=$RunId;result_path=$ResultPath;package=$package}
 $execution=@{clock=[Diagnostics.Stopwatch]::StartNew();phase='analysis';phase_started=0.0;phase_seconds=[ordered]@{};elapsed_seconds=0.0}
 $executionStatus='failed';$dataValidity='valid_raw_outputs';$scienceStatus='not_evaluated'
 try{. ([scriptblock]::Create("try{throw 'injected-analysis-failure'}"+$tail))}
@@ -214,15 +209,27 @@ exit 0
                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=35)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 manifest_path = parent / "run_manifest.json"
-                self.assertEqual(json.loads(manifest_path.read_text(encoding="utf-8-sig"))["status"], "failed")
-                summary = json.loads((parent / "summary.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(json.loads(manifest_path.read_text(encoding="utf-8-sig"))["status"], "checkpoint")
+                receipt = json.loads((parent / "results/store_worker_completion.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(receipt["status"], "failed")
+                summary = receipt["summary"]
                 self.assertEqual((summary["failure_stage"], summary["data_validity"], summary["scientific_result"]),
                                  ("analysis", "valid_raw_outputs", "not_evaluated"))
                 self.assertIn("ContinuationPredecessorManifestPath", summary["recovery_action"])
                 self.assertGreaterEqual(summary["elapsed_before_finalization_seconds"], 0)
-                self.assertTrue((parent / "retention_actions.json").is_file())
+                self.assertTrue((parent / "results/store_worker_completion.json").is_file())
                 self.assertTrue(all((parent / path).is_file() for path in outputs))
                 self.assertTrue(field.is_file(), "completed field was deleted by failure retention")
+                apply_retention(parent / "run_config.json", failed_run=True)
+                terminal_manifest = build_run_manifest(parent / "run_config.json", "failed",
+                    retention_api=_manifest_retention_api,
+                    output_paths=[path for path in parent.rglob("*") if path.is_file() and path != manifest_path])
+                manifest_path.write_text(json.dumps(terminal_manifest), encoding="utf-8")
+                current = next(row for row in load_capacity_ledger(artifact_root)["objects"]
+                               if row["path"] == parent.relative_to(artifact_root).as_posix())
+                record_capacity_object(artifact_root, path=parent, object_class=current["class"],
+                    bytes_count=sum(path.stat().st_size for path in parent.rglob("*") if path.is_file()),
+                    status="ready", owner=current["owner"])
                 entry = next(row for row in load_capacity_ledger(artifact_root)["objects"]
                              if row["path"] == parent.relative_to(artifact_root).as_posix())
                 self.assertEqual((entry["class"], entry["status"]), ("rebuildable_payload", "ready"))

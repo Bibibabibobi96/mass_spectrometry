@@ -166,20 +166,44 @@ def parent_fixture(root, *, fault=None):
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
 class ComsolAnalysisRecoveryTests(unittest.TestCase):
+    def cli(self, root, *worker):
+        stages = root/'stages.json'
+        write(stages, dict(schema_version=1, role='execution_stage_policy', stages={}))
+        deployment = root/'environment.json'
+        write(deployment, dict(schema_version=1, role='execution_environment',
+            tools=dict(python=sys.executable, powershell=shutil.which('pwsh')),
+            policy=dict(host_state_path=str(root/'host.sqlite3')),
+            profiles=dict(test=dict(stage_policy_path=str(stages)))))
+        return [sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'finite-comsol',
+                '--workspace', str(root/'workspace'), '--execution-environment', str(deployment),
+                '--environment-profile', 'test', '--artifact-root', str(root/'store'), *worker]
+
     def invoke(self, root, manifest, *, transient=33554432, reextract=False):
         budget_path = root/'analysis-budget.json'
         write(budget_path, engineering_budget(retention_class='compact', transient=transient))
-        result = root/'analysis-result.json'
         run_id = '20261031_060001__analysis__python__csv-child'
         source = capacity_fixture_source(REPO, root/'fixture_source')
         if not reextract:
             install_controlled_cpu_snapshot(REPO, source)
-        wrapper = source/WRAPPER.relative_to(REPO)
+        stages = root/'stages.json'
+        write(stages, dict(schema_version=1, role='execution_stage_policy', stages={}))
+        deployment = root/'environment.json'
+        write(deployment, dict(schema_version=1, role='execution_environment',
+            tools=dict(python=sys.executable, powershell=shutil.which('pwsh')),
+            policy=dict(host_state_path=str(root/'host.sqlite3')),
+            profiles=dict(test=dict(stage_policy_path=str(stages)))))
+        store_root = root/'store'
+        environment = private_host_environment()
+        environment['PYTHONPATH'] = str(source/'src')
+        command = [sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'finite-comsol',
+                   '--workspace', str(root/'workspace'), '--execution-environment', str(deployment),
+                   '--environment-profile', 'test', '--artifact-root', str(store_root),
+                   '-AnalyzeOnly', *(['-ReextractFromModel'] if reextract else []),
+                   '-ParentManifestPath', str(manifest), '-EngineeringBudgetPath', str(budget_path),
+                   '-RunId', run_id]
         try:
-            outcome = subprocess.run(['pwsh', '-NoProfile', '-File', str(wrapper), '-AnalyzeOnly', *(['-ReextractFromModel'] if reextract else []),
-                                      '-ParentManifestPath', str(manifest), '-EngineeringBudgetPath', str(budget_path), '-PythonExe', sys.executable,
-                                      '-RunId', run_id, '-ResultPath', str(result)],
-                                     cwd=root, text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=300, env=private_host_environment())
+            outcome = subprocess.run(command, cwd=root, text=True, encoding='utf-8', errors='replace',
+                                     capture_output=True, timeout=300, env=environment)
         except subprocess.TimeoutExpired as error:
             for stream in ("stdout", "stderr"):
                 partial = getattr(error, stream)
@@ -187,8 +211,15 @@ class ComsolAnalysisRecoveryTests(unittest.TestCase):
                     partial = partial.decode("utf-8", errors="replace")
                 print(f"RF_ANALYSIS_TIMEOUT_PARTIAL_{stream.upper()}={partial or ''}", file=sys.stderr, flush=True)
             raise
-        child = root/'artifacts/components/rf_multipole_ion_optics/runs'/run_id
-        return outcome, result, child
+        from msplatform.storage import ArtifactStore
+        store = ArtifactStore(store_root)
+        child = root/'store'/'absent'/run_id
+        with store._db() as db:
+            table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_run_ids'").fetchone()
+            row = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone() if table else None
+        if row is not None:
+            child = store.asset_status(row[0])['path']/'runs'/run_id
+        return outcome, child/'summary.json', child
 
     def test_external_process_diagnostics_replace_non_utf8_without_changing_result_files(self):
         outcome = subprocess.run(
@@ -295,7 +326,7 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             self.assertEqual(outcome.returncode, 0, outcome.stdout+outcome.stderr)
             result = json.loads(result_path.read_text(encoding='utf-8-sig'))
             self.assertEqual(result['status'], 'success')
-            completion = json.loads((child/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
+            completion = json.loads((child/'results/store_worker_completion.json').read_text(encoding='utf-8-sig'))
             operations = completion['writer_completion']['operations']
             self.assertEqual([item['operation_id'] for item in operations], ['python-analysis-metrics', 'python-analysis-exit_plot'])
             for item in operations:
@@ -303,7 +334,7 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
                 self.assertEqual(item['observation']['returncode'], 0)
                 self.assertGreater(item['observation']['process_id'], 0)
                 self.assertGreater(item['observation']['process_started_at_utc_ticks'], 0)
-            self.assertIn(str(result_path), outcome.stdout)
+            self.assertIn(child.name, outcome.stdout)
             for name in ('metrics', 'exit_plot'):
                 usage = json.loads((child/f'results/analysis_{name}_resource_usage.json').read_text(encoding='utf-8-sig'))
                 self.assertEqual(usage['limits']['wall_clock_seconds'], 60)
@@ -321,19 +352,27 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             self.assertFalse((child/'results/exit_state_diagnostics.png').exists())
             self.assertEqual(manifest.read_bytes(), before)
             self.assertTrue((parent/'results/particle_state__control.csv').exists())
-            session = json.loads((child/'logs/capacity_session.json').read_text(encoding='utf-8-sig'))
-            self.assertIn(str(parent/'results/particle_state__control.csv'), session['protected_paths'])
-            self.assertIn(str(parent), session['protected_paths'])
-            self.assertEqual(session['committed_new_bytes'], 33554432)
-            self.assertNotEqual(session['committed_new_bytes'], 67108864)
+            request = json.loads((child/'inputs/execution_request.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual(request['capacity']['committed_new_bytes'], 33554432)
+            self.assertNotEqual(request['capacity']['committed_new_bytes'], 67108864)
+            config = json.loads((child/'run_config.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual(config['provenance']['parent_manifest_record']['path'], str(manifest))
+            self.assertEqual(Path(config['provenance']['referenced_exports']['control_state']['path']),
+                             parent/'results/particle_state__control.csv')
             forecast = json.loads((child/'results/analysis_payload_forecast.json').read_text(encoding='utf-8-sig'))
             self.assertEqual(forecast['referenced_native_and_csv_new_bytes'], 0)
-            self.assertLess(forecast['required_new_bytes'], session['committed_new_bytes'])
+            self.assertLess(forecast['required_new_bytes'], request['capacity']['committed_new_bytes'])
             before_child = (child/'run_manifest.json').read_bytes()
-            resume = subprocess.run(['pwsh', '-NoProfile', '-File', str(WRAPPER), '-ResumeFinalization',
-                                     '-RunId', child.name, '-ResultPath', str(result_path),
-                                     '-ArtifactRootPath', str(root/'artifacts'), '-PythonExe', sys.executable],
-                                    cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300, env=private_host_environment())
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(root/'store')
+            with store._db() as db:
+                asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (child.name,)).fetchone()[0]
+            resume = subprocess.run([sys.executable, '-m', 'msplatform.workflows.rf_native_transport', 'resume',
+                                     '--asset-id', asset, '--workspace', str(root/'workspace'),
+                                     '--execution-environment', str(root/'environment.json'), '--environment-profile', 'test',
+                                     '--artifact-root', str(store.root), '-RunId', child.name],
+                                    cwd=root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300,
+                                    env=dict(private_host_environment(), PYTHONPATH=str(root/'fixture_source/src')))
             self.assertEqual(resume.returncode, 0, resume.stdout+resume.stderr)
             self.assertEqual((child/'run_manifest.json').read_bytes(), before_child)
             self.assertEqual(manifest.read_bytes(), before)
@@ -347,13 +386,13 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             outcome, result_path, child = self.invoke(root, manifest)
             self.assertNotEqual(outcome.returncode, 0)
             result = json.loads(result_path.read_text(encoding='utf-8-sig'))
-            self.assertEqual(result['status'], 'failed')
-            self.assertEqual(result['stage'], 'complete')
+            receipt = json.loads((child/'results/store_worker_completion.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual(receipt['status'], 'failed')
             self.assertEqual(result['execution_status'], 'completed')
             self.assertEqual(result['data_validity'], 'valid')
             self.assertEqual(result['scientific_result'], 'FAIL')
-            self.assertIn(str(result_path), outcome.stdout)
-            completion = json.loads((child/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
+            self.assertIn(child.name, outcome.stdout)
+            completion = json.loads((child/'results/store_worker_completion.json').read_text(encoding='utf-8-sig'))
             self.assertEqual(completion['writer_completion']['operations'][-1]['observation']['returncode'], 1)
             self.assertEqual(result['failure_stage'], 'scientific_evaluation')
             self.assertIn('minimum_primary_transmission', result['failure_reason'])
@@ -374,7 +413,8 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             outcome, result, child = self.invoke(root, manifest)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('source IDs differ from frozen particle source', outcome.stdout+outcome.stderr)
-            self.assertEqual(json.loads(result.read_text(encoding='utf-8-sig'))['status'], 'failed')
+            receipt = json.loads((child/'results/store_worker_completion.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual(receipt['status'], 'failed')
             self.assertEqual(manifest.read_bytes(), before)
             self.assertFalse((child/'results/finite_3d_transport.mph').exists())
 
@@ -403,12 +443,14 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
             self.assertEqual(evidence['basis'], 'frozen_producer_whole_native_PASS_MODEL_SAVED_and_bound_exports')
             self.assertEqual(manifest.read_bytes(), before)
 
-    def test_analysis_requires_own_budget_and_rejects_insufficient_new_payload_before_new_run(self):
-        absent = subprocess.run(['pwsh', '-NoProfile', '-File', str(WRAPPER), '-AnalyzeOnly',
-                                 '-ParentManifestPath', 'must-not-open.json', '-PythonExe', sys.executable],
-                                capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
+    def test_analysis_requires_own_budget_and_rejects_insufficient_new_payload_before_native_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            absent = subprocess.run(self.cli(root, '-AnalyzeOnly', '-ParentManifestPath', 'must-not-open.json'),
+                                    capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
+                                    timeout=300, env=dict(private_host_environment(), PYTHONPATH=str(REPO/'src')))
         self.assertNotEqual(absent.returncode, 0)
-        self.assertIn('requires an explicit EngineeringBudgetPath', absent.stdout+absent.stderr)
+        self.assertIn('requires its explicit engineering budget', absent.stdout+absent.stderr)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _, manifest = parent_fixture(root)
@@ -416,18 +458,24 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
             outcome, result, child = self.invoke(root, manifest, transient=1)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('new-payload budget is insufficient', outcome.stdout+outcome.stderr)
-            self.assertFalse(result.exists())
-            self.assertFalse(child.exists())
+            self.assertEqual(json.loads(result.read_text(encoding='utf-8-sig'))['failure_stage'], 'prepare')
+            self.assertEqual(json.loads((child/'run_manifest.json').read_text(encoding='utf-8-sig'))['status'], 'failed')
+            self.assertFalse((child/'logs/comsol_launcher_completion.json').exists())
             self.assertEqual(manifest.read_bytes(), before)
 
     def test_public_wrapper_rejects_scientific_override_before_parent_or_solver_work(self):
-        outcome = subprocess.run(['pwsh', '-NoProfile', '-File', str(WRAPPER), '-AnalyzeOnly',
-                                  '-ParentManifestPath', 'must-not-be-opened.json', '-EngineeringBudgetPath', 'not-read-budget.json', '-EvidenceContractPath', 'today.json',
-                                  '-PythonExe', sys.executable], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            budget = root/'budget.json'
+            write(budget, engineering_budget())
+            outcome = subprocess.run(self.cli(root, '-AnalyzeOnly', '-ParentManifestPath', 'must-not-be-opened.json',
+                                              '-EngineeringBudgetPath', str(budget), '-EvidenceContractPath', 'today.json'),
+                                     capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO,
+                                     timeout=300, env=dict(private_host_environment(), PYTHONPATH=str(REPO/'src')))
         self.assertNotEqual(outcome.returncode, 0)
         self.assertIn('parent frozen scientific authority', outcome.stdout+outcome.stderr)
 
-    def test_missing_exports_and_unknown_writer_reject_before_new_run(self):
+    def test_missing_exports_and_unknown_writer_reject_before_native_work(self):
         for fault, reason in (('missing', 'REEXTRACTION_REQUIRED'), ('unknown', 'completion'),
                               ('native_incomplete', 'TRANSPORT_STAGE_EVIDENCE_MISSING')):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
@@ -437,8 +485,15 @@ $source.stage_evidence|ConvertTo-Json -Depth 20 -Compress
                 outcome, result, child = self.invoke(root, manifest)
                 self.assertNotEqual(outcome.returncode, 0)
                 self.assertIn(reason.lower(), (outcome.stdout+outcome.stderr).lower())
-                self.assertFalse(child.exists())
-                self.assertFalse(result.exists())
+                failed_summary = json.loads(result.read_text(encoding='utf-8-sig'))
+                if fault == 'unknown':
+                    self.assertIn('Native writer observation lacks its actual process or bound release',
+                                  failed_summary['failure_reason'])
+                    self.assertFalse((child/'results/store_worker_completion.json').exists())
+                else:
+                    self.assertEqual(failed_summary['failure_stage'], 'prepare')
+                self.assertEqual(json.loads((child/'run_manifest.json').read_text(encoding='utf-8-sig'))['status'], 'failed')
+                self.assertFalse((child/'logs/comsol_launcher_completion.json').exists())
                 self.assertEqual(manifest.read_bytes(), before)
 
     def test_observer_unknown_exit_keeps_writer_unknown_and_original_error(self):
@@ -461,13 +516,13 @@ function Invoke-ResourceBudgetedProcess {
  $failure.Data['observed_process_returncode']=$null
  throw $failure
 }
-$ownerContext=@{run_directory=$Root;result_path=(Join-Path $Root 'stable-result.json')}
-$ownerState=@{writer_unknown=$false;timer=[Diagnostics.Stopwatch]::StartNew()}
+$workerPackage=@{run_directory=$Root;result_path=(Join-Path $Root 'stable-result.json')}
+$workerState=@{writer_unknown=$false;timer=[Diagnostics.Stopwatch]::StartNew()}
 $codeRoot=$Repo;$python='not-started';$events='unused';$primaryState='unused';$controlState='unused';$resolved='unused';$numerics='unused'
-try{Invoke-FiniteComsolAnalysis -OwnerContext $ownerContext -OwnerState $ownerState -CodeRoot $Repo -Python $python -ResultDir $Root -Summary unused -AnalysisLimits ([pscustomobject]@{wall_clock_seconds=60})}catch{$primary=$_.Exception.Message}
+try{Invoke-FiniteComsolAnalysis -OwnerContext $workerPackage -OwnerState $workerState -CodeRoot $Repo -Python $python -ResultDir $Root -Summary unused -AnalysisLimits ([pscustomobject]@{wall_clock_seconds=60})}catch{$primary=$_.Exception.Message}
 if($primary-cne'ACTUAL_OBSERVER_EXIT_UNKNOWN'){throw "Original observer error masked: $primary"}
-if(-not$ownerState.writer_unknown){throw 'Unknown Python exit became stopped'}
-if($ownerState.analysis_operations.Count){throw 'Unknown Python exit fabricated completion'}
+if(-not$workerState.writer_unknown){throw 'Unknown Python exit became stopped'}
+if($workerState.analysis_operations.Count){throw 'Unknown Python exit fabricated completion'}
 Write-Output 'UNKNOWN_WRITER_PRESERVED'
 """, encoding='utf-8')
             outcome = subprocess.run(['pwsh', '-NoProfile', '-File', str(script), str(REPO), str(root)],
@@ -673,6 +728,7 @@ if($env:RF_INERT_COLD_LAUNCHER_FAIL-eq'1'){[Console]::Error.WriteLine('INERT_COL
 param($Repo,$Python,$Root)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $Repo 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/resource_process_support.ps1')
 $env:SIMULATION_PYTHON_EXE=$Python
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $Root 'host.sqlite3'
@@ -929,8 +985,9 @@ function Invoke-ResourceBudgetedProcess {
             outcome, result, child = self.invoke(root, manifest, reextract=True)
             self.assertNotEqual(outcome.returncode, 0)
             self.assertIn('SAVED_SOLUTION_REEXTRACTION_DEPENDENCY_MISSING', outcome.stdout+outcome.stderr)
-            self.assertFalse(child.exists())
-            self.assertFalse(result.exists())
+            self.assertEqual(json.loads(result.read_text(encoding='utf-8-sig'))['failure_stage'], 'prepare')
+            self.assertEqual(json.loads((child/'run_manifest.json').read_text(encoding='utf-8-sig'))['status'], 'failed')
+            self.assertFalse((child/'logs/comsol_launcher_completion.json').exists())
             self.assertEqual(manifest.read_bytes(), before)
 
     def test_completed_cold_child_reanalysis_uses_csv_without_native_payload_and_rejects_incomplete_export(self):
@@ -1019,7 +1076,8 @@ $source|ConvertTo-Json -Depth 100 -Compress
             self.assertIn('COMSOL exit-state diagnostic plot failed', outcome.stdout+outcome.stderr)
             self.assertIn('finite', outcome.stdout+outcome.stderr)
             result = json.loads(result_path.read_text(encoding='utf-8-sig'))
-            self.assertEqual(result['status'], 'failed')
+            receipt = json.loads((child/'results/store_worker_completion.json').read_text(encoding='utf-8-sig'))
+            self.assertEqual(receipt['status'], 'failed')
             self.assertEqual(result['failure_stage'], 'analysis')
             self.assertNotEqual(result['scientific_result'], 'PASS')
             summary = json.loads((child/'summary.json').read_text(encoding='utf-8-sig'))

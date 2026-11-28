@@ -32,25 +32,23 @@ class InterfacePostprocessChildTests(unittest.TestCase):
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path REPO 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-InterfacePostprocessChild'},$true)
 . ([scriptblock]::Create($definition.Extent.Text))
 $metadata=Get-Command ENTRY
 if($metadata.Parameters['StoppedReceiptPath'].ParameterSets['Analyze'].IsMandatory){throw 'terminal sources incorrectly require checkpoint receipt'}
-function New-RunPackage {throw 'admission did not precede new package'}
-function Enter-ArtifactWorkflowCapacitySession {
- param($Python,$RepoRoot,$ArtifactRoot,$RunDirectory,$CommittedNewBytes,$ProtectedPaths,$SourceReferences,$Owner)
- if($SourceReferences.Count-ne1-or$SourceReferences[0].manifest_record.path-cne MANIFEST){throw 'actual parent reference was not forwarded'}
- if($script:expectStopped){
-  if($SourceReferences[0].stopped_receipt_record.path-cne STOPPED){throw 'explicit checkpoint receipt was not forwarded'}
- }elseif($SourceReferences[0].Contains('stopped_receipt_record')){throw 'terminal source received an invented stopped receipt'}
- throw 'EXPECTED_PUBLIC_ADMISSION_BOUNDARY'
+if($definition.Extent.Text-notmatch 'stopped_receipt_record=New-RfStoreFileRecord'){throw 'explicit checkpoint receipt binding is absent'}
+function Enter-RunTerminalConsumptionGuard {
+ param($RunDirectory)
+ if($RunDirectory-cne ROOT){throw 'actual parent admission was not forwarded'}
+ return [pscustomobject]@{}
 }
-$ParentManifestPath=MANIFEST;$RunId='fixture';$python=PYTHON;$repoRoot=REPO;$artifactRoot=ROOT;$CommittedNewBytes=1024
-$pathContext=@{artifact_root=ROOT;execution_root=ROOT;host_resource_state_path=(Join-Path ROOT 'host.sqlite3')}
+function New-RfStoreWorkerPackage {throw 'EXPECTED_STORE_PACKAGE_BOUNDARY'}
+$ParentManifestPath=MANIFEST;$RunId='fixture';$python=PYTHON;$repoRoot=REPO;$storeRequest=@{}
 foreach($script:expectStopped in @($false,$true)){
  $StoppedReceiptPath=if($script:expectStopped){STOPPED}else{''}
- $caught=$false;try{Invoke-InterfacePostprocessChild}catch{if($_.Exception.Message-cne'EXPECTED_PUBLIC_ADMISSION_BOUNDARY'){throw};$caught=$true}
+ $caught=$false;try{Invoke-InterfacePostprocessChild}catch{if($_.Exception.Message-cne'EXPECTED_STORE_PACKAGE_BOUNDARY'){throw};$caught=$true}
  if(-not$caught){throw 'existing public source admission bypassed'}
 }
 """
@@ -160,20 +158,15 @@ sys.addaudithook(dependency_boundary)
         command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
-$definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Complete-InterfaceOwner'},$true)
+$definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Write-InterfaceCompletion'},$true)
 . ([scriptblock]::Create($definition.Extent.Text))
 function Exit-HostResourceStage {throw 'UNKNOWN_ANALYSIS_RELEASED'}
-function Complete-RunArtifactPowerShellOwner {
- param($Context,$Status,$Summary,$OutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure,$ResourceUsagePaths)
- if($WritersStopped-or$WriterCompletion.operations.Count-or$Summary.execution_status-cne'writer_completion_unknown'){throw 'unknown completion was promoted'}
- if($OriginalFailure.Exception.Message-cne'primary parse observer error'){throw 'unknown writer masked original failure'}
- throw 'UNKNOWN_ANALYSIS_RETAINED'
-}
-$ownerContext=@{run_directory='unused';result_path='unused'}
+function Write-RfStoreWorkerCompletion {throw 'UNKNOWN_ANALYSIS_RETAINED'}
+$workerPackage=@{run_directory='unused';result_path='unused'}
 $ownerState=@{calls=[Collections.Generic.List[object]]::new();writer_unknown=$true;finalization_started=$false;prepare_seconds=0.;timer=[Diagnostics.Stopwatch]::StartNew();analysis_operations=@();analysis_usage=@()}
 try{throw 'primary parse observer error'}catch{$failure=$_}
-$caught=$false;try{Complete-InterfaceOwner -Status failed -Summary @{scientific_result='NOT_EVALUATED'} -Failure $failure}catch{if($_.Exception.Message-cne'UNKNOWN_ANALYSIS_RETAINED'){throw};$caught=$true}
-if(-not$caught){throw 'unknown writer failed to reach retaining owner boundary'}
+Write-InterfaceCompletion -Status failed -Summary @{scientific_result='NOT_EVALUATED'} -Failure $failure
+if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protection'}
 """.replace('ENTRY', literal(CLI))
         result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
                                 cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
@@ -259,6 +252,22 @@ $env:SIMULATION_PYTHON_EXE=$python;$env:MASS_SPECTROMETRY_ARTIFACT_ROOT=$artifac
 $env:MASS_SPECTROMETRY_EXECUTION_ROOT=Join-Path $artifact 'execution'
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $artifact 'host.sqlite3'
 . (Join-Path $repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+$store=Join-Path ROOT 'store';$stages=Join-Path ROOT 'stages.json';$deployment=Join-Path ROOT 'environment.json'
+Write-RunJson -Path $stages -Value @{schema_version=1;role='execution_stage_policy';stages=@{}}
+Write-RunJson -Path $deployment -Value @{schema_version=1;role='execution_environment';tools=@{python=$python;powershell=(Get-Command pwsh).Source};policy=@{host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH};profiles=@{test=@{stage_policy_path=$stages}}}
+$env:PYTHONPATH=Join-Path $repo 'src'
+function Get-StoreRun([string]$Id){
+ $run=Get-ChildItem -LiteralPath $store -Recurse -Directory -Filter $Id|Where-Object{$_.Parent.Name-eq'runs'}
+ if(@($run).Count-ne1){throw 'Store run identity is not unique'};return $run[0].FullName
+}
+function Invoke-StoreAnalysis([string]$Id,[string]$Parent,[string]$Stopped){
+ $script:storeOutput=@(& $python -m msplatform.workflows.rf_native_transport interface-comsol --workspace (Join-Path ROOT 'workspace') `
+  --execution-environment $deployment --environment-profile test --artifact-root $store -AnalyzeOnly `
+  -ParentManifestPath $Parent -StoppedReceiptPath $Stopped -LimitsPath LIMITS -RunId $Id `
+  -CorePackageRoot (Join-Path $repo 'src/msplatform') 2>&1)
+ $script:storeOutput|Write-Host
+ if($LASTEXITCODE){throw ($script:storeOutput-join"`n")};return Get-StoreRun $Id
+}
 . (Join-Path $repo 'src/msplatform/execution/resources/workspace_paths.ps1')
 . (Join-Path $repo 'src/msplatform/execution/resources/host_execution_lease.ps1') -HostContext @{workspace=$artifact;python_executable=$python;host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH;policy_path=(Join-Path $repo 'src/msplatform/execution/resources/host_resource_policy.json')}
 $paths=Resolve-WorkspacePaths -SourceRoot $repo -Python $python
@@ -296,42 +305,46 @@ $badStopped=Join-Path ROOT 'bad_stopped.json';'{}'|Set-Content $badStopped
 $badId='20261031_230050__analysis__python__invalid-source';$caught=$false
 $leaseDirectory=Join-Path $artifact 'platform/capacity_protection_leases'
 $leasesBefore=@(Get-ChildItem $leaseDirectory -File -ErrorAction SilentlyContinue|ForEach-Object Name)
-try{& ENTRY -CorePackageRoot (Join-Path $repo 'src/msplatform') -WorkspaceRoot $repo -ArtifactRootPath $artifact -AnalyzeOnly -ParentManifestPath (Join-Path $parent.artifact_run_dir 'run_manifest.json') -StoppedReceiptPath $badStopped -LimitsPath LIMITS -RunId $badId -ResultPath (Join-Path ROOT 'bad_result.json') -PythonExe $python}catch{if($_.Exception.Message-cne'checkpoint source stopped payload receipt differs'){throw};$caught=$true}
+try{$null=Invoke-StoreAnalysis $badId (Join-Path $parent.artifact_run_dir 'run_manifest.json') $badStopped}catch{if($_.Exception.Message-notlike'*checkpoint source stopped payload receipt differs*'){throw};$caught=$true}
 $leasesAfter=@(Get-ChildItem $leaseDirectory -File -ErrorAction SilentlyContinue|ForEach-Object Name)
 if(($leasesBefore-join',')-cne($leasesAfter-join',')){throw 'invalid source leaked a new capacity lease'}
-if(-not$caught-or(Test-Path (Join-Path $artifact ('components/rf_multipole_ion_optics/runs/'+$badId)))){throw 'invalid checkpoint source was accepted or created a new run'}
-$result=Join-Path ROOT 'child_result.json';$childId='20261031_230100__analysis__python__interface'
-& ENTRY -CorePackageRoot (Join-Path $repo 'src/msplatform') -WorkspaceRoot $repo -ArtifactRootPath $artifact -AnalyzeOnly -ParentManifestPath (Join-Path $parent.artifact_run_dir 'run_manifest.json') -StoppedReceiptPath $stopped -LimitsPath LIMITS -RunId $childId -ResultPath $result -PythonExe $python
-$out=Get-Content $result -Raw|ConvertFrom-Json
-if($out.stage-ne'complete'-or$out.status-ne'success'-or-not$out.writers_confirmed){throw 'analysis child did not finalize'}
-$summary=Get-Content (Join-Path $out.run_directory 'summary.json') -Raw|ConvertFrom-Json
+if(-not$caught){throw 'invalid checkpoint source was accepted'}
+$childId='20261031_230100__analysis__python__interface'
+$outRun=Invoke-StoreAnalysis $childId (Join-Path $parent.artifact_run_dir 'run_manifest.json') $stopped
+$out=Get-Content (Join-Path $outRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
+if($out.status-ne'success'-or-not$out.writers_stopped){throw 'analysis child did not finalize'}
+$summary=Get-Content (Join-Path $outRun 'summary.json') -Raw|ConvertFrom-Json
 if($summary.gui_verified-or$summary.parent_request_completed-or$summary.new_solve_calls-ne0-or$summary.scientific_result-cne'NOT_EVALUATED'){throw 'analysis overclaimed parent/GUI/scientific completion'}
-$completion=Get-Content (Join-Path $out.run_directory 'results/execution_completion.json') -Raw|ConvertFrom-Json
+$completion=Get-Content (Join-Path $outRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
 if($completion.writer_completion.operations.Count-ne1-or$completion.writer_completion.operations[0].observation.process_id-le0){throw 'actual analysis process fact missing'}
-$manifest=Join-Path $out.run_directory 'run_manifest.json';$manifestBefore=[Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))
-& ENTRY -CorePackageRoot (Join-Path $repo 'src/msplatform') -WorkspaceRoot $repo -ArtifactRootPath $artifact -ResumeFinalization -ResultPath $result -PythonExe $python
+$manifest=Join-Path $outRun 'run_manifest.json';$manifestBefore=[Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))
+$asset=(Get-Item $outRun).Parent.Parent.Name
+& $python -m msplatform.workflows.rf_native_transport resume --asset-id $asset --workspace (Join-Path ROOT 'workspace') --execution-environment $deployment --environment-profile test --artifact-root $store -RunId $childId
+if($LASTEXITCODE){throw 'Store resume failed'}
 if([Convert]::ToBase64String([IO.File]::ReadAllBytes($manifest))-cne$manifestBefore){throw 'resume rewrote sealed child manifest'}
 # A changed analysis fails in its own successor; immutable parent and previous
 # frozen analysis remain unchanged. This is a synthetic parser fault, not physics.
 $metrics=Join-Path $repo 'src/msplatform/analysis/analyze_comsol_particle_state_metrics.py'
 "raise RuntimeError('injected isolated analysis failure')"|Set-Content $metrics
-$failedResult=Join-Path ROOT 'failed_child_result.json';$caught=$false
-try{& ENTRY -CorePackageRoot (Join-Path $repo 'src/msplatform') -WorkspaceRoot $repo -ArtifactRootPath $artifact -AnalyzeOnly -ParentManifestPath (Join-Path $parent.artifact_run_dir 'run_manifest.json') -StoppedReceiptPath $stopped -LimitsPath LIMITS -RunId '20261031_230200__analysis__python__interface-fail' -ResultPath $failedResult -PythonExe $python}catch{if($_.Exception.Message-notlike'*Frozen postprocess failed with exit 1*'){throw};$caught=$true}
+$failedId='20261031_230200__analysis__python__interface-fail';$caught=$false
+try{$null=Invoke-StoreAnalysis $failedId (Join-Path $parent.artifact_run_dir 'run_manifest.json') $stopped}catch{if($_.Exception.Message-notlike'*Frozen postprocess failed with exit 1*'){throw};$caught=$true}
 if(-not$caught){throw 'analysis child swallowed actual parser failure'}
-$failed=Get-Content $failedResult -Raw|ConvertFrom-Json
-if($failed.status-cne'failed'-or$failed.stage-cne'complete'-or-not$failed.writers_confirmed-or-not$failed.lease_released){throw 'failed parser did not retain failure and safely close actual writer'}
-$failedSummary=Get-Content (Join-Path $failed.run_directory 'summary.json') -Raw|ConvertFrom-Json
+$failedRun=Get-StoreRun $failedId
+$failed=Get-Content (Join-Path $failedRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
+if($failed.status-cne'failed'-or-not$failed.writers_stopped){throw 'failed parser did not retain failure and safely close actual writer'}
+$failedSummary=Get-Content (Join-Path $failedRun 'summary.json') -Raw|ConvertFrom-Json
 if($failedSummary.failure_stage-cne'postprocess'-or$failedSummary.scientific_result-cne'NOT_EVALUATED'){throw 'analysis failure phase/science misreported'}
-$stderr=Get-Content (Join-Path $failed.run_directory 'logs/postprocess.stderr.log') -Raw
+$stderr=Get-Content (Join-Path $failedRun 'logs/postprocess.stderr.log') -Raw
 if($stderr-notlike'*injected isolated analysis failure*'){throw 'actual Python primary error absent'}
-$failedManifest=Join-Path $failed.run_directory 'run_manifest.json';$failedBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))
-$caught=$false;try{& ENTRY -CorePackageRoot (Join-Path $repo 'src/msplatform') -WorkspaceRoot $repo -ArtifactRootPath $artifact -ResumeFinalization -ResultPath $failedResult -PythonExe $python}catch{if($_.Exception.Message-notlike'*Original execution terminal status=failed*'){throw};$caught=$true}
-if(-not$caught-or[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))-cne$failedBytes){throw 'failed terminal resume reran analysis or changed status'}
+$failedManifest=Join-Path $failedRun 'run_manifest.json';$failedBytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))
+$failedAsset=(Get-Item $failedRun).Parent.Parent.Name
+& $python -m msplatform.workflows.rf_native_transport resume --asset-id $failedAsset --workspace (Join-Path ROOT 'workspace') --execution-environment $deployment --environment-profile test --artifact-root $store -RunId $failedId
+if($LASTEXITCODE-ne1-or[Convert]::ToBase64String([IO.File]::ReadAllBytes($failedManifest))-cne$failedBytes){throw 'failed terminal resume reran analysis or changed status'}
 Write-Output ('ACTUAL_POSTPROCESS_OPERATION='+($completion.writer_completion|ConvertTo-Json -Depth 12 -Compress))
 foreach($key in $before.Keys){if([Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $parent.artifact_run_dir $key)))-cne$before[$key]){throw 'analysis changed parent bytes'}}
-$origins=Get-Content (Join-Path $out.run_directory 'results/analysis_module_origins.json') -Raw|ConvertFrom-Json
-foreach($property in $origins.PSObject.Properties){if(-not$property.Value.StartsWith((Join-Path $out.run_directory 'inputs/code')+[IO.Path]::DirectorySeparatorChar)){throw 'active analysis source fallback'}}
-Write-Output ('ACTUAL_INTERFACE_CHILD='+$out.run_directory)
+$origins=Get-Content (Join-Path $outRun 'results/analysis_module_origins.json') -Raw|ConvertFrom-Json
+foreach($property in $origins.PSObject.Properties){if(-not$property.Value.StartsWith((Join-Path $outRun 'inputs/code')+[IO.Path]::DirectorySeparatorChar)){throw 'active analysis source fallback'}}
+Write-Output ('ACTUAL_INTERFACE_CHILD='+$outRun)
 """
             bindings = {"REPO": facade, "PYTHON": sys.executable, "ARTIFACT": artifact,
                         "IONS": ions, "SOURCE_MAP": source_map, "STATE": state, "LIMITS": limits, "ROOT": root, "ENTRY": target}

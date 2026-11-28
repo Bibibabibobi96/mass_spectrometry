@@ -13,8 +13,8 @@
 
 | 科学问题 | 入口 |
 |---|---|
-| 接口就绪输运 | [原 CLI](../../../workflows/resources/run_comsol.ps1) |
-| 四／六／八极无碰撞传输 | [原 CLI](../../../workflows/resources/run_finite_3d_transport.ps1) |
+| 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-comsol` |
+| 四／六／八极无碰撞传输 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `finite-comsol` |
 | RF+DC质量过滤 | [原 CLI](../../../workflows/resources/run_mass_filter_comsol.ps1) |
 | release构造诊断 | 接口 CLI 的 `-ReleaseConstructionGate`；[安装任务](../../../backends/comsol/matlab/interface_readiness/run_release_construction_gate.m) |
 | 四、六、八极杆同源功能闭合 | [公共 Recipe 与追踪合同](../../../../../docs/TRACING.md)；具体多极杆组合及后端需分别验证 |
@@ -29,16 +29,17 @@
 `msplatform.workflows.rf_stationary solve-comsol` is the field-only owner for a frozen
 `multipole_resolved_runtime_profile` with `stop_stage=field_solve`. It requires explicit
 preregistration, resolved budget, sampling plan and the installed backend
-`solve_finite_3d_transport.m` science path. The old PowerShell transport runner remains
-unchanged and does not accept this stage.
+`solve_finite_3d_transport.m` science path. The native transport Store adapter does not accept
+this independent stage.
 
 The managed owner runs the official COMSOL launcher twice: first solve and save the field-only
 MPH, then cold-load it and export both stationary cases with zero Compute and zero parent save.
 The parent includes `multipole_resolved_design` and `finite_3d_transport.mph`, so the existing
 `saved-comsol` owner can consume it. The operation creates no charged-particle physics or Study
 and no Fly. Preregistration binds runtime/design/source/numerics authorities, implementation files,
-sample counts, required checkpoints and zero retries. Ordinary `resume-finalization` uses the same
-public module and saved Result; it does not rerun a completed solve.
+sample counts, required checkpoints and zero retries. This independent stage keeps its own public
+module and saved-Result recovery; it does not rerun a completed solve or impersonate the native
+transport chain migrated below.
 
 COMSOL 6.4's official [`SolverSequence`](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/api/com/comsol/model/SolverSequence.html)
 API supports `createAutoSequence`, `attach`, `runAll`, solution size and solution retrieval
@@ -47,17 +48,19 @@ the two-operation orchestration and evidence contracts are repository implementa
 commercial driver or a vendor qualification. Native field accuracy, convergence and scientific
 qualification remain separate.
 
-## interface readiness 的预算与收尾恢复
+## interface readiness 的预算、分析与 Store 恢复
 
 正常入口的源表、paired bundle、源家族与分布必须属于同一已验证源；数值合同与具名 profile 显式选择：
 
 ```powershell
-./src/msplatform/workflows/resources/run_comsol.ps1 `
+python -m msplatform.workflows.rf_native_transport interface-comsol `
+  --workspace <workspace> --execution-environment <environment.json> `
+  --environment-profile <profile> --artifact-root <artifact-store> `
   -RunId <new-run-id> -ParticleTablePath <source.ion> `
   -ParticleBundleMetadataPath <paired_particle_bundle.json> `
   -SourceFamilyPath <source-family.json> -ParticleDistributionPath <distribution.json> `
   -SolverNumericsContractPath <quadrupole-numerics.json> -SolverNumericsProfileId <profile-id> `
-  -OperatingPoint <operating-point-id> -LimitsPath <limits.json> -PythonExe <python.exe>
+  -OperatingPoint <operating-point-id> -LimitsPath <limits.json>
 ```
 
 LimitsPath 序列化公共启动器既有 Limits：`wall_clock_seconds`、`transient_run_directory_bytes`、
@@ -66,64 +69,57 @@ LimitsPath 序列化公共启动器既有 Limits：`wall_clock_seconds`、`trans
 `-ReleaseConstructionGate` 只停止在 release 构造验收：它包含真实网格与静电求解，不执行粒子推进或完整 GUI 验收。
 正常完整入口仍执行本工作流声明的 GUI Compute，实际重求次数计入结果，不能当作纯重开。
 
-沿原入口恢复仅收尾，使用运行前已持久化的原 Result：
-
-```powershell
-./src/msplatform/workflows/resources/run_comsol.ps1 `
-  -ResumeFinalization -ResultPath <original-result.json> -PythonExe <python.exe>
-```
-
-恢复不接受新的科学或运行参数，不改原执行终态。入口接线、真实求解与科学资格的当前验收分别见[项目状态](PROJECT.md#当前结论)。
-
-同一接口 CLI 的 `-AnalyzeOnly -ParentManifestPath <parent-manifest> -LimitsPath <new-limits> -RunId <new-run-id>`
+同一子命令的 `-AnalyzeOnly -ParentManifestPath <parent-manifest> -LimitsPath <new-limits> -RunId <new-run-id>`
 创建新的后继分析 owner，复用充分完成的原 native 输出，不执行新的求场或 GUI Compute。checkpoint 父须显式提供
 实际 `-StoppedReceiptPath`；已终态来源沿原保护核验，不另造停止收据。源／科学参数只取父冻结输入，原终态不变。
 
-## finite 原 CLI 的收尾恢复
-
-finite 科学配置写入保留 `New-RunPackage` 已建立的容量生命周期元数据；不从当前策略补造或覆盖原包授权。
-`test_comsol_owner_finalization` 在真实配置写入后验证成功和失败收尾，避免只测试完整公共包而漏掉项目重写边界。
-
-新 finite run 在原生启动前调用公共 PowerShell owner，冻结 execution request、实际 capacity session，
-并将小 Result 保存在 run 外。正常成功、源／求场／分析失败统一交给该 owner 处理 retention、manifest、容量和执行别名。
-COMSOL launcher 的 CompletionPath 提供原生 PID／起始时间／退出和真实 host release；
-仅有 resource_usage 的 known 状态不能代替这些事实。未知 writer／release 保留原保护，不发布成功。
-
-沿同一正常无碰撞入口只恢复收尾，不要求 profile、campaign 或源输入：
+interface 与 finite 的 Store 发布中断均使用同一恢复形式，部署上下文与原执行一致：
 
 ```powershell
-./src/msplatform/workflows/resources/run_finite_3d_transport.ps1 `
-  -ResumeFinalization -RunId <original-run-id> [-ResultPath <original-result.json>] `
-  [-ArtifactRootPath <artifact-root>] [-PythonExe <python.exe>]
+python -m msplatform.workflows.rf_native_transport resume `
+  --asset-id <store-asset-id> --workspace <workspace> `
+  --execution-environment <environment.json> --environment-profile <profile> `
+  --artifact-root <artifact-store> -RunId <original-run-id>
 ```
 
-ArtifactRootPath 是公共 artifact 根，不是项目目录；默认 Result 沿该根的项目 scratch/workflow_results 定位。
-恢复只读取原 request／session／completion，零原生启动，不重新解析科学配置或改写输入。
-已完成收尾的原科学失败继续返回失败；收尾完成不等于科学通过。缺少这些事前冻结事实的历史 run 不自动收养，
-不得凭当前默认值补造 request、receipt 或小 Result，也不手工重建已删除的 alias。
+恢复只重放 Store seal／publish，不接受新的科学参数、不启动科学 worker，也不改原执行终态。旧 `-ResumeFinalization`、
+run 外 Result 和直接 PowerShell 收尾已退役；缺少 Store 身份的历史 run 不会被当前默认值自动收养。
+已完成收尾的原科学失败继续返回失败；收尾完成不等于科学通过。
+
+## finite 的 Store 执行与已解数据分析
+
+新 finite run 由 Python ArtifactStore 在原生启动前建立 package、execution request、容量承诺和输入保护。
+PowerShell worker 只准备并执行科学链，写 `store_worker_completion.json` 提供真实 native／host release 事实；
+Store 统一处理 retention、manifest、容量和发布。COMSOL launcher 的 CompletionPath 继续提供原生 PID／起始时间／退出和真实 host release；
+仅有 resource_usage 的 known 状态不能代替这些事实。未知 writer／release 保留原保护，不发布成功。
+
+正常执行用 `finite-comsol` 替换上例的 `interface-comsol`，科学输入使用
+`-ResolvedRuntimeProfilePath <resolved-runtime.json>` 与相应 `-EvidenceContractPath`。解释器只由 execution environment 选择。
 
 ### 已解数据重分析与冷提取
 
-同一无碰撞 CLI 创建新的分析 run，预算采用已有工程合同，科学定义来自父 run 的冻结证据：
+同一 Store 子命令创建新的分析 run，预算采用已有工程合同，科学定义来自父 run 的冻结证据：
 
 ```powershell
-./src/msplatform/workflows/resources/run_finite_3d_transport.ps1 `
+python -m msplatform.workflows.rf_native_transport finite-comsol `
+  --workspace <workspace> --execution-environment <environment.json> `
+  --environment-profile <profile> --artifact-root <artifact-store> `
   -AnalyzeOnly [-ReextractFromModel] -ParentManifestPath <parent/run_manifest.json> `
   -EngineeringBudgetPath <new-analysis-budget.json> -RunId <new-run-id> `
-  -RetentionClass solver_review -RetentionReason <reason> -PythonExe <python.exe>
+  -RetentionClass solver_review -RetentionReason <reason>
 ```
 
 省略 ReextractFromModel 只读原 CSV，不调用商业工具；显式指定时才加载原 MPH，调用正常求解后使用的同一分窗导出实现。
 原两组解、保存事实及完整 release 映射必须充分绑定；缺映射不猜测粒子顺序，未知 writer 不启动恢复。
-冷提取不调用求解、不保存父 MPH、不复制或重新哈希原模型；实际进程、预算、路径准备与收尾沿公共 owner。
-提取后的新 CSV 可再次 AnalyzeOnly，后续分析失败不必重新加载模型；发布未完成则使用原 Result 的 ResumeFinalization。
+冷提取不调用求解、不保存父 MPH、不复制或重新哈希原模型；实际进程、预算、路径准备与收尾沿 Store 和公共执行机制。
+提取后的新 CSV 可再次 AnalyzeOnly，后续分析失败不必重新加载模型；发布未完成则使用上述 `resume`。
 支持格式、实测时耗及科学限制见[项目状态](PROJECT.md#当前结论)，其他 COMSOL workflow 不自动继承该能力。
 
 ## 既有 campaign 的后端与几何授权
 
 既有 `octupole_simion_transport_campaign_engineering` 保留原身份，其实际 tools／模型交付现在同时声明
-SIMION 与 COMSOL；既有 `runtime/run_simion_transport_campaign.ps1` 按显式 experiment.solver 调用同一项目 launcher，
-历史文件名不再表示固定 SIMION dispatch。原 One／All／Status／Diff／DryRun 与 SIMION analysis 行为保留，
+SIMION 与 COMSOL；`rf_native_transport.py campaign` 选择内部 `run_simion_transport_campaign.ps1`，按显式
+experiment.solver 调用同一项目 launcher，历史文件名不再表示固定 SIMION dispatch。原 One／All／Status／Diff／DryRun 与 SIMION analysis 行为保留，
 SimionExe／case_set 仅传给 SIMION 行，不创建第二 campaign runner 或 profile。
 
 COMSOL 的 design_variable_authorization 仅开放既有 `vacuum_z_min`，单位 mm；仍须通过原设计变量目录、窄请求范围、
@@ -230,10 +226,10 @@ finite 的同 birth 入口段与四极 unique-birth 接口正常链具有不同�
 
 ## 普通无碰撞COMSOL的campaign请求
 
-finite入口从公共`Resolve-WorkspacePaths`取得本次源码、产物、执行与主机资源上下文，
-将同一上下文传给`New-RunPackage`，不再从源码父目录硬编码产物根。
+finite入口由 Python Store transport 从显式 execution environment 取得源码、产物、执行与主机资源上下文，
+再由内部 `rf_store_worker.ps1` 将同一冻结 package/path context 交给科学 worker，不再调用 `New-RunPackage`。
 非默认产物根和共享主机状态路径使用[已有配置](../../../../../docs/PATHS.md)；
-本次 run 冻结后不随环境默认值改变。仅分析／冷提取及收尾恢复分别使用上文原 CLI 分支，不把路径接线本身当作恢复资格。
+本次 run 冻结后不随环境默认值改变。仅分析／冷提取及 Store 恢复分别使用上文分支，不把路径接线本身当作恢复资格。
 
 MATLAB源起点消费同一份已冻结的canonical预检元数据：显式体积快照必须具有既有receipt authority，
 平面源仍执行原释放面检查；不改源、birth、物种或极性。体积、时钟与能量接受条件仍由原Python owner校验。

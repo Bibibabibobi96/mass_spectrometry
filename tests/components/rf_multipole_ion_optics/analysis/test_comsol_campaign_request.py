@@ -4,7 +4,6 @@ from pathlib import Path
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from msplatform.contracts.machine_contracts import validate_schema
@@ -147,47 +146,16 @@ class ComsolCampaignRequestTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        support = (
-            self.root
-            / "src/msplatform/workflows/resources/project_transport_launcher_support.ps1"
-        )
-        support.parent.mkdir(parents=True, exist_ok=True)
-        support.write_text(
-            "function Invoke-MultipoleProjectFinite3dTransport { param($Solver,$ProjectId,$RepoRoot,$CampaignPath,$ExperimentId,$RuntimeProfileId,$ResolvedRuntimeProfilePath,$EvidenceContractPath,$RunId,$RetentionClass,$RetentionReason,$PythonExe,$ResultPath) $PSBoundParameters | ConvertTo-Json | Set-Content -LiteralPath $env:RF_TEST_CAPTURE -Encoding utf8 }",
-            encoding="utf-8",
-        )
         return target
 
-    def test_original_public_cli_forwards_campaign(self):
+    def test_direct_finite_campaign_requires_store_worker(self):
         target = self.wrapper()
-        env = os.environ.copy()
-        capture = self.root / "capture.json"
-        env["RF_TEST_CAPTURE"] = str(capture)
         execution = subprocess.run(
-            [
-                "pwsh",
-                "-NoProfile",
-                "-File",
-                str(target),
-                "-CampaignPath",
-                "request.json",
-                "-ExperimentId",
-                "example",
-            ],
-            env=env,
-            cwd=self.root,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            encoding="utf-8",
-        )
-        self.assertEqual(execution.returncode, 0, execution.stderr)
-        actual = json.loads(capture.read_text(encoding="utf-8-sig"))
-        self.assertEqual(actual["Solver"], "comsol")
-        self.assertEqual(actual["CampaignPath"], "request.json")
-        self.assertEqual(actual["ExperimentId"], "example")
-        self.assertNotIn("RuntimeProfileId", actual)
-        self.assertNotIn("RetentionClass", actual)
+            ["pwsh", "-NoProfile", "-File", str(target), "-CampaignPath", "request.json",
+             "-ExperimentId", "example"], env=os.environ.copy(), cwd=self.root,
+            capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
+        self.assertNotEqual(execution.returncode, 0)
+        self.assertIn("StoreWorkerRequest", execution.stdout + execution.stderr)
 
     def test_original_public_cli_rejects_ambiguous_selection(self):
         target = self.wrapper()
@@ -223,58 +191,17 @@ class ComsolCampaignRequestTests(unittest.TestCase):
             validate_schema(legacy, SCHEMA)
 
     def test_actual_launcher_transports_one_compiled_runtime(self):
-        path, resolved = self.resolve(request())
+        _path, resolved = self.resolve(request())
         snapshot = self.root / "resolved.json"
         snapshot.write_text(json.dumps(resolved), encoding="utf-8")
-        capture = self.root / "capture.json"
-        entry = (
-            self.root
-            / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
-        )
-        entry.parent.mkdir(parents=True)
-        entry.write_text(
-            "param($ProjectId,$RuntimeProfileId,$DesignProfileId,$EngineeringBudgetPath,$RunId,$ResolvedRuntimeProfilePath,$RetentionClass,$RetentionReason,$PythonExe,$RfStepsPerPeriod,$MaximumTimeUs,$ParticleSourcePath,$StopStage,$MeshAutoLevel,$WorkingRegionMaximumElementSizeMm) $resolved=Get-Content -LiteralPath $ResolvedRuntimeProfilePath -Raw -Encoding UTF8|ConvertFrom-Json; @{id=$resolved.runtime_profile_id;passed_id=$RuntimeProfileId;read_ir=$true;maximum_us=$MaximumTimeUs;mesh=$MeshAutoLevel} | ConvertTo-Json | Set-Content -LiteralPath $env:RF_TEST_CAPTURE -Encoding utf8",
-            encoding="utf-8",
-        )
-
-        def quote(value):
-            return "'" + str(value).replace("'", "''") + "'"
-
-        support = (
-            REPO
-            / "src/msplatform/workflows/resources/project_transport_launcher_support.ps1"
-        )
-        script = self.root / "invoke.ps1"
-        script.write_text(
-            "$ErrorActionPreference='Stop';$global:LASTEXITCODE=0; . "
-            + quote(support)
-            + "; Invoke-MultipoleProjectFinite3dTransport -Solver comsol -ProjectId rf_multipole_ion_optics -RepoRoot "
-            + quote(self.root)
-            + " -PythonExe "
-            + quote(sys.executable)
-            + " -CampaignPath "
-            + quote(path)
-            + " -ExperimentId octupole_goal_n100_8us -ResolvedRuntimeProfilePath "
-            + quote(snapshot),
-            encoding="utf-8",
-        )
-        env = os.environ.copy()
-        env["RF_TEST_CAPTURE"] = str(capture)
-        execution = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", str(script)],
-            env=env,
-            cwd=self.root,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            encoding="utf-8",
-        )
-        self.assertEqual(execution.returncode, 0, execution.stdout + execution.stderr)
-        actual = json.loads(capture.read_text(encoding="utf-8-sig"))
-        self.assertTrue(actual["read_ir"])
-        self.assertEqual(actual["id"], actual["passed_id"])
-        self.assertEqual(actual["maximum_us"], 8)
-        self.assertEqual(actual["mesh"], 9)
+        from msplatform.workflows.rf_native_transport import _finite_arguments
+        arguments = _finite_arguments(["-ResolvedRuntimeProfilePath", str(snapshot)], "comsol")
+        def selected(name):
+            return arguments[arguments.index(name) + 1]
+        self.assertEqual(selected("-RuntimeProfileId"), resolved["runtime_profile_id"])
+        self.assertEqual(float(selected("-MaximumTimeUs")), 8)
+        self.assertEqual(int(selected("-MeshAutoLevel")), 9)
+        self.assertEqual(selected("-ParticleSourcePath"), resolved["particle_source"]["path"])
 
 
 

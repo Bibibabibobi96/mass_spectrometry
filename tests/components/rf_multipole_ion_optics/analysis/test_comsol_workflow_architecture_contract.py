@@ -236,7 +236,8 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
                 for item in profiles[profile_id]["steps"]
                 if item["step_id"] == "cross_solver_comparison"
             )
-            self.assertEqual(step["entrypoint"], "src/msplatform/workflows/resources/compare_cross_solver.ps1")
+            self.assertEqual(step["entrypoint"], "src/msplatform/workflows/rf_native_transport.py")
+            self.assertEqual(step["arguments"][-1], "cross-solver")
             arguments = dict(zip(step["arguments"][::2], step["arguments"][1::2]))
             self.assertEqual(arguments["-Mode"], mode)
             self.assertEqual(arguments["-ComsolRunId"], "{comsol_run_id}")
@@ -247,7 +248,8 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertNotIn("qualification_support", functional)
         self.assertEqual(
             functional["required_bindings"],
-            ["runtime_profile_id", "evidence_contract_path"],
+            ["runtime_profile_id", "evidence_contract_path", "workspace", "execution_environment",
+             "environment_profile", "artifact_root"],
         )
         self.assertFalse(any(step["kind"] == "analyze" for step in functional["steps"]))
         for step in functional["steps"]:
@@ -383,22 +385,22 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         command = r"""
 $ast=[Management.Automation.Language.Parser]::ParseFile($env:RF_INTERFACE_RUNNER,[ref]$null,[ref]$null)
 $functions=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]},$true))
-$complete=@($functions|Where-Object Name -CEQ 'Complete-InterfaceOwner')
+$complete=@($functions|Where-Object Name -CEQ 'Write-InterfaceCompletion')
 if($complete.Count-ne1){throw 'Expected one actual completion adapter'}
 $names=@($complete[0].Body.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]},$true)|ForEach-Object{$_.GetCommandName()})
-if(@($names|Where-Object{$_-ceq'Complete-RunArtifactPowerShellOwner'}).Count-ne1){throw 'Missing public completion consumer'}
+if(@($names|Where-Object{$_-ceq'Write-RfStoreWorkerCompletion'}).Count-ne1){throw 'Missing Store completion consumer'}
 $top=@($ast.EndBlock.Statements|Where-Object{$_-isnot[Management.Automation.Language.FunctionDefinitionAst]})
 $commands=@($top|ForEach-Object{$_.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]},$true)})
-$initialize=@($commands|Where-Object{$_.GetCommandName()-ceq'Initialize-RunArtifactPowerShellOwner'})
+$initialize=@($commands|Where-Object{$_.GetCommandName()-ceq'New-RfStoreWorkerPackage'})
 $native=@($commands|Where-Object{$_.GetCommandName()-ceq'Invoke-InterfaceComsolTask'})
-if($initialize.Count-ne1-or$native.Count-lt1-or$initialize[0].Extent.StartOffset-ge$native[0].Extent.StartOffset){throw 'Native entry preceded public initialization'}
+if($initialize.Count-lt1-or$native.Count-lt1-or$initialize[0].Extent.StartOffset-ge$native[0].Extent.StartOffset){throw 'Native entry preceded Store package initialization'}
 if(@($functions|Where-Object Name -CEQ 'Complete-FailedRun').Count){throw 'Replaced private finalizer remains'}
-'PUBLIC_OWNER_WIRING=PASS'
+'STORE_OWNER_WIRING=PASS'
 """
         environment = dict(os.environ, RF_INTERFACE_RUNNER=str(RUNNER))
         result = _run_pwsh(command, environment)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PUBLIC_OWNER_WIRING=PASS", result.stdout)
+        self.assertIn("STORE_OWNER_WIRING=PASS", result.stdout)
 
     def test_interface_normal_launches_disable_attempt_local_retry(self) -> None:
         command = r"""
@@ -510,7 +512,7 @@ class ComsolSolverNumericsFailureTests(unittest.TestCase):
     def test_simion_failed_closure_unconfirmed_host_preserves_owner_and_primary_error(self) -> None:
         command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $PWD 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
 $root=$env:RF_CLOSURE_ROOT;$physicalRunDir=$root;$runDir=$root;$resultDir=$root;$logDir=$root;$solverDir=$root
 New-Item -ItemType Directory (Join-Path $root 'logs')|Out-Null
@@ -540,8 +542,10 @@ $caught=$null;try{. ([scriptblock]::Create("try{throw [InvalidOperationException
 if($null-eq$caught-or$caught.Exception.Message-cne'original solver failure'){throw 'Primary failure was replaced'}
 if($caught.Exception.Data['failure_closure_error']-cne'injected host release failure'-or$caught.Exception.Data['host_release_error']-cne'injected host release failure'){throw 'Host/closure facts were lost'}
 if($caught.Exception.Data.Contains('host_unknown_result_error')){throw ('Unknown-host Result failed: '+$caught.Exception.Data['host_unknown_result_error'])}
-if($script:releases-ne1-or$script:cleanups-ne0-or-not$hostReleaseState.unknown-or-not$deferFinalization){throw 'Unknown host ownership was released'}
+if($script:releases-ne1-or$script:cleanups-ne0-or-not$hostReleaseState.unknown){throw 'Unknown host ownership was released'}
 if(Test-Path (Join-Path $root 'results/execution_completion.json')){throw 'Unconfirmed host published completion'}
+if(Test-Path (Join-Path $root 'store_worker_completion.json')){throw 'Unconfirmed host published worker completion'}
+if(-not(Test-Path $summary)){throw ('Unknown host did not preserve its run summary: '+$caught.Exception.Data['writer_unknown_result_error'])}
 if([IO.File]::ReadAllText($manifestPath)-cne$manifestBefore){throw 'Unconfirmed host changed parent terminal authority'}
 if(-not$nativeOperations[0].observation.exit_confirmed){throw 'A stopped native worker was changed to running'}
 """
@@ -551,108 +555,75 @@ if(-not$nativeOperations[0].observation.exit_confirmed){throw 'A stopped native 
                 PROJECT_ROOT.parents[3] / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"))
             result = _run_pwsh(command, environment)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            transport = json.loads((Path(directory) / "result.json").read_text(encoding="utf-8-sig"))
+            transport = json.loads((Path(directory) / "summary.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(transport["execution_status"], "host_release_unconfirmed")
-            self.assertEqual((transport["recovery_action"], transport["resume_action"]),
-                             ("inspect_host_release", "inspect_host_release"))
-            self.assertEqual(transport["failure_reason"], "injected host release failure")
-            self.assertEqual(transport["exception"]["message"], "original solver failure")
-            self.assertIn("injected host release failure", transport["secondary_errors"])
+            self.assertEqual(transport["recovery_action"], "inspect_host_release")
+            self.assertEqual(transport["failure_reason"], "original solver failure")
 
     def test_transport_closure_and_host_errors_preserve_original_failure(self) -> None:
         command = r"""
 $ErrorActionPreference='Stop'
-$tokens=$null; $parseErrors=$null
-$ast=[System.Management.Automation.Language.Parser]::ParseFile(
-    $env:RF_TRANSPORT_RUNNER,[ref]$tokens,[ref]$parseErrors)
-if($parseErrors.Count){throw 'Runner parse failed'}
-$outer=@($ast.FindAll({param($node)
-    $node -is [System.Management.Automation.Language.TryStatementAst] -and
-    @($node.CatchClauses).Count -eq 1 -and
-    $node.CatchClauses[0].Body.Extent.Text.Contains('Complete-FailedRun')
-},$true))
-if($outer.Count-ne 1){throw 'Expected one actual transport failure boundary'}
-function Complete-FailedRun {
-    $script:closureAttempted=$true
-    if($script:failClosure){throw 'manifest publication failed'}
-}
-function Complete-RunArtifactPowerShellOwner {
-    $script:closureAttempted=$true
-    if($script:failClosure){throw 'manifest publication failed'}
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($env:RF_TRANSPORT_RUNNER,[ref]$null,[ref]$null)
+$outer=@($ast.EndBlock.Statements|Where-Object{$_-is[System.Management.Automation.Language.TryStatementAst]-and
+ $_.CatchClauses.Count-and$_.CatchClauses[0].Extent.Text.Contains('$simionRunFailure=$_')})[-1]
+function Write-RfStoreWorkerCompletion {
+ param($Request,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure)
+ $script:closureAttempted=$true
+ if($Status-cne'failed'-or$OriginalFailure.Exception.Message-cne'original solver failure'){throw 'Original failure was not transported'}
+ if($script:failClosure){throw 'manifest publication failed'}
 }
 function Get-RfSimionStoppedWriterCompletion {
-    # Isolate publication and finally cleanup errors here. The actual shared
-    # owned/inherited release contract has its own public behavior regression.
-    return @{operations=@();resource_releases=@()}
+ param($HostLease,$NativeOperations,$State)
+ $script:releaseAttempted=$true
+ if($script:failRelease){throw 'host release failed'}
+ $State.released=$true
+ return @{operations=@();resource_releases=@()}
 }
 function Set-RfRunPhase($Next) {}
 function Write-RunJson {param($Path,$Value,[switch]$Atomic,$Depth)}
-function Exit-HostExecutionLease {
-    $script:releaseAttempted=$true
-    if($script:failRelease){throw 'host release failed'}
-}
 function Remove-RunPackageExecutionAlias {$script:aliasRemoved=$true}
-$python='unused'; $manifestRepoRoot='unused'; $runConfig='unused'; $summary='unused'
-$package=@{}; $hostExecutionLease=@{}; $hostExecutionOwnsLease=$true
-$resourceBudgetExceeded=$false; $RunId='fixture'; $resourceUsage='unused'
-$script:writerCompletionUnknown=$false;$hostReleased=$false;$deferFinalization=$false
-$ownerContext=$null;$hostReleaseState=@{released=$false;completion=$null;unknown=$false};$nativeOperations=@();$fieldCheckpointGuard=$null
-$continuationGuards=@();$continuationCapacity=$null;$phaseName='flight';$phaseTimings=@{};$runTimer=[Diagnostics.Stopwatch]::StartNew()
-$ResultPath=Join-Path $env:RF_CLOSURE_ROOT 'result.json';$physicalRunDir=$env:RF_CLOSURE_ROOT
-$resultDir=$physicalRunDir;$logDir=$physicalRunDir;$solverDir=$physicalRunDir
-$cases=@(@($true,$false,$false),@($true,$true,$false),@($true,$false,$true),
-    @($true,$true,$true),@($false,$false,$false),@($false,$false,$true))
-$readyCases=if($env:RF_IS_SIMION-eq'1'){@($false,$true)}else{@($false)}
-$results=@(foreach($ready in $readyCases){foreach($case in $cases){
-    if($ready){
-      $ownerContext=@{completion_written=$false}
-      $workflowRequestPath=Join-Path $physicalRunDir 'request.json'
-      [IO.File]::WriteAllText($workflowRequestPath,'{}')
-      $runConfig=Join-Path $physicalRunDir 'run_config.json'
-      @{inputs=@{execution_request=$workflowRequestPath}}|ConvertTo-Json|Set-Content -LiteralPath $runConfig -Encoding utf8
-    }else{$ownerContext=$null;Remove-Variable workflowRequestPath -ErrorAction SilentlyContinue}
-    $primary=$case[0]; $script:failClosure=$case[1]; $script:failRelease=$case[2]
-    $comsolRunFailure=$null; $simionRunFailure=$null
-    $script:closureAttempted=$false; $script:releaseAttempted=$false; $script:aliasRemoved=$false
-    $body=if($primary){"throw [InvalidOperationException]::new('original solver failure')"}
-        else{'$hostExecutionOutcome="success"'}
-    $handler=[scriptblock]::Create('try {'+$body+'} catch '+
-        $outer[0].CatchClauses[0].Body.Extent.Text+' finally '+$outer[0].Finally.Extent.Text)
-    $failure=$null
-    try{if($env:RF_IS_SIMION-eq'1'){$null=& $handler}else{& $handler}}catch{$failure=$_}
-    [ordered]@{message=$(if($failure){$failure.Exception.Message}else{$null})
-        type=$(if($failure){$failure.Exception.GetType().Name}else{$null})
-        closure_error=$(if($failure){$failure.Exception.Data['failure_closure_error']}else{$null})
-        host_error=$(if($failure){$failure.Exception.Data['host_release_error']}else{$null})
-        closure_attempted=$script:closureAttempted;release_attempted=$script:releaseAttempted
-        alias_removed=$script:aliasRemoved}
-}})
-ConvertTo-Json -InputObject $results -Compress
+$resourceBudgetExceeded=$false;$RunId='fixture';$RunTimer=[Diagnostics.Stopwatch]::StartNew()
+$hostExecutionLease=@{};$hostReleaseState=@{released=$false;completion=$null;unknown=$false}
+$nativeOperations=@();$fieldCheckpointGuard=$null;$continuationGuards=@();$phaseName='flight';$phaseTimings=@{}
+$physicalRunDir=$env:RF_CLOSURE_ROOT;$resultDir=$physicalRunDir;$logDir=$physicalRunDir;$solverDir=$physicalRunDir
+$summary=Join-Path $physicalRunDir 'summary.json';$storeRequest=@{}
+$results=@(foreach($case in @(@($true,$false,$false),@($true,$true,$false),@($true,$false,$true),
+ @($true,$true,$true),@($false,$false,$false),@($false,$false,$true))){
+ $script:failClosure=$case[1];$script:failRelease=$case[2]
+ $simionRunFailure=$null;$script:closureAttempted=$false;$script:releaseAttempted=$false;$script:aliasRemoved=$false
+ $hostReleaseState=@{released=$false;completion=$null;unknown=$false};$script:writerCompletionUnknown=$false
+ $body=if($case[0]){"throw [InvalidOperationException]::new('original solver failure')"}else{'$hostExecutionOutcome="success"'}
+ $handler=[scriptblock]::Create('try {'+$body+'} catch '+$outer.CatchClauses[0].Body.Extent.Text+
+  ' finally '+$outer.Finally.Extent.Text)
+ $failure=$null;try{& $handler}catch{$failure=$_}
+ [ordered]@{message=$(if($failure){$failure.Exception.Message}else{$null})
+  closure_error=$(if($failure){$failure.Exception.Data['failure_closure_error']}else{$null})
+  host_error=$(if($failure){$failure.Exception.Data['host_release_error']}else{$null})
+  closure_attempted=$script:closureAttempted;release_attempted=$script:releaseAttempted;alias_removed=$script:aliasRemoved}
+})
+ConvertTo-Json -InputObject @($results|Where-Object{$_-is[Collections.IDictionary]}) -Compress
 """
-        # Finite COMSOL uses the public owner; its failure/unknown/CLI cases
-        # are exercised in test_comsol_owner_finalization.py. Keep SIMION here.
-        for name in ("run_simion_finite_3d_transport.ps1",):
-            with self.subTest(runner=name), tempfile.TemporaryDirectory(prefix="rf-closure-") as directory:
-                environment = os.environ.copy()
-                environment["RF_TRANSPORT_RUNNER"] = str(PROJECT_ROOT.parents[3] / "src/msplatform/workflows/resources" / name)
-                environment["RF_CLOSURE_ROOT"] = directory
-                environment["RF_IS_SIMION"] = "1" if "simion" in name else "0"
-                result = _run_pwsh(command, environment)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                records = json.loads(result.stdout.splitlines()[-1])
-                self.assertEqual(len(records), 12 if "simion" in name else 6)
-                for index, record in enumerate(records):
-                    index %= 6
-                    self.assertTrue(record["release_attempted"])
-                    self.assertTrue(record["alias_removed"])
-                    self.assertEqual(record["closure_attempted"], index < 4)
-                    if index < 4:
-                        self.assertEqual(record["message"], "original solver failure")
-                        self.assertEqual(record["type"], "InvalidOperationException")
-                        self.assertEqual(record["closure_error"], "manifest publication failed" if index in (1, 3) else None)
-                        self.assertEqual(record["host_error"], "host release failed" if index in (2, 3) else None)
-                    else:
-                        self.assertEqual(record["message"], "host release failed" if index == 5 else None)
+        with tempfile.TemporaryDirectory(prefix="rf-closure-") as directory:
+            environment = os.environ.copy()
+            environment["RF_TRANSPORT_RUNNER"] = str(PROJECT_ROOT.parents[3] /
+                "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1")
+            environment["RF_CLOSURE_ROOT"] = directory
+            result = _run_pwsh(command, environment)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            records = json.loads(result.stdout.splitlines()[-1])
+            self.assertEqual(len(records), 6)
+            for index, record in enumerate(records):
+                self.assertTrue(record["release_attempted"])
+                self.assertFalse(record["alias_removed"])
+                self.assertEqual(record["closure_attempted"], index < 2, json.dumps(records))
+                if index < 4:
+                    self.assertEqual(record["message"], "original solver failure")
+                    expected_closure = ("manifest publication failed" if index == 1 else
+                        "host release failed" if index in (2, 3) else None)
+                    self.assertEqual(record["closure_error"], expected_closure)
+                    self.assertEqual(record["host_error"], "host release failed" if index in (2, 3) else None)
+                else:
+                    self.assertEqual(record["message"], "host release failed" if index == 5 else None)
 
     def test_interface_failure_closure_preserves_original_error(self) -> None:
         # Public owner fault behavior is tested centrally; this is its actual
@@ -662,19 +633,19 @@ $ErrorActionPreference='Stop'
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($env:RF_INTERFACE_RUNNER,[ref]$null,[ref]$null)
 $outer=@($ast.EndBlock.Statements|Where-Object{
  $_-is[System.Management.Automation.Language.TryStatementAst]-and
- $_.CatchClauses[0].Body.Extent.Text.Contains('Complete-InterfaceOwner')
+ $_.CatchClauses[0].Body.Extent.Text.Contains('Write-InterfaceCompletion')
 })
 if($outer.Count-ne1){throw 'Expected one actual interface owner failure boundary'}
 $handler=[scriptblock]::Create("try { throw [InvalidOperationException]::new('original solver failure') } catch "+$outer[0].CatchClauses[0].Body.Extent.Text+' finally '+$outer[0].Finally.Extent.Text)
-function Complete-InterfaceOwner {
+function Write-InterfaceCompletion {
  param($Status,$Summary,$Outputs,$Failure)
  $script:events.Add('complete')
  if($Status-cne'failed'-or$Failure.Exception.Message-cne'original solver failure'){throw 'Original failure did not reach owner'}
  if($script:failClosure){throw 'manifest publication failed'}
 }
 function Restore-RunEnvironment {param($Names,$Snapshot) $script:events.Add('restore')}
-function Remove-RunPackageExecutionAlias {throw 'Project must not remove owner alias'}
-$ownerContext=@{completion_written=$false};$ownerState=@{finalization_started=$false};$capacity=$null
+function Remove-RunPackageExecutionAlias {throw 'Project must not remove Store alias'}
+$workerPackage=@{completion_written=$false};$ownerState=@{finalization_started=$false}
 $failureStage='solver';$summaryRole='fixture';$environmentNames=@();$environmentSnapshot=@{}
 $resultDir=$env:RF_INTERFACE_FIXTURE_ROOT;$candidateDir=$resultDir;$logDir=$resultDir
 $results=@(foreach($script:failClosure in @($false,$true)){
@@ -999,7 +970,17 @@ $results | ConvertTo-Json -Depth 32 -Compress
                 fixture_source / "src/msplatform",
                 venv / "Lib/site-packages/msplatform",
             )
-            command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(fixture_source/RUNNER.relative_to(REPO_ROOT)),
+            store_root = root / "store"
+            stages = root / "stages.json"
+            stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
+            deployment = root / "environment.json"
+            deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+                tools=dict(python=str(selected_python), powershell=shutil.which("pwsh")),
+                policy=dict(host_state_path=str(root / "host.sqlite3")),
+                profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
+            command = [str(selected_python), "-m", "msplatform.workflows.rf_native_transport", "interface-comsol",
+                "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
+                "--environment-profile", "test", "--artifact-root", str(store_root),
                 "-WorkspaceRoot", str(fixture_source), "-ArtifactRootPath", str(artifacts),
                 "-ScientificModePath", str(MODE),
                 "-InterfaceContractPath", str(PROJECT_ROOT/"variants/quadrupole/config/interface_contract.json"),
@@ -1013,11 +994,19 @@ $results | ConvertTo-Json -Depth 32 -Compress
             outcome = subprocess.run(command, cwd=REPO_ROOT, env=environment,
                 capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertNotEqual(outcome.returncode, 0)
-            self.assertIn("logical_sha256", outcome.stdout + outcome.stderr)
-            result = json.loads(result_path.read_text(encoding="utf-8-sig"))
-            self.assertEqual((result["status"], result["stage"]), ("failed", "complete"))
-            self.assertIn("logical_sha256", result["failure_reason"])
-            run = artifacts / "components/rf_multipole_ion_optics/runs" / run_id
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(store_root)
+            with store._db() as db:
+                asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
+            run = store.asset_status(asset)["path"] / "runs" / run_id
+            receipt_path = run / "results/store_worker_completion.json"
+            if receipt_path.is_file():
+                result = json.loads(receipt_path.read_text(encoding="utf-8-sig"))
+            else:
+                result = dict(summary=json.loads((run / "summary.json").read_text(encoding="utf-8-sig")))
+            self.assertIn("logical_sha256", result["summary"]["failure_reason"],
+                (outcome.stdout + outcome.stderr) + "\n" + "\n".join(path.read_text(encoding="utf-8-sig", errors="replace")
+                    for path in run.glob("logs/*.log")))
             verification = subprocess.run([str(RUN_PYTHON), "-B", "-c", "from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", str(run / "run_manifest.json"),
                 "--require-status", "failed", "--require-local-run-config"],
                 cwd=REPO_ROOT, env=environment, capture_output=True,

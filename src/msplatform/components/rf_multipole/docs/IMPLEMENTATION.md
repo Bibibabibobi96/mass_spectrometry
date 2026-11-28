@@ -173,11 +173,14 @@ particle source、solver numerics、资源预算和保留类；CLI不得覆盖�
 只生成预检/计划，正式执行会启动 SIMION，应在项目声明的资源范围内进行。
 
 ```powershell
-.\projects\rf_multipole_ion_optics\runtime\run_simion_transport_campaign.ps1 `
+python -m msplatform.workflows.rf_native_transport campaign `
+  --workspace "<workspace>" --execution-environment "<environment.json>" `
+  --environment-profile "<profile>" --artifact-root "<artifact-store>" `
   -CampaignPath "<campaign.json>" -ExperimentId "<id>" -DryRun
 ```
 
-核对计划后使用同一冻结选择执行；整批选择用 `-All` 替换 `-ExperimentId`，不要把两种参数集混用。
+核对计划后使用同一冻结选择并去掉 `-DryRun` 执行；整批选择用 `-All` 替换 `-ExperimentId`，不要把两种参数集混用。
+只读 `-Status`、`-Diff` 和 `-DryRun` 可由 campaign worker 直接处理，实际执行必须经上述 Python Store 入口。
 
 它串行调用现有单工况runner，不复制求解器逻辑。analysis request只能引用
 [`analysis_capabilities.json`](../config/contracts/analysis_capabilities.json)中的具名能力，不能嵌入任意模块或路径。
@@ -218,11 +221,12 @@ Python→PowerShell的派生预算经临时JSON传递并由finally清理，不�
 观察器 API、普通预算告警与持续物理危险的处置只见[进程观测与预算](../../../../../docs/REPOSITORY_OPERATIONS.md#进程观测与预算)，
 COMSOL阶段接线见[公共入口](../../../../../docs/COMSOL_BACKEND.md#主机资源阶段)。
 
-求解器底层入口为 [COMSOL 传输](../../../workflows/resources/run_finite_3d_transport.ps1) 和
-[SIMION 传输](../../../workflows/resources/run_simion_finite_3d_transport.ps1)。它们由项目 wrapper 或 campaign 传入冻结的
-`ProjectId`、`RuntimeProfileId`、`DesignProfileId`、`ParticleSourcePath` 和 `EngineeringBudgetPath`，
-不作为跳过 runtime profile 的手工调参入口。执行后检查 summary 的实际状态与 manifest，不能仅凭退出
-码或结果文件存在声明成功。
+求解器公开入口统一为 [RF Store transport](../../../workflows/rf_native_transport.py) 的
+`finite-comsol` 与 `finite-simion`。它们选择原科学 PowerShell worker，并传入冻结的
+`ResolvedRuntimeProfilePath`；worker 内部的 `ProjectId`、`RuntimeProfileId`、`DesignProfileId`、
+`ParticleSourcePath` 和 `EngineeringBudgetPath` 由该 resolved authority 投影，不作为手工调参入口。
+Python ArtifactStore 独占 package、路径、输入保护与发布。执行后检查 summary 的实际状态与 manifest，
+不能仅凭退出码或结果文件存在声明成功。
 
 SIMION在原生状态完整后遇到正式科学判据FAIL，会正常发布`failed`、原checks、资格状态和
 `native_execution_complete`；释放运行许可后仍以退出码1告知调用者。PASS为0。执行或发布异常仍走

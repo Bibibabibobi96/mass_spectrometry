@@ -28,22 +28,18 @@ param(
   [string]$RetentionReason='Producer-owned fractional field/IOB and complete batch evidence retained for explicit stage reuse.',
   [string]$SourceFamilyPath='',
   [string]$OperatingPointId='',
-  [ValidateSet('transport','field_solve')][string]$StopStage='transport',
+  [ValidateSet('transport')][string]$StopStage='transport',
   [string]$ContinuationPredecessorManifestPath='',
   [string]$NativeFieldRunPath='',
   [string]$ResultPath='',
   [string]$ArtifactRootPath='',
-  [string]$ArtifactStoreRoot='',
   [Parameter(Mandatory=$true,ParameterSetName='Campaign')][string]$CampaignPath,
   [Parameter(Mandatory=$true,ParameterSetName='Campaign')][string]$ExperimentId,
-  [Parameter(Mandatory=$true,ParameterSetName='Recovery')][switch]$ResumeFinalization
+  [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-if($StopStage-eq'field_solve'-and[string]::IsNullOrWhiteSpace($ArtifactStoreRoot)){
-  throw 'Stationary field sampling requires explicit ArtifactStoreRoot outside the source tree.'
-}
 $entryScriptHash=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
 $runTimer=[Diagnostics.Stopwatch]::StartNew();$phaseTimings=[ordered]@{};$phaseName='prepare';$phaseBoundary=0.0
 function Set-RfRunPhase([string]$Next){
@@ -98,48 +94,12 @@ $pathArguments=@{SourceRoot=$repoRoot;Python=$python}
 if($ArtifactRootPath){$pathArguments.ArtifactRoot=$ArtifactRootPath}
 $workspacePaths=Resolve-WorkspacePaths @pathArguments
 $workspaceRoot=Split-Path -Parent $workspacePaths.artifact_root
-if($PSCmdlet.ParameterSetName-eq'Profile'){
-  . (Join-Path $PSScriptRoot 'project_transport_launcher_support.ps1')
-  $arguments=@{
-    RepoRoot=$repoRoot;EvidenceContractPath=$EvidenceContractPath;RunId=$RunId
-    RetentionClass=$RetentionClass;RetentionReason=$RetentionReason;PythonExe=$python
-    ReferenceComsolRunId=$ReferenceComsolRunId;SimionExe=$SimionExe
-    ContinuationPredecessorManifestPath=$ContinuationPredecessorManifestPath
-    ResolvedRuntimeProfilePath=$ResolvedRuntimeProfilePath;NativeFieldRunPath=$NativeFieldRunPath
-    ResultPath=$ResultPath;RuntimeProfileId=$RuntimeProfileId;ArtifactRootPath=$ArtifactRootPath
-  }
-  $arguments.Remove('RetentionClass')
-  if($PSBoundParameters.ContainsKey('RetentionClass')){$arguments.RetentionClass=$RetentionClass}
-  Invoke-MultipoleProjectFinite3dTransport -Solver simion -ProjectId 'rf_multipole_ion_optics' @arguments
-  return
-}
-if($PSCmdlet.ParameterSetName-eq'Campaign'){
-  . (Join-Path $PSScriptRoot 'project_transport_launcher_support.ps1')
-  $arguments=@{
-    RepoRoot=$repoRoot;EvidenceContractPath=$EvidenceContractPath;RunId=$RunId
-    RetentionReason=$RetentionReason;PythonExe=$python;ReferenceComsolRunId=$ReferenceComsolRunId
-    SimionExe=$SimionExe;ContinuationPredecessorManifestPath=$ContinuationPredecessorManifestPath
-    ResolvedRuntimeProfilePath=$ResolvedRuntimeProfilePath;NativeFieldRunPath=$NativeFieldRunPath
-    ResultPath=$ResultPath;CampaignPath=$CampaignPath;ExperimentId=$ExperimentId;ArtifactRootPath=$ArtifactRootPath
-  }
-  if($PSBoundParameters.ContainsKey('RetentionClass')){$arguments.RetentionClass=$RetentionClass}
-  Invoke-MultipoleProjectFinite3dTransport -Solver simion -ProjectId 'rf_multipole_ion_optics' @arguments
-  return
-}
-if($ResumeFinalization){
-  & $python -m msplatform.execution.artifact_naming run $RunId | Out-Null
-  if($LASTEXITCODE-ne 0){throw 'Recovery requires a valid existing RunId.'}
-  $projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-  $runRoot=Join-Path $projectArtifacts "runs/$RunId"
-  if(-not$ResultPath){$ResultPath=Join-Path $projectArtifacts "scratch/workflow_results/$RunId/result.json"}
-  New-Item -ItemType Directory -Force -Path (Split-Path -Parent ([IO.Path]::GetFullPath($ResultPath))) | Out-Null
-  . (Join-Path $PSScriptRoot 'run_artifact_workflow.ps1') -ResultPath $ResultPath -ResumeFinalization
-  $recovery=Invoke-RunArtifactWorkflow -RequestPath (Join-Path $runRoot 'inputs/execution_request.json') `
-    -ResultPath $ResultPath -ResumeFinalization
-  Write-Output "MULTIPOLE_SIMION_FINALIZATION=$($recovery.status) RUN_ID=$RunId RESULT=$ResultPath"
-  if($recovery.status-ne'success'){exit 1}
-  return
-}
+. (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$workspacePaths=$storeRequest.package.path_context
+$workspaceRoot=[string]$workspacePaths.workspace
+$ResultPath=[string]$storeRequest.result_path
 $executionResources=Join-Path $repoRoot 'src/msplatform/execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 $hostState=[string]$workspacePaths.host_resource_state_path
@@ -273,39 +233,19 @@ $executionCapacityPaths=Get-RunPackageCopiedSourcePaths -RepoRoot $repoRoot `
   -SourceRelativeDirectories @('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants') `
   -Extensions @('.py','.json','.ps1','.lua')
 $executionCapacityPaths+=@(($hostRuntimeSourcePaths+$analysisSourcePaths)|ForEach-Object{"inputs/code/$_"})
-$continuationCapacity=$null;$continuationGuards=[Collections.ArrayList]::new();$continuationPredecessor=$null;$continuationChain=@()
-$projectRuns=[IO.Path]::GetFullPath((Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId $ProjectId -Python $python) 'runs'))
-$prefix=$projectRuns.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
-if(-not$ResultPath){$ResultPath=Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId $ProjectId -Python $python) "scratch\workflow_results\$RunId\result.json"}
-$ResultPath=[IO.Path]::GetFullPath($ResultPath)
-$targetRun=[IO.Path]::GetFullPath((Join-Path $projectRuns $RunId)).TrimEnd('\')+'\'
-if($ResultPath.StartsWith($targetRun,[StringComparison]::OrdinalIgnoreCase)){throw 'Workflow Result must be outside the owner run.'}
-if(Test-Path -LiteralPath $ResultPath){throw 'Workflow Result already exists; choose a new run and Result path.'}
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ResultPath)|Out-Null
+$continuationGuards=[Collections.ArrayList]::new();$continuationPredecessor=$null;$continuationChain=@()
 if($ContinuationPredecessorManifestPath){
   $ContinuationPredecessorManifestPath=(Resolve-Path -LiteralPath $ContinuationPredecessorManifestPath).Path
   if([IO.Path]::GetFileName($ContinuationPredecessorManifestPath)-cne'run_manifest.json'){
     throw 'Continuation requires an explicit predecessor run manifest.'
   }
   $continuationPredecessor=Split-Path -Parent $ContinuationPredecessorManifestPath
-  if(-not[IO.Path]::GetFullPath($continuationPredecessor).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-or
-     [IO.Path]::GetFileName($continuationPredecessor)-ceq$RunId){throw 'Continuation requires a distinct same-project predecessor.'}
+  if([IO.Path]::GetFileName($continuationPredecessor)-ceq$RunId){throw 'Continuation requires a distinct predecessor.'}
   Push-Location $repoRoot
   try{$chainJson=& $python -m msplatform.workflows.rf_batch_continuation --predecessor $continuationPredecessor --project $ProjectId
     if($LASTEXITCODE-ne0){throw 'RF continuation ancestry is invalid.'}}
   finally{Pop-Location}
   $continuationChain=@(($chainJson-join"`n")|ConvertFrom-Json)
-  foreach($ancestor in $continuationChain){
-    if(-not[IO.Path]::GetFullPath([string]$ancestor).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){
-      throw 'RF continuation ancestry escapes the project run root.'
-    }
-  }
-}
-$continuationCapacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RunDirectory (Join-Path $projectRuns $RunId) `
-  -CommittedNewBytes ([int64]$resolvedBudgetPreflight.limits.transient_run_directory_bytes) -ProtectedPaths $continuationChain `
-  -Owner ("run-artifact-workflow:{0}:{1}"-f$ProjectId,$RunId)
-if($ContinuationPredecessorManifestPath){
   try{
     Protect-RfSimionContinuationEvidence -Chain $continuationChain -Guards $continuationGuards
     Push-Location $repoRoot
@@ -313,25 +253,15 @@ if($ContinuationPredecessorManifestPath){
       if($LASTEXITCODE-ne0-or(($chainCheck-join"`n")|ConvertFrom-Json|ConvertTo-Json -Compress)-cne($continuationChain|ConvertTo-Json -Compress)){throw 'RF continuation ancestry changed during admission.'}}
     finally{Pop-Location}
   }catch{
-    $admissionFailure=$_
     foreach($stream in $continuationGuards){$stream.Dispose()}
-    try{Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $continuationCapacity|Out-Null}
-    catch{$admissionFailure.Exception.Data['capacity_release_error']=[string]$_}
-    throw $admissionFailure
+    throw
   }
 }
-try{$package=New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId $ProjectId -Python $python) -RunId $RunId `
-  -Project $ProjectId -Mode 'resolved_design_transport' -Software @('SIMION 2020','Python 3.11') `
-  -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
-  -RetentionClass $RetentionClass -RetentionReason $RetentionReason `
-  -AdditionalDirectories @('simion') -UseShortExecutionPath `
-  -ExpectedExecutionRelativePaths $executionCapacityPaths}
-catch{$packageFailure=$_;foreach($stream in $continuationGuards){$stream.Dispose()};if($null-ne$continuationCapacity){try{Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $continuationCapacity|Out-Null}catch{$packageFailure.Exception.Data['capacity_release_error']=[string]$_}};throw $packageFailure}
 $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result_dir
 $logDir=$package.log_dir;$solverDir=Join-Path $runDir 'simion'
+New-Item -ItemType Directory -Force -Path $solverDir|Out-Null
 $physicalRunDir=$package.artifact_run_dir
-$ownerContext=$null;$hostReleased=$false;$hostReleaseState=@{released=$false;completion=$null;unknown=$false};$deferFinalization=$false
+$workerPackage=$package;$hostReleaseState=@{released=$false;completion=$null;unknown=$false}
 $fieldCheckpointGuard=$null;$fieldCheckpointOutputs=@();$layoutInspectionRequired=$false;$flightIobPath=Join-Path $physicalRunDir 'simion/quad_monolithic.iob'
 $runConfig=$package.run_config;$summary=$package.summary;$manifestRepoRoot=$repoRoot
 $resourceBudgetExceeded=$false
@@ -340,8 +270,7 @@ $hostExecutionOutcome='failed'
 $simionRunFailure=$null
 try{$hostExecutionLease=Enter-HostResourceStage -Role SIMION -Stage prepare -RunId $RunId `
   -Budget (Get-HostResourceBudget -Role SIMION -Stage prepare)}
-catch{$leaseFailure=$_;foreach($stream in $continuationGuards){$stream.Dispose()};if($null-ne$continuationCapacity){try{Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $continuationCapacity|Out-Null}catch{$leaseFailure.Exception.Data['capacity_release_error']=[string]$_}};throw $leaseFailure}
-
+catch{foreach($stream in $continuationGuards){$stream.Dispose()};throw}
 
 try{
   $codeRoot=Join-Path $inputDir 'code'
@@ -395,13 +324,7 @@ try{
   $ownerRecord=Get-Item -LiteralPath $ownerSource
   $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'})
   if($ownerInventory.Count-ne1-or$ownerInventory[0].sha256-ine$entryScriptHash){throw 'Frozen PowerShell owner differs from the launched source.'}
-  . (Join-Path $codeRoot 'src/msplatform/workflows/resources/run_artifact_workflow.ps1') -ResultPath $ResultPath -ResumeFinalization
-  $ownerContext=Initialize-RunArtifactPowerShellOwner -Python $python -RepoRoot $repoRoot -Package $package `
-    -CapacitySession $continuationCapacity -ResultPath $ResultPath -EntrypointPath $ownerSource `
-    -EntrypointRecord @{path=$ownerSource;exists=$true;bytes=[long]$ownerRecord.Length;sha256=$entryScriptHash} `
-    -CommitmentInputPaths @($engineeringBudgetInput) -Software @('SIMION 2020','Python 3.11')
-  $workflowRequestPath=$ownerContext.request_path
-  $workflowRequest=Get-Content -LiteralPath $workflowRequestPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $workflowRequestPath=$workerPackage.request_path
   $manifestRepoRoot=$codeRoot
   . (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\simion_layout_template_support.ps1')
   . (Join-Path $codeRoot 'src/msplatform/backends/simion/resources/simion_execution.ps1')
@@ -1090,10 +1013,6 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     $fieldPlan=Read-RfSimionFieldCheckpoint -SourceRunPath $fieldSource -IdentityPath $fieldIdentityPath `
       -ProgramSourcePath (Join-Path $solverDir 'multipole_runtime_program.lua') -Python $python -RepoRoot $codeRoot `
       -TemplateIobPath $templateIob -TemplateConPath $templateCon
-    $continuationCapacity=(Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-      -Session $continuationCapacity -ProtectedPaths @($fieldPlan.protected_paths)).session
-    $workflowRequest.capacity.protected_paths=@((@($continuationChain)+@($fieldPlan.protected_paths))|Select-Object -Unique)
-    Write-RunJson -Atomic -Path $workflowRequestPath -Value $workflowRequest -Depth 64
     $fieldCheckpointGuard=Protect-RfSimionFieldCheckpoint -Checkpoint $fieldPlan -ExistingProtectedRuns $continuationChain
     $fieldConfig.inputs.simion_field_checkpoint=[string]$fieldPlan.checkpoint_path
     $fieldConfig.inputs.simion_field_producer_manifest=[string]$fieldPlan.producer_manifest
@@ -1143,58 +1062,6 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
   Start-Sleep -Milliseconds 500
   }
   }
-  if($StopStage-eq'field_solve'){
-    Set-RfRunPhase 'field_only_finalization'
-    $controller=if($null-ne$fieldPlan){[string]$fieldPlan.controller_path}else{Join-Path $physicalRunDir 'simion/quad_monolithic.pa0'}
-    $fieldSummary=[ordered]@{schema_version=1;role='multipole_simion_finite_3d_transport_summary';status='success';run_id=$RunId;
-      native_execution_complete=$true;checks=@{};qualification_status='NOT_EVALUATED';project_id=$ProjectId;
-      design_profile_id=$DesignProfileId;parent_resolved_design_sha256=$resolvedHash;case_set=$CaseSet;
-      model_level='L3';stop_stage='field_solve';execution_status='completed';data_validity='valid';
-      scientific_result='NOT_EVALUATED';failure_stage=$null;failure_reason=$null;recovery_action='none';
-      phase_timings_seconds=$phaseTimings;elapsed_before_finalization_seconds=$runTimer.Elapsed.TotalSeconds}
-    $fieldOutputs=@($summary,(Join-Path $solverDir 'quad_monolithic.pa0'),$gem,
-      (Join-Path $resultDir 'resource_usage.json'))+$fieldCheckpointOutputs
-    $fieldOutputs+=@(Get-ChildItem -LiteralPath $logDir -Recurse -File|Select-Object -ExpandProperty FullName)
-    $fieldOutputs=@($fieldOutputs|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf}|ForEach-Object{Convert-WorkflowOwnerPath $ownerContext $_}|Select-Object -Unique)
-    $fieldUsage=@(@{case_name='field_solve';path=(Convert-WorkflowOwnerPath $ownerContext $resourceUsage)})
-    $writerCompletion=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
-    $hostReleased=$hostReleaseState.released
-    $deferFinalization=$true
-    $null=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status success -Summary $fieldSummary `
-      -OutputPaths $fieldOutputs -RequiredOutputPaths @($summary,(Convert-WorkflowOwnerPath $ownerContext $controller)) `
-      -WriterCompletion $writerCompletion -WritersStopped $true -ResourceUsagePaths $fieldUsage -OriginalFailure $null
-    $deferFinalization=$false;$continuationCapacity=$null
-    $sampleRequest=Join-Path $inputDir 'stationary_simion_sampling_request.json'
-    $electrodeGroups=[ordered]@{}
-    foreach($group in @($electrodesById.Values|Group-Object electrode_group|Sort-Object Name)){
-      $electrodeGroups[[string]$group.Name]=@($group.Group|ForEach-Object{[int]$_.electrode_id}|Sort-Object -Unique)
-    }
-    Write-RunJson -Path $sampleRequest -Depth 12 -Value ([ordered]@{schema_version=1;role='multipole_stationary_simion_sampling_request';
-      resolved_design=$resolved;sampling_plan=(Join-Path $codeRoot 'src/msplatform/components/rf_multipole/config/contracts/stationary_field_sampling_plan.json');
-      controller_pa=$controller;producer_manifest=(Join-Path $physicalRunDir 'run_manifest.json');origin_mm=@(0,0,0);
-      cell_mm=@($resolvedCellMmX,$resolvedCellMmY,$resolvedCellMmZ);electrode_ids_by_group=$electrodeGroups})
-    $sampleRunId=$RunId+'__stationary_samples'
-    $hostState=[string]$workspacePaths.host_resource_state_path
-    Push-Location $codeRoot
-    try{
-      $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-      & $python -m msplatform rf-stationary simion-sample --request $sampleRequest --budget $engineeringBudget `
-        --artifact-root $ArtifactStoreRoot `
-        --run-id $sampleRunId --source-id $RunId --workspace $workspaceRoot --python $python `
-        --powershell (Get-Process -Id $PID).Path --host-state $hostState `
-        --policy (Join-Path $codeRoot 'src/msplatform/execution/resources/host_resource_policy.json') --simion $simion
-      if($LASTEXITCODE-ne0){throw 'Public SIMION stationary field sampling failed.'}
-    }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
-    $hostExecutionOutcome='success'
-    Write-Output "MULTIPOLE_SIMION_FIELD_SAMPLES=PASS RUN_ID=$sampleRunId PARENT=$RunId"
-    Write-Output "MULTIPOLE_SIMION_WORKFLOW_RESULT=$ResultPath"
-    return
-  }
-  Set-RfRunPhase 'flight_and_case_analysis'
-
-  # Each stopped worker writes a small completion receipt. The existing owner
-  # binds those receipts and their retained outputs in one terminal manifest.
-  $checkpointOutputs=[Collections.ArrayList]::new()
   $batchCompletionReceipts=[Collections.ArrayList]::new()
   $retainedTrajectoryOutputs=[Collections.ArrayList]::new()
   $caseRunsNative=@{}
@@ -1711,11 +1578,11 @@ print(json.dumps(result,allow_nan=False))
     $controlResourceUsage=Join-Path $resultDir "resource_usage__$controlName.json"
     $caseResourceUsage[$controlName]=$controlResourceUsage
   }
-  $resourceItems=@($caseResourceUsage.Keys|ForEach-Object{@{case_name=[string]$_;path=(Convert-WorkflowOwnerPath $ownerContext $caseResourceUsage[$_])}})
+  $resourceItems=@($caseResourceUsage.Keys|ForEach-Object{@{case_name=[string]$_;path=(Convert-RfStoreWorkerPath $workerPackage $caseResourceUsage[$_])}})
   $profileRequest=$null
   if($null-ne$dispatchPlan-and$resourceIdentityWasUnknown){
     $resourceProfile=Join-Path $resultDir 'simion_resource_profile.json'
-    $profileRequest=@{usage_path=(Convert-WorkflowOwnerPath $ownerContext $resourceObservationUsage);dispatch_plan=(Convert-WorkflowOwnerPath $ownerContext $dispatchPlan);output=(Convert-WorkflowOwnerPath $ownerContext $resourceProfile)}
+    $profileRequest=@{usage_path=(Convert-RfStoreWorkerPath $workerPackage $resourceObservationUsage);dispatch_plan=(Convert-RfStoreWorkerPath $workerPackage $dispatchPlan);output=(Convert-RfStoreWorkerPath $workerPackage $resourceProfile)}
   }
   $outputs=@($summary,$metrics,$resourceUsage,$exitStatePlot,$exitStatePlotManifest,
     (Join-Path $solverDir 'quad_monolithic.pa0'),
@@ -1748,14 +1615,11 @@ print(json.dumps(result,allow_nan=False))
   if(Test-Path -LiteralPath $evaluation){$requiredPaths+=$evaluation}
   $writerCompletion=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
   $hostReleased=$hostReleaseState.released
-  $ownerOutputs=@($outputs|ForEach-Object{Convert-WorkflowOwnerPath $ownerContext $_}|Where-Object{
+  $ownerOutputs=@($outputs|ForEach-Object{Convert-RfStoreWorkerPath $workerPackage $_}|Where-Object{
     $_.StartsWith($physicalRunDir.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)
   }|Select-Object -Unique)
-  $deferFinalization=$true
-  $null=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status $scientificStatus -Summary $summaryDocument `
-    -OutputPaths $ownerOutputs -RequiredOutputPaths $requiredPaths -WriterCompletion $writerCompletion -WritersStopped $true `
-    -ResourceUsagePaths $resourceItems -ResourceProfile $profileRequest -OriginalFailure $null
-  $deferFinalization=$false;$continuationCapacity=$null
+  Write-RfStoreWorkerCompletion -Request $storeRequest -Status $scientificStatus -Summary $summaryDocument `
+    -OutputPaths $ownerOutputs -RequiredOutputPaths $requiredPaths -WriterCompletion $writerCompletion -WritersStopped $true
   Write-Output "MULTIPOLE_SIMION_WORKFLOW_RESULT=$ResultPath"
   $hostExecutionOutcome=$scientificStatus
   $resultMarker=if($scientificStatus-eq'success'){'PASS'}else{'FAIL'}
@@ -1772,98 +1636,54 @@ print(json.dumps(result,allow_nan=False))
     [bool]$failureData['simion_first_batch_writer_unknown']-or$waveWriterUnknown-or
     [bool]$failureData['rf_host_release_unconfirmed']){
     $script:writerCompletionUnknown=$true
-    try {
-      Write-RunJson -Path $summary -Value @{schema_version=1;role='multipole_simion_finite_3d_transport_summary';status='writer_completion_unknown';reason=$simionRunFailure.Exception.Message;drain_error=$(if($failureData.Contains('simion_wave_drain_error')){[string]$failureData['simion_wave_drain_error']}else{[string]$failureData['simion_first_batch_drain_error']})}
-      Write-RunJson -Atomic -Path $ResultPath -Depth 12 -Value @{schema_version=1;role='run_artifact_workflow_result';status='failed';
-        execution_status='writer_completion_unknown';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$phaseName;
-        failure_reason=$simionRunFailure.Exception.Message;recovery_action=$(if([bool]$failureData['rf_host_release_unconfirmed']){'inspect_host_release'}else{'inspect_writer_completion'});result_path=$ResultPath;
-        run_directory=$physicalRunDir;phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runTimer.Elapsed.TotalSeconds}
-    } catch { $simionRunFailure.Exception.Data['writer_unknown_result_error']=[string]$_ }
+    try {Write-RunJson -Path $summary -Value @{schema_version=1;role='multipole_simion_finite_3d_transport_summary';
+      status='writer_completion_unknown';execution_status='writer_completion_unknown';data_validity='unknown';
+      scientific_result='NOT_EVALUATED';failure_stage=$phaseName;failure_reason=$simionRunFailure.Exception.Message;
+      recovery_action=$(if([bool]$failureData['rf_host_release_unconfirmed']){'inspect_host_release'}else{'inspect_writer_completion'});
+      phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runTimer.Elapsed.TotalSeconds}}
+    catch {$simionRunFailure.Exception.Data['writer_unknown_result_error']=[string]$_}
     throw $simionRunFailure
   }
-  if($null-ne$ownerContext-and$ownerContext.completion_written){throw $simionRunFailure}
   try{
-    $failureDetails=@{}
+    $failedSummary=[ordered]@{schema_version=1;role='multipole_simion_finite_3d_transport_summary';status=$hostExecutionOutcome;run_id=$RunId;
+      execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$phaseName;
+      failure_reason=$simionRunFailure.Exception.Message;recovery_action='use_explicit_predecessor_new_run';
+      phase_timings_seconds=$phaseTimings;elapsed_before_finalization_seconds=$runTimer.Elapsed.TotalSeconds}
     if($simionRunFailure.Exception.Data['simion_additional_checkpoint_error']){
-      $failureDetails.additional_checkpoint_error=[string]$simionRunFailure.Exception.Data['simion_additional_checkpoint_error']
-    }
-    $ownerReady=$null-ne(Get-Variable workflowRequestPath -ErrorAction SilentlyContinue)-and(Test-Path -LiteralPath $workflowRequestPath)
-    if($ownerReady){
-      $currentConfig=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-      $ownerReady=$currentConfig.inputs-is[Collections.IDictionary]-and$currentConfig.inputs.Contains('execution_request')-and
-        $currentConfig.inputs.execution_request-ceq$workflowRequestPath
-    }
-    if($ownerReady){
-      $failedSummary=[ordered]@{schema_version=1;role='multipole_simion_finite_3d_transport_summary';status=$hostExecutionOutcome;run_id=$RunId;
-        execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$phaseName;
-        failure_reason=$simionRunFailure.Exception.Message;recovery_action='use_explicit_predecessor_new_run';
-        phase_timings_seconds=$phaseTimings;elapsed_before_finalization_seconds=$runTimer.Elapsed.TotalSeconds}
-      foreach($key in $failureDetails.Keys){$failedSummary[$key]=$failureDetails[$key]}
-      $failureOutputs=@(foreach($directory in @($resultDir,$logDir,$solverDir)){
-        if(Test-Path -LiteralPath $directory){Get-ChildItem -LiteralPath $directory -Recurse -File|Select-Object -ExpandProperty FullName}
-      })
-      $failureUsage=@(Get-ChildItem -LiteralPath $resultDir -File -Filter 'resource_usage*.json'|ForEach-Object{
-        @{case_name=$_.BaseName;path=(Convert-WorkflowOwnerPath $ownerContext $_.FullName)}
-      })
-      $writerCompletion=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
-  $hostReleased=$hostReleaseState.released
-      $deferFinalization=$true
-      $null=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status $hostExecutionOutcome -Summary $failedSummary `
-        -OutputPaths $failureOutputs -WriterCompletion $writerCompletion -WritersStopped $true `
-        -ResourceUsagePaths $failureUsage -OriginalFailure $simionRunFailure
-      $deferFinalization=$false;$continuationCapacity=$null
-      Write-Output "MULTIPOLE_SIMION_WORKFLOW_RESULT=$ResultPath"
-    }else{
-      Complete-FailedRun -Python $python -RepoRoot $manifestRepoRoot -RunConfig $runConfig -Summary $summary `
-        -SummaryRole 'multipole_simion_finite_3d_transport_summary' -Reason $simionRunFailure.Exception.Message `
-        -Software @('SIMION 2020','Python 3.11') -Status $hostExecutionOutcome -AdditionalSummaryProperties $failureDetails
-      Write-RunJson -Atomic -Path $ResultPath -Depth 12 -Value @{schema_version=1;role='run_artifact_workflow_result';status=$hostExecutionOutcome;
-        execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$phaseName;
-        failure_reason=$simionRunFailure.Exception.Message;recovery_action='inspect_failure';result_path=$ResultPath;
-        run_directory=$physicalRunDir;phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runTimer.Elapsed.TotalSeconds}
-    }
+      $failedSummary.additional_checkpoint_error=[string]$simionRunFailure.Exception.Data['simion_additional_checkpoint_error']}
+    $failureOutputs=@(foreach($directory in @($resultDir,$logDir,$solverDir)){
+      if(Test-Path -LiteralPath $directory){Get-ChildItem -LiteralPath $directory -Recurse -File|Select-Object -ExpandProperty FullName}
+    })
+    $writerCompletion=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
+    $hostReleased=$hostReleaseState.released
+    Write-RfStoreWorkerCompletion -Request $storeRequest -Status $hostExecutionOutcome -Summary $failedSummary `
+      -OutputPaths $failureOutputs -RequiredOutputPaths @($summary) -WriterCompletion $writerCompletion `
+      -WritersStopped $true -OriginalFailure $simionRunFailure
+    Write-Output "MULTIPOLE_SIMION_WORKFLOW_RESULT=$ResultPath"
   }catch{
     $closureFailure=$_
     $simionRunFailure.Exception.Data['failure_closure_error']=$closureFailure.Exception.Message
     if($closureFailure.Exception.Data['rf_host_release_unconfirmed']){
-      $script:deferFinalization=$true
       $hostReleaseState.unknown=$true
       $simionRunFailure.Exception.Data['host_release_error']=$closureFailure.Exception.Message
-      $blockedSummary=@{execution_status='host_release_unconfirmed';failure_stage='host_release';failure_reason=$closureFailure.Exception.Message;
-        recovery_action='inspect_host_release';secondary_errors=@($closureFailure.Exception.Message);
-        phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runTimer.Elapsed.TotalSeconds}
-      try{
-        $null=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status failed -Summary $blockedSummary `
-          -WriterCompletion @{operations=@($nativeOperations);resource_releases=@()} -WritersStopped $false -OriginalFailure $simionRunFailure
-      }catch{
-        if($_.Exception.Message-notmatch'native writer completion is unknown'){
-          $simionRunFailure.Exception.Data['host_unknown_result_error']=[string]$_
-        }
-      }
-    }
+      try{Write-RunJson -Path $summary -Value @{schema_version=1;role='multipole_simion_finite_3d_transport_summary';
+        status='failed';execution_status='host_release_unconfirmed';data_validity='unknown';scientific_result='NOT_EVALUATED';
+        failure_stage='host_release';failure_reason=$simionRunFailure.Exception.Message;recovery_action='inspect_host_release';
+        phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runTimer.Elapsed.TotalSeconds;
+        secondary_errors=@($closureFailure.Exception.Message)}}
+      catch{$simionRunFailure.Exception.Data['host_unknown_summary_error']=[string]$_}}
     Write-Warning "SIMION failure closure also failed: $($closureFailure.Exception.Message)"
   }
   throw $simionRunFailure
 }finally{
   if(-not$script:writerCompletionUnknown-and-not$hostReleaseState.unknown){
-  try { Remove-RunPackageExecutionAlias -Package $package } catch {
-    Write-Warning "Could not remove short execution alias after SIMION run: $($_.Exception.Message)"
-  }
-  try{if(-not$hostReleased){Exit-HostExecutionLease -Lease $hostExecutionLease -Outcome $hostExecutionOutcome -RunId $RunId}}
-  catch{
-    if($null-eq$simionRunFailure){throw}
-    $simionRunFailure.Exception.Data['host_release_error']=$_.Exception.Message
-    Write-Warning "SIMION host cleanup also failed: $($_.Exception.Message)"
-  }
-  foreach($stream in $continuationGuards){$stream.Dispose()}
-  if($null-ne$fieldCheckpointGuard){
-    try{Close-RfSimionFieldCheckpointGuard -Context $fieldCheckpointGuard}
-    catch{if($null-eq$simionRunFailure){throw};$simionRunFailure.Exception.Data['field_guard_cleanup_error']=[string]$_}
-  }
-  if($null-ne$continuationCapacity-and-not$deferFinalization){
-    try{Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $continuationCapacity|Out-Null}
-    catch{if($null-eq$simionRunFailure){throw};$simionRunFailure.Exception.Data['capacity_release_error']=[string]$_}
-  }
+    try{if(-not$hostReleaseState.released){$null=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState}}
+    catch{if($null-eq$simionRunFailure){throw};$simionRunFailure.Exception.Data['host_release_error']=$_.Exception.Message}
+    foreach($stream in $continuationGuards){$stream.Dispose()}
+    if($null-ne$fieldCheckpointGuard){
+      try{Close-RfSimionFieldCheckpointGuard -Context $fieldCheckpointGuard}
+      catch{if($null-eq$simionRunFailure){throw};$simionRunFailure.Exception.Data['field_guard_cleanup_error']=[string]$_}
+    }
   }
 }
 # Preserve the public launcher's scientific-failure signal after releasing the grant.

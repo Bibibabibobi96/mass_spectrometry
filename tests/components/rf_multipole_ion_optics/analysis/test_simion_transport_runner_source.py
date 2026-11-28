@@ -239,7 +239,7 @@ if((Get-Content $two -Raw)-ceq(Get-Content $three -Raw)){throw 'Physical phase c
         script = r"""
 $ErrorActionPreference='Stop'
 $script:calls=0
-function Initialize-RfSimionPreparedContinuation {
+function Initialize-RfStoreSimionPreparedContinuation {
  param($ManifestPath,$RunDir,$CaseName,$InputNames,$BatchPlanPath,$DispatchPlanPath)
  if($ManifestPath-cne'parent/run_manifest.json'-or$RunDir-cne$env:RF_TEST_TEMP){throw 'Wrong predecessor or physical owner'}
  foreach($name in @('resolved_design','particle_table','simion_program_source','simion_rf_drive_kernel','simion_iob_builder','simion_gem','simion_fly2','source_states')){
@@ -944,12 +944,17 @@ exit 0
                 "simion_solver_numerics_contract_path",
                 "operating_point_id",
                 "comsol_execution_limits_path",
+                "workspace",
+                "execution_environment",
+                "environment_profile",
+                "artifact_root",
             },
         )
         self.assertEqual(
             interface_steps["simion_run"]["entrypoint"],
-            "src/msplatform/workflows/resources/run_simion.ps1",
+            "src/msplatform/workflows/rf_native_transport.py",
         )
+        self.assertEqual(interface_steps["simion_run"]["arguments"][-1], "interface-simion")
         self.assertNotIn(
             "workflows/no_collision_transport/run_simion.ps1",
             json.dumps(interface),
@@ -961,12 +966,17 @@ exit 0
             [
                 "mass_filter_base_source_ion11_path",
                 "simion_solver_numerics_contract_path",
+                "workspace",
+                "execution_environment",
+                "environment_profile",
+                "artifact_root",
             ],
         )
         self.assertEqual(
             mass_steps["simion_mass_response"]["entrypoint"],
-            "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+            "src/msplatform/workflows/rf_native_transport.py",
         )
+        self.assertEqual(mass_steps["simion_mass_response"]["arguments"][-1], "mass-filter-simion")
 
     def test_runner_uses_current_canonical_source_cli_as_an_argument_array(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
@@ -1226,13 +1236,30 @@ exit 0
                 fixture_source / "src/msplatform",
                 venv / "Lib/site-packages/msplatform",
             )
+            store_root = root / "store"
+            host_state = root / "host_resources.sqlite3"
+            limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=268435456,
+                process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
+                compact_final_retained_bytes=67108864, automatic_retry_count=0)
+            stages = root / "stages.json"
+            stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={
+                "rf_interface_simion": dict(limits=limits, artifact_retention=dict(policy_version=1,
+                    **{"class": "solver_review"}, reason="inert missing-source fixture"))})), encoding="utf-8")
+            deployment = root / "environment.json"
+            deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+                tools=dict(python=str(selected_python), powershell=shutil.which("pwsh")),
+                policy=dict(host_state_path=str(host_state)),
+                profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
             result = subprocess.run(
                 [
-                    "pwsh",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-File",
-                    str(fixture_source/RUNNER.relative_to(REPO_ROOT)),
+                    str(selected_python),
+                    "-m",
+                    "msplatform.workflows.rf_native_transport",
+                    "interface-simion",
+                    "--workspace", str(root / "workspace"),
+                    "--execution-environment", str(deployment),
+                    "--environment-profile", "test",
+                    "--artifact-root", str(store_root),
                     "-WorkspaceRoot",
                     str(fixture_source),
                     "-ScientificModePath",
@@ -1275,8 +1302,11 @@ exit 0
             )
             self.assertNotEqual(result.returncode, 0, process_diagnostics)
             self.assertNotIn("STATUS=PASS", result.stdout)
-            self.assertIn("bundle metadata is missing", result.stderr.lower())
-            run = artifact_root / "runs" / run_id
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(store_root)
+            with store._db() as db:
+                asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
+            run = store.asset_status(asset)["path"] / "runs" / run_id
             for filename in ("run_config.json", "summary.json", "run_manifest.json"):
                 self.assertTrue(
                     (run / filename).is_file(),
@@ -1287,7 +1317,7 @@ exit 0
                 (run / "run_manifest.json").read_text(encoding="utf-8")
             )
             self.assertEqual(summary["status"], "failed")
-            self.assertIn("bundle metadata is missing", summary["reason"].lower())
+            self.assertIn("bundle metadata is missing", summary["failure_reason"].lower())
             self.assertEqual(manifest["status"], "failed")
             self.assertFalse(any((run / "simion").glob("*.pa0")))
             self.assertFalse((run/"inputs/simion_layout_template").exists())
@@ -1296,7 +1326,8 @@ exit 0
                  "--require-status", "failed", "--require-local-run-config"],
                 cwd=fixture_source, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=30,
             )
-            self.assertEqual(verification.returncode, 0, verification.stdout+verification.stderr)
+            self.assertEqual(verification.returncode, 0, verification.stdout+verification.stderr+"\n"+
+                (run/"run_manifest.json").read_text(encoding="utf-8-sig"))
 
     def test_execution_failure_and_physical_decision_are_separate(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
@@ -1304,7 +1335,8 @@ exit 0
         self.assertIn("$physicalDecision = if", source)
         self.assertIn("physical_decision=$physicalDecision", source)
         self.assertIn("EXECUTION=PASS DECISION=$physicalDecision", source)
-        self.assertIn("Complete-RunArtifactPowerShellOwner", source)
+        self.assertIn("Write-RfStoreWorkerCompletion", source)
+        self.assertNotIn("Complete-RunArtifactPowerShellOwner", source)
         integrity = source[
             source.index("if ($summary.particles -ne $expectedParticles")
             : source.index("$physicalDecision = if")
@@ -1322,7 +1354,7 @@ exit 0
             source,
         )
         self.assertIn("minimum_transmission = $minimumTransmission", source)
-        self.assertEqual(source.count("Complete-FailedRun"), 1)
+        self.assertNotIn("Complete-FailedRun", source)
         self.assertLess(source.index("try {"), source.index("$sourceParticlePath"))
 
 

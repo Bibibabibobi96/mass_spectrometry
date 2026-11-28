@@ -76,25 +76,24 @@ function Write-RfSimionFieldCheckpoint {throw 'child overwrote original checkpoi
 $runner=Join-Path $codeRoot 'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'
 $text=Get-Content $runner -Raw
 $start=$text.IndexOf('  if(-not$continuationAllReuse){', $text.IndexOf("Set-RfRunPhase 'field_and_layout'"))
-$end=$text.IndexOf("  Set-RfRunPhase 'flight_and_case_analysis'",$start)
+$end=$text.IndexOf('  # All cases share one heavy flight stage',$start)
 &([scriptblock]::Create($text.Substring($start,$end-$start)))
 if($script:reads-ne1-or$script:protects-ne1){throw 'finite consumer bypassed shared field owner'}
 $config=Get-Content $runConfig -Raw|ConvertFrom-Json
 if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw 'field producer reference omitted'}
 ''', Path(temporary))
 
-    def test_normal_wrapper_routes_field_only_option_without_changing_comsol_default(self):
+    def test_native_field_reuse_is_worker_scoped_without_changing_comsol_default(self):
         folder = REPO / "src/msplatform/workflows/resources"
         wrapper = (folder / "run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
-        launcher = (folder / "project_transport_launcher_support.ps1").read_text(encoding="utf-8-sig")
-        self.assertRegex(wrapper, r"NativeFieldRunPath\s*=\s*\$NativeFieldRunPath")
+        comsol = (folder / "run_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")
+        transport = (REPO / "src/msplatform/workflows/rf_native_transport.py").read_text(encoding="utf-8-sig")
+        self.assertIn("[string]$NativeFieldRunPath=''", wrapper)
+        self.assertIn("$fieldSource=if($NativeFieldRunPath){$NativeFieldRunPath}", wrapper)
         self.assertRegex(wrapper, r"\[string\]\$RetentionClass\s*=\s*'solver_review'")
-        self.assertRegex(wrapper, r"\$arguments\.Remove\('RetentionClass'\)")
-        self.assertRegex(launcher, r"\[string\]\$RetentionClass\s*=\s*'compact'")
-        comsol, simion = launcher.split("if ($Solver -eq 'comsol') {", 1)[1].split("    } else {", 1)
         self.assertNotIn("NativeFieldRunPath", comsol)
-        self.assertRegex(simion, r"\$arguments\.NativeFieldRunPath\s*=\s*\$NativeFieldRunPath")
-        self.assertRegex(launcher, r"\$RetentionClass\s*=\s*\[string\]\$profile\.retention_class")
+        self.assertIn('"-NativeFieldRunPath"', transport)
+        self.assertIn('"finite-simion": dict(script="run_simion_finite_3d_transport.ps1"', transport)
 
     def test_finite_inspects_permanent_layout_with_actual_case_before_ready_receipt(self):
         finite = (REPO / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1").read_text(encoding="utf-8-sig")

@@ -67,8 +67,17 @@ class ExecutionCompilerTests(unittest.TestCase):
         request = self.approved_rf_request()
         return request
 
+    def store_bindings(self):
+        root = Path(self.binding_directory.name)
+        (root / "workspace").mkdir(exist_ok=True)
+        (root / "store").mkdir(exist_ok=True)
+        return {"workspace": str(root / "workspace"),
+                "execution_environment": self.binding_file("environment.json"),
+                "environment_profile": "test", "artifact_root": str(root / "store")}
+
     def functional_bindings(self):
         return {
+            **self.store_bindings(),
             "runtime_profile_id": "quadrupole_no_acceleration_full_length",
             "evidence_contract_path": self.binding_file('evidence.json'),
         }
@@ -902,15 +911,11 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
             self.assertNotIn("-ParticleSourcePath", command["argv"])
         self.assertIn(result["commands"][0]["run_id"], result["commands"][1]["argv"])
         self.assertTrue(any("does not inherit" in limitation for limitation in result["limitations"]))
-        powershell_commands = [
-            command for command in result["commands"] if command["shell"] == "powershell"
-        ]
-        self.assertTrue(powershell_commands)
-        for command in powershell_commands:
-            self.assertEqual(
-                command["argv"][:4],
-                ["pwsh.exe", "-NoProfile", "-NonInteractive", "-File"],
-            )
+        store_commands = [command for command in result["commands"] if command["shell"] == "python"]
+        self.assertEqual(len(store_commands), 2)
+        for command in store_commands:
+            self.assertEqual(command["argv"][:3], [str(Path(sys.executable).resolve()), "-m",
+                "msplatform.workflows.rf_native_transport"])
 
     def test_supported_but_unapproved_request_awaits_approval(self):
         request = self.approved_functional_rf_request()
@@ -1062,7 +1067,8 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
 
     def test_mass_filter_uses_its_generated_run_identity_without_overriding_plan(self):
         request = self.mass_filter_request()
-        bindings = {"mass_filter_base_source_ion11_path": self.binding_file('source.ion'),
+        bindings = {**self.store_bindings(),
+                    "mass_filter_base_source_ion11_path": self.binding_file('source.ion'),
                     "simion_solver_numerics_contract_path": self.binding_file('numerics.json')}
         self.assertEqual(self.compile_request(request)["status"], "NEEDS_RUNTIME_INPUTS")
         result = self.compile_request(request, bindings)
@@ -1097,7 +1103,8 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         return request
 
     def campaign_binding(self, short_variant):
-        return {"campaign_path": str(REPO_ROOT / "src/msplatform/components/rf_multipole/config/campaigns/20260731__noacc_vs_segmented_h15_n100.json"),
+        return {**self.store_bindings(),
+                "campaign_path": str(REPO_ROOT / "src/msplatform/components/rf_multipole/config/campaigns/20260731__noacc_vs_segmented_h15_n100.json"),
                 "experiment_id": short_variant + "_segmented_h15_n100"}
 
     def test_campaign_profiles_use_declared_run_identity_and_structure(self):
@@ -1129,19 +1136,20 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         profile_id = "hexapole_simion_transport_campaign_engineering"
         profile = next(item for item in profiles if item["profile_id"] == profile_id)
         step = next(item for item in profile["steps"] if item["kind"] == "run")
-        self.assertEqual(step["entrypoint"], "src/msplatform/workflows/resources/run_simion_transport_campaign.ps1")
+        self.assertEqual(step["entrypoint"], "src/msplatform/workflows/rf_native_transport.py")
+        self.assertEqual(step["arguments"][-1], "campaign")
 
         result = self.compile_request(
             self.campaign_request("hexapole"),
-            {"campaign_path": str(path), "experiment_id": experiment["experiment_id"]},
+            {"campaign_path": str(path), "experiment_id": experiment["experiment_id"],
+             **self.store_bindings()},
         )
         self.assertEqual(result["status"], "EXECUTION_READY")
         self.assertEqual(result["profile_id"], profile_id)
         run = next(command for command in result["commands"] if command["step_id"] == "simion_campaign_run")
         self.assertEqual(run["run_id"], experiment["authorized_run_id"])
         self.assertEqual(
-            Path(run["argv"][run["argv"].index("-File") + 1]).resolve(),
-            (REPO_ROOT / "src/msplatform/workflows/resources/run_simion_transport_campaign.ps1").resolve(),
+            run["argv"][1:3], ["-m", "msplatform.workflows.rf_native_transport"],
         )
         self.assertIn(experiment["experiment_id"], run["argv"])
 
@@ -1308,7 +1316,7 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         missing = self.compile_request(request, missing_limits)
         self.assertEqual(missing["status"], "NEEDS_RUNTIME_INPUTS")
         self.assertIn("comsol_execution_limits_path", ", ".join(missing["blockers"]))
-        ready = self.compile_request(request, bindings)
+        ready = self.compile_request(request, {**bindings, **self.store_bindings()})
         self.assertIn("comsol_execution_limits_path", ", ".join(result["blockers"]))
         self.assertEqual(ready["status"], "NEEDS_SOURCE_FREEZE")
         self.assertTrue(ready["can_prepare_sources"])
@@ -1319,25 +1327,15 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         for command in ready["commands"]:
             self.assertFalse(any("{" in argument for argument in command["argv"]))
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_powershell_command_consumes_the_actual_compiler_interpreter(self):
+    def test_rf_store_command_consumes_the_actual_compiler_interpreter(self):
         compiled = self.compile_request(self.approved_functional_rf_request(), self.functional_bindings())
         interpreter = str(Path(sys.executable).resolve())
-        command = next(item for item in compiled["commands"] if "-PythonExe" in item["arguments"])
-        arguments = command["arguments"]
-        self.assertEqual(arguments[arguments.index("-PythonExe") + 1], interpreter)
-        self.assertEqual(compiled["python_executable"], interpreter)
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            harness = root / "capture.ps1"
-            harness.write_text("param([string]$PythonExe)\n"
-                               "& $PythonExe -c \"import sys; print('ACTUAL_INTERPRETER='+sys.executable)\"\n"
-                               "exit $LASTEXITCODE\n", encoding="utf-8")
-            actual = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(harness),
-                                     *arguments], cwd=root, capture_output=True, text=True,
-                                    encoding="utf-8", timeout=30)
-            self.assertEqual(actual.returncode, 0, actual.stdout + actual.stderr)
-            self.assertIn("ACTUAL_INTERPRETER=" + interpreter, actual.stdout)
+        self.assertEqual(compiled["status"], "EXECUTION_READY")
+        for command in compiled["commands"]:
+            self.assertEqual(command["shell"], "python")
+            self.assertEqual(command["argv"][:3], [interpreter, "-m",
+                "msplatform.workflows.rf_native_transport"])
+            self.assertEqual(compiled["python_executable"], interpreter)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_python_owner_uses_compiler_interpreter_without_repo_venv_and_propagates_exit(self):

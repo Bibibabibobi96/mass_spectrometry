@@ -199,16 +199,13 @@ Get-Content $specification.stdout|Write-Output
     def test_workflow_locations_and_dependency_direction_are_blocking(self) -> None:
         expected_entries = {
             "quadrupole_transport_runtime_functional": {
-                "src/msplatform/workflows/resources/run_finite_3d_transport.ps1",
-                "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1",
+                "src/msplatform/workflows/rf_native_transport.py",
             },
             "quadrupole_transport_interface_readiness_candidate": {
-                "src/msplatform/workflows/resources/run_comsol.ps1",
-                "src/msplatform/workflows/resources/run_simion.ps1",
-                "src/msplatform/workflows/resources/compare_cross_solver.ps1",
+                "src/msplatform/workflows/rf_native_transport.py",
             },
             "quadrupole_mass_filter_simion_functional_reference": {
-                "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+                "src/msplatform/workflows/rf_native_transport.py",
             },
         }
         profiles = {
@@ -478,7 +475,7 @@ Get-Content $specification.stdout|Write-Output
             source = _read(runner_path)
             self.assertLess(source.index("run_artifact_support.ps1"),
                             source.index("$entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath"))
-            self.assertIn("if((Get-RunFileSha256 -Path $ownerSource)-cne$entryScriptHash)", source)
+            self.assertIn("if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash)", source)
             for support_path in (
                 "run_artifact_support.ps1",
                 "simion_layout_template_support.ps1",
@@ -606,10 +603,8 @@ Get-Content $specification.stdout|Write-Output
                 for step in profile["steps"]
                 if step.get("kind") == "run"
                 and step.get("entrypoint", "")
-                in {
-                    "src/msplatform/workflows/resources/run_simion.ps1",
-                    "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
-                }
+                == "src/msplatform/workflows/rf_native_transport.py"
+                and step.get("arguments", [])[-1:] in (["interface-simion"], ["mass-filter-simion"])
             ]
             self.assertEqual(len(simion_steps), 1)
             simion_arguments = simion_steps[0]["arguments"]
@@ -731,14 +726,17 @@ Get-Content $specification.stdout|Write-Output
         for runner_path in DEDICATED_RUNNERS:
             source = _read(runner_path)
             self.assertIn("run_artifact_support.ps1", source)
+            self.assertIn("rf_store_worker.ps1", source)
+            self.assertIn("Write-RfStoreWorkerCompletion", source)
             for function in (
                 "New-RunPackage",
                 "Complete-FailedRun",
                 "Initialize-RunArtifactPowerShellOwner",
                 "Complete-RunArtifactPowerShellOwner",
+                "Enter-ArtifactWorkflowCapacitySession",
+                "Exit-ArtifactWorkflowCapacitySession",
             ):
-                self.assertIn(function, source)
-                self.assertNotRegex(source, rf"(?im)^\s*function\s+{function}\b")
+                self.assertNotIn(function, source)
 
 if __name__ == "__main__":
     unittest.main()

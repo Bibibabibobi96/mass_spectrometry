@@ -53,7 +53,8 @@ def classify_file(
         or "field_samples" in name
         or name.endswith(("_validation.json", "_verification.json", ".launcher.json",
                           ".usage.json", ".process.json"))
-        or name in {"execution_completion.json", "capacity_session.json", "retention_actions.json"}
+        or name in {"execution_completion.json", "capacity_session.json", "retention_actions.json",
+                    "file_roles.json", "store_worker_completion.json"}
     ):
         return "required_evidence"
     if size is not None and size >= int(policy["large_file_threshold_bytes"]):

@@ -19,7 +19,7 @@ param(
   [string]$OperatingPointId='',
   [ValidateSet('transport','mesh_build')][string]$StopStage='transport',
   [string]$ResolvedRuntimeProfilePath='',
-  [Parameter(Mandatory,ParameterSetName='Resume')][switch]$ResumeFinalization,
+  [Parameter(Mandatory=$true)][string]$StoreWorkerRequest,
   [Parameter(Mandatory,ParameterSetName='Analyze')][switch]$AnalyzeOnly,
   [Parameter(ParameterSetName='Analyze')][switch]$ReextractFromModel,
   [Parameter(Mandatory,ParameterSetName='Analyze')][string]$ParentManifestPath,
@@ -33,19 +33,6 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if($AnalyzeOnly-and[string]::IsNullOrWhiteSpace($EngineeringBudgetPath)){throw 'AnalyzeOnly requires an explicit EngineeringBudgetPath for its new analysis payload; parent native commitment is not a fallback.'}
 $repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
-if($PSCmdlet.ParameterSetName-in@('Campaign','Profile')){
-  . (Join-Path $PSScriptRoot 'project_transport_launcher_support.ps1')
-  $selection=if($PSCmdlet.ParameterSetName-eq'Campaign'){
-    @{CampaignPath=$CampaignPath;ExperimentId=$ExperimentId}
-  }else{@{}}
-  if($PSCmdlet.ParameterSetName-eq'Profile'){$selection.RuntimeProfileId=$RuntimeProfileId}
-  if($PSBoundParameters.ContainsKey('RetentionClass')){$selection.RetentionClass=$RetentionClass}
-  Invoke-MultipoleProjectFinite3dTransport -Solver comsol -ProjectId 'rf_multipole_ion_optics' @selection `
-    -RepoRoot $repoRoot -ResolvedRuntimeProfilePath $ResolvedRuntimeProfilePath `
-    -EvidenceContractPath $EvidenceContractPath -RunId $RunId -RetentionReason $RetentionReason `
-    -PythonExe $PythonExe -ResultPath $ResultPath -ArtifactRootPath $ArtifactRootPath
-  return
-}
 $initialPythonPath=$env:PYTHONPATH
 $python=if($PythonExe){[IO.Path]::GetFullPath($PythonExe)}elseif($env:SIMULATION_PYTHON_EXE){[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)}else{throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
 $executionResources=Join-Path $repoRoot 'src/msplatform/execution/resources'
@@ -53,54 +40,21 @@ $workspaceRoot=Split-Path -Parent $repoRoot
 . (Join-Path $executionResources 'workspace_paths.ps1')
 $hostState=if($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH){$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}else{Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath @('host_resources.sqlite3') -Python $python}
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/run_artifact_workflow.ps1') -ResultPath $ResultPath -ResumeFinalization:$ResumeFinalization
-if($ResumeFinalization){
-  . (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-  $pathArguments=@{SourceRoot=$repoRoot;Python=$python}
-  if($ArtifactRootPath){$pathArguments.ArtifactRoot=$ArtifactRootPath}
-  if($RunId){
-    Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-      & $python -B -m msplatform.execution.artifact_naming run $RunId|Out-Null
-      if($LASTEXITCODE-ne0){throw 'Recovery requires a valid existing RunId.'}
-    }
-  }
-  if(-not$ResultPath){
-    $recoveryPaths=Resolve-WorkspacePaths @pathArguments
-    $projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $recoveryPaths.artifact_root -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-    if(-not$RunId){throw 'Resume requires the original RunId or ResultPath.'}
-    $ResultPath=Join-Path $projectArtifacts ('scratch/workflow_results/'+$RunId+'/result.json')
-  }
-  $prior=Get-Content -LiteralPath $ResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  if($prior.role-cne'run_artifact_workflow_result'){throw 'Resume requires the original workflow Result.'}
-  $recoveryConfig=Get-Content -LiteralPath (Join-Path $prior.run_directory 'run_config.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  if(-not$recoveryConfig.Contains('paths')){throw 'Recovery configuration omits its frozen workspace roots.'}
-  $recoveryPaths=Resolve-WorkspacePaths -SourceRoot $repoRoot -FrozenContext $recoveryConfig.paths -Python $python
-  if($ArtifactRootPath-and[IO.Path]::GetFullPath($ArtifactRootPath)-ine[IO.Path]::GetFullPath($recoveryPaths.artifact_root)){throw 'Recovery ArtifactRootPath differs from the frozen workspace roots.'}
-  $projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $recoveryPaths.artifact_root -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-  $originalRunId=Split-Path -Leaf $prior.run_directory
-  if($RunId-and$RunId-cne$originalRunId){throw 'Recovery RunId differs from the original Result.'}
-  if(-not$RunId){
-  Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-    & $python -B -m msplatform.execution.artifact_naming run $originalRunId|Out-Null
-    if($LASTEXITCODE-ne0){throw 'Recovery requires a valid existing RunId.'}
-  }
-  }
-  $runRoot=Join-Path $projectArtifacts ('runs/'+$originalRunId)
-  if([IO.Path]::GetFullPath($prior.run_directory)-ine[IO.Path]::GetFullPath($runRoot)){throw 'Recovery Result is outside its configured project artifact root.'}
-  $outcome=Invoke-RunArtifactWorkflow -RequestPath (Join-Path $runRoot 'inputs/execution_request.json') -ResultPath $ResultPath -ResumeFinalization
-  Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$ResultPath STATUS=$($outcome.status) STAGE=$($outcome.stage)"
-  if($outcome.stage-ne'complete'){throw "COMSOL finalization remains incomplete: $($outcome.stage)"}
-  if($outcome.status-ne'success'){throw "COMSOL finalization completed; original execution status=$($outcome.status)."}
-  return
-}
+. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$ResultPath=[string]$storeRequest.result_path
+$pathContext=$storeRequest.package.path_context
+$workspacePaths=$pathContext
+$workspaceRoot=[string]$pathContext.workspace
+$hostState=[string]$pathContext.host_resource_state_path
+$hostContext.host_state_path=$hostState
+$projectArtifactRoot=$null
 if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot 'finite_3d_transport_preflight.ps1')}
 if(-not [double]::IsNaN($WorkingRegionMaximumElementSizeMm) -and $WorkingRegionMaximumElementSizeMm-le 0){
   throw 'WorkingRegionMaximumElementSizeMm must be positive when supplied.'
 }
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-$workspacePaths=Resolve-WorkspacePaths -SourceRoot $repoRoot -ArtifactRoot $(if($ArtifactRootPath){$ArtifactRootPath}elseif($env:MASS_SPECTROMETRY_ARTIFACT_ROOT){$env:MASS_SPECTROMETRY_ARTIFACT_ROOT}else{Join-Path (Split-Path -Parent $repoRoot) 'artifacts'}) -Python $python
-$projectArtifactRoot=if($ProjectId){Resolve-RunArtifactRoot -ArtifactRoot ([string]$workspacePaths.artifact_root) -OwnerKind component -OwnerId $ProjectId -Python $python}else{$null}
-$hostContext.host_state_path=[string]$workspacePaths.host_resource_state_path
 . (Join-Path $executionResources 'resource_process_support.ps1')
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 
@@ -132,13 +86,12 @@ function Get-FiniteComsolWriterCompletion {
     @{operation_id=('comsol-'+$_.operation_id);observation=$_.observation;resource_release_id='comsol'}
   })
   $releases=[Collections.Generic.List[object]]::new()
-  Add-RunArtifactResourceRelease -ResourceReleases $releases -ReleaseId 'comsol' -Receipt @{host_release=$receipt.host_release}
+  Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'comsol' -Receipt @{host_release=$receipt.host_release}
   $completion=@{operations=$operations;resource_releases=@($releases.ToArray())}
-  Assert-WorkflowWriterCompletion $completion -PowerShellOwner
   return $completion
 }
 
-function Complete-FiniteComsolOwner {
+function Write-FiniteComsolCompletion {
   param([Collections.IDictionary]$Context,[Collections.IDictionary]$State,[string]$RunId,
     [string]$Status,[Collections.IDictionary]$Summary,[string[]]$Outputs=@(),[string[]]$Required=@(),$OriginalFailure=$null)
   if(-not$Summary.Contains('execution_status')){$Summary.execution_status=$Status}
@@ -155,29 +108,20 @@ function Complete-FiniteComsolOwner {
       $completion.operations=@($completion.operations)+@($State.analysis_operations.ToArray())
       $releases=[Collections.Generic.List[object]]::new()
       foreach($item in $completion.resource_releases){$releases.Add($item)}
-      Add-RunArtifactResourceRelease -ResourceReleases $releases -ReleaseId 'analysis-python' -Receipt $State.analysis_host_release
+      Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'analysis-python' -Receipt $State.analysis_host_release
       $completion.resource_releases=@($releases.ToArray())
-      Assert-WorkflowWriterCompletion $completion -PowerShellOwner
-    }
+        }
   }
   catch{
     $State.writer_unknown=$true
     $Summary.secondary_errors=@($_.Exception.Message)
     $Summary.execution_status='writer_completion_unknown';$Summary.recovery_action='inspect_writer_completion'
     $Summary.failure_reason=if($null-ne$OriginalFailure){$OriginalFailure.Exception.Message}else{$_.Exception.Message}
-    $State.finalization_started=$true
-    $null=Complete-RunArtifactPowerShellOwner -Context $Context -Status failed -Summary $Summary -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $false -OriginalFailure $OriginalFailure
     throw
   }
-  $usage=@()
-  if($State.usage_path-and(Test-Path -LiteralPath $State.usage_path -PathType Leaf)){$usage=@(@{case_name='comsol';path=$State.usage_path})}
-  if($State.Contains('analysis_usage_paths')){$usage+=@($State.analysis_usage_paths.ToArray())}
   $State.finalization_started=$true
-  $outcome=Complete-RunArtifactPowerShellOwner -Context $Context -Status $Status -Summary $Summary -OutputPaths $Outputs -RequiredOutputPaths $Required -WriterCompletion $completion -WritersStopped $true -OriginalFailure $OriginalFailure -ResourceUsagePaths $usage
-  if($outcome.stage-ne'complete'){throw "COMSOL public finalization failed at $($outcome.stage); resume the original Result."}
-  $State.finalization_started=$false
-  Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($Context.result_path)"
-  return $outcome
+  Write-RfStoreWorkerCompletion -Request $Context -Status $Status -Summary $Summary -OutputPaths $Outputs `
+    -RequiredOutputPaths $Required -WriterCompletion $completion -WritersStopped $true -OriginalFailure $OriginalFailure
 }
 
 
@@ -242,26 +186,27 @@ function Invoke-FiniteComsolAnalysis {
     [string]$ParticleSource,[string]$SourceMetadata,[string]$Events,[string]$PrimaryState,[string]$ControlState,[string]$Evidence,
     [string]$AxialTopology,[string]$ResolvedHash,[string]$ResultDir,[string]$Summary,
     [string[]]$NativeOutputs=@(),[string[]]$Required=@(),[pscustomobject]$AnalysisLimits=$null)
-  $ownerState.phase='analysis';$analysisStart=$ownerState.timer.Elapsed.TotalSeconds;$ownerState.analysis_started_at=$analysisStart
-  Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($ownerContext.result_path)"
+  $workerPackage=$OwnerContext;$workerState=$OwnerState
+  $workerState.phase='analysis';$analysisStart=$workerState.timer.Elapsed.TotalSeconds;$workerState.analysis_started_at=$analysisStart
+  Write-Output "MULTIPOLE_COMSOL_WORKFLOW_RESULT=$($workerPackage.result_path)"
   if($null-ne$AnalysisLimits){
-    $ownerState.analysis_operations=[Collections.Generic.List[object]]::new()
-    $ownerState.analysis_usage_paths=[Collections.Generic.List[object]]::new()
+    $workerState.analysis_operations=[Collections.Generic.List[object]]::new()
+    $workerState.analysis_usage_paths=[Collections.Generic.List[object]]::new()
   }
   # This local binding invokes the existing public observer; it owns no loop,
   # scheduler or process registry. Normal transport preserves its original call.
   $invokePython={
     param([string]$Name,[string[]]$Arguments)
     if($null-eq$AnalysisLimits){& $python @Arguments;return [int]$LASTEXITCODE}
-    $usage=Join-Path $ownerContext.run_directory ('results/analysis_'+$Name+'_resource_usage.json')
-    $stdout=Join-Path $ownerContext.run_directory ('logs/analysis_'+$Name+'.stdout.log')
-    $stderr=Join-Path $ownerContext.run_directory ('logs/analysis_'+$Name+'.stderr.log')
-    $ownerState.analysis_usage_paths.Add(@{case_name=('analysis_'+$Name);path=$usage})
+    $usage=Join-Path $workerPackage.run_directory ('results/analysis_'+$Name+'_resource_usage.json')
+    $stdout=Join-Path $workerPackage.run_directory ('logs/analysis_'+$Name+'.stdout.log')
+    $stderr=Join-Path $workerPackage.run_directory ('logs/analysis_'+$Name+'.stderr.log')
+    $workerState.analysis_usage_paths.Add(@{case_name=('analysis_'+$Name);path=$usage})
     # These closed analysis argv values contain files, normalized repo directory
     # and diagnostic text; preserve spaces/quotes through Start-Process transport.
     $nativeArguments=@($Arguments|ForEach-Object{'"'+([string]$_).Replace('"','\"')+'"'})
     try{
-      $process=Invoke-ResourceBudgetedProcess -Limits $AnalysisLimits -RunDir $ownerContext.run_directory -UsagePath $usage `
+      $process=Invoke-ResourceBudgetedProcess -Limits $AnalysisLimits -RunDir $workerPackage.run_directory -UsagePath $usage `
         -FilePath $python -ArgumentList $nativeArguments -WorkingDirectory $codeRoot `
         -Environment @{PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator);PYTHONNOUSERSITE='1';PYTHONDONTWRITEBYTECODE='1';SIMULATION_PYTHON_EXE=$python} `
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr
@@ -271,16 +216,16 @@ function Invoke-FiniteComsolAnalysis {
       if($data.Contains('observed_process_exit_confirmed')){
         if(-not[bool]$data['observed_process_exit_confirmed']-or-not$data.Contains('observed_process_id')-or
            -not$data.Contains('observed_process_started_at_utc_ticks')-or-not$data.Contains('observed_process_returncode')-or
-           [long]$data['observed_process_id']-le0-or[long]$data['observed_process_started_at_utc_ticks']-le0-or$null-eq$data['observed_process_returncode']){$ownerState.writer_unknown=$true}
+           [long]$data['observed_process_id']-le0-or[long]$data['observed_process_started_at_utc_ticks']-le0-or$null-eq$data['observed_process_returncode']){$workerState.writer_unknown=$true}
         else{
           $observation=@{exit_confirmed=[bool]$data['observed_process_exit_confirmed'];returncode=[int]$data['observed_process_returncode'];
             process_id=[int]$data['observed_process_id'];process_started_at_utc_ticks=[long]$data['observed_process_started_at_utc_ticks']}
-          $ownerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
+          $workerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
         }
       }
       throw
     }
-    $ownerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
+    $workerState.analysis_operations.Add(@{operation_id=('python-analysis-'+$Name);observation=$observation;resource_release_id='analysis-python'})
     if(Test-Path -LiteralPath $stdout){Get-Content -LiteralPath $stdout|Write-Host}
     if(Test-Path -LiteralPath $stderr){Get-Content -LiteralPath $stderr|Write-Host}
     if($process.resource_budget_exceeded){throw 'Analysis process stopped by existing physical-danger policy; inspect its resource usage.'}
@@ -367,7 +312,7 @@ function Invoke-FiniteComsolAnalysis {
   if(Test-Path -LiteralPath $pairedMetrics){$outputs+=$pairedMetrics}
   if(Test-Path -LiteralPath $evaluation){$outputs+=$evaluation}
   $outputs=@($outputs|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf})
-  $ownerState.phase_timings.analysis=$ownerState.timer.Elapsed.TotalSeconds-$analysisStart
+  $workerState.phase_timings.analysis=$workerState.timer.Elapsed.TotalSeconds-$analysisStart
   $summaryDocument=Get-Content -LiteralPath $summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $status='success';$scientificError=$null
   if($scientificFailedChecks.Count){
@@ -380,7 +325,7 @@ function Invoke-FiniteComsolAnalysis {
     $scientificError=[Management.Automation.ErrorRecord]::new([InvalidOperationException]::new($reason),
       'ScientificEvidenceThresholdsNotMet',[Management.Automation.ErrorCategory]::InvalidResult,$evaluation)
   }
-  $null=Complete-FiniteComsolOwner -Context $ownerContext -State $ownerState -RunId $RunId -Status $status -Summary $summaryDocument -Outputs $outputs -Required $Required -OriginalFailure $scientificError
+  $null=Write-FiniteComsolCompletion -Context $storeRequest -State $workerState -RunId $RunId -Status $status -Summary $summaryDocument -Outputs $outputs -Required $Required -OriginalFailure $scientificError
   if($null-ne$scientificError){throw $scientificError}
   Write-Output "MULTIPOLE_COMSOL_RESOLVED=PASS PROJECT=$ProjectId PROFILE=$DesignProfileId RUN_ID=$RunId PARENT_SHA256=$resolvedHash QUALIFICATION=$qualification"
 }
@@ -580,6 +525,8 @@ print(json.dumps(admit(Path(sys.argv[1]),sys.argv[2]=='1')))
 function Invoke-FiniteComsolSavedExtraction {
   param([Collections.IDictionary]$Context,[Collections.IDictionary]$State,[Collections.IDictionary]$Source,
     [Collections.IDictionary]$Frozen,[string]$CodeRoot,[string]$Python,[string]$RunId,[pscustomobject]$Limits)
+  $persistentRunDirectory=[string]$Context.run_directory
+  if(-not$State.Contains('launcher_receipt')-or-not$State.launcher_receipt){$State.launcher_receipt=Join-Path $Context.run_directory 'logs/comsol_launcher_completion.json'}
   $inputDir=Join-Path $Context.run_directory 'inputs';$resultDir=Join-Path $Context.run_directory 'results'
   $request=Join-Path $inputDir 'saved_extraction_request.json'
   $report=Join-Path $Context.run_directory 'logs/comsol_saved_extraction.txt'
@@ -603,7 +550,7 @@ function Invoke-FiniteComsolSavedExtraction {
   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
     $Source.exports.model.path,$Source.exports.mapping.path,$Source.inputs.particle_source.path,$Frozen.particle_source_metadata)+@($outputs.Values)
   $native=Get-RunNativeExecutionContext -Package $Context.package -Paths $nativePaths -Tool COMSOL
-  $Context.execution_run_directory=[string]$Context.package.run_dir
+  $Context.run_directory=[string]$Context.package.run_dir
   $nativeMap=@{};for($index=0;$index-lt$nativePaths.Count;$index++){$nativeMap[$nativePaths[$index]]=$native.projected_paths[$index]}
   $projection=@"
 import json,sys
@@ -654,7 +601,7 @@ end
   $config.inputs.saved_extraction_request=$request;$config.inputs.saved_extraction_task=$task
   $config.provenance.referenced_model=$Source.exports.model;$config.provenance.release_mapping=$Source.exports.mapping
   $State.phase='saved_extraction';$start=$State.timer.Elapsed.TotalSeconds
-  $State.usage_path=$usage;$State.launcher_receipt=Join-Path $Context.run_directory 'logs/comsol_launcher_completion.json'
+  $State.usage_path=$usage
   $launcher=Join-Path $CodeRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
   $budgets=@{};foreach($stage in @('prepare','solver','postprocess')){
     $budget=Get-HostResourceBudget -Role COMSOL -Stage $stage
@@ -666,10 +613,13 @@ end
   Write-RunJson -Atomic -Path $configPath -Value $config -Depth 100
   # Persistent request/config keep owner identities. This disposable native-only
   # envelope is projected once and removed only after actual writers are stopped.
+  $persistentRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $executionRequest=Get-Content -LiteralPath $request -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   foreach($key in @('model_path','source_path','source_metadata_path','mapping_path')){$executionRequest[$key]=$nativeMap[$executionRequest[$key]]}
   foreach($key in @($executionRequest.context.outputs.Keys)){$executionRequest.context.outputs[$key]=$nativeMap[$executionRequest.context.outputs[$key]]}
   Write-RunJson -Path $nativeRequest -Value $executionRequest -Depth 100
+  foreach($key in @($persistentRequest.context.outputs.Keys)){$persistentRequest.context.outputs[$key]=$outputs[$key]}
+  Write-RunJson -Path $request -Value $persistentRequest -Depth 100
   $nativeEnvironment=@{};foreach($key in $native.environment.Keys){$nativeEnvironment[$key]=$native.environment[$key]}
   $nativeEnvironment.RF_FINITE_REEXTRACTION_REQUEST=$nativeMap[$nativeRequest]
   $nativeEnvironment.SIMULATION_PYTHON_EXE=$Python
@@ -677,7 +627,7 @@ end
   $quote={param($value) "'"+([string]$value).Replace("'","''")+"'"}
   . (Join-Path (Split-Path -Parent $launcher) 'resolve_comsol_64.ps1')
   $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $nativeMap[$CodeRoot]
-  $command="& $(& $quote $nativeMap[$launcher]) -HostContextJson $(& $quote $comsolLauncherParameters.HostContextJson) -WorkingDirectory $(& $quote $comsolLauncherParameters.WorkingDirectory) -ComsolLauncherPath $(& $quote $comsolLauncherParameters.ComsolLauncherPath) -MatlabRootPath $(& $quote $comsolLauncherParameters.MatlabRootPath) -TaskScript $(& $quote $nativeMap[$task]) -ReportPath $(& $quote $nativeMap[$report]) -StartupAttempts 1 -RunId $(& $quote $RunId) -RunDir $(& $quote $Context.execution_run_directory) -CompletionPath $(& $quote $nativeMap[$State.launcher_receipt]) -ResourceBudgets (Get-Content -LiteralPath $(& $quote $nativeMap[$budgetsPath]) -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable)"
+  $command="& $(& $quote $nativeMap[$launcher]) -HostContextJson $(& $quote $comsolLauncherParameters.HostContextJson) -WorkingDirectory $(& $quote $comsolLauncherParameters.WorkingDirectory) -ComsolLauncherPath $(& $quote $comsolLauncherParameters.ComsolLauncherPath) -MatlabRootPath $(& $quote $comsolLauncherParameters.MatlabRootPath) -TaskScript $(& $quote $nativeMap[$task]) -ReportPath $(& $quote $nativeMap[$report]) -StartupAttempts 1 -RunId $(& $quote $RunId) -RunDir $(& $quote $Context.run_directory) -CompletionPath $(& $quote $nativeMap[$State.launcher_receipt]) -ResourceBudgets (Get-Content -LiteralPath $(& $quote $nativeMap[$budgetsPath]) -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable)"
   $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
   try{
     try{
@@ -714,6 +664,7 @@ end
     return @{code_root=$nativeMap[$CodeRoot];exports=@{events=@{path=$outputs.events};primary_state=@{path=$outputs.primary_canonical};control_state=@{path=$outputs.control_canonical}};
       outputs=$savedOutputs;required=$savedRequired}
   }finally{
+    $Context.run_directory=$persistentRunDirectory
     $State.phase_timings.saved_extraction=$State.timer.Elapsed.TotalSeconds-$start
     if($nativeStopped){Remove-Item -LiteralPath $nativeRequest -Force -ErrorAction SilentlyContinue}
   }
@@ -724,7 +675,9 @@ function Invoke-FiniteComsolAnalysisChild {
     [string]$RetentionClass,[string]$RetentionReason,[switch]$ReextractFromModel)
   $parent=(Resolve-Path -LiteralPath $ParentManifestPath).Path
   $reader=Enter-RunTerminalConsumptionGuard -RunDirectory (Split-Path -Parent $parent)
-  $capacity=$null;$package=$null;$context=$null;$failure=$null
+  $package=New-RfStoreWorkerPackage -Request $storeRequest
+  $context=$package
+  $failure=$null
   $state=@{native_attempted=$false;wrapper_observation=$null;launcher_receipt=$null;host_lease=$null;
     writer_unknown=$false;finalization_started=$false;usage_path=$null;phase='prepare';phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
   $names=@('PYTHONPATH','SIMULATION_PYTHON_EXE','MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXECUTION_ROOT','MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH','MASS_SPECTROMETRY_RUN_DIRECTORY','MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY','RF_FINITE_REEXTRACTION_REQUEST')
@@ -732,18 +685,15 @@ function Invoke-FiniteComsolAnalysisChild {
   try{
     $env:SIMULATION_PYTHON_EXE=$Python
     $source=Get-FiniteComsolAnalysisSource -ManifestPath $parent -Python $Python -RepoRoot $RepoRoot -ReextractFromModel:$ReextractFromModel
-    Assert-WorkflowWriterCompletion $source.completion.writer_completion -PowerShellOwner
-    if($source.Contains('ancestor_completion')){Assert-WorkflowWriterCompletion $source.ancestor_completion.writer_completion -PowerShellOwner}
     $config=$source.config;$projectId=[string]$config.project
-    $paths=Resolve-WorkspacePaths -SourceRoot $RepoRoot -FrozenContext $config.paths -Python $Python
+    $paths=$storeRequest.package.path_context
     $env:MASS_SPECTROMETRY_ARTIFACT_ROOT=[string]$paths.artifact_root
     $env:MASS_SPECTROMETRY_EXECUTION_ROOT=[string]$paths.execution_root
     $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=[string]$paths.host_resource_state_path
     if(-not$RunId){$RunId=(Get-Date -Format yyyyMMdd_HHmmss)+$(if($ReextractFromModel){'__analysis__comsol__rf-finite-reextract'}else{'__analysis__python__rf-finite-comsol'})}
-    $projectRoot=Resolve-RunArtifactRoot -ArtifactRoot $paths.artifact_root -OwnerKind component -OwnerId $projectId -Python $Python
     $analysisBudgetPath=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
-    Assert-WorkflowFileRecord $source.inputs.engineering_budget
-    Assert-WorkflowFileRecord $source.inputs.particle_source_metadata
+    Assert-RfStoreFileRecord $source.inputs.engineering_budget
+    Assert-RfStoreFileRecord $source.inputs.particle_source_metadata
     $budgetCode='import json,sys;from pathlib import Path;from msplatform.workflows.rf_resource_budget import validate_analysis_budget;read=lambda p:json.loads(Path(p).read_text(encoding="utf-8-sig"));print(json.dumps(validate_analysis_budget(read(sys.argv[1]),parent_config=read(sys.argv[2]),parent_budget=read(sys.argv[3]),source_metadata=read(sys.argv[4]),retention_class=sys.argv[5],run_id=sys.argv[6])))'
     $budgetText=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
       & $Python -B -c $budgetCode $analysisBudgetPath $source.config_record.path $source.inputs.engineering_budget.path `
@@ -779,18 +729,12 @@ function Invoke-FiniteComsolAnalysisChild {
       referenced_native_and_csv_new_bytes=0;authority='explicit analysis engineering budget; no parent native commitment'}
     $references=@(@{manifest_record=$source.manifest_record;protected_paths=@($source.exports.Values|ForEach-Object path)+@($source.inputs.Values|ForEach-Object path)})
     if($source.Contains('ancestor_references')){$references+=@($source.ancestor_references)}
-    $capacity=Enter-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -ArtifactRoot $paths.artifact_root `
-      -RunDirectory (Join-Path $projectRoot ('runs/'+$RunId)) -CommittedNewBytes $commitment `
-      -SourceReferences $references -Owner ("run-artifact-workflow:{0}:{1}"-f$projectId,$RunId)
-    $package=New-RunPackage -Python $Python -RepoRoot $RepoRoot -ArtifactRoot $projectRoot -PathContext $paths `
-      -RunId $RunId -Project $projectId -Mode finite_comsol_analysis -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
-      -RetentionClass $RetentionClass -RetentionReason $RetentionReason -Software $(if($ReextractFromModel){@('COMSOL 6.4','MATLAB R2025b','Python 3.11')}else{@('Python 3.11')})
     $copied=Copy-FiniteComsolRuntime -RepoRoot $RepoRoot -InputDir $package.input_dir -SourceAreas $analysisAreas -AdditionalPaths $analysisAdditional
     $frozen=@{}
     foreach($key in $source.inputs.Keys){
       if($key-eq'particle_source'){continue} # Protected source CSV is consumed once, never copied/rehashed.
       $destination=Join-Path $package.input_dir ($key+'.json')
-      Assert-WorkflowFileRecord $source.inputs[$key]
+      Assert-RfStoreFileRecord $source.inputs[$key]
       $null=Copy-VerifiedRunInput -Source $source.inputs[$key].path -Destination $destination
       $frozen[$key]=$destination
     }
@@ -799,14 +743,11 @@ function Invoke-FiniteComsolAnalysisChild {
     Write-RunJson -Path (Join-Path $package.result_dir 'analysis_payload_forecast.json') -Value $forecast -Depth 20
     $parentManifestCopy=Join-Path $package.input_dir 'parent_run_manifest.json'
     $null=Copy-VerifiedRunInput -Source $parent -Destination $parentManifestCopy
-    $context=Initialize-RunArtifactPowerShellOwner -Python $Python -RepoRoot $RepoRoot -Package $package -CapacitySession $capacity `
-      -ResultPath $ResultPath -EntrypointPath (Join-Path $copied.code_root 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1') `
-      -CommitmentInputPaths @($analysisBudgetFrozen,$parentManifestCopy) -Software @('Python 3.11')
     $child=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    foreach($key in $frozen.Keys){$child.inputs[$key]=Convert-WorkflowOwnerPath $context $frozen[$key]}
-    $child.inputs.code_inventory=Convert-WorkflowOwnerPath $context $copied.inventory_path
-    $child.inputs.parent_manifest=Convert-WorkflowOwnerPath $context $parentManifestCopy
-    $child.inputs.analysis_engineering_budget=Convert-WorkflowOwnerPath $context $analysisBudgetFrozen
+    foreach($key in $frozen.Keys){$child.inputs[$key]=Convert-RfStoreWorkerPath $context $frozen[$key]}
+    $child.inputs.code_inventory=Convert-RfStoreWorkerPath $context $copied.inventory_path
+    $child.inputs.parent_manifest=Convert-RfStoreWorkerPath $context $parentManifestCopy
+    $child.inputs.analysis_engineering_budget=Convert-RfStoreWorkerPath $context $analysisBudgetFrozen
     $child.parameters=@{analysis_only=$true;reextract_from_model=[bool]$ReextractFromModel;runtime_profile_id=$config.parameters.runtime_profile_id;design_profile_id=$config.parameters.design_profile_id}
     $child.provenance=@{parent_resolved_design_sha256=(Get-Content -LiteralPath $frozen.multipole_resolved_design -Raw -Encoding UTF8|ConvertFrom-Json).resolved_sha256;parent_manifest_record=$source.manifest_record;referenced_exports=$source.exports;particle_source_record=$source.inputs.particle_source;native_transport_stage=$source.stage_evidence}
     Write-RunJson -Atomic -Path (Join-Path $context.run_directory 'run_config.json') -Value $child -Depth 100
@@ -832,24 +773,16 @@ function Invoke-FiniteComsolAnalysisChild {
   }catch{
     $failure=$_
     if($state.phase-eq'analysis'){$state.phase_timings.analysis=$state.timer.Elapsed.TotalSeconds-$state.analysis_started_at}
-    if($context-and-not$context.completion_written-and-not$state.finalization_started){
+    if(-not$state.finalization_started){
       $failed=@{schema_version=1;role='multipole_finite_3d_transport_summary';failure_stage=$state.phase;
         failure_reason=$failure.Exception.Message;recovery_action='repair_analysis_and_create_new_analysis_child'}
-      try{$null=Complete-FiniteComsolOwner -Context $context -State $state -RunId $RunId -Status failed -Summary $failed -OriginalFailure $failure `
-        -Outputs @((Get-ChildItem -LiteralPath $package.result_dir -File|ForEach-Object FullName))}catch{$failure.Exception.Data['failure_closure_error']=$_.Exception.Message}
+      try{$null=Write-FiniteComsolCompletion -Context $storeRequest -State $state -RunId $RunId -Status failed -Summary $failed -OriginalFailure $failure `
+        -Outputs @((Get-ChildItem -LiteralPath $package.result_dir -File|ForEach-Object FullName)) -Required @($package.summary)}catch{$failure.Exception.Data['failure_closure_error']=$_.Exception.Message}
     }
     throw $failure
   }finally{
     try{
-      try{
-        if(-not$context){
-          try{Close-FiniteComsolStage -State $state}finally{
-            if($capacity){$null=Exit-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $capacity}
-            if($package){Remove-RunPackageExecutionAlias -Package $package}
-          }
-        }
-      }catch{if($failure){$failure.Exception.Data['analysis_bootstrap_cleanup_error']=$_.Exception.Message}else{throw}}
-      finally{if(-not$state.writer_unknown){$reader.Dispose()}}
+      if(-not$state.writer_unknown){$reader.Dispose()}
     }finally{Restore-RunEnvironment -Names $names -Snapshot $saved}
   }
 }
@@ -974,9 +907,9 @@ $executionCapacityPaths=Get-RunPackageCopiedSourcePaths -RepoRoot $repoRoot `
   -Extensions @('.py','.json','.ps1','.m','.lua')
 $executionCapacityPaths+=@(($hostRuntimeSourcePaths+$analysisSourcePaths)|ForEach-Object{"inputs/code/$_"})
 $entryScriptHash=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
-$ownerContext=$null;$capacity=$null;$package=$null;$comsolRunFailure=$null
+$workerPackage=$package;$comsolRunFailure=$null
 $resourceBudgetExceeded=$false
-$ownerState=@{native_attempted=$false;wrapper_observation=$null;launcher_receipt=$null;host_lease=$null;
+$workerState=@{native_attempted=$false;wrapper_observation=$null;launcher_receipt=$null;host_lease=$null;
   writer_unknown=$false;finalization_started=$false;usage_path=$null;phase='prepare';phase_timings=@{};timer=[Diagnostics.Stopwatch]::StartNew()}
 $environmentNames=@('PYTHONPATH','SIMULATION_PYTHON_EXE','MULTIPOLE_RESOLVED_DESIGN','MULTIPOLE_SOLVER_NUMERICS','MULTIPOLE_L3_PARTICLE_SOURCE',
  'MULTIPOLE_L3_PARTICLE_SOURCE_METADATA','MULTIPOLE_L3_RUNTIME_DIR','MULTIPOLE_L3_EVENTS','MULTIPOLE_L3_TRAJECTORIES','MULTIPOLE_L3_METRICS','MULTIPOLE_L3_PLOT','MULTIPOLE_L3_MODEL',
@@ -986,16 +919,6 @@ $env:PYTHONPATH=$initialPythonPath
 $oldEnvironment=Save-RunEnvironment -Names $environmentNames
 $env:SIMULATION_PYTHON_EXE=$python
 try{
-$capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $workspacePaths.artifact_root `
-  -RunDirectory (Join-Path $projectArtifactRoot ('runs/'+$RunId)) -CommittedNewBytes ([long]$resolvedBudget.limits.transient_run_directory_bytes) `
-  -ProtectedPaths @(@($particleSourceInput,$engineeringBudgetInput,$sourceFamilyInput)|Where-Object{$_-and(Test-WorkflowPathWithin $_ ([string]$workspacePaths.artifact_root))}) -Owner ("run-artifact-workflow:{0}:{1}"-f$ProjectId,$RunId)
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot $projectArtifactRoot -PathContext $workspacePaths -RunId $RunId `
-  -Project $ProjectId -Mode 'resolved_design_transport' `
-  -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
-  -RetentionClass $RetentionClass -RetentionReason $RetentionReason `
-  -Software @('COMSOL 6.4','MATLAB R2025b','Python 3.11') -UseShortExecutionPath `
-  -ExpectedExecutionRelativePaths $executionCapacityPaths
 $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result_dir
 $logDir=$package.log_dir;$runConfig=$package.run_config;$summary=$package.summary
 $runtimeDir=Join-Path $logDir 'runtime'
@@ -1005,7 +928,7 @@ New-Item -ItemType Directory -Force -Path $solverProgressDir|Out-Null
 $hostContext.host_state_path=[string]$workspacePaths.host_resource_state_path
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $hostExecutionOutcome='failed'
-$ownerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage prepare -RunId $RunId
+$workerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage prepare -RunId $RunId
 $comsolRunFailure=$null
 
   $copied=Copy-FiniteComsolRuntime -RepoRoot $repoRoot -InputDir $inputDir -SourceAreas @(
@@ -1018,9 +941,6 @@ $comsolRunFailure=$null
   $ownerSource=Join-Path $codeRoot 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
   $ownerEntry=@($inventory|Where-Object{$_.path-ceq'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'})
   if($ownerEntry.Count-ne1-or$ownerEntry[0].sha256-ine$entryScriptHash){throw 'Frozen COMSOL owner differs from the launched source.'}
-  $ownerContext=Initialize-RunArtifactPowerShellOwner -Python $python -RepoRoot $repoRoot -Package $package -CapacitySession $capacity `
-    -ResultPath $ResultPath -EntrypointPath $ownerSource -CommitmentInputPaths @($engineeringBudget) -Software @('COMSOL 6.4','MATLAB R2025b','Python 3.11')
-  $ResultPath=$ownerContext.result_path
 
   $compiledRuntime=$null
   if($ResolvedRuntimeProfilePath){
@@ -1190,20 +1110,20 @@ $comsolRunFailure=$null
       operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});mesh_convergence=$false;
       stop_stage=$StopStage}}
   foreach($key in @($configDocument.inputs.Keys)){
-    if($configDocument.inputs[$key]-is[string]){$configDocument.inputs[$key]=Convert-WorkflowOwnerPath $ownerContext $configDocument.inputs[$key]}
+    if($configDocument.inputs[$key]-is[string]){$configDocument.inputs[$key]=Convert-RfStoreWorkerPath $workerPackage $configDocument.inputs[$key]}
   }
   # Scientific metadata must retain the lifecycle authority created by the package.
   $packageConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $configDocument.capacity_ledger_lifecycle=$packageConfig.capacity_ledger_lifecycle
   $configDocument.paths=$package.path_context
-  $configDocument.inputs.execution_request=$ownerContext.request_path
-  Write-RunJson -Atomic -Path (Join-Path $ownerContext.run_directory 'run_config.json') -Value $configDocument -Depth 100
+  $configDocument.inputs.execution_request=$workerPackage.request_path
+  Write-RunJson -Atomic -Path (Join-Path $workerPackage.run_directory 'run_config.json') -Value $configDocument -Depth 100
 
   $resourceUsage=Join-Path $resultDir 'resource_usage.json'
-  $ownerState.usage_path=$resourceUsage
-  $ownerState.launcher_receipt=Join-Path $logDir 'comsol_launcher_completion.json'
-  $ownerState.phase_timings.prepare=$ownerState.timer.Elapsed.TotalSeconds
-  $ownerState.phase='native';$nativeStart=$ownerState.timer.Elapsed.TotalSeconds
+  $workerState.usage_path=$resourceUsage
+  $workerState.launcher_receipt=Join-Path $logDir 'comsol_launcher_completion.json'
+  $workerState.phase_timings.prepare=$workerState.timer.Elapsed.TotalSeconds
+  $workerState.phase='native';$nativeStart=$workerState.timer.Elapsed.TotalSeconds
   try{
     $env:SIMULATION_PYTHON_EXE=$python
     $env:MULTIPOLE_FINITE_EXTRACTION_SCIENCE=$extractionScience
@@ -1220,14 +1140,14 @@ $comsolRunFailure=$null
     $env:MULTIPOLE_L3_STOP_STAGE=$StopStage
     $env:MULTIPOLE_L3_MAXIMUM_MESH_CELLS=if($null-ne$maximumMeshCells){[string]$maximumMeshCells}else{''}
     $pwsh=(Get-Process -Id $PID).Path
-    if($ownerState.host_lease.inherited){
+    if($workerState.host_lease.inherited){
       # A child may inherit a heavy owner, but cannot release or upgrade someone else's light grant.
-      Assert-HostResourceHeavyStage -Lease $ownerState.host_lease
+      Assert-HostResourceHeavyStage -Lease $workerState.host_lease
     }else{
-      Close-FiniteComsolStage -State $ownerState
+      Close-FiniteComsolStage -State $workerState
     }
     try{
-      $ownerState.native_attempted=$true
+      $workerState.native_attempted=$true
       . (Join-Path $codeRoot 'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1')
       $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $codeRoot
       $solverProcess=Invoke-ResourceBudgetedProcess -Limits $resolvedBudget.limits `
@@ -1235,19 +1155,19 @@ $comsolRunFailure=$null
           '-NoProfile','-NonInteractive','-File',(Join-Path $codeRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'),
           '-HostContextJson',$comsolLauncherParameters.HostContextJson,'-WorkingDirectory',$comsolLauncherParameters.WorkingDirectory,
           '-ComsolLauncherPath',$comsolLauncherParameters.ComsolLauncherPath,'-MatlabRootPath',$comsolLauncherParameters.MatlabRootPath,
-          '-TaskScript',$task,'-ReportPath',$report,'-StartupAttempts','1','-RunId',$RunId,'-CompletionPath',$ownerState.launcher_receipt)
-      $ownerState.wrapper_observation=@{exit_confirmed=$true;returncode=[int]$solverProcess.exit_code;
+          '-TaskScript',$task,'-ReportPath',$report,'-StartupAttempts','1','-RunId',$RunId,'-CompletionPath',$workerState.launcher_receipt)
+      $workerState.wrapper_observation=@{exit_confirmed=$true;returncode=[int]$solverProcess.exit_code;
         process_id=[int]$solverProcess.root_process_id;process_started_at_utc_ticks=[long]$solverProcess.root_process_started_at_utc_ticks}
     }catch{
       $data=$_.Exception.Data
       if($data.Contains('observed_process_exit_confirmed')-and$data.Contains('observed_process_returncode')-and
          $data.Contains('observed_process_id')-and$data.Contains('observed_process_started_at_utc_ticks')){
-        $ownerState.wrapper_observation=@{exit_confirmed=$data['observed_process_exit_confirmed'];returncode=$data['observed_process_returncode'];
+        $workerState.wrapper_observation=@{exit_confirmed=$data['observed_process_exit_confirmed'];returncode=$data['observed_process_returncode'];
           process_id=$data['observed_process_id'];process_started_at_utc_ticks=$data['observed_process_started_at_utc_ticks']}
       }
       throw
     }
-    try{$null=Get-FiniteComsolWriterCompletion -State $ownerState -RunId $RunId}
+    try{$null=Get-FiniteComsolWriterCompletion -State $workerState -RunId $RunId}
     catch{
       $proofFailure=$_
       if($solverProcess.resource_budget_exceeded-or$solverProcess.exit_code-ne0){
@@ -1260,7 +1180,7 @@ $comsolRunFailure=$null
       }
       throw
     }
-    if($null-eq$ownerState.host_lease){$ownerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId}
+    if($null-eq$workerState.host_lease){$workerState.host_lease=Enter-HostExecutionLease -StatePath $workspacePaths.host_resource_state_path -Role COMSOL -Stage postprocess -RunId $RunId}
     if($solverProcess.resource_budget_exceeded){
       $resourceBudgetExceeded=$true
       throw 'COMSOL resource budget exceeded.'
@@ -1286,8 +1206,8 @@ $comsolRunFailure=$null
       $nativeReason=@(Get-Content -LiteralPath $report -Tail 60 -ErrorAction SilentlyContinue)-join "`n"
       throw "COMSOL finite 3D multipole transport failed. Report=$report`n$nativeReason"
     }
-  }finally{$ownerState.phase_timings.native=$ownerState.timer.Elapsed.TotalSeconds-$nativeStart}
-  $ownerState.phase='analysis';$analysisStart=$ownerState.timer.Elapsed.TotalSeconds
+  }finally{$workerState.phase_timings.native=$workerState.timer.Elapsed.TotalSeconds-$nativeStart}
+  $workerState.phase='analysis';$analysisStart=$workerState.timer.Elapsed.TotalSeconds
   if($StopStage-eq'mesh_build'){
     try{
       $expectedMeshStrategy='selected_region_free_tetrahedral'
@@ -1319,9 +1239,9 @@ $comsolRunFailure=$null
     $summaryDocument|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $summary -Encoding UTF8
     $outputs=@($report,$summary,$resourceUsage)|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf}
     $outputs+=@(Get-ChildItem -LiteralPath $solverProgressDir -File|ForEach-Object{$_.FullName})
-    $ownerState.phase_timings.analysis=$ownerState.timer.Elapsed.TotalSeconds-$analysisStart
+    $workerState.phase_timings.analysis=$workerState.timer.Elapsed.TotalSeconds-$analysisStart
     $summaryDocument=Get-Content -LiteralPath $summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    $null=Complete-FiniteComsolOwner -Context $ownerContext -State $ownerState -RunId $RunId -Status success -Summary $summaryDocument -Outputs $outputs -Required @($report)
+    $null=Write-FiniteComsolCompletion -Context $storeRequest -State $workerState -RunId $RunId -Status success -Summary $summaryDocument -Outputs $outputs -Required @($report)
     $hostExecutionOutcome='success'
     Write-Output "MULTIPOLE_COMSOL_RESOLVED=PASS PROJECT=$ProjectId PROFILE=$DesignProfileId RUN_ID=$RunId STOP_STAGE=mesh_build QUALIFICATION=UNQUALIFIED"
     return
@@ -1329,7 +1249,7 @@ $comsolRunFailure=$null
   $analysisNativeOutputs=@($events,$trajectories,$plot,$model,(Join-Path $resultDir 'release_source_mapping.json'),(Join-Path $resultDir 'finite_extraction_context.json'),
     $canonicalState,$resourceUsage,$primaryState,$controlState,$primaryTrajectories,$controlTrajectories,$report)
   $analysisNativeOutputs+=@(Get-ChildItem -LiteralPath $solverProgressDir -File|ForEach-Object FullName)
-  Invoke-FiniteComsolAnalysis -OwnerContext $ownerContext -OwnerState $ownerState -RunId $RunId -ProjectId $ProjectId `
+  Invoke-FiniteComsolAnalysis -OwnerContext $workerPackage -OwnerState $workerState -RunId $RunId -ProjectId $ProjectId `
     -DesignProfileId $DesignProfileId -Python $python -RepoRoot $repoRoot -CodeRoot $codeRoot -Resolved $resolved `
     -Numerics $numerics -ParticleSource $particleSource -SourceMetadata $sourceMetadata -Events $events -PrimaryState $primaryState -ControlState $controlState -Evidence $evidence `
     -AxialTopology $axialTopology -ResolvedHash $resolvedHash -ResultDir $resultDir -Summary $summary -NativeOutputs $analysisNativeOutputs -Required @($report)
@@ -1337,35 +1257,21 @@ $comsolRunFailure=$null
 
 }catch{
   $comsolRunFailure=$_
-  if($ownerState.phase-eq'analysis'){$ownerState.phase_timings.analysis=$ownerState.timer.Elapsed.TotalSeconds-$analysisStart}
-  elseif($ownerState.phase-eq'prepare'){$ownerState.phase_timings.prepare=$ownerState.timer.Elapsed.TotalSeconds}
-  if($null-ne$ownerContext-and($ownerContext.completion_written-or$ownerState.finalization_started)){throw $comsolRunFailure}
+  if($workerState.phase-eq'analysis'){$workerState.phase_timings.analysis=$workerState.timer.Elapsed.TotalSeconds-$analysisStart}
+  elseif($workerState.phase-eq'prepare'){$workerState.phase_timings.prepare=$workerState.timer.Elapsed.TotalSeconds}
+  if($workerState.finalization_started){throw $comsolRunFailure}
   $hostExecutionOutcome=if($resourceBudgetExceeded){'interrupted'}else{'failed'}
-  if($null-ne$ownerContext){
-    $failedSummary=[ordered]@{schema_version=1;role='multipole_finite_3d_transport_summary';failure_stage=$ownerState.phase;
+  if($null-ne$workerPackage){
+    $failedSummary=[ordered]@{schema_version=1;role='multipole_finite_3d_transport_summary';failure_stage=$workerState.phase;
       failure_reason=$comsolRunFailure.Exception.Message;recovery_action='inspect_failure'}
     $failureOutputs=@(foreach($directory in @($resultDir,$logDir)){
       if(Test-Path -LiteralPath $directory){Get-ChildItem -LiteralPath $directory -Recurse -File|Select-Object -ExpandProperty FullName}
     })
-    try{$null=Complete-FiniteComsolOwner -Context $ownerContext -State $ownerState -RunId $RunId -Status $hostExecutionOutcome -Summary $failedSummary -Outputs $failureOutputs -OriginalFailure $comsolRunFailure}
+    try{$null=Write-FiniteComsolCompletion -Context $storeRequest -State $workerState -RunId $RunId -Status $hostExecutionOutcome -Summary $failedSummary -Outputs $failureOutputs -OriginalFailure $comsolRunFailure}
     catch{$comsolRunFailure.Exception.Data['failure_closure_error']=$_.Exception.Message;Write-Warning "COMSOL failure closure also failed: $($_.Exception.Message)"}
   }
   throw $comsolRunFailure
 }finally{
-  try{
-    # Only uninitialized, never-started preparation needs local admission rollback.
-    # Once initialized, the public owner exclusively handles terminal cleanup.
-    if($null-eq$ownerContext-and-not$ownerState.native_attempted){
-      try{Close-FiniteComsolStage -State $ownerState}finally{
-        if($null-ne$capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity|Out-Null}
-        if($null-ne$package){Remove-RunPackageExecutionAlias -Package $package}
-      }
-    }
-  }catch{
-    if($null-eq$comsolRunFailure){throw}
-    $comsolRunFailure.Exception.Data['preparation_cleanup_error']=$_.Exception.Message
-  }finally{
-    Restore-RunEnvironment -Names $environmentNames -Snapshot $oldEnvironment
-    $env:PYTHONPATH=$initialPythonPath
-  }
+  Restore-RunEnvironment -Names $environmentNames -Snapshot $oldEnvironment
+  $env:PYTHONPATH=$initialPythonPath
 }

@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$WorkspaceRoot,
     [Parameter(Mandatory)][string]$ArtifactRootPath,
     [string]$RunId='',[string]$PythonExe='',[string]$ParticleTablePath='',
-    [double]$FrequencyHz=[double]::NaN,[double]$PhaseRad=0.0
+    [double]$FrequencyHz=[double]::NaN,[double]$PhaseRad=0.0,
+    [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -21,6 +22,10 @@ $artifactRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRootPath -OwnerKind
 $sourceRoot=Split-Path -Parent $packageRoot
 $projectRoot=Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$artifactRoot=[string]$storeRequest.package.path_context.artifact_root
 . (Join-Path $packageRoot 'workflows/resources/cross_solver_analysis_lifecycle.ps1')
 . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
@@ -30,7 +35,6 @@ function Copy-ModeInput([object[]]$Pairs){Copy-CrossSolverAnalysisInputs -Pairs 
 $short=if($Mode -eq 'transport_no_collision'){'no-collision'}else{'interface-readiness'}
 if([string]::IsNullOrWhiteSpace($RunId)){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+"__analysis__cross__rf-transport__$short"}
 $software=@('COMSOL 6.4','SIMION 2020','Python 3.11')
-$package=New-CrossSolverAnalysisPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot -RunId $RunId -PackageMode "${Mode}_cross_solver_comparison" -Software $software
 $inputDir,$resultDir=$package.input_dir,$package.result_dir;$runConfigPath,$summaryPath=$package.run_config,$package.summary;$decisionStatus='NOT_EVALUATED';$role=if($Mode -eq 'transport_no_collision'){'rf_quadrupole_no_collision_cross_solver'}else{'rf_quadrupole_interface_readiness_cross_solver'}
 try{
   $source=Get-CrossSolverSourcePair -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot -ComsolRunId $ComsolRunId -SimionRunId $SimionRunId
@@ -69,6 +73,6 @@ try{
   Assert-FrozenPythonPackage -Package $frozenPackage
   . (Get-FrozenPythonPackageFile -Package $frozenPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
   $stdout=Join-Path $package.log_dir 'analysis_stdout.txt';$stderr=Join-Path $package.log_dir 'analysis_stderr.txt';$arguments+=@('--output',$comparison,'--census-output',$census);Invoke-CrossSolverAnalyzer -Python $python -AnalyzerModule 'msplatform.workflows.rf_transport_comparison' -Package $frozenPackage -ForbiddenRoots @($repoRoot) -Arguments $arguments -Stdout $stdout -Stderr $stderr -RequiredOutputs @($comparison,$census)
-  $report=Get-Content $comparison -Raw -Encoding UTF8|ConvertFrom-Json;if($report.execution_status-ne'success'-or $report.status-notin@('PASS','FAIL','NOT_EVALUATED')){throw 'Cross-solver comparison result identity or status is invalid.'};$decisionStatus=[string]$report.status;$summary=[ordered]@{schema_version=2;role="${role}_summary";status='success';execution_status='success';decision_status=$decisionStatus;comparison="results/$resultName";census="results/$censusName"};Complete-CrossSolverAnalysis -Python $python -RepoRoot $repoRoot -RunConfig $runConfigPath -Summary $summaryPath -SummaryValue $summary -Outputs @($comparison,$census) -Software $software -Logs @($stdout,$stderr)
-}catch{Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfigPath -Summary $summaryPath -SummaryRole "${role}_summary" -Reason $_.Exception.Message -Software $software;throw}
+  $report=Get-Content $comparison -Raw -Encoding UTF8|ConvertFrom-Json;if($report.execution_status-ne'success'-or $report.status-notin@('PASS','FAIL','NOT_EVALUATED')){throw 'Cross-solver comparison result identity or status is invalid.'};$decisionStatus=[string]$report.status;$summary=[ordered]@{schema_version=2;role="${role}_summary";status='success';execution_status='success';decision_status=$decisionStatus;comparison="results/$resultName";census="results/$censusName"};Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $summary -OutputPaths @($comparison,$census,$stdout,$stderr) -RequiredOutputPaths @($comparison,$census) -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
+}catch{$failure=$_;$failed=@{schema_version=2;role="${role}_summary";status='failed';failure_reason=$failure.Exception.Message};Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary $failed -OutputPaths @() -RequiredOutputPaths @() -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true -OriginalFailure $failure;throw}
 if($decisionStatus-ne'PASS'){throw "Cross-solver comparison completed with decision $decisionStatus."};"STATUS=PASS RUN_ID=$RunId"

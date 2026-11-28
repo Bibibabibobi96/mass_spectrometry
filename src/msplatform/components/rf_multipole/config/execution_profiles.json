@@ -37,7 +37,11 @@
       ],
       "required_bindings": [
         "runtime_profile_id",
-        "evidence_contract_path"
+        "evidence_contract_path",
+        "workspace",
+        "execution_environment",
+        "environment_profile",
+        "artifact_root"
       ],
       "runtime_binding": {
         "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
@@ -49,8 +53,8 @@
         {
           "step_id": "comsol_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_finite_3d_transport.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__sim__comsol__rf-transport__no-collision",
           "arguments": [
             "-ResolvedRuntimeProfilePath",
@@ -59,15 +63,22 @@
             "{evidence_contract_path}",
             "-RunId",
             "{comsol_run_id}",
-            "-PythonExe",
-            "{python_exe}"
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "finite-comsol"
           ]
         },
         {
           "step_id": "simion_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__sim__simion__rf-transport__no-collision",
           "arguments": [
             "-ResolvedRuntimeProfilePath",
@@ -78,8 +89,15 @@
             "{simion_run_id}",
             "-ReferenceComsolRunId",
             "{comsol_run_id}",
-            "-PythonExe",
-            "{python_exe}"
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "finite-simion"
           ]
         }
       ],
@@ -89,7 +107,11 @@
       ],
       "binding_types": {
         "runtime_profile_id": "string",
-        "evidence_contract_path": "file"
+        "evidence_contract_path": "file",
+        "workspace": "directory",
+        "execution_environment": "file",
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "finite_transport",
       "action": "run",
@@ -149,14 +171,18 @@
         "particle_distribution_path",
         "simion_solver_numerics_contract_path",
         "operating_point_id",
-        "comsol_execution_limits_path"
+        "comsol_execution_limits_path",
+        "workspace",
+        "execution_environment",
+        "environment_profile",
+        "artifact_root"
       ],
       "steps": [
         {
           "step_id": "comsol_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_comsol.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__sim__comsol__rf-transport__interface-readiness",
           "arguments": [
             "-RunId",
@@ -175,17 +201,24 @@
             "baseline",
             "-OperatingPoint",
             "{operating_point_id}",
-            "-PythonExe",
-            "{python_exe}",
             "-LimitsPath",
-            "{comsol_execution_limits_path}"
+            "{comsol_execution_limits_path}",
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "interface-comsol"
           ]
         },
         {
           "step_id": "simion_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_simion.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__sim__simion__rf-transport__interface-readiness",
           "arguments": [
             "-RunId",
@@ -202,15 +235,22 @@
             "{simion_solver_numerics_contract_path}",
             "-OperatingPoint",
             "{operating_point_id}",
-            "-PythonExe",
-            "{python_exe}"
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "interface-simion"
           ]
         },
         {
           "step_id": "cross_solver_comparison",
           "kind": "analyze",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/compare_cross_solver.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__analysis__cross__rf-transport__interface-readiness",
           "arguments": [
             "-Mode",
@@ -221,8 +261,15 @@
             "{simion_run_id}",
             "-RunId",
             "{cross_solver_comparison_run_id}",
-            "-PythonExe",
-            "{python_exe}"
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "cross-solver"
           ]
         }
       ],
@@ -238,7 +285,11 @@
         "particle_distribution_path": "file",
         "simion_solver_numerics_contract_path": "file",
         "operating_point_id": "string",
-        "comsol_execution_limits_path": "file"
+        "comsol_execution_limits_path": "file",
+        "workspace": "directory",
+        "execution_environment": "file",
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "interface_readiness",
       "action": "run",
@@ -280,14 +331,18 @@
       ],
       "required_bindings": [
         "mass_filter_base_source_ion11_path",
-        "simion_solver_numerics_contract_path"
+        "simion_solver_numerics_contract_path",
+        "workspace",
+        "execution_environment",
+        "environment_profile",
+        "artifact_root"
       ],
       "steps": [
         {
           "step_id": "simion_mass_response",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{timestamp}__sim__simion__mass-filter__n700",
           "arguments": [
             "-SourceIonPath",
@@ -295,7 +350,16 @@
             "-SolverNumericsContractPath",
             "{simion_solver_numerics_contract_path}",
             "-RunId",
-            "{simion_mass_response_run_id}"
+            "{simion_mass_response_run_id}",
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "mass-filter-simion"
           ]
         }
       ],
@@ -305,7 +369,11 @@
       ],
       "binding_types": {
         "mass_filter_base_source_ion11_path": "file",
-        "simion_solver_numerics_contract_path": "file"
+        "simion_solver_numerics_contract_path": "file",
+        "workspace": "directory",
+        "execution_environment": "file",
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "mass_filter_response",
       "action": "run",
@@ -368,7 +436,11 @@
       ],
       "required_bindings": [
         "campaign_path",
-        "experiment_id"
+        "experiment_id",
+        "workspace",
+        "execution_environment",
+        "environment_profile",
+        "artifact_root"
       ],
       "runtime_binding": {
         "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
@@ -381,18 +453,25 @@
         {
           "step_id": "simion_campaign_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_simion_transport_campaign.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{authorized_run_id}",
           "arguments": [
             "-CampaignPath",
             "{campaign_path}",
             "-ExperimentId",
             "{experiment_id}",
-            "-PythonExe",
-            "{python_exe}",
             "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}"
+            "{resolved_runtime_profile_path}",
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "campaign"
           ]
         }
       ],
@@ -402,7 +481,11 @@
       ],
       "binding_types": {
         "campaign_path": "file",
-        "experiment_id": "string"
+        "experiment_id": "string",
+        "workspace": "directory",
+        "execution_environment": "file",
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "finite_transport_campaign",
       "action": "run",
@@ -466,7 +549,11 @@
       ],
       "required_bindings": [
         "campaign_path",
-        "experiment_id"
+        "experiment_id",
+        "workspace",
+        "execution_environment",
+        "environment_profile",
+        "artifact_root"
       ],
       "runtime_binding": {
         "entrypoint": "msplatform/workflows/rf_runtime_profiles.py",
@@ -479,18 +566,25 @@
         {
           "step_id": "simion_campaign_run",
           "kind": "run",
-          "shell": "powershell",
-          "entrypoint": "src/msplatform/workflows/resources/run_simion_transport_campaign.ps1",
+          "shell": "python",
+          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
           "run_id_template": "{authorized_run_id}",
           "arguments": [
             "-CampaignPath",
             "{campaign_path}",
             "-ExperimentId",
             "{experiment_id}",
-            "-PythonExe",
-            "{python_exe}",
             "-ResolvedRuntimeProfilePath",
-            "{resolved_runtime_profile_path}"
+            "{resolved_runtime_profile_path}",
+            "--workspace",
+            "{workspace}",
+            "--execution-environment",
+            "{execution_environment}",
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}",
+            "campaign"
           ]
         }
       ],
@@ -500,7 +594,11 @@
       ],
       "binding_types": {
         "campaign_path": "file",
-        "experiment_id": "string"
+        "experiment_id": "string",
+        "workspace": "directory",
+        "execution_environment": "file",
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "finite_transport_campaign",
       "action": "run",

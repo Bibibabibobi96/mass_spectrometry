@@ -208,8 +208,20 @@ def _existing_analysis_state(
     return "COMPLETE", "verified success analysis run"
 
 
+def _store_run_directory(store, run_id: str) -> Path | None:
+    if store is None:
+        return None
+    with store._db() as db:
+        table = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_run_ids'").fetchone()
+        row = (db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()
+               if table else None)
+    if row is None:
+        return None
+    return store.asset_status(row[0])["path"] / "runs" / run_id
+
+
 def campaign_request_preflight(
-    repo_root: Path, workspace_root: Path, campaign_path: Path
+    repo_root: Path, workspace_root: Path, campaign_path: Path, *, artifact_store=None
 ) -> dict[str, Any]:
     """Validate v4 analysis requests and return a read-only normalized execution plan."""
 
@@ -223,7 +235,9 @@ def campaign_request_preflight(
         raise ValueError(f"invalid multipole transport campaign: {error}") from error
     status_by_experiment = {}
     for row in campaign["experiments"]:
-        run_dir = resolve_run_artifact_root(workspace_root / "artifacts", owner_kind="component", owner_id=row["project_id"]) / "runs" / row["authorized_run_id"]
+        run_dir = (_store_run_directory(artifact_store, row["authorized_run_id"]) or
+                   resolve_run_artifact_root(workspace_root / "artifacts", owner_kind="component",
+                       owner_id=row["project_id"]) / "runs" / row["authorized_run_id"])
         manifest_path = run_dir / "run_manifest.json"
         if not run_dir.is_dir():
             status, manifest, reason = "NOT_STARTED", None, "source run is not present"
@@ -324,9 +338,9 @@ def campaign_request_preflight(
         project_id = baseline["project_id"]
         run_id = request["analysis_run_id"]
         mode = f"multipole_campaign_{request['capability_id']}"
-        run_dir = resolve_run_artifact_root(
+        run_dir = (_store_run_directory(artifact_store, run_id) or resolve_run_artifact_root(
             workspace_root / "artifacts", owner_kind="component", owner_id=project_id,
-        ).joinpath("runs", run_id).resolve()
+        ).joinpath("runs", run_id).resolve())
         status, reason = _existing_analysis_state(
             run_dir,
             repo_root=repo_root,
@@ -877,6 +891,7 @@ def main() -> int:
     inputs.add_argument("--campaign-preflight", type=Path)
     parser.add_argument("--repo-root", type=Path)
     parser.add_argument("--workspace-root", type=Path)
+    parser.add_argument("--artifact-store-root", type=Path)
     parser.add_argument("--baseline-label")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--markdown", type=Path)
@@ -888,8 +903,12 @@ def main() -> int:
             )
         if args.output or args.markdown or args.baseline_label:
             parser.error("analysis-output arguments are invalid with --campaign-preflight")
+        store = None
+        if args.artifact_store_root is not None:
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(args.artifact_store_root)
         document = campaign_request_preflight(
-            args.repo_root, args.workspace_root, args.campaign_preflight
+            args.repo_root, args.workspace_root, args.campaign_preflight, artifact_store=store
         )
         print(json.dumps(document, separators=(",", ":"), ensure_ascii=False))
         return 0

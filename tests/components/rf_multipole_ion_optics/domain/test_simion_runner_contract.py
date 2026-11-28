@@ -39,8 +39,8 @@ class SimionRunnerContractTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_finite_public_owner_uses_actual_host_facts_and_never_double_releases(self):
         source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("Initialize-RunArtifactPowerShellOwner -Python $python", source)
-        self.assertIn("$ownerContext.completion_written", source)
+        self.assertIn("New-RfStoreWorkerPackage -Request $storeRequest", source)
+        self.assertIn("Write-RfStoreWorkerCompletion -Request $storeRequest", source)
         for removed in ("function Complete-RfWorkflowOwner", "function Get-RfOwnerFileRecord", "function Convert-RfOwnerPath"):
             self.assertNotIn(removed, source)
         script = r'''
@@ -207,17 +207,22 @@ $failureBody=[scriptblock]::Create(($scientificTry[0].CatchClauses[-1].Body.Stat
 $resultDir=$PWD.Path;$runConfig='unused';$resourceBudgetExceeded=$false;$hostExecutionOutcome='failed'
 $ProjectId='rf_multipole_ion_optics';$DesignProfileId='fixture';$RunId='fixture'
 $resolvedHash='fixture';$primaryTransmission=0.5;$controlTransmission=0.1;$CaseSet='paired'
-$continuationPredecessor=$null
+$continuationPredecessor=$null;$continuation=$null
 $phaseTimings=@{{}};$runTimer=[Diagnostics.Stopwatch]::StartNew()
 $metrics=Join-Path $resultDir 'metrics.json';$evidence=Join-Path $resultDir 'evidence.json'
-$summary=Join-Path $resultDir 'summary.json'
-$physicalRunDir=$resultDir;$ownerContext=@{{}};$ResultPath=Join-Path $resultDir 'result.json'
+$summary=Join-Path $resultDir 'summary.json';$logDir=$resultDir;$solverDir=$resultDir
+$physicalRunDir=$resultDir;$workerPackage=@{{}};$storeRequest=@{{}};$ResultPath=Join-Path $resultDir 'result.json'
+$primaryName='primary';$controlName='control';$control=$null;$primaryState=Join-Path $resultDir 'state.csv'
+$exitStatePlot=Join-Path $resultDir 'exit.png';$exitStatePlotManifest=Join-Path $resultDir 'exit.json'
+$gem=Join-Path $resultDir 'quad.gem';$fly2=Join-Path $resultDir 'quad.fly2'
+$caseRunsNative=@{{}};$dispatchPlan=$null;$resourceIdentityWasUnknown=$false;$mechanicalExitEnabled=$false
+$checkpointOutputs=@();$fieldCheckpointOutputs=@();$batchCompletionReceipts=@();$retainedTrajectoryOutputs=@()
 $requiredPaths=@();$resourceItems=@();$profileRequest=$null;$nativeOperations=@();$hostExecutionLease=$null;$hostReleaseState=@{{released=$false;completion=$null}}
 $outputs=@($summary,$metrics,(Join-Path $resultDir 'mechanical.csv'),(Join-Path $resultDir 'evidence_evaluation.json'))
-function Convert-WorkflowOwnerPath($Context,$Path) {{ return $Path }}
+function Convert-RfStoreWorkerPath($Package,$Path) {{ return $Path }}
 function Get-RfSimionStoppedWriterCompletion {{return @{{operations=@();resource_releases=@()}}}}
-function Complete-RunArtifactPowerShellOwner {{
- param($Context,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$ResourceUsagePaths,$ResourceProfile,$OriginalFailure)
+function Write-RfStoreWorkerCompletion {{
+ param($Request,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure)
  if(-not$WritersStopped-or$null-ne$OriginalFailure){{throw 'Scientific result changed writer completion facts'}}
  $Summary|ConvertTo-Json -Depth 12|Set-Content -LiteralPath $script:summary -Encoding utf8
  @{{status=$Status;outputs=@($OutputPaths)}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $resultDir 'publication.json') -Encoding utf8
@@ -316,6 +321,7 @@ Run-Case control
 if([IO.File]::ReadAllText((Join-Path $resultDir 'resource_usage.json')) -ne $before){throw 'Control overwrote primary'}
 $resourceUsage=Join-Path $resultDir 'resource_usage.json'
 $resolvedResourceBudget=$null;$control=@{};$controlName='control';$caseRunsNative=@{primary=$true;control=$true}
+$workerPackage=@{};function Convert-RfStoreWorkerPath($Package,$Path){$Path}
 $null=Complete-ResourceUsage -RunDir $runDir -UsagePath $resourceUsage
 """ + terminal + """
 $completion=@{resource_usage_paths=$resourceItems};$runRoot=$runDir
@@ -325,6 +331,7 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
             result = subprocess.run(
                 [shutil.which("pwsh"), "-NoProfile", "-Command", script],
                 cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
+                env=dict(os.environ, SIMULATION_PYTHON_EXE=sys.executable),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), [
@@ -547,7 +554,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
     if($null-eq$resolver-or$null-eq$parameters){throw 'Actual deployment projection missing'}
     $env:COMSOL_64_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_COMSOL';$env:MATLAB_R2025B_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_MATLAB'
     $script:HostResourceExecutionContext=@{workspace='@@CODE@@';python_executable='@@PYTHON@@';host_state_path=(Join-Path '@@CODE@@' host.sqlite3);policy_path='@@POLICY@@'}
-    $python='selected-python';$codeRoot='@@CODE@@';$expectedPythonPath=(@((Join-Path $codeRoot 'src'),$codeRoot)-join[IO.Path]::PathSeparator);$resolvedBudget=@{limits=@{}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$task='unused';$report='unused';$RunId='fixture';$ownerState=@{launcher_receipt='unused'}
+    $python='selected-python';$codeRoot='@@CODE@@';$expectedPythonPath=(@((Join-Path $codeRoot 'src'),$codeRoot)-join[IO.Path]::PathSeparator);$resolvedBudget=@{limits=@{}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$task='unused';$report='unused';$RunId='fixture';$workerState=@{launcher_receipt='unused'}
     function Invoke-ResourceBudgetedProcess {
      param($Limits,$RunDir,$UsagePath,$FilePath,$ArgumentList)
      if($env:SIMULATION_PYTHON_EXE-cne$python-or$env:PYTHONPATH-cne$expectedPythonPath){throw 'Native child did not inherit selected interpreter/frozen source'}
@@ -571,7 +578,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
     }
     """.replace('@@CODE@@', str(Path(directory))).replace('@@PYTHON@@', sys.executable).replace('@@POLICY@@', str(REPO_ROOT / 'src/msplatform/execution/resources/host_resource_policy.json')).replace('@@ENTRY@@', str(entry)).replace('@@SUPPORT@@', str(REPO_ROOT / 'src/msplatform/execution/resources/run_artifact_support.ps1'))
             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
-                                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                                    cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_runner_freezes_resolved_campaign_selection_before_solver_launch(self) -> None:
@@ -621,18 +628,18 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
 $ast=[Management.Automation.Language.Parser]::ParseFile('@@ENTRY@@',[ref]$null,[ref]$null)
 $ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]},$true)|ForEach-Object{Invoke-Expression $_.Extent.Text}
 $script:calls=0
-function Complete-RunArtifactPowerShellOwner {
- param($Context,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure,$ResourceUsagePaths)
+function Write-RfStoreWorkerCompletion {
+ param($Request,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure)
  $script:calls++
- if($Context.result_path-cne'fixture-result'-or$Status-cne'success'-or-not$WritersStopped-or$Summary.scientific_result-cne'functional_fail'-or
+ if($Request.result_path-cne'fixture-result'-or$Status-cne'success'-or-not$WritersStopped-or$Summary.scientific_result-cne'functional_fail'-or
     $OutputPaths[0]-cne'actual-output'-or$RequiredOutputPaths[0]-cne'actual-output'-or$WriterCompletion.operations.Count-ne0-or
     $WriterCompletion.resource_releases.Count-ne0-or$Summary.total_elapsed_seconds-lt0){throw 'Original public terminal arguments changed'}
  return @{stage='complete'}
 }
 $state=@{native_attempted=$false;host_lease=$null;writer_unknown=$false;usage_path=$null;phase_timings=@{prepare=0.1};timer=[Diagnostics.Stopwatch]::StartNew();finalization_started=$false}
 $context=@{result_path='fixture-result'};$summary=@{scientific_result='functional_fail'}
-$null=Complete-FiniteComsolOwner -Context $context -State $state -RunId fixture -Status success -Summary $summary -Outputs @('actual-output') -Required @('actual-output')
-if($script:calls-ne1-or$state.finalization_started){throw 'Terminal outcome was duplicated or left unfinished'}
+$null=Write-FiniteComsolCompletion -Context $context -State $state -RunId fixture -Status success -Summary $summary -Outputs @('actual-output') -Required @('actual-output')
+if($script:calls-ne1-or-not$state.finalization_started){throw 'Terminal outcome was duplicated or left unfinished'}
 """.replace('@@ENTRY@@', str(entry))
         result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
                                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -896,7 +903,8 @@ if($script:workerLaunchCount-ne1-or$script:launchedOnMemorySample-ne3-or$script:
             )
             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
                                     cwd=REPO_ROOT, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=30, check=False)
+                                    encoding="utf-8", errors="replace", timeout=30, check=False,
+                                    env=dict(os.environ, SIMULATION_PYTHON_EXE=sys.executable))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
@@ -1074,14 +1082,14 @@ $script:writerCompletionUnknown=$false;$resourceBudgetExceeded=$false;$summary='
 $ResultPath='external';$physicalRunDir='run';$phaseName='flight';$phaseTimings=@{};$runTimer=[Diagnostics.Stopwatch]::StartNew()
 function Set-RfRunPhase($Next) {}
 $script:events=[Collections.Generic.List[string]]::new()
-function Write-RunJson {param($Path,$Value,[switch]$Atomic,$Depth) if($Path-eq'inert'){if($Value.status-ne'writer_completion_unknown'-or$Value.drain_error-ne'drain failed'){throw 'missing summary'}}elseif($Value.execution_status-ne'writer_completion_unknown'){throw 'missing result'};$script:events.Add('result')}
+function Write-RunJson {param($Path,$Value,[switch]$Atomic,$Depth) if($Path-ne'inert'-or$Value.status-ne'writer_completion_unknown'-or$Value.failure_reason-ne'primary'){throw 'missing summary'};$script:events.Add('result')}
 function Complete-FailedRun {throw 'published terminal'}
 function Remove-RunPackageExecutionAlias {$script:events.Add('alias')}
 function Exit-HostExecutionLease {$script:events.Add('host')}
 foreach($data in @("`$e.Data['simion_first_batch_drain_error']='drain failed'", "`$e.Data['simion_wave_writer_completion_confirmed']=`$false;`$e.Data['simion_wave_drain_error']='drain failed'")){
  $script:events.Clear();$script:writerCompletionUnknown=$false
  try{. ([scriptblock]::Create("try{`$e=[Exception]::new('primary');$data;throw `$e}"+$tail))}catch{if($_.Exception.Message-ne'primary'){throw}}
- if(($script:events-join',')-ne'result,result'){throw 'unknown writer protection released'}
+ if(($script:events-join',')-ne'result'){throw 'unknown writer protection released'}
 }
 exit 0
 """
@@ -1176,8 +1184,9 @@ exit 0
         support = (
             REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1"
         ).read_text(encoding="utf-8")
-        self.assertEqual(source.count("Complete-FailedRun"), 1)
-        self.assertIn("Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status $hostExecutionOutcome", source)
+        self.assertEqual(source.count("Write-RfStoreWorkerCompletion -Request $storeRequest"), 2)
+        self.assertNotIn("Complete-RunArtifactPowerShellOwner", source)
+        self.assertNotIn("Complete-FailedRun", source)
         self.assertIn("Get-ChildItem -LiteralPath $directory -Recurse -File", support)
         self.assertIn("Write-VerifiedRunManifest", support)
         for output in (
@@ -1225,6 +1234,7 @@ exit 0
                     "-DesignProfileId", "probe", "-ParticleSourcePath", "probe",
                     "-EngineeringBudgetPath", "probe", "-CellMm", "0.000001",
                     "-MaximumTimeUs", "0.000001", "-TrajectoryQuality", "10001",
+                    "-StoreWorkerRequest", "probe",
                 ],
                 cwd=REPO_ROOT,
                 check=False,
@@ -1249,7 +1259,7 @@ exit 0
         self.assertIn("authorized_run_id", source)
         self.assertLess(
             source.index("authorized_run_id"),
-            source.index("New-RunPackage"),
+            source.index("Invoke-SimionStep 'gem2pa'"),
         )
 
     def test_pa_grid_budget_is_audited_before_simion_starts(self) -> None:
@@ -1456,7 +1466,7 @@ exit 0
         wrapper = wrapper_path.read_text(encoding="utf-8-sig")
         self.assertIn("RuntimeProfileId", wrapper)
         self.assertIn("ParameterSetName='Profile'", wrapper)
-        self.assertIn("project_transport_launcher_support.ps1", wrapper)
+        self.assertIn("rf_store_worker.ps1", wrapper)
         self.assertNotIn("AxialAccelerationContractPath", wrapper)
 
     def test_5ev_projection_requires_and_consumes_explicit_operating_point(self) -> None:
@@ -1634,65 +1644,22 @@ exit 0
             "Paired SIMION case set did not produce a control transmission.", runner
         )
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_field_solve_finalizes_parent_then_calls_public_stationary_sampler(self):
+    def test_field_solve_uses_stationary_entry_not_native_transport(self):
         source = RUNNER.read_text(encoding="utf-8-sig")
-        branch = source[source.index("  if($StopStage-eq'field_solve'){"):
-                         source.index("  Set-RfRunPhase 'flight_and_case_analysis'", source.index("  if($StopStage-eq'field_solve'){"))]
-        self.assertNotIn("build_runtime_iob", branch)
-        self.assertNotIn("Invoke-TransportCase", branch)
+        self.assertIn("[ValidateSet('transport')][string]$StopStage", source)
+        self.assertNotIn("StopStage-eq'field_solve'", source)
+        from msplatform.workflows.rf_native_transport import _finite_arguments
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            capture = root / "capture.json"
-            script = f"""
-$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-function Invoke-FieldBranch {{
-{branch}
-}}
-function Set-RfRunPhase {{param($Next)}}
-function Convert-WorkflowOwnerPath {{param($Context,$Path);$Path}}
-function Get-RfSimionStoppedWriterCompletion {{param($HostLease,$NativeOperations,$State);@{{operations=@()}}}}
-function Complete-RunArtifactPowerShellOwner {{
- param($Context,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$ResourceUsagePaths,$OriginalFailure)
- if($Status-ne'success'-or$Summary.stop_stage-ne'field_solve'-or$Summary.scientific_result-ne'NOT_EVALUATED'){{throw 'Field-only terminal facts changed'}}
- $script:fieldSummary=$Summary
- '{{"status":"success"}}'|Set-Content -LiteralPath (Join-Path $physicalRunDir 'run_manifest.json')
-}}
-function Write-RunJson {{param($Path,$Depth,$Value);$Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path}}
-function Get-RunPythonImportRoots {{param($RepoRoot);@((Join-Path $RepoRoot 'src'))}}
-$physicalRunDir=Join-Path $env:RF_FIELD_ROOT 'parent';$solverDir=Join-Path $physicalRunDir 'simion'
-$inputDir=Join-Path $physicalRunDir 'inputs';$logDir=Join-Path $physicalRunDir 'logs';$resultDir=Join-Path $physicalRunDir 'results'
-@($solverDir,$inputDir,$logDir,$resultDir)|ForEach-Object{{New-Item -ItemType Directory -Force -Path $_|Out-Null}}
-$summary=Join-Path $resultDir 'summary.json';$gem=Join-Path $solverDir 'quad_monolithic.gem';$resourceUsage=Join-Path $resultDir 'resource_usage.json'
-@($summary,$gem,$resourceUsage,(Join-Path $solverDir 'quad_monolithic.pa0'))|ForEach-Object{{Set-Content -LiteralPath $_ -Value 'fixture'}}
-$controller=Join-Path $solverDir 'quad_monolithic.pa0';$resolved=Join-Path $inputDir 'resolved.json';$engineeringBudget=Join-Path $inputDir 'budget.json'
-@($resolved,$engineeringBudget)|ForEach-Object{{Set-Content -LiteralPath $_ -Value '{{}}'}}
-$fieldPlan=$null;$fieldCheckpointOutputs=@();$ownerContext=@{{}};$nativeOperations=@();$hostExecutionLease=$null
-$hostReleaseState=@{{released=$false}};$deferFinalization=$false;$continuationCapacity=$null
-$RunId='field_parent';$ResultPath=Join-Path $env:RF_FIELD_ROOT 'result.json';$ProjectId='rf_multipole_ion_optics';$DesignProfileId='quad';$resolvedHash='design'
-$CaseSet='primary_only';$StopStage='field_solve';$phaseTimings=@{{}};$runTimer=[Diagnostics.Stopwatch]::StartNew()
-$resolvedCellMmX=.4;$resolvedCellMmY=.5;$resolvedCellMmZ=.6
-$electrodesById=@{{1=@{{electrode_id=1;electrode_group=1}};2=@{{electrode_id=2;electrode_group=2}};3=@{{electrode_id=3;electrode_group=2}}}}
-$codeRoot=$env:RF_TEST_REPO;$workspaceRoot=$env:RF_FIELD_ROOT;$python=Join-Path $env:RF_FIELD_ROOT 'python.ps1';$simion=Join-Path $env:RF_FIELD_ROOT 'simion.exe'
-$workspacePaths=@{{host_resource_state_path=Join-Path $env:RF_FIELD_ROOT 'host_resources.sqlite3'}}
-Set-Content -LiteralPath $simion -Value 'fixture'
-$hostExecutionOutcome='';Invoke-FieldBranch
-@{{summary=$fieldSummary;request=(Get-Content -LiteralPath (Join-Path $inputDir 'stationary_simion_sampling_request.json') -Raw|ConvertFrom-Json);
- argv=(Get-Content -LiteralPath $env:RF_FIELD_CAPTURE -Raw|ConvertFrom-Json)}}|ConvertTo-Json -Depth 30 -Compress
-"""
-            mock = root / "python.ps1"
-            mock.write_text("$args|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $env:RF_FIELD_CAPTURE\n$global:LASTEXITCODE=0\n", encoding="utf-8")
-            result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script],
-                cwd=REPO_ROOT, env={**os.environ, "RF_TEST_REPO": str(REPO_ROOT), "RF_FIELD_ROOT": str(root),
-                                    "RF_FIELD_CAPTURE": str(capture)}, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            payload = json.loads(result.stdout.strip().splitlines()[-1])
-            self.assertEqual(payload["argv"][0:2], ["-m", "msplatform.workflows.rf_stationary"])
-            self.assertIn("simion-sample", payload["argv"])
-            self.assertEqual(payload["request"]["electrode_ids_by_group"], {"1": [1], "2": [2, 3]})
-            self.assertEqual(payload["request"]["cell_mm"], [0.4, 0.5, 0.6])
-            self.assertEqual(payload["summary"]["stop_stage"], "field_solve")
+            runtime = Path(directory) / "runtime.json"
+            runtime.write_text(json.dumps(dict(
+                project_id="rf_multipole_ion_optics", runtime_profile_id="field", design_profile_id="quad",
+                engineering_budget=dict(path="budget.json"), stop_stage="field_solve",
+                particle_source=dict(path="source.csv"),
+                solver_numerics=dict(simion=dict(values=dict(
+                    trajectory=dict(rf_steps_per_period=80, maximum_global_time_us=1.0),
+                    cell_mm_xyz=[0.4, 0.4, 0.4], trajectory_quality=10))))), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "rf-stationary"):
+                _finite_arguments(["-ResolvedRuntimeProfilePath", str(runtime)], "simion")
 
 
 if __name__ == "__main__":

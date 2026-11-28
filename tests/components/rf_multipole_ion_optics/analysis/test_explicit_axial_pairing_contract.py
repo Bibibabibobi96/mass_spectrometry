@@ -80,10 +80,10 @@ class ExplicitAxialPairingContractTests(unittest.TestCase):
                 'quadrupole_explicit_axial_reference',
             )
         self.assertIn(
-            "project_transport_launcher_support.ps1",
+            "rf_store_worker.ps1",
             entry,
         )
-        self.assertIn("Invoke-MultipoleProjectFinite3dTransport", entry)
+        self.assertIn("Read-RfStoreWorkerRequest", entry)
 
 
 if __name__ == "__main__":

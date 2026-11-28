@@ -187,12 +187,15 @@ class DualBackendCampaignTests(unittest.TestCase):
         campaign = request()
         campaign["experiments"] = campaign["experiments"][:1]
         neutral = json.loads((REPO / "tests/contracts/fixtures/rf_quadrupole_transport.example.json").read_text(encoding="utf-8"))
-        neutral.update(status="approved", evidence_level="plan", design_variables=[],
+        neutral.update(status="approved", design_variables=[],
                        approval=dict(approved_by="owner", approved_on="2026-10-31"))
         neutral["target"].update(structural_variant_id="octupole", mode="octupole_finite_3d_no_collision")
         neutral["operating_points"] = [dict(mass=dict(value=100,unit="Da"),charge_state=1)]
         neutral["objectives"] = neutral["objectives"][:1]
         neutral["required_outputs"] = ["simulation_results", "validation_report", "comsol_model"]
+        (self.root / "workspace").mkdir(exist_ok=True)
+        (self.root / "store").mkdir(exist_ok=True)
+        (self.root / "environment.json").write_text("{}", encoding="utf-8")
         request_path = self.root / "design_request.json"
         request_path.write_text(json.dumps(neutral), encoding="utf-8")
         registry = REPO / "config/project_registry.json"
@@ -203,7 +206,9 @@ class DualBackendCampaignTests(unittest.TestCase):
             with self.subTest(stage=stage):
                 campaign["experiments"][0]["stop_stage"] = stage
                 path = self.write(campaign)
-                bindings = dict(campaign_path=str(path), experiment_id="geometry_comsol")
+                bindings = dict(campaign_path=str(path), experiment_id="geometry_comsol",
+                    workspace=str(self.root / "workspace"), execution_environment=str(self.root / "environment.json"),
+                    environment_profile="test", artifact_root=str(self.root / "store"))
                 if stage == "transport":
                     result = compile_execution(plan_path, registry, bindings)
                     self.assertEqual(result["status"], "EXECUTION_READY", result)
@@ -517,6 +522,13 @@ class DualBackendCampaignTests(unittest.TestCase):
         # Only final solver consumers are inert; actual campaign, launcher,
         # resolver and budget execute. This produces no native/scientific result.
         script = self.root / "invoke.ps1"
+        stages = self.root / "stages.json"
+        stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
+        deployment = self.root / "environment.json"
+        deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+            tools=dict(python=sys.executable, powershell=PWSH),
+            policy=dict(host_state_path=str(self.root / "host.sqlite3")),
+            profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
         instrument = r"""
 $ErrorActionPreference='Stop'
 $source='@@SOURCE@@';$events='@@EVENTS@@';$python='@@PYTHON@@'
@@ -555,11 +567,22 @@ if('@@SOLVER@@'-eq'comsol'){
  if($frozen.mesh.PSObject.Properties.Name-contains'minimum_element_size_mm'){$frozenMinimum=$frozen.mesh.minimum_element_size_mm}
 }
 @{minimum_parameter=$(if('@@SOLVER@@'-eq'comsol'-and-not[double]::IsNaN($MinimumElementSizeMm)){$MinimumElementSizeMm}else{$null});frozen_minimum=$frozenMinimum;solver='@@SOLVER@@';run_id=$RunId;runtime_id=$RuntimeProfileId;domain=$resolved.design_profile_resolution.resolved_design.geometry_mm.numerical_domain;budget=$budget;stop_stage=$resolved.stop_stage;consumer_stop_stage=$(if('@@SOLVER@@'-eq'comsol'){$StopStage}else{'transport'});budget_stop_stage=(Get-Content -LiteralPath $budget -Raw|ConvertFrom-Json).stop_stage;retention_class=$RetentionClass;retention_reason=$RetentionReason;inert=$true;simion_exe_forwarded=$PSBoundParameters.ContainsKey('SimionExe')}|ConvertTo-Json -Compress|Add-Content -LiteralPath '@@EVENTS@@' -Encoding utf8
+$workerRoot=(Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
+. (Join-Path $workerRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $workerRoot 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary @{role='inert_rf_transport';run_id=$RunId} `
+ -OutputPaths @() -RequiredOutputPaths @() -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
 '@
  $body=$body.Replace('@@SOLVER@@',$solver).Replace('@@AUTH_CHECK@@',$checkText).Replace('@@MATERIALIZE@@',$freezeText)
  [IO.File]::WriteAllText($file,'[CmdletBinding()]'+[Environment]::NewLine+$ast.ParamBlock.Extent.Text+[Environment]::NewLine+$body,[Text.UTF8Encoding]::new($false))
 }
-& (Join-Path $source 'src/msplatform/workflows/resources/run_simion_transport_campaign.ps1') -CampaignPath '@@CAMPAIGN@@' @@SELECTION@@ -RepoRoot $source -PythonExe $python -SimionExe $python @@SNAPSHOT@@
+& $python -m msplatform.workflows.rf_native_transport campaign -CampaignPath '@@CAMPAIGN@@' @@SELECTION@@ `
+ -RepoRoot $source -PythonExe $python -SimionExe $python @@SNAPSHOT@@ `
+ --workspace (Join-Path $source 'workspace') --execution-environment '@@DEPLOYMENT@@' `
+ --environment-profile test --artifact-root '@@STORE@@'
+if($LASTEXITCODE-ne0){exit $LASTEXITCODE}
 """
         replacements = {
             "@@MINIMUM_OVERRIDE@@": "" if minimum_override is None else f"$MinimumElementSizeMm={minimum_override}",
@@ -567,6 +590,8 @@ if('@@SOLVER@@'-eq'comsol'){
             "@@SOURCE@@": str(self.tree).replace("'", "''"),
             "@@EVENTS@@": str(self.root / "events.jsonl").replace("'", "''"),
             "@@PYTHON@@": sys.executable.replace("'", "''"),
+            "@@DEPLOYMENT@@": str(deployment).replace("'", "''"),
+            "@@STORE@@": str(self.root / "store").replace("'", "''"),
             "@@CAMPAIGN@@": str(path).replace("'", "''"),
             "@@SELECTION@@": "-ExperimentId '"
             + data["experiments"][0]["experiment_id"]
@@ -596,11 +621,18 @@ if('@@SOLVER@@'-eq'comsol'){
             timeout=60,
         )
         if expected_error:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(expected_error, result.stdout + result.stderr)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            diagnostics = "\n".join(path.read_text(encoding="utf-8-sig", errors="replace")
+                for path in (self.root / "store").rglob("operation_*.stderr.log"))
+            self.assertIn(expected_error, result.stdout + result.stderr + diagnostics)
             self.assertFalse((self.root / "events.jsonl").exists())
             return
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        diagnostics = "\n".join(path.read_text(encoding="utf-8-sig", errors="replace")
+            for path in (self.root / "store").rglob("operation_*.stderr.log"))
+        worker = self.tree / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
+        diagnostics += "\n" + worker.read_text(encoding="utf-8-sig")
+        self.assertTrue((self.root / "events.jsonl").is_file(), result.stdout + result.stderr + diagnostics)
         records = [
             json.loads(line)
             for line in (self.root / "events.jsonl")
@@ -608,7 +640,8 @@ if('@@SOLVER@@'-eq'comsol'){
             .splitlines()
         ]
         self.assertEqual(
-            [r["solver"] for r in records], [r["solver"] for r in data["experiments"]]
+            [r["solver"] for r in records], [r["solver"] for r in data["experiments"]],
+            result.stdout + result.stderr + diagnostics,
         )
         self.assertTrue(
             all(r["inert"] and r["domain"]["z_min_mm"] == -3 for r in records)

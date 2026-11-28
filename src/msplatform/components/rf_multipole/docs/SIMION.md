@@ -53,18 +53,18 @@ PA 验证及模板复制，但继续比较本次实际 Fly 布局与参数。原
 持到消费者收尾，不发布第二份 cache，不改变 fractional surface、Refine 停止条件或现有物理资格。
 两入口冻结同一个公共 `rf_drive.lua`，检查与 Fly 都显式传递该 kernel；相位由冻结 resolved 的 `phase_rad`
 经同一 core config 传入 Lua 和分析，不再读取不存在的 `phase_deg` 或二次换算。
-无碰撞有限三维入口接入 `-ResumeFinalization -RunId <run_id>`，并在 run 外保存小 Result；收尾复用现有冻结请求、
-capacity session、实际 PowerShell owner 和 native 进程完成事实、终态 journal，不重飞也不改父终态。
-Result 包含执行与数据状态、科学结果、失败原因、恢复动作及耗时。显式前驱仍用于以新 run 补缺批。
-目前已用无求解器真实进程验证跨进程发布失败恢复、存活的 inherited grant 复验和原 CLI 恢复接线；
-原 CLI 正常求解到收尾及真实 SIMION 求解尚待验收。host release 后、wait/completion 写入前若进程突然崩溃，现有 ledger 不保留
-足够的 release 与操作退出事实，不能自动恢复该窗口；必须检查实际 writer 和 grant，不得推定成功。
+三个入口均由 `python -m msplatform.workflows.rf_native_transport <finite-simion|interface-simion|mass-filter-simion>`
+启动，并显式提供 `--workspace`、`--execution-environment`、`--environment-profile`、`--artifact-root`。Python
+ArtifactStore 独占 run 创建、输入保护、manifest 与发布；原 PowerShell 脚本只作为内部科学 worker，不再直接公开调用。
+Store 发布中断后以 `resume --asset-id <资产ID> -RunId <原runID>` 及同一部署上下文恢复，零科学 worker 重放；
+旧 `-ResumeFinalization`、run 外 Result 和容量会话不再是活动接口。显式前驱仍用于以新 run 补缺批，二者不能混同。
+真实 SIMION 求解资格不因 Store 接线或恢复测试而改变；未知 writer/release 继续失败关闭，不能推定成功。
 
 | 科学问题 | 入口 |
 |---|---|
-| 接口就绪输运 | `../workflows/interface_readiness/run_simion.ps1` |
-| 四／六／八极无碰撞传输 | `../workflows/no_collision_transport/run_simion.ps1` |
-| RF+DC质量过滤 | `../workflows/mass_filter_reference/run_simion.ps1` |
+| 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-simion` |
+| 四／六／八极无碰撞传输 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `finite-simion` |
+| RF+DC质量过滤 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `mass-filter-simion` |
 | IOB结构检查 | `../simion/workbench/inspect_builtin_quad_reference.lua` |
 
 接口入口只接受配对bundle中的canonical表示；质量过滤入口只接受显式基础ION11并生成逐质量配对表。

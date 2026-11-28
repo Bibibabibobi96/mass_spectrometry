@@ -23,7 +23,7 @@ param(
     [Parameter(ParameterSetName='Analyze')][string]$StoppedReceiptPath='',
     [ValidateRange(1,3)][int]$StartupAttempts=1,
     [string]$ResultPath='',
-    [Parameter(Mandatory,ParameterSetName='Resume')][switch]$ResumeFinalization
+    [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 
 Set-StrictMode -Version Latest
@@ -46,24 +46,10 @@ if ($CorePackageRoot) {
     $packageRoot = (Resolve-Path -LiteralPath $packageRootText).Path
 }
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
-. (Join-Path $packageRoot 'workflows/resources/run_artifact_workflow.ps1') -ResultPath $ResultPath -ResumeFinalization:$ResumeFinalization
-if($ResumeFinalization){
-    $allowed=@('ResumeFinalization','RunId','ResultPath','PythonExe','CorePackageRoot','WorkspaceRoot','ArtifactRootPath')
-    $ignored=@($PSBoundParameters.Keys|Where-Object{$_-notin$allowed})
-    if($ignored.Count){throw ('ResumeFinalization does not accept new execution options: '+($ignored-join', '))}
-    if(-not$ResultPath){throw 'ResumeFinalization requires the original ResultPath.'}
-    $prior=Get-Content -LiteralPath $ResultPath -Raw -Encoding UTF8|ConvertFrom-Json
-    if($prior.role-cne'run_artifact_workflow_result'){throw 'Recovery requires the original public workflow Result.'}
-    $originalConfig=Get-Content (Join-Path $prior.run_directory 'run_config.json') -Raw -Encoding UTF8|ConvertFrom-Json
-    if($originalConfig.project-cne'rf_multipole_ion_optics'-or$originalConfig.mode-notin@('transport_interface_readiness','transport_interface_postprocess')){throw 'Recovery Result belongs to another workflow.'}
-    $originalRunId=Split-Path -Leaf ([string]$prior.run_directory)
-    if($RunId-and$RunId-cne$originalRunId){throw 'Recovery RunId differs from original Result.'}
-    $outcome=Invoke-RunArtifactWorkflow -RequestPath (Join-Path $prior.run_directory 'inputs/execution_request.json') -ResultPath $ResultPath -ResumeFinalization
-    Write-Output "INTERFACE_WORKFLOW_RESULT=$ResultPath STATUS=$($outcome.status) STAGE=$($outcome.stage)"
-    if($outcome.stage-ne'complete'){throw 'Finalization remains incomplete; inspect original Result.'}
-    if($outcome.status-ne'success'){throw "Original execution terminal status=$($outcome.status)."}
-    return
-}
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
 function Read-InterfaceExecutionLimits {
     param([string]$Path)
     if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){throw 'Interface execution LimitsPath is missing.'}
@@ -75,11 +61,12 @@ function Read-InterfaceExecutionLimits {
     return $value
 }
 . (Join-Path $packageRoot 'execution/resources/workspace_paths.ps1')
-$pathContext=Resolve-WorkspacePaths -SourceRoot $repoRoot -ArtifactRoot $artifactRootPath -Python $python
-$artifactRoot=Resolve-RunArtifactRoot -ArtifactRoot ([string]$pathContext.artifact_root) -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
+$pathContext=$storeRequest.package.path_context
+$artifactRoot=[string]$pathContext.artifact_root
 $Limits=Read-InterfaceExecutionLimits -Path $LimitsPath
 $CommittedNewBytes=[long]$Limits.transient_run_directory_bytes
 $executionResources = Join-Path $packageRoot 'execution/resources'
+. (Join-Path $executionResources 'resource_process_support.ps1')
 $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $ResourceBudgets=@{}
@@ -196,7 +183,7 @@ function Read-InterfaceGuiParityReport {
     if($RequireAcceptance-and-not$value.original_acceptance_verified){throw 'GUI original count/hit acceptance failed; preserve FAIL and observations, do not rerun Compute for analysis.'}
     return $value
 }
-function Complete-InterfaceOwner {
+function Write-InterfaceCompletion {
     param([string]$Status,[Collections.IDictionary]$Summary,[string[]]$Outputs=@(),$Failure=$null)
     $operations=[Collections.Generic.List[object]]::new();$releases=[Collections.Generic.List[object]]::new()
     $usage=@();$confirmed=$false
@@ -205,8 +192,9 @@ function Complete-InterfaceOwner {
         foreach($call in $ownerState.calls){
             $receipt=Get-Content -LiteralPath $call.receipt -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
             if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$RunId){throw 'Actual launcher receipt identity differs.'}
+            if($null-ne$receipt.host_release.error){throw "COMSOL host release is unconfirmed: $($receipt.host_release.error)"}
             $id=if([bool]$receipt.host_release.inherited){[string]$receipt.host_release.token}else{'interface-'+$call.stage}
-            Add-RunArtifactResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $receipt
+            Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $receipt
             foreach($operation in $receipt.operations){$operations.Add(@{operation_id=($call.stage+'-'+$operation.operation_id);observation=$operation.observation;resource_release_id=$id})}
             if(Test-Path -LiteralPath $call.usage -PathType Leaf){$usage+=@{case_name=$call.stage;path=$call.usage}}
         }
@@ -216,13 +204,13 @@ function Complete-InterfaceOwner {
             $released=Exit-HostResourceStage -Lease $lease -PassThru
             $hostReceipt=@{host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$released;error=$null}}
             $id=if($lease.inherited){[string]$lease.token}else{'postprocess'}
-            Add-RunArtifactResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $hostReceipt
+            Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $id -Receipt $hostReceipt
             foreach($operation in $ownerState.analysis_operations){$operation.resource_release_id=$id;$operations.Add($operation)}
             $ownerState.analysis_release=$hostReceipt
             foreach($item in $ownerState.analysis_usage){if(Test-Path $item.path -PathType Leaf){$usage+=$item}}
         }
         $completion=@{operations=@($operations.ToArray());resource_releases=@($releases.ToArray())}
-        Assert-WorkflowWriterCompletion $completion -PowerShellOwner;$confirmed=$true
+        $confirmed=$true
     }catch{
         $ownerState.writer_unknown=$true
         $Summary.secondary_errors=@($_.Exception.Message);$Summary.recovery_action='inspect_writer_completion'
@@ -232,21 +220,21 @@ function Complete-InterfaceOwner {
     if($confirmed){
         # Only stopped-writer completion canonicalizes declared reusable bindings.
         # Keep actual execution observations unchanged as historical facts.
-        $configPath=Join-Path $ownerContext.run_directory 'run_config.json'
+        $configPath=Join-Path $workerPackage.run_directory 'run_config.json'
         $persistentConfig=Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         foreach($name in @('run_dir','results_dir','comsol_dir','runtime_dir','logs_dir')){
-            if($persistentConfig.Contains($name)){$persistentConfig[$name]=Convert-WorkflowOwnerPath $ownerContext ([string]$persistentConfig[$name])}
+            if($persistentConfig.Contains($name)){$persistentConfig[$name]=Convert-RfStoreWorkerPath $workerPackage ([string]$persistentConfig[$name])}
         }
         foreach($name in @($persistentConfig.inputs.Keys)){
             if($persistentConfig.inputs[$name]-is[string]-and[IO.Path]::IsPathFullyQualified($persistentConfig.inputs[$name])){
-                $persistentConfig.inputs[$name]=Convert-WorkflowOwnerPath $ownerContext $persistentConfig.inputs[$name]
+                $persistentConfig.inputs[$name]=Convert-RfStoreWorkerPath $workerPackage $persistentConfig.inputs[$name]
             }
         }
         if($persistentConfig.Contains('frozen_python')-and$persistentConfig.frozen_python.Contains('package')){
             $frozen=$persistentConfig.frozen_python.package
-            $frozen.code_root=Convert-WorkflowOwnerPath $ownerContext ([string]$frozen.code_root)
-            $frozen.package_roots=@($frozen.package_roots|ForEach-Object{Convert-WorkflowOwnerPath $ownerContext ([string]$_)})
-            foreach($file in $frozen.files){$file.path=Convert-WorkflowOwnerPath $ownerContext ([string]$file.path)}
+            $frozen.code_root=Convert-RfStoreWorkerPath $workerPackage ([string]$frozen.code_root)
+            $frozen.package_roots=@($frozen.package_roots|ForEach-Object{Convert-RfStoreWorkerPath $workerPackage ([string]$_)})
+            foreach($file in $frozen.files){$file.path=Convert-RfStoreWorkerPath $workerPackage ([string]$file.path)}
         }
         Write-RunJson -Atomic -Path $configPath -Value $persistentConfig -Depth 64
     }
@@ -254,8 +242,8 @@ function Complete-InterfaceOwner {
     $Summary.completed_computations=@()
     foreach($call in $ownerState.calls){
         if($call.stage-eq'native'-and$call.wrapper_returned-and-not$call.Contains('wrapper_error')){
-            $metadataPath=Join-Path $ownerContext.run_directory 'results/solver_raw_metadata.json'
-            $savedModel=Join-Path $ownerContext.run_directory 'comsol/rf_multipole_ion_optics__model.mph'
+            $metadataPath=Join-Path $workerPackage.run_directory 'results/solver_raw_metadata.json'
+            $savedModel=Join-Path $workerPackage.run_directory 'comsol/rf_multipole_ion_optics__model.mph'
             if((Test-Path $metadataPath -PathType Leaf)-and(Test-Path $savedModel -PathType Leaf)){
                 $metadata=Get-Content $metadataPath -Raw -Encoding UTF8|ConvertFrom-Json
                 if($metadata.raw_solution_persisted){$Summary.completed_computations+=@{stage='native_transport';model_path=$savedModel;raw_metadata_path=$metadataPath;gui_verified=(@($ownerState.calls|Where-Object{$_.stage-eq'gui'-and$_.wrapper_returned-and-not$_.Contains('wrapper_error')}).Count-gt0)}}
@@ -273,12 +261,13 @@ function Complete-InterfaceOwner {
     $actual=@($Outputs|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf})
     # Native solutions follow the declared solver_review policy; SIMION trace
     # PreservePaths is not a native-model retention exception.
-    if($confirmed){Write-RunJson -Atomic -Path (Join-Path $ownerContext.run_directory 'summary.json') -Value $Summary -Depth 64}
-    $outcome=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status $Status -Summary $Summary `
-      -OutputPaths $actual -WriterCompletion $(if($confirmed){$completion}else{@{operations=@();resource_releases=@()}}) `
-      -WritersStopped $confirmed -OriginalFailure $Failure -ResourceUsagePaths $usage
-    if($outcome.stage-ne'complete'){throw 'Interface finalization incomplete; resume original Result.'}
-    Write-Output "INTERFACE_WORKFLOW_RESULT=$($ownerContext.result_path)"
+    if($confirmed){Write-RunJson -Atomic -Path (Join-Path $workerPackage.run_directory 'summary.json') -Value $Summary -Depth 64}
+    if($confirmed){
+      Write-RfStoreWorkerCompletion -Request $storeRequest -Status $Status -Summary $Summary `
+        -OutputPaths $actual -RequiredOutputPaths @() -WriterCompletion $completion `
+        -WritersStopped $true -OriginalFailure $Failure
+    }
+    Write-Output "INTERFACE_WORKFLOW_RESULT=$($workerPackage.result_path)"
 }
 function Invoke-InterfacePostprocessChild {
     # SourceReferences validates the stopped checkpoint and obtains the existing
@@ -286,10 +275,12 @@ function Invoke-InterfacePostprocessChild {
     $parent=(Resolve-Path -LiteralPath $ParentManifestPath).Path
     $parentRoot=Split-Path -Parent $parent
     if((Split-Path -Leaf $parent)-cne'run_manifest.json'){throw 'ParentManifestPath must name the original manifest.'}
-    $references=@(@{manifest_record=(New-WorkflowOwnerFileRecord $parent)})
-    if($StoppedReceiptPath){$references[0].stopped_receipt_record=New-WorkflowOwnerFileRecord (Resolve-Path -LiteralPath $StoppedReceiptPath).Path}
+    $references=@(@{manifest_record=(New-RfStoreFileRecord $parent)})
+    if($StoppedReceiptPath){$references[0].stopped_receipt_record=New-RfStoreFileRecord (Resolve-Path -LiteralPath $StoppedReceiptPath).Path}
     if(-not$RunId){$RunId=(Get-Date -Format yyyyMMdd_HHmmss)+'__analysis__python__rf-interface'}
-    $package=$null;$capacity=$null;$ownerContext=$null;$phase='source_admission';$lease=$null
+    $package=New-RfStoreWorkerPackage -Request $storeRequest
+    $workerPackage=$package
+    $phase='source_admission';$lease=$null
     $ownerState=@{calls=[Collections.Generic.List[object]]::new();writer_unknown=$false;finalization_started=$false;prepare_seconds=0.;timer=[Diagnostics.Stopwatch]::StartNew();analysis_operations=@();analysis_release=$null;analysis_usage=@()}
     $names=@('SIMULATION_PYTHON_EXE','MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXECUTION_ROOT','MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH')
     $saved=Save-RunEnvironment -Names $names
@@ -298,19 +289,10 @@ function Invoke-InterfacePostprocessChild {
         $env:MASS_SPECTROMETRY_ARTIFACT_ROOT=[string]$pathContext.artifact_root
         $env:MASS_SPECTROMETRY_EXECUTION_ROOT=[string]$pathContext.execution_root
         $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=[string]$pathContext.host_resource_state_path
-        $childRoot=Join-Path $artifactRoot ('runs/'+$RunId)
-        $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $pathContext.artifact_root `
-          -RunDirectory $childRoot -CommittedNewBytes $CommittedNewBytes -ProtectedPaths @($childRoot) `
-          -SourceReferences $references -Owner ('run-artifact-workflow:rf_multipole_ion_optics:'+$RunId)
-        $package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot -PathContext $pathContext `
-          -RunId $RunId -Project rf_multipole_ion_optics -Mode transport_interface_postprocess -Software @('Python 3.11') `
-          -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled
         $entry=Join-Path $package.input_dir 'run_comsol.ps1';$null=Copy-VerifiedRunInput -Source $PSCommandPath -Destination $entry
         $limitsFrozen=Join-Path $package.input_dir 'postprocess_limits.json';$null=Copy-VerifiedRunInput -Source $LimitsPath -Destination $limitsFrozen
         $budget=$ResourceBudgets.postprocess.Clone();$budget.memory_bytes=[long]$Limits.process_tree_working_set_bytes
         $budgetPath=Join-Path $package.input_dir 'postprocess_host_budget.json';Write-RunJson -Path $budgetPath -Value $budget
-        $ownerContext=Initialize-RunArtifactPowerShellOwner -Python $python -RepoRoot $repoRoot -Package $package -CapacitySession $capacity `
-          -ResultPath $ResultPath -EntrypointPath $entry -CommitmentInputPaths @($limitsFrozen,$budgetPath) -Software @('Python 3.11')
         $phase='completed_native_stage_validation'
         $config=Get-Content (Join-Path $parentRoot 'run_config.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         if($config.project-cne'rf_multipole_ion_optics'-or$config.mode-cne'transport_interface_readiness'-or
@@ -320,9 +302,8 @@ function Invoke-InterfacePostprocessChild {
         if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne(Split-Path -Leaf $parentRoot)){throw 'Parent native completion identity differs.'}
         $releases=[Collections.Generic.List[object]]::new()
         $releaseId=if($receipt.host_release.inherited){$receipt.host_release.token}else{'parent-native'}
-        Add-RunArtifactResourceRelease -ResourceReleases $releases -ReleaseId $releaseId -Receipt $receipt
+        Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId $releaseId -Receipt $receipt
         $operations=@($receipt.operations|ForEach-Object{@{operation_id=$_.operation_id;observation=$_.observation;resource_release_id=$releaseId}})
-        Assert-WorkflowWriterCompletion @{operations=$operations;resource_releases=@($releases.ToArray())} -PowerShellOwner
         if(-not$operations.Count-or@($operations|Where-Object{$_.observation.returncode-ne0}).Count){throw 'Parent native launcher has no successful completed operation.'}
         $metadata=Join-Path $parentRoot 'results/solver_raw_metadata.json'
         $state=Join-Path $parentRoot 'results/particle_state.csv'
@@ -330,7 +311,7 @@ function Invoke-InterfacePostprocessChild {
         $model=Join-Path $parentRoot 'comsol/rf_multipole_ion_optics__model.mph'
         $nativeReport=Join-Path $parentRoot 'logs/comsol_bootstrap_report.txt'
         foreach($file in @($metadata,$state,$mapping,$model,$nativeReport,$config.inputs.particle_table,$config.inputs.interface_contract,$config.inputs.resolved_design)){
-            if(-not(Test-WorkflowPathWithin $file $parentRoot)-or-not(Test-Path $file -PathType Leaf)){throw 'Frozen completed-stage dependency is missing or outside parent.'}
+            if(-not(Test-RfStorePathWithin $file $parentRoot)-or-not(Test-Path $file -PathType Leaf)){throw 'Frozen completed-stage dependency is missing or outside parent.'}
         }
         if(-not(Select-String -LiteralPath $nativeReport -Pattern '^STATUS=PASS\s*$' -Quiet)){throw 'Parent native task did not report PASS.'}
         $raw=Get-Content $metadata -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
@@ -348,7 +329,7 @@ function Invoke-InterfacePostprocessChild {
         $child=Get-Content $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         $child.inputs.native_execution_limits=$limitsFrozen;$child.inputs.native_host_budgets=$budgetPath
         $child.provenance=@{source_references=$references;referenced_state=$state;parent_request_completed=$false;gui_requested=$false;new_solve_calls=0;
-          completed_native_stage=@{receipt=(New-WorkflowOwnerFileRecord $nativeReceipt);metadata=(New-WorkflowOwnerFileRecord $metadata);source_mapping=(New-WorkflowOwnerFileRecord $mapping);native_report=(New-WorkflowOwnerFileRecord $nativeReport);model_path=$model}}
+          completed_native_stage=@{receipt=(New-RfStoreFileRecord $nativeReceipt);metadata=(New-RfStoreFileRecord $metadata);source_mapping=(New-RfStoreFileRecord $mapping);native_report=(New-RfStoreFileRecord $nativeReport);model_path=$model}}
         $child.frozen_python=@{package=$frozen}
         Write-RunJson -Atomic -Path $package.run_config -Value $child -Depth 64
         $phase='postprocess';$ownerState.prepare_seconds=$ownerState.timer.Elapsed.TotalSeconds
@@ -416,9 +397,8 @@ runpy.run_module(modules[1],run_name='__main__')
             $guiReceipt=Get-Content $guiReceiptPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
             if($guiReceipt.role-cne'comsol_launcher_completion'-or$guiReceipt.run_id-cne$config.run_id){throw 'Saved GUI native completion identity differs.'}
             $guiReleases=[Collections.Generic.List[object]]::new();$guiReleaseId=if($guiReceipt.host_release.inherited){[string]$guiReceipt.host_release.token}else{'saved-gui'}
-            Add-RunArtifactResourceRelease -ResourceReleases $guiReleases -ReleaseId $guiReleaseId -Receipt $guiReceipt
+            Add-RfStoreResourceRelease -ResourceReleases $guiReleases -ReleaseId $guiReleaseId -Receipt $guiReceipt
             $guiWriter=@{operations=@($guiReceipt.operations|ForEach-Object{@{operation_id=$_.operation_id;observation=$_.observation;resource_release_id=$guiReleaseId}});resource_releases=@($guiReleases.ToArray())}
-            Assert-WorkflowWriterCompletion $guiWriter -PowerShellOwner
             if($guiWriter.operations.Count-ne1){throw 'Saved GUI actual operation count is unconfirmed.'}
             $parentNativeSummary=Get-Content (Join-Path $parentRoot 'results/solver_summary.json') -Raw -Encoding UTF8|ConvertFrom-Json
             $savedGui=Read-InterfaceGuiParityReport -Path (Join-Path $parentRoot 'logs/comsol_gui_compute_report.txt') -ExpectedParticleIds @($raw.source_ids) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits ([int]$parentNativeSummary.hits) -RequireAcceptance $false
@@ -426,29 +406,25 @@ runpy.run_module(modules[1],run_name='__main__')
             $result.parent_gui_launcher_returncode=[int]$guiWriter.operations[0].observation.returncode
             $result.recovery_action='Existing GUI Compute observations re-read; original count/hit PASS or FAIL preserved, numerical equivalence NOT_EVALUATED.'
         }
-        Complete-InterfaceOwner -Status success -Summary $result -Outputs @($summary,$contract,$origin,$usage)
+        Write-InterfaceCompletion -Status success -Summary $result -Outputs @($summary,$contract,$origin,$usage)
     }catch{
         $failure=$_
         if($phase-notin@('postprocess','saved_gui_report_analysis')){$ownerState.prepare_seconds=$ownerState.timer.Elapsed.TotalSeconds}
-        if($ownerContext-and-not$ownerState.finalization_started){
-            try{Complete-InterfaceOwner -Status failed -Summary @{role='rf_interface_postprocess_summary';execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';gui_verified=$false;parent_request_completed=$false;native_calls=0;new_solve_calls=0;failure_stage=$phase;failure_reason=$failure.Exception.Message;recovery_action='repair_postprocess_and_create_new_analysis_child'} -Outputs @((Get-ChildItem -LiteralPath $package.result_dir,$package.log_dir -File|ForEach-Object FullName)) -Failure $failure}catch{$failure.Exception.Data['failure_closure_error']=[string]$_}
-        }elseif(-not$ownerContext-and$capacity){
-            # No native/analysis process was admitted before Initialize. Preserve
-            # the primary bootstrap error even if releasing this lease fails.
-            try{$null=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity -RemainingCommittedNewBytes 0;$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity}catch{$failure.Exception.Data['bootstrap_release_error']=[string]$_}
+        if($workerPackage-and-not$ownerState.finalization_started){
+            try{Write-InterfaceCompletion -Status failed -Summary @{role='rf_interface_postprocess_summary';execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';gui_verified=$false;parent_request_completed=$false;native_calls=0;new_solve_calls=0;failure_stage=$phase;failure_reason=$failure.Exception.Message;recovery_action='repair_postprocess_and_create_new_analysis_child'} -Outputs @((Get-ChildItem -LiteralPath $package.result_dir,$package.log_dir -File|ForEach-Object FullName)) -Failure $failure}catch{$failure.Exception.Data['failure_closure_error']=[string]$_}
         }
         throw $failure
     }finally{Restore-RunEnvironment -Names $names -Snapshot $saved}
 }
 
 if($AnalyzeOnly){
-    $allowed=@('AnalyzeOnly','ParentManifestPath','StoppedReceiptPath','LimitsPath','RunId','ResultPath','PythonExe','CorePackageRoot','WorkspaceRoot','ArtifactRootPath')
+    $allowed=@('AnalyzeOnly','ParentManifestPath','StoppedReceiptPath','LimitsPath','RunId','ResultPath','PythonExe','CorePackageRoot','WorkspaceRoot','ArtifactRootPath','StoreWorkerRequest')
     $ignored=@($PSBoundParameters.Keys|Where-Object{$_-notin$allowed})
     if($ignored.Count){throw ('AnalyzeOnly consumes parent frozen scientific inputs; new options are not accepted: '+($ignored-join', '))}
     Invoke-InterfacePostprocessChild
     return
 }
-$ownerContext=$null;$capacity=$null
+$workerPackage=$package
 $ownerState=@{calls=[Collections.Generic.List[object]]::new();writer_unknown=$false;finalization_started=$false;prepare_seconds=0.;timer=[Diagnostics.Stopwatch]::StartNew()}
 
 $workflowId = 'transport_interface_readiness'
@@ -462,15 +438,10 @@ if ([string]::IsNullOrWhiteSpace($RunId)) {
             '__sim__comsol__rf-transport__interface-readiness'
     }
 }
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactRoot -PathContext $pathContext -RunId $RunId `
-    -Project 'rf_multipole_ion_optics' -Mode $workflowId `
-    -Software $software -RetentionContractEnabled -RetentionClass solver_review -RetentionReason 'Retain completed native solution and GUI observations for review and zero-Compute analysis recovery.' -CapacityLedgerLifecycleEnabled `
-    -AdditionalDirectories @('comsol','runtime') -UseShortExecutionPath `
-    -ExpectedExecutionRelativePaths $executionCapacityPaths
 $runDir,$inputDir,$resultDir,$logDir = $package.run_dir,$package.input_dir,
     $package.result_dir,$package.log_dir
 $candidateDir,$runtimeDir = (Join-Path $runDir 'comsol'),(Join-Path $runDir 'runtime')
+New-Item -ItemType Directory -Force -Path $candidateDir,$runtimeDir | Out-Null
 $bootstrapReport = Join-Path $logDir 'comsol_bootstrap_report.txt'
 $guiVerifyReport = Join-Path $logDir 'comsol_gui_compute_report.txt'
 $stateContractReport = Join-Path $resultDir 'particle_state_contract.json'
@@ -506,8 +477,6 @@ try {
     Write-RunJson -Path $hostAuthority -Value $ResourceBudgets -Depth 32
     $entry=Join-Path $inputDir 'interface_owner.ps1'
     $null=Copy-VerifiedRunInput -Source $PSCommandPath -Destination $entry
-    $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot ([string]$pathContext.artifact_root) -RunDirectory $package.artifact_run_dir -CommittedNewBytes $CommittedNewBytes -ProtectedPaths @($package.artifact_run_dir) -Owner ('run-artifact-workflow:rf_multipole_ion_optics:'+$RunId)
-    $ownerContext=Initialize-RunArtifactPowerShellOwner -Python $python -RepoRoot $repoRoot -Package $package -CapacitySession $capacity -ResultPath $ResultPath -EntrypointPath $entry -CommitmentInputPaths @($authority,$hostAuthority) -Software $software
     $packageOwnedConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $officialNumerics = (Resolve-Path -LiteralPath $OfficialSolverNumericsContractPath).Path
     $liveParticleTable = [IO.Path]::GetFullPath($ParticleTablePath)
@@ -807,7 +776,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
             [string]$entry.path
     }
     foreach($key in $packageOwnedConfig.Keys){if(-not$runConfig.Contains($key)){$runConfig[$key]=$packageOwnedConfig[$key]}}
-    $runConfig.inputs.execution_request=$ownerContext.request_path
+    $runConfig.inputs.execution_request=$workerPackage.request_path
     $runConfig.inputs.native_execution_limits=$authority
     $runConfig.inputs.native_host_budgets=$hostAuthority
     $runConfig.parameters.startup_attempts=$StartupAttempts
@@ -931,7 +900,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $outputs+=@($releaseFiles|Select-Object -ExpandProperty FullName)
         $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
         $publicSummary.execution_status='completed';$publicSummary.data_validity='valid';$publicSummary.scientific_result='NOT_EVALUATED'
-        Complete-InterfaceOwner -Status success -Summary $publicSummary -Outputs $outputs
+        Write-InterfaceCompletion -Status success -Summary $publicSummary -Outputs $outputs
         "STATUS=PASS RUN_ID=$RunId EXECUTION_STAGE=release_construction_gate RELEASE_TAGS=$groupCount"
         return
     }
@@ -1009,22 +978,19 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $publicSummary=Get-Content $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $publicSummary.execution_status='completed';$publicSummary.data_validity='valid';$publicSummary.scientific_result='NOT_EVALUATED'
     $publicSummary.gui_verification=$guiParity
-    Complete-InterfaceOwner -Status success -Summary $publicSummary -Outputs $outputs
+    Write-InterfaceCompletion -Status success -Summary $publicSummary -Outputs $outputs
     "STATUS=PASS RUN_ID=$RunId HITS=$($solverSummary.hits) TRANSMISSION=$($solverSummary.transmission)"
 } catch {
     $interfaceFailure = $_
     $failureReason = "$failureStage`: $($_.Exception.Message)"
-    if($ownerContext-and-not$ownerContext.completion_written-and-not$ownerState.finalization_started){
+    if(-not$ownerState.finalization_started){
         try{
             $failed=@{role=$summaryRole;execution_status='failed';data_validity='unknown';scientific_result='NOT_EVALUATED';failure_stage=$failureStage;failure_reason=$failureReason;recovery_action='inspect_failure'}
             $failedOutputs=@(Get-ChildItem -LiteralPath $resultDir,$candidateDir,$logDir -File -ErrorAction SilentlyContinue|ForEach-Object FullName)
-            Complete-InterfaceOwner -Status failed -Summary $failed -Outputs $failedOutputs -Failure $interfaceFailure
+            Write-InterfaceCompletion -Status failed -Summary $failed -Outputs $failedOutputs -Failure $interfaceFailure
         }catch{$interfaceFailure.Exception.Data['failure_closure_error']=[string]$_;Write-Warning "Interface failure closure: $($_.Exception.Message)"}
     }
     throw $interfaceFailure
 } finally {
     Restore-RunEnvironment -Names $environmentNames -Snapshot $environmentSnapshot
-    # The common owner owns retention, capacity release, alias removal and sealing.
-    # An uninitialized owner retains any active admission for explicit inspection.
-    if(-not$ownerContext-and$capacity){Write-Warning 'Public owner initialization failed; inspect retained capacity session before cleanup.'}
 }

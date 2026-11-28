@@ -18,21 +18,29 @@ param(
   [string]$ArtifactRootPath = '',
   [string]$PythonExe = '',
   [string]$SimionExe = '',
-  [string]$ResolvedRuntimeProfilePath = ''
+  [string]$ResolvedRuntimeProfilePath = '',
+  [string]$StoreWorkerRequest=''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$script:campaignFailed=$false
+$storeRequest=if($StoreWorkerRequest){Get-Content -LiteralPath $StoreWorkerRequest -Raw -Encoding UTF8|ConvertFrom-Json}else{
+  @{role='rf_store_campaign_request';source_root=[string]$RepoRoot;workspace=$WorkspaceRoot;artifact_root=''}
+}
+if($storeRequest.role-cne'rf_store_campaign_request'){throw 'RF Store campaign request differs.'}
+. (Join-Path ([string]$storeRequest.source_root) 'src/msplatform/execution/resources/run_artifact_support.ps1')
 
 function Get-AnalysisPreflight {
   param([string]$Python,[string]$Repository,[string]$Workspace,[string]$Campaign)
+  $storeArguments=if($StoreWorkerRequest){@('--artifact-store-root',$storeRequest.artifact_root)}else{@()}
   $json=@(& $Python -m msplatform.workflows.rf_campaign_analysis `
-    --campaign-preflight $Campaign --repo-root $Repository --workspace-root $Workspace)
+    --campaign-preflight $Campaign --repo-root $Repository --workspace-root $Workspace @storeArguments)
   if($LASTEXITCODE-ne 0){throw 'Campaign analysis preflight failed.'}
   return ($json-join "`n")|ConvertFrom-Json
 }
 
-function Invoke-AnalysisLifecycle {
+function Invoke-StoreAnalysisLifecycle {
   param([object]$Plan,[object]$Preflight,[string]$Repository,[string]$Workspace,[string]$Python)
   if([string]$Plan.status-eq'COMPLETE'){
     Write-Host "MULTIPOLE_CAMPAIGN_ANALYSIS=COMPLETE RUN=$([string]$Plan.analysis_run_id)";return
@@ -42,88 +50,19 @@ function Invoke-AnalysisLifecycle {
   }
   if([string]$Plan.status-eq'FAILED'){throw "Campaign analysis is failed closed: $($Plan.reason)"}
   if([string]$Plan.status-ne'READY'){throw "Unknown campaign analysis state: $($Plan.status)"}
-
-  . (Join-Path $Repository 'src/msplatform/execution/resources/run_artifact_support.ps1')
-  . (Join-Path $Repository 'src/msplatform/execution/resources/workspace_paths.ps1')
-  $artifactRoot=Resolve-RunArtifactRoot -ArtifactRoot (Join-Path $Workspace 'artifacts') -OwnerKind component -OwnerId ([string]$Plan.project_id) -Python $Python
-  $package=New-RunPackage -Python $Python -RepoRoot $Repository -ArtifactRoot $artifactRoot `
-    -RunId ([string]$Plan.analysis_run_id) -Project ([string]$Plan.project_id) `
-    -Mode ([string]$Plan.mode) -Software @('Python 3.11') `
-    -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled
+  $request=$storeRequest
+  $directory=Join-Path ([IO.Path]::GetTempPath()) ('rf-campaign-analysis-'+[guid]::NewGuid())
+  New-Item -ItemType Directory -Path $directory|Out-Null
   try{
-    $outputs=[ordered]@{}
-    foreach($property in $Plan.fixed_output_roles.PSObject.Properties){
-      $path=[IO.Path]::GetFullPath((Join-Path $package.run_dir ([string]$property.Value)))
-      if(-not$path.StartsWith($package.result_dir+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){
-        throw "Analysis output escapes results: $($property.Name)"
-      }
-      $outputs[$property.Name]=$path
-    }
-    $inputs=[ordered]@{
-      campaign=Copy-VerifiedRunInput -Source ([string]$Preflight.campaign_path) `
-        -Destination (Join-Path $package.input_dir 'campaign.json')
-      analysis_capability_catalog=Copy-VerifiedRunInput -Source ([string]$Preflight.catalog_path) `
-        -Destination (Join-Path $package.input_dir 'analysis_capabilities.json')
-    }
-    foreach($property in $Plan.consumer.PSObject.Properties){
-      $source=Join-Path $Repository ('src\'+([string]$property.Value-replace'\.','\')+'.py')
-      $inputs[$property.Name]=Copy-VerifiedRunInput -Source $source `
-        -Destination (Join-Path $package.input_dir ("$($property.Name).py"))
-    }
-    $analysisArgs=@('-m',[string]$Plan.consumer.analysis_module)
-    $plotArgs=@('-m',[string]$Plan.consumer.plot_module)
-    for($index=0;$index-lt@($Plan.sources).Count;$index+=1){
-      $source=@($Plan.sources)[$index];$number=$index+1;$label=[string]$source.experiment_id
-      $manifest=Copy-VerifiedRunInput -Source ([string]$source.run_manifest_path) `
-        -Destination (Join-Path $package.input_dir ("source_{0:D3}_run_manifest.json"-f$number))
-      $figure=Copy-VerifiedRunInput -Source ([string]$source.figure_manifest_path) `
-        -Destination (Join-Path $package.input_dir ("source_{0:D3}_figure_manifest.json"-f$number))
-      $state=Copy-VerifiedRunInput -Source ([string]$source.state_path) `
-        -Destination (Join-Path $package.input_dir ("source_{0:D3}_state.csv"-f$number))
-      if((Get-FileHash -LiteralPath $state -Algorithm SHA256).Hash-cne[string]$source.state_sha256){
-        throw "Frozen source state SHA-256 differs: $label"
-      }
-      $inputs[("source_{0:D3}_run_manifest"-f$number)]=$manifest
-      $inputs[("source_{0:D3}_figure_manifest"-f$number)]=$figure
-      $inputs[("source_{0:D3}_state"-f$number)]=$state
-      $analysisArgs+=@('--series',$label,$manifest)
-      $plotArgs+=@('--series',("{0}={1}={2}"-f$label,$state,$source.run_id))
-    }
-    $analysisArgs+=@('--baseline-label',[string]$Plan.baseline_experiment_id,
-      '--output',$outputs.metrics,'--markdown',$outputs.report)
-    $plotArgs+=@('--output',$outputs.figure,'--manifest',$outputs.figure_manifest,
-      '--title',[string]$Plan.fixed_settings.title,'--purpose',[string]$Plan.fixed_settings.purpose,
-      '--bin-count',[string]$Plan.parameters.bin_count,'--dpi',[string]$Plan.parameters.dpi,
-      '--repo-root',$Repository)
-    $config=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    $config.inputs=$inputs
-    $config.parameters=[ordered]@{lifecycle_stage='analysis';campaign_id=[string]$Preflight.campaign_id;
-      capability_id=[string]$Plan.capability_id;baseline_experiment_id=[string]$Plan.baseline_experiment_id;
-      experiment_ids=@($Plan.experiment_ids);analysis_parameters=$Plan.parameters;claim_class=[string]$Plan.claim_class}
-    $config.provenance=[ordered]@{campaign_sha256=[string]$Preflight.campaign_sha256;
-      analysis_capability_catalog_sha256=[string]$Preflight.catalog_sha256}
-    Write-RunJson -Path $package.run_config -Depth 12 -Value $config
-    Push-Location $Repository
-    try{
-      & $Python @analysisArgs;if($LASTEXITCODE-ne 0){throw 'Campaign metrics analysis failed.'}
-      & $Python @plotArgs;if($LASTEXITCODE-ne 0){throw 'Campaign exit-state comparison plot failed.'}
-    }finally{Pop-Location}
-    Write-RunJson -Path $package.summary -Depth 8 -Value ([ordered]@{schema_version=1;
-      role='multipole_campaign_analysis_summary';status='success';project_id=[string]$Plan.project_id;
-      campaign_id=[string]$Preflight.campaign_id;capability_id=[string]$Plan.capability_id;
-      claim_class=[string]$Plan.claim_class;source_run_count=@($Plan.sources).Count;
-      baseline_experiment_id=[string]$Plan.baseline_experiment_id})
-    $retention=Apply-RunArtifactRetention -Python $Python -RepoRoot $Repository -RunConfig $package.run_config
-    $frozenOutputs=@($package.summary)+@($outputs.Values)+@($retention)
-    Write-VerifiedRunManifest -Python $Python -RepoRoot $Repository -RunConfig $package.run_config `
-      -Status success -Software @('Python 3.11') -Outputs $frozenOutputs
-    Write-Host "MULTIPOLE_CAMPAIGN_ANALYSIS=COMPLETE RUN=$([string]$Plan.analysis_run_id)"
-  }catch{
-    Complete-FailedRun -Python $Python -RepoRoot $Repository -RunConfig $package.run_config `
-      -Summary $package.summary -SummaryRole 'multipole_campaign_analysis_summary' `
-      -Reason $_.Exception.Message -Software @('Python 3.11') -Status failed
-    throw
-  }
+    $planPath=Join-Path $directory 'plan.json';$preflightPath=Join-Path $directory 'preflight.json'
+    Write-RunJson -Path $planPath -Value $Plan -Depth 64
+    Write-RunJson -Path $preflightPath -Value $Preflight -Depth 64
+    & $Python -m msplatform.workflows.rf_native_transport campaign-analysis `
+      --workspace $request.workspace --execution-environment $request.execution_environment `
+      --environment-profile $request.environment_profile --artifact-root $request.artifact_root `
+      -PlanPath $planPath -PreflightPath $preflightPath -RunId ([string]$Plan.analysis_run_id)
+    if($LASTEXITCODE-ne0){throw "Campaign analysis failed: $($Plan.analysis_run_id)"}
+  }finally{Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue}
 }
 
 $repo = [IO.Path]::GetFullPath($RepoRoot)
@@ -155,7 +94,8 @@ if ([int]$campaign.schema_version -ne 7 -or
 }
 $python = if ($PythonExe) {[IO.Path]::GetFullPath($PythonExe)} elseif ($env:SIMULATION_PYTHON_EXE) {[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)} else {throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
 if ($PSCmdlet.ParameterSetName -eq 'Status') {
-  & $python -m msplatform.workflows.rf_campaign_status --repo-root $repo --campaign $candidate --workspace-root $workspace
+  $storeArguments=if($StoreWorkerRequest){@('--artifact-store-root',$storeRequest.artifact_root)}else{@()}
+  & $python -m msplatform.workflows.rf_campaign_status --repo-root $repo --campaign $candidate --workspace-root $workspace @storeArguments
   if ($LASTEXITCODE -ne 0) {throw 'Campaign status verification failed.'}
   $preflight=Get-AnalysisPreflight $python $repo $workspace $candidate
   foreach($plan in @($preflight.analyses)){
@@ -209,6 +149,7 @@ try {
     $resolved += [pscustomobject]@{experiment=$experiment;snapshot=$snapshot;profile=$profile}
   }
 
+  if(-not$DryRun-and-not$StoreWorkerRequest){throw 'Campaign execution requires the Python ArtifactStore entry.'}
   if ($DryRun -and -not [string]::IsNullOrWhiteSpace($DryRunOutput)) {
     $dryRunPath = [IO.Path]::GetFullPath($DryRunOutput)
     $dryRunParent = Split-Path -Parent $dryRunPath
@@ -224,9 +165,6 @@ try {
     } | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $dryRunPath -Encoding UTF8
   }
 
-  if (-not $DryRun) {
-    . (Join-Path $repo 'src\msplatform\workflows\resources\project_transport_launcher_support.ps1')
-  }
   foreach ($item in $resolved) {
     $experiment = $item.experiment
     if ($DryRun) {
@@ -243,19 +181,19 @@ try {
     }
     Write-Host ('MULTIPOLE_CAMPAIGN=START CAMPAIGN={0} EXPERIMENT={1} RUN={2}' -f `
       [string]$campaign.campaign_id,[string]$experiment.experiment_id,[string]$experiment.authorized_run_id)
-    $arguments = @{Solver=[string]$experiment.solver;ProjectId=[string]$experiment.project_id;CampaignPath=$candidate;
-      ExperimentId=[string]$experiment.experiment_id;RepoRoot=$repo;RunId=[string]$experiment.authorized_run_id;
-      RetentionClass=[string]$experiment.retention_class;PythonExe=$python;ResolvedRuntimeProfilePath=$item.snapshot;
-      ArtifactRootPath=[string]$workspacePaths.artifact_root}
-    if ($SimionExe-and[string]$experiment.solver-eq'simion') {$arguments.SimionExe = $SimionExe}
-    if ([string]$experiment.solver-eq'simion'-and $experiment.PSObject.Properties.Name -contains 'case_set' -and
-      -not [string]::IsNullOrWhiteSpace([string]$experiment.case_set)) {$arguments.CaseSet = [string]$experiment.case_set}
-    Invoke-MultipoleProjectFinite3dTransport @arguments
+    $solver=[string]$experiment.solver
+    $storeArguments=@("finite-$solver",'--workspace',$storeRequest.workspace,
+      '--execution-environment',$storeRequest.execution_environment,'--environment-profile',$storeRequest.environment_profile,
+      '--artifact-root',$storeRequest.artifact_root,'-ResolvedRuntimeProfilePath',$item.snapshot,
+      '-RunId',[string]$experiment.authorized_run_id,'-PythonExe',$python)
+    if ($SimionExe-and$solver-eq'simion') {$storeArguments+=@('-SimionExe',$SimionExe)}
+    & $python -m msplatform.workflows.rf_native_transport @storeArguments
+    if($LASTEXITCODE-ne0){throw "Campaign experiment failed: $($experiment.experiment_id)"}
     Write-Host ('MULTIPOLE_CAMPAIGN=PASS CAMPAIGN={0} EXPERIMENT={1}' -f `
       [string]$campaign.campaign_id,[string]$experiment.experiment_id)
     $preflight=Get-AnalysisPreflight $python $repo $workspace $candidate
     foreach($plan in @($preflight.analyses)){
-      Invoke-AnalysisLifecycle $plan $preflight $repo $workspace $python
+      Invoke-StoreAnalysisLifecycle $plan $preflight $repo $workspace $python
     }
   }
 } finally {
@@ -264,4 +202,5 @@ try {
 
 Write-Host ('MULTIPOLE_CAMPAIGN=COMPLETE CAMPAIGN={0} EXPERIMENTS={1}' -f `
   [string]$campaign.campaign_id,$resolved.Count)
-} finally {$campaignReadGuard.Dispose()}
+} catch {Write-Error $_;$script:campaignFailed=$true} finally {$campaignReadGuard.Dispose()}
+if($script:campaignFailed){exit 1}
