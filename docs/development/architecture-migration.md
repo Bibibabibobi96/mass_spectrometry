@@ -580,7 +580,9 @@ Agent 18 的 `f89ac74a`／主线 `b39d9c81` 把 condition 的 prism coverage/con
 
 主线 condition/candidate/OA–MR 首轮234项为233 PASS、1个合并期望 FAIL、3个既有显式原生 skip；修正已迁往 Python 父 Store 的 coverage/continuation argv 后期望方法通过。解析／Changed 首轮112项为95 PASS、2 FAIL、1 ERROR、14个既有外部证据 skip；修正真实 field-audit/downstream 消费者集合及已删除 `mr_exit_energy.py` 路由后3个所属方法全PASS。workpoint 完整模块103/103 PASS（494.915s）。日志 `mr-condition-candidate-main-268af4b7.log`、`mr-analytic-store-main-268af4b7.log`、`mr-condition-merge-fix.log`、`mr-route-merge-fixes.log`、`mr-workpoint-readonly-main-74ce328a.log`。CLOC 2.10 `79d9af1c→74ce328a`：total files +1、code +394，production code +135，tests files +1、code +259，unclassified=0；详见 `mr-store-main-74ce328a-cloc.log`。
 
-仍未关闭：workpoint 自有 package/capacity/finalizer、COMSOL/SIMION field providers、fixed-grid、screening/source publication、三个 PA-cache 原生入口及五份其他独立研究 owner；对应 Agent 18／22／24 正在后续提交中处理。本纵切无商业 native、完整门禁或双安装，不把14个证据 skip 或3个原生 skip 写成执行通过。
+后续 Agent 22 的 `772dea93`、`036603d5`、`8b74ba90`／主线 `97f9c78f`、`fdae13ec`、`4857efc8` 已退出五份其他独立研究 owner：fixed-grid correction、timestep convergence、pulse schedule、IP/Prism 与 resolved CAD 均由 Store 接管，科学 controller 保留原参数、进程、日志、停止派发／排空及恢复。主线分析研究72/72 PASS（193.743s），IP/Prism＋CAD/STEP 107/107 PASS（174.127s），无 skip；日志 `mr-analysis-studies-main-4857efc8.log`、`mr-ip-cad-main-4857efc8.log`。CLOC 2.10 `400eddf5→4857efc8` total／production／tests code +552／+288／+264，unclassified=0，见 `mr-standalone-studies-main-cloc.log`。商业 SIMION／SolidWorks GUI 未运行。
+
+仍未关闭：workpoint 自有 package/capacity/finalizer、COMSOL/SIMION field providers、screening/source publication，以及 PA-cache 的 qualification/response-bank 和残余 writer；对应 Agent 18／24 正在后续提交中处理。本纵切无完整门禁或双安装，不把前段14个证据 skip 或3个原生 skip 写成执行通过。
 
 ### C3 IP GUI replay Store 接管（主线整合候选）
 
