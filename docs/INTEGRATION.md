@@ -678,12 +678,13 @@ PowerShell entry consumes that installed owner and the former integration
 runtime file and empty Python-package declaration were removed. After correcting
 that declaration, both consumer suites passed 35 tests in 139.064 seconds with
 one optional skip, including frozen closure and invalid-source refusals.
-Paired pulse preparation and native-consumer helpers now have their sole owners
-at `msplatform.workflows.paired_accelerator_pulse.prepare` and `.runtime`; the
-real PowerShell entry and `-RuntimeModule` use those installed owners, and the
-old integration files and empty package declaration were removed. All 41
-preparation/runtime/execute/comparison tests passed in 95.988 seconds with one
-optional skip, preserving original IDs, clocks, batches and recovery semantics.
+Paired pulse preparation and native-consumer helpers have their sole owners
+at `msplatform.workflows.paired_accelerator_pulse.prepare` and `.runtime`.
+`store_workflow` now owns the ArtifactStore parent and native-stage lifecycle;
+the installed scientific controller and `-RuntimeModule` continue consuming those
+helpers without the former `New-RunPackage`／capacity／`ResumeFinalization` owner.
+The former standalone PowerShell entry and paired `run_artifact_workflow`
+registration are retired; shared execution owners used by other workflows remain.
 
 OA–MR now
 uses the same installed HostContext/process and short-PA resources with explicit
@@ -1648,9 +1649,11 @@ N3薄片局部探针与carrier发布不构成完整场、工作台或Fly验收�
 同BVP且原采样、CSV与native facts完整匹配时直接借用原导出，不读取／哈希MPH或启动COMSOL；
 采样改变或导出缺失才重开保存模型。已声明损坏的输出不静默回退，模型始终归原producer。
 
-[有限脉冲owner](../src/msplatform/workflows/resources/paired_accelerator_pulse.ps1)只接受显式static producer、实录源、绝对观察时刻与numerics；
-脉冲、物种、原母群和OFF电压从原权威派生。`-PredecessorManifest`按完成事实复用阶段和完整批，
+[有限脉冲 Store owner](../src/msplatform/workflows/paired_accelerator_pulse/store_workflow.py)只接受显式static producer、实录源、绝对观察时刻与numerics；
+脉冲、物种、原母群和OFF电压从原权威派生。`predecessor_manifest`按完成事实复用阶段和完整批，
 已发布CSV直接分析，保存模型只补缺失导出。完整输出按原ID与时刻外配对，只发布`diagnostic_only`差异。
+Python owner 组合一次 `standalone_native_store` 与 `run_managed_stage`；科学 controller 保留原准备、
+IOB build/reopen、整批 Fly／replay、保存 CPT 导出和比较，不再拥有旧 run package、容量台账或公共收尾。
 Current paired-pulse comparison is owned by installed
 `msplatform.analysis.paired_accelerator_pulse`; Cartesian pre-pulse replay export and its
 `python -m msplatform.backends.comsol.prepulse_replay` CLI are owned by the COMSOL backend.
@@ -1686,7 +1689,7 @@ strict对照的最大位置差约X=6.7608 mm、Z=5.90176 mm，数值等价仍未
 COMSOL Freeze可保留停止后的状态，SIMION停止后不再输出后续观察；有限状态数量不能直接当存活数。
 缺态、错时和全母群损失保留，不插值、删粒子或调整物理容差制造一致。原负结果、模型与资格不改写。
 
-已完成源加载器显式验证export-only consumer绑定的原producer和同BVP，不递归扫描祖先；借用模型沿原容量机制保护。
+已完成源加载器显式验证export-only consumer绑定的原producer和同BVP，不递归扫描祖先；新 Store run 通过显式来源记录和 OS 保护持有借用输入，父 reservation 只管理本次新增字节，不改写原 producer 身份。
 原042142只测到部分工作集的记录不能冒充完整进程树预算；后继公共观察保护不热装到冻结旧run。
 当前来源接线、strict PA、仅后处理及保存模型重开均已有各自证据，不再作为“待首次执行”的行动指令。
 
@@ -2687,14 +2690,15 @@ IP→MR 的 FullJoint 在求场前验证设计 manifest 绑定的来源 receipt�
 现有 integration registry 声明 recipe、workflow 和模拟路径，公共编译器直接派生查询视图，
 不把装配注册为器件项目。实际源起点、状态重启和场耦合仍由所选 recipe 与原 workflow 报告。
 
-## Paired 静场／脉冲的公共收尾
+## Paired 静场／脉冲的 Store 收尾
 
-`paired_accelerator_static_field/execute.ps1` 与 `paired_accelerator_pulse/execute.ps1` 使用公共
-run_artifact_workflow owner，保存实际原生完成／释放事实、run 外小 Result 和稳定的冻结输入路径。
-原入口的 `-ResumeFinalization -ResultPath <原Result>` 只恢复公共收尾，不进入源、求场或飞行；
-失败 Result 保留原始失败与收尾原因，未知 writer／未确认 host release 不释放保护、不发布终态。
-显式父 manifest 仅引用已绑定完成证据；静场已有完整同身份导出可跳过相应原生采样／求解。
-源、物理支持域、商业授权和原父终态保持原合同。DryRun 只证明准备，诊断成功不授予数值／科学资格。
+两条当前 Python owner 均由 ArtifactStore 与 `run_managed_stage` 保存实际原生完成／释放事实和稳定的冻结输入路径。
+静场使用 `recover_paired_static_publication`；脉冲分别使用 `recover_paired_pulse_stage` 与
+`recover_paired_pulse_publication` 重放明确 ID 的已有终态发布，不进入源、求场或飞行，重复调用无新增原生副作用。
+失败 stage 保留原始科学失败与收尾原因，未知 writer／未确认 host release 不释放保护、不提升为成功。
+显式父 manifest 仅引用已绑定完成证据；静场已有完整同身份导出可跳过相应原生采样／求解，
+脉冲只复用父 run 的已完成阶段和完整批。源、物理支持域、商业授权和原父终态保持原合同。
+DryRun 只证明准备，诊断成功不授予数值／科学资格。
 
 既有小型SIMION路径探针`20261030_194622__sim__simion__cold-reopen-path-probexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`经正式IOB builder/core完成四个准备／保存／重开操作，原alias删除后由新表示冷开成功；首次收尾失败保留，修正公共收据运输后仅收尾6.223秒完成，零新增原生。该证据无Refine／Fly，不代替N100功能或科学资格。
 
@@ -2712,7 +2716,7 @@ b18源码尚未包含该部分。本次从当前同一core前向还原无路径t
 shared frontend IOB、Fly与回放在实际调用前消费Package最新native context，paired pulse／local／
 single_reflection同步接线。local的拓扑校验也运输实际PA与report环境路径，持久config／receipt仍用canonical位置。
 single_reflection取消强制短alias，正常纯准备可以先完成，首次实际原生计划再按长度准备；
-paired pulse在MATLAB／COMSOL前段迁移前保留early alias，不以此提交宣称所有路径均已自动化。
+paired pulse由 Store stage 的 `use_short_execution_path` 提供执行alias，科学 controller 继续消费规范run路径，不再自建run package或alias生命周期。
 生成Program的numeric controls与冻结路径实现分别保留并前向验证；旧IOB builder由当前同一core前向lower
 作完整文本对照，不能删历史代码片段或补今天默认值来宣布兼容。物理／源／ID／驱动变化仍须拒绝对应复用。
 软件深根与普通子进程／惰性Lua回归不代表新求场、Fly、GUI或任意旧资产重开资格。
@@ -3105,16 +3109,27 @@ are removed. Recorded-joint analysis and Store publication belong to
 removed. OA–MR interface preparation is not particle propagation. Historical
 population/frame/clock readers remain read-only.
 
-## 当前 paired 静态场 Store 入口
+## 当前 paired 静态场／脉冲 Store 入口
 
 `msplatform.workflows.paired_accelerator_static_field.store_workflow.run_paired_static_comparison`
 接收显式 context、artifact_store、request_path、run_id 和 committed_new_bytes；可选
 `saved_model_manifest`、`saved_samples_manifest` 或 `prepared_model_manifest` 分别绑定已保存解、
 同边值问题同采样点的已完成样本、或有可信 writer/host 停止证据的 Store failed prepared 模型。
 `recover_paired_static_publication(context, artifact_store=..., stage_asset_id=..., store_run_id=...)`
-只恢复现有终态发布，不重新求解或提升失败状态。原静态场 PowerShell owner 已退役；有限脉冲路径单独保留。
+只恢复现有终态发布，不重新求解或提升失败状态。
 
-上述新解、已保存解、样本复用和 failed prepared 原位重开的验证均为受控惰性软件测试，
-不是商业 COMSOL/SIMION 求解证据。6.7 GB 历史失败 run 缺封存 writer completion，明确拒绝；
+`msplatform.workflows.paired_accelerator_pulse.store_workflow.run_paired_pulse_comparison`
+接收同一组 Store／run 参数；`dry_run=True`仅准备，原生执行要求 `solver_authorized=True`、显式
+`execution_budget_path` 和相同的正 `committed_new_bytes`。可选 `predecessor_manifest` 保持原父身份并只复用已完成阶段／完整批。
+`recover_paired_pulse_stage(artifact_store=..., native_stage_asset_id=..., context=...)` 与
+`recover_paired_pulse_publication(artifact_store=..., store_run_id=...)`只恢复已有终态发布，不重新执行科学 controller。
+原静态场和有限脉冲独立 PowerShell run owner 均已退役；共享 `run_artifact_workflow.ps1`、
+`execution.owner.resume_finalization` 和旧 GC 仍归其他消费者，本次未删除或改写。
+
+上述新解、已保存解、样本复用、failed prepared 原位重开及脉冲准备／失败／零原生发布恢复验证均为受控惰性软件测试，
+不是商业 COMSOL/SIMION 求解证据。本次最终定向选择为55个父测试：54 PASS、1个既有可选历史资产skip；
+覆盖脉冲准备／runtime／比较／执行／租约／Store恢复、依赖注册和现有静态Store正反例。Ruff、PowerShell parser、
+文档StructureOnly及diff-check通过；未执行商业native、普通双安装或完整Repository门禁。
+6.7 GB 历史失败 run 缺封存 writer completion，明确拒绝；
 严格平面成功历史借用链已通过受控软件测试：消费者与原成功来源均持权并核对 BVP/身份。
 未知或循环借用链、非成功原来源和中断状态须逐项提供来源与停止证据，不自动视为可恢复。

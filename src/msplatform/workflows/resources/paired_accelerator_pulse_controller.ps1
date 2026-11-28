@@ -1,31 +1,25 @@
-[CmdletBinding(DefaultParameterSetName="Run")]
+[CmdletBinding()]
 param(
-  [Parameter(Mandatory,ParameterSetName="Run")][string]$Request,
-  [Parameter(Mandatory,ParameterSetName='Resume')][switch]$ResumeFinalization,
-  [string]$ResultPath='',
+  [Parameter(Mandatory)][string]$Request,
   [switch]$DryRun,
   [switch]$SolverAuthorized,
   [string]$ExecutionBudgetPath='',
   [string]$PredecessorManifest='',
-  [string]$RunId='',
+  [Parameter(Mandatory)][string]$RunId,
   [string]$SimionExe='',
   [string]$Python='',
-  [string]$ArtifactRoot='',
   [string]$RepoRoot=''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-if(-not$ResumeFinalization){
-  $Request=(Resolve-Path -LiteralPath $Request).Path
-  if(-not$DryRun-and(-not$SolverAuthorized-or-not$ExecutionBudgetPath)){
-    throw 'Native paired pulse execution requires SolverAuthorized and an explicit ExecutionBudgetPath.'
-  }
+$Request=(Resolve-Path -LiteralPath $Request).Path
+if(-not$DryRun-and(-not$SolverAuthorized-or-not$ExecutionBudgetPath)){
+  throw 'Native paired pulse execution requires SolverAuthorized and an explicit ExecutionBudgetPath.'
 }
 $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'require_powershell7.ps1')
-. (Join-Path $executionResources 'run_artifact_support.ps1')
 if(-not$Python){$Python=if($env:SIMULATION_PYTHON_EXE){$env:SIMULATION_PYTHON_EXE}else{throw 'Explicit Python or SIMULATION_PYTHON_EXE is required'}}
 $packageRootText=& $Python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
@@ -33,37 +27,21 @@ $selectedPackageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim(
 $researchRootExplicit=[bool]$RepoRoot
 if(-not$researchRootExplicit-and-not[string]::Equals($selectedPackageRoot,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $RepoRoot=if($RepoRoot){(Resolve-Path -LiteralPath $RepoRoot).Path}else{(Get-Location).Path}
-$workspaceRoot=if($researchRootExplicit){Split-Path -Parent $RepoRoot}else{$RepoRoot}
-. (Join-Path $executionResources 'workspace_paths.ps1')
-$pathArguments=@{SourceRoot=$RepoRoot;Python=$Python}
-if($ArtifactRoot){$pathArguments.ArtifactRoot=$ArtifactRoot}
-$pathContext=Resolve-WorkspacePaths @pathArguments
-$projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot ([string]$pathContext.artifact_root) -OwnerKind assembly -OwnerId instrument_assembly -Python $Python
-$hostContext=@{workspace=$workspaceRoot;python_executable=$Python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $packageRoot 'workflows/resources/run_artifact_workflow.ps1') -ResultPath $ResultPath -ResumeFinalization:$ResumeFinalization
-if($ResumeFinalization){
-  if(-not$ResultPath){throw 'ResumeFinalization requires the original ResultPath.'}
-  $prior=Get-Content -LiteralPath $ResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  if($RunId-and(Split-Path -Leaf $prior.run_directory)-ne$RunId){throw 'Result belongs to a different run.'}
-  $result=Invoke-RunArtifactWorkflow -RequestPath (Join-Path $prior.run_directory 'inputs/execution_request.json') -ResultPath $ResultPath -ResumeFinalization
-  Write-Output $result
-  if($result.status-ne'success'){throw 'Paired finalization remains incomplete; inspect Result recovery_action.'}
-  return
+if(-not$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON-or-not$env:MASS_SPECTROMETRY_RUN_DIRECTORY-or-not$env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY){
+  throw 'Paired pulse controller requires its managed Store execution environment.'
 }
+if((Split-Path -Leaf $env:MASS_SPECTROMETRY_RUN_DIRECTORY)-ne$RunId){throw 'Paired pulse controller run identity differs from the Store stage.'}
+$hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
+$pathContext=@{host_resource_state_path=[string]$hostContext.host_state_path;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT}
+. (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
 . (Join-Path $packageRoot 'backends/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/dependencies.ps1')
 . (Join-Path $packageRoot 'workflows/resources/frontend_flight_support.ps1')
-$ArtifactRoot=[string]$pathContext.artifact_root
-if(-not$RunId){$RunId=(Get-Date -Format yyyyMMdd_HHmmss)+$(if($DryRun){'__test__python__paired-accelerator-pulse'}else{'__sim__cross__paired-accelerator-pulse'})}
 $project='instrument_assembly';$consumer='paired_accelerator_pulse'
-$reason='Recorded OA finite pulse; preserve original sources, shared fields, raw particle solutions and negative evidence; no numerical or Formal qualification.'
-$software=@('Python 3.11','PowerShell 7')
-if(-not$DryRun){$software+=@('SIMION 2020','COMSOL 6.4','MATLAB R2025b')}
-$package=$null;$capacity=$null;$lease=$null;$paGuards=@();$frozen=$null;$terminalized=$false;$writerUnknown=$false
+$package=$null;$lease=$null;$paGuards=@();$frozen=$null;$writerUnknown=$false
 $failure=$null;$stage='initialization';$reusedParticleSolution=$false;$reusedBaseline=$false;$reusedReplay=$false;$reusedParticleExports=$false;$nativeExecuted=$false
-$plan=$null;$ownerContext=$null;$writersStopped=$true;$hostReleaseUnknown=$false
+$plan=$null;$writersStopped=$true;$hostReleaseUnknown=$false
 $nativeOperations=[Collections.Generic.List[object]]::new();$resourceReleases=[Collections.Generic.List[object]]::new()
 $phaseTimings=[ordered]@{};$runClock=[Diagnostics.Stopwatch]::StartNew();$stageClock=[Diagnostics.Stopwatch]::StartNew()
 $header="import json,sys; from pathlib import Path; from msplatform.workflows.paired_accelerator_pulse.prepare import prepare; from msplatform.workflows.paired_accelerator_pulse.runtime import *; "
@@ -148,36 +126,23 @@ function Confirm-PulseIobVerification {
 $pathEnvironmentNames=@('MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXECUTION_ROOT','MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH','MASS_SPECTROMETRY_RUN_DIRECTORY','MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY')
 $savedPathEnvironment=Save-RunEnvironment -Names $pathEnvironmentNames
 try{
-  $destination=Join-Path $projectArtifacts ('runs/'+$RunId)
-  $parentEnvironment=@{MASS_SPECTROMETRY_ARTIFACT_ROOT=$ArtifactRoot;MASS_SPECTROMETRY_EXECUTION_ROOT=$pathContext.execution_root;
-    MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=$pathContext.host_resource_state_path;MASS_SPECTROMETRY_RUN_DIRECTORY=$destination;MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=$destination}
-  foreach($key in $parentEnvironment.Keys){[Environment]::SetEnvironmentVariable([string]$key,[string]$parentEnvironment[$key],'Process')}
+  $artifactRunDir=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_DIRECTORY)
+  $executionRunDir=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY)
+  foreach($name in @('inputs','results','logs','comsol','simion')){$null=New-Item -ItemType Directory -Path (Join-Path $executionRunDir $name) -Force}
+  $package=@{python=$Python;run_dir=$executionRunDir;artifact_run_dir=$artifactRunDir;
+    input_dir=(Join-Path $executionRunDir 'inputs');result_dir=(Join-Path $executionRunDir 'results');log_dir=(Join-Path $executionRunDir 'logs');
+    run_config=(Join-Path $artifactRunDir 'run_config.json');execution_alias=$(if($executionRunDir-ne$artifactRunDir){$executionRunDir}else{$null});
+    execution_path_capacity=$null;native_path_preparation=@{calls=0;elapsed_seconds=0.;transport_bytes=0}}
   $lease=Enter-HostResourceStage -StatePath $pathContext.host_resource_state_path -Role GATE -Stage prepare -Budget (Get-HostResourceBudget -Role GATE -Stage prepare) -RunId $RunId
-  $package=New-RunPackage -Python $Python -RepoRoot $RepoRoot -ArtifactRoot $projectArtifacts `
-    -RunId $RunId -Project $project -Mode $consumer -Software $software -RetentionContractEnabled -RetentionClass solver_review `
-    -RetentionReason $reason -CapacityLedgerLifecycleEnabled -CapacityLedgerArtifactRoot $ArtifactRoot -PathContext $pathContext `
-    -UseShortExecutionPath -AdditionalDirectories @('simion','comsol')
-  $capacity=Enter-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -ArtifactRoot $ArtifactRoot `
-    -RunDirectory $package.artifact_run_dir -CommittedNewBytes 0 -Owner ("run-artifact-workflow:{0}:{1}"-f$project,$RunId)
   Set-PairedStage 'freeze_inputs'
   $requestPath=Copy-VerifiedRunInput -Source $Request -Destination (Join-Path $package.input_dir 'request.json')
-  $commitmentInputs=@($requestPath)
-  if(-not$DryRun){$budgetPath=Copy-VerifiedRunInput -Source $ExecutionBudgetPath -Destination (Join-Path $package.input_dir 'execution_budget.json');$commitmentInputs+=@($budgetPath)}
-  $ownerEntrypoint=Copy-VerifiedRunInput -Source $PSCommandPath -Destination (Join-Path $package.input_dir 'owner.ps1')
-  $bootstrapConfig=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
-  $bootstrapConfig.inputs.request=$requestPath;$bootstrapConfig.inputs.owner_entrypoint=$ownerEntrypoint
-  if(-not$DryRun){$bootstrapConfig.inputs.execution_budget=$budgetPath}
-  Write-RunJson -Path $package.run_config -Value $bootstrapConfig -Depth 100
-  $ownerContext=Initialize-RunArtifactPowerShellOwner -Python $Python -RepoRoot $RepoRoot -Package $package -CapacitySession $capacity `
-    -ResultPath $ResultPath -EntrypointPath $ownerEntrypoint `
-    -CommitmentInputPaths $commitmentInputs -Software $software
-  $ResultPath=$ownerContext.result_path
+  if(-not$DryRun){$budgetPath=Copy-VerifiedRunInput -Source $ExecutionBudgetPath -Destination (Join-Path $package.input_dir 'execution_budget.json')}
   $frozen=Freeze-ConsumerDependencies -Python $Python -RepoRoot $RepoRoot -CorePackageRoot $packageRoot `
     -ContractPath (Join-Path $packageRoot 'workflows/config/runtime_dependencies.json') `
     -InputDir $package.input_dir -OwnerId $project -ConsumerId $consumer
   $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
-  $config.inputs.code_inventory=Convert-WorkflowOwnerPath $ownerContext $frozen.code_inventory_path
-  $config.inputs.dependency_contract=Convert-WorkflowOwnerPath $ownerContext $frozen.dependency_contract_path
+  $config.inputs.code_inventory=[string]$frozen.code_inventory_path
+  $config.inputs.dependency_contract=[string]$frozen.dependency_contract_path
   $config.parameters=@{workflow=$consumer;request_source_path=$Request;dry_run=[bool]$DryRun;solver_authorized=[bool]$SolverAuthorized}
   Write-RunJson -Path $package.run_config -Depth 100 -Value $config
   $planPath=Join-Path $package.artifact_run_dir 'inputs/pulse/paired_accelerator_pulse_plan.json'
@@ -221,12 +186,13 @@ try{
       if($reusedParticleExports){$config.inputs.completed_particle_export_plan=$completed.particle_exports.plan.path}
       Write-RunJson -Path $package.run_config -Depth 100 -Value $config
     }
-    $protected=@([string]$plan.model.path)
-    if($reusedParticleSolution){$protected+=@($savedParticle)}
-    if($PredecessorManifest){$protected+=Split-Path -Parent $sourcePath}
-    $update=Update-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $capacity `
-      -RemainingCommittedNewBytes ([long]$budget.committed_new_bytes) -ProtectedPaths $protected
-    $capacity=$update.session
+    $modelGuards=@{};foreach($model in @($plan.model)+$(if($reusedParticleSolution){@($completed.particle_model)}else{@()})){
+      $modelPath=[string]$model.path
+      if(-not$modelGuards.ContainsKey($modelPath)){
+        $guard=Protect-ImmutablePaSource -Source $modelPath -ExpectedBytes $model.bytes -ExpectedSha256 $model.sha256
+        $paGuards+=@([string]$guard.path);$modelGuards[$modelPath]=$true
+      }
+    }
     if(-not$reusedParticleExports){
       Set-PairedStage 'comsol_particle_task'
       $tasks=Invoke-PulsePython 'print(json.dumps(materialize_comsol_task(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]),saved_particle_model=Path(sys.argv[4]) if sys.argv[4] else None)))' `
@@ -268,10 +234,6 @@ try{
         @($generation,$fieldKey)
       $members=@($cacheManifest.files|Where-Object name -eq 'paired_static_on.pa')
       if($members.Count-ne1){throw 'Published OA field must bind one paired_static_on.pa member.'}
-      $protected+=@($generation)
-      $update=Update-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $capacity `
-        -RemainingCommittedNewBytes ([long]$budget.committed_new_bytes) -ProtectedPaths $protected -ProtectedCacheKeys @($fieldKey)
-      $capacity=$update.session
       Set-PairedStage 'protect_published_field'
       $guard=Protect-ImmutablePaSource -Source $fieldPa -ExpectedBytes $members[0].bytes -ExpectedSha256 $members[0].sha256
       $paGuards+=@([string]$guard.path)
@@ -304,10 +266,6 @@ try{
             Write-RunJson -Path $package.run_config -Value $config -Depth 100
             if($continuation.field.path-ne$fieldPa){
               $oldField=$continuation.field
-              $protected+=@([string]$oldField.generation_directory)
-              $update=Update-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $capacity `
-                -RemainingCommittedNewBytes ([long]$budget.committed_new_bytes) -ProtectedPaths $protected -ProtectedCacheKeys @($fieldKey,[string]$oldField.cache_key)
-              $capacity=$update.session
               $oldGuard=Protect-ImmutablePaSource -Source $oldField.path -ExpectedBytes $oldField.bytes -ExpectedSha256 $oldField.sha256
               $paGuards+=@([string]$oldGuard.path)
             }
@@ -432,25 +390,17 @@ try{
       try{foreach($source in $paGuards){Unprotect-ImmutablePaSource -Source $source};$paGuards=@()}catch{if($failure){$failure.Exception.Data['asset_release_error']=$_}else{$failure=$_}}
     }
   }
-  if(-not$ownerContext-and-not$writerUnknown){
-    try{if($capacity){$null=Exit-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $capacity};if($package){Remove-RunPackageExecutionAlias -Package $package}}catch{if($failure){$failure.Exception.Data['bootstrap_cleanup_error']=$_}else{$failure=$_}}
-  }
-  if($ownerContext-and-not$ownerContext.completion_written){
-    if(-not$writerUnknown){try{Register-PulseInputs}catch{if($failure){$failure.Exception.Data['input_binding_error']=$_}else{$failure=$_}}}
-    $phaseTimings[$stage]=[double]$stageClock.Elapsed.TotalSeconds
-    $status=if($failure){'failed'}else{'success'}
-    $summary=@{native_path_preparation=$package.native_path_preparation;schema_version=1;role='paired_accelerator_pulse_summary';execution_status=$(if($hostReleaseUnknown){'host_release_unconfirmed'}elseif($writerUnknown){'writer_completion_unknown'}elseif($failure){'failed'}else{'completed'});
-      data_validity=$(if($failure){'incomplete'}else{'valid'});scientific_result=$(if($failure){'NOT_EVALUATED'}elseif($DryRun){'preparation_only'}else{'diagnostic_only'});qualification='no_numerical_equivalence_GUI_or_Formal_qualification';dry_run=[bool]$DryRun;
-      particle_count=$(if($plan){$plan.particle_count}else{$null});native_executed=($nativeOperations.Count-gt0);reused_particle_solution=$reusedParticleSolution;reused_simion_baseline=$reusedBaseline;reused_simion_replay=$reusedReplay;reused_particle_exports=$reusedParticleExports;
-      failure_stage=$(if($failure){$stage}else{$null});failure_reason=$(if($failure){$failure.Exception.Message}else{$null});
-      recovery_action=$(if($hostReleaseUnknown){'inspect_host_release'}elseif($writerUnknown){'inspect_writer_completion'}elseif($failure){'inspect_preserved_stage_evidence_or_resume_finalization'}else{'none'});
-      secondary_errors=@(if($failure){foreach($key in @('host_release_error','asset_release_error','bootstrap_cleanup_error','completion_receipt_error','comsol_closeout_error')){if($failure.Exception.Data.Contains($key)){[string]$failure.Exception.Data[$key]}}});result_path=$ResultPath;phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runClock.Elapsed.TotalSeconds}
-    $outputs=@(Get-ChildItem $package.result_dir,$package.log_dir,(Join-Path $package.artifact_run_dir 'comsol'),(Join-Path $package.artifact_run_dir 'simion') -Recurse -File|ForEach-Object FullName)
-    $ownerContext.session=$capacity
-    try{$outcome=Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status $status -Summary $summary -OutputPaths $outputs `
-      -WriterCompletion @{operations=@($nativeOperations|ForEach-Object{$_});resource_releases=@($resourceReleases|ForEach-Object{$_})} `
-      -WritersStopped (-not$writerUnknown) -OriginalFailure $failure;Write-Output $outcome}catch{if($failure){$failure.Exception.Data['finalization_error']=$_}else{$failure=$_}}
-  }
+  if(-not$failure-and$writerUnknown){try{throw 'Paired pulse writer completion or host release is unconfirmed.'}catch{$failure=$_}}
+  if(-not$writerUnknown){try{Register-PulseInputs}catch{if($failure){$failure.Exception.Data['input_binding_error']=$_}else{$failure=$_}}}
+  $phaseTimings[$stage]=[double]$stageClock.Elapsed.TotalSeconds
+  $summary=@{native_path_preparation=$package.native_path_preparation;schema_version=1;role='paired_accelerator_pulse_summary';execution_status=$(if($hostReleaseUnknown){'host_release_unconfirmed'}elseif($writerUnknown){'writer_completion_unknown'}elseif($failure){'failed'}else{'completed'});
+    data_validity=$(if($failure){'incomplete'}else{'valid'});scientific_result=$(if($failure){'NOT_EVALUATED'}elseif($DryRun){'preparation_only'}else{'diagnostic_only'});qualification='no_numerical_equivalence_GUI_or_Formal_qualification';dry_run=[bool]$DryRun;
+    particle_count=$(if($plan){$plan.particle_count}else{$null});native_executed=($nativeOperations.Count-gt0);reused_particle_solution=$reusedParticleSolution;reused_simion_baseline=$reusedBaseline;reused_simion_replay=$reusedReplay;reused_particle_exports=$reusedParticleExports;
+    failure_stage=$(if($failure){$stage}else{$null});failure_reason=$(if($failure){$failure.Exception.Message}else{$null});
+    recovery_action=$(if($hostReleaseUnknown){'inspect_host_release'}elseif($writerUnknown){'inspect_writer_completion'}elseif($failure){'inspect_preserved_stage_evidence'}else{'none'});
+    secondary_errors=@(if($failure){foreach($key in @('host_release_error','asset_release_error','input_binding_error','completion_receipt_error','comsol_closeout_error')){if($failure.Exception.Data.Contains($key)){[string]$failure.Exception.Data[$key]}}});phase_timings_seconds=$phaseTimings;total_elapsed_seconds=$runClock.Elapsed.TotalSeconds}
+  Write-RunJson -Path (Join-Path $package.result_dir 'paired_pulse_summary.json') -Depth 100 -Value $summary
+  Write-RunJson -Path (Join-Path $package.result_dir 'paired_pulse_native_completion.json') -Depth 100 -Value @{operations=@($nativeOperations|ForEach-Object{$_});resource_releases=@($resourceReleases|ForEach-Object{$_})}
   }finally{Restore-RunEnvironment -Names $pathEnvironmentNames -Snapshot $savedPathEnvironment}
 }
 if($failure){throw $failure}

@@ -362,8 +362,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
     def test_joint_finalization_owners_freeze_the_existing_public_adapter(self) -> None:
         entries = {item["source_repo_path"]: set(item["consumers"])
                    for group in load(INVENTORY)["providers"] for item in group["files"]}
-        self.assertEqual(entries["src/msplatform/workflows/resources/run_artifact_workflow.ps1"],
-                         {"oa_mr", "paired_accelerator_pulse"})
+        self.assertEqual(entries["src/msplatform/workflows/resources/run_artifact_workflow.ps1"], {"oa_mr"})
         self.assertNotIn("common/resource_budget_support.ps1", entries)
         self.assertNotIn("common/host_execution_lease.ps1", entries)
 

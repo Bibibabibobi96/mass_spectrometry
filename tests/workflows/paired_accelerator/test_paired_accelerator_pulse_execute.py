@@ -1,9 +1,7 @@
 """Managed pulse owner regression; vendor boundaries use explicit inert files."""
 from __future__ import annotations
 
-import ast
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,11 +9,10 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from tests.workflows.paired_accelerator import test_paired_accelerator_pulse_preparation as preparation_tests
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER = ROOT / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1'
+OWNER = ROOT / 'src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1'
 
 
 def selected_python(root, package_root):
@@ -30,13 +27,6 @@ def selected_python(root, package_root):
 
 
 class PairedPulseOwnerTests(unittest.TestCase):
-    def test_default_root_uses_selected_installed_package_not_package_ancestors(self):
-        source = OWNER.read_text(encoding='utf-8')
-        self.assertIn("[string]$RepoRoot=''", source)
-        self.assertIn("$packageRootText=& $Python -I -B", source)
-        self.assertIn("else{(Get-Location).Path}", source)
-        self.assertNotIn("Split-Path -Parent (Split-Path -Parent $packageRoot)}", source)
-
     def test_baseline_reuse_rebinds_ancestor_outputs_from_hashtable_cases(self):
         script=r'''param($Owner)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
@@ -93,179 +83,66 @@ exit 0
                     cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=30)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
-    def capacity_isolated_owner(self, root):
-        """Startup capacity admission is inert; lease and lifecycle operations remain real."""
-        source=OWNER.read_text(encoding='utf-8')
-        package_assignment='$packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)'
-        self.assertEqual(source.count(package_assignment),1)
-        source=source.replace(package_assignment,f"$packageRoot='{(ROOT/'src/msplatform').as_posix()}'")
-        # dependencies.ps1 reloads the public capacity adapter. Install the
-        # fixture after that import so host disk policy stays outside this test.
-        boundary="$ArtifactRoot=[string]$pathContext.artifact_root"
-        self.assertEqual(source.count(boundary),1)
-        owner=root/'inert_capacity_owner.ps1'
-        owner.write_text(source.replace(boundary,boundary+"\nfunction Invoke-ArtifactCapacityGate { Write-Host 'TEST_CAPACITY_ADMISSION=ISOLATED'; [pscustomobject]@{satisfied_after_apply=$true} }"),
-            encoding='utf-8',newline='\n')
-        return owner
-
     def invoke(self, arguments: list[str], *, timeout: int = 180):
         return subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', *arguments], cwd=ROOT,
             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, check=False)
 
     def test_native_authorization_fails_before_run_or_vendor(self):
+        from unittest.mock import patch
+        from msplatform.storage import ArtifactStore
+        from msplatform.workflows.paired_accelerator_pulse import store_workflow
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             request = root / 'request.json'
             request.write_text('{}')
-            result = self.invoke(['-File', str(OWNER), '-Request', str(request), '-ArtifactRoot', str(root / 'artifacts')])
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('requires SolverAuthorized', result.stderr)
-            self.assertFalse((root / 'artifacts').exists())
+            store = ArtifactStore(root / 'store')
+            with patch.object(store_workflow, 'standalone_native_store') as native:
+                with self.assertRaisesRegex(ValueError, 'requires SolverAuthorized'):
+                    store_workflow.run_paired_pulse_comparison(None, artifact_store=store,
+                        request_path=request, run_id='20261026_060000__test__python__paired-pulse-auth',
+                        committed_new_bytes=1024)
+            native.assert_not_called()
 
     def test_public_dry_run_freezes_selected_source_without_native_payloads(self):
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        from msplatform.storage import ArtifactStore
+        from msplatform.workflows.paired_accelerator_pulse.store_workflow import run_paired_pulse_comparison
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            request, _, _, _ = preparation_tests.PairedPulsePreparationTests().fixture(root)
-            artifacts = root / 'artifacts'
-            artifacts.mkdir()
-            initialize_capacity_ledger(artifacts, objects=[])
-            run_id = '20261026_060001__test__python__paired-pulse-owner'
+            (root / 'fixture').mkdir()
+            request, _, _, _ = preparation_tests.PairedPulsePreparationTests().fixture(root / 'fixture')
             python = selected_python(root, ROOT / 'src/msplatform')
-            result = self.invoke(['-File', str(self.capacity_isolated_owner(root)), '-Request', str(request), '-DryRun',
-                '-ArtifactRoot', str(artifacts), '-Python', str(python), '-RunId', run_id,'-RepoRoot',str(ROOT)])
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('TEST_CAPACITY_ADMISSION=ISOLATED', result.stdout)
-            run = artifacts / 'assemblies/instrument_assembly/runs' / run_id
-            summary = json.loads((run / 'summary.json').read_text())
+            simion = root / 'simion.exe'
+            simion.write_bytes(b'inert executable identity; never launched')
+            context = ExecutionContext(workspace=root / 'workspace', python_executable=python,
+                powershell_executable=Path(shutil.which('pwsh')), tools={'simion': simion},
+                host_state_path=root / 'host.sqlite3', policy_path=resource_path('host_resource_policy.json'),
+                execution_root=root / 'aliases')
+            store = ArtifactStore(root / 'store')
+            run_id = '20261026_060001__test__python__paired-pulse-store'
+            result = run_paired_pulse_comparison(context, artifact_store=store, request_path=request,
+                run_id=run_id, committed_new_bytes=256 * 1024**2, dry_run=True, repository_root=ROOT)
+            self.assertEqual(result['status'], 'success')
+            stage = store.asset_status(result['native_stage_asset_ids'][0])
+            run = Path(stage['path']) / 'runs' / run_id
+            summary = json.loads((run / 'summary.json').read_text(encoding='utf-8-sig'))
             self.assertEqual(summary['particle_count'], 100)
             self.assertFalse(summary['native_executed'])
+            self.assertEqual(summary['scientific_result'], 'preparation_only')
             self.assertEqual(json.loads((run / 'run_manifest.json').read_text())['status'], 'success')
             plan = json.loads((run / 'inputs/pulse/paired_accelerator_pulse_plan.json').read_text())
             self.assertEqual(plan['selected_particle_ids'], list(range(100, 0, -1)))
             self.assertTrue(Path(plan['source_csv']['path']).is_file())
             self.assertFalse(any(run.rglob('*.mph')))
             self.assertFalse(any(run.rglob('*.pa')))
-            # Metadata-only TEST_ONLY member: this is not a native field.
-            publication = json.loads(Path(plan['input_records']['simion_field_publication']['path']).read_text())
-            generation = Path(publication['generation_directory'])
-            generation.mkdir()
-            (generation / 'cache_manifest.json').write_text(json.dumps(dict(files=[
-                dict(name='paired_static_on.pa', bytes=1, sha256='A' * 64)])))
             frozen = run / 'inputs/runtime_snapshot'
             installed_adapter = frozen / 'src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua'
             self.assertEqual(installed_adapter.read_bytes(), (ROOT / 'src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua').read_bytes())
+            controller = frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1'
+            self.assertEqual(controller.read_bytes(), OWNER.read_bytes())
+            self.assertFalse((frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1').exists())
             self.assertFalse((frozen / 'projects/single_reflection_oa_tof_mass_analyzer/simion/paired_accelerator_pulse.lua').exists())
-            worker = root / 'test_only_worker_planning'
-            (worker / 'inputs').mkdir(parents=True)
-            (worker / 'results').mkdir()
-            environment = dict(os.environ)
-            from msplatform.execution.inputs import python_import_roots
-
-            environment['PYTHONPATH'] = os.pathsep.join(python_import_roots(frozen))
-            extractor = root / 'inline_python_imports.ps1'
-            extractor.write_text(r'''param($Owner)
-$tokens=$null;$errors=$null
-$ownerAst=[Management.Automation.Language.Parser]::ParseFile($Owner,[ref]$tokens,[ref]$errors)
-if($errors.Count){throw ($errors|Out-String)}
-$strings=@($ownerAst.FindAll({param($node)
- $node-is[Management.Automation.Language.StringConstantExpressionAst]-or
- $node-is[Management.Automation.Language.ExpandableStringExpressionAst]
-},$true)|ForEach-Object Value)
-ConvertTo-Json -InputObject $strings -Compress -Depth 4
-''', encoding='utf-8', newline='\n')
-            extracted = self.invoke(['-File', str(extractor), str(OWNER)])
-            self.assertEqual(extracted.returncode, 0, extracted.stdout + extracted.stderr)
-            imports = set()
-            for code in json.loads(extracted.stdout):
-                try:
-                    tree = ast.parse(code)
-                except SyntaxError:
-                    continue
-                imports.update(ast.unparse(node) for node in ast.walk(tree)
-                    if isinstance(node, ast.Import) or isinstance(node, ast.ImportFrom) and node.level == 0)
-            self.assertIn('from msplatform.backends.simion.pa_family_cache import validate_pa_family_cache_generation', imports)
-            imported = subprocess.run([sys.executable, '-B', '-s', '-c', '\n'.join(sorted(imports)) + '\n' +
-                'import sys\nfrom pathlib import Path\n'
-                'import msplatform.contracts.particle_physics as physics\n'
-                'assert Path(physics.__file__).resolve().is_relative_to(Path.cwd().resolve() / "src"), physics.__file__\n'
-                'for name,module in list(sys.modules.items()):\n'
-                ' if name.startswith(("common.","integrations.","projects.","msplatform")) and getattr(module,"__file__",None):\n'
-                '  assert Path(module.__file__).resolve().is_relative_to(Path.cwd().resolve()), name\n'
-                'print("FROZEN_OWNER_INLINE_IMPORTS=PASS")\n'], cwd=frozen, env=environment,
-                capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
-            self.assertEqual(imported.returncode, 0, imported.stdout + imported.stderr)
-            self.assertIn('FROZEN_OWNER_INLINE_IMPORTS=PASS', imported.stdout)
-            arguments = ['--run', str(worker), '--phase', 'pulse', '--plan', str(run / 'inputs/pulse/paired_accelerator_pulse_plan.json'),
-                '--code-root', str(frozen), '--field-pa', str(generation / 'paired_static_on.pa'),
-                '--seed-iob', str(frozen / 'src/msplatform/backends/simion/resources/1_instance_seed.iob')]
-            scheduled = subprocess.run([sys.executable, '-B', '-s', '-m',
-                'msplatform.workflows.paired_accelerator_pulse.runtime', 'prepare-dispatch', *arguments],
-                cwd=frozen, env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
-            self.assertEqual(scheduled.returncode, 0, scheduled.stdout + scheduled.stderr)
-            request_path = json.loads(scheduled.stdout)['dispatch_request_path']
-            dispatch = worker / 'results/test_only_dispatch.json'
-            scheduler = subprocess.run([sys.executable, '-B', '-s', '-m', 'msplatform.execution.simion_dispatch',
-                '--request', request_path, '--output', str(dispatch), '--available-memory-bytes', str(8 * 1024**3),
-                '--total-physical-memory-bytes', str(16 * 1024**3), '--logical-processors', '4'],
-                cwd=frozen, env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
-            self.assertEqual(scheduler.returncode, 0, scheduler.stdout + scheduler.stderr)
-            materialized = subprocess.run([sys.executable, '-B', '-s', '-m',
-                'msplatform.workflows.paired_accelerator_pulse.runtime', 'materialize-batches', *arguments,
-                '--batch-plan', str(dispatch)], cwd=frozen, env=environment, capture_output=True,
-                text=True, encoding='utf-8', timeout=60, check=False)
-            self.assertEqual(materialized.returncode, 0, materialized.stdout + materialized.stderr)
-            prepared = json.loads(materialized.stdout)
-            self.assertEqual(prepared['coverage'], 'initial_formal_batch_only')
-            self.assertEqual(prepared['batches'][0]['expected_particle_ids'][0], 100)
-            self.assertFalse(Path(prepared['batches'][0]['iob_path']).exists())
-            analysis_import = subprocess.run([sys.executable, '-B', '-s', '-c',
-                'from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse;from msplatform.workflows.paired_accelerator_pulse.runtime import load_completed_pulse_stages,materialize_simion_continuation;print("FROZEN_ANALYSIS_AND_RECOVERY_IMPORT=PASS")'],
-                cwd=frozen, env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60, check=False)
-            self.assertEqual(analysis_import.returncode, 0, analysis_import.stdout + analysis_import.stderr)
-
-    def test_external_site_packages_freezes_and_prepares_without_workspace_sources(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'fixture').mkdir()
-            request, _, _, _ = preparation_tests.PairedPulsePreparationTests().fixture(root / 'fixture')
-            package_root = root / 'installation/Lib/site-packages/msplatform'
-            shutil.copytree(ROOT / 'src/msplatform', package_root)
-            owner = package_root / 'workflows/resources/paired_accelerator_pulse.ps1'
-            source = OWNER.read_text(encoding='utf-8')
-            boundary = ". (Join-Path $packageRoot 'execution/resources/dependencies.ps1')"
-            owner.write_text(source.replace(boundary, boundary + "\nfunction Invoke-ArtifactCapacityGate { [pscustomobject]@{satisfied_after_apply=$true} }"),
-                encoding='utf-8', newline='\n')
-            workspace = root / 'workspace'
-            workspace.mkdir()
-            python = selected_python(root, package_root)
-            artifacts = root / 'artifacts'
-            artifacts.mkdir()
-            initialize_capacity_ledger(artifacts, objects=[])
-            run_id = '20261026_060002__test__python__paired-pulse-external-package'
-            result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(owner),
-                '-Request', str(request), '-DryRun', '-ArtifactRoot', str(artifacts),
-                '-Python', str(python), '-RunId', run_id], cwd=workspace,
-                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240, check=False)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertFalse((workspace / 'src').exists())
-            run = artifacts / 'assemblies/instrument_assembly/runs' / run_id
-            self.assertEqual(json.loads((run / 'run_manifest.json').read_text())['status'], 'success')
-            snapshot = run / 'inputs/runtime_snapshot/src/msplatform'
-            self.assertEqual((snapshot / 'workflows/resources/paired_accelerator_pulse.ps1').read_bytes(), owner.read_bytes())
-            self.assertTrue((run / 'inputs/pulse/paired_accelerator_pulse_plan.json').is_file())
-            self.assertFalse(any(run.rglob('dependency_source_view')))
-
-            selected = package_root / 'execution/resources/payload_file_support.ps1'
-            fallback = workspace / 'src/msplatform/execution/resources/payload_file_support.ps1'
-            fallback.parent.mkdir(parents=True)
-            fallback.write_bytes(selected.read_bytes())
-            selected.unlink()
-            rejected = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(owner),
-                '-Request', str(request), '-DryRun', '-ArtifactRoot', str(artifacts), '-Python', str(python),
-                '-RunId', '20261026_060003__test__python__paired-pulse-missing-core'], cwd=workspace,
-                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240, check=False)
-            self.assertNotEqual(rejected.returncode, 0)
-            self.assertIn('Frozen payload byte resource is unavailable', rejected.stderr)
 
     def test_predecessor_reuses_completed_stages_and_only_runs_missing_fly(self):
         script = r'''param($Owner,$PublicRepo,$Python,$Root,$Completed)
@@ -300,7 +177,7 @@ $null=New-Item -ItemType Directory -Path (Join-Path $Root 'predecessor')
 $PredecessorManifest=Join-Path $Root 'predecessor/run_manifest.json';[IO.File]::WriteAllText($PredecessorManifest,'{"TEST_ONLY":true}')
 $configPath=Join-Path $run 'run_config.json';Write-RunJson -Path $configPath -Value @{inputs=@{}}
 $package=@{python=$Python;execution_alias=$null;execution_path_capacity=$null;native_path_preparation=@{calls=0;elapsed_seconds=0.;transport_bytes=0};run_dir=$run;artifact_run_dir=$run;input_dir=(Join-Path $run inputs);result_dir=(Join-Path $run results);log_dir=(Join-Path $Root 'removed_execution_alias/logs');run_config=$configPath}
-$plan=@{model=@{path=$staticModelPath};input_records=@{simion_field_publication=@{path=$publication}}}
+$plan=@{model=@{path=$staticModelPath;bytes=(Get-Item $staticModelPath).Length;sha256=(Get-FileHash $staticModelPath -Algorithm SHA256).Hash};input_records=@{simion_field_publication=@{path=$publication}}}
 $planPath=Join-Path $run 'inputs/plan.json'
 $frozen=@{execution_root=$PublicRepo};$capacity=@{lease_id='TEST_ONLY';owner='TEST_ONLY'};$lease=@{token='TEST_ONLY'}
 $pathContext=@{host_resource_state_path=(Join-Path $Root 'host.json')}
@@ -320,7 +197,7 @@ function Invoke-PulsePython {
   $baseline=$null;$replay=$null;$particle=$null;$exports=$null
   if($Completed-ne'cpt_only'){$baseline=@{collection=@{path=$priorResults};samples=@{path=$priorResults};logs=@();workbench=@{path=$oldWorkbench};dispatch=@{path=$oldDispatch};field=@{path=(Join-Path $generation 'paired_static_on.pa');cache_key='TEST_ONLY_CACHE_IDENTITY';generation_directory=$generation}}}
   if($Completed-in@('simion_done','all_done','analysis_only')){$replay=@{comparison=@{path=$priorResults};samples=@{path=$priorResults};logs=@()}}
-  if($Completed-in@('cpt_only','all_done','analysis_only')){$particle=@{path=$nativeModelPath}}
+  if($Completed-in@('cpt_only','all_done','analysis_only')){$particle=@{path=$nativeModelPath;bytes=(Get-Item $nativeModelPath).Length;sha256=(Get-FileHash $nativeModelPath -Algorithm SHA256).Hash}}
   if($Completed-eq'analysis_only'){$exports=@{particles=@{path=$priorResults};initial=@{path=$priorResults};native_facts=@{path=$priorResults};plan=@{path=$configPath}}}
   return @{particle_model=$particle;particle_exports=$exports;simion_baseline=$baseline;simion_replay=$replay}
  }

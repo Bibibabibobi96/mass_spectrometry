@@ -1,1 +1,1 @@
-"""Paired accelerator pulse preparation and native-consumer helpers."""
+"""Paired accelerator pulse preparation, native helpers and Store workflow."""

@@ -151,14 +151,15 @@ ExecutionContext 和 ArtifactStore；Python 只组合一次 `standalone_native_s
 内部 controller 保留 Fast Adjust、整批恢复、GUI、源/场/粒子身份和分段／连续语义。它不是通用
 `msplatform run` 的别名，也不把该独立组合声明为公共原出生 tracing 已覆盖的能力。
 
-共同静态场比较使用 [Store 公共 API](INTEGRATION.md#当前-paired-静态场-store-入口)：
+共同静态场比较使用 [Store 公共 API](INTEGRATION.md#当前-paired-静态场脉冲-store-入口)：
 `run_paired_static_comparison(context, artifact_store=..., request_path=..., run_id=..., committed_new_bytes=...)`。
 它支持新求解、受保护的已保存解原位采样、同边值问题同采样点的已完成样本复用，及有完整 writer/host
 证据的 Store failed prepared 模型原位重开。`recover_paired_static_publication` 只恢复已有终态发布。
 经验证的历史平面成功借用链同时保护消费者与原成功来源；缺 writer completion 的历史失败资产、
-未认证借用链和中断状态不会自动获准。有限脉冲研究仍使用
-[脉冲入口](../src/msplatform/workflows/resources/paired_accelerator_pulse.ps1)。这些能力的软件惰性测试
-不代表商业原生求解、联合飞行或数值准确度已获资格。
+未认证借用链和中断状态不会自动获准。有限脉冲研究使用同一节登记的
+`run_paired_pulse_comparison`；可选 `predecessor_manifest` 只消费显式父 run 的已完成阶段和完整批。
+`recover_paired_pulse_stage` 与 `recover_paired_pulse_publication` 分别重放已有 stage／父 run 的终态发布，
+不重新准备、求解或飞行。这些能力的软件惰性测试不代表商业原生求解、联合飞行或数值准确度已获资格。
 
 ## 当前文本绑定编译
 
