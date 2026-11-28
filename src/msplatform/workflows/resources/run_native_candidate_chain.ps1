@@ -38,7 +38,8 @@ param(
   [string]$ContractPath='',
   [string]$RunId='',
   [string]$SimionExe='',
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 # Thin fail-fast orchestration only.  Physics, solver execution, source
@@ -82,7 +83,6 @@ $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_pat
 $workpointRunner=Join-Path $workflowResources 'run_downstream_workpoint_iteration.ps1'
 $sourceRunner=Join-Path $workflowResources 'run_publish_bunch_source.ps1'
 $screeningRunner=Join-Path $workflowResources 'run_native_corridor_bunch_screening.ps1'
-$diagnosticRunner=Join-Path $workflowResources 'run_source_z_energy_timing_diagnostic.ps1'
 $analysisModule='msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic'
 $focusFallbackSources=@{}
 $staticFieldMode=-not[string]::IsNullOrWhiteSpace($FieldProviderRequestPath)
@@ -638,9 +638,8 @@ function Resolve-ScreeningFieldBinding {
   }
   $summary=Get-Content -LiteralPath (Join-Path $providerRun 'summary.json') -Raw|ConvertFrom-Json -AsHashtable
   if($summary.status-ne'success'-or-not$summary.field_binding){throw 'TE1 field provider did not publish a usable field; flight blocked.'}
+  Protect-MrtofCandidateSourceRun -RunPath $providerRun
   if($offsetKey){
-    $protection=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @($providerRun)
-    $script:capacitySession=$protection.session
     $produced=Get-Content -LiteralPath $summary.field_binding -Raw|ConvertFrom-Json -AsHashtable
     # A composed P/S point names its fixed offset; never cache the candidate
     # itself as an incremental base. The ordinary offset has no materialization.
@@ -761,6 +760,7 @@ function Resolve-DetectorFocusSample {
 function Invoke-Diagnostic {
   param([Parameter(Mandatory)][string]$Stage,[Parameter(Mandatory)][string]$FlightManifest)
   $flightRun=Split-Path -Parent $FlightManifest
+  Protect-MrtofCandidateSourceRun -RunPath $flightRun
   $manifestData=Get-Content -LiteralPath $FlightManifest -Raw|ConvertFrom-Json -Depth 100
   if($manifestData.status-ne'success'-or$manifestData.project-ne'instrument_assembly'-or
     $manifestData.mode-ne'oa_mr'){
@@ -776,14 +776,37 @@ function Invoke-Diagnostic {
     }
     return $standardPath
   }
-  # Historical completed flights without the standard output retain the
-  # original governed post-analysis path; a corrupt bound output never retries.
+  # Historical completed flights without the standard output use the same
+  # scientific analyzer inside this candidate Store stage; no second run owner.
   $childId=New-StageRunId -Activity analysis -Scope python -Subject "mrtof-$Stage-diagnostic"
-  & $diagnosticRunner -FlightRunPath $flightRun -RunId $childId -PythonExe $python `
-    -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot|Out-Host
-  $childRun=Join-Path $artifactRoot "runs\$childId"
-  $null=Assert-Manifest -RunPath $childRun -Status success -Mode source_z_energy_timing_diagnostic
-  return Join-Path $childRun 'results\source_z_energy_timing_diagnostic.json'
+  $sourceObservation=Get-Content -LiteralPath (Join-Path $flightRun 'results\two_prism_trial_observation.json') `
+    -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $particleCount=[int]$sourceObservation.cohort_analysis.expected_particle_count
+  if($particleCount-le1){throw 'Flight source must contain N>1 particles.'}
+  $frozenManifest=Copy-VerifiedRunInput -Source $FlightManifest `
+    -Destination (Join-Path $package.input_dir ($childId+'_flight_run_manifest.json'))
+  $configuration=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $configuration.inputs[$childId+'_flight_run_manifest']=$frozenManifest
+  $configuration.parameters[$childId+'_source_z_diagnostic']=[ordered]@{
+    lifecycle_stage='frozen_source_z_energy_timing_diagnostic';source_run_directory=$flightRun
+    particle_count=$particleCount;solver_execution='none';safe_exit_scope='all_expected_particles'
+    downstream_scope='all_detector_hits_with_complete_event_chain';source_or_peak_filtering='none'
+    statistical_scope='descriptive_transfer_diagnostic_only__not_causal';acceptance_threshold=$null
+  }
+  Write-RunJson -Path $package.run_config -Depth 20 -Value $configuration
+  $result=Join-Path $package.result_dir ($childId+'__source_z_energy_timing_diagnostic.json')
+  $log=Join-Path $package.log_dir ($childId+'__source_z_energy_timing_diagnostic.log')
+  Push-Location -LiteralPath $workspaceRoot
+  try{
+    & $python -I -B -m $analysisModule --run-dir $flightRun --output $result 2>&1|Tee-Object -FilePath $log
+    if($LASTEXITCODE-ne0){throw 'Source-z energy/timing analysis failed.'}
+    if(-not(Test-Path -LiteralPath $log -PathType Leaf)){[IO.File]::WriteAllText($log,'',[Text.UTF8Encoding]::new($false))}
+  }finally{Pop-Location}
+  $data=Get-Content -LiteralPath $result -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($data.status-ne'candidate_diagnostic'-or$data.cohort.particle_count-ne$particleCount){
+    throw 'Source-z energy/timing result is incomplete.'
+  }
+  return $result
 }
 
 function Read-DetectorFocusSample {
@@ -992,11 +1015,30 @@ function Read-CompletedTe1WorkpointReclosure {
   return [pscustomobject]@{run=$childRun;manifest=$manifest;handoff=$handoff}
 }
 
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot `
-  -RunId $RunId -Project $project -Mode 'native_candidate_end_to_end_chain' `
-  -Software @('SIMION 2020','Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$terminalized=$false;$failureStage='preflight';$repairedHandoff=$null;$capacitySession=$null
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$terminalized=$false;$failureStage='preflight';$repairedHandoff=$null
+$sourceGuards=[Collections.Generic.List[object]]::new()
+
+function Protect-MrtofCandidateSourceRun {
+  param([Parameter(Mandatory)][string]$RunPath)
+  $ancestor=(Resolve-Path -LiteralPath $RunPath).Path
+  [void]$sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory $ancestor))
+  $manifestPath=Join-Path $ancestor 'run_manifest.json'
+  $manifestSha=(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
+  $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8|ConvertFrom-Json
+  $records=@($manifest.outputs)+@($manifest.inputs.PSObject.Properties|ForEach-Object{$_.Value})+@($manifest.run_config)
+  $paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  [void]$paths.Add([IO.Path]::GetFullPath($manifestPath))
+  $prefix=[IO.Path]::GetFullPath($ancestor).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+  foreach($record in $records){
+    if($null-eq$record-or-not$record.path){continue}
+    $path=if([IO.Path]::IsPathRooted([string]$record.path)){[string]$record.path}else{Join-Path $ancestor ([string]$record.path)}
+    $path=[IO.Path]::GetFullPath($path)
+    if($path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-and(Test-Path -LiteralPath $path -PathType Leaf)){[void]$paths.Add($path)}
+  }
+  foreach($path in $paths){[void]$sourceGuards.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+  if((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash-ne$manifestSha){throw 'Candidate source manifest changed while acquiring guards.'}
+}
 
 function Complete-FocusResponseUnavailable {
   param(
@@ -1024,16 +1066,6 @@ function Complete-FocusResponseUnavailable {
     collection=[ordered]@{baseline=$baselineCollectionGate;focused=$null;satisfied=$false}
     center_workpoint=[ordered]@{baseline=$baselineCenterGate;focused=$null;satisfied=$false}
   })
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $script:capacitySession=$terminal.session
-  $terminalPath=Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  $outputs=@($package.summary,$startup,$terminalPath,$retention)
-  if($null-ne$repairedHandoff){$outputs+=$repairedHandoff}
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success `
-    -Software @('SIMION 2020','Python 3.11') -Outputs $outputs
   $script:terminalized=$true
   Write-Warning 'warning_focus_response_unavailable__continue_parameter_scan'
 }
@@ -1056,32 +1088,21 @@ function Complete-BaselineCollectionHardStop {
     collection=[ordered]@{baseline=$baselineCollectionGate;focused=$null;satisfied=$false}
     center_workpoint=[ordered]@{baseline=$baselineCenterGate;focused=$null;satisfied=[bool]$baselineCenterGate.passed}
   })
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $script:capacitySession=$terminal.session
-  $terminalPath=Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  $outputs=@($package.summary,$startup,$terminalPath,$retention)
-  if($null-ne$repairedHandoff){$outputs+=$repairedHandoff}
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success `
-    -Software @('SIMION 2020','Python 3.11') -Outputs $outputs
   $script:terminalized=$true
   Write-Warning 'warning_collection_below_hard_minimum__continue_parameter_scan'
 }
 try{
-  $failureStage='capacity_startup'
-  $protectedPaths=@($package.artifact_run_dir,$QualifiedWorkpointRunPath,$ContinuationRunManifest,
+  $failureStage='guard_sources'
+  $sourcePaths=@($QualifiedWorkpointRunPath,$ContinuationRunManifest,
     $BaselineEnvelopeScreeningRunPath,$BaselineScreeningRunPath,$BaselineCohortRunPath,
     $ProbeScreeningRunPath,$completedRootScreeningRuns,
     $CompletedTe1WorkpointReclosureRunPath,$ReclosedRootScreeningRunPath,$ReclosedResponseScreeningRunPath,$FinalScreeningRunPath,
     $PublishedSourceReceiptPath,$PublishedFormalSourceReceiptPath,$NativeCorridorBankRunPath,$PrismControllerPolicyPath)|
-    Where-Object{-not[string]::IsNullOrWhiteSpace([string]$_)}
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 10485760 -ProtectedPaths $protectedPaths -Owner "mrtof-native-candidate-chain:$RunId"
-  $startup=Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startup -Depth 20 -Value $capacitySession
+    Where-Object{-not[string]::IsNullOrWhiteSpace([string]$_)}|Select-Object -Unique
+  foreach($sourcePath in $sourcePaths){
+    if(Test-Path -LiteralPath $sourcePath -PathType Container){Protect-MrtofCandidateSourceRun -RunPath $sourcePath}
+    else{$resolved=(Resolve-Path -LiteralPath $sourcePath).Path;[void]$sourceGuards.Add([IO.File]::Open($resolved,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+  }
 
   $failureStage='freeze_inputs'
   $oaComponentContractFrozen=$null
@@ -1844,32 +1865,23 @@ try{
     collection=[ordered]@{baseline=$baselineCollectionGate;focused=$rootCollectionGate;satisfied=$collectionSatisfied}
     center_workpoint=[ordered]@{baseline=$baselineCenterGate;focused=$rootCenterGate;satisfied=$centerWorkpointSatisfied}
   })
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession=$terminal.session
-  $terminalPath=Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  $outputs=@($package.summary,$probeVariation,$startup,$terminalPath,$retention)+$rootVariations
-  if($null-ne$comparison){$outputs+=$comparison}
-  if($null-ne$repairedHandoff){$outputs+=$repairedHandoff}
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success `
-    -Software @('SIMION 2020','Python 3.11') -Outputs $outputs
   $terminalized=$true
   Write-Host "MRTOF_NATIVE_CANDIDATE_CHAIN=PASS RUN_ID=$RunId"
 }catch{
   if(-not$terminalized){
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-      -SummaryRole 'mrtof_native_candidate_end_to_end_chain_summary' -Reason $_.Exception.Message `
-      -Software @('SIMION 2020','Python 3.11') -Status failed -FailureStage $failureStage
+    Write-RunJson -Path $package.summary -Depth 30 -Value ([ordered]@{
+      schema_version=1;role='mrtof_native_candidate_end_to_end_chain_summary';status='failed'
+      failure_stage=$failureStage;reason=$_.Exception.Message
+    })
     $terminalized=$true
   }
   throw
 }finally{
   if(-not$terminalized-and(Test-Path -LiteralPath $package.run_config)){
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-      -SummaryRole 'mrtof_native_candidate_end_to_end_chain_summary' `
-      -Reason 'Native Candidate chain stopped before terminal publication.' `
-      -Software @('SIMION 2020','Python 3.11') -Status interrupted -FailureStage $failureStage
+    Write-RunJson -Path $package.summary -Depth 30 -Value ([ordered]@{
+      schema_version=1;role='mrtof_native_candidate_end_to_end_chain_summary';status='interrupted'
+      failure_stage=$failureStage;reason='Native Candidate chain stopped before terminal publication.'
+    })
   }
-  if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}
+  foreach($guard in $sourceGuards){$guard.Dispose()}
 }

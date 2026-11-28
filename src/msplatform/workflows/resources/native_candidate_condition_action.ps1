@@ -20,8 +20,9 @@ param(
   [Parameter(Mandatory)][string]$StoreRoot,
   [Parameter(Mandatory)][string]$PackagePath,
   [string]$SimionExe='',
-  [ValidateSet('complete','prepare','resume')][string]$Phase='complete',
+  [ValidateSet('complete','prepare','resume','finalize')][string]$Phase='complete',
   [string]$ConditionStatePath='',
+  [string]$ConditionCandidateStatePath='',
   [string]$CoverageRunManifest='',
   [string]$ContinuationRunManifest=''
 )
@@ -308,6 +309,21 @@ if([string]::IsNullOrWhiteSpace($oaGeometryProfileId)-or$oaGeometryProfileId-ne$
 $package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
 $failureStage='freeze_inputs'
 try{
+  if($Phase-eq'finalize'){
+    $candidateState=Get-Content -LiteralPath $ConditionCandidateStatePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    if($candidateState.Contains('final_summary')){
+      Write-RunJson -Path $package.summary -Depth 30 -Value $candidateState.final_summary
+      return
+    }
+    foreach($name in @('providerManifest','acceleratorReceipt','provider','slowEnergy','sourceYOffset','k','acceleratorY',
+      'stripeManifest','safeExitManifest','coverageManifest','continuationManifest','workpointManifest')){
+      if(-not$candidateState.Contains($name)){throw "Candidate condition state lacks $name."}
+      Set-Variable -Name $name -Value $candidateState[$name]
+    }
+    $candidateManifest=[string]$candidateState.candidate_manifest.path
+    $candidateSummary=$candidateState.candidate_summary
+  }
+  if($Phase-ne'finalize'){
   $frozenCondition=Copy-VerifiedRunInput -Source $conditionSource -Destination (Join-Path $package.input_dir 'condition.json')
   $frozenContext=Copy-VerifiedRunInput -Source $contextSource -Destination (Join-Path $package.input_dir 'context.json')
   $frozenOaComponentContract=Copy-VerifiedRunInput -Source $oaComponentContract -Destination (Join-Path $package.input_dir 'oa_component_contract.json')
@@ -595,14 +611,17 @@ try{
     $candidateArgs.WorkspaceRoot=$workspaceRoot;$candidateArgs.ArtifactRoot=$artifactRoot
     if($nativeRuntimeCheckpoint){$candidateArgs.NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint}
     $candidateArgs.PythonExe=$python;if($SimionExe){$candidateArgs.SimionExe=$SimionExe}
-    & (Join-Path $workflowResources 'run_native_candidate_chain.ps1') @candidateArgs|Out-Host
-    $candidateManifest=Get-RunManifest -ChildRunId $candidateId
-    $candidateSummary=Get-Content -LiteralPath (Join-Path (Split-Path -Parent $candidateManifest) 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    if($candidateSummary.status-ne'success'-or[string]::IsNullOrWhiteSpace([string]$candidateSummary.workflow_outcome)){
-      throw 'Native Candidate child did not publish a supported terminal outcome.'
-    }
+    if(-not$ConditionCandidateStatePath){throw 'Candidate Store handoff path is missing.'}
+    Write-RunJson -Path $ConditionCandidateStatePath -Depth 100 -Value ([ordered]@{
+      schema_version=1;role='mrtof_native_condition_candidate_handoff';candidate_arguments=$candidateArgs
+      providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt;provider=$provider
+      slowEnergy=$slowEnergy;sourceYOffset=$sourceYOffset;k=$k;acceleratorY=$acceleratorY
+      stripeManifest=$stripeManifest;safeExitManifest=$safeExitManifest;coverageManifest=$coverageManifest
+      continuationManifest=$continuationManifest;workpointManifest=$workpointManifest
+    })
+    return
   }
-
+  }
   $failureStage='publish'
   Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{
     schema_version=1;role='mrtof_native_candidate_single_condition_summary';status='success'

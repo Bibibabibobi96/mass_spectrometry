@@ -158,26 +158,35 @@ def _powershell_action(session, *, operation_id: str, script: Path, arguments: M
 
 def _child_records(arguments: Mapping[str, Any]) -> list[dict]:
     records = []
+
+    def add(value):
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                add(item)
+        elif isinstance(value, (str, Path)) and value:
+            path = Path(value)
+            if path.is_file():
+                records.append(file_record(path.resolve(), 'required_evidence'))
+
     for value in arguments.values():
-        if not isinstance(value, (str, Path)) or not value:
-            continue
-        path = Path(value)
-        if path.is_file():
-            records.append(file_record(path.resolve(), 'required_evidence'))
+        add(value)
     return _unique_records(records)
 
 
-def _run_prism_child(context: ExecutionContext, *, artifact_store: ArtifactStore, script_name: str,
+def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore, script_name: str,
                      mode: str, run_id: str, arguments: Mapping[str, Any], policy: Mapping[str, Any],
                      retention: Mapping[str, Any], limits: Mapping[str, Any], committed_new_bytes: int) -> dict:
     scope = current_managed_native_store()
     if scope is None or scope['store'] is not artifact_store:
-        raise ValueError('MR prism children require the active condition Store scope')
+        raise ValueError('MR scientific children require the active condition Store scope')
     script = _resource(script_name)
     records = _child_records(arguments)
-    operation = 'coverage_action' if mode.endswith('coverage') else 'continuation_action'
+    operation = ('candidate_action' if mode == 'native_candidate_end_to_end_chain'
+                 else 'coverage_action' if mode.endswith('coverage') else 'continuation_action')
+    software = (['SIMION 2020', 'Python 3.11'] if operation == 'candidate_action'
+                else ['Python 3.11', 'SciPy'])
     return run_managed_stage(context, descriptor=dict(project=_PROJECT, mode=mode,
-        software=['Python 3.11', 'SciPy']), run_id=run_id,
+        software=software), run_id=run_id,
         payload=dict(store_managed=True, scientific_child=mode), committed_new_bytes=committed_new_bytes,
         commitment_inputs=[policy, file_record(script, 'required_evidence'), *records], retention=retention,
         expected_operation_ids=[operation], operation_dependencies={},
@@ -194,20 +203,16 @@ def _forbidden_context_arguments(document: Mapping[str, Any], forbidden: set[str
         raise ValueError('Condition context may not override orchestrator argument: '+', '.join(overlap))
 
 
-def _condition_action(session, *, context: ExecutionContext, artifact_store: ArtifactStore,
-                      script: Path, arguments: Mapping[str, Any], limits: Mapping[str, Any],
-                      source_records: list[dict], policy: Mapping[str, Any], retention: Mapping[str, Any],
-                      committed_new_bytes: int, phased_prism: bool) -> dict:
-    if not phased_prism:
-        summary = _invoke_powershell(session, operation_id='condition_action', script=script,
-            arguments=arguments, limits=limits, source_records=source_records)
-        return _action_result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success')
-    state_path = session.declare_file(session.input_dir/'condition_prism_handoff.json', 'required_evidence')
-    prepare = dict(arguments, Phase='prepare', ConditionStatePath=state_path)
+def _run_prism_sequence(session, *, context: ExecutionContext, artifact_store: ArtifactStore,
+                        script: Path, arguments: Mapping[str, Any], limits: Mapping[str, Any],
+                        source_records: list[dict], policy: Mapping[str, Any], retention: Mapping[str, Any],
+                        committed_new_bytes: int, state_path: Path, candidate_state_path: Path) -> dict:
+    prepare = dict(arguments, Phase='prepare', ConditionStatePath=state_path,
+                   ConditionCandidateStatePath=candidate_state_path)
     summary = _invoke_powershell(session, operation_id='condition_prepare', script=script,
         arguments=prepare, limits=limits, source_records=source_records)
     if summary.get('status') == 'failed':
-        return _action_result(session, summary, 'failed')
+        return summary
     state = _read_json(state_path)
     condition_document = _read_json(Path(arguments['ContextPath']))
     stamp = str(arguments['RunId']).split('__', 1)[0]
@@ -220,17 +225,15 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
         FixedMirrorStripeRunManifest=state['stripeManifest'],
         AcceleratorExitRunManifest=state['safeExitManifest'], ContractPath=state['conditionContract'],
         RunId=stamp+'__analysis__python__mrtof-condition-prism-coverage', PythonExe=context.python_executable)
-    coverage = _run_prism_child(context, artifact_store=artifact_store,
+    coverage = _run_store_child(context, artifact_store=artifact_store,
         script_name='two_prism_segmented_coverage_action.ps1',
         mode='two_prism_segmented_voltage_branch_coverage', run_id=coverage_arguments['RunId'],
         arguments=coverage_arguments, policy=policy, retention=retention, limits=limits,
         committed_new_bytes=committed_new_bytes)
     if coverage['status'] != 'success':
-        summary = dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
+        return dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
             status='failed', failure_stage='pair_specific_coverage',
             reason=_read_json(Path(coverage['run_directory'])/'summary.json').get('reason', 'Coverage child failed'))
-        write_json_atomic(session.artifact_run_dir/'summary.json', summary)
-        return _action_result(session, summary, 'failed')
     continuation_arguments = dict(condition_document['continuation_arguments'])
     _forbidden_context_arguments(continuation_arguments, {
         'CoverageRunManifest', 'ExpectedTopologySignatureSha256', 'SolveMode', 'InitialP1V',
@@ -238,22 +241,70 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
         'P2MaximumV', 'RunId', 'WorkspaceRoot', 'ArtifactRoot', 'PythonExe'})
     continuation_arguments.update(CoverageRunManifest=coverage['manifest']['path'],
         RunId=stamp+'__analysis__python__mrtof-condition-prism-continuation', PythonExe=context.python_executable)
-    continuation = _run_prism_child(context, artifact_store=artifact_store,
+    continuation = _run_store_child(context, artifact_store=artifact_store,
         script_name='two_prism_segmented_continuation_action.ps1',
         mode='two_prism_segmented_voltage_branch_continuation', run_id=continuation_arguments['RunId'],
         arguments=continuation_arguments, policy=policy, retention=retention, limits=limits,
         committed_new_bytes=committed_new_bytes)
     if continuation['status'] != 'success':
-        summary = dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
+        return dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
             status='failed', failure_stage='pair_specific_continuation',
             reason=_read_json(Path(continuation['run_directory'])/'summary.json').get('reason', 'Continuation child failed'))
-        write_json_atomic(session.artifact_run_dir/'summary.json', summary)
-        return _action_result(session, summary, 'failed')
     resume = dict(arguments, Phase='resume', ConditionStatePath=state_path,
+        ConditionCandidateStatePath=candidate_state_path,
         CoverageRunManifest=coverage['manifest']['path'], ContinuationRunManifest=continuation['manifest']['path'])
-    summary = _invoke_powershell(session, operation_id='condition_resume', script=script,
+    return _invoke_powershell(session, operation_id='condition_resume', script=script,
         arguments=resume, limits=limits, source_records=[*source_records,
             file_record(state_path, 'required_evidence'), coverage['manifest'], continuation['manifest']])
+
+
+def _condition_action(session, *, context: ExecutionContext, artifact_store: ArtifactStore,
+                      script: Path, arguments: Mapping[str, Any], limits: Mapping[str, Any],
+                      source_records: list[dict], policy: Mapping[str, Any], retention: Mapping[str, Any],
+                      committed_new_bytes: int, phased_prism: bool) -> dict:
+    needs_candidate = not arguments.get('CandidateReuseRunManifest')
+    candidate_state_path = session.declare_file(
+        session.input_dir/'condition_candidate_handoff.json', 'required_evidence')
+    if phased_prism:
+        state_path = session.declare_file(session.input_dir/'condition_prism_handoff.json', 'required_evidence')
+        summary = _run_prism_sequence(session, context=context, artifact_store=artifact_store,
+            script=script, arguments=arguments, limits=limits, source_records=source_records,
+            policy=policy, retention=retention, committed_new_bytes=committed_new_bytes,
+            state_path=state_path, candidate_state_path=candidate_state_path)
+    else:
+        complete = dict(arguments, Phase='complete', ConditionCandidateStatePath=candidate_state_path)
+        summary = _invoke_powershell(session, operation_id='condition_action', script=script,
+            arguments=complete, limits=limits, source_records=source_records)
+    if summary.get('status') == 'failed':
+        write_json_atomic(session.artifact_run_dir/'summary.json', summary)
+        return _action_result(session, summary, 'failed')
+    if not needs_candidate:
+        return _action_result(session, summary, 'success')
+    if not candidate_state_path.is_file():
+        write_json_atomic(candidate_state_path, dict(final_summary=summary))
+    else:
+        candidate_state = _read_json(candidate_state_path)
+        candidate_arguments = dict(candidate_state['candidate_arguments'])
+        candidate = _run_store_child(context, artifact_store=artifact_store,
+            script_name='run_native_candidate_chain.ps1', mode='native_candidate_end_to_end_chain',
+            run_id=candidate_arguments['RunId'], arguments=candidate_arguments, policy=policy,
+            retention=retention, limits=limits, committed_new_bytes=committed_new_bytes)
+        candidate_summary = _read_json(Path(candidate['run_directory'])/'summary.json')
+        if (candidate['status'] != 'success' or candidate_summary.get('status') != 'success'
+                or not candidate_summary.get('workflow_outcome')):
+            summary = dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
+                status='failed', failure_stage='native_candidate',
+                reason=candidate_summary.get('reason', 'Native Candidate child did not publish a supported terminal outcome.'))
+            write_json_atomic(session.artifact_run_dir/'summary.json', summary)
+            return _action_result(session, summary, 'failed')
+        candidate_state.update(candidate_manifest=candidate['manifest'], candidate_summary=candidate_summary)
+        write_json_atomic(candidate_state_path, candidate_state)
+    finalize = dict(arguments, Phase='finalize', ConditionCandidateStatePath=candidate_state_path)
+    records = [*source_records, file_record(candidate_state_path, 'required_evidence')]
+    if candidate_state_path.is_file() and 'candidate_manifest' in _read_json(candidate_state_path):
+        records.append(_read_json(candidate_state_path)['candidate_manifest'])
+    summary = _invoke_powershell(session, operation_id='condition_finalize', script=script,
+        arguments=finalize, limits=limits, source_records=records)
     return _action_result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success')
 
 
@@ -261,7 +312,7 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
                          condition_path: Path, context_path: Path, composition_plan_path: Path,
                          run_id: str, artifact_root: Path, local_scope_path: Path | None = None,
                          receipt_path: Path | None = None, **reuse: Any) -> dict:
-    """Run one real MR condition; prism children share its Store scope."""
+    """Run one real MR condition; prism and candidate children share its Store scope."""
     stage, policy = read_stage_policy(context, 'mr_native_condition')
     primary = _unique_paths([condition_path, context_path, composition_plan_path,
                              *([local_scope_path] if local_scope_path is not None else [])])
@@ -288,14 +339,19 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
                        for name, value in reuse.items()})
                 phased_prism = not (reuse.get('stripe_reuse_run_manifest')
                                     and reuse.get('continuation_reuse_run_manifest'))
+                needs_candidate = not reuse.get('candidate_reuse_run_manifest')
+                operations = (['condition_prepare', 'condition_resume'] if phased_prism
+                              else ['condition_action'])
+                dependencies = {'condition_resume': ['condition_prepare']} if phased_prism else {}
+                if needs_candidate:
+                    operations.append('condition_finalize')
+                    dependencies['condition_finalize'] = [operations[-2]]
                 result = run_managed_stage(context, descriptor=dict(project=_PROJECT,
                     mode='native_candidate_single_condition', software=_SOFTWARE), run_id=run_id,
                     payload=dict(store_managed=True, legacy_science_artifact_root=str(Path(artifact_root).absolute())),
                     committed_new_bytes=budget, commitment_inputs=[policy,
                         file_record(script, 'required_evidence'), *records], retention=stage['artifact_retention'],
-                    expected_operation_ids=(['condition_prepare', 'condition_resume'] if phased_prism
-                                            else ['condition_action']),
-                    operation_dependencies=({'condition_resume': ['condition_prepare']} if phased_prism else {}),
+                    expected_operation_ids=operations, operation_dependencies=dependencies,
                     action=partial(_condition_action, context=context, artifact_store=artifact_store,
                                    script=script, arguments=arguments, limits=stage['limits'],
                                    source_records=records, policy=policy, retention=stage['artifact_retention'],

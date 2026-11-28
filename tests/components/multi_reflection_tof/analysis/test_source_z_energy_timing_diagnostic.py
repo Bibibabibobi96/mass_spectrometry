@@ -1567,9 +1567,13 @@ class AutomaticAberrationOutputTests(unittest.TestCase):
 
 
 class DiagnosticRunnerResourcePolicyTests(unittest.TestCase):
-    def test_capacity_threshold_has_no_warning_override(self) -> None:
-        runner = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources/run_source_z_energy_timing_diagnostic.ps1"
-        self.assertNotIn("CapacityThresholdAction", runner.read_text(encoding="utf-8-sig"))
+    def test_diagnostic_is_internal_to_candidate_store_action(self) -> None:
+        runner = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources/run_native_candidate_chain.ps1"
+        source = runner.read_text(encoding="utf-8-sig")
+        self.assertNotIn("CapacityThresholdAction", source)
+        self.assertIn("$childId+'__source_z_energy_timing_diagnostic.json'", source)
+        self.assertNotIn("run_source_z_energy_timing_diagnostic.ps1", source)
+        self.assertFalse(runner.with_name("run_source_z_energy_timing_diagnostic.ps1").exists())
 
 
 class CandidatePolicyReferenceTests(unittest.TestCase):

@@ -39,22 +39,6 @@ CASES = {
         ),
         "forbidden": ("$GuardUs=", "simion.exe", "run_iob", "refine"),
     },
-    "source_z_timing_diagnostic": {
-        "path": "src/msplatform/workflows/resources/run_source_z_energy_timing_diagnostic.ps1",
-        "session": True,
-        "required": (
-            "[Parameter(Mandatory)][string]$FlightRunPath",
-            "Copy-VerifiedRunInput",
-            "Apply-RunArtifactRetention",
-            "source_z_energy_timing_diagnostic",
-            "terminal_plane_diagnostic=$data.terminal_plane_diagnostic",
-            "central_plane_focus_history=$data.central_plane_focus_history",
-            "solver_execution='none'",
-            "source_or_peak_filtering='none'",
-            "-RetentionClass compact",
-        ),
-        "forbidden": ("simion.exe", "run_iob_flight", "pa:refine", "Remove-Item"),
-    },
     "publish_bunch_source": {
         "path": "src/msplatform/workflows/resources/run_publish_bunch_source.ps1",
         "session": True,
@@ -125,58 +109,46 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                     with self.assertRaises(UnicodeDecodeError):
                         result.stdout.decode("utf-8")
 
-    def test_source_z_diagnostic_checks_actual_flight_identity(self) -> None:
+    def test_candidate_diagnostic_checks_actual_flight_identity(self) -> None:
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 is required for the production identity regression")
-        source = (PROJECT.parents[3] / CASES["source_z_timing_diagnostic"]["path"]).read_text(encoding="utf-8-sig")
-        start = source.index("$sourceManifestData=Get-Content")
-        check = source[start:source.index("$sourceObservation=", start)]
-        valid = {
-            "status": "success", "project": PROJECT.name,
-            "mode": "finite_3d_two_prism_voltage_trial",
-        }
+        source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_native_candidate_chain.ps1").read_text(encoding="utf-8-sig")
+        start = source.index("$manifestData=Get-Content")
+        check = source[start:source.index("$standardName=", start)]
+        valid = {"status": "success", "project": "instrument_assembly", "mode": "oa_mr"}
         with TemporaryDirectory() as temporary:
             manifest = Path(temporary) / "run_manifest.json"
-            for field in (None, "new", "mixed_owner", "mixed_mode", "status", "project", "mode"):
+            for field in (None, "mixed_owner", "mixed_mode", "status", "project", "mode"):
                 with self.subTest(changed_field=field):
                     document = dict(valid)
-                    if field == "new":
-                        document.update(project="instrument_assembly", mode="oa_mr")
-                    elif field == "mixed_owner":
-                        document["project"] = "instrument_assembly"
+                    if field == "mixed_owner":
+                        document["project"] = PROJECT.name
                     elif field == "mixed_mode":
-                        document["mode"] = "oa_mr"
+                        document["mode"] = "finite_3d_two_prism_voltage_trial"
                     elif field is not None:
                         document[field] = "wrong_identity"
                     manifest.write_text(json.dumps(document), encoding="utf-8")
                     script = (
                         POWERSHELL_UTF8
                         + "Set-StrictMode -Version Latest; $ErrorActionPreference='Stop'\n"
-                        + "$projectId='" + PROJECT.name + "'\n"
-                        + "$sourceManifest='" + str(manifest).replace("'", "''") + "'\n"
+                        + "$FlightManifest='" + str(manifest).replace("'", "''") + "'\n"
+                        + "$flightRun=Split-Path -Parent $FlightManifest;"
+                        + "function Protect-MrtofCandidateSourceRun {param($RunPath)};"
                         + check + "Write-Output 'IDENTITY_ACCEPTED'"
                     )
                     result = subprocess.run(
                         [shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                        cwd=PROJECT,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
-                        encoding="utf-8",
-                        timeout=30,
-                        check=False,
+                        cwd=PROJECT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, encoding="utf-8", timeout=30, check=False,
                     )
-                    if field in (None, "new"):
+                    if field is None:
                         self.assertEqual(result.returncode, 0, result.stdout)
                         self.assertEqual(result.stdout.strip(), "IDENTITY_ACCEPTED")
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertNotIn("IDENTITY_ACCEPTED", result.stdout)
-                        self.assertIn(
-                            "Flight source manifest has the wrong status, project, or mode.",
-                            result.stdout,
-                        )
+                        self.assertIn("Source diagnostic requires a successful MRTOF flight manifest.", result.stdout)
 
     def test_default_contracts_resolve_beside_the_installed_workflow_resources(self) -> None:
         runners = (
@@ -243,7 +215,6 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             "run_single_center_timestep_convergence.ps1": [
                 "-RunManifestPaths", "missing-1.json,missing-2.json,missing-3.json",
             ],
-            "run_source_z_energy_timing_diagnostic.ps1": ["-FlightRunPath", "missing-run"],
             "run_target_operating_point_chain.ps1": [
                 "-AcceleratorComponentContractPath", "missing-oa.json",
                 "-AcceleratorGeometryProfileId", "profile", "-MirrorRunManifest", "missing.json",

@@ -23,6 +23,7 @@ class NativeCandidateChainRunnerTests(unittest.TestCase):
         self.assertIn("[Parameter(Mandatory)][string]$WorkspaceRoot", source)
         self.assertIn("[Parameter(Mandatory)][string]$ArtifactRoot", source)
         self.assertIn("[Parameter(Mandatory)][string]$PythonExe", source)
+        self.assertIn("[Parameter(Mandatory)][string]$PackagePath", source)
         self.assertNotIn("PYTHONPATH", source)
         self.assertNotIn("SIMULATION_PYTHON_EXE", source)
         with TemporaryDirectory() as directory:
@@ -35,7 +36,8 @@ class NativeCandidateChainRunnerTests(unittest.TestCase):
             command = [
                 shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File", str(RUNNER),
                 "-WorkspaceRoot", str(root), "-ArtifactRoot", str(root / "artifacts"),
-                "-PythonExe", sys.executable, "-GeometryReviewRunPath", "geometry",
+                "-PythonExe", sys.executable, "-PackagePath", str(root / "package.json"),
+                "-GeometryReviewRunPath", "geometry",
                 "-MirrorRunPath", "mirror", "-StripeRunPath", "stripe",
                 "-AcceleratorProviderReceiptPath", "provider", "-CompositionPlanPath", "plan",
                 "-QualifiedWorkpointRunPath", "qualified", "-SourceDefinitionPath", "source",
@@ -399,23 +401,30 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         with TemporaryDirectory() as directory:
             root = Path(directory)
             flight = root / "flight"
-            flight.mkdir()
+            (flight / "results").mkdir(parents=True)
+            (flight / "results/two_prism_trial_observation.json").write_text(json.dumps({
+                "cohort_analysis": {"expected_particle_count": 4}}), encoding="utf-8")
             report = flight / "source_z_energy_timing_diagnostic.json"
             report.write_text(json.dumps({"role": "mrtof_source_z_energy_timing_diagnostic",
                                           "status": "candidate_diagnostic"}), encoding="utf-8")
             digest = hashlib.sha256(report.read_bytes()).hexdigest()
-            historical_runner = root / "historical.ps1"
-            historical_runner.write_text(
-                "param([Parameter(Mandatory)]$FlightRunPath,[Parameter(Mandatory)]$RunId,"
-                "[Parameter(Mandatory)]$PythonExe,[Parameter(Mandatory)]$WorkspaceRoot,"
-                "[Parameter(Mandatory)]$ArtifactRoot)\n"
-                "if($WorkspaceRoot-ne'fixture-workspace'-or$ArtifactRoot-ne'fixture-artifacts'-or"
-                "$PythonExe-ne'mock'){throw 'diagnostic execution context changed'}\n"
-                "$global:diagnosticCalls++\n",
+            candidate = root / "candidate"
+            for name in ("inputs", "results", "logs"):
+                (candidate / name).mkdir(parents=True)
+            (candidate / "run_config.json").write_text(json.dumps({"inputs": {}, "parameters": {}}), encoding="utf-8")
+            (candidate / "summary.json").write_text("{}", encoding="utf-8")
+            marker = root / "analysis-called.txt"
+            mock_python = root / "mock-python.cmd"
+            mock_python.write_text(
+                "@echo off\r\n:again\r\nif \"%~1\"==\"\" exit /b 1\r\n"
+                "if \"%~1\"==\"--output\" (\r\n"
+                " echo {\"status\":\"candidate_diagnostic\",\"cohort\":{\"particle_count\":4}}> \"%~2\"\r\n"
+                f" echo called> \"{marker}\"\r\n exit /b 0\r\n)\r\nshift\r\ngoto again\r\n",
                 encoding="utf-8",
             )
             for case in ("reuse", "historical", "bad_hash", "duplicate", "failed"):
                 with self.subTest(case=case):
+                    marker.unlink(missing_ok=True)
                     record = {"path": str(report), "sha256": digest if case != "bad_hash" else "0" * 64}
                     outputs = [] if case == "historical" else [record]
                     if case == "duplicate":
@@ -423,8 +432,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                     manifest = flight / "run_manifest.json"
                     manifest.write_text(json.dumps({
                         "status": "failed" if case == "failed" else "success",
-                        "project": "instrument_assembly",
-                        "mode": "oa_mr", "outputs": outputs,
+                        "project": "instrument_assembly", "mode": "oa_mr", "outputs": outputs,
                     }), encoding="utf-8")
                     quote = lambda value: "'" + str(value).replace("'", "''") + "'"
                     script = (
@@ -433,18 +441,20 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                         + "$tokens=$null;$errors=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors);"
                         + "$ast.FindAll({param($n) $n-is[System.Management.Automation.Language.FunctionDefinitionAst]-and"
                         + "$n.Name-in@('Get-ManifestOutputPath','Invoke-Diagnostic')},$true)|ForEach-Object {Invoke-Expression $_.Extent.Text};"
-                        + "$project='multi_reflection_tof';$python='mock';$global:diagnosticCalls=0;"
-                        + "$workspaceRoot='fixture-workspace';$artifactWorkspaceRoot='fixture-artifacts';"
-                        + f"$artifactRoot={quote(root)};$diagnosticRunner={quote(historical_runner)};"
+                        + "function Protect-MrtofCandidateSourceRun {param($RunPath)};"
+                        + "function Copy-VerifiedRunInput {param($Source,$Destination)Copy-Item -Force -LiteralPath $Source -Destination $Destination;return $Destination};"
+                        + "function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path};"
                         + "function New-StageRunId {param($Activity,$Scope,$Subject) 'historical-analysis'};"
-                        + "function Assert-Manifest {param($RunPath,$Status,$Mode) 'verified historical analysis'};"
+                        + f"$python={quote(mock_python)};$analysisModule='fixture';$workspaceRoot={quote(root)};"
+                        + f"$package=@{{input_dir={quote(candidate/'inputs')};result_dir={quote(candidate/'results')};"
+                        + f"log_dir={quote(candidate/'logs')};run_config={quote(candidate/'run_config.json')};summary={quote(candidate/'summary.json')}}};"
                         + f"try{{$result=Invoke-Diagnostic -Stage fixture -FlightManifest {quote(manifest)};"
-                        + "@{accepted=$true;path=$result;calls=$global:diagnosticCalls}|ConvertTo-Json -Compress}"
-                        + "catch{@{accepted=$false;reason=$_.Exception.Message;calls=$global:diagnosticCalls}|ConvertTo-Json -Compress}"
+                        + f"$calls=if(Test-Path {quote(marker)}){{1}}else{{0}};@{{accepted=$true;path=$result;calls=$calls}}|ConvertTo-Json -Compress}}"
+                        + f"catch{{$calls=if(Test-Path {quote(marker)}){{1}}else{{0}};@{{accepted=$false;reason=$_.Exception.Message;calls=$calls}}|ConvertTo-Json -Compress}}"
                     )
                     completed = subprocess.run(
                         ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                        cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30,
+                        cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                     )
                     self.assertEqual(completed.returncode, 0, completed.stderr)
                     result = json.loads(completed.stdout.splitlines()[-1])
@@ -452,6 +462,9 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
                     self.assertEqual(result["calls"], 1 if case == "historical" else 0)
                     if case == "reuse":
                         self.assertEqual(Path(result["path"]), report)
+                    elif case == "historical":
+                        self.assertTrue(Path(result["path"]).is_file())
+                        self.assertTrue(Path(result["path"]).is_relative_to(candidate / "results"))
 
     def test_diagnostic_source_radius_is_loaded_before_span_assignment(self) -> None:
         shell = shutil.which("pwsh")
@@ -547,7 +560,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
         self.assertGreater(gate_position, source.index("Invoke-Diagnostic -Stage 'baseline'"))
         self.assertLess(gate_position, source.index("$failureStage='te1_probe'"))
         block = source[source.index("function Complete-BaselineCollectionHardStop"):
-                       source.index("try{\n  $failureStage='capacity_startup'")]
+                       source.index("try{\n  $failureStage='guard_sources'")]
         for token in (
             "warning_collection_below_hard_minimum__continue_parameter_scan",
             "baseline_diagnostic=$baselineDiagnostic",
@@ -608,12 +621,59 @@ $received|ConvertTo-Json -Compress
                 "provider-receipt", row[3], "current-workspace", "current-artifacts", "current-python",
             ])
 
-    def test_chain_owns_one_lightweight_capacity_lifecycle(self) -> None:
+    def test_chain_uses_parent_store_and_guards_sources(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
-        self.assertIn("-CapacityLedgerLifecycleEnabled", source)
-        self.assertIn("Enter-ArtifactWorkflowCapacitySession", source)
-        self.assertIn("Update-ArtifactWorkflowCapacitySession", source)
-        self.assertIn("Exit-ArtifactWorkflowCapacitySession", source)
+        self.assertIn("PackagePath", source)
+        self.assertIn("Protect-MrtofCandidateSourceRun", source)
+        self.assertIn("Enter-RunTerminalConsumptionGuard", source)
+        for token in ("New-RunPackage", "CapacityLedgerLifecycleEnabled",
+                      "Enter-ArtifactWorkflowCapacitySession", "Update-ArtifactWorkflowCapacitySession",
+                      "Exit-ArtifactWorkflowCapacitySession", "Write-VerifiedRunManifest", "Complete-FailedRun"):
+            self.assertNotIn(token, source)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
+    def test_candidate_source_guard_blocks_writes_until_release(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / "source-run"
+            (run / "results").mkdir(parents=True)
+            config = run / "run_config.json"
+            observation = run / "results/two_prism_trial_observation.json"
+            config.write_text("{}", encoding="utf-8")
+            observation.write_text('{"observation":1}', encoding="utf-8")
+            manifest = run / "run_manifest.json"
+            manifest.write_text(json.dumps({
+                "run_config": {"path": str(config)},
+                "inputs": {}, "outputs": [{"path": str(observation)}],
+            }), encoding="utf-8")
+            script = r'''
+param($Runner,$Run)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$tokens=$null;$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$tokens,[ref]$errors)
+$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Protect-MrtofCandidateSourceRun'},$true)
+Invoke-Expression $node.Extent.Text
+$sourceGuards=[Collections.Generic.List[object]]::new()
+function Enter-RunTerminalConsumptionGuard {param($RunDirectory,[double]$TimeoutSeconds)
+  return [IO.File]::Open((Join-Path $RunDirectory 'run_manifest.json'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+}
+$before=(Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SHA256).Hash
+Protect-MrtofCandidateSourceRun -RunPath $Run
+foreach($path in @((Join-Path $Run 'run_manifest.json'),(Join-Path $Run 'run_config.json'),(Join-Path $Run 'results/two_prism_trial_observation.json'))){
+  $blocked=$false;try{$writer=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$writer.Dispose()}catch{$blocked=$true}
+  if(-not$blocked){throw 'Candidate source is writable while guarded'}
+  $blocked=$false;try{Remove-Item -LiteralPath $path -Force -ErrorAction Stop}catch{$blocked=$true}
+  if(-not$blocked){throw 'Candidate source is deletable while guarded'}
+}
+foreach($guard in $sourceGuards){$guard.Dispose()}
+if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SHA256).Hash-ne$before){throw 'Candidate source bytes changed'}
+'CANDIDATE_SOURCE_GUARD=PASS'
+'''
+            fixture = root / "guard.ps1"
+            fixture.write_text(script, encoding="utf-8")
+            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(fixture), str(RUNNER), str(run)],
+                cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("CANDIDATE_SOURCE_GUARD=PASS", result.stdout)
 
     def test_child_run_ids_are_derived_before_the_revision_suffix(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -645,8 +705,9 @@ $received|ConvertTo-Json -Compress
         self.assertIn("Read-ScreeningEvidence -RunPath $ReclosedRootScreeningRunPath -Scope envelope", source)
         self.assertIn("Read-ScreeningEvidence -RunPath $FinalScreeningRunPath -Scope formal", source)
         self.assertIn("& $screeningRunner @arguments|Out-Host", source)
-        self.assertIn("& $diagnosticRunner -FlightRunPath $flightRun -RunId $childId -PythonExe $python", source)
-        self.assertIn("-WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot|Out-Host", source)
+        self.assertIn("--run-dir $flightRun --output $result", source)
+        self.assertIn("$childId+'__source_z_energy_timing_diagnostic.json'", source)
+        self.assertNotIn("$diagnosticRunner", source)
 
     def test_completed_first_reclosed_response_reuses_evidence_without_field_or_flight(self):
         shell = shutil.which("pwsh")
@@ -656,7 +717,7 @@ $received|ConvertTo-Json -Compress
         start = source.index("$remeasured=if($reclosureCount-eq1-and$ReclosedResponseScreeningRunPath)")
         block = source[start:source.index("$remeasureDiagnostic=", start)]
         self.assertIn("reclosed_response_screening_run_path=$ReclosedResponseScreeningRunPath", source)
-        protected = source[source.index("$protectedPaths=@("):source.index("$capacitySession=Enter-ArtifactWorkflowCapacitySession")]
+        protected = source[source.index("$sourcePaths=@("):source.index("$failureStage='freeze_inputs'")]
         self.assertIn("$ReclosedResponseScreeningRunPath", protected)
         for attempt, path, invalid, expected_reads, expected_flights in (
             (1, "completed-response", False, 1, 0), (1, "", False, 0, 1),
@@ -919,7 +980,7 @@ $received|ConvertTo-Json -Compress
         self.assertIn("--mirror-correction", source)
         self.assertNotIn("TE1 detector-plane focus did not converge", source)
         focus_reader = source[source.index("function Read-DetectorFocusSample"):
-                              source.index("$package=New-RunPackage")]
+                              source.index("$package=Get-Content")]
         self.assertIn("$value.controlled_detector_focus", focus_reader)
         self.assertIn("$controlled.status-eq'unavailable'", focus_reader)
         self.assertIn("available=$false", focus_reader)
@@ -1288,7 +1349,7 @@ $config|ConvertTo-Json -Compress
                 + "function Invoke-ProjectPython {param($Arguments) if([string]$Arguments[2]-like'*candidate_authority*'){"
                 + ("'true'" if reuse_full else "'false'") + ";return};"
                 + ("'true'" if same_numerics else "'false'") + "}\n"
-                + "function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths) $global:protected+=@($ProtectedPaths);@{session=$Session}}\n"
+                + "function Protect-MrtofCandidateSourceRun {param($RunPath) $global:protected+=@($RunPath)}\n"
                 + f"$fixture='{quote(root)}';$centerManifest='{quote(center_manifest)}';"
                 + f"$ContractPath='{quote(root / 'inputs' / 'contract.json')}';"
                 + f"$fieldProviderRunner='{quote(provider)}';$screeningRunner='{quote(screening)}';"

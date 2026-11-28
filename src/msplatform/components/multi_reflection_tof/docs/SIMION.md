@@ -440,9 +440,9 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 | P/S 四列单步审计 | [run_downstream_fixed_grid_workpoint.ps1](../../../workflows/resources/run_downstream_fixed_grid_workpoint.ps1) | baseline 与四个独立单轴扰动 manifest，输出有界电压提议 |
 | P/S 自动重闭合 | [run_downstream_workpoint_iteration.ps1](../../../workflows/resources/run_downstream_workpoint_iteration.ps1) | 唯一初始工作点、seed 或 continuation；独立 child 飞行及控制器记录 |
 | native 束团筛选 | [run_native_corridor_bunch_screening.ps1](../../../workflows/resources/run_native_corridor_bunch_screening.ps1) | 同一 checkpoint、冻结静态 cohort；受控小样本不提供正式峰宽 |
-| native Candidate／TE1 链 | [run_native_candidate_chain.ps1](../../../workflows/resources/run_native_candidate_chain.ps1) | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较 |
+| native Candidate／TE1 链 | `run_native_candidate_chain.ps1`（仅由 `mr_native_condition` 在当前 Store 作用域调用） | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较；不再创建独立 package/capacity owner |
 | K/y campaign | [`mr_native_condition.py campaign`](../../../workflows/mr_native_condition.py) | [工况表](../config/native_candidate_campaign_k_y_scan.json)；发布统一 comparison |
-| 源 z／能量／末段时序分析 | [run_source_z_energy_timing_diagnostic.ps1](../../../workflows/resources/run_source_z_energy_timing_diagnostic.ps1) | 完整 success flight；只读诊断，无新飞行 |
+| 源 z／能量／末段时序分析 | Candidate action 内的 `Invoke-Diagnostic` | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Candidate Store stage 内只读分析，无新飞行或第二 run owner |
 | 固定关断时钟冻结 | [run_freeze_bunch_pulse_schedule.ps1](../../../workflows/resources/run_freeze_bunch_pulse_schedule.ps1) | 同源完整静态 pilot，发布 schedule；不证明脉冲已真实执行 |
 
 P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1PerturbationManifest`、
