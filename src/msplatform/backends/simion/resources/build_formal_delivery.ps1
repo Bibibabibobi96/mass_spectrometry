@@ -10,6 +10,7 @@ param(
   [string]$ParticleSeed = '',
   [string]$SourceIonPath = '',
   [Parameter(Mandatory)][string]$CapacitySessionPath,
+  [string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$ComponentPlanPath,
   [string]$ProducerHandoffPath = '',
   [Parameter(Mandatory)][string]$CompletionPath,
@@ -119,7 +120,13 @@ $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_p
 . (Join-Path $executionResources 'resource_process_support.ps1')
 $capacitySession=Get-Content -LiteralPath $CapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
 $runRoot=Join-Path $artifactRoot ('runs/'+$RunId)
-if($capacitySession.role-ne'artifact_workflow_capacity_session'-or$capacitySession.status-ne'active'-or
+if($StoreCapacitySessionPath){
+  $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
+  if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
+    -not ([IO.Path]::GetFullPath($runRoot).StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase))){
+    throw 'PA construction requires the active Store stage protecting this exact run.'
+  }
+}elseif($capacitySession.role-ne'artifact_workflow_capacity_session'-or$capacitySession.status-ne'active'-or
   [IO.Path]::GetFullPath($runRoot)-notin@($capacitySession.protected_paths)){
   throw 'PA construction requires the active workflow session protecting this exact run.'
 }
@@ -543,6 +550,7 @@ foreach($component in $componentPlan.components){
             -TransactionPath (Join-Path $transaction.transaction_directory 'transaction.json') `
             -ExpectedInventorySha256 ([string]$transaction.inventory_sha256) -ExpectedOwner $RunId `
             -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -CapacitySessionPath $CapacitySessionPath `
+            -StoreCapacitySessionPath $StoreCapacitySessionPath `
             -GetResponseVerificationArguments {
               param($FamilyStem,$StandalonePath,$ResponseId)
               return @('--nogui','--noprompt','lua',$verifier,$FamilyStem,$runtimeOutput,[string]$component.response_ids.Count)+

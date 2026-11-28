@@ -9,13 +9,13 @@ from pathlib import Path
 from unittest import mock
 from msplatform.contracts.machine_contracts import load_json
 from msplatform.execution.capacity_ledger import load_capacity_ledger
-from msplatform.workflows.oa_candidate.candidate_run_lifecycle import start_candidate_run
+from msplatform.workflows.oa_candidate.run_candidate_workflow import start_candidate_run
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path
 from msplatform.workflows.oa_candidate import run_candidate_workflow as candidate_workflow
-from msplatform.workflows.oa_candidate.run_candidate_workflow import CandidateWorkflowError, run_candidate_workflow
+from msplatform.workflows.oa_candidate.run_candidate_workflow import CandidateWorkflowError
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures, PROJECT_ROOT, REPO_ROOT
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_workflow import (
-    postprocess_source_fixture,
+    postprocess_source_fixture, run_candidate_workflow,
 )
 
 
@@ -111,7 +111,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                     evidence.update(analysis_request=str(request), analysis_receipt=str(receipt),
                         analysis_contract=frozen_source_path(plan['execution_source_closure'], 'src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json'))
                 return evidence
-            parent, _ = workflow.run_candidate_workflow(plan_path, sys.executable, stage_executor=produce)
+            parent, _ = run_candidate_workflow(plan_path, sys.executable, stage_executor=produce)
             before = {path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
             origins = workflow._comsol_phase_sources(parent)
             self.assertEqual(set(origins), {'native','export','analysis','sync'})
@@ -127,9 +127,9 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                     reads.append(str(path))
                 return original_open(path, *args, **kwargs)
             with mock.patch.object(Path, 'open', track_open):
-                child, summary = workflow.run_candidate_workflow(child_plan, sys.executable,
+                child, summary = run_candidate_workflow(child_plan, sys.executable,
                     stage_executor=self.native_fake_executor(calls), reuse_parent=parent, reuse_through='cad_candidate')
-            self.assertEqual(len(reads), 1, reads)
+            self.assertEqual(len(reads), 2, reads)  # Store claim verification + live model guard
             self.assertEqual(calls, ['static_inputs','structural_acceptance'])
             self.assertEqual(summary['status'], 'success')
             child_origins = workflow._comsol_phase_sources(child)
@@ -161,7 +161,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                     evidence.update(analysis_request=str(request), analysis_receipt=str(receipt),
                         analysis_contract=frozen_source_path(plan['execution_source_closure'], 'src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json'))
                 return evidence
-            parent, _ = workflow.run_candidate_workflow(first_plan, sys.executable, stage_executor=produce)
+            parent, _ = run_candidate_workflow(first_plan, sys.executable, stage_executor=produce)
             before = {path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
             source_id = 'src/msplatform/workflows/oa_candidate/reference_analysis_core.py'
             old_source_path = source_owner._source_path
@@ -172,7 +172,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             with mock.patch.object(source_owner, '_source_path', side_effect=author_source):
                 _, second_plan = self.native_workflow_plan(root, '20261031_202002')
                 calls = []
-                child, summary = workflow.run_candidate_workflow(second_plan, sys.executable,
+                child, summary = run_candidate_workflow(second_plan, sys.executable,
                     stage_executor=self.native_fake_executor(calls), reuse_parent=parent, reuse_through='cad_candidate')
                 self.assertEqual(calls, ['static_inputs','structural_acceptance'])
                 comsol = next(stage for stage in summary['stages'] if stage['stage_id']=='comsol_candidate')
@@ -180,7 +180,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 self.assertTrue(Path(comsol['evidence']['analysis_receipt']).is_relative_to(child))
                 self.assertEqual(workflow._comsol_phase_sources(child)['analysis']['owner_directory'],str(child))
                 _, third_plan = self.native_workflow_plan(root, '20261031_202003')
-                grandchild, latest = workflow.run_candidate_workflow(third_plan, sys.executable,
+                grandchild, latest = run_candidate_workflow(third_plan, sys.executable,
                     stage_executor=self.native_fake_executor([]), reuse_parent=child, reuse_through='cad_candidate')
                 third = next(stage for stage in latest['stages'] if stage['stage_id']=='comsol_candidate')
                 self.assertEqual(set(third['phase_execution'].values()), {'reused'})
@@ -253,13 +253,14 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                     _record_candidate_native_completion=workflow._record_candidate_native_completion))
             with mock.patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({"workspace": str(root), "python_executable": sys.executable, "host_state_path": str(root / "TEST_ONLY_HOST.sqlite3"), "policy_path": str(REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json")})}), \
                     self.assertRaisesRegex(workflow.CandidateWorkflowError,'SAVED_BEFORE_EXTRACT') as failure:
-                workflow.run_candidate_workflow(plan_path,sys.executable,stage_executor=after_save)
+                run_candidate_workflow(plan_path,sys.executable,stage_executor=after_save)
             parent=failure.exception.run_root
             summary=load_json(parent/'summary.json')
             self.assertEqual(summary['status'],'failed')
             main=next(row for row in summary['stages'] if row['stage_id']=='comsol_candidate')
             self.assertEqual(main['status'],'failed')
-            native=next(row for row in summary['stages'] if row['stage_id']=='comsol_native')
+            native=next((row for row in summary['stages'] if row['stage_id']=='comsol_native'), None)
+            self.assertIsNotNone(native, summary)
             self.assertEqual(native['status'],'success')
             self.assertEqual(workflow._resolve_reuse_stage_owner(parent,'comsol_candidate')['receipt_stage_id'],'comsol_native')
             origins=workflow._comsol_phase_sources(parent)
@@ -277,9 +278,8 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             receipt=load_json(parent/'stage_receipts/comsol_native.json')['outputs']['model']
             model=parent/receipt['path']
             with workflow.guarded_file_identity(model,expected_bytes=receipt['bytes'],expected_sha256=receipt['sha256']) as guard:
-                proof=workflow.validate_and_write_stage_reuse(child,parent_run_root=parent,
-                    project="single_reflection_oa_tof_mass_analyzer",stage_contexts={'comsol_native':context},
-                    allow_provisional_manifest=True,identity_guards={model.resolve():guard},
+                proof=workflow._validate_candidate_stage_reuse(child,parent_run_root=parent,
+                    stage_contexts={'comsol_native':context},identity_guards={model.resolve():guard},
                     provenance_input_name='stage_reuse_comsol_candidate_provenance')
             proof=load_json(proof)
             self.assertEqual(proof['parent_run_status'],'failed')
@@ -295,10 +295,10 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             calls=[];receipt_reads=[];reads=[]
             original=self.native_fake_executor(calls)
             original_open=Path.open
-            original_receipt=workflow.write_stage_receipt
+            original_receipt=workflow._write_candidate_stage_receipt
             def track_open(path,*args,**kwargs):
                 mode=args[0] if args else kwargs.get('mode','r')
-                if path.resolve()==model_path.resolve() and 'r' in mode:
+                if path.name == model_path.name and 'r' in mode:
                     reads.append(str(path))
                 return original_open(path,*args,**kwargs)
             def write_receipt(*args,**kwargs):
@@ -322,8 +322,8 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 return {'model':str(model),'build_report':stage['report_path'],'sync_report':str(sync),
                     'analysis_request':str(request),'analysis_receipt':str(analysis),
                     'analysis_contract':frozen_source_path(plan['execution_source_closure'],'src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json')}
-            with mock.patch.object(Path,'open',track_open),mock.patch.object(workflow,'write_stage_receipt',side_effect=write_receipt):
-                parent,summary=workflow.run_candidate_workflow(plan_path,sys.executable,stage_executor=produce)
+            with mock.patch.object(Path,'open',track_open),mock.patch.object(workflow,'_write_candidate_stage_receipt',side_effect=write_receipt):
+                parent,summary=run_candidate_workflow(plan_path,sys.executable,stage_executor=produce)
             self.assertEqual(summary['status'],'success')
             self.assertEqual([row[0] for row in receipt_reads],['comsol_native','comsol_candidate'])
             self.assertEqual([(before,after) for _,before,after in receipt_reads],[(1,1),(1,1)])
@@ -331,7 +331,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             complete=load_json(parent/'stage_receipts/comsol_candidate.json')['outputs']['model']
             self.assertEqual((native['bytes'],native['sha256']),(complete['bytes'],complete['sha256']))
             print('PRODUCER_MODEL_READS='+json.dumps({'guard_and_two_receipts':1,'including_terminal_manifest':len(reads)}),flush=True)
-            self.assertEqual(len(reads),2,'one producer identity plus the independent terminal manifest boundary')
+            self.assertEqual(len(reads),3,'live producer identity, stage terminal manifest, and Store seal inventory')
 
 
 

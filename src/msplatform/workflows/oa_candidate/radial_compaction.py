@@ -9,7 +9,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -41,7 +40,7 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import verify_record
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME, require_completed_terminal_publication
 from msplatform.execution.retention import file_record
-from msplatform.execution.host_resource_python import run_heavy_function, run_managed_python_process
+from msplatform.execution.host_resource_python import run_heavy_function
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
 from msplatform.analysis.native_completion import require_one_fly_completion
 from msplatform.execution.process_observation import run_observed_process
@@ -60,6 +59,11 @@ from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepar
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
 )
+from msplatform.workflows.oa_candidate.store_execution import (
+    declare_science_files, execution_context_from_record, guard_store_manifests,
+    legacy_native_protection, recover_store_stage,
+)
+from msplatform.storage import ArtifactStore
 
 
 MODE_FLAGS = {
@@ -71,7 +75,6 @@ MODE_FLAGS = {
 }
 PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
 RUN_ROLE = "oatof_radial_compaction_run_config"
-PA_HANDOFF_RETENTION_REASON = "Explicit PA producer handoff output requested by radial campaign CLI"
 FROZEN_INPUTS = (
     "campaign", "baseline", "solver_numerics", "mode", "reference_summary",
     "reference_particles",
@@ -211,20 +214,13 @@ def _prepare_execution_request(
     run_id: str, simion_exe: Path, parent: Path | None, dry_run: bool,
     campaign_path: Path | None = None,
     *, pa_producer_handoffs: list[tuple[Path, Path]] | None = None,
-    pa_handoff_output: Path | None = None,
 ) -> dict[str, Any]:
     """Compile every potential case's public PA commitment before creating a run."""
     validate_run_id(run_id)
     if (ARTIFACT_ROOT / "runs" / run_id).exists():
         raise ValueError(f"run output already exists: {ARTIFACT_ROOT / 'runs' / run_id}")
-    if dry_run and (pa_producer_handoffs or pa_handoff_output is not None):
+    if dry_run and pa_producer_handoffs:
         raise ValueError("PA handoff options cannot be combined with --dry-run")
-    if pa_handoff_output is not None:
-        pa_handoff_output = pa_handoff_output.resolve()
-        if pa_handoff_output.is_relative_to((ARTIFACT_ROOT / "runs").resolve()) or pa_handoff_output.exists():
-            raise ValueError("PA handoff output must be a new file outside project runs")
-        if not pa_handoff_output.parent.is_dir():
-            raise ValueError("PA handoff output requires an existing parent directory")
     parent_data, sources = _source_inputs(parent, campaign_path)
     science_bytes = {name: sources[name].read_bytes() for name in (
         "campaign", "baseline", "solver_numerics", "mode",
@@ -277,6 +273,7 @@ def _prepare_execution_request(
         "schema_version": 1, "role": "oatof_radial_compaction_execution_request",
         "run_id": run_id, "project": PROJECT_ID,
         "repository_root": str(REPO_ROOT), "artifact_project_root": str(ARTIFACT_ROOT),
+        "legacy_artifact_root": str(ARTIFACT_ROOT.parents[1]),
         "python_executable": str(Path(sys.executable).resolve()), "simion_exe": str(simion_exe),
         "parent_run_dir": str(parent) if parent else None,
         "campaign_path": None if parent else str(sources["campaign"]), "dry_run": dry_run,
@@ -286,7 +283,6 @@ def _prepare_execution_request(
         "protected_cache_keys": sorted(cache_keys),
         "dependency_run_dirs": [str(path) for path in sorted(dependencies)],
         "pa_producer_handoffs": handoff_plan,
-        "pa_handoff_output": str(pa_handoff_output) if pa_handoff_output is not None else None,
     }
 
 
@@ -352,6 +348,7 @@ def _freeze_run(
             run_root, execution_request["pa_producer_handoffs"],
             expected_cache_keys=set(execution_request["protected_cache_keys"]),
             capacity_session=load_json(capacity_session_path),
+            store_capacity=load_json(run_root / "logs/capacity_session.json"),
         )
         declared["pa_producer_handoffs"] = handoff["path"]
         for index, record in enumerate(handoff["frozen_input_records"]):
@@ -377,66 +374,6 @@ def _freeze_run(
         "status": "running", "run_id": run_root.name, "writers_stopped": False,
     })
     return config
-
-
-def _validate_prepared_run(
-    run_config_path: Path, capacity_session_path: Path, execution_request_path: Path | None = None,
-) -> dict[str, Any]:
-    """Check the public package checkpoint and the owner's actual session identity."""
-    run_config_path = run_config_path.resolve(strict=True)
-    run_root = run_config_path.parent
-    initial = load_json(run_config_path)
-    expected_inputs = ({"execution_request": str(execution_request_path.resolve(strict=True))}
-                       if execution_request_path is not None else {})
-    if execution_request_path is not None and execution_request_path.resolve() != run_root / "inputs" / "execution_request.json":
-        raise ValueError("prepared execution request must be the owner's frozen run input")
-    retain_handoff = (execution_request_path is not None
-                      and bool(load_json(execution_request_path).get("payload", {}).get("pa_handoff_output")))
-    validate_run_id(run_root.name)
-    if (
-        run_config_path.name != "run_config.json"
-        or run_root != (ARTIFACT_ROOT / "runs" / run_root.name).resolve()
-        or initial.get("schema_version") != 2
-        or initial.get("project") != PROJECT_ID or initial.get("run_id") != run_root.name
-        or initial.get("inputs") != expected_inputs
-        or initial.get("parameters", {}).get("lifecycle_stage") != "run_package_initialized"
-        or initial.get("artifact_retention", {}).get("class") != ("solver_review" if retain_handoff else "compact")
-        or (retain_handoff and initial["artifact_retention"].get("reason") != PA_HANDOFF_RETENTION_REASON)
-        or initial.get("capacity_ledger_lifecycle", {}).get("enabled") is not True
-    ):
-        raise ValueError("radial execution requires a fresh public run package with capacity lifecycle")
-    require_completed_terminal_publication(run_root / "run_manifest.json")
-    manifest = load_json(run_root / "run_manifest.json")
-    summary = load_json(run_root / "summary.json")
-    if (
-        manifest.get("status") != "checkpoint" or manifest.get("run_id") != run_root.name
-        or manifest.get("project") != PROJECT_ID or manifest.get("role") != "simulation_run_manifest"
-        or summary.get("role") != "run_package_initialization_summary"
-        or summary.get("status") != "checkpoint"
-        or Path(manifest["run_config"]["path"]).resolve() != run_config_path
-    ):
-        raise ValueError("radial package initialization checkpoint differs")
-    verify_record("initialized run_config", manifest["run_config"])
-    if execution_request_path is not None:
-        request_record = manifest.get("inputs", {}).get("execution_request")
-        if not isinstance(request_record, dict) or Path(request_record["path"]).resolve() != execution_request_path.resolve():
-            raise ValueError("admitted execution request is not manifest-bound")
-        verify_record("admitted execution request", request_record)
-    bound_summary = [record for record in manifest["outputs"]
-                     if Path(record["path"]).resolve() == run_root / "summary.json"]
-    if len(bound_summary) != 1:
-        raise ValueError("initialized summary is not uniquely manifest-bound")
-    verify_record("initialized summary", bound_summary[0])
-    session = load_json(capacity_session_path.resolve(strict=True))
-    if (
-        session.get("schema_version") != 1 or session.get("role") != "artifact_workflow_capacity_session"
-        or session.get("status") != "active" or not session.get("lease_id")
-        or run_root not in {Path(path).resolve() for path in session.get("protected_paths", [])}
-        or Path(session["artifact_root"]).resolve()
-        != Path(initial["capacity_ledger_lifecycle"]["artifact_root"]).resolve()
-    ):
-        raise ValueError("radial run is not protected by the supplied active capacity session")
-    return initial
 
 
 def _plan_replay(run_root: Path, parent: Path, config: dict[str, Any]) -> None:
@@ -655,6 +592,7 @@ def _prepare_case(
         "context_sha256": run_config.get("context_sha256"),
         "continuation_parent_context_sha256": run_config.get("continuation_parent_context_sha256"),
         "capacity_session_path": run_config.get("capacity_session_path"),
+        "store_capacity_session_path": str(run_root / "logs/capacity_session.json"),
         "component_plan_path": frozen.get(f"component_plan_{case['case_id']}"),
         "replay_units": {
             mode: Path(receipt) for key, receipt in run_config.get("continuation_units", {}).items()
@@ -750,6 +688,7 @@ def _build_case(
         "-CandidateBaselinePath", str(case["baseline_path"]),
         "-CandidateTextDir", str(case["text_dir"]),
         "-CapacitySessionPath", str(case["capacity_session_path"]),
+        "-StoreCapacitySessionPath", str(case.get("store_capacity_session_path", "")),
         "-ContextSha256", case["context_sha256"],
         "-ComponentPlanPath", str(case["component_plan_path"]),
         "-ParticleCount", str(particle_count),
@@ -805,6 +744,7 @@ def _run_guarded_flight(
         ["pwsh.exe", "-NoProfile", "-File", wrapper, "-ExecutionRequestPath", str(request_path),
          "-RuntimeReceiptPath", str(case["simion_dir"] / "simion_runtime_receipt.json"),
          "-CapacitySessionPath", str(case["capacity_session_path"]),
+         "-StoreCapacitySessionPath", str(case.get("store_capacity_session_path", "")),
          "-PythonExe", str(PYTHON), "-RepositoryRoot", str(REPO_ROOT)],
         cwd=REPO_ROOT, stdout=stdout.with_name(f"{mode}_owner.log"),
         stderr=stderr.with_name(f"{mode}_owner.stderr.log"), receipt_path=observation_path,
@@ -977,15 +917,14 @@ def _bind_frozen_execution_context(
     config = load_json(run_config_path)
     payload = request["payload"]
     artifact_root = Path(payload["artifact_project_root"]).resolve()
-    selected_python = Path(request["python_executable"]).resolve(strict=True)
     run_root = run_config_path.resolve(strict=True).parent
     closure = load_json(Path(config["inputs"]["execution_source_closure"]))
+    selected_python = Path(closure["runtime"]["python_executable"]).resolve(strict=True)
     verify_candidate_source_closure(closure)
     if (request.get("role") != "run_artifact_workflow_request" or request.get("schema_version") != 1
             or payload.get("project") != PROJECT_ID or payload.get("run_id") != run_root.name
             or config.get("role") != RUN_ROLE or config.get("project") != PROJECT_ID
-            or config.get("run_id") != run_root.name
-            or run_root != artifact_root / "runs" / run_root.name
+            or config.get("run_id") != run_root.name or run_root.parent.name != "runs"
             or execution_request_path.resolve() != run_root / "inputs/execution_request.json"
             or Path(config["inputs"]["execution_request"]).resolve() != execution_request_path.resolve()
             or selected_python != Path(sys.executable).resolve()
@@ -993,11 +932,10 @@ def _bind_frozen_execution_context(
             or Path(closure["runtime"]["candidate_artifact_root"]).resolve() != artifact_root
             or Path(__file__).resolve() != Path(frozen_source_path(closure, EXTRA_SOURCE_IDS[0])).resolve()):
         raise ValueError("radial worker does not match the frozen execution authority")
-    host_context = request.get("host_context", {})
-    resource_state = host_context.get("host_state_path", "") if isinstance(host_context, dict) else ""
+    resource_state = request.get("paths", {}).get("host_resource_state_path", "")
     if not resource_state or not Path(resource_state).is_absolute():
-        raise ValueError("frozen worker requires the public owner's absolute shared scheduler path")
-    ARTIFACT_ROOT, PYTHON = artifact_root, selected_python
+        raise ValueError("frozen worker requires the managed stage's absolute shared scheduler path")
+    ARTIFACT_ROOT, PYTHON = run_root.parent.parent, selected_python
     return config, request
 
 
@@ -1359,7 +1297,7 @@ def _execute_frozen_campaign(
             }})
             operations.extend(_builder_writer_operations(build, case_id))
         completion = {
-            "schema_version": 1, "role": "run_artifact_workflow_completion",
+            "schema_version": 1, "role": "oatof_radial_compaction_science_result",
             "run_id": run_root.name, "project": PROJECT_ID,
             "execution_request": file_record(execution_request_path),
             "run_config": file_record(run_config_path),
@@ -1383,109 +1321,197 @@ def _execute_frozen_campaign(
         raise failure
 
 
-def execute_prepared_run(
-    run_config_path: Path, capacity_session_path: Path,
-    execution_request_path: Path, completion_path: Path,
-) -> None:
-    """Internal call made while the PowerShell package/capacity owner stays alive."""
-    run_config_path, capacity_session_path = Path(run_config_path), Path(capacity_session_path)
-    execution_request_path, completion_path = Path(execution_request_path), Path(completion_path)
-    initial = _validate_prepared_run(run_config_path, capacity_session_path, execution_request_path)
-    request = load_json(execution_request_path)
-    payload = request["payload"]
-    if (
-        request.get("schema_version") != 1 or request.get("role") != "run_artifact_workflow_request"
-        or payload.get("role") != "oatof_radial_compaction_execution_request"
-        or payload.get("schema_version") != 1 or payload.get("run_id") != initial["run_id"]
-        or payload.get("project") != PROJECT_ID
-        or Path(payload["artifact_project_root"]).resolve() != ARTIFACT_ROOT.resolve()
-        or Path(request["python_executable"]).resolve() != Path(sys.executable).resolve()
-    ):
-        raise ValueError("prepared radial execution differs from the admitted request")
-    run_root = run_config_path.resolve().parent
-    config = _freeze_run(
-        run_root, Path(payload["simion_exe"]).resolve(strict=True),
-        Path(payload["parent_run_dir"]).resolve(strict=True) if payload["parent_run_dir"] else None,
-        initialized_config=initial, capacity_session_path=capacity_session_path.resolve(),
-        campaign_path=Path(payload["campaign_path"]) if payload["campaign_path"] else None,
-        execution_request=payload,
-    )
-    closure = load_json(Path(config["inputs"]["execution_source_closure"]))
-    code_root = Path(closure["code_root"])
-    provisional = completion_path.with_name("frozen_execution_completion.json")
-    if completion_path.exists() or provisional.exists():
-        raise ValueError("prepared completion must be new for this run")
-    worker = (
-        "from msplatform.execution.host_resource_python import await_managed_process_start; await_managed_process_start(); "
-        "from pathlib import Path; import sys; "
-        "from msplatform.workflows.oa_candidate.radial_compaction "
-        "import _execute_frozen_campaign; _execute_frozen_campaign(*(Path(p) for p in sys.argv[1:]))"
-    )
-    wait_path = run_root / "logs/frozen_execution_wait.json"
+def _validate_radial_writer(writer: dict[str, Any]) -> None:
+    from msplatform.execution.owner import validate_writer_completion
+    operations = writer["operations"]
+    validate_writer_completion(writers_stopped=True,
+        expected_operation_ids=tuple(row["operation_id"] for row in operations),
+        operations=operations, resource_releases=writer["resource_releases"],
+        powershell_owner=True, require_process_identity=False)
+
+
+def _radial_action(session: Any, *, request: dict[str, Any], artifact_store: Any) -> dict[str, Any]:
     try:
-        receipt = run_managed_python_process(
-            ["-B", "-c", worker, str(run_config_path), str(capacity_session_path),
-             str(execution_request_path), str(provisional)],
-            cwd=code_root, stdout=run_root / "logs/frozen_execution.log",
-            stderr=run_root / "logs/frozen_execution.stderr.log",
-            environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)), "PYTHONDONTWRITEBYTECODE": "1"},
+        return _radial_science_action(session, request=request, artifact_store=artifact_store)
+    finally:
+        declare_science_files(session)
+
+
+def _radial_science_action(session: Any, *, request: dict[str, Any], artifact_store: Any) -> dict[str, Any]:
+    """Run the frozen radial worker and return science to the managed Store stage."""
+    payload = request["payload"]
+    run_root = session.artifact_run_dir
+    host_state = session.context.host_state_path
+    if not host_state.is_absolute() or not host_state.is_file():
+        raise ValueError("radial execution requires an absolute shared scheduler path")
+    with legacy_native_protection(session, request, artifact_store,
+            owner_prefix="oa-radial-native-sources:") as (capacity_path, _protection):
+        config = _freeze_run(run_root, Path(payload["simion_exe"]).resolve(strict=True),
+            Path(payload["parent_run_dir"]).resolve(strict=True) if payload["parent_run_dir"] else None,
+            initialized_config=load_json(session.run_config), capacity_session_path=capacity_path,
+            campaign_path=Path(payload["campaign_path"]) if payload["campaign_path"] else None,
+            execution_request=payload)
+        closure = load_json(Path(config["inputs"]["execution_source_closure"]))
+        code_root = Path(closure["code_root"])
+        science_path = session.result_dir / "radial_science.json"
+        if science_path.exists():
+            raise ValueError("radial science result must be new for this run")
+        worker = (
+            "from pathlib import Path; import sys; "
+            "from msplatform.workflows.oa_candidate.radial_compaction "
+            "import _execute_frozen_campaign; _execute_frozen_campaign(*(Path(p) for p in sys.argv[1:]))"
         )
-    except BaseException as error:
+        wait_path = run_root / "logs/frozen_execution_wait.json"
+        from msplatform.execution.processes import ProcessExecutionError
+        receipt = None
+        worker_failure = None
         try:
-            _write_json(wait_path, {"managed_process": getattr(error, "managed_python_completion", None),
-                                   "error": f"{type(error).__name__}: {error}"})
-        except BaseException as recording_error:
-            error.add_note(f"Frozen worker wait recording failed: {recording_error}")
+            receipt = session.run_process("radial_science", executable=session.context.python_executable,
+                arguments=["-B", "-c", worker, str(session.run_config), str(capacity_path),
+                           str(session.execution_request), str(science_path)],
+                role="SIMION", stage="campaign", limits=None,
+                environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)),
+                             "PYTHONDONTWRITEBYTECODE": "1"},
+                immutable_input_records=[file_record(session.execution_request, "required_evidence")])
+        except ProcessExecutionError as error:
+            receipt = error.receipt
+            worker_failure = error
+            _write_json(wait_path, {"managed_process": receipt, "error": str(error)})
+        else:
+            _write_json(wait_path, {"managed_process": receipt, "error": None})
+        if not science_path.is_file():
+            detail = ""
+            for log in sorted(run_root.glob("logs/operation_*.stderr.log")):
+                detail += log.read_text(encoding="utf-8", errors="replace")[-4000:]
+            if worker_failure is not None:
+                raise worker_failure
+            raise RuntimeError(f"Frozen radial execution returned no science result; see operation logs: {detail}")
+        exit_code = receipt["observation"]["exit_code"]
+        science = load_json(science_path)
+        if (science.get("role") != "oatof_radial_compaction_science_result"
+                or science.get("run_id") != run_root.name or science.get("project") != PROJECT_ID):
+            raise ValueError("Frozen radial science identity differs")
+        if exit_code and science.get("status") not in {"failed", "interrupted"}:
+            raise ValueError("Frozen radial success contradicts its actual worker exit")
+        try:
+            _validate_radial_writer(science["writer_completion"])
+        except BaseException as validation_error:
+            if science.get("exception") is None:
+                raise
+            error = RuntimeError(str(science["exception"].get("message") or validation_error))
+            error.add_note(f"Radial writer validation also failed: {validation_error}")
+            raise error from validation_error
+        summary = dict(science["summary"], writers_stopped=True,
+            failure_type=(science.get("exception") or {}).get("type"))
+        outputs = list(dict.fromkeys([*science["output_paths"], str(wait_path), str(science_path)]))
+        required = [path for path in science["required_output_paths"] if Path(path).is_relative_to(run_root)]
+        return dict(status=science["status"], summary=summary, output_paths=outputs,
+            required_output_paths=required, retention_preserve_paths=[], manifest_extra_fields={})
+
+
+def run_radial_compaction(run_id: str, simion_exe: Path, *, parent: Path | None = None,
+        dry_run: bool = False, campaign_path: Path | None = None,
+        pa_producer_handoffs: list[tuple[Path, Path]] | None = None,
+        artifact_store: Any = None, context: Any = None) -> dict[str, Any]:
+    """Run one radial campaign under an explicit Store and managed context."""
+    from functools import partial
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.owner import run_managed_stage, standalone_native_store
+    if artifact_store is None or not isinstance(context, ExecutionContext):
+        raise ValueError("radial execution requires an explicit ArtifactStore and ExecutionContext")
+    planning_artifact_root = ARTIFACT_ROOT
+    payload = _prepare_execution_request(run_id, simion_exe, parent, dry_run,
+        campaign_path=campaign_path, pa_producer_handoffs=pa_producer_handoffs)
+    policy_path = resource_path("artifact_capacity_policy.json")
+    commitment = (load_json(policy_path)["light_evidence_budget_bytes"]
+                  if dry_run else payload["committed_new_bytes"])
+    host_context = {"workspace": str(context.workspace), "python_executable": str(context.python_executable),
+        "host_state_path": str(context.host_state_path), "policy_path": str(context.policy_path)}
+    request = {
+        "schema_version": 1, "role": "run_artifact_workflow_request",
+        "repository_root": str(REPO_ROOT), "python_executable": str(context.python_executable),
+        "legacy_artifact_root": payload["legacy_artifact_root"], "host_context": host_context,
+        "package": {"project": PROJECT_ID, "run_id": run_id, "mode": "simion_radial_compaction",
+            "artifact_project_root": str(ARTIFACT_ROOT), "software": ["SIMION 2020"],
+            "retention_class": "compact", "retention_reason": ""},
+        "capacity": {"committed_new_bytes": commitment,
+            "commitment_inputs": [file_record(Path(path)) for path in payload["input_paths"].values()]
+                + ([file_record(policy_path)] if dry_run else [])
+                + (payload["pa_producer_handoffs"]["source_records"] if payload["pa_producer_handoffs"] else []),
+            "protected_paths": payload["dependency_run_dirs"],
+            "protected_cache_keys": [] if dry_run else payload["protected_cache_keys"],
+            "source_references": []},
+        "prepared": {"module": "msplatform.workflows.oa_candidate.radial_compaction",
+            "function": "_radial_action", "import_root": str(REPO_ROOT.parent),
+            "entrypoint": file_record(Path(__file__).resolve())},
+        "payload": payload,
+    }
+    source_records = ([file_record(parent / "run_manifest.json", "required_evidence")] if parent else [])
+    scope = None
+    try:
+        with guard_store_manifests(artifact_store, source_records) as required_assets:
+            with standalone_native_store(artifact_store, task_key="oa-radial:" + run_id,
+                    budget=commitment, required_assets=required_assets) as scope:
+                try:
+                    result = run_managed_stage(context, artifact_store=artifact_store,
+                        descriptor=dict(project=PROJECT_ID, mode="simion_radial_compaction",
+                                        software=["SIMION 2020", "Python 3.11"]),
+                        run_id=run_id, payload=dict(payload, workflow="simion_radial_compaction"),
+                        committed_new_bytes=commitment, commitment_inputs=request["capacity"]["commitment_inputs"],
+                        retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
+                        expected_operation_ids=("radial_science",), operation_dependencies={},
+                        expected_relative_paths=["."], use_short_execution_path=True,
+                        action=partial(_radial_action, request=request, artifact_store=artifact_store),
+                        action_record=file_record(Path(__file__).resolve(), "required_evidence"),
+                        completion_api=no_particle_batch_completion_api)
+                    scope["reported_status"] = result["status"]
+                except BaseException:
+                    scope["reported_status"] = "failed"
+                    raise
+    except BaseException as failure:
+        if scope is not None:
+            failure.add_note("OA radial Store run_id: " + scope["parent_run_id"])
+            for asset_id in scope["produced"]:
+                failure.add_note("OA radial native stage asset_id: " + asset_id)
         raise
-    _write_json(wait_path, {"managed_process": receipt, "error": None})
-    if not provisional.is_file():
-        raise RuntimeError(f"Frozen radial execution returned no completion ({receipt['exit_code']}); see {run_root / 'logs/frozen_execution.stderr.log'}")
-    completion = load_json(provisional)
-    if receipt["exit_code"] and completion.get("status") not in {"failed", "interrupted"}:
-        raise ValueError("Frozen radial success contradicts its actual worker exit")
-    completion["output_paths"] = list(dict.fromkeys([*completion["output_paths"], str(wait_path)]))
-    _write_json(provisional, completion)
-    # Windows rename is atomic and rejects an existing destination. A worker's
-    # provisional record cannot authorize publication before its owner returns.
-    provisional.rename(completion_path)
-    if receipt["exit_code"]:
-        error = RuntimeError(f"Frozen radial execution failed ({receipt['exit_code']}); see {run_root / 'logs/frozen_execution.stderr.log'}")
-        error.managed_python_completion = receipt
+    finally:
+        globals()["ARTIFACT_ROOT"] = planning_artifact_root
+    summary = dict(load_json(Path(result["run_directory"]) / "summary.json"),
+        run_directory=result["run_directory"], store_run_id=scope["parent_run_id"],
+        store_run_path=str(scope["published_path"]) if scope["published_path"] is not None else None,
+        store_stage_asset_id=scope["produced"][-1])
+    if result["status"] == "interrupted":
+        error = KeyboardInterrupt(str(summary.get("error") or "radial campaign interrupted"))
+        error.summary = summary
+        error.add_note("OA radial Store run_id: " + scope["parent_run_id"])
+        error.add_note("OA radial native stage asset_id: " + scope["produced"][-1])
         raise error
+    if result["status"] != "success":
+        error_type = ValueError if summary.get("failure_type") == "ValueError" else RuntimeError
+        error = error_type(str(summary.get("error") or summary.get("failure_stage") or "radial campaign failed"))
+        error.summary = summary
+        error.add_note("OA radial Store run_id: " + scope["parent_run_id"])
+        error.add_note("OA radial native stage asset_id: " + scope["produced"][-1])
+        raise error
+    return summary
 
 
-def _invoke_workflow_owner(request: dict[str, Any]) -> None:
-    """Use the one public package/capacity/publication owner without a new CLI."""
-    with tempfile.TemporaryDirectory(prefix="oatof-radial-request-") as directory:
-        temporary = Path(directory)
-        request_path = temporary / "request.json"
-        handoff_output = request["payload"].get("pa_handoff_output")
-        result_path = (Path(handoff_output) if handoff_output else
-                       ARTIFACT_ROOT / "scratch" / "workflow_results" / request["package"]["run_id"] / "result.json")
-        result_path.parent.mkdir(parents=True, exist_ok=True)
-        if result_path.exists():
-            raise ValueError(f"Workflow Result already exists: {result_path}")
-        _write_json(request_path, request)
-        result, _ = run_observed_process(
-            ["pwsh.exe", "-NoProfile", "-File", str(REPO_ROOT / "workflows/resources/run_artifact_workflow.ps1"),
-             "-RequestPath", str(request_path), "-ResultPath", str(result_path)],
-            cwd=REPO_ROOT, stdout=temporary / "owner.log", stderr=temporary / "owner.stderr.log",
-            warning_seconds=1800,
-        )
-        if result.returncode:
-            details = (temporary / "owner.stderr.log").read_text(encoding="utf-8-sig")
-            raise RuntimeError(f"Radial workflow owner failed ({result.returncode}): {details}; result: {result_path}")
-        if not result_path.is_file():
-            raise RuntimeError("Radial workflow owner returned no result receipt")
+def recover_radial_finalization(context: Any, *, artifact_store: Any, stage_asset_id: str,
+                                store_run_id: str) -> dict[str, Any]:
+    """Replay one terminal radial Store stage and any outer publication."""
+    return recover_store_stage(context, artifact_store=artifact_store, stage_asset_id=stage_asset_id,
+        store_run_id=store_run_id, project=PROJECT_ID, modes={"simion_radial_compaction"})
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--resume-finalization", action="store_true",
-                        help="Resume publication for this run from its frozen request and retained owner result")
-    parser.add_argument("--owner-result", type=Path,
-                        help="Existing owner Result when an explicit PA handoff output was used")
+    parser.add_argument("--run-id")
+    parser.add_argument("--resume-finalization", metavar="STORE_RUN_ID",
+                        help="Replay an existing radial Store stage and outer publication")
+    parser.add_argument("--stage-asset-id", help="Native radial stage asset used by finalization recovery")
+    parser.add_argument("--artifact-root", type=Path, help="ArtifactStore root for execution or recovery")
+    parser.add_argument("--host-context", type=Path, help="JSON execution context for the managed Store stage")
     parser.add_argument("--simion-exe", type=Path,
                         default=Path(r"C:\Program Files\SIMION-2020\simion.exe"))
     parser.add_argument("--dry-run", action="store_true")
@@ -1493,74 +1519,36 @@ def main() -> None:
                         help="Explicit published predecessor; --run-id must identify a new run")
     parser.add_argument("--campaign", type=Path, default=None,
                         help="Explicit authorized campaign contract; continuation uses only its parent's frozen contract")
-    parser.add_argument("--pa-handoff-output", type=Path,
-                        help="Keep the public owner's original Result outside runs; explicitly selects solver_review retention")
     parser.add_argument("--pa-producer-handoff", type=Path, nargs=2, action="append", metavar=("TRANSACTION", "OWNER_RESULT"),
                         help="Explicit unpublished PA producer pair; repeat for multiple components, independently of --resume-from")
     args = parser.parse_args()
-    if args.resume_finalization:
-        validate_run_id(args.run_id)
-        run_root = ARTIFACT_ROOT / "runs" / args.run_id
-        request_path = run_root / "inputs" / "execution_request.json"
-        request = load_json(request_path)
-        result_path = (args.owner_result or Path(request["payload"].get("pa_handoff_output") or
-                       ARTIFACT_ROOT / "scratch" / "workflow_results" / args.run_id / "result.json"))
-        result_path = result_path.resolve(strict=True)
-        if request["package"]["project"] != PROJECT_ID or request["package"]["mode"] != "simion_radial_compaction":
-            raise ValueError("finalization request is not a radial compaction run")
-        with tempfile.TemporaryDirectory(prefix="oatof-radial-finalize-") as directory:
-            temporary = Path(directory)
-            result, _ = run_observed_process(
-                ["pwsh.exe", "-NoProfile", "-File", str(REPO_ROOT / "workflows/resources/run_artifact_workflow.ps1"),
-                 "-RequestPath", str(request_path), "-ResultPath", str(result_path), "-ResumeFinalization"],
-                cwd=REPO_ROOT, stdout=temporary / "owner.log", stderr=temporary / "owner.stderr.log",
-                warning_seconds=1800,
-            )
-            if result.returncode:
-                raise RuntimeError(f"Radial finalization failed; result: {result_path}; "
-                                   f"{(temporary / 'owner.stderr.log').read_text(encoding='utf-8-sig')}")
-        print(f"RADIAL_COMPACTION=FINALIZED ROOT={run_root} RESULT={result_path}", flush=True)
+    if args.resume_finalization is not None:
+        if any((args.run_id, args.dry_run, args.resume_from, args.campaign, args.pa_producer_handoff)):
+            parser.error("--resume-finalization rejects new scientific inputs")
+        if args.stage_asset_id is None or args.artifact_root is None or args.host_context is None:
+            parser.error("finalization recovery requires --stage-asset-id, --artifact-root and --host-context")
+        recovered = recover_radial_finalization(execution_context_from_record(args.host_context),
+            artifact_store=ArtifactStore(args.artifact_root), stage_asset_id=args.stage_asset_id,
+            store_run_id=args.resume_finalization)
+        print(f"RADIAL_COMPACTION=FINALIZED STORE_RUN={args.resume_finalization} STAGE_ASSET={args.stage_asset_id} "
+              f"STAGE_RECOVERED={recovered['stage_recovered']} RUN_RECOVERED={recovered['run_recovered']}", flush=True)
         return
-    if args.owner_result is not None:
-        parser.error("--owner-result requires --resume-finalization")
+    if args.stage_asset_id is not None:
+        parser.error("--stage-asset-id requires --resume-finalization")
+    if args.run_id is None or args.artifact_root is None or args.host_context is None:
+        parser.error("execution requires --run-id, --artifact-root and --host-context")
     if args.resume_from is not None and args.campaign is not None:
         parser.error("--resume-from cannot be combined with an explicit --campaign")
-    if args.dry_run and (args.pa_handoff_output is not None or args.pa_producer_handoff):
+    if args.dry_run and args.pa_producer_handoff:
         parser.error("PA handoff options cannot be combined with --dry-run")
     validate_run_id(args.run_id)
-    payload = _prepare_execution_request(
-        args.run_id, args.simion_exe.resolve(strict=True),
-        args.resume_from.resolve(strict=True) if args.resume_from else None, args.dry_run,
-        campaign_path=args.campaign,
-        pa_producer_handoffs=args.pa_producer_handoff, pa_handoff_output=args.pa_handoff_output,
-    )
-    policy_path = resource_path("artifact_capacity_policy.json")
-    commitment = (load_json(policy_path)["light_evidence_budget_bytes"]
-                  if args.dry_run else payload["committed_new_bytes"])
-    request = {
-        "schema_version": 1, "role": "run_artifact_workflow_request",
-        "repository_root": str(REPO_ROOT), "python_executable": str(Path(sys.executable).resolve()),
-        "package": {"project": PROJECT_ID, "run_id": args.run_id, "mode": "simion_radial_compaction",
-                    "artifact_project_root": str(ARTIFACT_ROOT), "software": ["SIMION 2020"],
-                    "retention_class": "solver_review" if args.pa_handoff_output is not None else "compact",
-                    "retention_reason": PA_HANDOFF_RETENTION_REASON if args.pa_handoff_output is not None else ""},
-        "capacity": {"committed_new_bytes": commitment,
-                     "commitment_inputs": [file_record(Path(path)) for path in payload["input_paths"].values()]
-                     + ([file_record(policy_path)] if args.dry_run else [])
-                     + (payload["pa_producer_handoffs"]["source_records"] if payload["pa_producer_handoffs"] else []),
-                     "protected_paths": payload["dependency_run_dirs"],
-                     "protected_cache_keys": [] if args.dry_run else payload["protected_cache_keys"]},
-        "prepared": {"module": "msplatform.workflows.oa_candidate.radial_compaction",
-                     "function": "execute_prepared_run", "import_root": str(REPO_ROOT.parent),
-                     "entrypoint": file_record(Path(__file__).resolve())},
-        "payload": payload,
-    }
-    _invoke_workflow_owner(request)
-    summary = load_json(ARTIFACT_ROOT / "runs" / args.run_id / "summary.json")
-    if summary.get("status") != "success" or summary.get("writers_stopped") is not True:
-        raise RuntimeError("Radial workflow did not publish a successful stopped-writer terminal state")
-    result_path = args.pa_handoff_output or ARTIFACT_ROOT / "scratch" / "workflow_results" / args.run_id / "result.json"
-    print(f"RADIAL_COMPACTION={'DRY_RUN' if args.dry_run else 'PASS'} ROOT={ARTIFACT_ROOT / 'runs' / args.run_id} RESULT={result_path}", flush=True)
+    result = run_radial_compaction(args.run_id, args.simion_exe.resolve(strict=True),
+        parent=args.resume_from.resolve(strict=True) if args.resume_from else None,
+        dry_run=args.dry_run, campaign_path=args.campaign, pa_producer_handoffs=args.pa_producer_handoff,
+        artifact_store=ArtifactStore(args.artifact_root), context=execution_context_from_record(args.host_context))
+    print(f"RADIAL_COMPACTION={'DRY_RUN' if args.dry_run else 'PASS'} ROOT={result['run_directory']} "
+          f"STORE_RUN={result['store_run_id']} STORE_RUN_PATH={result['store_run_path']} "
+          f"STAGE_ASSET={result['store_stage_asset_id']}", flush=True)
 
 
 if __name__ == "__main__":

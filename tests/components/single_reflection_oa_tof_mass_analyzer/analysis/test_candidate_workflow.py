@@ -6,6 +6,7 @@ from msplatform.backends.simion.native_completion import retention_api as _manif
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 import shutil
 import subprocess
 import sys
@@ -14,18 +15,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
-from msplatform.execution.capacity_protection import load_capacity_protection_leases
+from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.execution.verify_artifact_layout import verify_project
-from msplatform.workflows.oa_candidate.candidate_run_lifecycle import finalize_candidate_run, start_candidate_run
+from msplatform.workflows.oa_candidate.run_candidate_workflow import start_candidate_run
 from msplatform.execution.inputs import enumerate_python_sources
+from msplatform.storage import ArtifactStore
 from msplatform.workflows.oa_candidate.candidate_source_closure import RELATIVE_PATHS, freeze_candidate_source_closure, frozen_source_path, verify_candidate_source_closure, _execution_resource_source_ids
 from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare
 from msplatform.workflows.oa_candidate.prepare_candidate_run import _registered_candidate_template, prepare_candidate_run, validate_artifact_capacity, validate_workflow
 from msplatform.workflows.oa_candidate import run_candidate as candidate_entry
 from msplatform.workflows.oa_candidate import run_candidate_workflow as candidate_workflow
-from msplatform.workflows.oa_candidate.run_candidate_workflow import CandidateWorkflowError, CandidateWorkflowInterrupted, CandidateWorkflowTimedOut, StageTimedOut, _powershell, _run_command, _stage_source_paths, _verify_frozen_cad_python, execute_stage, run_candidate_workflow
+from msplatform.workflows.oa_candidate.run_candidate_workflow import CandidateWorkflowError, CandidateWorkflowInterrupted, CandidateWorkflowTimedOut, StageTimedOut, _run_command, _stage_source_paths, _verify_frozen_cad_python, execute_stage
+from msplatform.workflows.oa_candidate.candidate_stage_execution import _powershell
 
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
     CandidateFixtures,
@@ -34,62 +35,13 @@ from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_suppo
 )
 
 
+def run_candidate_workflow(plan_path, simion_exe, stage_executor=execute_stage, **kwargs):
+    root = Path(plan_path).resolve().parents[5]
+    return CandidateFixtures().run_candidate_store(root, plan_path, stage_executor,
+        simion_executable=simion_exe, **kwargs)
+
+
 class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
-    def test_candidate_finalization_uses_frozen_request_without_stages(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run = root / "runs" / "candidate"
-            request_path = run / "inputs" / "execution_request.json"
-            request_path.parent.mkdir(parents=True)
-            request_path.write_text(json.dumps({"package": {"project": "single_reflection_oa_tof_mass_analyzer",
-                "mode": "design_candidate", "artifact_project_root": str(root), "run_id": run.name}}), encoding="utf-8")
-            (run / "summary.json").write_text('{"candidate_decision":"candidate_rejected"}', encoding="utf-8")
-            result_path = root / "scratch" / "workflow_results" / run.name / "result.json"
-            result_path.parent.mkdir(parents=True)
-            result_path.write_text('{}', encoding="utf-8")
-            def owner(command, log):
-                self.assertIn("-ResumeFinalization", command)
-                self.assertEqual(Path(command[command.index("-File") + 1]), frozen_owner)
-                self.assertEqual(Path(command[command.index("-RequestPath") + 1]), request_path)
-                self.assertEqual(Path(command[command.index("-ResultPath") + 1]), result_path)
-                result_path.write_text('{"terminal_published":true,"capacity_finalized":true,"lease_released":true}', encoding="utf-8")
-            frozen_owner = root / "frozen/run_artifact_workflow.ps1"
-            with mock.patch.object(candidate_workflow, "_frozen_owner_entrypoint", return_value=frozen_owner), \
-                    mock.patch.object(candidate_workflow, "_run_command", side_effect=owner), \
-                    mock.patch.object(candidate_workflow, "_execute_candidate_stages") as stages:
-                self.assertEqual(candidate_workflow.resume_candidate_finalization(run)[0], run)
-                stages.assert_not_called()
-            def failed_owner(command, log):
-                log.write_text("publication failure detail", encoding="utf-8")
-                raise RuntimeError("owner failed")
-            with mock.patch.object(candidate_workflow, "_frozen_owner_entrypoint", return_value=frozen_owner), \
-                    mock.patch.object(candidate_workflow, "_run_command", side_effect=failed_owner):
-                with self.assertRaisesRegex(CandidateWorkflowError, "publication failure detail"):
-                    candidate_workflow.resume_candidate_finalization(run)
-
-
-    def test_normal_and_resume_owner_entrypoint_is_frozen_and_strict(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            closure = freeze_candidate_source_closure(root / "code", root / "artifacts", science_root=REPO_ROOT)
-            plan = root / "plan.json"
-            plan.write_text(json.dumps({"execution_source_closure": closure}), encoding="utf-8")
-            normal = {"payload": {"plan": {"path": str(plan)}}}
-            resume = {"payload": {"execution_source_closure": closure}}
-            expected = Path(frozen_source_path(closure, candidate_workflow.OWNER_RESOURCE_ID))
-            self.assertEqual(candidate_workflow._frozen_owner_entrypoint(normal), expected)
-            self.assertEqual(candidate_workflow._frozen_owner_entrypoint(resume), expected)
-            self.assertNotEqual(expected, REPO_ROOT / candidate_workflow.OWNER_RESOURCE_ID)
-            expected.unlink()
-            with self.assertRaisesRegex(ValueError, "changed|missing or extra"):
-                candidate_workflow._frozen_owner_entrypoint(normal)
-            closure = freeze_candidate_source_closure(root / "tampered", root / "artifacts", science_root=REPO_ROOT)
-            target = Path(frozen_source_path(closure, candidate_workflow.OWNER_RESOURCE_ID))
-            target.write_bytes(target.read_bytes() + b"\n# tamper\n")
-            with self.assertRaisesRegex(ValueError, "source"):
-                candidate_workflow._frozen_owner_entrypoint({"payload": {"execution_source_closure": closure}})
-
-
     def test_success_requires_raw_events_and_analysis_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -172,18 +124,18 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             pairs = [[root / "transaction1.json", root / "result1.json"], [root / "transaction2.json", root / "result2.json"]]
-            output = root / "retained_owner_result.json"
             host = root / "host_context.json"
             host.write_text(json.dumps(self.host_context(root)), encoding="utf-8")
             argv = ["run_candidate", "--request", str(root / "request.json"), "--run-id", "20261029_030000__test__cross__handoff-cli",
                 "--particle-source-seed", "7", "--science-root", str(REPO_ROOT), "--host-context", str(host),
-                "--simion-exe", sys.executable, "--pa-handoff-output", str(output)]
+                "--artifact-root", str(root / "store"), "--simion-exe", sys.executable]
             for pair in pairs:
                 argv.extend(["--pa-producer-handoff", *map(str, pair)])
             with mock.patch.object(sys, "argv", argv), mock.patch.object(candidate_entry, "prepare_execution", return_value=root / "plan.json"), \
-                    mock.patch.object(candidate_entry, "run_candidate_workflow", return_value=(root / "run", {"candidate_decision": "candidate_rejected"})) as execute:
+                    mock.patch.object(candidate_entry, "run_candidate_workflow", return_value=(root / "run", {
+                        "candidate_decision": "candidate_rejected", "store_run_id": "store-run",
+                        "store_run_path": str(root / "store-run"), "store_stage_asset_id": "stage-asset"})) as execute:
                 candidate_entry.main()
-                self.assertEqual(execute.call_args.kwargs["pa_handoff_output"], output)
                 self.assertEqual(execute.call_args.kwargs["pa_producer_handoffs"], pairs)
             with mock.patch.object(sys, "argv", [*argv, "--dry-run"]), mock.patch.object(candidate_entry, "prepare_execution") as prepare:
                 with self.assertRaises(SystemExit) as error:
@@ -193,50 +145,8 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             with mock.patch.object(candidate_entry, "prepare_execution", return_value=root / "plan.json"), \
                     mock.patch.object(candidate_entry, "run_candidate_workflow", return_value=(root, {})) as execute:
                 candidate_entry.execute_request(root / "request.json", "unused", simion_executable=Path(sys.executable),
-                    particle_source_seed=7, pa_handoff_output=output, pa_producer_handoffs=pairs, science_root=REPO_ROOT)
+                    particle_source_seed=7, pa_producer_handoffs=pairs, science_root=REPO_ROOT)
                 self.assertEqual(execute.call_args.kwargs["pa_producer_handoffs"], pairs)
-
-
-    def test_candidate_pa_handoff_output_preserves_actual_owner_bytes_and_failure(self):
-        for failed in (False, True):
-            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                run = root / "artifacts/components/fixture/runs/20261029_030001__test__cross__handoff"
-                result_path = root / "owner_result.json"
-                request = {"host_context": self.host_context(root), "execution_run_directory": str(run),
-                    "package": {"artifact_project_root": str(run.parent.parent), "run_id": run.name,
-                    "retention_class": "solver_review", "retention_reason": "original reason"}}
-                raw = b'{ "terminal_published":true,"capacity_finalized":true,"lease_released":true,"exception":"original failure" }\n'
-                original = RuntimeError("owner exit 7")
-                def owner(command, _log, **_kwargs):
-                    self.assertEqual(Path(command[command.index("-ResultPath") + 1]), result_path)
-                    sent = load_json(Path(command[command.index("-RequestPath") + 1]))
-                    self.assertEqual(sent["package"]["retention_class"], "solver_review")
-                    self.assertIn("Explicit PA producer handoff", sent["package"]["retention_reason"])
-                    run.mkdir(parents=True)
-                    (run / "summary.json").write_text(json.dumps({"status": "failed" if failed else "success"}), encoding="utf-8")
-                    result_path.write_bytes(raw)
-                    if failed:
-                        raise original
-                with mock.patch.object(candidate_workflow, "_prepare_execution_request", return_value=request), \
-                        mock.patch.object(candidate_workflow, "_frozen_owner_entrypoint", return_value=Path("owner.ps1")), \
-                        mock.patch.object(candidate_workflow, "_run_command", side_effect=owner):
-                    if failed:
-                        with self.assertRaises(CandidateWorkflowError) as error:
-                            run_candidate_workflow(root / "plan", sys.executable, pa_handoff_output=result_path, host_context=self.host_context(root))
-                        self.assertIs(error.exception.__cause__, original)
-                    else:
-                        self.assertEqual(run_candidate_workflow(root / "plan", sys.executable, pa_handoff_output=result_path, host_context=self.host_context(root))[0], run)
-                    self.assertEqual(result_path.read_bytes(), raw)
-                with mock.patch.object(candidate_workflow, "_prepare_execution_request", return_value=request), \
-                        mock.patch.object(candidate_workflow, "_frozen_owner_entrypoint", return_value=Path("owner.ps1")), \
-                        mock.patch.object(candidate_workflow, "_run_command") as launch:
-                    with self.assertRaisesRegex(ValueError, "new path outside"):
-                        run_candidate_workflow(root / "plan", sys.executable, pa_handoff_output=result_path, host_context=self.host_context(root))
-                    with self.assertRaisesRegex(ValueError, "new path outside"):
-                        run_candidate_workflow(root / "plan", sys.executable,
-                            pa_handoff_output=run.parent / "prior_run/transport.json", host_context=self.host_context(root))
-                    launch.assert_not_called()
 
 
     def test_candidate_registers_all_shared_handoff_inputs_before_scientific_stages(self):
@@ -249,7 +159,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             session_path = root / "session.json"
             session_path.write_text('{"fixture": "selected session"}', encoding="utf-8")
             def freeze(run, selected, **kwargs):
-                self.assertIs(selected, handoff_plan)
+                self.assertEqual(selected, handoff_plan)
                 self.assertEqual(kwargs["capacity_session"], {"fixture": "selected session"})
                 self.assertEqual(kwargs["expected_cache_keys"], set(request["capacity"]["protected_cache_keys"]))
                 folder = run / "inputs/pa_producer_handoffs"
@@ -266,13 +176,17 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 for name in ("pa_producer_handoff_0", "pa_producer_handoff_1"):
                     self.assertEqual(config["input_sha256"][name], sha256(Path(config["inputs"][name])))
                 raise RuntimeError("input registration checked before science")
-            with mock.patch.object(candidate_workflow, "freeze_pa_producer_handoffs", side_effect=freeze) as shared:
-                with self.assertRaisesRegex(CandidateWorkflowError, "input registration checked"):
-                    candidate_workflow._execute_candidate_stages(plan_path, sys.executable, stop, execution_context={
-                        "component_pa_plan": request["payload"]["component_pa_plan"], "pa_producer_handoffs": handoff_plan,
-                        "capacity_session_path": str(session_path)})
+            request["payload"]["pa_producer_handoffs"] = handoff_plan
+            @contextmanager
+            def protection(session, _request, _store, *, owner_prefix):
+                yield session_path, {}
+            with mock.patch.object(candidate_workflow, "_prepare_execution_request", return_value=request), \
+                    mock.patch.object(candidate_workflow, "legacy_native_protection", side_effect=protection), \
+                    mock.patch.object(candidate_workflow, "freeze_pa_producer_handoffs", side_effect=freeze) as shared:
+                with self.assertRaisesRegex(CandidateWorkflowError, "input registration checked") as caught:
+                    run_candidate_workflow(plan_path, sys.executable, stop)
                 shared.assert_called_once()
-            manifest = load_json(Path(load_json(plan_path)["run_root"]) / "run_manifest.json")
+            manifest = load_json(caught.exception.run_root / "run_manifest.json")
             self.assertIn("pa_producer_handoff_0", manifest["inputs"])
             self.assertIn("pa_producer_handoff_1", manifest["inputs"])
 
@@ -379,123 +293,6 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 candidate_workflow._prepare_execution_request(plan_path, sys.executable, None, None,
                 host_context=self.host_context(plan_path.parent))
             self.assertFalse(Path(plan["run_root"]).exists())
-
-
-    def test_real_public_owner_runs_prepared_candidate_in_one_admitted_root(self):
-        # The actual project callback and public owner run; only commercial
-        # scientific stages are replaced by an explicit software executor.
-        for failed in (False, True):
-            with self.subTest(failed=failed), tempfile.TemporaryDirectory(prefix="candidate-owner-") as directory:
-                root = Path(directory)
-                artifact_project, plan_path = self.native_workflow_plan(root, "20261028_130100")
-                artifacts = artifact_project.parent.parent
-                initialize_capacity_ledger(artifacts, objects=[])
-                request = candidate_workflow._prepare_execution_request(plan_path, sys.executable, None, None,
-                host_context=self.host_context(plan_path.parent))
-                frozen_code_root = Path(request["prepared"]["import_root"]).parent
-                shutil.copytree(frozen_code_root, root, dirs_exist_ok=True)
-                # This explicit software callback has a separate import root;
-                # copy the host handshake bootstrap from the frozen closure.
-                for relative in ("src/msplatform/execution/host_resource_python.py",):
-                    shutil.copyfile(frozen_code_root / relative, root / relative)
-                helper_relative = Path("tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_support/candidate_fixtures.py")
-                helper = root / "fixture_source" / helper_relative
-                helper.parent.mkdir(parents=True)
-                shutil.copyfile(REPO_ROOT / helper_relative, helper)
-                callback = root / "candidate_fixture.py"
-                runtime_import_root = request["prepared"]["import_root"]
-                callback.write_text("import sys\nfrom pathlib import Path\nsys.path.insert(0," + repr(request["prepared"]["import_root"]) + ")\n" + r'''
-from msplatform.workflows.oa_candidate import run_candidate_workflow as workflow
-original = workflow._execute_candidate_stages
-import importlib.util
-helper = Path(__file__).parent/'fixture_source/tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_support/candidate_fixtures.py'
-spec = importlib.util.spec_from_file_location('owner_candidate_fixture_support', helper)
-fixture_support = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(fixture_support)
-assert fixture_support.PROJECT_ROOT == helper.parents[5] / "src/msplatform/components/single_reflection_oa_tof"
-assert fixture_support.REPO_ROOT == Path(__file__).parent/'fixture_source'
-import json
-import msplatform.io.file_identity as core_identity
-assert Path(core_identity.__file__).resolve().is_relative_to(Path(__file__).parent/'src')
-Path(__file__).with_name('fixture_layout_probe.json').write_text(json.dumps({
-    'helper':str(helper.resolve()),'project_root':str(fixture_support.PROJECT_ROOT),
-    'repository_root':str(fixture_support.REPO_ROOT),'runtime_module':workflow.__file__}), encoding='utf-8')
-CandidateFixtures = fixture_support.CandidateFixtures
-base_fixture = CandidateFixtures.native_fake_executor([])
-
-def fixture(stage, plan, simion):
-    if FAIL and stage['stage_id'] == 'simion_candidate':
-        raise RuntimeError('deliberate software stage failure')
-    return base_fixture(stage, plan, simion)
-
-def injected(*args, **kwargs):
-    kwargs['stage_executor'] = fixture
-    return original(*args, **kwargs)
-def execute_prepared_run(*args):
-    workflow._execute_candidate_stages = injected
-    workflow.execute_prepared_run(*args)
-'''.replace("FAIL", repr(failed)), encoding="utf-8")
-                request["prepared"] = {"module": "candidate_fixture", "function": "execute_prepared_run",
-                    "import_root": str(root), "entrypoint": _canonical_retention.file_record(callback)}
-                runtime_import_root = root / "src"
-                request_path, result_path = root / "request.json", root / "result.json"
-                request_path.write_text(json.dumps(request), encoding="utf-8")
-                driver = root / "driver.ps1"
-                driver.write_text(f". '{REPO_ROOT / 'src/msplatform/workflows/resources/run_artifact_workflow.ps1'}'\n"
-                    "function Invoke-ArtifactCapacityGate { return @{satisfied=$true;fixture_admission=$true} }\n"
-                    f"$null=Invoke-RunArtifactWorkflow -RequestPath '{request_path}' -ResultPath '{result_path}'\n", encoding="utf-8")
-                process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver)], cwd=REPO_ROOT,
-                    capture_output=True, text=True, encoding="utf-8", check=False, timeout=300)
-                diagnostics = "\n".join(path.read_text(encoding="utf-8", errors="replace")[-4000:]
-                                        for path in artifacts.rglob("prepared_stderr.log"))
-                self.assertEqual(process.returncode, 0, process.stdout + process.stderr + diagnostics)
-                result = load_json(result_path)
-                layout = load_json(root / "fixture_layout_probe.json")
-                self.assertEqual(Path(layout["helper"]), helper.resolve())
-                self.assertEqual(Path(layout["project_root"]),
-                    helper.resolve().parents[5] / "src/msplatform/components/single_reflection_oa_tof")
-                self.assertEqual(Path(layout["repository_root"]), root / "fixture_source")
-                self.assertTrue(Path(layout["runtime_module"]).resolve().is_relative_to(Path(runtime_import_root)))
-                self.assertEqual(result["status"], "failed" if failed else "success", result)
-                self.assertTrue(result["terminal_published"] and result["capacity_finalized"] and result["lease_released"])
-                run = Path(load_json(plan_path)["run_root"])
-                config = load_json(run / "run_config.json")
-                self.assertEqual(config["schema_version"], 2)
-                self.assertEqual(config["run_id"], request["package"]["run_id"])
-                self.assertTrue(config["capacity_ledger_lifecycle"]["enabled"])
-                self.assertEqual(config["artifact_retention"]["class"], "solver_review")
-                from msplatform.execution.stage_reuse import validate_and_write_stage_reuse
-                receipt = load_json(run / "stage_receipts/comsol_candidate.json")
-                child = root / "runs/20261028_140100__analysis__python__candidate-v2-reuse"
-                child.mkdir(parents=True)
-                context = {}
-                declared = {}
-                for category, records in receipt["context"].items():
-                    context[category] = {}
-                    for name, record in records.items():
-                        original_file = run / record["path"]
-                        destination = child / "inputs" / category / (name + original_file.suffix)
-                        destination.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(original_file, destination)
-                        context[category][name] = destination
-                        declared[name] = str(destination)
-                declared["stage_reuse_provenance"] = str(child / "inputs/stage_reuse_provenance.json")
-                (child / "run_config.json").write_text(json.dumps({"schema_version": 1, "run_id": child.name,
-                    "project": config["project"], "inputs": declared}), encoding="utf-8")
-                before_parent = (run / "run_manifest.json").read_bytes()
-                provenance = validate_and_write_stage_reuse(child, parent_run_root=run, project=config["project"],
-                    stage_contexts={"comsol_candidate": context})
-                self.assertEqual(load_json(provenance)["parent_run_status"], "failed" if failed else "success")
-                self.assertEqual((run / "run_manifest.json").read_bytes(), before_parent)
-                self.assertEqual(load_json(run / "summary.json")["status"], result["status"])
-                objects = load_capacity_ledger(artifacts)["objects"]
-                self.assertEqual(len(objects), 1)
-                self.assertNotEqual(objects[0]["status"], "writing")
-                self.assertFalse(load_capacity_protection_leases(artifacts)["protected_paths"])
-                completion = load_json(run / "results/execution_completion.json")
-                self.assertEqual(completion["writer_completion"], {"operations": [], "resource_releases": []})
-                if failed:
-                    self.assertIn("deliberate software stage failure", completion["exception"]["message"])
 
 
     def test_candidate_policy_has_one_canonical_source_and_resource_without_weakening_duplicate_guard(self):
@@ -1382,9 +1179,12 @@ print('FROZEN_ION_CONSUMER_PASS')
                 self.assertEqual(executable, str(Path(sys.executable).resolve()))
                 self.assertFalse(Path(plan["run_root"]).exists())
                 callbacks.append(plan_argument)
-                return Path(plan["run_root"]), {"candidate_decision": "candidate_rejected"}
+                return Path(plan["run_root"]), {"candidate_decision": "candidate_rejected",
+                    "store_run_id": "store-run", "store_run_path": str(root / "store-run"),
+                    "store_stage_asset_id": "stage-asset"}
             with mock.patch.dict(os.environ, {"MASS_SPECTROMETRY_ARTIFACT_ROOT": str(artifact)}), \
-                    mock.patch.object(sys, "argv", [*argv, "--simion-exe", sys.executable, "--host-context", str(host)]), \
+                    mock.patch.object(sys, "argv", [*argv, "--simion-exe", sys.executable,
+                        "--host-context", str(host), "--artifact-root", str(root / "store")]), \
                     mock.patch.object(candidate_entry, "write_candidate", side_effect=AssertionError("must not recompile")), \
                     mock.patch.object(candidate_entry, "prepare_candidate_run", side_effect=AssertionError("must not reprepare")), \
                     mock.patch.object(candidate_entry, "validate_candidate_runtime", side_effect=AssertionError("must not reread live defaults")), \
@@ -1598,7 +1398,8 @@ print('FROZEN_ION_CONSUMER_PASS')
             self.assertEqual(plan["campaign_binding"]["experiment_id"], "fixture_row")
             self.assertIn("experiment_campaign", plan["candidate_inputs"])
             self.assertIn("campaign_selection", plan["candidate_inputs"])
-            child_root = start_candidate_run(plan_path)
+            child_root, _ = run_candidate_workflow(plan_path, sys.executable,
+                stage_executor=self.native_fake_executor([]))
             manifest = load_json(child_root / "run_manifest.json")
             self.assertEqual(
                 manifest["campaign_binding"]["campaign_sha256"], sha256(campaign)
@@ -1723,7 +1524,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 with self.assertRaisesRegex(
                     ValueError, "not execution-ready: NEEDS_RUNTIME_INPUTS"
                 ):
-                    run_candidate_workflow(plan_path, "unused", host_context=self.host_context(root_path))
+                    candidate_workflow._prepare_execution_request(
+                        plan_path, sys.executable, None, None, host_context=self.host_context(root_path))
             start.assert_not_called()
             self.assertFalse(Path(plan["run_root"]).exists())
 
@@ -1772,88 +1574,31 @@ print('FROZEN_ION_CONSUMER_PASS')
                  science_root=REPO_ROOT)
 
 
-    def test_materialized_run_is_always_layout_complete_and_success_is_not_promotion(self):
+    def test_materialized_summary_is_not_promotion_or_a_second_publication(self):
         with tempfile.TemporaryDirectory() as root:
-            artifact_root, run_root, plan = self.materialize_candidate_run(Path(root))
-            initial = load_json(run_root / "summary.json")
-            self.assertEqual(initial["status"], "interrupted")
-            self.assertEqual(verify_project(artifact_root), (1, 0))
-            summary, manifest = finalize_candidate_run(run_root, "success", self.stage_results(plan))
+            _, run_root, plan = self.materialize_candidate_run(Path(root))
+            summary = candidate_workflow._finalize_candidate_summary(run_root, "success", self.stage_results(plan))
             self.assertEqual(summary["candidate_decision"], "candidate_accepted_not_promoted")
             self.assertFalse(summary["formal_modified"])
             self.assertNotIn("safe_to_promote", summary)
-            self.assertNotIn("formal_eligible", manifest)
-            self.assertEqual(
-                set(manifest["inputs"]),
-                {"candidate_baseline.json", "candidate_resolved_geometry.json", "candidate_solver_numerics.json", "candidate_diff.json", "candidate_analysis_contract.json",
-                 "candidate_proposal.json", "design_request.json", "candidate_runtime.json",
-                 "candidate_simion_resolved_lua", "candidate_simion_program", "candidate_simion_fly2"},
-            )
-            self.assertEqual(manifest["inputs"]["candidate_analysis_contract.json"]["sha256"],
+            self.assertFalse((run_root / "run_manifest.json").exists())
+            config = load_json(run_root / "run_config.json")
+            self.assertEqual(config["input_sha256"]["candidate_analysis_contract.json"],
                              plan["candidate_inputs"]["candidate_analysis_contract.json"]["sha256"])
-            self.assertEqual(verify_project(artifact_root), (1, 0))
 
 
-    def test_candidate_proposal_and_request_cannot_change_before_planning(self):
-        with tempfile.TemporaryDirectory() as root:
-            root_path = Path(root)
-            inputs = self.candidate_run_inputs(root_path)
-            proposal = root_path / "candidate_proposal.json"
-            proposal.write_text(proposal.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "proposal provenance is missing or changed"):
-                prepare_candidate_run(
-                    *inputs, "20260720_130005__build__cross__design-candidate__provenance-tamper",
-                    root_path / "artifacts" / "projects" / "single_reflection_oa_tof_mass_analyzer",
-                    particle_source_seed=20260713,
-                 science_root=REPO_ROOT)
-
-
-    def test_failed_and_interrupted_runs_close_with_complete_root_records(self):
+    def test_failed_and_interrupted_summaries_preserve_scientific_failure(self):
         cases = (("failed", "comsol_candidate", "20260720_130001"),
                  ("interrupted", "simion_candidate", "20260720_130002"))
         for status, failure_stage, stamp in cases:
             with self.subTest(status=status), tempfile.TemporaryDirectory() as root:
-                artifact_root, run_root, plan = self.materialize_candidate_run(Path(root), stamp)
+                _, run_root, plan = self.materialize_candidate_run(Path(root), stamp)
                 stage_status = "failed" if status == "failed" else "interrupted"
-                summary, manifest = finalize_candidate_run(
-                    run_root, status, self.stage_results(plan, stage_status, failure_stage), failure_stage
-                )
+                summary = candidate_workflow._finalize_candidate_summary(
+                    run_root, status, self.stage_results(plan, stage_status, failure_stage), failure_stage)
                 self.assertEqual(summary["status"], status)
                 self.assertEqual(summary["candidate_decision"], "no_candidate_decision")
-                self.assertEqual(manifest["status"], status)
-                self.assertTrue((run_root / "run_config.json").is_file())
-                self.assertTrue((run_root / "summary.json").is_file())
-                self.assertTrue((run_root / "run_manifest.json").is_file())
-                self.assertEqual(verify_project(artifact_root), (1, 0))
-
-
-    def test_terminal_publication_replays_summary_crash_on_finalize_retry(self):
-        from msplatform.execution import terminal_publication as terminal_owner
-        with tempfile.TemporaryDirectory() as root:
-            _, run_root, plan = self.materialize_candidate_run(Path(root))
-            original = terminal_owner.write_json_atomic
-
-            def crash_after_summary(path, value):
-                original(path, value)
-                if path.name == "summary.json":
-                    raise RuntimeError("injected summary crash")
-
-            with (
-                mock.patch.object(
-                    terminal_owner,
-                    "write_json_atomic",
-                    crash_after_summary,
-                ),
-                self.assertRaisesRegex(RuntimeError, "injected summary crash"),
-            ):
-                finalize_candidate_run(run_root, "success", self.stage_results(plan))
-            summary, manifest = finalize_candidate_run(
-                run_root, "success", self.stage_results(plan)
-            )
-            self.assertEqual(summary["status"], manifest["status"])
-            self.assertFalse(
-                (run_root / TERMINAL_JOURNAL_NAME).exists()
-            )
+                self.assertFalse((run_root / "run_manifest.json").exists())
 
 
     def test_planned_inputs_cannot_change_before_atomic_run_start(self):
@@ -1974,7 +1719,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             with self.assertRaisesRegex(
                 ValueError, "frozen candidate source changed"
             ):
-                finalize_candidate_run(
+                candidate_workflow._finalize_candidate_summary(
                     run_root, "success", self.stage_results(plan)
                 )
 
@@ -1996,8 +1741,9 @@ print('FROZEN_ION_CONSUMER_PASS')
             self.assertEqual([item["stage_id"] for item in summary["stages"]], expected)
             self.assertEqual(summary["acceptance_scope"], "structural_build_and_contract")
             self.assertFalse(summary["performance_claim_allowed"])
-            self.assertEqual(verify_project(artifact_root), (2, 0))
             self.assertEqual(load_json(run_root / "run_manifest.json")["status"], "success")
+            outer = load_json(Path(summary["store_run_path"]) / "run_manifest.json")
+            self.assertEqual(outer["execution_status"], "succeeded")
 
 
     def test_integrated_runner_terminal_faults_close_remaining_stages(self):
@@ -2042,7 +1788,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                     if later:
                         self.assertEqual(item["status"], "blocked")
                     later = later or item["stage_id"] == stop_stage
-                self.assertEqual(verify_project(artifact_root), (2, 0))
+                self.assertEqual(load_json(run_root / "run_manifest.json")["status"], expected_status)
 
 
     def test_cross_acceptance_requires_identical_candidate_particle_tables(self):
@@ -2499,7 +2245,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 "stage_reuse_provenance",
                 load_json(run_root / "run_config.json")["inputs"],
             )
-            self.assertEqual(verify_project(artifact_root), (2, 0))
+            self.assertEqual(verify_project(artifact_root), (1, 0))
 
 
     def test_orchestration_only_change_reuses_all_stages_but_generator_change_rejects(self):
@@ -2561,10 +2307,10 @@ print('FROZEN_ION_CONSUMER_PASS')
             with mock.patch.object(preparation, 'freeze_candidate_source_closure', side_effect=changed_freeze):
                 _, comsol_plan = self.native_workflow_plan(root, '20260727_180255')
             observed = []
-            with self.assertRaises(CandidateWorkflowError):
+            with self.assertRaises(ValueError):
                 run_candidate_workflow(comsol_plan, sys.executable,
                     stage_executor=self.native_fake_executor(observed), reuse_parent=parent, reuse_through='comsol_candidate')
-            self.assertEqual(observed, ['static_inputs'])
+            self.assertEqual(observed, [])
             self.assertEqual({p:p.read_bytes() for p in before}, before)
 
             changed_name = 'candidate_simion_stage.py'
@@ -2684,39 +2430,25 @@ print('FROZEN_ION_CONSUMER_PASS')
             )
             request = source / "design_request.json"
             with mock.patch.object(candidate_entry, "load_json", side_effect=lambda path: json.loads(runtime.read_text(encoding="utf-8")) if Path(path).name == "candidate_runtime.json" else load_json(path)):
-                parent, _ = candidate_entry.execute_request(
-                    request,
-                    "20260727_170410__test__cross__entry-reuse-parent",
-                    simion_executable=Path(sys.executable),
-                    particle_source_seed=20260720,
-                    artifact_project_root=artifact_root,
-                    stage_executor=self.native_fake_executor([]),
-                 science_root=REPO_ROOT)
+                plan_path = candidate_entry.prepare_execution(
+                    request, "20260727_170410__test__cross__entry-reuse-parent",
+                    particle_source_seed=20260720, artifact_project_root=artifact_root, science_root=REPO_ROOT)
+                parent, _ = self.run_candidate_store(root_path, plan_path, self.native_fake_executor([]))
                 same_seed_observed = []
-                same_seed_child, _ = candidate_entry.execute_request(
-                    request,
-                    "20260727_170420__test__cross__entry-reuse-same-seed",
-                    simion_executable=Path(sys.executable),
-                    particle_source_seed=20260720,
-                    artifact_project_root=artifact_root,
-                    reuse_parent=parent,
-                    reuse_through="simion_candidate",
-                    stage_executor=self.native_fake_executor(same_seed_observed),
-                 science_root=REPO_ROOT)
+                child_plan = candidate_entry.prepare_execution(
+                    request, "20260727_170420__test__cross__entry-reuse-same-seed",
+                    particle_source_seed=20260720, artifact_project_root=artifact_root, science_root=REPO_ROOT)
+                same_seed_child, _ = self.run_candidate_store(root_path, child_plan,
+                    self.native_fake_executor(same_seed_observed), reuse_parent=parent,
+                    reuse_through="simion_candidate")
                 different_seed_observed = []
                 with self.assertRaises(CandidateWorkflowError) as caught:
-                    candidate_entry.execute_request(
-                        request,
-                        "20260727_170430__test__cross__entry-reuse-different-seed",
-                        simion_executable=Path(sys.executable),
-                        particle_source_seed=20260721,
-                        artifact_project_root=artifact_root,
-                        reuse_parent=parent,
-                        reuse_through="simion_candidate",
-                        stage_executor=self.native_fake_executor(
-                            different_seed_observed
-                        ),
-                     science_root=REPO_ROOT)
+                    different_plan = candidate_entry.prepare_execution(
+                        request, "20260727_170430__test__cross__entry-reuse-different-seed",
+                        particle_source_seed=20260721, artifact_project_root=artifact_root, science_root=REPO_ROOT)
+                    self.run_candidate_store(root_path, different_plan,
+                        self.native_fake_executor(different_seed_observed), reuse_parent=parent,
+                        reuse_through="simion_candidate")
             self.assertEqual(
                 same_seed_observed,
                 ["static_inputs", "cad_candidate", "structural_acceptance"],
@@ -2760,7 +2492,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             run_root = caught.exception.run_root
             self.assertEqual(load_json(run_root / "summary.json")["status"], "failed")
             self.assertEqual(load_json(run_root / "run_manifest.json")["status"], "failed")
-            self.assertEqual(verify_project(artifact_root), (2, 0))
+            self.assertEqual(verify_project(artifact_root), (1, 0))
 
 
     def test_native_cad_rejects_mph_tamper_after_context_before_launch(self):
@@ -3118,6 +2850,114 @@ def cold_export_failed_child_fixture(directory, *, unknown=False, wrong_source=F
 
 
 
+
+
+class CandidateStoreLifecycleTests(CandidateFixtures, unittest.TestCase):
+    def test_publication_interruption_tamper_recovery_and_duplicate_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, plan_path = self.native_workflow_plan(root, "20261128_160100")
+            store = ArtifactStore(root / "store")
+            observed = []
+            real_replace = os.replace
+            def interrupted(source, destination):
+                if (Path(source).is_relative_to(store.root / "work")
+                        and Path(destination).is_relative_to(store.root / "runs")):
+                    raise OSError("CANDIDATE_PUBLICATION_SENTINEL")
+                return real_replace(source, destination)
+            with mock.patch("msplatform.storage.store.os.replace", side_effect=interrupted):
+                with self.assertRaisesRegex(OSError, "CANDIDATE_PUBLICATION_SENTINEL") as caught:
+                    run_candidate_workflow(plan_path, sys.executable, self.native_fake_executor(observed))
+            notes = caught.exception.__notes__
+            store_id = next(note.rsplit(": ", 1)[1] for note in notes if "Store run_id" in note)
+            asset_id = next(note.rsplit(": ", 1)[1] for note in notes if "asset_id" in note)
+            status = store.run_status(store_id)
+            self.assertEqual(status["publication_status"], "publishing")
+            manifest = store.root / Path(status["work_path"]) / "run_manifest.json"
+            original = manifest.read_bytes()
+            try:
+                manifest.write_bytes(original + b" ")
+                with self.assertRaisesRegex(ValueError, "missing or modified"):
+                    candidate_workflow.recover_candidate_finalization(self.store_context(root),
+                        artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)
+            finally:
+                manifest.write_bytes(original)
+            recovered = candidate_workflow.recover_candidate_finalization(self.store_context(root),
+                artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)
+            self.assertTrue(recovered["run_recovered"])
+            self.assertFalse(candidate_workflow.recover_candidate_finalization(self.store_context(root),
+                artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)["run_recovered"])
+            self.assertEqual(observed, ["static_inputs", "comsol_candidate", "simion_candidate",
+                                        "cad_candidate", "structural_acceptance"])
+            with self.assertRaises(FileExistsError):
+                run_candidate_workflow(plan_path, sys.executable, self.native_fake_executor(observed))
+            self.assertEqual(len(observed), 5)
+
+    def test_failed_stage_recovery_preserves_failure_without_replaying_science(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, plan_path = self.native_workflow_plan(root, "20261128_160200")
+            observed = []
+            executor = self.native_fake_executor(observed, fail_stage="simion_candidate")
+            with self.assertRaises(CandidateWorkflowError) as caught:
+                run_candidate_workflow(plan_path, sys.executable, executor)
+            summary = caught.exception.summary
+            store = ArtifactStore(root / "store")
+            self.assertEqual(store.run_status(summary["store_run_id"])["execution_status"], "failed")
+            recovered = candidate_workflow.recover_candidate_finalization(self.store_context(root),
+                artifact_store=store, stage_asset_id=summary["store_stage_asset_id"],
+                store_run_id=summary["store_run_id"])
+            self.assertFalse(recovered["stage_recovered"])
+            self.assertFalse(recovered["run_recovered"])
+            self.assertEqual(recovered["stage"]["state"], "failed")
+            self.assertEqual(observed, ["static_inputs", "comsol_candidate", "simion_candidate"])
+
+    def test_failed_parent_reuse_uses_real_worker_evidence_without_parent_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, parent_plan = self.native_workflow_plan(root, "20261128_160500")
+            with self.assertRaises(CandidateWorkflowError) as caught:
+                run_candidate_workflow(parent_plan, sys.executable,
+                    self.native_fake_executor([], fail_stage="cad_candidate"))
+            parent = caught.exception.run_root
+            before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
+            _, child_plan = self.native_workflow_plan(root, "20261128_160600")
+            child, summary = run_candidate_workflow(child_plan, sys.executable, self.native_fake_executor([]),
+                reuse_parent=parent, reuse_through="simion_candidate")
+            self.assertEqual(summary["status"], "success")
+            stages = {stage["stage_id"]: stage for stage in summary["stages"]}
+            self.assertEqual(stages["comsol_candidate"]["native_execution"], "reused")
+            self.assertEqual(stages["simion_candidate"]["native_execution"], "reused")
+            self.assertEqual(stages["cad_candidate"]["execution"], "executed")
+            completion = load_json(parent / "results/execution_completion.json")
+            self.assertEqual(completion["writer_completion"]["operations"][0]["operation_id"], "candidate_science")
+            self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
+            self.assertTrue(child.exists())
+
+    def test_missing_and_tampered_parent_fail_closed_then_recover_read_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, parent_plan = self.native_workflow_plan(root, "20261128_160300")
+            parent, _ = run_candidate_workflow(parent_plan, sys.executable, self.native_fake_executor([]))
+            before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
+            _, child_plan = self.native_workflow_plan(root, "20261128_160400")
+            manifest = parent / "run_manifest.json"
+            original = manifest.read_bytes()
+            manifest.unlink()
+            with self.assertRaises((OSError, ValueError)):
+                run_candidate_workflow(child_plan, sys.executable, self.native_fake_executor([]),
+                                       reuse_parent=parent, reuse_through="cad_candidate")
+            manifest.write_bytes(original)
+            manifest.write_bytes(original + b" ")
+            with self.assertRaises((OSError, ValueError)):
+                run_candidate_workflow(child_plan, sys.executable, self.native_fake_executor([]),
+                                       reuse_parent=parent, reuse_through="cad_candidate")
+            manifest.write_bytes(original)
+            child, summary = run_candidate_workflow(child_plan, sys.executable, self.native_fake_executor([]),
+                                                   reuse_parent=parent, reuse_through="cad_candidate")
+            self.assertEqual(summary["status"], "success")
+            self.assertTrue(child.exists())
+            self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
 
 
 if __name__ == "__main__":

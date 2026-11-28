@@ -26,6 +26,19 @@ Final scoped migration checks passed the registry, Ruff, PowerShell parsing, doc
 
 Current OA run configs, summaries and manifests do not write or read total-grade eligibility or promotion-authorization fields. Actual execution status, lifecycle state, structural/scientific outcomes and source identities remain independent; existing historical bytes and explicitly versioned readers are unchanged.
 
+2026-11-28：新Candidate与radial compaction运行由独立ArtifactStore和公共`run_managed_stage`拥有。
+旧Candidate run-package、provisional manifest/checkpoint、PowerShell公开owner、通用`resume_finalization`及scratch Result已退役；
+科学prepare、场/飞行、分析、campaign、run ID、时钟、seed和失败分类保持。Candidate与radial冻结worker均由真实
+`session.run_process`记录，failed父stage可经Store guard只读复用。恢复只接受Store run/stage身份并重放
+`recover_managed_native_store_stage`／`recover_run_publication`；重复native run ID拒绝，旧PA handoff仅只读消费，
+不再生成`--pa-handoff-output`。旧证据和历史run字节不改，商业native验收不在本次迁移范围。
+radial直接模块56项在438.098秒通过，覆盖真实`session.run_process`、成功/失败/中断、whole-unit replay、
+失败父复用、缺件/篡改、重复run、发布恢复和父字节不变；均为惰性原生软件夹具，不是商业SIMION资格。
+Candidate主直接模块82项均取得最终通过证据：整轮80项通过（2201.290秒），preview CLI与orchestration/generator
+两个修复项分别定向复验通过（14.873秒／328.717秒）；因果复用模块10项由整轮7项和三个修复项定向复验闭合。
+覆盖campaign/seed、真实`candidate_science`进程、failed父复用、保存失败分类、缺件/篡改、重复run、恢复幂等和父只读；
+未运行商业COMSOL/SIMION/SolidWorks、完整Changed/Repository或安装资格验收。
+
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real
 host/freezer entrypoint regressions passed in 28.144 seconds, including bound
@@ -801,9 +814,9 @@ COMSOL普通构建的绘图现只取原始完整解中的最多50列，不修改
 
 完整原解在提取／绘图前沿现有model.save写入原定MPH路径，之后同一路径更新GUI节点。原CLI已接通早期已保存解/context及充分CSV的后继分析，并沿公共owner恢复收尾；软件接线已有回归。相称的真实保存／冷重开及其后处理失败零重算验收仍待完成，保存调用和软件通过不能替代该原生证据。旧运行和Formal资格不改写。2026-10-30 R2025b旧版纯行为证据为68项通过、9.3942932秒（公共路径14、绘图3、检测33、solver政策18），无新增原生求解；修改后的当前软件范围以本页后续回归为准，不能沿旧文件身份宣称当前完整套件或新的整机／精度资格。
 
-径向紧凑化及结构Candidate的公共owner Result保留在项目scratch的`workflow_results/<run_id>/result.json`；
-原入口的finalization-only恢复使用该Result与run内冻结request，不重飞或改变父运行的科学终态。
-显式PA交接Result仍由调用者指定。该软件接线不构成新求解或Formal验收。
+径向紧凑化及结构Candidate的返回值包含实际Store run ID、外层run路径和native stage asset ID；
+finalization-only恢复使用这两个身份，重放Store stage和外层发布，不重飞或改变父运行的科学终态。
+旧PA交接Result仅作为历史只读输入，新run不再写scratch Result。该软件接线不构成新求解或Formal验收。
 
 本项目当前生命周期、capability与Formal asset状态为`formal`，限于原子发布的524 Da、+1设计：
 双级环栈反射镜（10+5环），初始能量`5±0.4 eV`。Formal坐标以检测器有效面中心和精确一阶时间焦点
@@ -1006,9 +1019,10 @@ Candidate唯一公开入口为`../workflows/design_candidate/run_candidate.py`�
 恢复同时要求相同的源码闭包和执行器身份；分析源码升级后不能隐式复用旧单元。这是当前保守合同的
 明确成本，不另建跨版本豁免或修改旧终态。
 
-运行先由公共容量 owner 准入并建立新 package，再冻结输入与既有源码闭包。实际科学 worker 只消费
-冻结目录，使用公共 READY／ACK 握手确认实际 Python worker 的身份、退出和日志排空；启动器退出
-不能代替该证明。worker 的内部完成记录只有在这些事实确认后才原子交给唯一公共终态发布入口。
+运行先由ArtifactStore准入并由`standalone_native_store`建立独立run，再由`run_managed_stage`建立唯一stage，
+冻结输入与既有源码闭包。实际科学worker只消费冻结目录，由真实`session.run_process`记录身份、退出、
+日志排空和host释放；启动器退出不能代替该证明。内部科学结果只有这些事实确认后才交给公共终态发布入口，
+不再建立项目私有package或手工checkpoint。
 一个 mode 的所有 case 均有已验证完整单元时，直接在该冻结 worker 重做分析，不启动求解器资源
 bridge；尚需 Fly 的混合或全新 case 仍由原整 pool 调度。真实公共 writer 合同回归覆盖全复用时
 operations 与 resource releases 均为空，避免给没有启动原生操作的阶段登记孤立释放记录。
@@ -1052,10 +1066,10 @@ Result的完整字节，并将其中实际`stopped_payload_receipt`确定性投�
 同key冲突或不属于本次全部编译plan的key拒绝；前驱与原验证证据所属run进入同一容量保护范围。
 准入后只冻结一次并将全部小输入登记到run manifest，builder验证整份映射后仅消费当前case的key交集。
 容量承诺仍覆盖全计划，部分单元重建不会借交接缩减预算。
-生产者需在启动时显式给`--pa-handoff-output RUN_EXTERNAL_RESULT`，公共owner直接将原始Result写到该新路径，
-成功或已确认停写的失败均保留原字节；不会将派生receipt冒充原输出。该选项预声明`solver_review`与用途，
-径向默认`compact`保持不变，设计入口原`solver_review`保持。两个交接选项均不允许与`--dry-run`组合；
-consumer输入与既有父run恢复独立，父run参数本身不授权PA交接。
+新Store run不再生成旧`--pa-handoff-output RUN_EXTERNAL_RESULT`或scratch Result；这些旧输出选项已退役。
+历史producer的transaction/Result仍可作为只读handoff输入，由现有文件身份和原生保护验证；
+新run的父结果复用改以Store stage身份和claim/guard表达，不能由父run参数本身推断授权。
+`--pa-producer-handoff`继续禁止与`--dry-run`组合，consumer输入与父run恢复独立。
 构建completion按component绑定cache key、完整响应命名空间及实际构建／导出operation IDs；只有全部
 native与实际Python worker成功退出且双流已排空才记录完成集合。完整未发布库存经原官方私有family
 重组与逐响应verifier验证后发布，不重复heavy response Refine；原prepared验证证据有效且被前驱
@@ -1404,7 +1418,7 @@ catalog所有模块权重现统一来自同一643轮完整test_durations；原�
 
 原 `run_candidate.py --postprocess-from <封存父run> --run-id <新identity>` 创建仅 COMSOL 后处理子run。充分封存CSV可直接运行原Python分析；缺CSV但完整保存解、原生停止、manifest、冻结输入及context充分时，冷开父MPH只提取，不求场、不重飞、不另存父模型。父模型只通过公共 SourceReferences 保护引用；子run只发布实际小CSV、PNG和分析结果，不宣称完整 Candidate 或后继复用 READY。缺依赖、未知writer或保存尺寸/解时间/母群不符均拒绝，不自动求解。
 
-冷提取完成而分析失败的封存后处理子run也可作为同一入口的显式父：仅消费充分CSV，直接绑定原science owner与实际CSV exporter的一跳manifest及原母群ION，不递归寻找模型、不要求原MPH仍存在、不借今日默认补物理。新child沿公共SourceReferences同时保护实际父、science与export owner，原父全记录只读。收尾使用原CLI `--resume-finalization <子run>`，不重分析、不启动原生进程。
+冷提取完成而分析失败的封存后处理子run也可作为同一入口的显式父：仅消费充分CSV，直接绑定原science owner与实际CSV exporter的一跳manifest及原母群ION，不递归寻找模型、不要求原MPH仍存在、不借今日默认补物理。新child沿SourceReferences或Store claim/guard同时保护实际父、science与export owner，原父全记录只读。新Store child的收尾使用其run ID和stage asset ID，不重分析、不启动原生进程；旧子run仅保留历史证据。
 
 该模式冻结本次明确分析合同和父绑定的几何资源，沿原 `analyze_comsol_detector_events` 分析，不使用今日几何补旧输入。正常完整stage复用时还比较原实际分析权威：相同才复用旧分析；改变或旧authority缺失但事件充分时只重分析，保原native结果，不重飞。现COMSOL context按实际native、export、analysis与sync依赖分别判断；完整来源仍冻结，完整请求仍须通过各实际后继与科学接受门。软件接线与实际原生保存／冷开验收分开报告。
 
@@ -1449,7 +1463,9 @@ Root 验证显式数值编译主题：正式 common/verify.ps1 对完整 test_ca
   --solver-numerics-contract '<explicit-numerics.json>' --dry-run
 ```
 
-执行时去掉 `--dry-run`，提供 `--simion-exe` 和 `--host-context <execution-context.json>`；postprocess 也必须显式提供同一个宿主上下文。最终续跑只读冻结请求，不接受替换该上下文。CLI、runtime 模板检查和纯 prepare 默认运行根统一消费 `common.paths.resolve_workspace_paths`，包括既有 `MASS_SPECTROMETRY_ARTIFACT_ROOT`；显式传入的项目根优先，已冻结 run/Resume 不按今日默认值改根。源码快照位置不再反向决定新输出根；缺登记模板仍明确拒绝，不跨根搜索同名资产。`--postprocess-from` 和 `--resume-finalization` 拒绝新的数值或执行选择，不默默忽略它们。
+执行时去掉 `--dry-run`，提供 `--simion-exe`、`--host-context <execution-context.json>`和`--artifact-root <store>`；
+postprocess 也必须显式提供同一个宿主上下文。最终续跑只读Store stage身份，不接受替换该上下文。
+CLI、runtime 模板检查和纯 prepare 默认科学输入根统一消费 `common.paths.resolve_workspace_paths`，包括既有 `MASS_SPECTROMETRY_ARTIFACT_ROOT`；显式传入的项目根优先，已冻结run/Resume不按今日默认值改根。新run输出位于独立Store，不再回写prepare根；缺登记模板仍明确拒绝，不跨根搜索同名资产。`--resume-finalization`只接受Store run ID、stage asset ID、Store根和宿主上下文，拒绝新的数值或科学输入。
 
 正常入口的完整 `--dry-run` 预览可用同一 `--run-id` 去掉该开关后执行：入口只在本owner、同runstamp的准备目录中选择唯一完成计划，核对原request／proposal、seed、显式数值与campaign及原冻结记录／源码闭包，不重编或覆盖准备目录。执行消费已冻结默认定义，不重新选择今日baseline、numerics或runtime；原来明确选择的非默认数值须重复提供同一参数。来源变化、准备不完整／不唯一或目标run已存在均早拒，并提示新身份准备；不会自动清理旧计划或启动求解器来补齐。
 

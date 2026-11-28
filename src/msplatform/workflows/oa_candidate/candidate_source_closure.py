@@ -37,7 +37,6 @@ SCIENCE_RELATIVE_PATHS = (
 
 RELATIVE_PATHS = (
     "src/msplatform/contracts/particle_count_policy.json",
-    "src/msplatform/workflows/resources/run_artifact_workflow.ps1",
     "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
     "src/msplatform/backends/simion/resources/short_pa_path_support.ps1",
     "src/msplatform/backends/simion/resources/native_fast_adjust_runtime_support.ps1",

@@ -13,6 +13,7 @@ function New-NativeFastAdjustRuntimeFamily {
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedOwner,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ProducerRunConfig,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$CapacitySessionPath,
+    [Parameter(ParameterSetName='Transaction')][string]$StoreCapacitySessionPath,
     [Parameter(Mandatory)][string]$ReceiptName,
     [Parameter(Mandatory)][string]$RawName,
     [Parameter(Mandatory)][string]$FamilyPrefix,
@@ -59,7 +60,14 @@ if sys.argv[7]=='Transaction':
     assert m['status'] in {'building','prepared'} and m['files'] and m['inventory_sha256']==sys.argv[6], 'transaction inventory differs'
     leases=load_capacity_protection_leases(root)['audit']
     lease=next((row for row in leases if row['status']=='active' and row['lease_id']==session['lease_id'] and row['owner']==session['owner']),None)
-    assert lease and sys.argv[5].lower() in lease['protected_cache_keys'] and path_is_protected(run,[Path(value) for value in lease['protected_paths']]), 'transaction workflow protection differs'
+    assert lease and sys.argv[5].lower() in lease['protected_cache_keys'], 'transaction cache protection differs'
+    if sys.argv[11]:
+        store=json.loads(Path(sys.argv[11]).read_text(encoding='utf-8-sig'))
+        store_root=Path(store['artifact_root']).resolve()
+        assert store['role']=='store_native_stage_capacity' and store['status']=='active', 'Store transaction run protection is inactive'
+        assert run.is_relative_to(store_root), 'Store transaction run is outside its stage owner'
+    else:
+        assert path_is_protected(run,[Path(value) for value in lease['protected_paths']]), 'transaction workflow protection differs'
     transaction_record={'path':str(p),'inventory_sha256':m['inventory_sha256'],
         'owner':m['owner'],'producer':m['producer']}
     p=p.parent/'payload'
@@ -85,7 +93,7 @@ print(json.dumps({'source_directory':str(p),'source_transaction':transaction_rec
   $sourceKind=if($transactionSource){'Transaction'}else{'Published'}
   $expectedDigest=if($transactionSource){$ExpectedInventorySha256}else{$ExpectedGenerationSha256}
   $text=@(Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-    &$Python -c $code $sourcePath $ReceiptName $RawName $ids $ExpectedCacheKey $expectedDigest $sourceKind $ExpectedOwner $ProducerRunConfig $CapacitySessionPath
+    &$Python -c $code $sourcePath $ReceiptName $RawName $ids $ExpectedCacheKey $expectedDigest $sourceKind $ExpectedOwner $ProducerRunConfig $CapacitySessionPath $StoreCapacitySessionPath
     if($LASTEXITCODE-ne0){throw 'Standalone response owner metadata validation failed.'}
   })
   $bank=($text-join"`n")|ConvertFrom-Json -Depth 40

@@ -195,7 +195,8 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
     return result
 
 
-def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_cache_keys: set[str], capacity_session: dict) -> dict:
+def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_cache_keys: set[str],
+                                capacity_session: dict, store_capacity: dict | None = None) -> dict:
     """Freeze explicit transaction/result pairs; retain raw Result provenance."""
     from msplatform.execution.inputs import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -210,8 +211,14 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
         verify_record("planned PA producer handoff input", record)
     sources = handoff_plan["sources"]
     if (capacity_session.get("role") != "artifact_workflow_capacity_session" or capacity_session.get("status") != "active"
-            or str(run_root) not in capacity_session["protected_paths"] or not sources):
-        raise ValueError("PA handoff freezing requires the admitted run and its current capacity session")
+            or not sources):
+        raise ValueError("PA handoff freezing requires the admitted native source session")
+    if store_capacity is None:
+        if str(run_root) not in capacity_session["protected_paths"]:
+            raise ValueError("PA handoff freezing requires run protection by the current capacity session")
+    elif (store_capacity.get("role") != "store_native_stage_capacity" or store_capacity.get("status") != "active"
+          or not run_root.is_relative_to(Path(store_capacity["artifact_root"]).resolve())):
+        raise ValueError("PA handoff freezing requires the active Store stage protecting this exact run")
     destination = run_root / "inputs/pa_producer_handoffs"
     destination.mkdir()
     entries, frozen_records = {}, []

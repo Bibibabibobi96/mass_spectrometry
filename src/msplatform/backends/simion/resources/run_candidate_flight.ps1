@@ -2,6 +2,7 @@ param(
   [Parameter(Mandatory)][string]$ExecutionRequestPath,
   [Parameter(Mandatory)][string]$RuntimeReceiptPath,
   [Parameter(Mandatory)][string]$CapacitySessionPath,
+  [string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$PythonExe,
   [Parameter(Mandatory)][string]$RepositoryRoot
 )
@@ -30,14 +31,23 @@ if([IO.Path]::GetFullPath([string]$request.cwd)-ne$runtimeDirectory-or
   @($request.argv|Where-Object{[string]$_-eq[string]$runtime.iob.path}).Count-ne1){
   throw 'Flight command must consume its exact verified workbench in its own directory.'
 }
-$protectedRuns=@($session.protected_paths|Where-Object{
-  [IO.Path]::GetFileName([string]$_)-eq[string]$request.run_id-and
-  $runtimeDirectory.StartsWith(([IO.Path]::GetFullPath([string]$_)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)
-})
-if($session.role-ne'artifact_workflow_capacity_session'-or$session.status-ne'active'-or$protectedRuns.Count-ne1){
-  throw 'Flight requires the existing capacity session protecting its exact run.'
+if($StoreCapacitySessionPath){
+  $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
+  $runRoot=[IO.Path]::GetFullPath((Split-Path -Parent -Path ([string]$runtime.output_directory)))
+  if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
+    -not $runRoot.StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Flight requires the active Store stage protecting its exact run.'
+  }
+}else{
+  $protectedRuns=@($session.protected_paths|Where-Object{
+    [IO.Path]::GetFileName([string]$_)-eq[string]$request.run_id-and
+    $runtimeDirectory.StartsWith(([IO.Path]::GetFullPath([string]$_)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)
+  })
+  if($session.role-ne'artifact_workflow_capacity_session'-or$session.status-ne'active'-or$protectedRuns.Count-ne1){
+    throw 'Flight requires the existing capacity session protecting its exact run.'
+  }
+  $runRoot=[IO.Path]::GetFullPath([string]$protectedRuns[0])
 }
-$runRoot=[IO.Path]::GetFullPath([string]$protectedRuns[0])
 foreach($name in @('stdout','stderr','result_receipt')){
   $path=[IO.Path]::GetFullPath([string]$request.$name)
   if(-not$path.StartsWith(($runRoot+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)-or

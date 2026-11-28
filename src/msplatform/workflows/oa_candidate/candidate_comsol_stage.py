@@ -168,11 +168,8 @@ def _record_postprocess_exports(analysis_request: Path | None, root: Path, closu
     plan.setdefault("postprocess_evidence", {})
     writer_path = root / "logs/postprocess_export_writer.json"
     writer_path.write_text(json.dumps(plan["writer_completion"]), encoding="utf-8")
-    validator = frozen_source_path(closure, "src/msplatform/workflows/resources/run_artifact_workflow.ps1")
-    command = ". '"+validator.replace("'", "''")+"'; Assert-WorkflowWriterCompletion (Get-Content -Raw -Encoding UTF8 '"+str(writer_path).replace("'", "''")+"'|ConvertFrom-Json -AsHashtable)"
     plan["postprocess_evidence"]["writer_completion_unconfirmed"] = True
-    runtime._run_command(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
-                         root / "logs/postprocess_export_writer.log")
+    runtime._validate_candidate_writer(plan["writer_completion"])
     plan["postprocess_evidence"].pop("writer_completion_unconfirmed")
     if analysis_request is None:
         requests = list((root / "results").glob("*.analysis_request.json"))
@@ -348,11 +345,9 @@ def execute_reused_comsol_phases(stage: dict, plan: dict, evidence: dict, record
             'src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json')
         phase_execution.update(export='executed', analysis='pending')
         runtime._publish_comsol_phase_sources(root, plan, result, phase_execution, disposition['origins'])
-        runtime.refresh_candidate_provisional_manifest(root)
     if disposition['analysis'] == 'executed':
         phase_execution['analysis'] = 'pending'
         runtime._publish_comsol_phase_sources(root, plan, result, phase_execution, disposition['origins'])
-        runtime.refresh_candidate_provisional_manifest(root)
         # Export identity was already checked against its actual owner. Reuse
         # the sole analyzer; do not require an earlier analysis PASS to exist.
         request = _copy_reused_export_analysis_request(result, root)
@@ -362,11 +357,9 @@ def execute_reused_comsol_phases(stage: dict, plan: dict, evidence: dict, record
             'src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json')
         phase_execution['analysis'] = 'executed'
         runtime._publish_comsol_phase_sources(root, plan, result, phase_execution, disposition['origins'])
-        runtime.refresh_candidate_provisional_manifest(root)
     if disposition['sync'] == 'executed':
         phase_execution['sync'] = 'pending'
         runtime._publish_comsol_phase_sources(root, plan, result, phase_execution, disposition['origins'])
-        runtime.refresh_candidate_provisional_manifest(root)
         selected = copy.deepcopy(stage)
         selected['model_path'] = result['model']
         result['sync_report'] = str(execute_comsol_model_sync(selected, plan, runtime=runtime))

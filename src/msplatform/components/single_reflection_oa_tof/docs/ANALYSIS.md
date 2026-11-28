@@ -84,9 +84,10 @@ shield边界和rebuild plan均由该函数一次性闭合。API严格拒绝profi
 
 ## Candidate生命周期
 
-`prepare_candidate_run.py`冻结候选合同、N=100粒子计划和COMSOL/SIMION/CAD执行计划；
-`candidate_run_lifecycle.py`在scratch组装三件套后原子发布run。完整Candidate workflow随后真实构建
-并冻结PA/IOB、COMSOL、SIMION、CAD和跨软件验收证据；不是“只生成Lua/Fly2”。
+`prepare_candidate_run.py`冻结候选合同、N=100粒子计划和COMSOL/SIMION/CAD执行计划。
+完整Candidate workflow在独立ArtifactStore中通过`standalone_native_store`和`run_managed_stage`真实构建并冻结
+PA/IOB、COMSOL、SIMION、CAD和跨软件验收证据；不是“只生成Lua/Fly2”。科学stage不再另写provisional manifest、
+手工checkpoint或终态；初始包和终态只由公共Store stage发布。
 
 唯一公开入口为：
 
@@ -113,6 +114,12 @@ bound identity. Publication may add `retention_role`; this annotation is exclude
 from the identity comparison. Path, existence, bytes, SHA and all other record
 fields remain checked, alongside the original run/config, completion marker and
 writer-release requirements. This does not authorize rewriting a historical parent.
+
+Candidate与radial compaction的新执行必须显式提供ArtifactStore和ExecutionContext。恢复使用
+`recover_candidate_finalization`或`recover_radial_finalization`，输入为Store run ID与native stage asset ID；
+它们先重放Store stage，再按实际发布状态调用`recover_run_publication`。重复native run ID在科学执行前拒绝，
+failed stage保持failed，缺失或篡改的父证据失败关闭，成功恢复的重复调用不再执行科学worker。
+旧`--owner-result`、run目录恢复参数及`--pa-handoff-output`已退役；旧handoff输入只读，不作为新执行格式。
 
 ## 核心分析
 

@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.workflows.oa_candidate.candidate_run_lifecycle import start_candidate_run
+from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.resources import resource_path
+from msplatform.execution.run_session import RunSession
+from msplatform.storage import ArtifactStore
+from msplatform.workflows.oa_candidate.run_candidate_workflow import (
+    start_candidate_run, run_candidate_workflow, _execute_candidate_science_worker,
+)
+from msplatform.workflows.oa_candidate import run_candidate_workflow as candidate_workflow_module
 from msplatform.workflows.oa_candidate.compile_candidate_design import compile_proposal, write_candidate
 from msplatform.workflows.oa_candidate.prepare_candidate_run import prepare_candidate_run
 
@@ -29,6 +40,51 @@ class CandidateFixtures:
         return {"workspace": str(root), "python_executable": sys.executable,
             "host_state_path": str(root / "TEST_ONLY_HOST.sqlite3"),
             "policy_path": str(REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json")}
+
+
+    def store_context(self, root: Path):
+        artifacts = root / "artifacts"
+        artifacts.mkdir(exist_ok=True)
+        if load_capacity_ledger(artifacts) is None:
+            initialize_capacity_ledger(artifacts, objects=[])
+        policy_path = root / "test-capacity-policy.json"
+        if not policy_path.exists():
+            policy_path.write_text(json.dumps(dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding="utf-8")
+        return ExecutionContext(workspace=root / "workspace", python_executable=Path(sys.executable),
+            powershell_executable=Path(shutil.which("pwsh")), tools={},
+            host_state_path=root / "TEST_ONLY_HOST.sqlite3", policy_path=resource_path("host_resource_policy.json"),
+            capacity_policy_path=policy_path, execution_root=root / "aliases")
+
+
+    def run_candidate_store(self, root: Path, plan_path: Path, stage_executor, simion_executable=None, **kwargs):
+        real_process = RunSession.run_process
+        original_engine = candidate_workflow_module._execute_candidate_stages
+
+        def managed(session, operation_id, **process_kwargs):
+            if operation_id != "candidate_science":
+                return real_process(session, operation_id, **process_kwargs)
+            request = load_json(session.execution_request)
+            plan = load_json(Path(request["payload"]["plan"]["path"]))
+            closure = plan["execution_source_closure"]
+            frozen_module = Path(closure["code_root"]) / "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py"
+
+            def injected(*args, **engine_kwargs):
+                engine_kwargs["stage_executor"] = stage_executor
+                return original_engine(*args, **engine_kwargs)
+
+            try:
+                with mock.patch.object(candidate_workflow_module, "_execute_candidate_stages", side_effect=injected), \
+                        mock.patch.object(candidate_workflow_module, "__file__", str(frozen_module)):
+                    _execute_candidate_science_worker(*(Path(value) for value in process_kwargs["arguments"][-5:]))
+            except BaseException:
+                if not Path(process_kwargs["arguments"][-1]).is_file():
+                    raise
+            process_kwargs["arguments"] = ["-c", "print('software-only Candidate worker')"]
+            return real_process(session, operation_id, **process_kwargs)
+
+        with mock.patch.object(RunSession, "run_process", managed):
+            return run_candidate_workflow(plan_path, str(simion_executable or sys.executable), stage_executor,
+                artifact_store=ArtifactStore(root / "store"), context=self.store_context(root), **kwargs)
 
 
     def registered_template_run(self, artifact_root: Path, run_id: str = "20260726_120000__build__simion__candidate-layout-template") -> Path:

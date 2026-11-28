@@ -11,6 +11,9 @@ from typing import Any
 
 from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths, PROJECT_ID
 from msplatform.execution.artifact_naming import validate_run_id
+from msplatform.execution.context import ExecutionContext
+from msplatform.storage import ArtifactStore
+from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root, resolve_workspace_paths
 from msplatform.workflows.oa_candidate.compile_candidate_design import write_candidate
@@ -23,6 +26,10 @@ from msplatform.workflows.oa_candidate.run_candidate_workflow import (
     REUSABLE_STAGES,
     run_candidate_workflow,
 )
+
+
+def _execution_context(path: Path) -> ExecutionContext:
+    return execution_context_from_record(path)
 
 
 def validate_candidate_runtime(
@@ -297,10 +304,11 @@ def execute_request(
     stage_executor: Any = None,
     campaign_table: Path | None = None,
     campaign_selection: Path | None = None,
-    pa_handoff_output: Path | None = None,
     pa_producer_handoffs: list[tuple[Path, Path]] | None = None,
     solver_numerics_contract: Path | None = None,
     host_context: dict[str, Any] | None = None,
+    artifact_store: ArtifactStore | None = None,
+    context: ExecutionContext | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     executable = simion_executable.resolve(strict=True)
     plan = prepare_execution(
@@ -317,14 +325,16 @@ def execute_request(
         "reuse_parent": reuse_parent,
         "reuse_through": reuse_through,
     }
-    if pa_handoff_output is not None or pa_producer_handoffs:
-        kwargs.update(pa_handoff_output=pa_handoff_output, pa_producer_handoffs=pa_producer_handoffs)
+    if pa_producer_handoffs:
+        kwargs["pa_producer_handoffs"] = pa_producer_handoffs
     if stage_executor is not None:
         kwargs["stage_executor"] = stage_executor
     return run_candidate_workflow(
         plan,
         str(executable),
         host_context=host_context,
+        artifact_store=artifact_store,
+        context=context,
         **kwargs,
     )
 
@@ -340,45 +350,44 @@ def main() -> None:
                         help="JSON execution context for the public owner; required for execution and postprocessing")
     parser.add_argument("--solver-numerics-contract", type=Path,
                         help="Explicit supported solver numerics data; default unchanged, no Formal qualification")
-    parser.add_argument("--resume-finalization", type=Path, metavar="RUN_DIR",
-                        help="Resume publication from an existing run's frozen request")
-    parser.add_argument("--owner-result", type=Path,
-                        help="Existing owner Result when an explicit PA handoff output was used")
+    parser.add_argument("--resume-finalization", metavar="STORE_RUN_ID",
+                        help="Replay an existing Candidate Store stage and outer publication")
+    parser.add_argument("--stage-asset-id", help="Native Candidate stage asset used by finalization recovery")
+    parser.add_argument("--artifact-root", type=Path, help="ArtifactStore root for execution or recovery")
     parser.add_argument("--simion-exe", type=Path)
     parser.add_argument("--reuse-parent", type=Path)
     parser.add_argument("--reuse-through", choices=REUSABLE_STAGES)
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--pa-handoff-output", type=Path,
-                        help="Preserve the actual lifecycle owner Result outside the run for an explicit PA handoff")
     parser.add_argument("--pa-producer-handoff", type=Path, nargs=2, action="append", metavar=("TRANSACTION", "OWNER_RESULT"))
     parser.add_argument("--campaign-table", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--campaign-selection", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.resume_finalization is not None:
         if any((args.request, args.run_id is not None, args.particle_source_seed is not None, args.simion_exe,
-                args.reuse_parent, args.reuse_through, args.dry_run, args.pa_handoff_output,
+                args.reuse_parent, args.reuse_through, args.dry_run,
                 args.pa_producer_handoff, args.campaign_table, args.campaign_selection,
-                args.solver_numerics_contract, args.science_root is not None, args.host_context is not None)):
-            parser.error("--resume-finalization rejects new scientific/execution inputs")
-        from msplatform.workflows.oa_candidate.run_candidate_workflow import (
-            resume_candidate_finalization,
-        )
+                args.solver_numerics_contract, args.science_root is not None)):
+            parser.error("--resume-finalization rejects new scientific inputs")
+        if args.stage_asset_id is None or args.artifact_root is None or args.host_context is None:
+            parser.error("finalization recovery requires --stage-asset-id, --artifact-root and --host-context")
+        from msplatform.workflows.oa_candidate.run_candidate_workflow import recover_candidate_finalization
         try:
-            run_root, summary = resume_candidate_finalization(args.resume_finalization, args.owner_result)
+            recovered = recover_candidate_finalization(_execution_context(args.host_context),
+                artifact_store=ArtifactStore(args.artifact_root), stage_asset_id=args.stage_asset_id,
+                store_run_id=args.resume_finalization)
         except (OSError, KeyError, ValueError, CandidateWorkflowError) as exc:
-            raise SystemExit(f"OATOF_CANDIDATE=FINALIZATION_FAILED RUN_ROOT={args.resume_finalization} ERROR={exc}") from exc
-        print(f"OATOF_CANDIDATE=FINALIZED RUN_ROOT={run_root} DECISION={summary['candidate_decision']}")
+            raise SystemExit(f"OATOF_CANDIDATE=FINALIZATION_FAILED STORE_RUN={args.resume_finalization} ERROR={exc}") from exc
+        print(f"OATOF_CANDIDATE=FINALIZED STORE_RUN={args.resume_finalization} STAGE_ASSET={args.stage_asset_id} "
+              f"STAGE_RECOVERED={recovered['stage_recovered']} RUN_RECOVERED={recovered['run_recovered']}")
         return
-    if args.owner_result is not None:
-        parser.error("--owner-result requires --resume-finalization")
+    if args.stage_asset_id is not None:
+        parser.error("--stage-asset-id requires --resume-finalization")
     if args.request is None or args.particle_source_seed is None or args.run_id is None:
         parser.error("execution requires --request, --run-id and --particle-source-seed")
     if args.science_root is None:
         parser.error("first preparation requires --science-root")
-    if args.dry_run and (args.pa_handoff_output is not None or args.pa_producer_handoff):
+    if args.dry_run and args.pa_producer_handoff:
         parser.error("PA producer handoff requires execution; it cannot be combined with --dry-run")
-    if args.pa_handoff_output is not None and args.pa_handoff_output.exists():
-        parser.error("--pa-handoff-output must be a new path")
     try:
         plan = prepare_execution(
             args.request,
@@ -394,17 +403,17 @@ def main() -> None:
             return
         if args.simion_exe is None:
             parser.error("execution requires --simion-exe")
-        if args.host_context is None:
-            parser.error("execution requires --host-context")
+        if args.host_context is None or args.artifact_root is None:
+            parser.error("execution requires --host-context and --artifact-root")
         simion_executable = args.simion_exe.resolve(strict=True)
         run_root, summary = run_candidate_workflow(
             plan,
             str(simion_executable),
             reuse_parent=args.reuse_parent,
             reuse_through=args.reuse_through,
-            pa_handoff_output=args.pa_handoff_output,
             pa_producer_handoffs=args.pa_producer_handoff,
-            host_context=load_json(args.host_context),
+            artifact_store=ArtifactStore(args.artifact_root),
+            context=_execution_context(args.host_context),
         )
     except CandidateWorkflowInterrupted as exc:
         raise SystemExit(130) from exc
@@ -418,8 +427,8 @@ def main() -> None:
         raise SystemExit(f"OATOF_CANDIDATE=FAIL_BEFORE_RUN ERROR={exc}") from exc
     print(
         f"OATOF_CANDIDATE=PASS RUN_ROOT={run_root} "
-        f"DECISION={summary['candidate_decision']} "
-        f"RESULT={args.pa_handoff_output or run_root.parent.parent / 'scratch' / 'workflow_results' / run_root.name / 'result.json'}"
+        f"DECISION={summary['candidate_decision']} STORE_RUN={summary['store_run_id']} "
+        f"STORE_RUN_PATH={summary['store_run_path']} STAGE_ASSET={summary['store_stage_asset_id']}"
     )
 
 

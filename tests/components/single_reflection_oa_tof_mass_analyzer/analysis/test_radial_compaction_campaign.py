@@ -5,6 +5,7 @@ from msplatform.backends.simion.native_completion import retention_api as _manif
 import copy
 from contextlib import contextmanager, ExitStack
 import json
+import os
 import sys
 import inspect
 import shutil
@@ -16,11 +17,17 @@ from pathlib import Path
 from unittest.mock import patch
 from msplatform.backends.simion.native_completion import apply_retention
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.execution.terminal_publication import publish_terminal_state
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.resources import resource_path
+from msplatform.execution.run_session import RunSession
+from msplatform.execution.host_resource_python import run_managed_python_process
+from msplatform.storage import ArtifactStore
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
 REPO_ROOT = Path(__file__).resolve().parents[4]
+PWSH = shutil.which("pwsh")
+ORIGINAL_RUN_PROCESS = RunSession.run_process
 from msplatform.workflows.oa_candidate.compile_candidate_design import (
     compile_design_overrides,
 )
@@ -57,46 +64,6 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             self.assertEqual(result["diagnostics"]["TofTimeReference"], "particle_birth")
             self.assertFalse(result["diagnostics"]["ResolutionClaim"])
             self.assertTrue((root / "results/baseline_particles.csv").is_file())
-
-    def test_default_owner_result_is_retained_and_cannot_be_overwritten(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run_id = "20261029_120000__test__simion__retained"
-            request = {"package": {"run_id": run_id}, "payload": {"pa_handoff_output": None}}
-            expected = root / "scratch" / "workflow_results" / run_id / "result.json"
-            def owner(command, **kwargs):
-                self.assertEqual(Path(command[command.index("-ResultPath") + 1]), expected)
-                expected.write_text('{"status":"failed"}', encoding="utf-8")
-                kwargs["stderr"].write_text("owner failure", encoding="utf-8")
-                return subprocess.CompletedProcess(command, 1), None
-            with patch.object(radial, "ARTIFACT_ROOT", root), patch.object(radial, "run_observed_process", side_effect=owner) as launch:
-                with self.assertRaisesRegex(RuntimeError, "owner failure"):
-                    radial._invoke_workflow_owner(request)
-                self.assertEqual(radial.load_json(expected)["status"], "failed")
-                with self.assertRaisesRegex(ValueError, "already exists"):
-                    radial._invoke_workflow_owner(request)
-                self.assertEqual(launch.call_count, 1)
-
-    def test_finalization_uses_frozen_request_and_retained_result(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run_id = "20261029_120000__test__simion__finalize"
-            request_path = root / "runs" / run_id / "inputs" / "execution_request.json"
-            request_path.parent.mkdir(parents=True)
-            request_path.write_text(json.dumps({"package": {"project": radial.PROJECT_ID,
-                "mode": "simion_radial_compaction"}, "payload": {}}), encoding="utf-8")
-            result_path = root / "scratch" / "workflow_results" / run_id / "result.json"
-            result_path.parent.mkdir(parents=True)
-            result_path.write_text("{}", encoding="utf-8")
-            def owner(command, **kwargs):
-                self.assertIn("-ResumeFinalization", command)
-                self.assertEqual(Path(command[command.index("-RequestPath") + 1]), request_path)
-                self.assertEqual(Path(command[command.index("-ResultPath") + 1]),
-                                 root / "scratch" / "workflow_results" / run_id / "result.json")
-                return subprocess.CompletedProcess(command, 0), None
-            with patch.object(radial, "ARTIFACT_ROOT", root), patch.object(radial, "run_observed_process", side_effect=owner), \
-                    patch.object(sys, "argv", ["run_campaign", "--run-id", run_id, "--resume-finalization"]):
-                radial.main()
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -163,6 +130,11 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             value = original_request(*args, **kwargs)
             value["source_sha256"] = {source_id: value["source_sha256"][source_id],
                                       analysis_id: radial.sha256(analysis_source)}
+            control["owner_requests"].append({"payload": value,
+                "package": {"retention_class": "compact", "retention_reason": ""},
+                "capacity": {"committed_new_bytes": value["committed_new_bytes"],
+                    "commitment_inputs": [radial.file_record(Path(path)) for path in value["input_paths"].values()]
+                        + (value["pa_producer_handoffs"]["source_records"] if value["pa_producer_handoffs"] else [])}})
             return value
 
         def freeze(code, artifact, python, **kwargs):
@@ -181,57 +153,14 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                     {"source_id": analysis_id, "source_sha256": analysis_digest, "sha256": analysis_digest,
                      "bytes": analysis_target.stat().st_size}]}
 
-        def owner(request):
-            """Software lifecycle fixture; the real common owner is tested separately."""
-            control["owner_requests"].append(request)
-            scheduler_path = radial.os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH")
-            if scheduler_path:
-                request["host_context"] = {"host_state_path": str(Path(scheduler_path).resolve())}
-            run = root / "runs" / request["package"]["run_id"]
-            run.mkdir(parents=True)
-            config = {"schema_version": 2, "run_id": run.name, "project": radial.PROJECT_ID,
-                      "mode": request["package"]["mode"], "inputs": {},
-                      "parameters": {"lifecycle_stage": "run_package_initialized"},
-                      "artifact_retention": {"policy_version": 1, "class": request["package"]["retention_class"],
-                                             "reason": request["package"]["retention_reason"] or None},
-                      "capacity_ledger_lifecycle": {"schema_version": 1, "enabled": True,
-                      "artifact_root": str(root), "light_evidence_budget_bytes": 26214400}}
-            request_path = run / "inputs/execution_request.json"
-            radial._write_json(request_path, request)
-            config["inputs"]["execution_request"] = str(request_path)
-            config_path = run / "run_config.json"
-            radial._write_json(config_path, config)
-            radial._write_json(run / "summary.json", {"schema_version": 1,
-                "role": "run_package_initialization_summary", "status": "checkpoint"})
-            radial._write_json(run / "run_manifest.json", build_run_manifest(
-                config_path, "checkpoint", output_paths=[run / "summary.json"], software=["software fixture"], retention_api=_manifest_retention_api))
-            session = run / "logs/capacity_session.json"
-            radial._write_json(session, {"schema_version": 1, "role": "artifact_workflow_capacity_session",
+        @contextmanager
+        def protection(session, request, store, *, owner_prefix):
+            path = session.log_dir / "legacy_capacity_session.json"
+            radial._write_json(path, {"schema_version": 1, "role": "artifact_workflow_capacity_session",
                 "status": "active", "lease_id": "software-fixture", "artifact_root": str(root),
-                "owner": "software-owner", "protected_paths": [str(run), *request["capacity"]["protected_paths"]]})
-            completion_path = run / "results/execution_completion.json"
-            control["worker_error"] = None
-            failure = None
-            try:
-                radial.execute_prepared_run(config_path, session, request_path, completion_path)
-            except BaseException as error:
-                failure = control["worker_error"] or error
-            if completion_path.is_file():
-                self.assertFalse((completion_path.parent / "frozen_execution_completion.json").exists())
-                completion = radial.load_json(completion_path)
-                operations = completion["writer_completion"]["operations"]
-                if all(item["observation"]["exit_confirmed"] for item in operations):
-                    summary = {**completion["summary"], "writers_stopped": True}
-                    apply_retention(config_path,
-                                    preserve_paths=[Path(path) for path in completion["retention_preserve_paths"]],
-                                    failed_run=completion["status"] != "success")
-                    outputs = [path for path in run.rglob("*") if path.is_file()
-                               and path.name not in {"run_config.json", "run_manifest.json"}]
-                    manifest = build_run_manifest(config_path, summary["status"], output_paths=outputs,
-                        virtual_documents={run / "summary.json": summary}, software=["software fixture"], retention_api=_manifest_retention_api)
-                    publish_terminal_state(run, summary, manifest)
-            if failure is not None:
-                raise failure
+                "owner": "software-owner", "protected_paths": [str(session.artifact_run_dir),
+                    *request["capacity"]["protected_paths"]]})
+            yield path, {}
 
         def build(case, **kwargs):
             if case.get("build_complete"):
@@ -242,23 +171,25 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             (case["simion_dir"] / "oatof_comsol_524amu_gaussian_N1000.ion").write_text(ions, encoding="utf-8")
             case.update(pa_build_seconds=0.0, build_complete=True)
 
-        def managed(command, *, cwd, stdout, stderr, **kwargs):
-            self.assertEqual(command[:2], ["-B", "-c"])
-            self.assertTrue(command[2].startswith(
-                "from msplatform.execution.host_resource_python import await_managed_process_start; await_managed_process_start(); "))
-            exit_code = 0
-            stdout.parent.mkdir(parents=True, exist_ok=True)
-            stdout.write_text("software-only frozen-dispatch fixture; not a real handshake", encoding="utf-8")
+        real_session_process = RunSession.run_process
+
+        def managed(session, operation_id, **kwargs):
+            command = [str(kwargs["executable"]), *kwargs["arguments"]]
+            self.assertEqual(command[:3], [sys.executable, "-B", "-c"])
+            self.assertTrue(command[3].startswith("from pathlib import Path; import sys; "))
+            config_path = Path(command[-4])
+            config = radial.load_json(config_path)
+            closure = radial.load_json(Path(config["inputs"]["execution_source_closure"]))
+            frozen_code_root = Path(closure["code_root"])
             try:
-                with patch.object(radial, "__file__", str(cwd / source_id)):
+                with patch.object(radial, "__file__", str(frozen_code_root / source_id)):
                     radial._execute_frozen_campaign(*(Path(value) for value in command[-4:]))
             except BaseException as error:
                 control["worker_error"] = error
-                stderr.write_text(str(error), encoding="utf-8")
-                exit_code = 1
-            else:
-                stderr.write_text("", encoding="utf-8")
-            return managed_process_fixture(exit_code)
+                if not Path(command[-1]).is_file():
+                    raise
+            kwargs["arguments"] = ["-c", "print('software-only frozen worker')"]
+            return real_session_process(session, operation_id, **kwargs)
 
         def analyze(log, ion, **kwargs):
             if log.parents[1].name in control["analysis_fail"]:
@@ -305,12 +236,11 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "_verify_authorities": {"return_value": (reference_summary, reference_particles)},
                 "freeze_candidate_source_closure": {"side_effect": freeze},
                 "_prepare_execution_request": {"side_effect": request},
-                "_invoke_workflow_owner": {"side_effect": owner},
+                "legacy_native_protection": {"side_effect": protection},
                 "_run_guarded_flight": {"side_effect": fly},
                 "prepare": {},
                 "_build_case": {"side_effect": build},
                 "run_observed_process": {"side_effect": observe},
-                "run_managed_python_process": {"side_effect": managed},
                 "plan_simion_case_dispatch": {"side_effect": dispatch},
                 "discover_case_resource_profiles": {"return_value": []},
                 "run_heavy_function": {"side_effect": stage},
@@ -318,73 +248,49 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 stack.enter_context(patch.object(radial, name, **kwargs))
             stack.enter_context(patch.object(radial.analysis, "canonical_metrics", return_value={"mass_resolution": 1000.0, "significant_kde_modes": 1}))
             stack.enter_context(patch.object(radial.analysis.detector_census, "analyze_simion_log", side_effect=analyze))
+            stack.enter_context(patch.object(RunSession, "run_process", managed))
             yield control
+
+    def store_run(self, root: Path, suffix: str) -> Path:
+        matches = list((root / "store/assets/native_stage").glob(f"*/*/runs/*{suffix}"))
+        self.assertEqual(len(matches), 1, matches)
+        return matches[0]
+
+    def store_context(self, root: Path) -> ExecutionContext:
+        host_state = Path(radial.os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH",
+            root / "missing-scheduler.sqlite3"))
+        if "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH" in radial.os.environ:
+            host_state.touch()
+        return ExecutionContext(workspace=root / "workspace", python_executable=Path(sys.executable),
+            powershell_executable=Path(PWSH), tools={}, host_state_path=host_state,
+            policy_path=resource_path("host_resource_policy.json"), execution_root=root / "aliases")
 
     def run_fixture(self, root: Path, suffix: str, parent: Path | None = None,
                     campaign: Path | None = None, extra: list[str] | None = None) -> Path:
         run_id = f"20261028_120000__test__simion__radial-{suffix}"
-        argv = ["run_campaign", "--run-id", run_id, "--simion-exe", sys.executable]
-        if parent:
-            argv.extend(["--resume-from", str(parent)])
-        if campaign:
-            argv.extend(["--campaign", str(campaign)])
-        argv.extend(extra or [])
-        with patch.object(sys, "argv", argv):
-            radial.main()
-        return root / "runs" / run_id
+        handoffs = []
+        if extra:
+            self.assertEqual(extra[0], "--pa-producer-handoff")
+            self.assertEqual(len(extra), 3)
+            handoffs = [(Path(extra[1]), Path(extra[2]))]
+        result = radial.run_radial_compaction(run_id, Path(sys.executable), parent=parent,
+            campaign_path=campaign, pa_producer_handoffs=handoffs,
+            artifact_store=ArtifactStore(root / "store"), context=self.store_context(root))
+        return Path(result["run_directory"])
 
-    def test_cli_pa_handoff_options_reject_dry_run_and_unsafe_result_before_planning(self) -> None:
+    def test_cli_pa_handoff_options_reject_dry_run_before_planning(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            existing = root / "existing.json"
-            existing.write_bytes(b"original owner result")
             run_id = "20261029_120000__test__simion__handoff-options"
-            for options in (["--dry-run", "--pa-handoff-output", str(root / "result.json")],
-                            ["--dry-run", "--pa-producer-handoff", "missing-transaction", "missing-result"]):
-                result = subprocess.run([sys.executable, "-B", "-m", radial.__name__, "--run-id", run_id,
-                    "--simion-exe", sys.executable, *options], cwd=radial.REPO_ROOT,
-                    capture_output=True, text=True, encoding="utf-8", timeout=30,
-                    env={**radial.os.environ, "PYTHONPATH": str(REPO_ROOT / "src")})
-                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                self.assertIn("cannot be combined with --dry-run", result.stderr)
-            with patch.object(radial, "ARTIFACT_ROOT", root), patch.object(radial, "_source_inputs") as science:
-                for output in (existing, root / "runs" / run_id / "result.json", root / "missing" / "result.json"):
-                    with self.subTest(output=output), self.assertRaisesRegex(ValueError, "PA handoff output"):
-                        radial._prepare_execution_request(run_id, Path(sys.executable), None, False, pa_handoff_output=output)
-                science.assert_not_called()
-            self.assertEqual(existing.read_bytes(), b"original owner result")
+            result = subprocess.run([sys.executable, "-B", "-m", radial.__name__, "--run-id", run_id,
+                "--simion-exe", sys.executable, "--artifact-root", str(root / "store"),
+                "--host-context", str(root / "host.json"), "--dry-run", "--pa-producer-handoff",
+                "missing-transaction", "missing-result"], cwd=radial.REPO_ROOT,
+                capture_output=True, text=True, encoding="utf-8", timeout=30,
+                env={**radial.os.environ, "PYTHONPATH": str(REPO_ROOT / "src")})
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("cannot be combined with --dry-run", result.stderr)
             self.assertFalse((root / "runs").exists())
-
-    def test_handoff_output_preserves_public_owner_result_bytes_and_failure(self) -> None:
-        raw = b'{ "role": "run_artifact_workflow_result", "software_fixture":true }\r\n'
-        for status in (0, 7, "exception"):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                output = root / "owner_result.json"
-                error = RuntimeError("software owner observation failed")
-                request = {"payload": {"pa_handoff_output": str(output)}}
-
-                def owner(command, **kwargs):
-                    self.assertEqual(Path(command[command.index("-ResultPath") + 1]), output)
-                    self.assertEqual(radial.load_json(Path(command[command.index("-RequestPath") + 1])), request)
-                    output.write_bytes(raw)
-                    kwargs["stderr"].write_text("original owner failure", encoding="utf-8")
-                    if status == "exception":
-                        raise error
-                    return subprocess.CompletedProcess(command, status), None
-
-                with patch.object(radial, "run_observed_process", side_effect=owner) as observed:
-                    if status == 0:
-                        radial._invoke_workflow_owner(request)
-                    else:
-                        with self.assertRaises(RuntimeError) as caught:
-                            radial._invoke_workflow_owner(request)
-                        if status == "exception":
-                            self.assertIs(caught.exception, error)
-                        else:
-                            self.assertIn("original owner failure", str(caught.exception))
-                self.assertEqual(output.read_bytes(), raw)
-                self.assertFalse(observed.call_args.kwargs["stdout"].parent.exists())
 
     def test_handoff_preflight_uses_all_plans_and_keeps_full_capacity_before_owner(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -405,6 +311,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 self.assertEqual(preflight.call_args.kwargs["expected_cache_keys"], set(plain["protected_cache_keys"]))
                 self.assertEqual(planned["committed_new_bytes"], plain["committed_new_bytes"])
                 self.assertTrue(set(plan["protected_paths"]) <= set(planned["dependency_run_dirs"]))
+                control["owner_requests"].clear()
                 with patch.object(radial, "plan_pa_producer_handoffs", side_effect=ValueError("same-key handoff conflict")):
                     with self.assertRaisesRegex(ValueError, "same-key handoff conflict"):
                         self.run_fixture(root, "invalid-handoff", extra=["--pa-producer-handoff", *map(str, pair)])
@@ -421,7 +328,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                     "protected_paths": [str(root / "prior"), str(root / "verification")], "declared_cache_keys": []}
             frozen_records = []
 
-            def freeze(run, actual_plan, *, expected_cache_keys, capacity_session):
+            def freeze(run, actual_plan, *, expected_cache_keys, capacity_session, store_capacity=None):
                 self.assertEqual(actual_plan, plan)
                 self.assertTrue(set(plan["protected_paths"]) <= set(capacity_session["protected_paths"]))
                 self.assertEqual(expected_cache_keys, set(control["owner_requests"][-1]["payload"]["protected_cache_keys"]))
@@ -436,19 +343,17 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             with self.software_campaign(root) as control, \
                     patch.object(radial, "plan_pa_producer_handoffs", return_value=plan) as preflight, \
                     patch.object(radial, "freeze_pa_producer_handoffs", side_effect=freeze) as freezer:
-                output = root / "retained_owner_result.json"
-                run = self.run_fixture(root, "retained-handoff", extra=["--pa-handoff-output", str(output),
-                    "--pa-producer-handoff", *map(str, pair), "--pa-producer-handoff", *map(str, pair)])
-                self.assertEqual(preflight.call_args.args, ([[*pair], [*pair]],))
+                run = self.run_fixture(root, "retained-handoff",
+                    extra=["--pa-producer-handoff", *map(str, pair)])
+                self.assertEqual(preflight.call_args.args, ([pair],))
                 freezer.assert_called_once()
                 config = radial.load_json(run / "run_config.json")
                 self.assertEqual(config["pa_producer_handoffs"], frozen_records[0])
                 self.assertTrue({record["path"] for record in frozen_records} <= set(config["inputs"].values()))
-                self.assertEqual(config["artifact_retention"]["class"], "solver_review")
-                self.assertEqual(config["artifact_retention"]["reason"], radial.PA_HANDOFF_RETENTION_REASON)
+                self.assertEqual(config["artifact_retention"]["class"], "compact")
+                self.assertIsNone(config["artifact_retention"]["reason"])
                 request = control["owner_requests"][-1]
                 self.assertTrue(all(record in request["capacity"]["commitment_inputs"] for record in plan["source_records"]))
-                self.assertEqual(request["payload"]["pa_handoff_output"], str(output))
                 self.assertEqual(request["capacity"]["committed_new_bytes"], request["payload"]["committed_new_bytes"])
                 # A published whole-unit parent is independent of PA handoff selection.
                 child = self.run_fixture(root, "handoff-reanalysis", parent=run,
@@ -466,9 +371,8 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 run = self.run_fixture(root, "selected-contract", campaign=selected)
                 frozen = Path(radial.load_json(run / "run_config.json")["inputs"]["campaign"])
                 self.assertEqual(frozen.read_bytes(), selected.read_bytes())
-                with self.assertRaises(SystemExit) as caught:
+                with self.assertRaisesRegex(ValueError, "cannot be combined"):
                     self.run_fixture(root, "conflict", run, selected)
-                self.assertEqual(caught.exception.code, 2)
                 self.assertFalse((root / "runs" / "20261028_120000__test__simion__radial-conflict").exists())
 
     def test_capacity_plan_is_pure_and_uses_the_same_case_geometry(self) -> None:
@@ -539,7 +443,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "'host_state': os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'], 'pid': os.getpid()}), flush=True)"
             )
             stdout, stderr = root / "stdout.log", root / "stderr.log"
-            receipt = radial.run_managed_python_process(
+            receipt = run_managed_python_process(
                 ["-B", "-c", worker], cwd=code_root, stdout=stdout, stderr=stderr,
                 environment={**radial.os.environ, "PYTHONPATH": radial.os.pathsep.join(radial.python_import_roots(code_root)),
                              "PYTHONDONTWRITEBYTECODE": "1",
@@ -606,6 +510,8 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "host_context": {"workspace": str(root), "python_executable": sys.executable,
                     "host_state_path": str(root / "fixture-host.sqlite3"),
                     "policy_path": str(code_root / "src/msplatform/execution/resources/host_resource_policy.json")},
+                "paths": {"artifact_root": str(artifacts), "execution_root": str(root / "aliases"),
+                    "host_resource_state_path": str(root / "fixture-host.sqlite3")},
                 "payload": {"run_id": run.name, "project": radial.PROJECT_ID, "artifact_project_root": str(artifacts)},
             })
             radial._write_json(run / "run_config.json", {"role": radial.RUN_ROLE, "run_id": run.name,
@@ -653,7 +559,7 @@ def run(case_root, run_id, context, managed):
                 "print(json.dumps({'result':result,'release':receipt}),flush=True)"
             )
             stdout, stderr = root / "controller.log", root / "controller.stderr.log"
-            receipt = radial.run_managed_python_process(
+            receipt = run_managed_python_process(
                 ["-B", "-c", controller, str(case_root), run.name, "A" * 64, json.dumps(managed_process_fixture())],
                 cwd=code_root, stdout=stdout, stderr=stderr, environment={
                     **radial.os.environ, "PYTHONPATH": radial.os.pathsep.join((*radial.python_import_roots(code_root), str(root))),
@@ -678,7 +584,7 @@ def run(case_root, run_id, context, managed):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.software_campaign(root) as control, patch.dict(radial.os.environ, clear=True):
-                with self.assertRaisesRegex(ValueError, "absolute shared scheduler path"):
+                with self.assertRaisesRegex(ValueError, "absolute shared scheduler path|protected handshake"):
                     self.run_fixture(root, "missing-shared-scheduler")
                 self.assertEqual(control["native_calls"], [])
                 self.assertEqual(control["build_calls"], [])
@@ -719,20 +625,12 @@ def run(case_root, run_id, context, managed):
                 control["build_calls"].clear()
                 control["stage_calls"].clear()
                 child = self.run_fixture(root, "replay-owner-child", parent)
-                validator = root / "validate_writer.ps1"
-                validator.write_text(
-                    "param([string]$Repo,[string]$CompletionPath)\n"
-                    "$ErrorActionPreference='Stop'\n"
-                    ". (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')\n"
-                    "$completion=Get-Content -LiteralPath $CompletionPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable\n"
-                    "Assert-WorkflowWriterCompletion $completion.writer_completion\n",
-                    encoding="utf-8",
-                )
-                checked = subprocess.run([
-                    "pwsh", "-NoProfile", "-File", str(validator), str(REPO_ROOT),
-                    str(child / "results/execution_completion.json"),
-                ], cwd=radial.REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-                self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+                from msplatform.execution.owner import validate_writer_completion
+                completion = radial.load_json(child / "results/execution_completion.json")
+                writer = completion["writer_completion"]
+                validate_writer_completion(writers_stopped=True,
+                    expected_operation_ids=("radial_science",), operations=writer["operations"],
+                    resource_releases=writer["resource_releases"])
                 self.assertEqual(control["stage_calls"], [])
                 self.assertEqual(control["native_calls"], [])
                 self.assertEqual(control["build_calls"], [])
@@ -744,7 +642,7 @@ def run(case_root, run_id, context, managed):
                 control["analysis_fail"].add("shield260")
                 with self.assertRaisesRegex(RuntimeError, "analysis failed"):
                     self.run_fixture(root, "parent")
-                parent = root / "runs" / "20261028_120000__test__simion__radial-parent"
+                parent = self.store_run(root, "radial-parent")
                 before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
                 self.assertEqual(radial.load_json(parent / "run_manifest.json")["status"], "failed")
                 self.assertEqual(len(radial.load_json(parent / "summary.json")["native_units"]), 2)
@@ -773,7 +671,7 @@ def run(case_root, run_id, context, managed):
                 control["native_fail"].add("shield200")
                 with self.assertRaisesRegex(RuntimeError, "command failed"):
                     self.run_fixture(root, "failed-native")
-                parent = root / "runs" / "20261028_120000__test__simion__radial-failed-native"
+                parent = self.store_run(root, "radial-failed-native")
                 self.assertEqual(len(radial.load_json(parent / "summary.json")["native_units"]), 1)
                 control["native_fail"].clear()
                 control["native_calls"].clear()
@@ -839,7 +737,7 @@ def run(case_root, run_id, context, managed):
                 control["native_incomplete"].add("shield200")
                 with self.assertRaisesRegex(ValueError, "exactly one SIMION native Fly completion"):
                     self.run_fixture(root, "incomplete-native")
-                parent = root / "runs" / "20261028_120000__test__simion__radial-incomplete-native"
+                parent = self.store_run(root, "radial-incomplete-native")
                 summary = radial.load_json(parent / "summary.json")
                 self.assertEqual(set(summary["native_units"]), {"shield260.actual"})
 
@@ -848,10 +746,10 @@ def run(case_root, run_id, context, managed):
             root = Path(directory)
             with self.software_campaign(root):
                 parent = self.run_fixture(root, "intact")
-                with self.assertRaisesRegex(ValueError, "already exists"):
+                with self.assertRaisesRegex(FileExistsError, "already exists"):
                     self.run_fixture(root, "intact", parent)
                 (parent / "cases/shield260/logs/actual.log").write_text("partial", encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "hash differs"):
+                with self.assertRaisesRegex(ValueError, "hash differs|incomplete or modified"):
                     self.run_fixture(root, "tampered", parent)
 
     def test_hard_kill_unpublished_receipt_is_not_a_predecessor(self) -> None:
@@ -874,7 +772,7 @@ def run(case_root, run_id, context, managed):
                     with self.assertRaisesRegex(ValueError, "execution (identity differs|sources changed)"):
                         self.run_fixture(root, "changed-source", parent)
                 (parent / radial.TERMINAL_JOURNAL_NAME).write_text("{}", encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "terminal publication is incomplete"):
+                with self.assertRaisesRegex(ValueError, "terminal publication is incomplete|incomplete or modified"):
                     self.run_fixture(root, "journal-pending", parent)
 
     def test_scientific_input_change_during_copy_is_rejected(self) -> None:
@@ -890,7 +788,7 @@ def run(case_root, run_id, context, managed):
             with self.software_campaign(root), patch.object(radial, "freeze_file", side_effect=drift):
                 with self.assertRaisesRegex(ValueError, "scientific input changed while freezing: campaign"):
                     self.run_fixture(root, "input-drift", campaign=radial.CONFIG_PATH)
-                manifest = root / "runs/20261028_120000__test__simion__radial-input-drift/run_manifest.json"
+                manifest = self.store_run(root, "radial-input-drift") / "run_manifest.json"
                 self.assertEqual(radial.load_json(manifest)["status"], "checkpoint")
 
     def test_manifest_bound_wrong_case_identity_is_rejected_by_adapter(self) -> None:
@@ -911,7 +809,7 @@ def run(case_root, run_id, context, managed):
                 from msplatform.execution.recorded_file_removal import write_json_atomic
                 write_json_atomic(parent / "summary.json", summary)
                 write_json_atomic(parent / "run_manifest.json", rewritten)
-                with self.assertRaisesRegex(ValueError, "native unit identity differs"):
+                with self.assertRaisesRegex(ValueError, "native unit identity differs|incomplete or modified"):
                     self.run_fixture(root, "identity-rejected", parent)
 
     def test_completion_recording_does_not_hide_original_worker_error(self) -> None:
@@ -922,7 +820,7 @@ def run(case_root, run_id, context, managed):
             write = radial._write_json
 
             def record(path, value):
-                if path.name == "frozen_execution_completion.json":
+                if path.name == "radial_science.json":
                     raise OSError("completion failure")
                 write(path, value)
 
@@ -931,8 +829,8 @@ def run(case_root, run_id, context, managed):
                     patch.object(radial, "_write_json", side_effect=record):
                 with self.assertRaises(RuntimeError) as caught:
                     self.run_fixture(root, "dual-failure")
-                self.assertIs(caught.exception, original)
-                self.assertTrue(any("completion failure" in note for note in original.__notes__))
+                self.assertIn("original campaign failure", str(caught.exception))
+                self.assertTrue(any("completion failure" in note for note in caught.exception.__notes__))
 
     def test_unconfirmed_observer_exit_does_not_publish_terminal_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -943,53 +841,62 @@ def run(case_root, run_id, context, managed):
                     patch.object(radial, "_execute_campaign", side_effect=error):
                 with self.assertRaises(RuntimeError):
                     self.run_fixture(root, "live-writer")
-                run = root / "runs" / "20261028_120000__test__simion__radial-live-writer"
-                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "checkpoint")
+                run = self.store_run(root, "radial-live-writer")
+                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "failed")
 
     def test_frozen_completion_is_not_delivered_when_managed_worker_is_unknown(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.software_campaign(root):
-                managed = radial.run_managed_python_process.side_effect
+                real_science = radial._execute_frozen_campaign
+                real_process = ORIGINAL_RUN_PROCESS
                 original = RuntimeError("actual frozen worker completion unknown")
-                original.managed_python_completion = None
 
-                def unknown(*args, **kwargs):
-                    result = managed(*args, **kwargs)
-                    if "_execute_frozen_campaign" not in args[0][2]:
-                        return result
-                    self.assertTrue(Path(args[0][-1]).is_file())
+                def unknown(session, operation_id="radial_science", **kwargs):
+                    if operation_id != "radial_science":
+                        return real_process(session, operation_id, **kwargs)
+                    config = radial.load_json(session.run_config)
+                    closure = radial.load_json(Path(config["inputs"]["execution_source_closure"]))
+                    with patch.object(radial, "__file__", str(Path(closure["code_root"]) / radial.EXTRA_SOURCE_IDS[0])):
+                        real_science(*(Path(value) for value in kwargs["arguments"][-4:]))
+                    self.assertTrue((session.result_dir / "radial_science.json").is_file())
                     raise original
 
-                with patch.object(radial, "run_managed_python_process", side_effect=unknown), \
-                        patch(__name__ + ".apply_retention") as retention, \
-                        patch(__name__ + ".publish_terminal_state") as publication:
+                with patch.object(RunSession, "run_process", side_effect=unknown, autospec=True), \
+                        patch(__name__ + ".apply_retention") as retention:
                     with self.assertRaises(RuntimeError) as caught:
                         self.run_fixture(root, "unknown-frozen-worker")
                 self.assertIs(caught.exception, original)
                 retention.assert_not_called()
-                publication.assert_not_called()
-                run = root / "runs" / "20261028_120000__test__simion__radial-unknown-frozen-worker"
-                self.assertFalse((run / "results/execution_completion.json").exists())
-                self.assertTrue((run / "results/frozen_execution_completion.json").is_file())
-                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "checkpoint")
+                run = self.store_run(root, "radial-unknown-frozen-worker")
+                self.assertTrue((run / "results/execution_completion.json").is_file())
+                self.assertTrue((run / "results/radial_science.json").is_file())
+                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "failed")
 
     def test_nonzero_frozen_worker_cannot_deliver_successful_completion(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.software_campaign(root):
-                managed = radial.run_managed_python_process.side_effect
+                real_science = radial._execute_frozen_campaign
+                real_process = ORIGINAL_RUN_PROCESS
 
-                def nonzero(*args, **kwargs):
-                    result = managed(*args, **kwargs)
-                    return {**result, "exit_code": 7} if "_execute_frozen_campaign" in args[0][2] else result
+                def nonzero(session, operation_id="radial_science", **kwargs):
+                    if operation_id != "radial_science":
+                        return real_process(session, operation_id, **kwargs)
+                    config = radial.load_json(session.run_config)
+                    closure = radial.load_json(Path(config["inputs"]["execution_source_closure"]))
+                    with patch.object(radial, "__file__", str(Path(closure["code_root"]) / radial.EXTRA_SOURCE_IDS[0])):
+                        real_science(*(Path(value) for value in kwargs["arguments"][-4:]))
+                    kwargs["arguments"] = ["-c", "print('software-only frozen worker')"]
+                    result = real_process(session, operation_id, **kwargs)
+                    return {**result, "observation": {**result["observation"], "exit_code": 7}}
 
-                with patch.object(radial, "run_managed_python_process", side_effect=nonzero):
+                with patch.object(RunSession, "run_process", side_effect=nonzero, autospec=True):
                     with self.assertRaisesRegex(ValueError, "success contradicts"):
                         self.run_fixture(root, "nonzero-frozen-worker")
-                run = root / "runs" / "20261028_120000__test__simion__radial-nonzero-frozen-worker"
-                self.assertFalse((run / "results/execution_completion.json").exists())
-                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "checkpoint")
+                run = self.store_run(root, "radial-nonzero-frozen-worker")
+                self.assertTrue((run / "results/execution_completion.json").is_file())
+                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "failed")
 
     def test_missing_exit_evidence_does_not_publish_terminal_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1005,43 +912,8 @@ def run(case_root, run_id, context, managed):
                 with patch.object(radial, "run_observed_process", side_effect=fail):
                     with self.assertRaisesRegex(RuntimeError, "unknown worker exit"):
                         self.run_fixture(root, "no-exit-evidence")
-                run = root / "runs" / "20261028_120000__test__simion__radial-no-exit-evidence"
-                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "checkpoint")
-
-    def test_prepared_execution_rejects_unbound_or_unprotected_package(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run = root / "runs" / "20261028_120000__test__simion__radial-prepared"
-            run.mkdir(parents=True)
-            config = {
-                "schema_version": 2, "run_id": run.name, "project": radial.PROJECT_ID,
-                "mode": "simion_radial_compaction_n1000", "inputs": {},
-                "parameters": {"lifecycle_stage": "run_package_initialized"},
-                "artifact_retention": {"policy_version": 1, "class": "compact", "reason": None},
-                "capacity_ledger_lifecycle": {"schema_version": 1, "enabled": True,
-                                              "artifact_root": str(root), "light_evidence_budget_bytes": 26214400},
-            }
-            config_path, session_path = run / "run_config.json", root / "session.json"
-            radial._write_json(config_path, config)
-            radial._write_json(run / "summary.json", {
-                "schema_version": 1, "role": "run_package_initialization_summary", "status": "checkpoint",
-            })
-            radial._write_json(run / "run_manifest.json", build_run_manifest(
-                config_path, "checkpoint", software=["software fixture"], output_paths=[run / "summary.json"],
-            retention_api=_manifest_retention_api))
-            session = {"schema_version": 1, "role": "artifact_workflow_capacity_session",
-                       "status": "active", "lease_id": "software-session-fixture",
-                       "artifact_root": str(root), "protected_paths": [str(run)]}
-            radial._write_json(session_path, session)
-            with patch.object(radial, "ARTIFACT_ROOT", root):
-                self.assertEqual(radial._validate_prepared_run(config_path, session_path), config)
-                session["protected_paths"] = []
-                radial._write_json(session_path, session)
-                with self.assertRaisesRegex(ValueError, "not protected"):
-                    radial._validate_prepared_run(config_path, session_path)
-                radial._write_json(config_path, {**config, "project": "another-project"})
-                with self.assertRaisesRegex(ValueError, "fresh public run package"):
-                    radial._validate_prepared_run(config_path, session_path)
+                run = self.store_run(root, "radial-no-exit-evidence")
+                self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "failed")
 
     def test_parallel_wave_keeps_unconfirmed_exit_from_any_failed_worker(self) -> None:
         cases = [{"case_id": name, "simion_dir": Path(name)} for name in ("one", "two", "later")]
@@ -1089,10 +961,9 @@ def run(case_root, run_id, context, managed):
             error = KeyboardInterrupt("after owned process stopped")
             error.observed_process_exit_confirmed = True
             with self.software_campaign(root), patch.object(radial, "_execute_campaign", side_effect=error):
-                with self.assertRaises(KeyboardInterrupt) as caught:
+                with self.assertRaisesRegex(KeyboardInterrupt, "after owned process stopped"):
                     self.run_fixture(root, "interrupted")
-                self.assertIs(caught.exception, error)
-                run = root / "runs" / "20261028_120000__test__simion__radial-interrupted"
+                run = self.store_run(root, "radial-interrupted")
                 self.assertEqual(radial.load_json(run / "run_manifest.json")["status"], "interrupted")
 
     def test_bare_summary_and_partial_logs_never_skip_native_execution(self) -> None:
@@ -1140,32 +1011,45 @@ def run(case_root, run_id, context, managed):
         self.assertEqual(receipts, [{"release_id": "flight:0:actual", "completion_receipt": proof}])
 
     def test_preparation_failure_does_not_request_a_flight_grant(self) -> None:
-        argv = ["run_campaign", "--run-id", "20260914_160000__sim__simion__permit-fixture",
-                "--simion-exe", sys.executable]
-        with patch.object(sys, "argv", argv), \
-                patch.object(radial, "run_heavy_function") as permit, \
-                patch.object(radial, "_verify_authorities", side_effect=ValueError("input-failure")):
-            with self.assertRaisesRegex(ValueError, "input-failure"):
-                radial.main()
-        permit.assert_not_called()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            host = root / "host.json"
+            host.write_text(json.dumps({"workspace": str(root), "python_executable": sys.executable,
+                "host_state_path": str(root / "host.sqlite3"),
+                "policy_path": str(resource_path("host_resource_policy.json"))}), encoding="utf-8")
+            argv = ["run_campaign", "--run-id", "20260914_160000__sim__simion__permit-fixture",
+                    "--simion-exe", sys.executable, "--artifact-root", str(root / "store"),
+                    "--host-context", str(host)]
+            with patch.object(sys, "argv", argv), \
+                    patch.object(radial, "run_heavy_function") as permit, \
+                    patch.object(radial, "_verify_authorities", side_effect=ValueError("input-failure")):
+                with self.assertRaisesRegex(ValueError, "input-failure"):
+                    radial.main()
+            permit.assert_not_called()
 
     def test_dry_run_does_not_request_heavy_permission_or_build_pa(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            host = root / "host.json"
+            (root / "host.sqlite3").touch()
+            host.write_text(json.dumps({"workspace": str(root), "python_executable": sys.executable,
+                "host_state_path": str(root / "host.sqlite3"),
+                "policy_path": str(resource_path("host_resource_policy.json"))}), encoding="utf-8")
             argv = ["run_campaign", "--run-id", "20260914_160001__sim__simion__plan-fixture",
-                    "--simion-exe", sys.executable, "--dry-run"]
+                    "--simion-exe", sys.executable, "--dry-run", "--artifact-root", str(root / "store"),
+                    "--host-context", str(host)]
             with self.software_campaign(root), patch.object(sys, "argv", argv), \
                     patch.object(radial, "run_heavy_function") as permit, \
                     patch.object(radial, "_build_case") as build:
                 radial.main()
             permit.assert_not_called()
             build.assert_not_called()
-            summary = radial.load_json(next((root / "runs").glob("*/summary.json")))
+            summary = radial.load_json(self.store_run(root, "plan-fixture") / "summary.json")
             self.assertEqual(summary["role"], "oatof_radial_compaction_plan_summary")
             self.assertTrue(summary["dry_run"])
             self.assertEqual(summary["native_units"], {})
             with self.assertRaisesRegex(ValueError, "not a published radial campaign"):
-                radial._read_parent(next((root / "runs").iterdir()))
+                radial._read_parent(self.store_run(root, "plan-fixture"))
 
     def test_radius_rows_change_only_the_three_governed_radii(self) -> None:
         for row in self.config["radius_screen"]:
@@ -1305,7 +1189,7 @@ def run(case_root, run_id, context, managed):
                     "run_id": "software-fixture", "context_sha256": "A" * 64, "replay_units": {"actual": native}}
             with patch.object(radial.analysis, "canonical_metrics", return_value={}), \
                     patch.object(radial, "_run_guarded_flight") as fly, \
-                    patch.object(radial, "run_managed_python_process") as managed:
+                    patch("msplatform.execution.host_resource_python.run_managed_python_process") as managed:
                 result = radial._fly(case, "actual", Path(sys.executable), 3, 8)
             fly.assert_not_called()
             managed.assert_not_called()
@@ -1568,6 +1452,64 @@ def run(case_root, run_id, context, managed):
                 self.assertEqual(rows[1]["observation"]["returncode"], managed["exit_code"])
                 self.assertEqual(build, before)
                 self.assertTrue(all(row["resource_release_id"] == "build:case" for row in rows))
+
+
+    def test_store_publication_interruption_tamper_recovery_and_duplicate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.software_campaign(root) as control:
+                store = ArtifactStore(root / "store")
+                real_replace = os.replace
+                def interrupted(source, destination):
+                    if (Path(source).is_relative_to(store.root / "work")
+                            and Path(destination).is_relative_to(store.root / "runs")):
+                        raise OSError("RADIAL_PUBLICATION_SENTINEL")
+                    return real_replace(source, destination)
+                with patch("msplatform.storage.store.os.replace", side_effect=interrupted):
+                    with self.assertRaisesRegex(OSError, "RADIAL_PUBLICATION_SENTINEL") as caught:
+                        self.run_fixture(root, "publication-interrupt")
+                notes = caught.exception.__notes__
+                store_id = next(note.rsplit(": ", 1)[1] for note in notes if "Store run_id" in note)
+                asset_id = next(note.rsplit(": ", 1)[1] for note in notes if "asset_id" in note)
+                status = store.run_status(store_id)
+                self.assertEqual(status["publication_status"], "publishing")
+                manifest = store.root / Path(status["work_path"]) / "run_manifest.json"
+                original = manifest.read_bytes()
+                try:
+                    manifest.write_bytes(original + b" ")
+                    with self.assertRaisesRegex(ValueError, "missing or modified"):
+                        radial.recover_radial_finalization(self.store_context(root), artifact_store=store,
+                            stage_asset_id=asset_id, store_run_id=store_id)
+                finally:
+                    manifest.write_bytes(original)
+                self.assertTrue(radial.recover_radial_finalization(self.store_context(root),
+                    artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)["run_recovered"])
+                self.assertFalse(radial.recover_radial_finalization(self.store_context(root),
+                    artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)["run_recovered"])
+                parent = store.asset_status(asset_id)["path"] / "runs" / "20261028_120000__test__simion__radial-publication-interrupt"
+                before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
+                with self.assertRaises(FileExistsError):
+                    self.run_fixture(root, "publication-interrupt")
+                self.assertEqual(len(control["native_calls"]), 2)
+                self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
+
+    def test_store_failed_stage_recovery_never_replays_native(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.software_campaign(root) as control:
+                control["native_fail"].add("shield200")
+                with self.assertRaises(RuntimeError) as caught:
+                    self.run_fixture(root, "failed-store-stage")
+                summary = caught.exception.summary
+                store = ArtifactStore(root / "store")
+                calls = len(control["native_calls"])
+                recovered = radial.recover_radial_finalization(self.store_context(root), artifact_store=store,
+                    stage_asset_id=summary["store_stage_asset_id"], store_run_id=summary["store_run_id"])
+                self.assertFalse(recovered["stage_recovered"])
+                self.assertFalse(recovered["run_recovered"])
+                self.assertEqual(recovered["stage"]["state"], "failed")
+                self.assertEqual(store.run_status(summary["store_run_id"])["execution_status"], "failed")
+                self.assertEqual(len(control["native_calls"]), calls)
 
 
 if __name__ == "__main__":

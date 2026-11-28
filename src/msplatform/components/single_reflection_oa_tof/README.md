@@ -68,9 +68,10 @@ Store全局发布恢复须按现有管理合同执行。三臂完整SIMION验证
 
 所有workflow从本表导航；目录内不再复制合同和资格说明。命令行细节由入口的`--help`/参数块给出，
 SIMION运行边界见[`docs/SIMION.md`](docs/SIMION.md)，Formal与开放任务见[`docs/PROJECT.md`](docs/PROJECT.md)。
-径向紧凑化和单个结构Candidate将公共owner的小Result保留在项目`scratch/workflow_results/<run_id>/result.json`。
-收尾中断时分别通过原入口的`--resume-finalization`（径向入口同时指定`--run-id`，Candidate指定run目录）
-复用冻结request和Result；显式PA handoff Result可用`--owner-result`指定。该动作只恢复收尾，不重新飞行。
+新结构Candidate和径向紧凑化由独立ArtifactStore管理，返回`store_run_id`、外层run路径和native stage asset ID。
+收尾中断时通过原入口提供`--artifact-root`、`--host-context`、`--resume-finalization <store-run-id>`和
+`--stage-asset-id <asset>`，只重放已有Store stage及`recover_run_publication`，不重做科学stage或飞行。
+旧PA producer handoff记录仍可经身份验证只读消费；新run不再生成`--pa-handoff-output`或scratch owner Result。
 Candidate campaign从仓库根通过以下模块查看参数，再提供表中要求的显式输入：
 
 ```powershell

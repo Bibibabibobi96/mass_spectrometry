@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
-import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from contextlib import ExitStack
 from typing import Any, Callable
@@ -12,21 +14,15 @@ from typing import Any, Callable
 
 from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
 
-OWNER_RESOURCE_ID = "src/msplatform/workflows/resources/run_artifact_workflow.ps1"
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.io.file_identity import FileIdentityGuard, guarded_file_identity
 from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.execution.inputs import python_import_roots
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import require_completed_terminal_publication
-from msplatform.execution.stage_reuse import validate_and_write_stage_reuse, write_stage_receipt
-from msplatform.workflows.oa_candidate.candidate_run_lifecycle import (
-    finalize_candidate_run,
-    refresh_candidate_provisional_manifest,
-    start_candidate_run,
-    update_candidate_progress,
-)
+from msplatform.execution import stage_reuse as candidate_stage_reuse
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path, verify_candidate_source_closure
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     freeze_pa_producer_handoffs, plan_pa_producer_handoffs, validate_artifact_capacity,
@@ -34,7 +30,10 @@ from msplatform.workflows.oa_candidate.prepare_candidate_run import (
 from msplatform.backends.simion.simion_component_pa_plan import compile_component_pa_plan, sum_component_commitments
 
 
-from msplatform.workflows.oa_candidate.candidate_stage_execution import execute_candidate_stage, _powershell
+from msplatform.workflows.oa_candidate.candidate_stage_execution import execute_candidate_stage
+from msplatform.workflows.oa_candidate.store_execution import (
+    declare_science_files, guard_store_manifests, legacy_native_protection, recover_store_stage,
+)
 
 StageExecutor = Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]]
 # A long candidate stage is evidence to inspect, never proof that a healthy
@@ -74,6 +73,284 @@ CAD_MATLAB_SOURCES = frozenset({
         "oatof_cad_export_manifest.m", "run_candidate_cad_sync.m",
     )
 })
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _rewrite_paths(value: Any, old_root: Path, new_root: Path) -> Any:
+    if isinstance(value, dict):
+        return {key: _rewrite_paths(item, old_root, new_root) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_rewrite_paths(item, old_root, new_root) for item in value]
+    if isinstance(value, str):
+        try:
+            relative = Path(value).resolve().relative_to(old_root.resolve())
+        except (OSError, ValueError):
+            return value
+        return str(new_root / relative)
+    return value
+
+
+def _verify_campaign_binding(config: dict[str, Any]) -> None:
+    binding = config.get("campaign_binding")
+    if binding is None:
+        return
+    inputs = config.get("inputs", {})
+    hashes = config.get("input_sha256", {})
+    table = Path(inputs.get("experiment_campaign", ""))
+    selection_path = Path(inputs.get("campaign_selection", ""))
+    if (not table.is_file() or not selection_path.is_file()
+            or sha256(table) != hashes.get("experiment_campaign")
+            or sha256(selection_path) != hashes.get("campaign_selection")
+            or sha256(table) != binding.get("campaign_sha256")
+            or sha256(selection_path) != binding.get("selection_sha256")):
+        raise ValueError("candidate campaign binding inputs changed")
+    selection = load_json(selection_path)
+    if (selection.get("role") != "oatof_campaign_selection"
+            or selection.get("campaign_id") != binding.get("campaign_id")
+            or selection.get("campaign_run_id") != binding.get("campaign_run_id")
+            or selection.get("experiment_id") != binding.get("experiment_id")
+            or selection.get("candidate_run_id") != config.get("run_id")
+            or selection.get("particle_source_seed") != config.get("run_instance", {}).get("particle_source_seed")
+            or selection.get("campaign_sha256") != sha256(table)):
+        raise ValueError("candidate campaign selection identity differs")
+
+
+def update_candidate_progress(run_root: Path, stage_results: list[dict[str, Any]],
+                              declared_stages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Persist scientific progress without creating a second lifecycle manifest."""
+    completed = {item.get("stage_id") for item in stage_results}
+    ordered = stage_results + [
+        {"stage_id": item["stage_id"], "status": "blocked"}
+        for item in declared_stages if item["stage_id"] not in completed
+    ]
+    summary = {
+        "schema_version": 1, "role": "oa_tof_candidate_run_summary", "status": "running",
+        "candidate_decision": "no_candidate_decision", "acceptance_scope": None,
+        "performance_claim_allowed": False, "failure_stage": None, "stages": ordered,
+        "formal_modified": False, "recorded_at_utc": _utc_now(),
+    }
+    write_json_atomic(run_root.resolve() / "summary.json", summary)
+    return summary
+
+
+def start_candidate_run(plan_path: Path, *, initialized_config_path: Path | None = None,
+                        run_root_override: Path | None = None) -> Path:
+    """Materialize prepared science into an existing managed stage or isolated fixture."""
+    plan_path = plan_path.resolve()
+    plan = load_json(plan_path)
+    if plan.get("role") != "oa_tof_candidate_run_plan":
+        raise ValueError("input is not an oa-TOF candidate run plan")
+    run_id = plan["run_id"]
+    from msplatform.execution.artifact_naming import validate_run_id
+    validate_run_id(run_id)
+    planning_root = Path(plan["planning_root"]).resolve()
+    run_root = (run_root_override or Path(plan["run_root"])).resolve()
+    if plan_path != planning_root / "candidate_workflow_plan.json":
+        raise ValueError("candidate plan is not located at its declared planning root")
+    if run_root.parent.name != "runs" or run_root.name != run_id:
+        raise ValueError("candidate run root does not match runs/<run_id>")
+    if run_root.exists() and initialized_config_path is None:
+        raise FileExistsError(f"candidate run already exists: {run_root}")
+    initial = None
+    if initialized_config_path is not None:
+        if initialized_config_path.resolve(strict=True) != run_root / "run_config.json":
+            raise ValueError("admitted package differs from the candidate root")
+        initial = load_json(initialized_config_path)
+        if (initial.get("schema_version") != 2 or initial.get("run_id") != run_id
+                or initial.get("project") != "single_reflection_oa_tof_mass_analyzer"
+                or initial.get("mode") != "design_candidate"
+                or not initial.get("inputs", {}).get("execution_request")):
+            raise ValueError("candidate requires the fresh managed stage package")
+    if plan["formal_root"].get("mutation_allowed") or plan["promotion"].get("included"):
+        raise ValueError("candidate plan requests forbidden formal mutation or promotion")
+    baseline = Path(plan["formal_baseline_path_at_planning"])
+    if plan["formal_baseline_sha256_at_planning"].lower() != sha256(baseline).lower():
+        raise ValueError("formal baseline changed after candidate planning; regenerate the plan")
+    verify_candidate_source_closure(plan.get("execution_source_closure", {}))
+    config_template = load_json(planning_root / "run_config.template.json")
+    if plan.get("campaign_binding") != config_template.get("campaign_binding"):
+        raise ValueError("candidate plan and run config campaign bindings differ")
+    _verify_campaign_binding(config_template)
+    for key, value in config_template.get("inputs", {}).items():
+        expected = config_template.get("input_sha256", {}).get(key, "")
+        if not expected or sha256(Path(value)).lower() != expected.lower():
+            raise ValueError(f"planned candidate input changed before run start: {key}")
+    staging = planning_root / "materialized_run"
+    if staging.exists():
+        raise FileExistsError(f"candidate materialization staging already exists: {staging}")
+    staging.mkdir()
+    for name in ("inputs", "comsol", "simion", "cad", "results", "logs"):
+        (staging / name).mkdir()
+    shutil.copytree(planning_root / "inputs", staging / "inputs", dirs_exist_ok=True)
+    planned_run_root = Path(plan["run_root"]).resolve()
+    runtime_plan = _rewrite_paths(plan, planning_root, run_root)
+    runtime_plan = _rewrite_paths(runtime_plan, planned_run_root, run_root)
+    runtime_plan.update(status="RUNNING", started_at_utc=_utc_now(), run_root=str(run_root))
+    write_json_atomic(staging / "candidate_workflow_plan.json", runtime_plan)
+    run_config = _rewrite_paths(config_template, planning_root, run_root)
+    run_config = _rewrite_paths(run_config, planned_run_root, run_root)
+    if initial is not None:
+        run_config = {**initial, **run_config, "schema_version": 2,
+                      "inputs": {**initial["inputs"], **run_config["inputs"]}}
+        request_path = Path(initial["inputs"]["execution_request"])
+        run_config["input_sha256"]["execution_request"] = sha256(request_path)
+    run_config["execution_source_closure"] = runtime_plan["execution_source_closure"]
+    run_config["started_at_utc"] = runtime_plan["started_at_utc"]
+    write_json_atomic(staging / "run_config.json", run_config)
+    initial_summary = _candidate_summary("interrupted", [
+        {"stage_id": "orchestration", "status": "interrupted"}], "orchestration_not_completed")
+    write_json_atomic(staging / "summary.json", initial_summary)
+    run_root.parent.mkdir(parents=True, exist_ok=True)
+    if initial is None:
+        os.replace(staging, run_root)
+    else:
+        for path in (staging / "inputs").iterdir():
+            target = run_root / "inputs" / path.name
+            if target.exists():
+                raise FileExistsError(f"candidate input collides with admitted package: {target}")
+            os.replace(path, target)
+        for name in ("comsol", "simion", "cad", "results", "logs"):
+            (run_root / name).mkdir(exist_ok=True)
+        for name in ("candidate_workflow_plan.json", "run_config.json", "summary.json"):
+            os.replace(staging / name, run_root / name)
+        for child in staging.iterdir():
+            child.rmdir()
+        staging.rmdir()
+    verify_candidate_source_closure(load_json(run_root / "candidate_workflow_plan.json")["execution_source_closure"])
+    return run_root
+
+
+def _candidate_summary(status: str, stage_results: list[dict[str, Any]],
+                       failure_stage: str | None = None) -> dict[str, Any]:
+    if status not in {"success", "failed", "interrupted"}:
+        raise ValueError(f"unsupported candidate terminal status: {status}")
+    if status == "success":
+        if not stage_results or any(item.get("status") != "success" for item in stage_results):
+            raise ValueError("success requires every declared candidate stage to be successful")
+        decision = "candidate_accepted_not_promoted"
+    else:
+        decision = "no_candidate_decision"
+    return {
+        "schema_version": 1, "role": "oa_tof_candidate_run_summary", "status": status,
+        "candidate_decision": decision,
+        "acceptance_scope": "structural_build_and_contract" if status == "success" else None,
+        "performance_claim_allowed": False, "failure_stage": failure_stage,
+        "stages": stage_results, "formal_modified": False, "recorded_at_utc": _utc_now(),
+    }
+
+
+def _finalize_candidate_summary(run_root: Path, status: str, stage_results: list[dict[str, Any]],
+                                failure_stage: str | None = None, *,
+                                identity_guards: dict | None = None) -> dict[str, Any]:
+    """Close the scientific summary; the managed Store stage owns publication."""
+    run_root = run_root.resolve()
+    config = load_json(run_root / "run_config.json")
+    if run_root.name != config.get("run_id"):
+        raise ValueError("run folder and run_config run_id differ")
+    _verify_campaign_binding(config)
+    runtime_plan = load_json(run_root / "candidate_workflow_plan.json")
+    if status == "success":
+        verify_candidate_source_closure(runtime_plan.get("execution_source_closure", {}))
+    expected_stages = [item["stage_id"] for item in runtime_plan["stages"]]
+    if [item.get("stage_id") for item in stage_results] != expected_stages:
+        raise ValueError("stage results must cover every workflow stage in declared order")
+    if status != "success" and not failure_stage:
+        raise ValueError("non-success candidate runs require failure_stage")
+    summary = _candidate_summary(status, stage_results, failure_stage)
+    source_selection = config.get("inputs", {}).get("postprocess_source_selection")
+    if source_selection:
+        source_path = Path(source_selection)
+        if (not source_path.is_relative_to(run_root)
+                or sha256(source_path) != config["input_sha256"].get("postprocess_source_selection")):
+            raise ValueError("Normal post-solve source selection is not frozen in this run")
+        if load_json(source_path).get("science_reference") != config.get("provenance", {}).get("science_reference"):
+            raise ValueError("Normal post-solve scientific provenance differs")
+        summary["source_identity_verified"] = True
+    model_save = config.get("provenance", {}).get("model_save_completion")
+    if isinstance(model_save, dict) and model_save.get("status") == "unknown":
+        summary.update(data_validity="unknown", model_save_status="unknown",
+            scientific_result="not_evaluated_save_incomplete", candidate_decision="no_candidate_decision",
+            failure_substage="gui_model_save",
+            recovery_action="Use msplatform.workflows.historical_comsol_detector with explicit sealed sources and Store.",
+            recovery_requirements="Only sufficient sealed CSV is eligible while model save completion is unknown; otherwise inspect original saved/recovery data. No implicit new solve.")
+    native_record = config.get("provenance", {}).get("comsol_native_completion")
+    if native_record is not None:
+        receipt_path = run_root / "stage_receipts/comsol_native.json"
+        if Path(native_record.get("path", "")).resolve() != receipt_path:
+            raise ValueError("Native completion must be this run's original public phase receipt")
+        verify_record("native completion receipt", native_record)
+        receipt = load_json(receipt_path)
+        expected = (candidate_stage_reuse.SCHEMA_VERSION, candidate_stage_reuse.RECEIPT_ROLE,
+                    config["project"], run_root.name, "comsol_native", "success")
+        actual = tuple(receipt.get(name) for name in
+                       ("schema_version", "role", "project", "run_id", "stage_id", "status"))
+        if actual != expected or set(receipt.get("outputs", {})) != {"model", "saved_context", "build_completion"}:
+            raise ValueError("Native completion public receipt identity differs")
+        model_record = receipt["outputs"]["model"]
+        model = (run_root / model_record["path"]).resolve(strict=True)
+        guard = (identity_guards or {}).get(model)
+        if type(guard) is not FileIdentityGuard:
+            raise ValueError("Producer native completion requires the same live file identity guard")
+        guard.assert_matches(model, expected_bytes=model_record["bytes"], expected_sha256=model_record["sha256"])
+        for name in ("saved_context", "build_completion"):
+            verify_record("native " + name, receipt["outputs"][name], base_dir=run_root)
+        summary["stages"].append({"stage_id": "comsol_native", "status": "success",
+            "execution": "executed", "evidence": {"receipt": str(receipt_path)},
+            "scope": "saved native solution only; extraction, scientific acceptance and sync are separate"})
+    return summary
+
+
+def _write_candidate_stage_receipt(run_root: Path, *, stage_id: str, context: dict,
+                                   outputs: dict, identity_guards: dict) -> Path:
+    """Serialize a scientific receipt independently of the managed package checkpoint."""
+    config = load_json(run_root / "run_config.json")
+    summary = load_json(run_root / "summary.json")
+    candidate_stage_reuse._validate_identity_guards(identity_guards)
+    candidate_stage_reuse._stage_is_success(summary, stage_id)
+    receipt = {
+        "schema_version": candidate_stage_reuse.SCHEMA_VERSION,
+        "role": candidate_stage_reuse.RECEIPT_ROLE,
+        "project": config["project"], "run_id": config["run_id"], "stage_id": stage_id, "status": "success",
+        "context": candidate_stage_reuse._context_records(context, run_root, identity_guards),
+        "outputs": {name: candidate_stage_reuse._record(path, run_root, f"stage output {name!r}", identity_guards)
+                    for name, path in sorted(outputs.items())},
+    }
+    destination = run_root / "stage_receipts" / f"{stage_id}.json"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(destination, receipt)
+    return destination
+
+
+def _validate_candidate_stage_reuse(run_root: Path, *, parent_run_root: Path, stage_contexts: dict,
+                                    identity_guards: dict, provenance_input_name: str) -> Path:
+    """Validate existing parent science without requiring a child provisional manifest."""
+    config = load_json(run_root / "run_config.json")
+    declared = candidate_stage_reuse._declared_child_inputs(config, run_root)
+    for stage_id, context in stage_contexts.items():
+        candidate_stage_reuse._validate_context(context)
+        for entries in context.values():
+            for path in entries.values():
+                if Path(path).resolve(strict=True) not in declared.values():
+                    raise candidate_stage_reuse.StageReuseError("current context is not declared by current run_config.inputs")
+    destination = declared[provenance_input_name]
+    summary, manifest = candidate_stage_reuse._validate_parent(parent_run_root, config["project"])
+    stages = [candidate_stage_reuse._validate_receipt(parent_run_root, config["project"], stage_id,
+        summary, manifest, context, run_root, identity_guards)
+        for stage_id, context in sorted(stage_contexts.items())]
+    parent_manifest = parent_run_root / "run_manifest.json"
+    provenance = {
+        "schema_version": candidate_stage_reuse.SCHEMA_VERSION,
+        "role": candidate_stage_reuse.PROVENANCE_ROLE,
+        "project": config["project"], "run_id": config["run_id"], "parent_run_id": parent_run_root.name,
+        "parent_run_status": manifest["status"],
+        "parent_manifest": {"bytes": parent_manifest.stat().st_size, "sha256": sha256(parent_manifest)},
+        "reused_stages": stages,
+    }
+    write_json_atomic(destination, provenance)
+    return destination
 
 
 class CandidateWorkflowError(RuntimeError):
@@ -512,6 +789,8 @@ def _verify_frozen_run_inputs(
         ):
             continue
         expected = hashes.get(name)
+        if expected is None and (name == "capacity_policy" or name.startswith("owner_authority_")):
+            continue
         if not expected or not path.is_file() or sha256(path) != str(expected).upper():
             raise RuntimeError(f"frozen candidate run input changed: {name}")
 
@@ -721,6 +1000,7 @@ def _execute_candidate_stages(
     reuse_through: str | None = None,
     initialized_config_path: Path | None = None,
     execution_context: dict[str, Any] | None = None,
+    run_root_override: Path | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     if (reuse_parent is None) != (reuse_through is None):
         raise ValueError("reuse_parent and reuse_through must be supplied together")
@@ -732,7 +1012,8 @@ def _execute_candidate_stages(
             "candidate plan is not execution-ready: "
             f"{prepared_plan.get('status', 'missing status')}"
         )
-    run_root = start_candidate_run(plan_path, initialized_config_path=initialized_config_path)
+    run_root = start_candidate_run(plan_path, initialized_config_path=initialized_config_path,
+                                   run_root_override=run_root_override)
     runtime_plan_path = run_root / "candidate_workflow_plan.json"
     runtime_plan = load_json(runtime_plan_path)
     runtime_plan.setdefault("execution_run_directory", str(run_root))
@@ -748,7 +1029,8 @@ def _execute_candidate_stages(
         if handoff_plan := execution_context.get("pa_producer_handoffs"):
             bound = freeze_pa_producer_handoffs(run_root, handoff_plan,
                 expected_cache_keys={item["cache_key"] for item in execution_context["component_pa_plan"]["components"] if item["cacheable"]},
-                capacity_session=load_json(Path(execution_context["capacity_session_path"])))
+                capacity_session=load_json(Path(execution_context["capacity_session_path"])),
+                store_capacity=execution_context.get("store_capacity"))
             config["pa_producer_handoffs"] = {key: bound[key] for key in ("path", "exists", "bytes", "sha256")}
             runtime_plan["producer_handoff_path"] = bound["path"]
             for index, record in enumerate(bound["frozen_input_records"]):
@@ -756,7 +1038,6 @@ def _execute_candidate_stages(
                 config["inputs"][name] = record["path"]
                 config["input_sha256"][name] = record["sha256"]
         write_json_atomic(config_path, config)
-        refresh_candidate_provisional_manifest(run_root)
     stages = runtime_plan["stages"]
     results: list[dict[str, Any]] = []
     current_stage = "orchestration"
@@ -797,7 +1078,6 @@ def _execute_candidate_stages(
             contexts,
             provenance=reuse_set,
         )
-        refresh_candidate_provisional_manifest(run_root)
         _verify_frozen_run_inputs(
             run_root,
             allow_pending_provenance=reuse_set,
@@ -836,14 +1116,12 @@ def _execute_candidate_stages(
                     cad_model=parent_mph_identity,
                 )
                 _declare_context_inputs(run_root, contexts, provenance=reuse_set)
-                refresh_candidate_provisional_manifest(run_root)
             for stage_id in sorted(reuse_set):
                 owner_root = Path(reuse_stage_owners[stage_id]["run_directory"])
-                provenance = validate_and_write_stage_reuse(
+                provenance = _validate_candidate_stage_reuse(
                     run_root, parent_run_root=owner_root,
-                    project="single_reflection_oa_tof_mass_analyzer",
                     stage_contexts={reuse_stage_owners[stage_id].get("receipt_stage_id",stage_id): contexts[stage_id]},
-                    allow_provisional_manifest=True, identity_guards=identity_guards,
+                    identity_guards=identity_guards,
                     provenance_input_name=f"stage_reuse_{stage_id}_provenance",
                 )
                 _bind_provenance_hash(run_root, stage_id, owner_root)
@@ -854,7 +1132,6 @@ def _execute_candidate_stages(
                     stage_records = {stage_id:stage_records[receipt_id]}
                 reused.update(stage_evidence)
                 reused_records.update(stage_records)
-            refresh_candidate_provisional_manifest(run_root)
             if "comsol_candidate" in reuse_set:
                 cad_model_path = Path(reused["comsol_candidate"]["model"])
             if "cad_candidate" not in contexts:
@@ -866,7 +1143,6 @@ def _execute_candidate_stages(
                     cad_model=reused_records["comsol_candidate"]["model"],
                 )
                 _declare_context_inputs(run_root, contexts, provenance=reuse_set)
-                refresh_candidate_provisional_manifest(run_root)
 
         for stage in stages[1:]:
             current_stage = stage["stage_id"]
@@ -893,7 +1169,6 @@ def _execute_candidate_stages(
                     analysis_execution = phase_execution["analysis"]
                     reused[current_stage] = evidence
                     _publish_comsol_phase_sources(run_root, runtime_plan, evidence, phase_execution, disposition["origins"])
-                    refresh_candidate_provisional_manifest(run_root)
                 results.append(
                     {
                         "stage_id": current_stage,
@@ -1002,7 +1277,6 @@ def _execute_candidate_stages(
                     contexts,
                     provenance=reuse_set,
                 )
-                refresh_candidate_provisional_manifest(run_root)
             results.append(
                 {
                     "stage_id": current_stage,
@@ -1017,18 +1291,15 @@ def _execute_candidate_stages(
             if current_stage in REUSABLE_STAGES:
                 _verify_frozen_run_inputs(run_root)
                 update_candidate_progress(run_root, results, stages)
-                write_stage_receipt(
+                _write_candidate_stage_receipt(
                     run_root,
-                    project="single_reflection_oa_tof_mass_analyzer",
                     stage_id=current_stage,
                     context=contexts[current_stage],
                     outputs=_receipt_outputs(evidence),
-                    allow_provisional_manifest=True, identity_guards=identity_guards,
+                    identity_guards=identity_guards,
                 )
-                refresh_candidate_provisional_manifest(run_root)
-        _verify_frozen_run_inputs(run_root)
         current_stage = stages[-1]["stage_id"]
-        summary, _ = finalize_candidate_run(run_root, "success", results, publish=initialized_config_path is None, identity_guards=identity_guards)
+        summary = _finalize_candidate_summary(run_root, "success", results, identity_guards=identity_guards)
         return run_root, summary
     except KeyboardInterrupt as exc:
         interrupted = _failure_results(
@@ -1038,8 +1309,8 @@ def _execute_candidate_stages(
             status="interrupted",
             error=str(exc),
         )
-        summary, _ = finalize_candidate_run(run_root, "interrupted", interrupted, current_stage,
-                                           publish=initialized_config_path is None, identity_guards=identity_guards)
+        summary = _finalize_candidate_summary(run_root, "interrupted", interrupted, current_stage,
+                                              identity_guards=identity_guards)
         error = CandidateWorkflowInterrupted(run_root)
         error.summary = summary
         raise error from exc
@@ -1052,8 +1323,8 @@ def _execute_candidate_stages(
             error=str(exc),
             failure_class="timeout",
         )
-        summary, _ = finalize_candidate_run(run_root, "failed", failed, current_stage,
-                                           publish=initialized_config_path is None, identity_guards=identity_guards)
+        summary = _finalize_candidate_summary(run_root, "failed", failed, current_stage,
+                                              identity_guards=identity_guards)
         error = CandidateWorkflowTimedOut(run_root)
         error.summary = summary
         raise error from exc
@@ -1065,8 +1336,8 @@ def _execute_candidate_stages(
             status="failed",
             error=str(exc),
         )
-        summary, _ = finalize_candidate_run(run_root, "failed", failed, current_stage,
-                                           publish=initialized_config_path is None, identity_guards=identity_guards)
+        summary = _finalize_candidate_summary(run_root, "failed", failed, current_stage,
+                                              identity_guards=identity_guards)
         error = CandidateWorkflowError(str(exc), run_root)
         for note in getattr(exc, "__notes__", []):
             error.add_note(note)
@@ -1156,6 +1427,7 @@ def _prepare_execution_request(
         "schema_version": 1, "role": "run_artifact_workflow_request",
         "repository_root": str(code_root), "python_executable": closure["runtime"]["python_executable"],
         "host_context": host_context,
+        "legacy_artifact_root": str(run_root.parents[3]),
         "execution_run_directory": str(run_root),
         "package": {
             "project": "single_reflection_oa_tof_mass_analyzer", "run_id": plan["run_id"],
@@ -1182,7 +1454,7 @@ def _prepare_execution_request(
         },
         "prepared": {
             "module": "msplatform.workflows.oa_candidate.run_candidate_workflow",
-            "function": "execute_prepared_run", "import_root": str(code_root / "src"), "entrypoint": file_record(entrypoint),
+            "function": "_candidate_action", "import_root": str(code_root / "src"), "entrypoint": file_record(entrypoint),
             **({"native_input_paths": sorted(set(native_input_paths))} if native_input_paths else {}),
         },
         "payload": {"plan": file_record(plan_path), "run_config_template": file_record(template_path),
@@ -1195,106 +1467,156 @@ def _prepare_execution_request(
     }
 
 
-def execute_prepared_run(
-    run_config_path: Path, capacity_session_path: Path,
-    execution_request_path: Path, completion_path: Path,
-) -> None:
-    """Execute the admitted root; the public owner alone publishes its terminal state."""
-    run_config_path = Path(run_config_path).resolve(strict=True)
-    request_document = load_json(Path(execution_request_path))
-    if request_document["package"]["mode"] != "design_candidate":
-        raise ValueError("candidate execution requires the design_candidate mode")
-    run_root = run_config_path.parent
-    execution_request_path = Path(execution_request_path).resolve(strict=True)
-    request = load_json(execution_request_path)
-    initial = load_json(run_config_path)
-    require_completed_terminal_publication(run_root / "run_manifest.json")
-    manifest = load_json(run_root / "run_manifest.json")
-    if (execution_request_path != run_root / "inputs" / "execution_request.json"
-            or manifest.get("status") != "checkpoint" or manifest.get("run_id") != run_root.name
-            or manifest.get("role") != "simulation_run_manifest"
-            or manifest.get("project") != "single_reflection_oa_tof_mass_analyzer"
-            or Path(manifest["run_config"]["path"]).resolve() != run_config_path
-            or request["package"]["run_id"] != run_root.name
-            or initial.get("inputs") != {"execution_request": str(execution_request_path)}):
-        raise ValueError("candidate public package checkpoint differs")
-    verify_record("initialized run config", manifest["run_config"])
-    verify_record("execution request", manifest["inputs"]["execution_request"])
-    summary_record = [record for record in manifest["outputs"]
-                      if Path(record["path"]).resolve() == run_root / "summary.json"]
-    if len(summary_record) != 1:
-        raise ValueError("candidate initialization summary is not uniquely manifest-bound")
-    verify_record("initialized summary", summary_record[0])
-    initial_summary = load_json(run_root / "summary.json")
-    if initial_summary.get("role") != "run_package_initialization_summary" or initial_summary.get("status") != "checkpoint":
-        raise ValueError("candidate initialization summary differs")
-    session = load_json(Path(capacity_session_path).resolve(strict=True))
-    if (session.get("schema_version") != 1 or session.get("role") != "artifact_workflow_capacity_session" or session.get("status") != "active"
-            or not session.get("lease_id")
-            or run_root not in {Path(value).resolve() for value in session.get("protected_paths", [])}
-            or Path(session["artifact_root"]).resolve() != Path(initial["capacity_ledger_lifecycle"]["artifact_root"]).resolve()):
-        raise ValueError("candidate root is not protected by the admitted capacity session")
+def _validate_candidate_writer(writer: dict[str, Any]) -> None:
+    from msplatform.execution.owner import validate_writer_completion
+    operations = writer["operations"]
+    validate_writer_completion(writers_stopped=True,
+        expected_operation_ids=tuple(row["operation_id"] for row in operations),
+        operations=operations, resource_releases=writer["resource_releases"],
+        powershell_owner=True, require_process_identity=False)
+
+
+def _candidate_action(session: Any, *, request: dict[str, Any], stage_executor: StageExecutor,
+                      artifact_store: Any) -> dict[str, Any]:
+    try:
+        return _candidate_science_action(session, request=request, stage_executor=stage_executor,
+                                         artifact_store=artifact_store)
+    finally:
+        declare_science_files(session)
+
+
+def _candidate_science_action(session: Any, *, request: dict[str, Any], stage_executor: StageExecutor,
+                              artifact_store: Any) -> dict[str, Any]:
+    """Run the frozen Candidate worker and return science to the managed Store stage."""
+    from msplatform.execution.processes import ProcessExecutionError
+    run_root = session.artifact_run_dir
     payload = request["payload"]
     for name in ("plan", "run_config_template", "simion_executable"):
         verify_record(name, payload[name])
-    writer_completion: dict[str, Any] = {"operations": [], "resource_releases": []}
-    summary = None
-    exception = None
+    with legacy_native_protection(session, request, artifact_store,
+            owner_prefix="oa-candidate-native-sources:") as (capacity_path, protection):
+        source_context = run_root / "inputs/native_source_context.json"
+        write_json_atomic(source_context, protection.get("source_execution_context"))
+        science_path = session.result_dir / "candidate_science.json"
+        if science_path.exists():
+            raise ValueError("Candidate science result must be new for this run")
+        closure = load_json(Path(payload["plan"]["path"]))["execution_source_closure"]
+        code_root = Path(closure["code_root"])
+        worker = (
+            "from pathlib import Path; import sys; "
+            "from msplatform.workflows.oa_candidate.run_candidate_workflow "
+            "import _execute_candidate_science_worker; "
+            "_execute_candidate_science_worker(*(Path(p) for p in sys.argv[1:]))"
+        )
+        receipt = None
+        worker_failure = None
+        try:
+            receipt = session.run_process("candidate_science", executable=Path(closure["runtime"]["python_executable"]),
+                arguments=["-B", "-c", worker, str(session.run_config), str(capacity_path),
+                           str(session.execution_request), str(source_context), str(science_path)],
+                role="COMSOL", stage="design_candidate", limits=None,
+                environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)),
+                             "PYTHONDONTWRITEBYTECODE": "1"},
+                immutable_input_records=[file_record(session.execution_request, "required_evidence")])
+        except ProcessExecutionError as error:
+            receipt = error.receipt
+            worker_failure = error
+        if not science_path.is_file():
+            if worker_failure is not None:
+                raise worker_failure
+            raise RuntimeError("Candidate worker returned no science result")
+        science = load_json(science_path)
+        if (science.get("role") != "oa_candidate_science_result" or science.get("run_id") != run_root.name
+                or science.get("project") != "single_reflection_oa_tof_mass_analyzer"):
+            raise ValueError("Candidate science identity differs")
+        if receipt["observation"]["exit_code"] and science.get("status") not in {"failed", "interrupted"}:
+            raise ValueError("Candidate success contradicts its actual worker exit")
+        try:
+            _validate_candidate_writer(science["writer_completion"])
+        except BaseException as validation_error:
+            if science.get("exception") is None:
+                raise
+            error = RuntimeError(str(science["exception"].get("message") or validation_error))
+            error.add_note(f"Candidate writer validation also failed: {validation_error}")
+            raise error from validation_error
+        summary = dict(science["summary"], run_id=run_root.name)
+        outputs = list(dict.fromkeys([*science["output_paths"], str(science_path)]))
+        required = [path for path in science["required_output_paths"] if Path(path).is_relative_to(run_root)]
+        config = load_json(session.run_config)
+        manifest_extra = {"lifecycle_state": "terminal",
+            "execution_source_closure": config.get("execution_source_closure", {})}
+        if config.get("campaign_binding") is not None:
+            manifest_extra["campaign_binding"] = config["campaign_binding"]
+        return dict(status=science["status"], summary=summary, output_paths=outputs,
+            required_output_paths=required, retention_preserve_paths=[],
+            manifest_extra_fields=manifest_extra)
+
+
+def _execute_candidate_science_worker(run_config_path: Path, capacity_session_path: Path,
+        execution_request_path: Path, source_context_path: Path, science_path: Path) -> None:
+    """Write one frozen Candidate scientific result, never a second owner completion."""
+    run_root = run_config_path.parent
+    request = load_json(execution_request_path)
+    payload = request["payload"]
+    writer: dict[str, Any] = {"operations": [], "resource_releases": []}
+    failure = None
     try:
         _, summary = _execute_candidate_stages(
             Path(payload["plan"]["path"]), payload["simion_executable"]["path"],
             reuse_parent=Path(payload["reuse_parent"]) if payload["reuse_parent"] else None,
             reuse_through=payload["reuse_through"], initialized_config_path=run_config_path,
+            run_root_override=run_root,
             execution_context={"capacity_session_path": str(capacity_session_path),
-                               "component_pa_plan": payload["component_pa_plan"],
-                               "pa_producer_handoffs": payload.get("pa_producer_handoffs"),
-                               "reuse_stage_owners": payload.get("reuse_stage_owners"),
-                               "comsol_disposition": payload.get("comsol_disposition"),
-                               "source_execution_context": session.get("source_execution_context"),
-                               "host_context": request["host_context"],
-                               "execution_run_directory": request["execution_run_directory"],
-                               "context_sha256": sha256(execution_request_path).lower(),
-                               "writer_completion": writer_completion},
+                "component_pa_plan": payload["component_pa_plan"],
+                "pa_producer_handoffs": payload.get("pa_producer_handoffs"),
+                "reuse_stage_owners": payload.get("reuse_stage_owners"),
+                "comsol_disposition": payload.get("comsol_disposition"),
+                "source_execution_context": load_json(source_context_path),
+                "store_capacity_session_path": str(run_root / "logs/capacity_session.json"),
+                "store_capacity": load_json(run_root / "logs/capacity_session.json"),
+                "host_context": payload["host_context"],
+                "execution_run_directory": os.environ.get("MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY", str(run_root)),
+                "context_sha256": sha256(execution_request_path).lower(),
+                "writer_completion": writer},
         )
     except BaseException as error:
+        failure = error
         summary = getattr(error, "summary", None)
-        exception = {"type": type(error).__name__, "message": str(error), "notes": list(getattr(error, "__notes__", []))}
         if summary is None:
-            # No stage result is invented when preparation itself failed.
             summary = {"schema_version": 1, "role": "oa_tof_candidate_run_summary", "status": "failed",
-                       "failure_stage": "preparation", "candidate_decision": "no_candidate_decision",
-                       "performance_claim_allowed": False, "stages": []}
+                "failure_stage": "preparation", "candidate_decision": "no_candidate_decision",
+                "performance_claim_allowed": False, "stages": []}
     summary = dict(summary, run_id=run_root.name)
-    if load_json(run_root / "run_manifest.json").get("lifecycle_state") == "provisional":
-        refresh_candidate_provisional_manifest(run_root, checkpoint=True)
+    if failure is not None:
+        config = load_json(run_config_path)
+        for name, value in list(config.get("inputs", {}).items()):
+            if (name.startswith("stage_reuse_") and name.endswith("_provenance")
+                    and not Path(value).exists()):
+                del config["inputs"][name]
+                config.get("input_sha256", {}).pop(name, None)
+        write_json_atomic(run_config_path, config)
+        summary["error"] = f"{type(failure).__name__}: {failure}"
+        summary["failure_notes"] = list(getattr(failure, "__notes__", []))
     outputs = sorted(path for path in run_root.rglob("*") if path.is_file()
                      and not path.is_relative_to(run_root / "inputs")
                      and path.name not in {"run_config.json", "run_manifest.json"})
     required = [Path(value) for stage in summary.get("stages", [])
                 for value in stage.get("evidence", {}).values()
-                if isinstance(value, str) and Path(value).is_file()]
-    required.extend(path for path in _require_success_evidence(summary) if path not in required)
-    write_json_atomic(Path(completion_path), {
-        "schema_version": 1, "role": "run_artifact_workflow_completion",
-        "run_id": run_root.name, "project": "single_reflection_oa_tof_mass_analyzer",
-        "execution_request": file_record(execution_request_path), "run_config": file_record(run_config_path),
-        "status": summary["status"], "summary": summary,
+                if isinstance(value, str) and Path(value).is_file() and Path(value).is_relative_to(run_root)]
+    required.extend(path for path in _require_success_evidence(summary)
+                    if path not in required and path.is_relative_to(run_root))
+    write_json_atomic(science_path, {
+        "schema_version": 1, "role": "oa_candidate_science_result", "run_id": run_root.name,
+        "project": "single_reflection_oa_tof_mass_analyzer", "status": summary["status"], "summary": summary,
         "output_paths": [str(path) for path in outputs], "required_output_paths": [str(path) for path in required],
-        "retention_preserve_paths": [],
-        "manifest_extra_fields": {"lifecycle_state": "terminal",
-                                  "execution_source_closure": load_json(run_config_path).get("execution_source_closure", {})},
-        "writer_completion": writer_completion, "exception": exception,
+        "writer_completion": writer,
+        "exception": ({"type": type(failure).__name__, "message": str(failure),
+                       "notes": list(getattr(failure, "__notes__", []))} if failure is not None else None),
     })
-
-
-def _frozen_owner_entrypoint(request: dict[str, Any]) -> Path:
-    payload = request["payload"]
-    closure = payload.get("execution_source_closure")
-    if closure is None:
-        plan = load_json(Path(request["payload"]["plan"]["path"]))
-        closure = plan["execution_source_closure"]
-    verify_candidate_source_closure(closure)
-    return Path(frozen_source_path(closure, OWNER_RESOURCE_ID))
+    if failure is not None and summary["status"] == "success":
+        raise ValueError("Candidate failure contradicts its scientific success") from failure
+    if failure is not None:
+        raise failure
 
 
 def _require_success_evidence(summary: dict[str, Any]) -> list[Path]:
@@ -1319,93 +1641,98 @@ def _require_success_evidence(summary: dict[str, Any]) -> list[Path]:
     return required
 
 
-def resume_candidate_finalization(run_root: Path, owner_result: Path | None = None) -> tuple[Path, dict[str, Any]]:
-    """Resume only the existing public owner's publication, without executing stages."""
-    run_root = Path(run_root).resolve(strict=True)
-    request_path = run_root / "inputs" / "execution_request.json"
-    request = load_json(request_path)
-    package = request["package"]
-    expected = Path(package["artifact_project_root"]).resolve() / "runs" / package["run_id"]
-    if (package["project"] != "single_reflection_oa_tof_mass_analyzer"
-            or package["mode"] not in {"design_candidate", "candidate_comsol_postprocess"} or expected != run_root):
-        raise ValueError("finalization request is not this candidate run")
-    result_path = (Path(owner_result).resolve(strict=True) if owner_result else
-                   run_root.parent.parent / "scratch" / "workflow_results" / run_root.name / "result.json")
-    result_path = result_path.resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="oatof_candidate_finalize_") as directory:
-        log_path = Path(directory) / "owner.log"
-        try:
-            _run_command(_powershell(str(_frozen_owner_entrypoint(request)),
-                                     ["-RequestPath", str(request_path), "-ResultPath", str(result_path),
-                                      "-ResumeFinalization"]), log_path)
-        except RuntimeError as exc:
-            details = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else str(exc)
-            raise CandidateWorkflowError(f"finalization failed: {details}; result: {result_path}", run_root) from exc
-    result = load_json(result_path)
-    if not (result.get("terminal_published") and result.get("capacity_finalized") and result.get("lease_released")):
-        raise CandidateWorkflowError(f"public lifecycle owner remains incomplete: {result}; result: {result_path}", run_root)
-    return run_root, load_json(run_root / "summary.json")
+def _guard_candidate_store_sources(store: Any, request: dict[str, Any]):
+    payload = request["payload"]
+    records = []
+    if payload.get("reuse_parent"):
+        records.append(file_record(Path(payload["reuse_parent"]) / "run_manifest.json", "required_evidence"))
+    records.extend(value["manifest_record"] for value in payload.get("reuse_stage_owners", {}).values())
+    disposition = payload.get("comsol_disposition") or {}
+    records.extend(value["manifest_record"] for value in disposition.get("origins", {}).values())
+    return guard_store_manifests(store, records)
+
+
+def _candidate_host_context(context: Any) -> dict[str, Any]:
+    return {"workspace": str(context.workspace), "python_executable": str(context.python_executable),
+            "host_state_path": str(context.host_state_path), "policy_path": str(context.policy_path)}
 
 
 def run_candidate_workflow(
     plan_path: Path, simion_exe: str, stage_executor: StageExecutor = execute_stage, *,
     reuse_parent: Path | None = None, reuse_through: str | None = None,
-    pa_handoff_output: Path | None = None, pa_producer_handoffs: list[tuple[Path, Path]] | None = None,
+    pa_producer_handoffs: list[tuple[Path, Path]] | None = None,
     host_context: dict[str, Any] | None = None,
+    artifact_store: Any = None, context: Any = None,
 ) -> tuple[Path, dict[str, Any]]:
-    if stage_executor is not execute_stage:
-        if pa_handoff_output is not None or pa_producer_handoffs:
-            raise ValueError("PA producer handoff requires the public lifecycle owner")
-        # Explicit injected executors exercise the existing scientific engine
-        # without launching commercial tools; production always uses the owner.
-        return _execute_candidate_stages(plan_path, simion_exe, stage_executor,
-                                         reuse_parent=reuse_parent, reuse_through=reuse_through)
-    request = _prepare_execution_request(plan_path, simion_exe, reuse_parent, reuse_through, pa_producer_handoffs, host_context)
-    run_root = Path(request["package"]["artifact_project_root"]) / "runs" / request["package"]["run_id"]
-    if pa_handoff_output is not None:
-        pa_handoff_output = pa_handoff_output.resolve()
-        if pa_handoff_output.exists() or pa_handoff_output.is_relative_to(run_root.parent):
-            raise ValueError("PA handoff output must be a new path outside the candidate runs directory")
-        request["package"]["retention_reason"] += " Explicit PA producer handoff retains the actual public owner Result."
-    return _invoke_candidate_owner_request(request, pa_handoff_output)
+    """Run Candidate science under an explicit Store and managed execution context."""
+    from functools import partial
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.owner import run_managed_stage, standalone_native_store
+    if artifact_store is None or not isinstance(context, ExecutionContext):
+        raise ValueError("Candidate execution requires an explicit ArtifactStore and ExecutionContext")
+    if host_context is not None and host_context != _candidate_host_context(context):
+        raise ValueError("Candidate host_context differs from its ExecutionContext")
+    request = _prepare_execution_request(plan_path, simion_exe, reuse_parent, reuse_through,
+        pa_producer_handoffs, _candidate_host_context(context))
+    scope = None
+    try:
+        with _guard_candidate_store_sources(artifact_store, request) as required_assets:
+            with standalone_native_store(artifact_store, task_key="oa-candidate:" + request["package"]["run_id"],
+                    budget=request["capacity"]["committed_new_bytes"], required_assets=required_assets) as scope:
+                try:
+                    result = run_managed_stage(context, artifact_store=artifact_store,
+                        descriptor=dict(project=request["package"]["project"], mode="design_candidate",
+                                        software=request["package"]["software"]),
+                        run_id=request["package"]["run_id"],
+                        payload=dict(request["payload"], workflow="design_candidate",
+                                     host_context=request["host_context"]),
+                        committed_new_bytes=request["capacity"]["committed_new_bytes"],
+                        commitment_inputs=request["capacity"]["commitment_inputs"],
+                        retention=dict(policy_version=1, **{"class": request["package"]["retention_class"]},
+                                       reason=request["package"]["retention_reason"]),
+                        expected_operation_ids=("candidate_science",), operation_dependencies={},
+                        expected_relative_paths=request["package"].get("expected_execution_relative_paths", []),
+                        use_short_execution_path=True,
+                        action=partial(_candidate_action, request=request, stage_executor=stage_executor,
+                                       artifact_store=artifact_store),
+                        action_record=file_record(Path(__file__).resolve(), "required_evidence"),
+                        completion_api=no_particle_batch_completion_api)
+                    scope["reported_status"] = result["status"]
+                except BaseException:
+                    scope["reported_status"] = "failed"
+                    raise
+    except BaseException as failure:
+        if scope is not None:
+            failure.add_note("OA Candidate Store run_id: " + scope["parent_run_id"])
+            for asset_id in scope["produced"]:
+                failure.add_note("OA Candidate native stage asset_id: " + asset_id)
+        raise
+    run_root = Path(result["run_directory"])
+    summary = load_json(run_root / "summary.json")
+    summary.update(store_run_id=scope["parent_run_id"],
+        store_run_path=str(scope["published_path"]) if scope["published_path"] is not None else None,
+        store_stage_asset_id=scope["produced"][-1])
+    if summary["status"] == "interrupted":
+        raise CandidateWorkflowInterrupted(run_root)
+    if any(stage.get("failure_class") == "timeout" for stage in summary.get("stages", [])):
+        raise CandidateWorkflowTimedOut(run_root)
+    if summary["status"] != "success":
+        error = CandidateWorkflowError(str(summary.get("error") or summary.get("failure_stage") or "Candidate failed"), run_root)
+        error.summary = summary
+        for note in summary.get("failure_notes", []):
+            error.add_note(note)
+        error.add_note("OA Candidate Store run_id: " + scope["parent_run_id"])
+        error.add_note("OA Candidate native stage asset_id: " + scope["produced"][-1])
+        raise error
+    return run_root, summary
 
 
-def _invoke_candidate_owner_request(request: dict, pa_handoff_output: Path | None = None) -> tuple[Path, dict]:
-    run_root = Path(request["package"]["artifact_project_root"]) / "runs" / request["package"]["run_id"]
-    with tempfile.TemporaryDirectory(prefix="oatof_candidate_owner_") as directory:
-        request_path = Path(directory) / "request.json"
-        result_path = (pa_handoff_output if pa_handoff_output is not None else
-                       run_root.parent.parent / "scratch" / "workflow_results" / run_root.name / "result.json")
-        result_path.parent.mkdir(parents=True, exist_ok=True)
-        if result_path.exists():
-            raise ValueError(f"Workflow Result already exists: {result_path}")
-        write_json_atomic(request_path, request)
-        failure = None
-        try:
-            _run_command(_powershell(str(_frozen_owner_entrypoint(request)),
-                                     ["-RequestPath", str(request_path), "-ResultPath", str(result_path)]),
-                         Path(directory) / "owner.log", run_directory=run_root,
-                         execution_directory=(Path(request["execution_run_directory"])
-                             if Path(request["execution_run_directory"]).is_dir()
-                             else run_root if run_root.is_dir() else Path(request["host_context"]["workspace"])))
-        except BaseException as error:
-            failure = error
-        if not result_path.is_file():
-            raise CandidateWorkflowError(f"public lifecycle owner did not return completion: {failure}; result: {result_path}", run_root) from failure
-        result = load_json(result_path)
-        if not (result.get("terminal_published") and result.get("capacity_finalized") and result.get("lease_released")):
-            raise CandidateWorkflowError(f"public lifecycle owner remains incomplete: {result}; result: {result_path}", run_root) from failure
-        summary = load_json(run_root / "summary.json")
-        if summary["status"] == "interrupted":
-            raise CandidateWorkflowInterrupted(run_root) from failure
-        if summary["status"] != "success" or failure is not None:
-            raise CandidateWorkflowError(str(result.get("exception") or failure), run_root) from failure
-        return run_root, summary
-
-
-
-
-
+def recover_candidate_finalization(context: Any, *, artifact_store: Any, stage_asset_id: str,
+                                   store_run_id: str) -> dict[str, Any]:
+    """Replay one terminal Candidate Store stage and any outer publication."""
+    return recover_store_stage(context, artifact_store=artifact_store, stage_asset_id=stage_asset_id,
+        store_run_id=store_run_id, project="single_reflection_oa_tof_mass_analyzer", modes={"design_candidate"})
 
 
 
@@ -1645,9 +1972,7 @@ def _record_candidate_native_completion(stage: dict, plan: dict) -> bool:
     project_comsol_native_implementation(closure)
     writer_path = root/'logs/native_save_writer_facts.json'
     write_json_atomic(writer_path, writer)
-    validator = frozen_source_path(closure, 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
-    script = ". '"+validator.replace("'", "''")+"'; Assert-WorkflowWriterCompletion (Get-Content -Raw -Encoding UTF8 '"+str(writer_path).replace("'", "''")+"'|ConvertFrom-Json -AsHashtable)"
-    _run_command(['pwsh','-NoProfile','-NonInteractive','-Command',script], root/'logs/native_save_writer_validation.log')
+    _validate_candidate_writer(writer)
     config = load_json(root/'run_config.json')
     context = load_json(context_path)
     if (context.get('schema_version'),context.get('role'),context.get('solution_tag'),context.get('dataset_tag'),context.get('native_particle_solve_count')) != (1,'oatof_saved_particle_solution','sol2','pdset1',1):
@@ -1673,7 +1998,7 @@ def _record_candidate_native_completion(stage: dict, plan: dict) -> bool:
     native_context = plan['comsol_native_context']
     model = model.resolve(strict=True)
     if not model.is_relative_to(root.resolve()):
-        raise ValueError('A producer may establish identity only for its own saved model')
+        raise ValueError(f'A producer may establish identity only for its own saved model: {model} outside {root}')
     guards = plan['_identity_guards']
     if model not in guards:
         guards[model] = plan['_model_guard_stack'].enter_context(guarded_file_identity(model))
@@ -1683,17 +2008,15 @@ def _record_candidate_native_completion(stage: dict, plan: dict) -> bool:
         'evidence':{'model':str(model),'saved_context':str(context_path)},
         'scope':'raw native solution saved; export, analysis and sync remain separate'}
     update_candidate_progress(root, [*plan.get('stage_results_so_far', []), native_fact], plan['stages'])
-    receipt = write_stage_receipt(root, project='single_reflection_oa_tof_mass_analyzer',
-        stage_id='comsol_native', context=native_context,
+    receipt = _write_candidate_stage_receipt(root, stage_id='comsol_native', context=native_context,
         outputs={'model':model, 'saved_context':context_path,
-                 'build_completion':root/'logs/comsol_build_completion.json'}, allow_provisional_manifest=True, identity_guards=guards)
+                 'build_completion':root/'logs/comsol_build_completion.json'}, identity_guards=guards)
     config = load_json(root/'run_config.json')
     config.setdefault('provenance', {})['comsol_native_completion'] = file_record(receipt)
     write_json_atomic(root/'run_config.json',config)
     _publish_comsol_phase_sources(root,plan,
         {'model':str(model),'build_report':str(Path(stage['report_path']))},
         {'native':'executed','export':'pending','analysis':'pending','sync':'pending'})
-    refresh_candidate_provisional_manifest(root)
     return True
 
 
