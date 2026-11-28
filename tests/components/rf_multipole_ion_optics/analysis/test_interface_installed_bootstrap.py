@@ -13,11 +13,11 @@ REPO = Path(__file__).resolve().parents[4]
 RESOURCES = REPO / "src/msplatform/workflows/resources"
 RUNNERS = {
     "run_comsol.ps1": (
-        "workflows/resources/run_artifact_workflow.ps1",
+        "execution/resources/run_artifact_support.ps1",
         "COMSOL_INSTALLED_RESOURCE_BOUNDARY",
     ),
     "run_simion.ps1": (
-        "execution/resources/run_artifact_support.ps1",
+        "workflows/resources/rf_store_worker.ps1",
         "SIMION_INSTALLED_RESOURCE_BOUNDARY",
     ),
     "build_simion_layout_placeholder.ps1": (
@@ -94,7 +94,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                     )
                 else:
                     command.extend(
-                        ["-ArtifactRootPath", str(self.root / "artifacts")]
+                        ["-ArtifactRootPath", str(self.root / "artifacts"), "-StoreWorkerRequest", "unused"]
                     )
                     scientific = [
                         "ScientificModePath",
@@ -150,7 +150,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                         ["-OutputDir", "unused", "-SourceGemPath", "unused"]
                     )
                 else:
-                    command.extend(["-ArtifactRootPath", "unused"])
+                    command.extend(["-ArtifactRootPath", "unused", "-StoreWorkerRequest", "unused"])
                     scientific = [
                         "ScientificModePath",
                         "InterfaceContractPath",

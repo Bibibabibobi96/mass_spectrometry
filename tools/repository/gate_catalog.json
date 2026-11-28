@@ -1414,7 +1414,7 @@
               }
             ],
             "modules": [
-              "tests/contracts/test_run_artifact_workflow_sources.py"
+              "tests/paths/test_workspace_paths.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2496,7 +2496,6 @@
           "test_changed_test_selection": 945.498658,
           "test_component_particle_state": 1.442128,
           "test_cross_root_protection": 13.529385,
-          "test_deferred_capacity_accounting": 8.782041,
           "test_design_planner": 0.038332,
           "test_design_request": 0.067689,
           "test_development_standards": 24.843287,
@@ -2525,8 +2524,6 @@
           "test_report_cloc_delta": 10.873041,
           "test_repository_text_bytes": 0.405307,
           "test_rigid_transform": 0.007719,
-          "test_run_artifact_workflow": 784.820339,
-          "test_run_artifact_workflow_sources": 651.182141,
           "test_run_capacity_lifecycle": 7.464017,
           "test_run_terminal_publication": 0.039793,
           "test_shared_artifact_contracts": 0.224465,
@@ -3566,7 +3563,6 @@
           "test_paired_accelerator_pulse_execute": 30.926169,
           "test_paired_accelerator_pulse_preparation": 6.285976,
           "test_paired_accelerator_pulse_runtime": 9.514838,
-          "test_paired_inherited_lease": 2.490444,
           "test_historical_joint_publication": 31.054,
           "test_repository_bindings": 0.018886,
           "test_single_reflection_downstream_fields": 2.256505,
@@ -3740,7 +3736,7 @@
           {
             "matches": [
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -3748,7 +3744,7 @@
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -4933,7 +4929,7 @@
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
-          "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+          "exact": "tests/contracts/test_support/source_copy.py",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
@@ -5173,7 +5169,7 @@
           {
             "matches": [
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -5181,7 +5177,7 @@
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -5745,7 +5741,7 @@
           {
             "matches": [
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -5753,7 +5749,7 @@
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
-                "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+                "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },
               {
@@ -6368,7 +6364,7 @@
           "reason": "shared_figure_export_changed"
         },
         {
-          "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+          "exact": "tests/contracts/test_support/source_copy.py",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
@@ -6384,7 +6380,7 @@
           "reason": "shared_cylinder_release_changed"
         },
         {
-          "exact": "tests/contracts/test_support/run_artifact_workflow.py",
+          "exact": "tests/contracts/test_support/source_copy.py",
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {

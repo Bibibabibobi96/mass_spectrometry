@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from tests.components.rf_multipole_ion_optics.test_support.capacity_fixture import capacity_fixture_source
 from tests.contracts.test_support.host_cpu import install_controlled_cpu_snapshot
-from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+from tests.contracts.test_support.source_copy import copy_scientific_core
 
 from msplatform.execution.resources import resource_path
 from msplatform.execution.retention import file_record
@@ -426,7 +426,7 @@ Write-Output 'CONTROLLED_CPU_GREEN=real_process_and_released'
             code = r"""
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
 if($function.Count-ne1){throw 'source admission function is ambiguous'}
@@ -540,7 +540,7 @@ Write-Output 'UNKNOWN_WRITER_PRESERVED'
                 script.write_text(r"""
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
 Invoke-Expression $function[0].Extent.Text
@@ -727,7 +727,7 @@ if($env:RF_INERT_COLD_LAUNCHER_FAIL-eq'1'){[Console]::Error.WriteLine('INERT_COL
             script.write_text(r"""
 param($Repo,$Python,$Root)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $Repo 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/resource_process_support.ps1')
 $env:SIMULATION_PYTHON_EXE=$Python
@@ -1044,7 +1044,7 @@ function Invoke-ResourceBudgetedProcess {
             script.write_text(r"""
 param($Repo,$Python,$Manifest)
 $ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
 $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
 Invoke-Expression $function[0].Extent.Text

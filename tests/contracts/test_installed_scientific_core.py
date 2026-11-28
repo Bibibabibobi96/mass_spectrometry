@@ -4764,7 +4764,8 @@ from msplatform.execution.context import load_environment as rf_l1_load_environm
 from msplatform.execution.capacity_protection import load_capacity_protection_leases as rf_l1_capacity
 from msplatform.execution.capacity_admission import capture_capacity_policy as rf_l1_capture_capacity
 from msplatform.execution.completion import no_particle_batch_completion_api as rf_l1_completion
-from msplatform.execution.owner import resume_finalization as rf_l1_resume
+import msplatform.execution.owner as rf_l1_owner
+assert not hasattr(rf_l1_owner, 'resume_finalization')
 from msplatform.io.manifest_records import verify_record as rf_l1_verify
 for rf_l1_module in (rf_l1,rf_l1_kernel):
     assert pathlib.Path(rf_l1_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())

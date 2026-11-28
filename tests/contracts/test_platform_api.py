@@ -208,9 +208,7 @@ class PlatformApiTests(unittest.TestCase):
                     with self.assertRaises(OSError):
                         store.publish_run(work, run_id=run)
                 store.finish_run(run, "failed", reason="original failure")
-            with patch("msplatform.execution.owner.resume_finalization",
-                       side_effect=AssertionError("legacy owner must not be called")) as legacy, \
-                 patch("subprocess.Popen", side_effect=AssertionError("API must not replay science")):
+            with patch("subprocess.Popen", side_effect=AssertionError("API must not replay science")):
                 self.assertTrue(store.recover_run_publication(run))
                 self.assertFalse(store.recover_run_publication(run))
                 with self.assertRaises(TypeError):
@@ -224,7 +222,6 @@ class PlatformApiTests(unittest.TestCase):
                 ready_asset = store.put_asset("field", "ready-not-native-stage", cache_work)
                 with self.assertRaisesRegex(ValueError, "not an in-place native stage"):
                     owner.recover_managed_native_store_stage(store, ready_asset, context=None)
-            legacy.assert_not_called()
             status = store.run_status(run)
             self.assertEqual(status["execution_status"], "failed")
             self.assertEqual(status["reason"], "original failure")

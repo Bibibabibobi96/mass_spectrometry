@@ -125,7 +125,7 @@ and the protected six-scenario parent are preserved.
 在声明路径需要时自动创建既有短junction；`-UseShortExecutionPath`仍供已有显式调用兼容。
 原生消费者用`Get-RunNativeExecutionContext`声明实际cwd、输入/输出及必要companions，
 按返回执行表示投影参数并传递环境。持久身份、锁、容量及manifest仍绑定真实`artifact_run_dir`。
-公共PowerShell owner在完成记录保存alias清理事实，writer确认结束后执行清理，失败可从原Result恢复。
+当前 Store worker／`run_managed_stage` 在完成记录保存alias清理事实，writer确认结束后执行清理，失败由 Store 恢复接口重放。
 此junction只指向本次可写run；外部只读PA仍沿[既有隔离入口](../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，
 不能用alias代替不可变源的独立普通副本或防写保护。
 `Write-RunManifest`通过UTF-8标准输入向`msplatform.execution.manifest_publication main --output-list-json -`传递输出路径，
@@ -160,7 +160,7 @@ IP 保留生产场消费 guard 接线，不再复制不调用项目入口的公�
 同一已知根内的合法旧run仍可凭绑定的manifest/config和精确项目run位置受原租约保护，
 不要求为它补写历史容量配置；该兼容边界不能用于推断另一产物根。
 `Package.native_path_preparation`累计公共准备的calls、elapsed_seconds和transport_bytes，未调用时为零；
-公共PowerShell owner将同一计量放入现有摘要。当前路径投影/junction本身不搬载荷；seed与PA复制沿原记录另计。
+当前 Store worker 将同一计量放入现有摘要。当前路径投影/junction本身不搬载荷；seed与PA复制沿原记录另计。
 Windows实现采用官方[LockFileEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
 的共享字节锁，与Python现有独占锁互操作；允许锁EOF之外，空文件的初始化仅在writer取得独占后执行。
 2026-10-30已在Windows 10.0.19045核对两独立读者与Python发布者，包含空lock文件首次创建。
@@ -235,23 +235,10 @@ Iterators may declare files through the same session, but nested add_input/add_i
 calls are rejected before consuming their records. The binding guard is released on
 empty input and every success or failure path, so subsequent ordinary bindings work.
 
-RF finite COMSOL 的[正常无碰撞入口](../../src/msplatform/workflows/resources/run_comsol.ps1)也消费此公共 PowerShell owner：正常计算、受保护CSV新分析与显式已解MPH冷提取共享真实完成／收尾机制，原CLI可仅恢复原Result。项目提供冻结科学上下文、原生／Python完成与科学判断，不将保存文件或执行成功当作科学资格；参数、真实验证及限制见[RF状态](../../src/msplatform/components/rf_multipole/docs/PROJECT.md#当前结论)。
-
-`run_artifact_workflow.ps1 -RequestPath <request> -ResultPath <result>`是项目CLI调用的内部adapter，
-供OA径向压缩、候选设计及现有PowerShell生产owner共用。项目负责纯计划、预算来源、科学状态和源码闭包；公共owner只组合现有
-容量session、`New-RunPackage`、retention、manifest journal和容量收尾，不按科学mode分支，也不在
-整段prepared调用外持light主机token。各实际heavy操作继续使用原资源入口。
-公共owner故障矩阵由[test_run_artifact_workflow.py](../../tests/contracts/test_run_artifact_workflow.py)的完成／恢复25方法与
-[test_run_artifact_workflow_sources.py](../../tests/contracts/test_run_artifact_workflow_sources.py)的源／执行路径15方法共同覆盖，
-原37方法及故障断言保持；两者与下列实际CLI消费者仅共用[test_support fixture](../../tests/contracts/test_support/run_artifact_workflow.py)的准备及断言helper。原CLI恢复薄测由
-[RF项目](../../tests/components/rf_multipole_ion_optics/analysis/test_owner_finalization_recovery.py)与
-[IP项目](../../tests/components/ion_processor/test_owner_finalization_recovery.py)维护。
-项目Static／Repository按现有发现规则各执行一次；只复用零test_方法的公共fixture，
-不导入或继承承载故障方法的测试类而重复发现。
-迁移不减少全仓断言或改变生产恢复行为，也不把测试归属调整当作全仓提速证据。
+RF finite COMSOL and the other migrated native workflows use the installed Python `run_managed_stage` with an explicit `ArtifactStore`. Store publication recovery is split between `recover_managed_native_store_stage` for an in-place native stage and `ArtifactStore.recover_run_publication` for its parent run. Both retain writer and payload checks and never restart the scientific action. The former public PowerShell workflow adapter and generic Python `resume_finalization` API have been removed after their production callers reached zero; `run_managed_stage` itself remains the normal execution owner.
 
 受控测试进程的唯一ACK／Job归属与超时证据实现位于
-[`test_support/fixture_process.py`](../../tests/contracts/test_support/fixture_process.py)，由公共owner、oaTOF补偿、prepared-joint及RF冷提取测试复用。
+[`test_support/fixture_process.py`](../../tests/contracts/test_support/fixture_process.py)，由需要受管子进程、超时与诊断证据的当前测试复用。
 各调用保留自己的原期限（分别90、30、45、300秒），按需要保存阶段时间线和具名小输入／状态。
 成功返回后保留Job原始成员观测；只有原Popen句柄零等待已确认退出、PID和创建身份均匹配的根进程
 才可从剩余子进程判定中排除。根进程始终使用原Popen句柄。
@@ -265,149 +252,11 @@ Snapshot or handle-acquisition failures do not establish complete descendant
 draining; retained secondary diagnostics must not be reported as confirmed cleanup.
 超时保留原始输出与主异常，仅清理已确认归属的合成进程树；这不是生产求解器的终止策略。
 
-request或进程已有HostContext时，owner直接使用其真实控制面路径；两者均缺席时，先由公共
-`Resolve-WorkspacePaths`按source root、本次artifact root及显式host-state环境覆盖解析四根，再初始化host lease。
-payload root只选择科学产物，不派生第二套调度账本。实际路径通过`MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH`
-传给prepared及其冻结worker，只记在执行context，不添加到科学输入。真实无HostContext反例禁止旧的
-`Resolve-PlatformArtifactPath` payload分支，并核对完整25项完成／恢复套件通过（448.399秒）。
-
-公共Python prepared owner在实际启动前调用既有`Get-RunNativeExecutionContext`，将本run的argv、日志及cwd投影到执行表示；冻结`import_root`仍以持久路径进入`PYTHONPATH`，并继续核对实际模块与原entrypoint身份，不从cwd回退导入。CPython长文件路径能力与Windows进程cwd限制分别处理；只有实际run路径需要时才建alias。completion保留公共owner实际alias事实，writer确认后沿原收尾删除；ResumeFinalization不重启prepared worker或重建alias。实际准备的calls／elapsed_seconds／transport_bytes写入既有summary.native_path_preparation及小Result同字段，恢复直接读取原统计，不把源码导入计作载荷搬运。
-新completion以`required_output_records`冻结每个必需输出的路径、字节数和SHA-256；恢复时缺件或字节漂移均拒绝，恢复原字节后才继续既有收尾。只哈希这些必需记录，不给可选大型载荷增加重复全文读取。无此字段的历史completion保持原只读恢复边界，不在恢复时补造当前字节身份。
-
 `Invoke-IsolatedFrozenPythonModule` accepts an explicit absolute existing `-WorkingDirectory`;
 omission keeps the frozen code root. Package roots and inventory stay canonical, while the
 reported working directory comes from the actual Python probe. Managed callers use their
 existing owner's execution directory; scientific run identity and result paths remain canonical.
 Pillow provenance uses its `PIL` import namespace with the existing installation-root checks.
-
-新run沿`common/paths`解析并在run配置`paths`冻结源码、产物、执行根及主机库；prepared进程接收
-相同部署根与本run规范目录，原生调用再按实际计划选择执行表示。`ResumeFinalization`读取原配置，
-不因当前环境改变根。没有冻结上下文的历史run沿原有恢复边界处理，不回写父记录。
-
-请求为schema 1、role `run_artifact_workflow_request`，固定包含`repository_root`、`python_executable`、
-`package`、`capacity`、`prepared`和不透明科学`payload`。`package`声明project/run_id/mode、`artifact_project_root`、software、retention_class/reason；
-其中`artifact_project_root`字段名为既有机器合同保持不变，但其新值必须由公共owner解析器生成：
-组件为`artifacts/components/<component_id>`，Assembly为`artifacts/assemblies/instrument_assembly`，不再传旧projects根。可选的
-`package.expected_execution_relative_paths`为本次计划派生的原生输出和配套文件相对路径数组，
-在prepared回调启动前交给既有路径容量检查及运行包选择执行表示。绝对路径、越界路径和非字符串成员
-在创建run前拒绝；外部来源仍用`prepared.native_input_paths`及原有来源保护声明。
-owner的持久目录与配置引用保持规范位置，原生参数使用执行表示，别名清理后仍可收尾。
-未声明该数组时保持原有路径选择行为，不把此声明当作求解完成证据。
-`capacity`声明非负整数committed_new_bytes、
-非空commitment_inputs文件身份、protected_paths/protected_cache_keys；`prepared`声明module、固定function
-`execute_prepared_run`、import_root和entrypoint文件身份。所有文件身份复用`file_record`的
-`path/exists/bytes/sha256`，必须存在且内容一致。缺少预算来源不能用零或默认物理尺寸补齐。
-
-已创建package/session的PowerShell入口调用`Initialize-RunArtifactPowerShellOwner`，传入Python、RepoRoot、
-Package、CapacitySession、冻结EntrypointPath（可复用EntrypointRecord）、CommitmentInputPaths和Software。
-它沿同一run写现有request/session运输文件，不再创建package或资源session；ResultPath默认进入
-`scratch/workflow_results/<run_id>/result.json`。已有执行alias只在公共边界映射到artifact永久路径，外部来源保持原路径。
-`prepared={owner_kind:'powershell',entrypoint:<record>}`复用同一completion合同；
-`Complete-RunArtifactPowerShellOwner`接收Status、Summary、OutputPaths、RequiredOutputPaths、实际WriterCompletion、
-显式WritersStopped及OriginalFailure，先持久保存现有wait/completion，再进入同一finalization-only机制。
-可选`ResourceUsagePaths`为`@{path=<实际usage文件>;case_name=<本次case>}`记录数组，不是路径字符串。
-`RequiredOutputPaths`只列实际必需文件；`RetentionPreservePaths`仍限现有已完成SIMION TRACE保留边界，
-MPH／MAT等原生解按原retention class与角色保留，不能借此参数绕过保留政策。
-实际native operation保留PID、创建时间、已知退出码和原host释放／继承收据；没有native的复用／分析路径保持空operations和releases。
-直接PowerShell释放返回的`PSCustomObject`由`Add-RunArtifactResourceRelease`按全部实际属性运输为字典；
-不删未知字段、不改token，最终合同仍拒绝多余或不匹配的事务事实。
-继承的PowerShell阶段保留`Exit-HostResourceStage`实际返回的`null`，不补造acquired事务；
-收尾在冻结的同一主机库中再次核对父grant，child不释放父token。非继承阶段仍须有绑定token的实际released结果。
-公共owner保留Package引用，提交completion时读取最新执行表示；已登记alias作为completion中的临时清理定位，
-仅在writer确认停止、完成证据有效且容量核算未延后时，核对冻结执行根与规范run目标后移除junction。
-恢复重复清理幂等；该定位不是科学输入或持久载荷依赖，不扫描历史alias，也不递归删除目标。
-COMSOL公共launcher操作附实际PID及创建ticks，writer终态与资源释放各自核验，不能用pool释放替代本地进程退出。
-未知写者只更新run外Result并拒绝发布；Context的completion_written/finalized供正常异常收尾复用，不重复发行completion。
-未知完成的Result保留调用方已有阶段、数据／科学结论和恢复动作，原始`exception`与`secondary_errors`分别记录。
-例如native已退出但host release未确认时报告`host_release_unconfirmed`／`inspect_host_release`，保留原保护；
-没有完整wait／completion事实的原CLI恢复仍拒绝推进，不能凭这些诊断字段发布终态。
-IP、prepared_joint、OA→MR及RF生产入口消费这组API，删除各自被替代的retention/publication/seal控制。
-
-PowerShell request的capacity可显式携带`ownership`（owned/inherited）和真实`session_owner`；省略时保持原owned合同。
-继承容量的child不减少父承诺、不释放父lease；heavy child只完成自己的retention和科学终态，Result明确
-`capacity_finalized=false`及`parent_capacity_owner_finalize`。父owner仍活动时可重放child收尾；
-父保护已失效而尚无ready封存事实时返回原父owner处理，不猜测新授权。父owner已沿原机制封存为ready后，
-重复恢复只核对既有终态和账本；父session及父终态不被child改写。
-
-owner只创建一个容量session，冻结请求为`inputs/execution_request.json`并绑定初始checkpoint输入，
-将session运输快照写入`logs/capacity_session.json`。项目prepared固定接收四个路径：
-`run_config_path, capacity_session_path, execution_request_path, completion_path`；后者固定为
-`results/execution_completion.json`。prepared冻结科学输入和既有source closure，在该闭包中执行，
-只能扩展科学输入/参数，不能改公共retention或capacity生命周期。运输快照不是第二账本；全workflow保留
-初始冷缓存峰值承诺，各builder只续期或扩大同一session保护范围，不用旧快照缩减承诺。
-
-completion为schema 1、role `run_artifact_workflow_completion`，包含run_id/project、execution_request
-和run_config文件身份、项目决定的status/summary、output_paths、required_output_paths、
-retention_preserve_paths、manifest_extra_fields、writer_completion与原exception。项目不自行发布终态。
-`writer_completion.operations`只列实际启动的写操作，每项有唯一operation_id、真实
-`observation {exit_confirmed, returncode}`和resource_release_id；resource_releases以唯一release_id
-绑定实际公共资源owner的完整completion_receipt。一个pool release可以供多个操作引用。
-`Add-RunArtifactResourceRelease`由paired static/pulse与local实际消费；同一继承父token的多阶段只共享一份真实null收据，
-保留每次operation；冲突收据、非继承重复释放仍拒绝，不放宽最终完成验证。Python bridge
-事实与直接PS owner字段按其真实来源保留，不能为直接PS补造bridge字段。unknown、Python bridge继承、重复身份、
-冲突或未闭合引用均拒绝封存；单独exit0、任意writers_stopped布尔值或全pool释放不替代局部写进程证明。
-
-The direct PowerShell owner's synchronous completion supplies its actual in-memory
-PID/birth pair to the existing finalizer. The persisted wait and that current process
-must match exactly; this is not a new persisted field or CLI option. Historical
-finalization recovery checks the persisted full process identity: a recycled PID
-with a different birth does not identify the original active owner. A live foreign
-owner with the matching birth still blocks recovery; same-process owner retries
-remain supported. Native-writer/resource receipts and sealed file identities are
-validated unchanged, and recovery never rewrites a wait receipt to mimic PID reuse.
-
-owner还须独立确认实际prepared worker已退出且日志停止写入；Windows启动器shim退出不是这一事实。
-全部完成证据通过后才由公共owner给最终summary加`writers_stopped=true`。required_output_paths在保留前后
-都必须存在；它不自动获得保留豁免。retention_preserve_paths仅透传既有retention API，由原边界检查
-run-local路径、类别和completed恢复日志。被保留策略移除的可选输出必须有对应receipt，不接受无解释消失。
-
-若场事务在停止后仍无法完成既有`--record-stage-only`核算，原session的
-`defer_capacity_finalization`保留原owner给出的原因。公共owner持久保留completion和小Result，
-现有完成与资源事实校验通过后，报告`capacity_accounting_deferred`／`return_to_capacity_accounting_owner`，writer已确认停止；继承host grant已失效时仍先按原资源owner恢复规则阻断，hold不清除。
-原核算owner解决之前，不做retention、终态发布、承诺缩减、lease释放或封存；原正承诺和保护保留。
-`ResumeFinalization`不重新求解，不清除该事实，也不借恢复Result覆盖原session的hold。
-原始科学异常与核算失败分别保留；通用owner不猜测缺少明确事务来源的cache核算已经完成。
-
-终态journal完成后，compact沿`finalize-ready`再释放session；solver_review/qualification先把同session
-承诺置零并释放，再沿原owner/reason调用`seal-stopped-payload`，因为该入口拒绝任何活动保护。释放后
-不得再向run追加日志、summary或usage；seal失败留下writing登记和已发布科学终态，交原owner恢复。
-成功封存的实际返回收据保存在run外ResultPath的`stopped_payload_receipt`，供显式生产者交接使用；
-不重建账本快照、不重复调用封存，也不向已封存run补写收据。compact结果不含此字段。
-未知writer保留checkpoint/writing和原容量保护，不续活过期lease、不后台无限延长；错误与收尾状态写在
-run外的ResultPath中，避免封存后改变已登记字节。生命周期错误不能覆盖原科学异常或改写已有科学终态。
-
-Result的`elapsed_seconds`与`timing`使用同一单调时钟，覆盖本次owner调用到写出结果之前的实际阶段，
-同名阶段再次进入时累计；失败阶段包含本次异常收尾，恢复调用另计，不继承上一轮耗时。
-`prepared`包含实际worker的准备、求解和分析等待，不能当作纯compute；更细时间须查该worker的原生
-日志／阶段记录。未经过的阶段不填零，最终结果序列化及外层PowerShell启动不计入该范围。
-`last_completed_stage`只在进入下一阶段时更新；失败时`resume_action=resume_finalization`表示已确认
-writer完成、可按下述同owner接口继续收尾，`inspect_writer_completion`表示先核实未知writer，
-`correct_request_and_use_new_run`表示尚未启动prepared时修正输入并使用新run；这些提示不授予绕过恢复校验的权限。
-
-收尾失败后，由同一内部adapter使用`-ResumeFinalization -RequestPath <run>/inputs/execution_request.json`
-和`-ResultPath <稳定的run外结果路径>`恢复。首次恢复不依赖项目调用方已清理的临时ResultPath；应明确选择
-一个可保留的稳定路径。冻结request可从终态前checkpoint的`run_config.json`之`inputs.execution_request`，
-或checkpoint manifest的同名输入记录定位。此后若恢复再次失败，必须复用这一个稳定ResultPath直到收尾完成，
-再清理该运输文件，以保留已创建恢复session的身份。它重验冻结request/config/completion、实际worker等待证据和资源释放事实，
-不再导入prepared、复制科学输入或启动原生工具，也不要求旧的live计划/预算来源仍与当前版本相同。
-retention receipt绑定这些小型恢复输入及原session快照：无receipt时由原保留owner形成计划；pending只续
-原计划及最多一个unlink后进度写入间隙，不重新扫描扩删；complete核验后原字节复用。
-`preflight_pending`属于原中断run清理owner，不能据此猜出本工作流的第二份计划。终态journal存在时
-只调用原journal重放；已有终态先完整比对当前文件与原manifest，summary/manifest不得重建时间戳。
-终态 journal 发布、重放和标准 manifest 原子替换共用 run 内的进程级文件锁；锁文件本身不是账本，
-进程异常退出时由操作系统释放锁。锁内再次检查 journal 与已有终态，拒绝覆盖不同的已发布终态；
-正常 checkpoint 仍可更新。锁不改变 writer 停止证明、保留或容量准入要求。
-未迁移的历史私有 manifest 写者不自动参与此锁。
-PowerShell 消费者可用`Enter-RunTerminalConsumptionGuard -RunDirectory <source-run>`持有同一发布锁，
-在锁内验证来源终态、manifest和PA防写保护，完成消费及发布后`Dispose()`；IP正式场复用使用此入口，
-避免已验证的大载荷在下游重复读取。该锁不代替原生退出证据或PA字节验证。
-
-原lease有效时仍续同一session。若它已过期或缺失且仍需写收尾JSON，先用既有`register-writing`按当前
-文件元数据登记精确run驻留字节，再通过原公共入口申请全新收尾session，保护run和原依赖；不复活旧lease，
-不再申请科学冷峰值。新承诺取公共policy的`light_evidence_budget_bytes`，仅用于收尾元数据的新写入，
-不是重载荷轻量资格豁免。retention与publisher在原子写前限制同一run的合计驻留/临时峰值不超过登记基线
-加该承诺。新session只原子记录到上述稳定的run外ResultPath，原session快照不改；重试复用此恢复session。
-已完整发布且仅需账本finalize/seal时无需新run写租约，仍服从原生命周期owner的实时保护检查。
 
 ### 文件身份与读取
 
@@ -1132,36 +981,13 @@ RF 正常 wrapper、资源预算和 COMSOL prepare 消费冻结 resolved runtime
 不再次选择默认设计；NEEDS_SOURCE_FREEZE 表示正常准备仍需冻结源，不代表科学 PASS。
 OA/MR binding 使用各自项目纯解析 API；执行计划的可用性不授予商业求解或局部资格。
 
-### Paired 消费者的收尾接线
+### Store 消费者的收尾接线
 
-paired static/pulse 的原 PowerShell 入口消费现有 Initialize/Complete owner 与 ResumeFinalization，
-删除各自重复 retention、manifest、容量释放和 seal 控制。实际求解器进程完成与 host release 分别运输，
-沿原输入冻结和持久 Result 恢复，不改父结果；未知完成保留保护。公共故障矩阵仍由本 owner 维护，
-paired 只验证实际参数、原始错误／载荷传递及入口恢复。
+paired static/pulse、RF、OA/MR 和其他当前原生消费者通过 `run_managed_stage` 与显式 `ArtifactStore` 发布。科学 worker 运输真实进程退出、host release、原异常和结果；Store 统一持有 writer、claim、reservation、来源引用与终态。`recover_managed_native_store_stage` 和 `recover_run_publication` 只重放已有终态发布，不重启科学动作。旧 Initialize/Complete PowerShell owner、`ResumeFinalization`、prepared `native_input_paths` 运输及其 Result 恢复协议已随 orphan adapter 删除；精确历史记录仍由原 reader 只读解释。
 
-### Local 消费者的公共收尾
+### 原生源与执行路径
 
-已撤销的local_frontend旧入口不再作为当前执行入口；共享PowerShell owner仍服务保留消费者。
-消费者运输真实进程／释放事实、原异常与原始结果，删除私有retention／manifest／seal收尾。
-普通未请求的保存工作台回放明确`not_requested`；这不改写科学Fly完成事实或其失败状态。
-消费者验证参数和错误传播，完整收尾故障矩阵继续只在公共owner维护。
-恢复只接受原Result，新增预算、Python或执行范围参数在调用owner前拒绝；
-原failed终态在收尾完成后仍非零退出，并明确区分原科学失败与未完成收尾。
-
-Python prepared请求可在既有`capacity`内提供可选`source_references`数组，元素沿容量SourceReferences原格式绑定父manifest及必要路径/缓存。原公共owner在prepared启动前、以及既有收尾恢复重新准入时，均将同一冻结数组交给已有源保护机制；跨根源只申请零新增字节的保护，不复制原载荷。缺省空数组保持旧请求语义；缺少来源authority立即拒绝，本次来源运输仅取冻结request，不从回调回写session推导，续约与释放仍归原容量owner。
-
-### Python prepared 的显式原生源输入
-
-Python prepared请求可选提供`prepared.native_input_paths`绝对文件路径数组；缺省不改变旧请求，PowerShell owner尚不接受该声明。它只声明本次运输需求，不授予科学适用性：每个文件必须由`capacity.source_references`的原producer manifest明确绑定，且本次同owner的源保护已经准入并实际有效。
-公共owner在prepared启动前沿现`New-RunExecutionAlias`原语为过长来源建立必要的只读执行表示，不复制原载荷。`capacity_session.source_execution_context.sources`运输`target_directory`／`execution_directory`成对映射及声明的`input_paths`；项目只在实际原生调用处投影，长期输入、输出与科学身份保持canonical。短输入不建alias，CSV-only不声明此字段，不创建无用表示。
-源junction位于冻结execution_root，名称复用原request的已算SHA和source序号；所需相对后缀仍在创建前检查完整路径预算。同名已有junction不覆盖，返回原owner处理。owner的原始context同时保留在run外Result；callback回写Session不能替换清理authority。writer未知时保留链接与保护；已确认停止后正常／Resume沿原manifest和请求身份校验目标及所有权并幂等清理。自身容量lease重建保留原context，Resume不重建alias或重启prepared。
-此API不建立任意外部路径映射，不替代项目对MPH内容、原生停止和完整科学输入的验证。alias根的结构校验只检查直接目录junction及明确绝对target，允许跨根但不授予消费、写入或删除authority；其行政范围固定计0字节，不遍历target。维护仅延续原内部dangling清理规则，外部dangling留给真实owner。
-
-计时检查复用既有 retention 失败与同 run 恢复场景；prepared 异常的 checkpoint、容量账本及保护断言
-由原始异常用例统一验证，身份矩阵保留不同的 writer／请求／生命周期风险，避免相同故障重复准备。
-2026-10-31 同一生产 owner 下，原4项／合并后3项分别通过（66.705／66.698秒）；
-公开墙钟80.131／70.438秒的差异主要来自准入等待11.422／1.743秒，未证明稳定提速。
-本次消除重复场景与重复恢复调用，未将其表述为完整公共套件性能达标。
+当前 Store 消费者使用各 workflow 已冻结的 source manifest、required assets 和原生 execution view。来源在消费期间受 OS guard 与 Store claim 保护，长路径 junction 只投影本次执行参数，不改变持久 run 身份。缺件、篡改、未知 writer 或 active binding 拒绝恢复；正常和重复收尾均不重建科学输入或复制大型载荷。
 
 源原生输入的容量authority解析沿现有 `Invoke-RunCapacityCommand -StandardInputJson` 通过UTF-8标准输入运输Session、SourceReferences及输入路径，不把可能含完整准入诊断的大JSON放入Windows命令行；缺省调用、manifest/活保护校验与非零stderr诊断保持原合同。
 

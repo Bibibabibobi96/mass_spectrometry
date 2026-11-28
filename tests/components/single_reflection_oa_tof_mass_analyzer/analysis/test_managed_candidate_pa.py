@@ -623,7 +623,7 @@ try{$null=Invoke-ComponentCache ($arguments+@('--action','not-an-action')) 'bad-
                     target = repo / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(REPO / relative, target)
-                from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+                from tests.contracts.test_support.source_copy import copy_scientific_core
                 from msplatform.execution.inputs import python_import_roots
                 copy_scientific_core(REPO, repo)
                 host = repo / "src/msplatform/execution/resources/host_execution_lease.ps1"
@@ -733,7 +733,7 @@ foreach($path in @($global:MassSpectrometryImmutablePaSourceGuards.Keys)){Unprot
                 target = fixture_repo / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / relative, target)
-            from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+            from tests.contracts.test_support.source_copy import copy_scientific_core
             copy_scientific_core(REPO, fixture_repo)
             observer = fixture_repo / "src/msplatform/execution/process_observation.py"
             loaded = root / "observer_failure_loaded.txt"

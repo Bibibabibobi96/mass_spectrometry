@@ -89,29 +89,41 @@ class OwnerActionFreezeTests(unittest.TestCase):
         self.assertEqual(completion['exception']['message'], 'PRIMARY_NATIVE_FAILURE')
         self.assertTrue(any('Original action source changed' in note for note in completion['exception']['notes']))
 
-    def test_resume_after_original_removed_and_copy_tamper_or_missing_refuses(self):
+    def test_store_resume_after_original_removed_and_copy_tamper_or_missing_refuses(self):
+        from contextlib import contextmanager
+        from msplatform.storage import ArtifactStore
+
         for defect in ('none', 'tamper', 'missing'):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 context = self.helper._context(root)
+                store = ArtifactStore(root / 'store')
                 source, module = make_action(root)
                 args = self.helper._arguments(root, module.action)
-                args['action_record'] = file_record(source, 'required_evidence')
-                with patch('msplatform.execution.workflow_publication.publish_terminal_state', side_effect=OSError('PUBLICATION_FAULT')):
+                args.update(action_record=file_record(source, 'required_evidence'), artifact_store=store)
+                original = store.inplace_asset
+                @contextmanager
+                def interrupted(*stage_args, **stage_kwargs):
+                    with original(*stage_args, **stage_kwargs) as (asset, path, claim, _seal):
+                        def stop(**_kwargs):
+                            raise OSError('PUBLICATION_FAULT')
+                        yield asset, path, claim, stop
+                with patch.object(store, 'inplace_asset', interrupted):
                     with self.assertRaisesRegex(OSError, 'PUBLICATION_FAULT'):
                         owner.run_managed_stage(context, **args)
-                result_path = next((context.workspace / 'artifacts').rglob('result.json'))
-                result = json.loads(result_path.read_text(encoding='utf-8'))
-                self.assertTrue(result['writers_confirmed'])
-                frozen = Path(result['run_directory']) / 'inputs/owner/action.py'
+                with store._db() as db:
+                    identity = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (args['run_id'],)).fetchone()[0]
+                stage = store.asset_status(identity)['path'] / 'runs' / args['run_id']
+                frozen = stage / 'inputs/owner/action.py'
                 source.unlink()
                 if defect == 'tamper': frozen.write_text('tampered', encoding='utf-8')
                 if defect == 'missing': frozen.unlink()
                 if defect == 'none':
-                    recovered = owner.resume_finalization(context, result_path)
-                    self.assertEqual(recovered['status'], 'success')
+                    self.assertTrue(owner.recover_managed_native_store_stage(store, identity, context=context))
+                    self.assertFalse(owner.recover_managed_native_store_stage(store, identity, context=context))
                 else:
-                    with self.assertRaises(AssertionError): owner.resume_finalization(context, result_path)
+                    with self.assertRaises((AssertionError, FileNotFoundError, ValueError)):
+                        owner.recover_managed_native_store_stage(store, identity, context=context)
                 self.assertEqual(module.calls, [args['run_id']])
 
     def test_legacy_request_keeps_original_entrypoint_strict(self):

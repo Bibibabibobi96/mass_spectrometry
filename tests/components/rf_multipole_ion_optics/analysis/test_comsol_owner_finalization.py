@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from tests.contracts.test_support import run_artifact_workflow as workflow_fixture
 
 REPO = Path(__file__).resolve().parents[4]
 PWSH = shutil.which("pwsh")
@@ -17,9 +16,6 @@ PWSH = shutil.which("pwsh")
 
 @unittest.skipUnless(PWSH, "PowerShell 7 required")
 class ComsolOwnerFinalizationTests(unittest.TestCase):
-    def setUp(self):
-        self.fixture = workflow_fixture.RunArtifactWorkflowFixture()
-
     def test_normal_public_prepare_and_optional_family_reach_only_inert_native_boundary(self):
         # The entire normal scripts execute; only the actual native process boundary is inert.
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
@@ -58,7 +54,7 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
                 target = source / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO / relative, target)
-            from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+            from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(REPO, source)
             # The normal CLI freezes the installed launcher, including its

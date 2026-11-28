@@ -3123,8 +3123,8 @@ population/frame/clock readers remain read-only.
 `execution_budget_path` 和相同的正 `committed_new_bytes`。可选 `predecessor_manifest` 保持原父身份并只复用已完成阶段／完整批。
 `recover_paired_pulse_stage(artifact_store=..., native_stage_asset_id=..., context=...)` 与
 `recover_paired_pulse_publication(artifact_store=..., store_run_id=...)`只恢复已有终态发布，不重新执行科学 controller。
-原静态场和有限脉冲独立 PowerShell run owner 均已退役；共享 `run_artifact_workflow.ps1`、
-`execution.owner.resume_finalization` 和旧 GC 仍归其他消费者，本次未删除或改写。
+原静态场和有限脉冲独立 PowerShell run owner 均已退役；共享 `run_artifact_workflow.ps1` 和
+`execution.owner.resume_finalization` 现已在全部生产消费者清零后删除。通用 `run_managed_stage`、当前 Store 恢复和旧 GC 不在该退役范围内。
 
 上述新解、已保存解、样本复用、failed prepared 原位重开及脉冲准备／失败／零原生发布恢复验证均为受控惰性软件测试，
 不是商业 COMSOL/SIMION 求解证据。本次最终定向选择为55个父测试：54 PASS、1个既有可选历史资产skip；

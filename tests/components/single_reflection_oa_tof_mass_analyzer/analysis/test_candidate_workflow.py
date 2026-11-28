@@ -2731,7 +2731,7 @@ def postprocess_public_entry(root, artifact):
         target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(path,target)
         copied_bytes+=path.stat().st_size
-    from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+    from tests.contracts.test_support.source_copy import copy_scientific_core
 
     copy_scientific_core(REPO_ROOT, author)
     # The no-native author fixture keeps every declared slot name, but does not

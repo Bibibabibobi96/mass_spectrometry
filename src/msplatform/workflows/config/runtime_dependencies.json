@@ -340,13 +340,6 @@
           ]
         },
         {
-          "id": "msplatform_execution_artifact_workflow",
-          "source_repo_path": "src/msplatform/workflows/resources/run_artifact_workflow.ps1",
-          "consumers": [
-            "oa_mr"
-          ]
-        },
-        {
           "id": "msplatform_execution_require_powershell7",
           "source_repo_path": "src/msplatform/execution/resources/require_powershell7.ps1",
           "consumers": [

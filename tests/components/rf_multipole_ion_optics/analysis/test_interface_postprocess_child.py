@@ -31,7 +31,7 @@ class InterfacePostprocessChildTests(unittest.TestCase):
             stopped.write_text('{"fixture":"explicit stopped receipt"}', encoding="utf-8")
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path REPO 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path REPO 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $definition=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-InterfacePostprocessChild'},$true)
@@ -70,6 +70,7 @@ foreach($script:expectStopped in @($false,$true)){
 $ErrorActionPreference='Stop'
 $python=PYTHON;$repo=REPO;$repoRoot=$repo
 . (Join-Path $repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $repo 'src/msplatform/execution/resources/resource_process_support.ps1')
 . (Join-Path $repo 'src/msplatform/execution/resources/frozen_python_package.ps1')
 $t=$null;$e=$null;$ast=[Management.Automation.Language.Parser]::ParseFile(ENTRY,[ref]$t,[ref]$e)
 $list=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$frozenPythonRelativePaths'},$true)
@@ -190,7 +191,7 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
                         target = facade / file.relative_to(repo)
                         target.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copyfile(file, target)
-            from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+            from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(repo, facade)
             particle_policy = "src/msplatform/contracts/particle_count_policy.json"
@@ -251,7 +252,8 @@ foreach($key in @('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN','MASS_SPECTROMETRY_HOS
 $env:SIMULATION_PYTHON_EXE=$python;$env:MASS_SPECTROMETRY_ARTIFACT_ROOT=$artifact
 $env:MASS_SPECTROMETRY_EXECUTION_ROOT=Join-Path $artifact 'execution'
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $artifact 'host.sqlite3'
-. (Join-Path $repo 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
+. (Join-Path $repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $repo 'src/msplatform/execution/resources/resource_process_support.ps1')
 $store=Join-Path ROOT 'store';$stages=Join-Path ROOT 'stages.json';$deployment=Join-Path ROOT 'environment.json'
 Write-RunJson -Path $stages -Value @{schema_version=1;role='execution_stage_policy';stages=@{}}
 Write-RunJson -Path $deployment -Value @{schema_version=1;role='execution_environment';tools=@{python=$python;powershell=(Get-Command pwsh).Source};policy=@{host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH};profiles=@{test=@{stage_policy_path=$stages}}}
@@ -377,4 +379,3 @@ Write-Output ('ACTUAL_INTERFACE_CHILD='+$outRun)
             self.assertGreaterEqual(result.stdout.count("SOFTWARE_FIXTURE_CPU CONTROLLED=0"), 3,
                                     result.stdout + result.stderr)
             self.assertNotIn("HOST_RESOURCE=WAIT ROLE=COMSOL STAGE=postprocess", result.stdout)
-            print(result.stdout)

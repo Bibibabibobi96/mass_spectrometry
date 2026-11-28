@@ -17,10 +17,10 @@ import sys
 from typing import Any, Callable, Mapping, Sequence
 
 from msplatform.execution import artifact_retention as retention_policy
-from msplatform.execution import capacity_ledger, capacity_protection, run_capacity_lifecycle as lifecycle
+from msplatform.execution import capacity_ledger, run_capacity_lifecycle as lifecycle
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.capacity_admission import capture_capacity_policy
-from msplatform.execution.capacity_session import enter_capacity_session, exit_capacity_session, renew_capacity_session, selected_capacity_policy
+from msplatform.execution.capacity_session import enter_capacity_session, exit_capacity_session, selected_capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.io.manifest_records import file_record, verify_record
@@ -749,82 +749,3 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                 active_failure.add_note(f"Immutable input session release failed: {release_failure!r}")
             else:
                 raise
-
-
-def resume_finalization(context: ExecutionContext, result_path: Path, *,
-                        completion_api: Callable[[], Any] | None = None) -> dict[str, Any]:
-    """Resume only persisted stopped completion; never import or invoke its action."""
-    result = _json(result_path)
-    if result.get("role") != "run_artifact_workflow_result" or result.get("writers_confirmed") is not True:
-        raise ValueError("Finalization recovery requires confirmed stopped writers")
-    root = Path(result["run_directory"])
-    request_path = root / "inputs/execution_request.json"
-    request = _json(request_path)
-    completion = _json(root / "results/execution_completion.json")
-    for name in ("execution_request", "run_config"):
-        verify_record(name, completion[name])
-    if request["paths"]["host_resource_state_path"] != str(context.host_state_path):
-        raise ValueError("Finalization context shared host ledger differs")
-    if request["paths"]["execution_root"] != str(context.execution_root):
-        raise ValueError("Finalization execution root differs")
-    artifact_root = Path(request["paths"]["artifact_root"])
-    if artifact_root != context.workspace / "artifacts":
-        raise ValueError("Finalization workspace differs")
-    # Result is a recovery transport snapshot. Only the original owner's
-    # current accounting document can authorize its normal finalization.
-    capacity = _json(root / "logs/capacity_session.json")
-    transported = result.get("capacity_session")
-    if transported is not None and (not isinstance(transported, Mapping) or
-            any(transported.get(name) != capacity[name] for name in ("owner", "artifact_root", "lease_id"))):
-        raise ValueError("Finalization Result capacity identity differs from its original authority")
-    expected_owner = f"run-artifact-workflow:{completion['project']}:{completion['run_id']}"
-    if capacity["owner"] != expected_owner or capacity["artifact_root"] != str(artifact_root):
-        raise ValueError("Finalization capacity owner differs")
-    session = RunSession(context, artifact_root, completion["run_id"], completion["project"],
-        request["package"]["mode"], completion["package"], capacity, request_path, result_path,
-        tuple(request["expected_operation_ids"]), request["operation_dependencies"],
-        file_roles=completion["file_roles"], operations=completion["writer_completion"]["operations"],
-        resource_releases=completion["writer_completion"]["resource_releases"])
-    _writer_completion(session)
-    try:
-        _require_capacity_accounted(session)
-    except CapacityAccountingDeferredError as failure:
-        _preserve_accounting_hold(session, completion, failure)
-        raise
-    if result.get("stage") == "complete":
-        manifest_record = result.get("manifest")
-        if (not isinstance(manifest_record, Mapping)
-                or Path(manifest_record.get("path", "")).resolve() != root / "run_manifest.json"):
-            raise ValueError("Completed finalization lacks its original manifest identity")
-        lifecycle.resolve_consumed_run_capacity_owner(dict(manifest_record), consumer_artifact_root=artifact_root)
-        manifest = _json(root / "run_manifest.json")
-        if manifest["status"] != completion["status"] or result["status"] != completion["status"]:
-            raise ValueError("Completed finalization differs from its original completion")
-        # The original log remains manifest-bound. Do not rewrite it after
-        # publication or renew the already released lease from its old snapshot.
-        leases = [(artifact_root, capacity["lease_id"]), *(
-            (Path(source["artifact_root"]), source["lease_id"]) for source in capacity["source_protection_leases"])]
-        if any(capacity_protection._lease_path(owner_root, lease_id).exists() for owner_root, lease_id in leases):
-            raise ValueError("Completed finalization still has an original capacity protection lease")
-        ledger = capacity_ledger.load_capacity_ledger(artifact_root)
-        relative = root.relative_to(artifact_root).as_posix()
-        entries = [row for row in ledger["objects"] if row["path"] == relative] if ledger else []
-        sealed = result.get("capacity")
-        if not isinstance(sealed, Mapping):
-            raise ValueError("Completed finalization lacks its capacity receipt")
-        if (len(entries) != 1 or entries[0].get("status") != "ready"
-                or entries[0].get("owner") != completion["project"] or "disposition" in entries[0]
-                or entries[0]["bytes"] != sealed.get("bytes")
-                or sealed.get("ledger_entry", {}).get("path") != relative):
-            raise ValueError("Completed finalization lacks its actual sealed capacity range")
-        selection = retention_policy.validate_retention(request["retention"])
-        if selection.class_id != "compact" and (
-                entries[0].get("class") != "rebuildable_payload" or entries[0].get("pin") is not True
-                or not str(entries[0].get("retention_reason", "")).startswith(lifecycle.SEALED_PAYLOAD_REASON_PREFIX)):
-            raise ValueError("Completed finalization lacks its retained stopped-payload seal")
-        if selection.class_id == "compact" and entries[0].get("class") != "light_evidence":
-            raise ValueError("Completed finalization lacks its compact evidence accounting")
-        return result
-    if capacity["status"] == "active":
-        renew_capacity_session(capacity)
-    return _finalize(session, request, completion, completion_api=completion_api)

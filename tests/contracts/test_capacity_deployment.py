@@ -71,7 +71,9 @@ class CapacityDeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "snapshot differs"):
                 sessions.selected_capacity_policy(dict(capacity_policy=changed))
 
-    def test_actual_owner_freezes_policy_and_completed_replay_never_reads_new_deployment(self):
+    def test_store_owner_freezes_policy_and_completed_replay_never_reads_new_deployment(self):
+        from msplatform.storage import ArtifactStore
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             helper = runtime.NormalOwnerTests()
@@ -80,15 +82,25 @@ class CapacityDeploymentTests(unittest.TestCase):
             args = helper._arguments(root, declared_action)
             args["action_record"] = file_record(Path(__file__), "required_evidence")
             result = owner.run_managed_stage(context, **args)
-            run = Path(result["run_directory"])
-            captured = json.loads((run / "logs/capacity_session.json").read_text())
+            stage = Path(result["run_directory"])
+            captured = json.loads((stage / "logs/capacity_session.json").read_text())
             self.assertEqual(captured["capacity_policy"]["snapshot"]["minimum_free_gib"], 0)
-            self.assertEqual(Path(captured["capacity_policy"]["frozen_record"]["path"]), run / "inputs/capacity_policy.json")
-            before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run.rglob("*") if p.is_file()}
+            self.assertEqual(Path(captured["capacity_policy"]["frozen_record"]["path"]), stage / "inputs/capacity_policy.json")
+
+            store = ArtifactStore(root / "store")
+            run, work = store.begin_run()
+            (work / "payload").write_bytes(b"original evidence")
+            with store.run_writer(run):
+                store.mark_running(run)
+                with patch("msplatform.storage.store.os.replace", side_effect=OSError("PUBLICATION_INTERRUPTED")):
+                    with self.assertRaisesRegex(OSError, "PUBLICATION_INTERRUPTED"):
+                        store.publish_run(work, run_id=run)
             path.write_text("now invalid deployment", encoding="utf-8")
-            resumed = owner.resume_finalization(context, context.workspace / "artifacts/assemblies/instrument_assembly/scratch/workflow_results" / args["run_id"] / "result.json")
-            self.assertEqual(resumed, result)
-            self.assertEqual(before, {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run.rglob("*") if p.is_file()})
+            self.assertTrue(store.recover_run_publication(run))
+            run_root = store.inspect_run(run)
+            before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run_root.rglob("*") if p.is_file()}
+            self.assertFalse(store.recover_run_publication(run))
+            self.assertEqual(before, {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run_root.rglob("*") if p.is_file()})
 
     def test_legacy_same_commitment_renewal_and_explicit_increase_refusal(self):
         with tempfile.TemporaryDirectory() as directory:

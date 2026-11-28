@@ -51,7 +51,7 @@ $null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath 
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_python_package_freezer_requires_internal_production_source_with_resources(self) -> None:
-        from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+        from tests.contracts.test_support.source_copy import copy_scientific_core
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -296,7 +296,6 @@ print('FROZEN_SRC_CORE=PASS')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             snapshot = inputs / "runtime_snapshot"
             required_companions = {
-                "src/msplatform/workflows/resources/run_artifact_workflow.ps1",
                 "src/msplatform/backends/simion/resources/short_pa_path_support.ps1",
                 "src/msplatform/execution/resources/simion_dispatch_support.ps1",
             }
@@ -359,10 +358,10 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                 self.assertTrue(originals <= paths)
                 self.assertEqual({Path(path).name for path in paths if path.endswith('.iob')}, seeds)
 
-    def test_joint_finalization_owners_freeze_the_existing_public_adapter(self) -> None:
+    def test_joint_dependencies_do_not_restore_retired_public_adapters(self) -> None:
         entries = {item["source_repo_path"]: set(item["consumers"])
                    for group in load(INVENTORY)["providers"] for item in group["files"]}
-        self.assertEqual(entries["src/msplatform/workflows/resources/run_artifact_workflow.ps1"], {"oa_mr"})
+        self.assertNotIn("src/msplatform/workflows/resources/run_artifact_workflow.ps1", entries)
         self.assertNotIn("common/resource_budget_support.ps1", entries)
         self.assertNotIn("common/host_execution_lease.ps1", entries)
 

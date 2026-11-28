@@ -318,7 +318,7 @@ class GasPreparationTests(unittest.TestCase):
                         if name == "__pycache__" or ((Path(folder)/name).is_file()
                             and Path(name).suffix not in {".py", ".json", ".lua"})])
             from msplatform.execution.inputs import freeze_file
-            from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+            from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(repo, snapshot)
             kernel = Path("src/msplatform/backends/simion/resources/rf_drive.lua")

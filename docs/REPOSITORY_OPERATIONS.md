@@ -10,7 +10,7 @@
 |---|---|
 | 排查软件验证选了哪些阶段、失败退出或日志 | [门禁编排](#门禁编排)、[唯一目录](../tools/repository/gate_catalog.json)、[并行调用器](../tools/repository/parallel_gate_support.ps1) |
 | 排查资源等待、进程归属、阶段切换和释放 | [主机资源实现](#主机资源实现)、[PowerShell入口](../tools/repository/host_execution_lease.ps1)、[调度器](../src/msplatform/execution/host_resource_scheduler.py) |
-| 创建run、冻结输入、发布manifest、保护来源或恢复收尾 | [机器合同与生命周期API](../tools/repository/README.md#python工作流的公共生命周期owner)；小Result保存在run外，原CLI的ResumeFinalization只恢复收尾 |
+| 创建run、冻结输入、发布manifest、保护来源或恢复收尾 | [机器合同与生命周期API](../tools/repository/README.md#python工作流的公共生命周期owner)；小Result保存在run外，当前恢复使用 Store 的 run/stage 恢复接口 |
 | 发现项目、校验设计请求与预览执行计划 | [项目发现与规划](../tools/repository/README.md#项目发现) |
 | 连接组件、解析完整配方与局部范围 | [公共连接合同](../docs/CONNECTIONS.md) |
 | 构造母群、释放与粒子身份 | [离子释放](../docs/PARTICLE_RELEASE.md) |
@@ -546,9 +546,8 @@ not the synchronous stdin write or operating-system kill call, and does not
 establish the cause of the historical CI failure.
 
 停止后收尾分别由`ArtifactStore.recover_run_publication(run_id)`与`execution.owner.recover_managed_native_store_stage(store, stage, context=...)`承接父run和native stage；
-早期`execution.resume_run`转发层已删除，execution不反向导入后端猜测策略。恢复只读核对原request／completion／容量权威后继续原发布，不回调科学动作。
-Result是可变运输文件，传入明确绝对路径；它不能通过删除自身hold字段或标complete解除原容量保护。
-完整终态重复调用还校验原manifest／seal及lease实际释放，随后只读返回。
+旧`execution.resume_run`、`execution.owner.resume_finalization`及公共PowerShell workflow adapter均已删除，execution不反向导入后端猜测策略。恢复核对原writer、发布记录、绑定和payload身份，不回调科学动作。
+Store writer锁、claim、reservation及原失败原因继续受保护；ready重读幂等，缺件、篡改或活动writer拒绝。
 不完整单元重跑用`track(..., recovery_reference=...)`的新运行身份，不能将其冒充收尾或native checkpoint。
 
 `msplatform.capabilities.capabilities({"schema_version":1,"operation":...,"arguments":...}, environment=None)`复用实际纯

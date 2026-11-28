@@ -385,7 +385,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.write_config("compact", None)
         copy = Path(self.temporary.name) / "frozen/tools/repository"
         copy.mkdir(parents=True)
-        from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+        from tests.contracts.test_support.source_copy import copy_scientific_core
         snapshot = copy.parents[1]
         copy_scientific_core(REPO_ROOT, snapshot)
         (snapshot / "src/msplatform/backends/simion/native_completion.py").unlink()

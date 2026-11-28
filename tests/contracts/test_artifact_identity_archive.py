@@ -195,7 +195,7 @@ New-RunPackage -Python '{sys.executable}' -RepoRoot '{root}' -ArtifactRoot '{roo
             target = repository / "src/msplatform/execution/artifact_identity_archive.py"
             target.parent.mkdir(parents=True)
             shutil.copyfile(source, target)
-            from tests.contracts.test_support.run_artifact_workflow import copy_workspace_path_support
+            from tests.contracts.test_support.source_copy import copy_workspace_path_support
             copy_workspace_path_support(Path(__file__).resolve().parents[2], repository)
             for relative in (
                 "src/msplatform/execution/resources/run_artifact_support.ps1",

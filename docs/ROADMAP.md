@@ -798,8 +798,8 @@ STEP导出编排与独立冷读检查已迁入`msplatform.exporters`，旧`api.e
 同源Assembly、身份复核、无默认GUI／求解及显式预算语义不变。
 显式SIMION／SolidWorks模型查看已迁入`msplatform.applications`，旧`api.open_model`删除；唯一owner、
 自有进程、原关闭与配置恢复保证不变，本切片仅做软件回归，不启动GUI。
-停止后收尾已由`ArtifactStore.recover_run_publication`与`recover_managed_native_store_stage`承接，早期`execution.resume_run`转发层亦已删除；
-不再由execution反向导入后端猜测策略，原Result、容量、manifest和只读重复调用保证不变。
+停止后收尾由`ArtifactStore.recover_run_publication`与`recover_managed_native_store_stage`承接；`execution.resume_run`、通用`execution.owner.resume_finalization`及公共PowerShell workflow adapter均已删除。
+恢复保留原writer保护、失败原因、manifest和payload身份，重复ready重读不产生新科学执行。
 纯能力查询已迁入`msplatform.capabilities`，仍直接复用规范provider／compiler／planner；总控`api.py`及其
 活动引用全部退役，普通安装负例明确拒绝旧模块。历史快照与reader不因当前源码入口删除而改写。
 `common/contracts/artifact_cache_contract.py`单向桥已退役；结构校验、容量校准与候选冻结直接使用安装执行合同，

@@ -45,7 +45,6 @@ class SimionRunnerContractTests(unittest.TestCase):
             self.assertNotIn(removed, source)
         script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/workflows/resources/run_artifact_workflow.ps1')
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_execution.ps1')
 function Exit-HostResourceStage {param($Lease,[switch]$PassThru);$script:exits++;if($Lease.inherited){return $null};return @{status=$(if($scenario-eq'mismatch'){'retained'}else{'released'});token=$Lease.token}}
 function Invoke-HostResourceTransaction {param($StatePath,$Request);$script:inherits++;if($Request.operation-ne'inherit'-or$Request.token-cne'actual-token'){throw 'Actual inheritance identity changed'};return @{status=$(if($scenario-eq'inherited_unknown'){'unknown'}else{'acquired'});token=$Request.token}}
@@ -57,7 +56,7 @@ foreach($scenario in @('owned','inherited','mismatch','inherited_unknown')){
   $blocked=$false;try{Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState|Out-Null}catch{$blocked=[bool]$_.Exception.Data['rf_host_release_unconfirmed']}
   if(-not$blocked-or$hostReleaseState.released-or($scenario-eq'inherited_unknown'-and$script:exits-ne0)){throw 'Unconfirmed host release lost its protection'}
  }else{
-  $facts=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState;Assert-WorkflowWriterCompletion $facts -PowerShellOwner
+  $facts=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
   $receipt=$facts.resource_releases[0].completion_receipt.host_release
   if($receipt.token-cne'actual-token'-or($scenario-eq'inherited'-and($null-ne$receipt.result-or$script:inherits-ne1))){throw 'Actual inherited null release or grant identity changed'}
   $again=Get-RfSimionStoppedWriterCompletion -HostLease $hostExecutionLease -NativeOperations $nativeOperations -State $hostReleaseState
@@ -273,9 +272,6 @@ try {{
                               support.index("  Write-ResourceUsage -Usage $usage -Path $UsagePath", support.index("    $usage.first_formal_observation="))]
         terminal = source[source.index("  $caseResourceUsage=[ordered]@{}"):
                           source.index("  if($null-ne$dispatchPlan-and$resourceIdentityWasUnknown){", source.index("  $caseResourceUsage=[ordered]@{}"))]
-        owner = (REPO_ROOT / "src/msplatform/workflows/resources/run_artifact_workflow.ps1").read_text(encoding="utf-8-sig")
-        finish_usage = owner[owner.index("      foreach($item in $completion.resource_usage_paths){", owner.index("Set-WorkflowStage resource_finalization")):
-                             owner.index("      if($null-ne$completion.resource_profile)", owner.index("Set-WorkflowStage resource_finalization"))]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             support_path = str(REPO_ROOT / "tools/repository/resource_budget_support.ps1").replace("'", "''")
@@ -324,8 +320,6 @@ $resolvedResourceBudget=$null;$control=@{};$controlName='control';$caseRunsNativ
 $workerPackage=@{};function Convert-RfStoreWorkerPath($Package,$Path){$Path}
 $null=Complete-ResourceUsage -RunDir $runDir -UsagePath $resourceUsage
 """ + terminal + """
-$completion=@{resource_usage_paths=$resourceItems};$runRoot=$runDir
-""" + finish_usage + """
 ConvertTo-Json -InputObject $script:calls -Depth 6
 """
             result = subprocess.run(
@@ -346,17 +340,7 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
                 run_id="fixture", resource_usage_path=root / "resource_usage.json", dispatch_plan_path=plan,
             )
             self.assertEqual(profile["per_batch_peak_working_set_bytes"], 12345)
-            for name, filename in (("primary", "resource_usage.json"), ("control", "resource_usage__control.json")):
-                receipt = json.loads((root / filename).read_text(encoding="utf-8-sig"))
-                self.assertEqual(receipt["case_name"], name)
-                self.assertEqual(receipt["status"], "completed")
-                self.assertEqual(receipt["measurement_scope"], "single_transport_case_not_all_run_cases")
-            with self.assertRaisesRegex(ValueError, "explicit first formal observation"):
-                publish_resource_profile(
-                    run_id="fixture", resource_usage_path=root / "resource_usage__control.json", dispatch_plan_path=plan,
-                )
         self.assertIn("$outputs+=@($caseResourceUsage.Values|Where-Object{$_-ne$resourceUsage})", source)
-        self.assertIn("single_transport_case_not_all_run_cases", owner)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core is required")
     def test_transport_snapshots_include_host_runtime_dependency_closure(self) -> None:
@@ -1105,13 +1089,9 @@ exit 0
         source = RUNNER.read_text(encoding="utf-8")
         discover = "msplatform.execution.resource_profile discover"
         schedule = "msplatform.execution.simion_dispatch"
-        publish = "msplatform.execution.resource_profile publish"
         self.assertIn(discover, source)
         self.assertIn("--profiles $resourceProfiles", source)
-        owner = (REPO_ROOT / "src/msplatform/workflows/resources/run_artifact_workflow.ps1").read_text(encoding="utf-8-sig")
-        self.assertIn(publish, owner)
         self.assertLess(source.index(discover), source.index(schedule))
-        self.assertLess(owner.index("Complete-ResourceUsage"), owner.index(publish))
         self.assertIn("formal_first_batch_observation", source)
         self.assertIn("$automaticDispatch=[pscustomobject]@{kind='automatic';field_kind='rf';independent_particles=$true}", source)
         self.assertIn("Invoke-SimionBatchPhase", source)

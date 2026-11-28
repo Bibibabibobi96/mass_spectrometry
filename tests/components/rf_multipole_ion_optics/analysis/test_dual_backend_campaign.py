@@ -70,7 +70,7 @@ class DualBackendCampaignTests(unittest.TestCase):
                     target = cls.tree / source.relative_to(REPO)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, target)
-        from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+        from tests.contracts.test_support.source_copy import copy_scientific_core
 
         copy_scientific_core(REPO, cls.tree)
         target = cls.tree / "config/project_registry.json"

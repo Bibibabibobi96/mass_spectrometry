@@ -5,7 +5,7 @@ import json
 import shutil
 from pathlib import Path
 
-from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+from tests.contracts.test_support.source_copy import copy_scientific_core
 
 
 def capacity_fixture_source(repository: Path, destination: Path) -> Path:

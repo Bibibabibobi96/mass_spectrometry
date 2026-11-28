@@ -171,58 +171,6 @@ class CandidatePostprocessTests(unittest.TestCase):
                         select_postprocess_parent(parent, artifact)
                 self.assertEqual(before, {str(path): path.read_bytes() for path in parent.rglob("*") if path.is_file()})
 
-    def test_native_execution_paths_use_actual_public_owner_and_preserve_identity(self):
-        from tests.contracts.test_support.run_artifact_workflow import CALLBACK, RunArtifactWorkflowFixture
-        from msplatform.workflows.oa_candidate.prepare_candidate_run import candidate_native_execution_relative_paths
-        relative = "inputs/code/" + "deep/" * 26 + "actual_native_task.m"
-        declared = candidate_native_execution_relative_paths({"sources": []}, code_relative_root=Path("inputs/code"))
-        self.assertIn("inputs/native_run_config.json", declared)
-        extra = """    from msplatform.workflows.oa_candidate.run_candidate_workflow import _native_stage_execution_view, _persist_native_json_paths, _run_command
-    import subprocess
-    task = root / payload['native_relative']
-    task.parent.mkdir(parents=True, exist_ok=True)
-    task.write_text('% inert task, never executed', encoding='utf-8')
-    source = root / 'inputs/source.ion'
-    source.write_text('original-source', encoding='utf-8')
-    native_config = root / 'run_config.json'
-    doc = json.loads(native_config.read_text(encoding='utf-8-sig'))
-    doc['inputs']['particle_table'] = str(source)
-    native_config.write_text(json.dumps(doc), encoding='utf-8')
-    frozen_before = native_config.read_bytes()
-    argv, env = _native_stage_execution_view([sys.executable, str(task)], {'OATOF_CANDIDATE_RUN_CONFIG_PATH':str(native_config)}, {'run_root':str(root)})
-    assert len(argv[1]) <= 259 and argv[1] != str(task)
-    assert Path(argv[1]).read_bytes() == task.read_bytes()
-    transport = json.loads(Path(env['OATOF_CANDIDATE_RUN_CONFIG_PATH']).read_text(encoding='utf-8'))
-    assert transport['inputs']['particle_table'] != str(source)
-    assert Path(transport['inputs']['particle_table']).read_bytes() == source.read_bytes()
-    assert native_config.read_bytes() == frozen_before
-    observed = subprocess.run([sys.executable, '-I', '-B', '-c', 'pass'], cwd=os.environ['MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'], capture_output=True, text=True, encoding='utf-8', check=True)
-    failed_log = Path(os.environ['MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY']) / 'logs/inert_failed.log'
-    try:
-        _run_command([sys.executable, '-I', '-B', '-c', "print('inert diagnostic');raise SystemExit(17)"], failed_log)
-    except RuntimeError as error:
-        assert 'exit code 17' in str(error)
-        assert str(root / 'logs/inert_failed.log') in str(error) and str(failed_log) not in str(error)
-    else:
-        raise AssertionError('Expected inert child failure was not propagated')
-    native_request = root / 'results/inert.analysis_request.json'
-    native_request.write_text(json.dumps({'path':argv[1]}), encoding='utf-8')
-    _persist_native_json_paths({'run_root':str(root)})
-    assert json.loads(native_request.read_text(encoding='utf-8'))['path'] == str(task)
-    config = json.loads(config_path.read_text(encoding='utf-8'))
-"""
-        callback = CALLBACK.replace('    counter = Path(payload["counter_path"])', extra + '    counter = Path(payload["counter_path"])')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            fixture = RunArtifactWorkflowFixture()
-            with mock.patch.dict(os.environ, {"MASS_SPECTROMETRY_EXECUTION_ROOT": str(root / "x")}):
-                result, run, _, outcome = fixture.invoke_fixture(root, {"native_relative":relative}, callback_text=callback, expected_execution_relative_paths=[relative, *declared])
-            self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr + json.dumps(result) + "\n".join(path.read_text(encoding="utf-8",errors="replace") for path in (run / "logs").glob("*.log")))
-            self.assertTrue(result['execution_alias_removed'])
-            self.assertIn('inert diagnostic', (run / 'logs/inert_failed.log').read_text(encoding='utf-8'))
-            persisted = load_json(run / 'inputs/native_run_config.json')
-            self.assertEqual(persisted['inputs']['particle_table'], str(run / 'inputs/source.ion'))
-
     def test_native_runtime_reservation_uses_frozen_budget_and_csv_stays_light(self):
         from msplatform.workflows.oa_candidate.prepare_candidate_run import select_postprocess_parent
         with tempfile.TemporaryDirectory() as directory:

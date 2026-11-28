@@ -13,7 +13,7 @@ import tempfile
 import time
 import unittest
 
-from tests.contracts.test_support.run_artifact_workflow import copy_workspace_path_support
+from tests.contracts.test_support.source_copy import copy_workspace_path_support
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

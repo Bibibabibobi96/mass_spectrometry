@@ -136,7 +136,7 @@ class LiveLinkResourceStageTests(unittest.TestCase):
     ) -> tuple[int, list[str], str]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            from tests.contracts.test_support.run_artifact_workflow import copy_scientific_core
+            from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(ROOT, root)
             comsol = root / "src/msplatform/backends/comsol/launcher"

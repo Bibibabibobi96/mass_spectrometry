@@ -1,6 +1,6 @@
 """Execution configuration and installed scheduler contracts; no native tools."""
 from pathlib import Path
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 import json
 import sqlite3
@@ -788,42 +788,42 @@ class NormalOwnerTests(unittest.TestCase):
             for name in ("source_a", "source_b"):
                 self.assertEqual(load_capacity_protection_leases(root / name)["audit"], [])
 
-    def test_actual_package_capacity_retention_and_finalization_resume_without_reinvoking_action(self):
+    def test_store_package_retention_and_finalization_resume_without_reinvoking_action(self):
         from msplatform.execution import owner
-        from msplatform.execution.capacity_ledger import load_capacity_ledger
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
+        from msplatform.storage import ArtifactStore
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = self._context(root)
+            store = ArtifactStore(root / "store")
             calls = []
             def action(session):
                 calls.append(session.run_id)
                 return self._action(session)
             arguments = self._arguments(root, action)
-            policy = self._policy()
-            with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
-                with patch("msplatform.execution.workflow_publication.publish_terminal_state", side_effect=OSError("PUBLICATION_FAULT")):
-                    with self.assertRaisesRegex(OSError, "PUBLICATION_FAULT"):
-                        owner.run_managed_stage(context, **arguments)
-                result_path = next((context.workspace / "artifacts").rglob("result.json"))
-                pending = json.loads(result_path.read_text(encoding="utf-8"))
-                self.assertEqual(pending["resume_action"], "resume_finalization")
-                self.assertTrue(pending["writers_confirmed"])
-                self.assertTrue(load_capacity_protection_leases(context.workspace / "artifacts")["audit"])
-                result = owner.resume_finalization(context, result_path)
-                self.assertEqual(result["status"], "success")
-                self.assertEqual(result["stage"], "complete")
-                manifest_bytes = Path(result["manifest"]["path"]).read_bytes()
-                repeated = owner.resume_finalization(context, result_path)
-                self.assertEqual(repeated["status"], "success")
-                self.assertEqual(Path(result["manifest"]["path"]).read_bytes(), manifest_bytes)
+            arguments["artifact_store"] = store
+            original = store.inplace_asset
+            @contextmanager
+            def interrupted(*stage_args, **stage_kwargs):
+                with original(*stage_args, **stage_kwargs) as (asset, path, claim, _seal):
+                    def stop(**_kwargs):
+                        raise OSError("PUBLICATION_FAULT")
+                    yield asset, path, claim, stop
+            with patch.object(store, "inplace_asset", interrupted):
+                with self.assertRaisesRegex(OSError, "PUBLICATION_FAULT"):
+                    owner.run_managed_stage(context, **arguments)
+            with store._db() as db:
+                identity = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (arguments["run_id"],)).fetchone()[0]
+            self.assertEqual(store.asset_status(identity)["state"], "publishing")
+            self.assertTrue(owner.recover_managed_native_store_stage(store, identity, context=context))
+            self.assertFalse(owner.recover_managed_native_store_stage(store, identity, context=context))
             self.assertEqual(calls, [arguments["run_id"]])
-            self.assertEqual(load_capacity_protection_leases(context.workspace / "artifacts")["audit"], [])
-            ledger = load_capacity_ledger(context.workspace / "artifacts")
-            self.assertEqual([(row["class"], row["status"]) for row in ledger["objects"]], [("light_evidence", "ready")])
+            with store.claim_verified(identity) as path:
+                manifest = json.loads(next(path.rglob("run_manifest.json")).read_text())
+                config = json.loads(next(path.rglob("run_config.json")).read_text())
+            self.assertEqual(manifest["status"], "success")
+            self.assertEqual(config["parameters"], {"science_input": 13})
             self.assertFalse(context.host_state_path.exists())
-            self.assertEqual(json.loads((Path(result["run_directory"]) / "run_config.json").read_text())["parameters"], {"science_input": 13})
 
     def test_invalid_preflight_finalizes_failed_without_starting_writer(self):
         from msplatform.backends.simion import native_completion
@@ -885,7 +885,7 @@ class NormalOwnerTests(unittest.TestCase):
             self.assertTrue(load_capacity_protection_leases(context.workspace / "artifacts")["audit"])
             self.assertFalse((Path(result["run_directory"]) / "results/execution_completion.json").exists())
 
-    def test_unknown_writer_retains_capacity_and_refuses_finalization(self):
+    def test_unknown_writer_retains_capacity_and_checkpoint(self):
         from msplatform.execution import owner
         from msplatform.execution.capacity_protection import load_capacity_protection_leases
         with tempfile.TemporaryDirectory() as directory:
@@ -900,30 +900,37 @@ class NormalOwnerTests(unittest.TestCase):
                     "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
                 with self.assertRaisesRegex(ValueError, "completion is unknown"):
                     owner.run_managed_stage(context, **arguments)
-            result_path = next((context.workspace / "artifacts").rglob("result.json"))
-            with self.assertRaisesRegex(ValueError, "confirmed stopped writers"):
-                owner.resume_finalization(context, result_path)
             self.assertTrue(load_capacity_protection_leases(context.workspace / "artifacts")["audit"])
             manifest = json.loads(next((context.workspace / "artifacts").rglob("run_manifest.json")).read_text())
             self.assertEqual(manifest["status"], "checkpoint")
 
-    def test_tampered_completion_input_refuses_recovery_without_action(self):
+    def test_store_tampered_completion_input_refuses_recovery_without_action(self):
         from msplatform.execution import owner
+        from msplatform.storage import ArtifactStore
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = self._context(root)
+            store = ArtifactStore(root / "store")
             arguments = self._arguments(root, self._action)
-            policy = self._policy()
-            with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy), patch(
-                    "msplatform.execution.workflow_publication.publish_terminal_state", side_effect=OSError("PUBLICATION_FAULT")):
+            arguments["artifact_store"] = store
+            original = store.inplace_asset
+            @contextmanager
+            def interrupted(*stage_args, **stage_kwargs):
+                with original(*stage_args, **stage_kwargs) as (asset, path, claim, _seal):
+                    def stop(**_kwargs):
+                        raise OSError("PUBLICATION_FAULT")
+                    yield asset, path, claim, stop
+            with patch.object(store, "inplace_asset", interrupted):
                 with self.assertRaisesRegex(OSError, "PUBLICATION_FAULT"):
                     owner.run_managed_stage(context, **arguments)
-            request = next((context.workspace / "artifacts").rglob("execution_request.json"))
+            with store._db() as db:
+                identity = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (arguments["run_id"],)).fetchone()[0]
+            request = store.asset_status(identity)["path"] / "runs" / arguments["run_id"] / "inputs/execution_request.json"
             request.write_bytes(request.read_bytes() + b" ")
-            result = next((context.workspace / "artifacts").rglob("result.json"))
             with self.assertRaisesRegex(AssertionError, "execution_request byte count changed"):
-                owner.resume_finalization(context, result)
+                owner.recover_managed_native_store_stage(store, identity, context=context)
+            self.assertEqual(store.asset_status(identity)["state"], "publishing")
 
 
     def test_real_zero_and_seven_processes_bind_original_pid_release_and_failure(self):
@@ -1121,33 +1128,41 @@ class NormalOwnerTests(unittest.TestCase):
             self.assertEqual(before, {path.name: path.read_bytes() for path in (parent_root / "results").glob("u*.json")})
 
 
-    def test_action_primary_survives_publication_secondary_and_resume_does_not_repeat_action(self):
+    def test_store_action_primary_survives_publication_secondary_and_resume_does_not_repeat_action(self):
         from types import SimpleNamespace
         from msplatform.execution import owner
+        from msplatform.storage import ArtifactStore
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = self._context(root)
+            store = ArtifactStore(root / "store")
             calls = []
             def action(session):
                 calls.append(session.run_id)
                 raise ValueError("ORIGINAL_ACTION_FAILURE")
             arguments = self._arguments(root, action)
-            arguments["completion_api"] = lambda: SimpleNamespace(recoverable_batch_logs=lambda _root: set())
-            policy = self._policy()
-            with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
-                with patch("msplatform.execution.workflow_publication.publish_terminal_state", side_effect=OSError("SECONDARY_PUBLICATION")):
-                    with self.assertRaisesRegex(ValueError, "ORIGINAL_ACTION_FAILURE") as caught:
-                        owner.run_managed_stage(context, **arguments)
+            arguments.update(completion_api=lambda: SimpleNamespace(recoverable_batch_logs=lambda _root: set()), artifact_store=store)
+            original = store.inplace_asset
+            @contextmanager
+            def interrupted(*stage_args, **stage_kwargs):
+                with original(*stage_args, **stage_kwargs) as (asset, path, claim, _seal):
+                    def stop(**_kwargs):
+                        raise OSError("SECONDARY_PUBLICATION")
+                    yield asset, path, claim, stop
+            with patch.object(store, "inplace_asset", interrupted):
+                with self.assertRaisesRegex(ValueError, "ORIGINAL_ACTION_FAILURE") as caught:
+                    owner.run_managed_stage(context, **arguments)
                 self.assertTrue(any("SECONDARY_PUBLICATION" in note for note in caught.exception.__notes__))
-                result_path = next((context.workspace / "artifacts").rglob("result.json"))
-                failed = json.loads(result_path.read_text())
-                self.assertEqual(failed["exception"]["message"], "ORIGINAL_ACTION_FAILURE")
-                self.assertTrue(any("SECONDARY_PUBLICATION" in note for note in failed["exception"]["notes"]))
-                result = owner.resume_finalization(context, result_path, completion_api=arguments["completion_api"])
-            self.assertEqual(result["status"], "failed")
-            self.assertEqual(result["stage"], "complete")
-            self.assertEqual(result["exception"]["message"], "ORIGINAL_ACTION_FAILURE")
+            with store._db() as db:
+                identity = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (arguments["run_id"],)).fetchone()[0]
+            self.assertTrue(owner.recover_managed_native_store_stage(store, identity, context=context))
+            self.assertFalse(owner.recover_managed_native_store_stage(store, identity, context=context))
+            status = store.asset_status(identity)
+            self.assertEqual(status["state"], "failed")
+            with store._db() as db:
+                failure = db.execute("SELECT failure FROM assets WHERE id=?", (identity,)).fetchone()[0]
+            self.assertIn("ORIGINAL_ACTION_FAILURE", failure)
             self.assertEqual(calls, [arguments["run_id"]])
 
     def test_callable_record_must_bind_actual_source_before_workspace_creation(self):
