@@ -594,7 +594,9 @@ Agent 18 的 `f89ac74a`／主线 `b39d9c81` 把 condition 的 prism coverage/con
 
 后续 Agent 22 的 `772dea93`、`036603d5`、`8b74ba90`／主线 `97f9c78f`、`fdae13ec`、`4857efc8` 已退出五份其他独立研究 owner：fixed-grid correction、timestep convergence、pulse schedule、IP/Prism 与 resolved CAD 均由 Store 接管，科学 controller 保留原参数、进程、日志、停止派发／排空及恢复。主线分析研究72/72 PASS（193.743s），IP/Prism＋CAD/STEP 107/107 PASS（174.127s），无 skip；日志 `mr-analysis-studies-main-4857efc8.log`、`mr-ip-cad-main-4857efc8.log`。CLOC 2.10 `400eddf5→4857efc8` total／production／tests code +552／+288／+264，unclassified=0，见 `mr-standalone-studies-main-cloc.log`。商业 SIMION／SolidWorks GUI 未运行。
 
-仍未关闭：workpoint 自有 package/capacity/finalizer、COMSOL/SIMION field providers、screening/source publication，以及 PA-cache 的 qualification/response-bank 和残余 writer；对应 Agent 18／24 正在后续提交中处理。本纵切无完整门禁或双安装，不把前段14个证据 skip 或3个原生 skip 写成执行通过。
+后续 Agent 18 的 `adaa98b0`／主线 `5f977ddc` 已退出 workpoint 自有 New-RunPackage、capacity/finalizer 和 terminal writers，condition 以显式冻结 handoff 创建 nested workpoint stage，candidate TE1 重闭合复用同一交接。OA–MR 序列请求在父 Python Store context 内直接 `run_oa_mr`，独立 OA–MR 仍创建自己的正常 parent，无跨进程附加或嵌套 standalone parent。主线 workpoint＋candidate172项为171 PASS、1个既有 skip（680.040s），condition/prism/OA–MR 91/91 PASS（739.954s）；日志 `mr-workpoint-store-main-5f977ddc.log`、`mr-condition-oamr-main-5f977ddc.log`。CLOC 2.10 `d9e9c589→5f977ddc` total／production／tests code +204／+125／+79，unclassified=0，见 `mr-workpoint-store-main-cloc.log`。
+
+仍未关闭：COMSOL/SIMION field providers、fixed-grid、screening/source publication，以及 PA-cache 的 qualification/response-bank 和残余 writer；对应 Agent 18／24 正在后续提交中处理。上述各段无完整门禁或双安装，不把既有证据／原生 skip 写成执行通过。
 
 ### C3 PA cache 与 coarse-raw Store 纵切（候选）
 
