@@ -574,6 +574,14 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 MR Store 纵切整合（候选，剩余 owner 另列）
+
+Agent 18 的 `f89ac74a`／主线 `b39d9c81` 把 condition 的 prism coverage/continuation 变成同一父 Store 内的 nested stages，删除两个独立入口及 native-corridor runtime 的旧容量写入／续租。`1fdc3937`／`7e0a227c` 再把 candidate chain 纳入 condition Store，删除 source-z 独立 owner；候选失败阻止 finalize，原 logical child ID、历史 flight 分析和动态来源 OS guard 保留。Agent 22 的 `0f47e307`／`268af4b7` 将 mirror L0/L1、exact-K、dual-Stripe 与 target chain 接到 `mr_study_store`，科学 PowerShell 仅作 action，旧 target 独立入口删除。`62f9a498`／`74ce328a` 最后移除 downstream 对已删除退休 wrapper 的调用及 ledger rotation，只保留历史收据只读验证；live payload 仍由原 owner 持有，不能借本纵切冒称 workpoint Store 已迁完。
+
+主线 condition/candidate/OA–MR 首轮234项为233 PASS、1个合并期望 FAIL、3个既有显式原生 skip；修正已迁往 Python 父 Store 的 coverage/continuation argv 后期望方法通过。解析／Changed 首轮112项为95 PASS、2 FAIL、1 ERROR、14个既有外部证据 skip；修正真实 field-audit/downstream 消费者集合及已删除 `mr_exit_energy.py` 路由后3个所属方法全PASS。workpoint 完整模块103/103 PASS（494.915s）。日志 `mr-condition-candidate-main-268af4b7.log`、`mr-analytic-store-main-268af4b7.log`、`mr-condition-merge-fix.log`、`mr-route-merge-fixes.log`、`mr-workpoint-readonly-main-74ce328a.log`。CLOC 2.10 `79d9af1c→74ce328a`：total files +1、code +394，production code +135，tests files +1、code +259，unclassified=0；详见 `mr-store-main-74ce328a-cloc.log`。
+
+仍未关闭：workpoint 自有 package/capacity/finalizer、COMSOL/SIMION field providers、fixed-grid、screening/source publication、三个 PA-cache 原生入口及五份其他独立研究 owner；对应 Agent 18／22／24 正在后续提交中处理。本纵切无商业 native、完整门禁或双安装，不把14个证据 skip 或3个原生 skip 写成执行通过。
+
 ### C3 IP GUI replay Store 接管（主线整合候选）
 
 Agent 21 的 `a5687340`／主线 `63c254fb` 新增 `workflows.ion_processor.gui_replay` 的 prepare/finalize/recover-stage/recover-publication，删除 `ip_prepare_gui_replay.ps1`、`ip_finalize_gui_replay.ps1` 及 functional 旧旁路。准备发布不可变 Store stage；人工 Load/Fly 仅在独立可写副本，finalize 在停止写入及 OS source guard 下以新 run ID 发布终态，不修改准备资产或 baseline。原生 GEM→Refine→IOB→场查询仍在科学专用资源，4 GiB 查询准入、原比较和只读 `verify_retirement` 保留。
