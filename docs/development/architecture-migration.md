@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C2/C3 paired pulse Store 接管（主线整合候选）
+
+Agent 19 的 `8b44acb0`／主线 `202d6b90` 删除独立 `paired_accelerator_pulse.ps1` owner，新增 `workflows.paired_accelerator_pulse.store_workflow`，由 `standalone_native_store`＋`run_managed_stage` 唯一管理准备、原生执行、比较和恢复；科学 controller 保留原 IOB build/reopen、whole-unit Fly/replay、saved CPT、原ID／时钟及 inherited host lease，静态／saved CPT 模型以只读 OS guard 保护。旧独立入口和 paired `run_artifact_workflow` 注册删除，共享旧 owner／GC 留待其余消费者清零。
+
+主线直接 preparation/runtime/comparison/execute/recovery/lease、依赖和完整 execution compiler 共113项全部 PASS（534.926s），无 skip；覆盖真实 Store 成功、科学失败、request 篡改、stage／父发布恢复、重复恢复零原生重放及真实 dry-run。日志 `paired-pulse-main-202d6b90.log`。CLOC 2.10 `7abc4bb3→202d6b90` PASS：total files +1、code +112，production files +1、code +252，tests code -140，unclassified=0；逐语言口径见 `paired-pulse-main-202d6b90-cloc.log`。未运行商业 native、完整门禁或双安装。
+
 ### C3 standalone IP Store 接管（主线整合候选）
 
 Agent 12 的 `7894fa04a90b1d7322a2be12bb104a50fd830069`／主线 `718af786` 将 execution profile 切到现有公共 `msplatform.cli ion-processor-native-functional run`，由新 workflow 组合显式 deployment、workspace、`standalone_native_store` 和 `run_managed_stage`。删除旧容量会话、New-RunPackage、Result writer、PowerShell 终态收尾及 `-ResumeFinalization`；`ip_functional.ps1` 只保留 Store stage 实际消费的原生科学资源，不再是独立 owner 或恢复入口。
