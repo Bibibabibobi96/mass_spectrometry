@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 IP GUI replay Store 接管（主线整合候选）
+
+Agent 21 的 `a5687340`／主线 `63c254fb` 新增 `workflows.ion_processor.gui_replay` 的 prepare/finalize/recover-stage/recover-publication，删除 `ip_prepare_gui_replay.ps1`、`ip_finalize_gui_replay.ps1` 及 functional 旧旁路。准备发布不可变 Store stage；人工 Load/Fly 仅在独立可写副本，finalize 在停止写入及 OS source guard 下以新 run ID 发布终态，不修改准备资产或 baseline。原生 GEM→Refine→IOB→场查询仍在科学专用资源，4 GiB 查询准入、原比较和只读 `verify_retirement` 保留。
+
+主线 GUI/manifest/IP exit/functional 首轮159项为154 PASS、5项同因环境 FAIL：主 agent 错把 `MASS_SPECTROMETRY_HOST_CONTEXT_JSON` 的文件路径当作其 JSON 内容。修正显式上下文后4个所属方法（含全部子例）全部 PASS（38.101s），159个唯一用例闭合；不是放宽生产校验。真实 Store inert 成功、写排除、篡改、stage／父发布中断恢复和幂等零额外 native 均通过。日志 `ip-gui-store-main-63c254fb.log`、`ip-main-host-context-r2.log`。CLOC 2.10 `a99bc185→63c254fb`：total／production／tests code +489／+277／+212，files不变，unclassified=0；详见 `ip-gui-store-main-cloc.log`。未运行商业 SIMION、人工 GUI、完整门禁或双安装。
+
 ### C3 solver-review 写入退役（主线整合候选）
 
 Agent 23 的 `01eab7c8`／主线 `81b4fe14` 将 `solver_review_retirement` 收敛为历史收据只读验证及 `--verify`，删除 plan/apply/repair、producer-only helpers 和 `invoke_solver_review_retirement.ps1`。验证测试直接构造明确的历史 retired receipts，保留 full/consumer、多批链、supersession、GUI/stopped runtime、nested manifest、完整性负例及路径重现检查；历史收据和 `docs/history` 字节未改。
