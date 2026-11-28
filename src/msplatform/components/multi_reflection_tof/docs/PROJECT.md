@@ -42,6 +42,18 @@ preparation still verifies and privately materializes their selected payloads. S
 SIMION metadata, failed-stage recovery without replay, analysis-only rejection and the original dispatch
 fixtures; no commercial SIMION run or new local-field/flight qualification follows.
 
+Resolved engineering CAD now uses `mr_study_store --study resolved_cad_export`. No-run CheckOnly
+preserves the existing physical/exporter preflight; approved actual export or publication enters the
+managed Store stage with solver-review retention. Build and publication keep their distinct modes,
+software metadata and byte commitments, while the existing SolidWorks host-stage budget and exclusive
+resource remain authoritative. The action preserves exact source/pose/reuse rules, live exporter and
+CAD-parts source audits, split CAD logs and all scientific exporter options. Field/assembly authorities
+and selected source products are guarded; terminal failed reusable CAD remains admissible only under
+its existing reuse contract. Store finalization replaces the old capacity session, retention/manifest
+argv and failed-run writer. Focused tests cover no-run CheckOnly, approval refusal, both modes/budgets,
+failed-source admission and recovery without replay; no SolidWorks GUI, commercial CAD cold read or
+manufacturing qualification was run.
+
 The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.

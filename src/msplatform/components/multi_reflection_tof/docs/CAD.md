@@ -40,7 +40,7 @@ SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；
 
 ## 唯一活动生成入口
 
-使用[run_resolved_cad_export](../../../workflows/resources/run_resolved_cad_export.ps1)，其
+使用[`mr_study_store --study resolved_cad_export`](../../../workflows/mr_study_store.py)，其
 [生成器](../../../../../src/msplatform/exporters/mr_resolved_cad.py)调用共享SolidWorks桥接。
 完整 MR＋OA／探测器／C0 的纯部件计划由
 [`msplatform.exporters.mr_cad_parts`](../../../../../src/msplatform/exporters/mr_cad_parts.py)唯一实现；
@@ -48,47 +48,57 @@ SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；
 启动器在同一显式 Python 环境中解析实际模块路径，通过现有 verified-copy 机制保存
 `inputs/mr_cad_parts.py`，将其列入 run config 输入并记录实际源路径、大小和 SHA；
 执行前后与该副本比较。当前仍以 live `-m` 执行，副本是源码审计证据，不是冻结执行。
-原始 native 曲线、商业 CAD 构建与冷读、发布／恢复仍由原入口承担；这部分 P4 收口保持开放。运行环境与工作副本规则见
+`CheckOnly`只运行同一物理输入／导出器预检，不创建Store run；实际`Approved`导出或发布由
+`standalone_native_store`与`run_managed_stage`管理进程、来源保护、solver-review保留和终态发布。
+原始 native 曲线、商业 CAD 构建与冷读仍由原科学导出器承担。运行环境与工作副本规则见
 [操作指南](../../../../../docs/OPERATIONS.md)，几何同步验收见[仓库架构](../../../../../docs/REPOSITORY_ARCHITECTURE.md#gui-与-cad-门禁)。
 
 从仓库根执行以下模板；尖括号为需替换的已封存来源，不是可直接执行的路径。
-先计划检查，再用相同输入及新run身份授权生成：
+科学参数放在请求`arguments`中，`run_id`和Store／执行上下文分开。先将`CheckOnly`设为true，
+再用相同科学输入及`Approved=true`授权生成：
 
 ```powershell
 $cadArguments = @{
     FieldRunPath = '<成功场run>'
     AssemblyRunPath = '<对应实际飞行run>'
-    RunId = '<新的build/cad运行标识>'
     ReuseCadRunPath = '<已验收原生CAD run>'
     OriginalStripeRunPath = '<原始准确曲线证据run>'
     StripePoseRunPath = '<对应完整位姿证据run>'
     OmitMountingHoles = $true
     MachiningHoleAuditRunPath = '<成功原孔审查run>'
+    CheckOnly = $true
 }
-& .\src\msplatform\workflows\resources\run_resolved_cad_export.ps1 @cadArguments -CheckOnly
-# 检查通过并获准商业执行后：
-& .\src\msplatform\workflows\resources\run_resolved_cad_export.ps1 @cadArguments -Approved
+$cadRequest = @{run_id = '<新的build/cad运行标识>'; arguments = $cadArguments}
+$cadRequest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath <request.json> -Encoding utf8
+python -m msplatform.workflows.mr_study_store run --study resolved_cad_export `
+  --request <request.json> --store-root <ArtifactStore根> --workspace <工作区> `
+  --python-exe <Python 3.11> --powershell-exe <pwsh>
+# 检查通过并获准商业执行后，重写同一请求：
+$cadArguments.CheckOnly = $false
+$cadArguments.Approved = $true
+$cadRequest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath <request.json> -Encoding utf8
+# 重跑上述同一CLI。
 ```
 
 FieldRunPath提供冻结resolved_geometry与frozen_input；AssemblyRunPath提供实际assembly materialization。
 原曲线与位姿证据必须成对。Reuse仅复用受管来源，仍对新输出真实验收，不继承整包PASS。
 单件Smoke仅验证指定件，不能冒充全部交付。输出统一归新build/cad run，不在原始档案目录操作。
 
-上述模板仅用于无孔原生重建。倾镜独立STEP为互斥分支，不能在该splat上叠加选项；
-新建参数对象仅保留以下输入，不携带Reuse、OriginalStripe、StripePose、Omit或MachiningHoleAudit：
+上述模板仅用于无孔原生重建。倾镜独立STEP为互斥分支，不能在该请求上叠加选项；
+新建科学参数对象仅保留以下输入，不携带Reuse、OriginalStripe、StripePose、Omit或MachiningHoleAudit，
+并按上例设置`CheckOnly`、构造请求及执行同一CLI：
 
 ```powershell
 $stepArguments = @{
     FieldRunPath = '<当前倾镜成功场run>'
     AssemblyRunPath = '<对应实际飞行run>'
-    RunId = '<新的build/cad运行标识>'
     ElectricalStepCadRunPath = '<已验收无孔原生CAD run>'
     IndividualStepDeliveryRunPath = '<已封存独立STEP run>'
     ConnectedStepContacts = $true
     FrozenMirrorPose = $true
+    CheckOnly = $true
 }
-& .\src\msplatform\workflows\resources\run_resolved_cad_export.ps1 @stepArguments -CheckOnly
-# 计划通过且获准后，同一参数对象加-Approved执行。
+# run_id、请求写入及CLI与上例相同；获准后改CheckOnly=false、Approved=true。
 ```
 
 此分支的显式输入职责如下：
@@ -111,8 +121,9 @@ $stepArguments = @{
 接触检查区分体积交集与共面/共边；只关闭体积干涉选项不能证明没有接触。
 包围盒重叠也不能单独证明实体相交。
 
-已成功封存STEP的再发布仍用同入口，另建仅含FieldRunPath、AssemblyRunPath、新RunId与
-PublishCadRunPath的参数对象；不携带前述几何创建或STEP修复选项。先CheckOnly，再Approved。
+已成功封存STEP的再发布仍用同入口，另建仅含FieldRunPath、AssemblyRunPath与
+PublishCadRunPath的科学参数对象，并独立给出新`run_id`；不携带前述几何创建或STEP修复选项。
+先CheckOnly，再Approved。
 STEP-only不传Word参数，不启动SolidWorks，
 不复制原始曲线采样，也不赋予新的冷读资格。ZIP按封存白名单保持字节，不包含内部launcher或供应商临时文件。
 若原商业计算成功而发布失败，原摘要和manifest不改写；经公共封存恢复后引用其明确的发布身份，

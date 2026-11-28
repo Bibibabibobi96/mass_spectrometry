@@ -1,21 +1,35 @@
 [CmdletBinding()]
 param(
- [Parameter(Mandatory)][string]$FieldRunPath,
- [Parameter(Mandatory)][string]$AssemblyRunPath,
- [Parameter(Mandatory)][string]$RunId,
- [switch]$CheckOnly,[switch]$Smoke,[string]$SmokePart,[string]$ReuseCadRunPath,[switch]$Approved,
- [string]$OriginalStripeRunPath,[string]$StripePoseRunPath,
- [ValidateSet('step','parasolid')][string]$ExchangeFormat='step',
- [string]$PublishCadRunPath,[string]$EnglishOverviewPath,[string]$OverviewManifestPath,
- [switch]$InspectMachiningHoles,[switch]$OmitMountingHoles,[string]$MachiningHoleAuditRunPath,
- [string]$ElectricalStepCadRunPath,[string]$IndividualStepDeliveryRunPath,[switch]$ConnectedStepContacts,[switch]$FrozenMirrorPose,
- [Parameter(Mandatory)][string]$WorkspaceRoot,[Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$PythonExe
+ [Parameter(Mandatory)][string]$PackagePath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$repoRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
-$allArtifacts=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python=[IO.Path]::GetFullPath($PythonExe)
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$studyArguments=$package.arguments
+$FieldRunPath=[string]$studyArguments.FieldRunPath
+$AssemblyRunPath=[string]$studyArguments.AssemblyRunPath
+$RunId=$package.run_id
+$CheckOnly=[switch][bool]$studyArguments.CheckOnly
+$Smoke=[switch][bool]$studyArguments.Smoke
+$SmokePart=[string]$studyArguments.SmokePart
+$ReuseCadRunPath=[string]$studyArguments.ReuseCadRunPath
+$Approved=[switch][bool]$studyArguments.Approved
+$OriginalStripeRunPath=[string]$studyArguments.OriginalStripeRunPath
+$StripePoseRunPath=[string]$studyArguments.StripePoseRunPath
+$ExchangeFormat=if([string]$studyArguments.ExchangeFormat){[string]$studyArguments.ExchangeFormat}else{'step'}
+$PublishCadRunPath=[string]$studyArguments.PublishCadRunPath
+$EnglishOverviewPath=[string]$studyArguments.EnglishOverviewPath
+$OverviewManifestPath=[string]$studyArguments.OverviewManifestPath
+$InspectMachiningHoles=[switch][bool]$studyArguments.InspectMachiningHoles
+$OmitMountingHoles=[switch][bool]$studyArguments.OmitMountingHoles
+$MachiningHoleAuditRunPath=[string]$studyArguments.MachiningHoleAuditRunPath
+$ElectricalStepCadRunPath=[string]$studyArguments.ElectricalStepCadRunPath
+$IndividualStepDeliveryRunPath=[string]$studyArguments.IndividualStepDeliveryRunPath
+$ConnectedStepContacts=[switch][bool]$studyArguments.ConnectedStepContacts
+$FrozenMirrorPose=[switch][bool]$studyArguments.FrozenMirrorPose
+$repoRoot=$package.workspace_root
+$allArtifacts=$package.artifact_root
+$python=$package.python_exe
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
@@ -26,7 +40,6 @@ $allArtifacts=[string]$pathContext.artifact_root
 $hostContext=@{workspace=$repoRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $project='multi_reflection_tof'
-$projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $allArtifacts -OwnerKind component -OwnerId $project -Python $python
 $field=(Resolve-Path -LiteralPath $FieldRunPath).Path
 $assembly=(Resolve-Path -LiteralPath $AssemblyRunPath).Path
 foreach($run in @($field,$assembly)){
@@ -116,7 +129,7 @@ if($ReuseCadRunPath){
 }
 $module='msplatform.exporters.mr_resolved_cad'
 $preflight=@('-I','-B','-m',$module,'--geometry',$geometry,'--authority',$authority,'--materialization',$materialization,
- '--output',(Join-Path $projectArtifacts "runs/$RunId/cad"),'--exchange-format',$ExchangeFormat,'--check-only')
+ '--output',(Join-Path $package.artifact_run_dir 'cad'),'--exchange-format',$ExchangeFormat,'--check-only')
 if($Smoke){$preflight+='--smoke'}
 if($SmokePart){$preflight+=@('--smoke-part',$SmokePart)}
 if($original){$preflight+=@('--original-stripe-run',$original,'--stripe-pose-run',$pose)}
@@ -133,21 +146,15 @@ if($electrical-and$overview){$preflight+=@('--english-overview',$overview,'--ove
 if($LASTEXITCODE-ne0){throw 'CAD physical input preflight failed.'}
 if($CheckOnly){Write-Host 'MRTOF_CAD_CHECK_ONLY=PASS';return}
 if(-not$Approved){throw 'Actual CAD export or publication requires -Approved.'}
-$package=$null;$capacity=$null;$hostLease=$null
+$hostLease=$null
 try{
- $package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $projectArtifacts -RunId $RunId -Project $project `
-  -Mode $(if($publish){'validated_engineering_cad_publication'}elseif($InspectMachiningHoles){'original_stripe_machining_feature_inventory'}else{'resolved_engineering_cad_export'}) -Software $software -RetentionContractEnabled -RetentionClass solver_review `
-  -RetentionReason 'Engineering neutral and native CAD delivery; frozen physical simulation geometry, not manufacturing qualification.' `
-  -AdditionalDirectories @('cad') -CapacityLedgerLifecycleEnabled -CapacityLedgerArtifactRoot $allArtifacts
- $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $allArtifacts `
-  -RunDirectory $package.artifact_run_dir -CommittedNewBytes $committedBytes -Owner "mrtof-cad:$RunId" -ProtectedPaths @($field,$assembly,$reuse,$original,$pose,$publish,$overview,$overviewManifest,$holeAudit,$electrical,$individual|Where-Object {$_})
  $exporterSelectedSource=& {
   $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.exporters import mr_resolved_cad;print(json.dumps(str(Path(mr_resolved_cad.__file__).resolve(strict=True))))'
   if($LASTEXITCODE-ne0){throw 'Selected canonical CAD exporter is unavailable.'}
   $selected|ConvertFrom-Json
  }
  $source=Copy-VerifiedRunInput -Source $exporterSelectedSource -Destination (Join-Path $package.input_dir 'cad_exporter.py')
- $null=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'workflows/resources/run_resolved_cad_export.ps1') -Destination (Join-Path $package.input_dir 'launcher.ps1')
+ $null=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'workflows/resources/resolved_cad_export_action.ps1') -Destination (Join-Path $package.input_dir 'launcher.ps1')
  # CAD_PARTS_SOURCE_AUDIT_BEGIN
  # Resolve the actual selected provider in the same Python/root context as CAD.
  $cadPartsSelectedSource=& {
@@ -301,24 +308,15 @@ if($electrical-and$overview){$arguments+=@('--english-overview',$overview,'--ove
   Write-RunJson -Path $package.summary -Value @{status='success';part_count=$validation.component_count;
    solidworks_revision=$validation.solidworks_revision;qualification=$validation.qualification;cad_validation='cad_validation.json'}
  }
- $null=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
- # The public writer resolves declarations against frozen project_root, not
- # run-relative paths. Preserve every output while reducing Windows argv.
- $outputs=@(Get-ChildItem -LiteralPath $package.artifact_run_dir -Recurse -File|Where-Object{$_.FullName-notlike "$($package.input_dir)*"-and$_.FullName-ne$package.run_config-and$_.Name-ne'run_manifest.json'}|ForEach-Object{[IO.Path]::GetRelativePath($repoRoot,$_.FullName)})
- $manifestArgumentCharacters=1024+($outputs|ForEach-Object{$_.Length+12}|Measure-Object -Sum).Sum
- Write-Host "CAD_MANIFEST_ARGV_ESTIMATE_CHARS=$manifestArgumentCharacters OUTPUTS=$($outputs.Count)"
- if($manifestArgumentCharacters-gt30000){Write-Warning 'CAD manifest command approaches the Windows command-line limit; retain completed CAD if publication fails.' -WarningAction Continue}
- Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success `
-  -Software $software -Outputs $outputs|Out-Host
  Write-Host "MRTOF_CAD_RUN=SUCCESS $($package.artifact_run_dir)"
 }catch{
- if($null-ne$package){
-  $failedOutputs=@(Get-ChildItem -LiteralPath $package.artifact_run_dir -Recurse -File|Where-Object{$_.FullName-notlike "$($package.input_dir)*"-and$_.FullName-ne$package.run_config-and$_.Name-ne'run_manifest.json'}|ForEach-Object{[IO.Path]::GetRelativePath($repoRoot,$_.FullName)})
-  Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-   -SummaryRole mrtof_cad_export_summary -Reason $_.Exception.Message -Software $software -AdditionalOutputs $failedOutputs|Out-Host
- }
+ Write-RunJson -Path $package.summary -Depth 12 -Value ([ordered]@{
+  schema_version=1
+  role='mrtof_cad_export_summary'
+  status='failed'
+  reason=$_.Exception.Message
+ })
  throw
 }finally{
  if($null-ne$hostLease){Exit-HostExecutionLease -Lease $hostLease}
- if($null-ne$capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity}
 }

@@ -189,7 +189,8 @@ if($failed){exit 7}
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
 
     def _seal_run(self, run: Path, mode: str, outputs: list[Path], *,
-                  inputs: dict[str, str] | None = None, parameters: dict | None = None) -> Path:
+                  inputs: dict[str, str] | None = None, parameters: dict | None = None,
+                  status: str = "success") -> Path:
         from msplatform.backends.simion.native_completion import retention_api
         from msplatform.execution.manifest_publication import publish_run_manifest
         run.mkdir(parents=True, exist_ok=True)
@@ -203,7 +204,7 @@ if($failed){exit 7}
         manifest = run / "run_manifest.json"
         if manifest.exists():
             manifest.unlink()
-        publish_run_manifest(run / "run_config.json", "success", software=["Python 3.11"],
+        publish_run_manifest(run / "run_config.json", status, software=["Python 3.11"],
             output_paths=outputs, retention_api=retention_api)
         return manifest
 
@@ -376,6 +377,125 @@ if($failed){exit 7}
                 study="ip_prism_distance_study", request_path=self.request)
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+
+    def _cad_sources(self, *, publication: bool = False) -> dict:
+        field = self.root / "20261129_040000__build__simion__cad-field"
+        (field / "inputs").mkdir(parents=True, exist_ok=True)
+        geometry = field / "inputs/resolved_geometry.json"
+        authority = field / "inputs/frozen_input.json"
+        geometry.write_text("{}\n", encoding="utf-8")
+        authority.write_text("{}\n", encoding="utf-8")
+        field_summary = field / "summary.json"
+        field_summary.write_text('{"status":"success"}\n', encoding="utf-8")
+        self._seal_run(field, "native_static_field", [field_summary, geometry, authority])
+        assembly = self.root / "20261129_040001__sim__simion__cad-assembly"
+        (assembly / "results").mkdir(parents=True, exist_ok=True)
+        materialization = assembly / "results/two_prism_trial_materialization.json"
+        materialization.write_text("{}\n", encoding="utf-8")
+        assembly_summary = assembly / "summary.json"
+        assembly_summary.write_text('{"status":"success"}\n', encoding="utf-8")
+        self._seal_run(assembly, "finite_3d_two_prism_voltage_trial", [assembly_summary, materialization])
+        arguments = {"FieldRunPath": str(field), "AssemblyRunPath": str(assembly),
+            "ExchangeFormat": "step"}
+        if publication:
+            publish = self.root / "20261129_040002__build__cad__publication-source"
+            publish.mkdir(exist_ok=True)
+            validation = publish / "cad_validation.json"
+            validation.write_text(json.dumps({"exchange_format": "step"}), encoding="utf-8")
+            archive = publish / "mrtof_step_delivery.zip"
+            archive.write_bytes(b"x" * 100)
+            publish_summary = publish / "summary.json"
+            publish_summary.write_text('{"status":"success"}\n', encoding="utf-8")
+            self._seal_run(publish, "resolved_engineering_cad_export",
+                [publish_summary, validation, archive])
+            arguments["PublishCadRunPath"] = str(publish)
+        return arguments
+
+    def test_cad_check_only_has_no_store_run_and_actual_requires_approval(self) -> None:
+        from types import SimpleNamespace
+        arguments = dict(self._cad_sources(), CheckOnly=True)
+        run_id = "20261129_040003__build__cad__check-only"
+        self.request.write_text(json.dumps({"run_id": run_id, "arguments": arguments}), encoding="utf-8")
+        with patch("msplatform.workflows.mr_study_store.subprocess.run",
+                   return_value=SimpleNamespace(stdout="MRTOF_CAD_CHECK_ONLY=PASS\n", stderr="", returncode=0)) as call:
+            result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
+                study="resolved_cad_export", request_path=self.request)
+        self.assertTrue(result["store_run_created"] is False)
+        self.assertEqual(call.call_count, 1)
+        with self.store._db() as database:
+            self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+        self.request.write_text(json.dumps({"run_id": run_id,
+            "arguments": self._cad_sources()}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "requires Approved"):
+            mr_study_store.run_mr_study(self.context, artifact_store=self.store,
+                study="resolved_cad_export", request_path=self.request)
+        with self.store._db() as database:
+            self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+
+    def test_cad_store_modes_budgets_failure_and_recovery(self) -> None:
+        original_process = RunSession.run_process
+        stages = []
+        def transport(session, operation_id, **kwargs):
+            stages.append(kwargs["stage"])
+            failed = "failed" in session.run_id
+            summary = {"schema_version": 1, "role": "mrtof_cad_export_summary",
+                "status": "failed" if failed else "success"}
+            code = "import json,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(json.dumps(" + repr(summary) + "));sys.exit(" + ("7" if failed else "0") + ")"
+            kwargs.update(executable=Path(sys.executable),
+                arguments=["-c", code, str(session.artifact_run_dir / "summary.json")])
+            return original_process(session, operation_id, **kwargs)
+        with patch.object(mr_study_store, "_resource", return_value=self.script), patch.object(
+                RunSession, "run_process", new=transport):
+            arguments = dict(self._cad_sources(), Approved=True)
+            run_id = "20261129_040004__build__cad__store-export"
+            self.request.write_text(json.dumps({"run_id": run_id, "arguments": arguments}), encoding="utf-8")
+            result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
+                study="resolved_cad_export", request_path=self.request)
+            request = json.loads((Path(result["run_directory"]) / "inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(request["capacity"]["committed_new_bytes"], 536870912)
+            self.assertEqual(request["retention"]["class"], "solver_review")
+            self.assertEqual(request["package"]["mode"], "resolved_engineering_cad_export")
+
+            publication_store = ArtifactStore(self.root / "cad-publication-store")
+            publication_id = "20261129_040005__build__cad__store-publication"
+            self.request.write_text(json.dumps({"run_id": publication_id,
+                "arguments": dict(self._cad_sources(publication=True), Approved=True)}), encoding="utf-8")
+            publication = mr_study_store.run_mr_study(self.context, artifact_store=publication_store,
+                study="resolved_cad_export", request_path=self.request)
+            publication_request = json.loads((Path(publication["run_directory"]) / "inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(publication_request["capacity"]["committed_new_bytes"], 16777416)
+            self.assertEqual(publication_request["package"]["mode"], "validated_engineering_cad_publication")
+
+            failed_store = ArtifactStore(self.root / "cad-failed-store")
+            failed_id = "20261129_040006__build__cad__store-export-failed"
+            self.request.write_text(json.dumps({"run_id": failed_id, "arguments": arguments}), encoding="utf-8")
+            with self.assertRaisesRegex(Exception, "Observed process failed") as caught:
+                mr_study_store.run_mr_study(self.context, artifact_store=failed_store,
+                    study="resolved_cad_export", request_path=self.request)
+            store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
+                            if note.startswith("MR Store run_id: "))
+            self.assertEqual(failed_store.run_status(store_id)["execution_status"], "failed")
+            with failed_store._db() as database:
+                asset_id = database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                    (failed_id,)).fetchone()[0]
+            before = len(stages)
+            self.assertFalse(mr_study_store.recover_mr_study_stage(artifact_store=failed_store,
+                native_stage_asset_id=asset_id, context=self.context)["recovered"])
+            self.assertEqual(len(stages), before)
+        self.assertEqual(stages, ["cad_export", "cad_delivery_publication", "cad_export"])
+
+    def test_cad_failed_reuse_source_remains_admissible(self) -> None:
+        from contextlib import ExitStack
+        arguments = self._cad_sources()
+        reuse = self.root / "20261129_040007__build__cad__failed-reuse"
+        reuse.mkdir()
+        summary = reuse / "summary.json"
+        summary.write_text('{"status":"failed"}\n', encoding="utf-8")
+        self._seal_run(reuse, "resolved_engineering_cad_export", [summary], status="failed")
+        arguments["ReuseCadRunPath"] = str(reuse)
+        with ExitStack() as guards:
+            records = mr_study_store._guard_cad_sources(guards, arguments)
+        self.assertTrue(any(Path(record["path"]).name == "run_manifest.json" for record in records))
 
     def test_target_chain_feeds_exact_manifest_to_stripe(self) -> None:
         from msplatform.io.manifest_records import file_record

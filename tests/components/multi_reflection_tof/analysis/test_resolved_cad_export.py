@@ -538,9 +538,10 @@ class CadPlanTests(unittest.TestCase):
 
     def test_launcher_uses_explicit_installed_execution_context(self):
         repo = Path(__file__).resolve().parents[4]
-        launcher = (repo/'src/msplatform/workflows/resources/run_resolved_cad_export.ps1').read_text(encoding='utf-8-sig')
+        launcher = (repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('[Parameter(Mandatory)][string]$PackagePath', launcher)
         for parameter in ('WorkspaceRoot', 'ArtifactRoot', 'PythonExe'):
-            self.assertIn(f'[Parameter(Mandatory)][string]${parameter}', launcher)
+            self.assertNotIn(f'[Parameter(Mandatory)][string]${parameter}', launcher)
         self.assertIn("$preflight=@('-I','-B','-m',$module", launcher)
         self.assertIn("$arguments=@('-I','-B','-m',$module", launcher)
         self.assertIn("Resolve-WorkspacePaths -SourceRoot $repoRoot -ArtifactRoot $allArtifacts", launcher)
@@ -553,7 +554,7 @@ class CadPlanTests(unittest.TestCase):
         # The package directories are test-owned; no CAD/owner receipt is invented.
         from msplatform.exporters import mr_cad_parts
         repo = Path(__file__).resolve().parents[4]
-        launcher = repo/'src/msplatform/workflows/resources/run_resolved_cad_export.ps1'
+        launcher = repo/'src/msplatform/workflows/resources/resolved_cad_export_action.ps1'
         launcher_text = launcher.read_text(encoding='utf-8')
         def selected_block(name):
             begin, end = '# '+name+'_BEGIN', '# '+name+'_END'

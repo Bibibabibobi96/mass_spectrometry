@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import subprocess
 from typing import Any, Iterable, Mapping, Sequence
 
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -41,6 +42,7 @@ _RUN_ID_SUFFIXES = {
     "single_center_timestep_convergence": "mrtof-single-center-timestep-convergence",
     "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
     "ip_prism_distance_study": "ip-prism-distance-study",
+    "resolved_cad_export": "mrtof-resolved-cad-export",
 }
 _MODES = {
     "mirror_l0_l1_candidate": "analytic_mirror_l0_l1_candidate",
@@ -50,10 +52,22 @@ _MODES = {
     "single_center_timestep_convergence": "single_center_timestep_convergence",
     "freeze_bunch_pulse_schedule": "bunch_global_pulse_schedule_freeze",
     "ip_prism_distance_study": "ip_prism_distance_study",
+    "resolved_cad_export": "resolved_engineering_cad_export",
 }
+_CAD_SWITCHES = ("CheckOnly", "Smoke", "Approved", "InspectMachiningHoles", "OmitMountingHoles",
+                 "ConnectedStepContacts", "FrozenMirrorPose")
+_CAD_TEXT_OPTIONS = ("SmokePart", "ReuseCadRunPath", "OriginalStripeRunPath", "StripePoseRunPath",
+                     "PublishCadRunPath", "EnglishOverviewPath", "OverviewManifestPath",
+                     "MachiningHoleAuditRunPath", "ElectricalStepCadRunPath", "IndividualStepDeliveryRunPath")
 
 
 def _study_mode(study: str, arguments: Mapping[str, Any]) -> str:
+    if study == "resolved_cad_export":
+        if arguments.get("PublishCadRunPath"):
+            return "validated_engineering_cad_publication"
+        if arguments.get("InspectMachiningHoles"):
+            return "original_stripe_machining_feature_inventory"
+        return "resolved_engineering_cad_export"
     if study != "dual_stripe_operating_seed":
         return _MODES[study]
     selected = [name for name in ("ExistingOperatingSeedManifest", "MirrorRunManifest",
@@ -114,12 +128,13 @@ def _hold(stack: ExitStack, path: Path) -> dict[str, Any]:
     return record
 
 
-def _guard_terminal_manifest(stack: ExitStack, path: Path) -> dict[str, Any]:
+def _guard_terminal_manifest(stack: ExitStack, path: Path, *,
+                             allowed_statuses: tuple[str, ...] = ("success",)) -> dict[str, Any]:
     _hold(stack, path)
     require_completed_terminal_publication(path)
     document = _read(path)
-    if not isinstance(document, dict) or document.get("status") != "success":
-        raise ValueError("MR study source must be a sealed successful run: " + str(path))
+    if not isinstance(document, dict) or document.get("status") not in allowed_statuses:
+        raise ValueError("MR study source has an unsupported terminal status: " + str(path))
     if document.get("run_id") != path.parent.name:
         raise ValueError("MR study source run identity differs: " + str(path))
     config_record = document.get("run_config")
@@ -140,6 +155,7 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
         "freeze_bunch_pulse_schedule": ("BunchSourceRunManifest", "StaticPilotRunManifest",
                                          "PilotTrialReceiptPath", "PilotLogPath"),
         "ip_prism_distance_study": ("ContractPath",),
+        "resolved_cad_export": ("FieldRunPath", "AssemblyRunPath"),
     }.get(study, ())
     for name in required:
         value = arguments.get(name)
@@ -172,6 +188,11 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
         if pulse_off is not None and (isinstance(pulse_off, bool) or not isinstance(pulse_off, (int, float))
                                       or not math.isfinite(pulse_off)):
             raise ValueError("Bunch pulse PulseOffTimeUs must be finite")
+    if study == "resolved_cad_export":
+        if not arguments.get("CheckOnly") and not arguments.get("Approved"):
+            raise ValueError("Actual CAD export or publication requires Approved")
+        if arguments.get("ExchangeFormat", "step") not in {"step", "parasolid"}:
+            raise ValueError("CAD ExchangeFormat must be step or parasolid")
 
 
 def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -267,9 +288,67 @@ def _guard_ip_sources(stack: ExitStack, arguments: Mapping[str, Any]) -> list[di
     return records
 
 
+def _cad_commitment(arguments: Mapping[str, Any]) -> int:
+    if not arguments.get("PublishCadRunPath"):
+        return 536870912
+    publish = Path(arguments["PublishCadRunPath"]).resolve(strict=True)
+    zip_path = publish / ("mrtof_step_delivery.zip" if (publish / "mrtof_step_delivery.zip").is_file()
+                          else "mrtof_cad_delivery.zip")
+    return 2 * zip_path.resolve(strict=True).stat().st_size + 16777216
+
+
+def _guard_cad_sources(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
+    records = []
+    successful = ("FieldRunPath", "AssemblyRunPath", "OriginalStripeRunPath", "StripePoseRunPath",
+                  "MachiningHoleAuditRunPath", "PublishCadRunPath", "ElectricalStepCadRunPath",
+                  "IndividualStepDeliveryRunPath")
+    for name in successful:
+        if not arguments.get(name):
+            continue
+        manifest = Path(arguments[name]) / "run_manifest.json"
+        _guard_terminal_manifest(stack, manifest)
+        records.append(file_record(manifest, "required_evidence"))
+    if arguments.get("ReuseCadRunPath"):
+        manifest = Path(arguments["ReuseCadRunPath"]) / "run_manifest.json"
+        _guard_terminal_manifest(stack, manifest, allowed_statuses=("success", "failed"))
+        records.append(file_record(manifest, "required_evidence"))
+    field = Path(arguments["FieldRunPath"]) / "run_manifest.json"
+    assembly = Path(arguments["AssemblyRunPath"]) / "run_manifest.json"
+    records.append(_guard_manifest_output(stack, field, "inputs/resolved_geometry.json"))
+    records.append(_guard_manifest_output(stack, field, "inputs/frozen_input.json"))
+    records.append(_guard_manifest_output(stack, assembly, "results/two_prism_trial_materialization.json"))
+    if arguments.get("OriginalStripeRunPath"):
+        original = Path(arguments["OriginalStripeRunPath"]) / "run_manifest.json"
+        pose = Path(arguments["StripePoseRunPath"]) / "run_manifest.json"
+        for manifest, relative in ((original, "inputs/curve_contract.json"),
+                                   (original, "results/native_geometry.json"),
+                                   (pose, "results/native_geometry.json"),
+                                   (pose, "inputs/child_pose.json"),
+                                   (pose, "inputs/current_frame.json")):
+            records.append(_guard_manifest_output(stack, manifest, relative))
+    if arguments.get("MachiningHoleAuditRunPath"):
+        audit = Path(arguments["MachiningHoleAuditRunPath"]) / "run_manifest.json"
+        records.append(_guard_manifest_output(stack, audit, "machining_hole_inventory.json"))
+        records.append(_guard_manifest_output(stack, audit, "inputs/resolved_geometry.json"))
+    if arguments.get("PublishCadRunPath"):
+        publish = Path(arguments["PublishCadRunPath"])
+        manifest = publish / "run_manifest.json"
+        records.append(_guard_manifest_output(stack, manifest, "cad_validation.json"))
+        zip_path = publish / ("mrtof_step_delivery.zip" if (publish / "mrtof_step_delivery.zip").is_file()
+                              else "mrtof_cad_delivery.zip")
+        records.append(_guard_manifest_path(stack, manifest, zip_path))
+    if arguments.get("ElectricalStepCadRunPath"):
+        electrical = Path(arguments["ElectricalStepCadRunPath"]) / "run_manifest.json"
+        records.append(_guard_manifest_output(stack, electrical, "cad_parts_plan.json"))
+    for name in ("EnglishOverviewPath", "OverviewManifestPath"):
+        if arguments.get(name):
+            records.append(_hold(stack, Path(arguments[name])))
+    return records
+
+
 def _study_source_records(stack: ExitStack, study: str,
                           arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
-    records = _source_records(stack, arguments)
+    records = [] if study == "resolved_cad_export" else _source_records(stack, arguments)
     if study == "single_center_timestep_convergence":
         for value in arguments["RunManifestPaths"]:
             manifest = Path(value)
@@ -322,6 +401,8 @@ def _study_source_records(stack: ExitStack, study: str,
                         records.append(_guard_manifest_output(stack, manifest, relative))
     elif study == "ip_prism_distance_study":
         records.extend(_guard_ip_sources(stack, arguments))
+    elif study == "resolved_cad_export":
+        records.extend(_guard_cad_sources(stack, arguments))
     return list({str(Path(record["path"]).resolve()): record for record in records}.values())
 
 
@@ -360,6 +441,14 @@ def _restore_owner_inputs(session: RunSession) -> None:
     write_json_atomic(session.run_config, config)
 
 
+def _action_arguments(study: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    if study != "resolved_cad_export":
+        return dict(arguments)
+    return dict(arguments, **{name: arguments.get(name, False) for name in _CAD_SWITCHES},
+                **{name: arguments.get(name, "") for name in _CAD_TEXT_OPTIONS},
+                ExchangeFormat=arguments.get("ExchangeFormat") or "step")
+
+
 def _execute(session: RunSession, *, study: str, script: Path, request_path: Path,
              request_record: Mapping[str, Any], arguments: Mapping[str, Any],
              limits: Mapping[str, Any], source_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -371,7 +460,7 @@ def _execute(session: RunSession, *, study: str, script: Path, request_path: Pat
         artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
         input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
         run_config=str(session.run_config), summary=str(session.artifact_run_dir / "summary.json"),
-        arguments=dict(arguments)))
+        arguments=_action_arguments(study, arguments)))
     session.add_input("mr_study_package", file_record(package, "required_evidence"))
     records = [file_record(script, "required_evidence"), request_record,
                file_record(package, "required_evidence"), *source_records]
@@ -383,7 +472,9 @@ def _execute(session: RunSession, *, study: str, script: Path, request_path: Pat
                 arguments=["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
                            "-PackagePath", str(package)],
                 role="SIMION" if study == "ip_prism_distance_study" else "GATE",
-            stage="pa_refine" if study == "ip_prism_distance_study" else "theory_compute",
+            stage=("pa_refine" if study == "ip_prism_distance_study" else
+                   ("cad_delivery_publication" if arguments.get("PublishCadRunPath") else "cad_export")
+                   if study == "resolved_cad_export" else "theory_compute"),
             limits=limits, immutable_input_records=unique)
         except BaseException as failure:
             process_failure = failure
@@ -418,12 +509,48 @@ def _execute(session: RunSession, *, study: str, script: Path, request_path: Pat
         raise
 
 
+def _check_cad(context: ExecutionContext, *, artifact_store: ArtifactStore, script: Path,
+               run_id: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="mr-cad-check-") as directory:
+        root = Path(directory)
+        package = root / "package.json"
+        write_json_atomic(package, dict(schema_version=1, role="mr_store_study_package",
+            study="resolved_cad_export", run_id=run_id, workspace_root=str(context.workspace),
+            artifact_root=str(artifact_store.root), python_exe=str(context.python_executable),
+            simion_exe=str(context.tools.get("simion", "")), artifact_run_dir=str(root / "check-run"),
+            run_dir=str(root / "check-run"), input_dir=str(root / "inputs"),
+            result_dir=str(root / "results"), log_dir=str(root / "logs"),
+            run_config=str(root / "run_config.json"), summary=str(root / "summary.json"),
+            arguments=_action_arguments("resolved_cad_export", arguments)))
+        completed = subprocess.run([str(context.powershell_executable), "-NoLogo", "-NoProfile",
+            "-NonInteractive", "-File", str(script), "-PackagePath", str(package)],
+            cwd=context.workspace, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=300, check=False)
+    if completed.stdout:
+        print(completed.stdout, end="")
+    if completed.stderr:
+        print(completed.stderr, end="")
+    if completed.returncode != 0:
+        raise RuntimeError("CAD physical input preflight failed; see its captured stdout/stderr")
+    return dict(status="success", role="mr_cad_check_only", run_id=run_id,
+                store_run_created=False, marker="MRTOF_CAD_CHECK_ONLY=PASS")
+
+
 def _annotate_failure(failure: BaseException, scope: Mapping[str, Any] | None) -> None:
     if scope is None:
         return
     failure.add_note("MR Store run_id: " + str(scope["parent_run_id"]))
     for asset_id in scope["produced"]:
         failure.add_note("MR native stage asset_id: " + str(asset_id))
+
+
+def _study_software(study: str, arguments: Mapping[str, Any]) -> list[str]:
+    if study == "ip_prism_distance_study":
+        return ["SIMION 2020", "Python 3.11"]
+    if study == "resolved_cad_export":
+        return ["Python 3.11"] if arguments.get("PublishCadRunPath") else ["SolidWorks 2022"]
+    return ["Python 3.11", "SciPy"] if study in _SCIPY_STUDIES else ["Python 3.11"]
 
 
 def _study_completion_api(study: str):
@@ -456,6 +583,10 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
             if request.get("committed_new_bytes", author_commitment) != author_commitment:
                 raise ValueError("IP/Prism reservation must equal its author commitment")
             committed = author_commitment
+        elif study == "resolved_cad_export":
+            committed = _cad_commitment(arguments)
+            if request.get("committed_new_bytes", committed) != committed:
+                raise ValueError("CAD reservation is derived from its export/publication scope")
         else:
             committed = request.get("committed_new_bytes", stage["limits"]["transient_run_directory_bytes"])
         if committed > stage["limits"]["transient_run_directory_bytes"]:
@@ -463,8 +594,8 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
         mode = _study_mode(study, arguments)
         run_id = request.get("run_id")
         if run_id is None:
-            if study == "ip_prism_distance_study":
-                raise ValueError("IP/Prism study requires an explicit run_id")
+            if study in {"ip_prism_distance_study", "resolved_cad_export"}:
+                raise ValueError("This MR study requires an explicit run_id")
             from datetime import datetime
             suffix = _RUN_ID_SUFFIXES[study]
             if arguments.get("ExactKRunManifest"):
@@ -475,15 +606,16 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
                 suffix = "fixed-stripe-parameter-authority"
             run_id = datetime.now().strftime("%Y%m%d_%H%M%S") + f"__analysis__python__{suffix}"
         script = _resource(study + "_action.ps1")
+        if study == "resolved_cad_export" and arguments.get("CheckOnly"):
+            return _check_cad(context, artifact_store=artifact_store, script=script,
+                              run_id=run_id, arguments=arguments)
         scope = None
         try:
             with standalone_native_store(artifact_store, task_key="mr-study:" + run_id,
                                          budget=committed) as scope:
                 try:
                     result = run_managed_stage(context, artifact_store=artifact_store,
-                        descriptor=dict(project=_PROJECT, mode=mode,
-                            software=["SIMION 2020", "Python 3.11"] if study == "ip_prism_distance_study" else
-                            (["Python 3.11", "SciPy"] if study in _SCIPY_STUDIES else ["Python 3.11"])),
+                        descriptor=dict(project=_PROJECT, mode=mode, software=_study_software(study, arguments)),
                         run_id=run_id, payload=dict(workflow=mode, study=study),
                         committed_new_bytes=committed,
                         commitment_inputs=[policy, request_record, file_record(script, "required_evidence"), *source_records],

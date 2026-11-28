@@ -103,7 +103,7 @@ try {
     'run_native_candidate_chain.ps1', 'dual_stripe_operating_seed_action.ps1',
     'mirror_exact_k_operating_point_action.ps1', 'two_prism_segmented_continuation_action.ps1',
     'native_candidate_campaign_action.ps1',
-    'run_resolved_cad_export.ps1', 'single_center_timestep_convergence_action.ps1',
+    'resolved_cad_export_action.ps1', 'single_center_timestep_convergence_action.ps1',
     'run_publish_bunch_source.ps1', 'ip_prism_distance_study_action.ps1',
     'freeze_bunch_pulse_schedule_action.ps1'
   )
