@@ -264,10 +264,9 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("'--workspace-root',$workspaceRoot,'--store-root',$storeRoot", self.source)
         self.assertIn("'--python-exe',$python", self.source)
         self.assertIn("'--study','dual_stripe_operating_seed'", self.source)
-        for name in ("safeExitArgs", "coverageArgs", "continuationArgs",
-                     "workpointArgs", "candidateArgs"):
+        for name in ("safeExitArgs", "workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.PythonExe=$python", self.source)
-        for name in ("coverageArgs", "continuationArgs", "workpointArgs", "candidateArgs"):
+        for name in ("workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.WorkspaceRoot=$workspaceRoot", self.source)
             self.assertIn(f"${name}.ArtifactRoot=$artifactRoot", self.source)
         self.assertIn("RepoRoot=$workspaceRoot", self.source)

@@ -4707,10 +4707,6 @@
                 "reason": "assembly_measured_handoff_changed"
               },
               {
-                "exact": "src/msplatform/analysis/mr_exit_energy.py",
-                "reason": "mr_exit_energy_analysis_changed"
-              },
-              {
                 "exact": "src/msplatform/contracts/schemas/ion_processor_matching_request.schema.json",
                 "reason": "mr_matching_request_contract_changed"
               }

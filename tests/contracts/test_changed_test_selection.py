@@ -1003,7 +1003,9 @@ $selected=Get-GateChangedTests -Route $route -RepoRoot $PWD.Path -KnownTestRoots
                 "test_simion_candidate_reference", "test_mirror_l0_l1_runner", "test_dual_stripe_l0_math",
                 "test_fixed_grid_mirror_stripe_handoff", "test_prism_runner_contract_matrix")),
             ("src/msplatform/workflows/mr_design/downstream_workpoint.py", ("test_downstream_workpoint_iteration",
-             "test_downstream_workpoint_checkpoint", "test_downstream_workpoint_iteration_runner")),
+             "test_downstream_workpoint_checkpoint", "test_downstream_workpoint_iteration_runner",
+             "test_simion_candidate_reference", "test_mirror_l0_l1_runner", "test_dual_stripe_l0_math",
+             "test_fixed_grid_mirror_stripe_handoff", "test_prism_runner_contract_matrix")),
             ("src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1",
              ("test_downstream_workpoint_iteration_runner", "test_static_workpoint_iteration", "test_prism_runner_contract_matrix")),
         )
@@ -1218,7 +1220,11 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             ],
             'joint_flight_preparation': [
                 'test_ip_prism_distance_study',
+                'test_ip_prism_aperture_diagnostics',
+                'test_ion_processor_handoff',
+                'test_ion_processor_energy_comparison',
                 'test_joint_flight_preparation',
+                'test_prepare_accelerator_interface',
                 'test_recorded_joint_trial',
             ],
             'mirror_exact_k_operating_point': [
@@ -2703,7 +2709,6 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                  "src/msplatform/backends/simion/mr_field_audit.py",
                  "src/msplatform/analysis/mr_field_audit.py",
                  "src/msplatform/assembly/ip_mr_handoff.py",
-                 "src/msplatform/analysis/mr_exit_energy.py",
                  "src/msplatform/contracts/schemas/ion_processor_matching_request.schema.json"]
         for path, selected in zip(paths, self.selections(REPO_ROOT,
                 [dict(stage="multi_reflection_tof_static", paths=[path]) for path in paths]), strict=True):
