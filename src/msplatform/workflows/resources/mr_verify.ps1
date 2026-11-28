@@ -99,13 +99,13 @@ try {
     'mr_verify.ps1', 'native_candidate_condition_action.ps1', 'mirror_l0_l1_candidate_action.ps1',
     'run_downstream_workpoint_iteration.ps1', 'run_native_corridor_bunch_screening.ps1',
     'two_prism_segmented_coverage_action.ps1',
-    'run_mirror_fixed_grid_voltage_correction.ps1', 'run_downstream_fixed_grid_workpoint.ps1',
+    'mirror_fixed_grid_voltage_correction_action.ps1', 'run_downstream_fixed_grid_workpoint.ps1',
     'run_native_candidate_chain.ps1', 'dual_stripe_operating_seed_action.ps1',
     'mirror_exact_k_operating_point_action.ps1', 'two_prism_segmented_continuation_action.ps1',
     'native_candidate_campaign_action.ps1',
-    'run_resolved_cad_export.ps1', 'run_single_center_timestep_convergence.ps1',
+    'run_resolved_cad_export.ps1', 'single_center_timestep_convergence_action.ps1',
     'run_publish_bunch_source.ps1', 'run_ip_prism_distance_study.ps1',
-    'run_freeze_bunch_pulse_schedule.ps1'
+    'freeze_bunch_pulse_schedule_action.ps1'
   )
   $runnerPaths = @(
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/workflows/resources') -Filter '*.ps1' -File |

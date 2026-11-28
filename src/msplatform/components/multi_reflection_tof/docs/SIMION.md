@@ -421,7 +421,8 @@ GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性�
 避免`wb:save`覆写同名文件。批次合并收据绑定实际FLY2、逐批收据、日志及ID覆盖；
 后处理只在内存组合发射证据并核验出生时间，不改写冻结准备输入。
 
-[单中心步长对照](../../../workflows/resources/run_single_center_timestep_convergence.ps1)要求三份 success
+[单中心步长对照](../../../workflows/mr_study_store.py)经
+`--study single_center_timestep_convergence`要求三份 success
 run 的几何、PA、电压、源、程序、脉冲和自然回程身份相同，仅最大 trajectory step 不同。
 分析报告目标 K、回程转折及 detector 的相空间差，不自行设置通过阈值。
 静态入口 [verify_project.ps1](../../../workflows/resources/mr_verify.ps1) 不启动商业软件；真实 SIMION、
@@ -443,7 +444,7 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 | native Candidate／TE1 链 | `run_native_candidate_chain.ps1`（仅由 `mr_native_condition` 在当前 Store 作用域调用） | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较；不再创建独立 package/capacity owner |
 | K/y campaign | [`mr_native_condition.py campaign`](../../../workflows/mr_native_condition.py) | [工况表](../config/native_candidate_campaign_k_y_scan.json)；发布统一 comparison |
 | 源 z／能量／末段时序分析 | Candidate action 内的 `Invoke-Diagnostic` | 完整 success flight；标准绑定输出直接复用，历史缺件在同一 Candidate Store stage 内只读分析，无新飞行或第二 run owner |
-| 固定关断时钟冻结 | [run_freeze_bunch_pulse_schedule.ps1](../../../workflows/resources/run_freeze_bunch_pulse_schedule.ps1) | 同源完整静态 pilot，发布 schedule；不证明脉冲已真实执行 |
+| 固定关断时钟冻结 | [`mr_study_store --study freeze_bunch_pulse_schedule`](../../../workflows/mr_study_store.py) | 同源完整静态 pilot，发布 schedule；不证明脉冲已真实执行 |
 
 P/S 单步审计的五个 manifest 参数为 `-BaselineManifest`、`-Stripe1PerturbationManifest`、
 `-Stripe2PerturbationManifest`、`-Prism1PerturbationManifest`、`-Prism2PerturbationManifest`。

@@ -22,6 +22,16 @@ PowerShell success/failure, source write exclusion, independent logs, interrupte
 condition transport and the exact-K to Stripe manifest handoff; no native solver or scientific
 qualification follows.
 
+Fixed-grid voltage correction, single-centre timestep convergence and bunch-pulse schedule
+freezing now use the same `mr_study_store` entry with their original scientific arguments. The
+Python owner guards the exact manifest-bound receipts, CSV/log observations and configuration
+inputs consumed by each study, and restores its own `execution_request`/capacity-policy bindings
+after an action rewrites scientific run inputs. Fixed-grid proposal-only outcomes remain visible
+as `scientific_status` while Store execution `status=success`; the detailed correction JSON is
+unchanged. Real solver-free fixtures publish N=100 pulse schedule success, reject a nonstatic
+pilot without replaying recovery, and compare three sealed timestep runs. The three former
+PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
+
 The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.

@@ -35,6 +35,7 @@ class MrStudyStoreTests(unittest.TestCase):
             policy_path=resource_path("host_resource_policy.json"),
             stage_policy_path=mr_study_store._default_stage_policy(),
             execution_root=self.root / "aliases")
+        self.context.workspace.mkdir(parents=True)
         self.contract = self.root / "contract.json"
         self.contract.write_text("{}\n", encoding="utf-8")
         self.request = self.root / "request.json"
@@ -51,7 +52,9 @@ Write-Output 'independent scientific stdout'
 $result=Join-Path $package['result_dir'] 'science.json'
 [IO.File]::WriteAllText($result,'{"role":"inert_science"}')
 $failed=[bool]$package['arguments']['Fail']
-$summary=@{schema_version=1;role='inert_mr_science';status=$(if($failed){'failed'}else{'success'})}
+$proposal=[bool]$package['arguments']['ProposalOnly']
+$scientificStatus=if($failed){'failed'}elseif($proposal){'no_local_gamma_bracket__additional_fixed_grid_secant_required'}else{'success'}
+$summary=@{schema_version=1;role='inert_mr_science';status=$scientificStatus}
 [IO.File]::WriteAllText($package['summary'],($summary|ConvertTo-Json -Depth 10 -Compress))
 if($package['arguments']['Tamper']){
  [IO.File]::WriteAllText($package['arguments']['ContractPath'],'tampered')
@@ -121,6 +124,15 @@ if($failed){exit 7}
             artifact_store=self.store, native_stage_asset_id=asset_id, context=self.context)["recovered"])
         self.assertEqual(self.calls, 1)
 
+    def test_proposal_only_scientific_status_is_not_an_execution_failure(self) -> None:
+        result = self.invoke(arguments={"ContractPath": str(self.contract), "ProposalOnly": True})
+        self.assertEqual(result["status"], "success")
+        summary = json.loads((Path(result["run_directory"]) / "summary.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(summary["status"], "success")
+        completion = json.loads((Path(result["run_directory"]) / "results/execution_completion.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(completion["summary"]["scientific_status"],
+            "no_local_gamma_bracket__additional_fixed_grid_secant_required")
+
     def test_interrupted_publication_recovers_once_without_action_replay(self) -> None:
         with self.assertRaisesRegex(OSError, "MR_PUBLICATION_SENTINEL") as caught:
             self.invoke(interrupt_publication=True)
@@ -175,6 +187,137 @@ if($failed){exit 7}
             self.invoke()
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+
+    def _seal_run(self, run: Path, mode: str, outputs: list[Path], *,
+                  inputs: dict[str, str] | None = None, parameters: dict | None = None) -> Path:
+        from msplatform.backends.simion.native_completion import retention_api
+        from msplatform.execution.manifest_publication import publish_run_manifest
+        run.mkdir(parents=True, exist_ok=True)
+        config = dict(schema_version=2, run_id=run.name, project="multi_reflection_tof", mode=mode,
+            project_root=str(run), inputs=inputs or {}, parameters=parameters or {},
+            paths={"artifact_root": str(self.root)},
+            artifact_retention={"policy_version": 1, "class": "compact"},
+            capacity_ledger_lifecycle={"schema_version": 1, "enabled": False,
+                "artifact_root": str(self.root), "light_evidence_budget_bytes": 16777216})
+        (run / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
+        manifest = run / "run_manifest.json"
+        if manifest.exists():
+            manifest.unlink()
+        publish_run_manifest(run / "run_config.json", "success", software=["Python 3.11"],
+            output_paths=outputs, retention_api=retention_api)
+        return manifest
+
+    def _pulse_request(self, *, invalid: bool = False) -> dict:
+        from msplatform.backends.simion.mr_bunch_source import (
+            materialize_bunch_source, source_cohort_identity)
+        from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _states
+        suffix = "-invalid" if invalid else ""
+        source_run = self.root / ("20261129_010000__analysis__python__bunch-source" + suffix)
+        (source_run / "results").mkdir(parents=True)
+        table = source_run / "results/bunch_source_states.csv"
+        fly2 = source_run / "results/bunch_source.fly2"
+        receipt = source_run / "results/bunch_source_receipt.json"
+        summary = source_run / "summary.json"
+        summary.write_text('{"status":"success"}\n', encoding="utf-8")
+        materialize_bunch_source(states=_states(100), mother_particle_count=100,
+            source_profile_id="full_mrtof_ideal_bunch_v1", frame_id="mrtof_workbench_v2",
+            state_table_path=table, fly2_path=fly2, receipt_path=receipt)
+        source = json.loads(receipt.read_text(encoding="utf-8"))
+        source_manifest = self._seal_run(source_run, "deterministic_bunch_source_materialization",
+            [summary, table, fly2, receipt])
+        pilot_run = self.root / ("20261129_010001__sim__simion__static-pilot" + suffix)
+        (pilot_run / "results").mkdir(parents=True)
+        (pilot_run / "logs").mkdir()
+        trial = {
+            "source_particle_count": 100, "source_cohort": source_cohort_identity(source),
+            "fly2_sha256": source["fly2"]["sha256"], "selected_axial_energy_per_charge_v": 4000.0,
+            "mirror_voltages_v": [0.0, 100.0, 200.0, 300.0, 4500.0],
+            "stripe_biases_v": [-25.0, 51.0], "prism_voltages_v": [177.0, -179.0],
+            "accelerator_endpoint_voltages_v": [4000.0, 1000.0, 0.0],
+            "accelerator_ring_voltages_v": [3500.0, 3000.0, 2500.0, 2000.0, 1500.0],
+            "trajectory_profile": {"profile_id": "pilot", "maximum_step_us": 0.002},
+            "inputs": {"reviewed_contract_sha256": "a" * 64},
+            "flight_scope": "complete_three_dimensional_static_return",
+            "target_drift_period_ratio": 25.5, "target_half_oscillation_count": 51,
+            "accelerator_pulse": {"mode": "fixed_global_time" if invalid else "static",
+                "qualification": "static_accelerator", "fixed_global_time_applied": invalid},
+        }
+        trial_path = pilot_run / "results/two_prism_trial_materialization.json"
+        trial_path.write_text(json.dumps(trial), encoding="utf-8")
+        log = pilot_run / "logs/native_two_prism_flight.log"
+        log.write_text("".join(
+            "MRTOF_EVENT accelerator_safe_exit "
+            f"ion={particle_id} t_us={1.8 + particle_id * 1e-5:.12g} "
+            "from_instance=3 to_instance=1 x_mm=0 y_mm=-55 z_mm=-6 "
+            "vx_mm_us=0 vy_mm_us=1 vz_mm_us=-10\n" for particle_id in range(1, 101)), encoding="utf-8")
+        pilot_summary = pilot_run / "summary.json"
+        pilot_summary.write_text('{"status":"success"}\n', encoding="utf-8")
+        pilot_manifest = self._seal_run(pilot_run, "finite_3d_bunch_static_pilot",
+            [pilot_summary, trial_path, log])
+        return {"BunchSourceRunManifest": str(source_manifest),
+            "StaticPilotRunManifest": str(pilot_manifest), "PilotTrialReceiptPath": str(trial_path),
+            "PilotLogPath": str(log), "GuardUs": 0.002}
+
+    def test_real_pulse_schedule_success_and_static_input_failure(self) -> None:
+        arguments = self._pulse_request()
+        run_id = "20261129_010002__analysis__python__mrtof-bunch-pulse-schedule"
+        self.request.write_text(json.dumps({"run_id": run_id, "arguments": arguments}), encoding="utf-8")
+        result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
+            study="freeze_bunch_pulse_schedule", request_path=self.request)
+        schedule = json.loads((Path(result["run_directory"]) /
+            "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
+        self.assertAlmostEqual(schedule["pulse_off_time_us"], 1.803)
+        self.assertEqual(self.store.run_status(result["store_run_id"])["execution_status"], "succeeded")
+
+        failing_store = ArtifactStore(self.root / "failed-store")
+        invalid = self._pulse_request(invalid=True)
+        self.request.write_text(json.dumps({"run_id": run_id, "arguments": invalid}), encoding="utf-8")
+        with self.assertRaisesRegex(Exception, "Observed process failed") as caught:
+            mr_study_store.run_mr_study(self.context, artifact_store=failing_store,
+                study="freeze_bunch_pulse_schedule", request_path=self.request)
+        store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
+                        if note.startswith("MR Store run_id: "))
+        self.assertEqual(failing_store.run_status(store_id)["execution_status"], "failed")
+        with failing_store._db() as database:
+            asset_id = database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                (run_id,)).fetchone()[0]
+        self.assertFalse(mr_study_store.recover_mr_study_stage(artifact_store=failing_store,
+            native_stage_asset_id=asset_id, context=self.context)["recovered"])
+
+    def test_real_single_center_store_analysis(self) -> None:
+        from tests.components.multi_reflection_tof.analysis.test_single_center_timestep_convergence import _write_run
+        manifests = []
+        specifications = (
+            ("20261129_020000__sim__simion__center-coarse", 0.002, 0.0),
+            ("20261129_020001__sim__simion__center-middle", 0.0002, 0.0008),
+            ("20261129_020002__sim__simion__center-fine", 0.00002, 0.001),
+        )
+        for name, step, shift in specifications:
+            run = _write_run(self.root, name, step, shift)
+            previous = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
+            inputs = {}
+            for key in previous["inputs"]:
+                if key == "accelerator_pulse_schedule":
+                    continue
+                path = run / "inputs" / (key + ".json")
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b"0123456789")
+                inputs[key] = str(path)
+            outputs = [run / "summary.json", run / "results/two_prism_trial_materialization.json",
+                run / "results/two_prism_trial_observation.json", run / "logs/native_two_prism_flight.log"]
+            manifests.append(self._seal_run(run, "finite_3d_two_prism_voltage_trial", outputs,
+                inputs=inputs, parameters={"flight_scope": "complete_three_dimensional_static_return"}))
+        run_id = "20261129_020003__analysis__python__mrtof-single-center-timestep-convergence"
+        self.request.write_text(json.dumps({"run_id": run_id,
+            "arguments": {"RunManifestPaths": [str(path) for path in manifests]}}), encoding="utf-8")
+        result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
+            study="single_center_timestep_convergence", request_path=self.request)
+        analysis = json.loads((Path(result["run_directory"]) /
+            "results/single_center_timestep_convergence.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual([level["maximum_step_us"] for level in analysis["levels"]],
+            [0.002, 0.0002, 0.00002])
+        self.assertIsNone(analysis["acceptance_threshold"])
 
     def test_target_chain_feeds_exact_manifest_to_stripe(self) -> None:
         from msplatform.io.manifest_records import file_record

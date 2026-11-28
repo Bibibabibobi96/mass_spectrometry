@@ -1,15 +1,6 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$CoarseRefinementRunPath,
-  [Parameter(Mandatory)][string]$FixedGridRunPath,
-  [string]$NativeL1RunPath = '',
-  [string]$GammaGradientSourceRunPath = '',
-  [string]$SourceCorrectionRunPath = '',
-  [string]$SecantFixedGridRunPath = '',
-  [string]$RunId = '',
-  [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 function Resolve-FixedGridSecantL1Inputs {
@@ -40,17 +31,23 @@ function Resolve-FixedGridSecantL1Inputs {
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $projectId = 'multi_reflection_tof'
-$workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
+$package = Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+$studyArguments = $package['arguments']
+$CoarseRefinementRunPath = [string]$studyArguments['CoarseRefinementRunPath']
+$FixedGridRunPath = [string]$studyArguments['FixedGridRunPath']
+$NativeL1RunPath = [string]$studyArguments['NativeL1RunPath']
+$GammaGradientSourceRunPath = [string]$studyArguments['GammaGradientSourceRunPath']
+$SourceCorrectionRunPath = [string]$studyArguments['SourceCorrectionRunPath']
+$SecantFixedGridRunPath = [string]$studyArguments['SecantFixedGridRunPath']
+$workspaceRoot = $package['workspace_root']
 $repoRoot = $workspaceRoot
-$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python = [IO.Path]::GetFullPath($PythonExe)
+$artifactRoot = $package['artifact_root']
+$python = $package['python_exe']
+$RunId = $package['run_id']
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python 3.11 environment is missing: $python" }
 $packageRootText = & $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
 $packageRoot = (Resolve-Path -LiteralPath $packageRootText).Path
-if ([string]::IsNullOrWhiteSpace($RunId)) {
-  $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__python__mrtof-fixed-grid-voltage-correction'
-}
 
 $executionResources = Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
@@ -78,27 +75,14 @@ foreach ($root in $inputRoots) {
     (Join-Path $root 'run_manifest.json') --require-status success
   if ($LASTEXITCODE -ne 0) { throw "Input manifest failed: $root" }
 }
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python) `
-  -RunId $RunId -Project $projectId -Mode 'fixed_grid_multifidelity_voltage_correction' `
-  -Software @('Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$runDir = $package.run_dir
-$inputDir = $package.input_dir
-$resultDir = $package.result_dir
-$logDir = $package.log_dir
-$runConfig = $package.run_config
-$summary = $package.summary
-$terminalized = $false
+$runDir = $package['run_dir']
+$inputDir = $package['input_dir']
+$resultDir = $package['result_dir']
+$logDir = $package['log_dir']
+$runConfig = $package['run_config']
+$summary = $package['summary']
 $lease = $null
-$capacitySession = $null
 try {
-  $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot ($artifactRoot) -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 1048576 -ProtectedPaths $inputRoots `
-    -Owner "mrtof-fixed-grid-voltage-correction:$RunId"
-  $startupPath = Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
   $contract = Copy-VerifiedRunInput `
     -Source (Join-Path $packageRoot "components\multi_reflection_tof\simion_candidate_two_zone.json") `
     -Destination (Join-Path $inputDir 'simion_candidate_two_zone.json')
@@ -181,31 +165,18 @@ try {
     gamma_role = if ($nativeL1) { 'native_SIMION_L1_family_member_selector' } else { 'L1_family_member_selector' }
   }
   Write-RunJson -Path $runConfig -Depth 20 -Value $config
-  $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $terminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession = $terminal.session
-  $terminalPath = Join-Path $resultDir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig `
-    -Status success -Software @('Python 3.11') `
-    -Outputs @($summary, $result, $startupPath, $terminalPath, $retention) | Out-Null
-  $terminalized = $true
   Write-Host "MRTOF_FIXED_GRID_VOLTAGE_CORRECTION=PASS RUN_ID=$RunId"
 } catch {
   if ($null -ne $lease) {
     Exit-HostExecutionLease -Lease $lease -Outcome failed -RunId $RunId
     $lease = $null
   }
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig `
-      -Summary $summary -SummaryRole 'mrtof_fixed_grid_multifidelity_voltage_correction' `
-      -Reason $_.Exception.Message -Software @('Python 3.11') -FailureStage 'analysis'
-    $terminalized = $true
-  }
+  Write-RunJson -Path $summary -Depth 12 -Value ([ordered]@{
+    schema_version = 1
+    role = 'mrtof_fixed_grid_multifidelity_voltage_correction'
+    status = 'failed'
+    failure_stage = 'analysis'
+    reason = $_.Exception.Message
+  })
   throw
-} finally {
-  if ($null -ne $capacitySession) {
-    $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
-  }
 }

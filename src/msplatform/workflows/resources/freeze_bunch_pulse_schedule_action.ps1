@@ -1,24 +1,24 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$BunchSourceRunManifest,
-  [Parameter(Mandatory)][string]$StaticPilotRunManifest,
-  [Parameter(Mandatory)][string]$PilotTrialReceiptPath,
-  [Parameter(Mandatory)][string]$PilotLogPath,
-  [Parameter(Mandatory)][ValidateRange(0.0,[double]::MaxValue)][double]$GuardUs,
-  [Nullable[double]]$PulseOffTimeUs=$null,
-  [string]$RunId='',
-  [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $projectId='multi_reflection_tof'
-$workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+$studyArguments=$package['arguments']
+$BunchSourceRunManifest=[string]$studyArguments['BunchSourceRunManifest']
+$StaticPilotRunManifest=[string]$studyArguments['StaticPilotRunManifest']
+$PilotTrialReceiptPath=[string]$studyArguments['PilotTrialReceiptPath']
+$PilotLogPath=[string]$studyArguments['PilotLogPath']
+$GuardUs=[double]$studyArguments['GuardUs']
+$PulseOffTimeUs=if($null-ne$studyArguments['PulseOffTimeUs']){[double]$studyArguments['PulseOffTimeUs']}else{$null}
+$workspaceRoot=$package['workspace_root']
 $repoRoot=$workspaceRoot
-$artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python=[IO.Path]::GetFullPath($PythonExe)
+$artifactRoot=$package['artifact_root']
+$python=$package['python_exe']
+$RunId=$package['run_id']
 if(-not(Test-Path -LiteralPath $python -PathType Leaf)){throw "Python 3.11 environment is missing: $python"}
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
@@ -29,9 +29,6 @@ $pilotReceipt=(Resolve-Path -LiteralPath $PilotTrialReceiptPath).Path
 $pilotLog=(Resolve-Path -LiteralPath $PilotLogPath).Path
 $sourceRun=Split-Path -Parent $sourceManifest
 $pilotRun=Split-Path -Parent $pilotManifest
-if([string]::IsNullOrWhiteSpace($RunId)){
-  $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__analysis__python__mrtof-bunch-pulse-schedule'
-}
 
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 
@@ -54,21 +51,9 @@ function Get-VerifiedOutputRecord {
   return $record
 }
 
-$artifactProjectRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactProjectRoot `
-  -RunId $RunId -Project $projectId -Mode 'bunch_global_pulse_schedule_freeze' `
-  -Software @('Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$runConfig=$package.run_config;$summary=$package.summary;$resultDir=$package.result_dir;$logDir=$package.log_dir
-$terminalized=$false;$failureStage='preflight';$capacitySession=$null
+$runConfig=$package['run_config'];$summary=$package['summary'];$resultDir=$package['result_dir'];$logDir=$package['log_dir']
+$failureStage='preflight'
 try{
-  $failureStage='capacity_startup'
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot ($artifactRoot) -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 1048576 -ProtectedPaths @($package.artifact_run_dir,$sourceRun,$pilotRun) `
-    -Owner "mrtof-freeze-bunch-pulse-schedule:$RunId"
-  $startupPath=Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
   $failureStage='verify_sources'
   & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $sourceManifest `
     --require-status success --require-project $projectId --require-mode deterministic_bunch_source_materialization
@@ -87,11 +72,11 @@ try{
   Get-VerifiedOutputRecord -Records @($pilotData.outputs) -Path $pilotLog -Label 'static pilot log'|Out-Null
 
   $failureStage='freeze_inputs'
-  $frozenSourceManifest=Copy-VerifiedRunInput -Source $sourceManifest -Destination (Join-Path $package.input_dir 'bunch_source_run_manifest.json')
-  $frozenSourceReceipt=Copy-VerifiedRunInput -Source $sourceReceiptPath -Destination (Join-Path $package.input_dir 'bunch_source_receipt.json')
-  $frozenPilotManifest=Copy-VerifiedRunInput -Source $pilotManifest -Destination (Join-Path $package.input_dir 'static_pilot_run_manifest.json')
-  $frozenPilotReceipt=Copy-VerifiedRunInput -Source $pilotReceipt -Destination (Join-Path $package.input_dir 'static_pilot_trial_receipt.json')
-  $frozenPilotLog=Copy-VerifiedRunInput -Source $pilotLog -Destination (Join-Path $package.input_dir 'static_pilot.log')
+  $frozenSourceManifest=Copy-VerifiedRunInput -Source $sourceManifest -Destination (Join-Path $package['input_dir'] 'bunch_source_run_manifest.json')
+  $frozenSourceReceipt=Copy-VerifiedRunInput -Source $sourceReceiptPath -Destination (Join-Path $package['input_dir'] 'bunch_source_receipt.json')
+  $frozenPilotManifest=Copy-VerifiedRunInput -Source $pilotManifest -Destination (Join-Path $package['input_dir'] 'static_pilot_run_manifest.json')
+  $frozenPilotReceipt=Copy-VerifiedRunInput -Source $pilotReceipt -Destination (Join-Path $package['input_dir'] 'static_pilot_trial_receipt.json')
+  $frozenPilotLog=Copy-VerifiedRunInput -Source $pilotLog -Destination (Join-Path $package['input_dir'] 'static_pilot.log')
   $configuration=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $configuration.inputs=[ordered]@{
     bunch_source_run_manifest=$frozenSourceManifest
@@ -128,22 +113,14 @@ try{
     qualification='complete_static_pilot_cohort_schedule__no_fixed_time_flight'
     schedule=$scheduleData
   })
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession=$terminal.session
-  $terminalPath=Join-Path $resultDir 'artifact_capacity_gate_terminal.json';Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success `
-    -Software @('Python 3.11') -Outputs @($summary,$schedule,$startupPath,$terminalPath,$retention,$log)
-  $terminalized=$true
   Write-Host "MRTOF_BUNCH_PULSE_SCHEDULE_RUN=PASS RUN_ID=$RunId TIME_US=$($scheduleData.pulse_off_time_us)"
 }catch{
-  if(-not$terminalized){Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary -SummaryRole 'mrtof_bunch_global_pulse_schedule_run_summary' -Reason $_.Exception.Message -Software @('Python 3.11') -Status failed -FailureStage $failureStage;$terminalized=$true}
+  Write-RunJson -Path $summary -Depth 12 -Value ([ordered]@{
+    schema_version=1
+    role='mrtof_bunch_global_pulse_schedule_run_summary'
+    status='failed'
+    failure_stage=$failureStage
+    reason=$_.Exception.Message
+  })
   throw
-}finally{
-  try{
-    if(-not$terminalized-and(Test-Path -LiteralPath $runConfig)){Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary -SummaryRole 'mrtof_bunch_global_pulse_schedule_run_summary' -Reason 'Bunch pulse schedule freeze stopped before terminal publication.' -Software @('Python 3.11') -Status interrupted -FailureStage $failureStage}
-  }finally{
-    if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}
-  }
 }

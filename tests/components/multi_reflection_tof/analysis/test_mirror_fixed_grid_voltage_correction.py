@@ -30,18 +30,19 @@ from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
 )
 
-RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources" / "run_mirror_fixed_grid_voltage_correction.ps1"
+RUNNER = Path(__file__).resolve().parents[4] / "src/msplatform/workflows/resources" / "mirror_fixed_grid_voltage_correction_action.ps1"
 
 
 class FixedGridVoltageCorrectionTests(unittest.TestCase):
-    def test_runner_uses_ledger_lifecycle_and_one_capacity_session(self) -> None:
+    def test_runner_is_an_action_without_legacy_run_ownership(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
+        self.assertIn("[Parameter(Mandatory)][string]$PackagePath", source)
         for token in (
-            "-CapacityLedgerLifecycleEnabled", "Enter-ArtifactWorkflowCapacitySession",
+            "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession",
             "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+            "Apply-RunArtifactRetention", "Write-VerifiedRunManifest", "Complete-FailedRun",
         ):
-            self.assertIn(token, source)
-        self.assertNotIn("Invoke-ArtifactCapacityGate", source)
+            self.assertNotIn(token, source)
 
     def test_measured_chord_gamma_root_stays_between_physical_l0_endpoints(self) -> None:
         proposal, slopes, fraction = _measured_chord_gamma_root(

@@ -18,13 +18,14 @@ POWERSHELL_UTF8 = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);\n
 
 CASES = {
     "freeze_bunch_schedule": {
-        "path": "src/msplatform/workflows/resources/run_freeze_bunch_pulse_schedule.ps1",
-        "session": True,
+        "path": "src/msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1",
+        "session": False,
         "required": (
-            "[Parameter(Mandatory)][string]$BunchSourceRunManifest",
-            "[Parameter(Mandatory)][string]$StaticPilotRunManifest",
-            "[Parameter(Mandatory)][ValidateRange(0.0,[double]::MaxValue)][double]$GuardUs",
-            "[Nullable[double]]$PulseOffTimeUs=$null",
+            "[Parameter(Mandatory)][string]$PackagePath",
+            "BunchSourceRunManifest",
+            "StaticPilotRunManifest",
+            "$GuardUs=[double]$studyArguments['GuardUs']",
+            "PulseOffTimeUs",
             "--require-mode deterministic_bunch_source_materialization",
             "Get-VerifiedOutputRecord",
             "static pilot trial receipt",
@@ -37,7 +38,7 @@ CASES = {
             "bunch_global_pulse_schedule.json",
             "solver_execution='none'",
         ),
-        "forbidden": ("$GuardUs=", "simion.exe", "run_iob", "refine"),
+        "forbidden": ("simion.exe", "run_iob", "refine"),
     },
     "publish_bunch_source": {
         "path": "src/msplatform/workflows/resources/run_publish_bunch_source.ps1",
@@ -57,16 +58,16 @@ CASES = {
         "forbidden": ("simion.exe", "run_iob", "refine"),
     },
     "single_center_timestep": {
-        "path": "src/msplatform/workflows/resources/run_single_center_timestep_convergence.ps1",
-        "session": True,
+        "path": "src/msplatform/workflows/resources/single_center_timestep_convergence_action.ps1",
+        "session": False,
         "required": (
-            "[ValidateCount(3,3)]",
+            "[Parameter(Mandatory)][string]$PackagePath",
+            "RunManifestPaths",
             "msplatform.execution.manifest_verification",
             "--require-mode finite_3d_two_prism_voltage_trial",
             "Copy-VerifiedRunInput",
             "single_center_timestep_convergence",
             "acceptance_threshold=$null",
-            "Apply-RunArtifactRetention",
         ),
         "forbidden": ("SIMION.exe", "refine"),
     },
@@ -164,8 +165,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                     self.assertIn("Resolve-Path -LiteralPath $ContractPath", source)
 
     def test_runners_require_explicit_context_and_use_isolated_installed_python(self) -> None:
-        runners = [case["path"] for case in CASES.values()] + [
-            "src/msplatform/workflows/resources/run_mirror_fixed_grid_voltage_correction.ps1",
+        runners = [case["path"] for case in CASES.values() if case.get("session") is not False] + [
             "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
             "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
         ]
@@ -187,12 +187,6 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             self.skipTest("PowerShell 7 is required")
         resource_root = PROJECT.parents[3] / "src/msplatform/workflows/resources"
         arguments = {
-            "run_mirror_fixed_grid_voltage_correction.ps1": [
-                "-CoarseRefinementRunPath", "missing-coarse", "-FixedGridRunPath", "missing-fixed",
-            ],
-            "run_single_center_timestep_convergence.ps1": [
-                "-RunManifestPaths", "missing-1.json,missing-2.json,missing-3.json",
-            ],
             "two_prism_segmented_continuation_action.ps1": [
                 "-CoverageRunManifest", "missing.json", "-AngleToleranceDeg", "1",
                 "-PositiveMirrorTurnYToleranceMm", "1", "-P2RootToleranceV", "1",
@@ -219,11 +213,6 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 "-MomentumToleranceSqrtV", "1", "-NormalEnergyToleranceV", "1",
                 "-MaximumSteps", "1", "-StageAMaximumReducedTimeMmPerSqrtV", "1",
                 "-StageBMaximumReducedTimeMmPerSqrtV", "1",
-            ],
-            "run_freeze_bunch_pulse_schedule.ps1": [
-                "-BunchSourceRunManifest", "missing-source.json", "-StaticPilotRunManifest", "missing-pilot.json",
-                "-PilotTrialReceiptPath", "missing-receipt.json", "-PilotLogPath", "missing.log",
-                "-GuardUs", "0.002",
             ],
             "run_publish_bunch_source.ps1": [
                 "-SourceDefinitionPath", "missing-source.json", "-GeometryContractPath", "missing-geometry.json",

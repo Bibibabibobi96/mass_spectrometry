@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from functools import partial
 from importlib.resources import files
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -31,15 +32,22 @@ from msplatform.storage import ArtifactStore
 
 _PROJECT = "multi_reflection_tof"
 _OPERATION = "mr_study_action"
+_SCIPY_STUDIES = {"mirror_l0_l1_candidate", "mirror_exact_k_operating_point", "dual_stripe_operating_seed"}
 _RUN_ID_SUFFIXES = {
     "mirror_l0_l1_candidate": "mirror-l0-l1-family",
     "mirror_exact_k_operating_point": "mirror-exact-k-operating-point",
     "dual_stripe_operating_seed": "dual-stripe-operating-seed",
+    "mirror_fixed_grid_voltage_correction": "mrtof-fixed-grid-voltage-correction",
+    "single_center_timestep_convergence": "mrtof-single-center-timestep-convergence",
+    "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
 }
 _MODES = {
     "mirror_l0_l1_candidate": "analytic_mirror_l0_l1_candidate",
     "mirror_exact_k_operating_point": "analytic_mirror_exact_k_operating_point",
     "dual_stripe_operating_seed": "dual_stripe_paper_theory_instance_seed",
+    "mirror_fixed_grid_voltage_correction": "fixed_grid_multifidelity_voltage_correction",
+    "single_center_timestep_convergence": "single_center_timestep_convergence",
+    "freeze_bunch_pulse_schedule": "bunch_global_pulse_schedule_freeze",
 }
 
 
@@ -125,6 +133,10 @@ def _guard_terminal_manifest(stack: ExitStack, path: Path) -> dict[str, Any]:
 def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
     required = {
         "mirror_exact_k_operating_point": ("MirrorRunManifest",),
+        "mirror_fixed_grid_voltage_correction": ("CoarseRefinementRunPath", "FixedGridRunPath"),
+        "single_center_timestep_convergence": ("RunManifestPaths",),
+        "freeze_bunch_pulse_schedule": ("BunchSourceRunManifest", "StaticPilotRunManifest",
+                                         "PilotTrialReceiptPath", "PilotLogPath"),
     }.get(study, ())
     for name in required:
         value = arguments.get(name)
@@ -140,6 +152,23 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
         if len(selected) != 1:
             raise ValueError("Dual-Stripe study requires exactly one scientific input")
         Path(selected[0]).resolve(strict=True)
+    if study == "single_center_timestep_convergence":
+        manifests = arguments["RunManifestPaths"]
+        if not isinstance(manifests, list) or len(manifests) != 3 or len({str(Path(path).resolve()) for path in manifests}) != 3:
+            raise ValueError("Single-centre convergence requires three distinct source manifests")
+    if study == "mirror_fixed_grid_voltage_correction":
+        if bool(arguments.get("SourceCorrectionRunPath")) != bool(arguments.get("SecantFixedGridRunPath")):
+            raise ValueError("Fixed-grid source correction and secant runs must be supplied together")
+        if arguments.get("SourceCorrectionRunPath") and arguments.get("GammaGradientSourceRunPath"):
+            raise ValueError("Fixed-grid secant and one-point gradient sources are mutually exclusive")
+    if study == "freeze_bunch_pulse_schedule":
+        guard = arguments.get("GuardUs")
+        if isinstance(guard, bool) or not isinstance(guard, (int, float)) or not math.isfinite(guard) or guard < 0:
+            raise ValueError("Bunch pulse GuardUs must be a finite nonnegative number")
+        pulse_off = arguments.get("PulseOffTimeUs")
+        if pulse_off is not None and (isinstance(pulse_off, bool) or not isinstance(pulse_off, (int, float))
+                                      or not math.isfinite(pulse_off)):
+            raise ValueError("Bunch pulse PulseOffTimeUs must be finite")
 
 
 def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -163,6 +192,80 @@ def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict
         else:
             records.append(_hold(stack, path))
     return records
+
+
+def _guard_manifest_path(stack: ExitStack, manifest_path: Path, target: Path) -> dict[str, Any]:
+    manifest_path = manifest_path.resolve(strict=True)
+    target = target.resolve(strict=True)
+    manifest = _read(manifest_path)
+    matches = [record for record in manifest.get("outputs", []) if isinstance(record, Mapping)
+               and record_path(record, base_dir=manifest_path.parent) == target]
+    if len(matches) != 1:
+        raise ValueError("MR source output is not uniquely manifest-bound: " + str(target))
+    expected = matches[0]
+    stack.enter_context(guarded_file_identity(target, expected_bytes=expected["bytes"],
+                                              expected_sha256=expected["sha256"]))
+    return file_record(target, "required_evidence")
+
+
+def _guard_manifest_output(stack: ExitStack, manifest_path: Path, relative: str) -> dict[str, Any]:
+    return _guard_manifest_path(stack, manifest_path, manifest_path.parent / relative)
+
+
+def _study_source_records(stack: ExitStack, study: str,
+                          arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
+    records = _source_records(stack, arguments)
+    if study == "single_center_timestep_convergence":
+        for value in arguments["RunManifestPaths"]:
+            manifest = Path(value)
+            for relative in ("summary.json", "results/two_prism_trial_materialization.json",
+                             "results/two_prism_trial_observation.json", "logs/native_two_prism_flight.log"):
+                records.append(_guard_manifest_output(stack, manifest, relative))
+    elif study == "freeze_bunch_pulse_schedule":
+        source = Path(arguments["BunchSourceRunManifest"])
+        pilot = Path(arguments["StaticPilotRunManifest"])
+        records.append(_guard_manifest_output(stack, source, "results/bunch_source_receipt.json"))
+        records.append(_guard_manifest_path(stack, pilot, Path(arguments["PilotTrialReceiptPath"])))
+        records.append(_guard_manifest_path(stack, pilot, Path(arguments["PilotLogPath"])))
+    elif study == "mirror_fixed_grid_voltage_correction":
+        selections = {
+            "CoarseRefinementRunPath": (
+                "results/real_3d_mirror_l1_continuous_refinement.json",
+                "inputs/real_3d_mirror_l0_voltage_family.json",
+                "inputs/real_3d_mirror_axis_response_basis.csv",
+                "inputs/real_3d_mirror_l1_response_basis.csv",
+                "inputs/mirror_l1_response_sampling_plan.json"),
+            "FixedGridRunPath": (
+                "results/mirror_period_probe_contract.json",
+                "results/mirror_real_field_period_comparison.json",
+                "results/fixed_operating_field_l1.json",
+                "inputs/simion_candidate_two_zone.json"),
+            "NativeL1RunPath": (
+                "results/native_transverse_l1.json",
+                "results/native_transverse_l1_probe_contract.json"),
+            "GammaGradientSourceRunPath": (
+                "results/fixed_grid_multifidelity_voltage_correction.json",),
+            "SourceCorrectionRunPath": (
+                "results/fixed_grid_multifidelity_voltage_correction.json",),
+            "SecantFixedGridRunPath": (
+                "results/fixed_grid_voltage_point.json",
+                "results/mirror_period_probe_contract.json",
+                "results/mirror_real_field_period_comparison.json",
+                "results/fixed_operating_field_l1.json",
+                "inputs/simion_candidate_two_zone.json"),
+        }
+        for name, relatives in selections.items():
+            if not arguments.get(name):
+                continue
+            manifest = Path(arguments[name]) / "run_manifest.json"
+            for relative in relatives:
+                records.append(_guard_manifest_output(stack, manifest, relative))
+            if name == "SecantFixedGridRunPath":
+                for relative in ("results/native_transverse_l1.json",
+                                 "results/native_transverse_l1_probe_contract.json"):
+                    if (manifest.parent / relative).is_file():
+                        records.append(_guard_manifest_output(stack, manifest, relative))
+    return list({str(Path(record["path"]).resolve()): record for record in records}.values())
 
 
 def _declare_payload(session: RunSession) -> list[Path]:
@@ -189,6 +292,17 @@ def _declare_payload(session: RunSession) -> list[Path]:
             and path.resolve() not in inputs]
 
 
+def _restore_owner_inputs(session: RunSession) -> None:
+    config = _read(session.run_config)
+    inputs = config.setdefault("inputs", {})
+    required = {"execution_request": str(session.execution_request),
+                "capacity_policy": str(session.artifact_run_dir / "inputs/capacity_policy.json")}
+    if all(inputs.get(name) == value for name, value in required.items()):
+        return
+    inputs.update(required)
+    write_json_atomic(session.run_config, config)
+
+
 def _execute(session: RunSession, *, study: str, script: Path, request_path: Path,
              request_record: Mapping[str, Any], arguments: Mapping[str, Any],
              limits: Mapping[str, Any], source_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -205,19 +319,39 @@ def _execute(session: RunSession, *, study: str, script: Path, request_path: Pat
     records = [file_record(script, "required_evidence"), request_record,
                file_record(package, "required_evidence"), *source_records]
     unique = list({str(Path(record["path"]).resolve()): record for record in records}.values())
+    process_failure = None
     try:
-        session.run_process(_OPERATION, executable=session.context.powershell_executable,
-            arguments=["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
-                       "-PackagePath", str(package)],
-            role="GATE", stage="theory_compute", limits=limits, immutable_input_records=unique)
+        try:
+            session.run_process(_OPERATION, executable=session.context.powershell_executable,
+                arguments=["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
+                           "-PackagePath", str(package)],
+                role="GATE", stage="theory_compute", limits=limits, immutable_input_records=unique)
+        except BaseException as failure:
+            process_failure = failure
+            raise
+        finally:
+            try:
+                _restore_owner_inputs(session)
+            except BaseException as secondary:
+                if process_failure is None:
+                    raise
+                process_failure.add_note(f"MR owner input restoration failed: {secondary!r}")
         summary_path = session.artifact_run_dir / "summary.json"
         summary = _read(summary_path)
-        if not isinstance(summary, dict) or summary.get("status") != "success":
-            raise ValueError("MR scientific action did not publish its success summary")
+        if not isinstance(summary, dict) or not isinstance(summary.get("status"), str) or not summary["status"]:
+            raise ValueError("MR scientific action did not publish its terminal scientific summary")
+        if summary["status"] != "success":
+            summary = dict(summary, scientific_status=summary["status"])
         outputs = _declare_payload(session)
         return dict(status="success", summary=summary, output_paths=outputs,
             required_output_paths=[summary_path], retention_preserve_paths=[], manifest_extra_fields={})
     except BaseException as failure:
+        if failure is process_failure:
+            for stream in ("stdout", "stderr"):
+                log = session.artifact_run_dir / f"logs/operation_0001.{stream}.log"
+                if log.is_file():
+                    failure.add_note(f"MR action {stream}: " + log.read_text(
+                        encoding="utf-8", errors="replace")[-4000:])
         try:
             failure.failure_output_paths = _declare_payload(session)
         except BaseException as secondary:
@@ -246,7 +380,7 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
         request = _request(request_path)
         arguments = request["arguments"]
         _validate_required_inputs(study, arguments)
-        source_records = _source_records(guards, arguments)
+        source_records = _study_source_records(guards, study, arguments)
         stage, policy = read_stage_policy(context, "mr_" + study)
         committed = request.get("committed_new_bytes", stage["limits"]["transient_run_directory_bytes"])
         if committed > stage["limits"]["transient_run_directory_bytes"]:
@@ -270,7 +404,8 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
                                          budget=committed) as scope:
                 try:
                     result = run_managed_stage(context, artifact_store=artifact_store,
-                        descriptor=dict(project=_PROJECT, mode=mode, software=["Python 3.11", "SciPy"]),
+                        descriptor=dict(project=_PROJECT, mode=mode,
+                            software=["Python 3.11", "SciPy"] if study in _SCIPY_STUDIES else ["Python 3.11"]),
                         run_id=run_id, payload=dict(workflow=mode, study=study),
                         committed_new_bytes=committed,
                         commitment_inputs=[policy, request_record, file_record(script, "required_evidence"), *source_records],
