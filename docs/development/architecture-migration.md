@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 共享旧 workflow finalizer 退役（主线整合候选）
+
+Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_artifact_workflow.ps1`、`execution.owner.resume_finalization` 及 runtime 注册，保留通用 `run_managed_stage`。仍有效的原 action 缺失／篡改、零科学重放、成功／失败恢复、writer／lock、容量 hold 和清理断言迁入 Store 测试；通用复制 helper 独立为 `test_support/source_copy.py`，未误删其他科学 fixture。五套仅镜像旧 owner 的测试随实现删除。
+
+主线 Store recovery 首轮118项为110 PASS、8个真实进程子例 FAIL，原因分别为裸跑无继承父租约及第一次公共父预算1核/384 MiB小于子合同2核/2 GiB；正常 GATE fixture 父预算下5个所属方法／全部子例 PASS（48.035s），未改生产或子预算。依赖／COMSOL／identity／retention／完整 Changed-selection 166/166 PASS（1113.146s）。日志 `finalizer-store-recovery-main-f821d326.log`、`finalizer-observed-public-gate*.log`、`finalizer-routes-main-f821d326.log`。CLOC 2.10 `7e1f62c3→f821d326`：total files -5、code -2460，production code -1098，tests files -4、code -1362，unclassified=0；详见 `finalizer-retirement-main-cloc.log`。旧 no-Store capacity／maintenance／GC 与 field-worker 等残余仍待后续消费者清零；无商业 native、完整门禁或双安装。
+
 ### C7 最小 native 验收输入盘点（未执行）
 
 只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
