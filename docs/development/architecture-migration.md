@@ -574,6 +574,12 @@ Agent 11 的 `1ea529ae`／主线 `0dfbdf11` 修复前项四组真实失败：IP�
 
 `7ddde671` 补齐直接 tracking 消费者：公开操作只在实际存在复用碰撞生产者时保护对应 FieldBundle，不再把 `None` 送入 `guard_native_source`；测试显式使用 ArtifactStore，不改生产回退。`test_ip_mr_tracking_producer_admission` 2/2 PASS（306.580s），含无复用碰撞引用的完整公开跟踪与真实生成 Lua／进程边界；静态世界7项在前序组合运行全部通过。第一次组合回归的缺 Store ERROR 和第二次空引用 ERROR 均保留，未计为通过。日志 `ipmr-tracking-source-guard-worktree-r2.log`；CLOC 2.10 `cc0eab89→7ddde671` total／production／tests code +3／+1／+2，unclassified=0，见 `ipmr-tracking-source-guard-worktree-cloc.log`。无商业 native、完整门禁或双安装声明。
 
+### C3 OA Candidate/radial Store 接管（主线整合候选）
+
+Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
+
+主线 Candidate 82/82 PASS（2255.047s），radial＋因果66/66 PASS（1274.320s），manifest/campaign/install20/20 PASS（17.822s），共168个唯一直接用例、0 skip。覆盖成功／失败／中断、whole-unit replay、failed-parent、缺件／篡改、重复 run、stage／父发布恢复及父字节不变；日志 `oa-candidate-main-400eddf5.log`、`oa-radial-causal-main-400eddf5.log`、`oa-residual-consumers-main-af2e27fd.log`。CLOC 2.10：首段 `6bd1b6de→400eddf5` total／production／tests code -32／+96／-128，残余段 `d1b938c5→af2e27fd` +61／+8／+53，unclassified=0；见 `oa-candidate-store-main-cloc.log`、`oa-residual-consumers-main-cloc.log`。OA diagnostics 与 changed-export 旧来源解析仍由 Agent 16 后续处理；未运行商业 native、GUI/CAD、完整门禁或双安装。
+
 ### C3 MR Store 纵切整合（候选，剩余 owner 另列）
 
 Agent 18 的 `f89ac74a`／主线 `b39d9c81` 把 condition 的 prism coverage/continuation 变成同一父 Store 内的 nested stages，删除两个独立入口及 native-corridor runtime 的旧容量写入／续租。`1fdc3937`／`7e0a227c` 再把 candidate chain 纳入 condition Store，删除 source-z 独立 owner；候选失败阻止 finalize，原 logical child ID、历史 flight 分析和动态来源 OS guard 保留。Agent 22 的 `0f47e307`／`268af4b7` 将 mirror L0/L1、exact-K、dual-Stripe 与 target chain 接到 `mr_study_store`，科学 PowerShell 仅作 action，旧 target 独立入口删除。`62f9a498`／`74ce328a` 最后移除 downstream 对已删除退休 wrapper 的调用及 ledger rotation，只保留历史收据只读验证；live payload 仍由原 owner 持有，不能借本纵切冒称 workpoint Store 已迁完。
