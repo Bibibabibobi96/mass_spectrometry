@@ -314,6 +314,8 @@ $outRun=Invoke-StoreAnalysis $childId (Join-Path $parent.artifact_run_dir 'run_m
 $out=Get-Content (Join-Path $outRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
 if($out.status-ne'success'-or-not$out.writers_stopped){throw 'analysis child did not finalize'}
 $summary=Get-Content (Join-Path $outRun 'summary.json') -Raw|ConvertFrom-Json
+$childConfig=Get-Content (Join-Path $outRun 'run_config.json') -Raw|ConvertFrom-Json
+if($childConfig.artifact_retention.class-cne'compact'-or$null-ne$childConfig.artifact_retention.reason){throw 'interface analysis retention differs'}
 if($summary.gui_verified-or$summary.parent_request_completed-or$summary.new_solve_calls-ne0-or$summary.scientific_result-cne'NOT_EVALUATED'){throw 'analysis overclaimed parent/GUI/scientific completion'}
 $completion=Get-Content (Join-Path $outRun 'results/store_worker_completion.json') -Raw|ConvertFrom-Json
 if($completion.writer_completion.operations.Count-ne1-or$completion.writer_completion.operations[0].observation.process_id-le0){throw 'actual analysis process fact missing'}

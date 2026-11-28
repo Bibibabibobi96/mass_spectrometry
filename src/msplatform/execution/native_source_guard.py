@@ -80,8 +80,9 @@ class _OaFailedHistoricalRun(_HistoricalRun):
 
 
 @contextmanager
-def guard_historical_run(manifest_record: Mapping[str, Any], *, expected_project: str, expected_mode: str):
-    """Open one explicitly identified successful historical run without its old owner."""
+def guard_historical_run(manifest_record: Mapping[str, Any], *, expected_project: str, expected_mode: str,
+                         stopped_receipt_record: Mapping[str, Any] | None = None):
+    """Open a successful run or a receipt-bound stopped checkpoint without its old owner."""
     from msplatform.io.manifest_records import require_completed_terminal_publication
     record = validate_file_record(manifest_record, "historical run manifest")
     path = record_path(record)
@@ -92,12 +93,32 @@ def guard_historical_run(manifest_record: Mapping[str, Any], *, expected_project
         stack.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
         require_completed_terminal_publication(path)
         manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+        status = manifest.get("status") if isinstance(manifest, dict) else None
         if (not isinstance(manifest, dict) or manifest.get("schema_version") not in (1, 2)
-                or manifest.get("role") != "simulation_run_manifest" or manifest.get("status") != "success"
+                or manifest.get("role") != "simulation_run_manifest"
+                or (status != "success" and stopped_receipt_record is None)
+                or (status != "checkpoint" and stopped_receipt_record is not None)
                 or manifest.get("project") != expected_project or manifest.get("mode") != expected_mode
                 or manifest.get("run_id") != root.name):
             raise ValueError("historical run terminal identity differs")
-        config_record = validate_file_record(manifest.get("run_config"), "historical run config")
+        config_record = manifest.get("run_config")
+        if stopped_receipt_record is not None:
+            stopped_record = validate_file_record(stopped_receipt_record, "historical stopped receipt")
+            stopped_path = record_path(stopped_record)
+            stack.enter_context(guarded_file_identity(stopped_path, expected_bytes=stopped_record["bytes"],
+                                                       expected_sha256=stopped_record["sha256"]))
+            stopped = json.loads(stopped_path.read_text(encoding="utf-8-sig"))
+            owner = stopped.get("ledger_entry", {})
+            if (stopped.get("schema_version") != 1 or stopped.get("role") != "run_capacity_lifecycle_receipt"
+                    or stopped.get("action") != "seal_stopped_payload" or stopped.get("status") != "ready"
+                    or stopped.get("run_status") != "checkpoint"
+                    or Path(stopped.get("run_directory", "")).resolve() != root
+                    or stopped.get("continuation") != "new_run_required"
+                    or owner.get("status") != "ready" or owner.get("class") != "rebuildable_payload"
+                    or owner.get("pin") is not True):
+                raise ValueError("checkpoint source stopped payload receipt differs")
+            config_record = stopped.get("run_config")
+        config_record = validate_file_record(config_record, "historical run config")
         config_path = record_path(config_record, base_dir=root)
         if config_path != root / "run_config.json":
             raise ValueError("historical run configuration path differs")

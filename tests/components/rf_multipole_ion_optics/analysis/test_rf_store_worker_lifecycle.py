@@ -84,6 +84,79 @@ if($Fail){exit 1}
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows process ownership required")
 class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
+    def test_legacy_stopped_source_uses_current_guard_not_old_lifecycle(self):
+        from msplatform.execution.native_source_guard import guard_historical_run as real_guard
+        parent = self.root / "legacy-parent" / "20261031_230000__test__python__interface-parent"
+        parent.mkdir(parents=True)
+        science = parent / "inputs/science.json"
+        science.parent.mkdir()
+        science.write_text('{"frozen":true}', encoding="utf-8")
+        config = parent / "run_config.json"
+        config.write_text(json.dumps(dict(run_id=parent.name, project="rf_multipole_ion_optics",
+            mode="transport_interface_readiness", inputs={"science": str(science)})), encoding="utf-8")
+        manifest = parent / "run_manifest.json"
+        manifest.write_text(json.dumps(dict(schema_version=2, role="simulation_run_manifest", status="checkpoint",
+            run_id=parent.name, project="rf_multipole_ion_optics", mode="transport_interface_readiness",
+            run_config=transport.file_record(config), inputs={"science": transport.file_record(science)}, outputs=[])),
+            encoding="utf-8")
+        stopped = self.root / "stopped.json"
+        stopped.write_text(json.dumps(dict(schema_version=1, role="run_capacity_lifecycle_receipt",
+            action="seal_stopped_payload", status="ready", run_status="checkpoint",
+            run_directory=str(parent), continuation="new_run_required",
+            run_config=transport.file_record(config),
+            ledger_entry=dict(status="ready", **{"class": "rebuildable_payload"}, pin=True))), encoding="utf-8")
+        original_stopped = stopped.read_bytes()
+        limits = self.root / "limits.json"
+        limits.write_text(json.dumps(dict(wall_clock_seconds=60, transient_run_directory_bytes=16777216,
+            process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1073741824)), encoding="utf-8")
+        run_id = "20261128_120007__analysis__python__interface"
+        arguments = ["-RunId", run_id, "-LimitsPath", str(limits), "-ParentManifestPath", str(manifest),
+                     "-StoppedReceiptPath", str(stopped)]
+        with (patch("msplatform.execution.run_capacity_lifecycle.resolve_consumed_run_capacity_owner",
+                    side_effect=AssertionError("retired lifecycle owner was called")),
+              patch.object(transport, "guard_historical_run", side_effect=real_guard) as guard,
+              patch.object(transport, "run_managed_stage", return_value={"status": "success"}) as owner):
+            def verify_owner(_context, **kwargs):
+                self.assertEqual(kwargs["run_id"], run_id)
+                with self.assertRaises(PermissionError):
+                    stopped.unlink()
+                with self.assertRaises(PermissionError):
+                    config.unlink()
+                return {"status": "success"}
+            owner.side_effect = verify_owner
+            result = transport.run_workflow("interface-comsol", arguments,
+                context=self.context, artifact_store=self.store)
+            self.assertEqual(result["status"], "success")
+            self.assertEqual(guard.call_count, 1)
+            stopped.write_text(json.dumps(dict(json.loads(original_stopped),
+                run_directory=str(self.root / "different-owner"))), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "checkpoint source stopped payload receipt differs"):
+                transport.run_workflow("interface-comsol", arguments,
+                    context=self.context, artifact_store=self.store)
+            self.assertEqual(owner.call_count, 1)
+        stopped.write_bytes(original_stopped)
+        stopped_record = transport.file_record(stopped)
+        stopped.write_bytes(b"tampered")
+        with self.assertRaises((ValueError, OSError)):
+            with real_guard(transport.file_record(manifest), expected_project="rf_multipole_ion_optics",
+                            expected_mode="transport_interface_readiness", stopped_receipt_record=stopped_record):
+                pass
+
+    def test_interface_analysis_retention_is_compact_and_native_retention_is_review(self):
+        limits = self.root / "limits.json"
+        limits.write_text("{}", encoding="utf-8")
+        parent = self.root / "parent.json"
+        parent.write_text("{}", encoding="utf-8")
+        common = ["-LimitsPath", str(limits)]
+        retention, commitments = transport._retention("interface-comsol",
+            [*common, "-ParentManifestPath", str(parent)], self.context)
+        self.assertEqual(retention, dict(policy_version=1, **{"class": "compact"}, reason=None))
+        self.assertEqual(commitments[-1]["path"], str(limits))
+        native, native_commitments = transport._retention("interface-comsol", common, self.context)
+        self.assertEqual(native["class"], "solver_review")
+        self.assertIsNotNone(native["reason"])
+        self.assertEqual(native_commitments[-1]["path"], str(limits))
+
     def test_success_binds_real_process_and_releases_store_controls(self):
         run_id = "20261128_120000__sim__comsol__rf-store-success"
         result = self.run_worker(run_id)

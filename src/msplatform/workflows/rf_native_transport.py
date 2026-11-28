@@ -22,6 +22,7 @@ from msplatform.execution.owner import (
     run_managed_stage,
     validate_writer_completion,
 )
+from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
@@ -167,13 +168,11 @@ def _retention(workflow: str, arguments: Sequence[str],
                 commitment.append(file_record(Path(budget_path), "required_evidence"))
         return retention, commitment
     if workflow == "interface-comsol":
-        retention = dict(policy_version=1, **{"class": "solver_review"},
-            reason="Retain completed native solution and GUI observations for review and zero-Compute analysis recovery.")
+        analyzing = _option(arguments, "-ParentManifestPath") is not None
+        retention = dict(policy_version=1, **{"class": "compact" if analyzing else "solver_review"},
+            reason=None if analyzing else "Retain completed native solution and GUI observations for review and zero-Compute analysis recovery.")
         commitment.append(file_record(Path(_option(arguments, "-LimitsPath") or ""), "required_evidence"))
         return retention, commitment
-    if workflow == "interface-comsol" and _option(arguments, "-ParentManifestPath") is not None:
-        commitment.append(file_record(Path(_option(arguments, "-LimitsPath") or ""), "required_evidence"))
-        return dict(policy_version=1, **{"class": "compact"}, reason=None), commitment
     action = {"interface-simion": "rf_interface_simion", "mass-filter-simion": "rf_mass_filter_simion",
               "cross-solver": "rf_cross_solver_analysis", "campaign-analysis": "rf_campaign_analysis"}[workflow]
     stage, record = _stage_policy(context, action)
@@ -464,13 +463,14 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
         mode = _json(Path(_option(arguments, "-PlanPath") or ""))["mode"]
     parent_manifest = _option(arguments, "-ParentManifestPath")
     stopped_receipt = _option(arguments, "-StoppedReceiptPath")
-    if (parent_manifest and stopped_receipt and not Path(parent_manifest).resolve().is_relative_to(
-            artifact_store.root / "assets" / "native_stage")):
-        from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
-        resolve_consumed_run_capacity_owner(file_record(Path(parent_manifest), "required_evidence"),
-            consumer_artifact_root=artifact_store.root,
-            stopped_receipt_record=file_record(Path(stopped_receipt), "required_evidence"))
-    return run_managed_stage(context, artifact_store=artifact_store,
+    with ExitStack() as source_guards:
+        if (parent_manifest and stopped_receipt and not Path(parent_manifest).resolve().is_relative_to(
+                artifact_store.root / "assets" / "native_stage")):
+            source_guards.enter_context(guard_historical_run(
+                file_record(Path(parent_manifest), "required_evidence"),
+                expected_project="rf_multipole_ion_optics", expected_mode=selected["mode"],
+                stopped_receipt_record=file_record(Path(stopped_receipt), "required_evidence")))
+        return run_managed_stage(context, artifact_store=artifact_store,
         descriptor=dict(project="rf_multipole_ion_optics", mode=mode, software=selected["software"]),
         run_id=run_id, payload=dict(workflow=workflow, arguments=list(arguments)),
         committed_new_bytes=limits["transient_run_directory_bytes"], commitment_inputs=commitments,

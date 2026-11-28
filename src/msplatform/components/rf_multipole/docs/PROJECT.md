@@ -12,6 +12,9 @@ manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有�
 旧 `project_transport_launcher_support.ps1` 已删除，五 worker 不再调用 `New-RunPackage`、capacity session 或私有
 finalization／recovery。campaign 的只读状态、diff 和 dry-run 保留直接检查，实际执行经 `campaign` 子命令；
 campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-solver`。这些变化不重写历史 owner 证据。
+legacy checkpoint 的 `ParentManifestPath + StoppedReceiptPath` 现由 `guard_historical_run` 持有 manifest、停止收据和
+run config 的精确只读身份，不再调用 `resolve_consumed_run_capacity_owner`；伪造或不匹配收据在进入科学 worker 前拒绝。
+interface 正常 native 保留 `solver_review`，AnalyzeOnly 后继显式使用 `compact`，与本次仅有的小型分析载荷一致。
 
 迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
 field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。真实 COMSOL／SIMION、GUI/CAD
@@ -24,6 +27,9 @@ interface 全链最终 90.371 秒通过；COMSOL 分析成功/resume 107.844 秒
 两项 190.834 秒、冷提取 21.355 秒分别通过。RF 全资源 PowerShell parser、改动 Python Ruff、profile JSON 和 scoped
 diff 检查通过。未运行完整 Changed、商业 COMSOL/SIMION native、GUI/CAD 或 Formal；早期失败和中断日志不记为通过，
 仅由上述最终定向结果闭合其对应路径。
+后续 stopped-source/retention 复核新增 2 项防回归通过：旧 lifecycle 调用即失败的反证、真实 guard 的删除/篡改拒绝、
+compact/review 分支。interface 实际消费者 97.693 秒通过，finite 分析续用 118.131 秒通过，SIMION 负结果续算 6.442 秒通过；
+现有成功 historical guard 另以 0.081 秒复验。未扩大为完整 Changed 或商业 native 验收。
 
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 
