@@ -584,6 +584,12 @@ Agent 18 的 `f89ac74a`／主线 `b39d9c81` 把 condition 的 prism coverage/con
 
 仍未关闭：workpoint 自有 package/capacity/finalizer、COMSOL/SIMION field providers、screening/source publication，以及 PA-cache 的 qualification/response-bank 和残余 writer；对应 Agent 18／24 正在后续提交中处理。本纵切无完整门禁或双安装，不把前段14个证据 skip 或3个原生 skip 写成执行通过。
 
+### C3 PA cache 与 coarse-raw Store 纵切（候选）
+
+Agent 24 的 `218232ed`／主线 `6c54d230` 新增 schema-3 Store PA family cache，以科学身份和精确 member namespace 绑定独立 slot、claims/pins、原子发布、恢复、物化及 GC；原生重开 receipt/log 随 family 保存。coarse-raw 使用 `standalone_native_store`＋`run_managed_stage`，保留 GEM、原生验证、独立 fallback 身份、host lease 与长 PA 公共复制，不再自建 package/capacity/finalizer。
+
+主线 PA cache＋native runner 159/159 PASS（114.194s），覆盖真实 PowerShell managed-stage raw/fallback 资产、第二次零新增 native、missing/tamper、claim/pin GC 排除、独立 slot、发布恢复及冷读；日志 `pa-cache-coarse-main-6c54d230.log`。CLOC 2.10 `a1c5faa8→6c54d230` total／production／tests code +524／+360／+164，unclassified=0，见 `pa-cache-coarse-main-cloc.log`。qualification/response-bank、field-worker/build-formal 等旧 writer 尚未退出，Agent 24 后续提交继续；无商业 SIMION、完整门禁或双安装。
+
 ### C3 IP GUI replay Store 接管（主线整合候选）
 
 Agent 21 的 `a5687340`／主线 `63c254fb` 新增 `workflows.ion_processor.gui_replay` 的 prepare/finalize/recover-stage/recover-publication，删除 `ip_prepare_gui_replay.ps1`、`ip_finalize_gui_replay.ps1` 及 functional 旧旁路。准备发布不可变 Store stage；人工 Load/Fly 仅在独立可写副本，finalize 在停止写入及 OS source guard 下以新 run ID 发布终态，不修改准备资产或 baseline。原生 GEM→Refine→IOB→场查询仍在科学专用资源，4 GiB 查询准入、原比较和只读 `verify_retirement` 保留。
