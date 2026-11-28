@@ -44,7 +44,9 @@ campaign表、串行失败和历史语义不变。共享manifest-policy回归改
 installed-path探针直接验证`store_execution`和radial Store入口；已删除私有生命周期的三个残留引用全部闭合。
 相关直接验证为manifest-policy 3项、campaign 16项和installed-path 1项通过，未启动商业native。
 
-2026-11-29：Candidate后处理父选择不再查询`run_capacity_lifecycle`或旧容量owner。旧成功/失败来源及Store native-stage来源分别沿现有只读guard认证，saved-model最终保存完成复用historical detector extraction的公共校验；四阶段`cold_selection`/`csv_selection`形状、changed-export零重求解冷提取、PA handoff和父字节保护保持。后处理14项通过；因果/历史组合轮15项通过，另1项因测试期间继续修改冻结源码而拒绝，需在静止源码上定向复验。未运行商业native。
+2026-11-29：Candidate后处理父选择不再查询`run_capacity_lifecycle`或旧容量owner。旧成功/失败来源及Store native-stage来源分别沿现有只读guard认证，saved-model最终保存完成复用historical detector extraction的公共校验；四阶段`cold_selection`/`csv_selection`形状、changed-export零重求解冷提取、PA handoff和父字节保护保持。后处理14项通过；因果/历史组合轮15项通过，另1项因测试期间继续修改冻结源码而拒绝，后在静止源码上定向复验通过。未运行商业native。
+
+2026-11-29：Formal cross-solver诊断的profile-backed saved-asset导出和比较改由`msplatform.workflows.oa_formal_diagnostics`经ArtifactStore拥有。原3个COMSOL saved-MPH导出、2个SIMION导出、粒子配对和3个比较器保持；Formal/source由原只读guard保护，PowerShell只运输显式Store、HostContext和预算。软件fixture实际运行3个比较器并核对Store身份和父字节，未启动商业COMSOL/SIMION。
 
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real

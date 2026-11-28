@@ -359,8 +359,8 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 
 跨求解器诊断入口为
 [`run_cross_solver_diagnostics.ps1`](../../../workflows/resources/run_cross_solver_diagnostics.ps1)。
-它只读当前Formal资产，在独立run中冻结身份后调用求解器适配器；本目录算法不直接启动商业软件。
-诊断PASS只说明导出、配对、分析和manifest成功，不代表场或轨迹等价。
+它只读当前Formal资产，通过 `msplatform.workflows.oa_formal_diagnostics` 在 ArtifactStore 受管运行中冻结身份后调用相同求解器适配器；本目录算法不直接启动商业软件。
+诊断PASS只说明saved-asset导出、配对、分析和Store发布成功，不代表场或轨迹等价。
 
 ## 门禁与维护
 

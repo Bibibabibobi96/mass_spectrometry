@@ -107,7 +107,11 @@
         "simulation_results",
         "validation_report"
       ],
-      "required_bindings": [],
+      "required_bindings": [
+        "store_root",
+        "host_context",
+        "reserve_bytes"
+      ],
       "steps": [
         {
           "step_id": "geometry_contract_verification",
@@ -125,16 +129,26 @@
           "run_id_template": "{timestamp}__analysis__cross__formal-diagnostics",
           "arguments": [
             "-RunId",
-            "{run_id}"
+            "{run_id}",
+            "-StoreRoot",
+            "{store_root}",
+            "-HostContext",
+            "{host_context}",
+            "-ReserveBytes",
+            "{reserve_bytes}"
           ]
         }
       ],
       "limitations": [
-        "Checks the existing geometry contract and runs the separately identified cross-solver diagnostic.",
-        "Does not publish assets, assign scientific qualification, or synthesize geometry.",
+        "Checks the existing geometry contract and runs the separately identified Store-managed cross-solver diagnostic.",
+        "Publishes diagnostic evidence only; does not publish Formal assets, assign scientific qualification, or synthesize geometry.",
         "Reference analysis is a separate explicit-root verification; diagnostic success does not establish field or trajectory equivalence."
       ],
-      "binding_types": {},
+      "binding_types": {
+        "store_root": "directory",
+        "host_context": "file",
+        "reserve_bytes": "integer"
+      },
       "purpose": "existing_asset_validation",
       "action": "validate",
       "tools": [

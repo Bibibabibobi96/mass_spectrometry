@@ -43,6 +43,8 @@ NATIVE_RESOURCES = frozenset({
     "candidate_field.m",
     "classify_corridor_conductor_voltage.m",
     "export_corridor_scalar_field.m",
+    "export_axis_field_profiles.m", "export_selected_particle_trajectories.m",
+    "export_accelerator_vector_field_samples.m",
     "oatof_build_accelerator_geometry.m",
     "update_corridor_workpoint_voltages.m",
     "run_paired_accelerator_pulse.m", "oatof_read_cartesian_release.m", "oatof_cpt_solver_policy.m",
