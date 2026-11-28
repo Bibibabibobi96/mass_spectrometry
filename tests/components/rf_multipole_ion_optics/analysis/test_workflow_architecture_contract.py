@@ -722,6 +722,25 @@ Get-Content $specification.stdout|Write-Output
         )
         self.assertEqual(simion_numerics["simion_cell_mm"], gem_cell)
 
+    def test_remaining_rf_standalone_workers_use_store_lifecycle(self) -> None:
+        for relative in (
+            "run_comparison.ps1",
+            "run_mass_filter_comsol.ps1",
+            "compare_responses.ps1",
+            "compare_cross_solver.ps1",
+        ):
+            source = _read(REPO_ROOT / "src/msplatform/workflows/resources" / relative)
+            self.assertIn("New-RfStoreWorkerPackage", source)
+            self.assertIn("Write-RfStoreWorkerCompletion", source)
+            for retired in (
+                "New-RunPackage",
+                "Apply-RunArtifactRetention",
+                "Write-VerifiedRunManifest",
+                "Complete-FailedRun",
+                "Enter-ArtifactWorkflowCapacitySession",
+            ):
+                self.assertNotIn(retired, source, relative)
+
     def test_runners_use_shared_run_lifecycle(self) -> None:
         for runner_path in DEDICATED_RUNNERS:
             source = _read(runner_path)

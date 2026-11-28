@@ -42,6 +42,12 @@ _WORKFLOWS = {
                              role="SIMION", stage="prepare", software=["SIMION 2020", "Python 3.11"]),
     "mass-filter-simion": dict(script="run_mass_filter_simion.ps1", mode="mass_filter_reference",
                                role="SIMION", stage="prepare", software=["SIMION 2020", "Python 3.11"]),
+    "mass-filter-comsol": dict(script="run_mass_filter_comsol.ps1", mode="mass_filter_reference",
+                               role="COMSOL", stage="solver", software=["COMSOL 6.4", "MATLAB R2025b", "Python 3.11"]),
+    "convergence-comparison": dict(script="run_comparison.ps1", mode="same_solver_numerical_convergence",
+                                   role="GATE", stage="postprocess", software=["Python 3.11"]),
+    "response-comparison": dict(script="compare_responses.ps1", mode="mass_filter_reference",
+                                role="GATE", stage="postprocess", software=["Python 3.11"]),
     "cross-solver": dict(script="compare_cross_solver.ps1", mode="transport_interface_readiness_cross_solver_comparison",
                          role="GATE", stage="postprocess", software=["COMSOL 6.4", "SIMION 2020", "Python 3.11"]),
     "campaign-analysis": dict(script="run_rf_campaign_analysis.ps1", mode="multipole_campaign_analysis",
@@ -53,6 +59,8 @@ _FILE_OPTIONS = {
     "-SolverNumericsContractPath", "-InterfaceContractPath", "-ScientificModePath",
     "-LayoutTemplateRegistryPath", "-SourceIonPath", "-LimitsPath", "-ParentManifestPath",
     "-StoppedReceiptPath", "-ContinuationPredecessorManifestPath", "-NativeFieldRunPath",
+    "-BaselineManifestPath", "-RefinedManifestPath", "-ComsolManifestPath", "-SimionManifestPath", "-L1ManifestPath",
+    "-ReferenceComsolManifestPath",
     "-EngineeringBudgetPath", "-OfficialSolverNumericsContractPath", "-PlanPath", "-PreflightPath",
 }
 _DEPLOYMENT_OPTIONS = {"--workspace", "--execution-environment", "--environment-profile", "--artifact-root"}
@@ -84,11 +92,19 @@ def _required_run_id(workflow: str, arguments: Sequence[str]) -> str:
         "interface-comsol": "rf-transport__interface-readiness",
         "interface-simion": "rf-transport__interface-readiness",
         "mass-filter-simion": "mass-filter__n700",
+        "mass-filter-comsol": "mass-filter__rf-dc-scan",
+        "convergence-comparison": "rf-time-convergence",
+        "response-comparison": "rf-mass-filter-response-comparison",
         "cross-solver": "rf-transport__interface-readiness",
         "campaign-analysis": "rf-campaign-analysis",
     }[workflow]
     if workflow == "campaign-analysis":
         return datetime.now().strftime("%Y%m%d_%H%M%S__analysis__python__rf-campaign-analysis")
+    if workflow == "convergence-comparison":
+        solver = (_option(arguments, "-Solver") or "simion").lower()
+        return datetime.now().strftime(f"%Y%m%d_%H%M%S__analysis__python__rf-{solver}-time-convergence")
+    if workflow == "response-comparison":
+        return datetime.now().strftime("%Y%m%d_%H%M%S__analysis__python__rf-mass-filter-response-comparison")
     if workflow == "cross-solver":
         return datetime.now().strftime("%Y%m%d_%H%M%S__analysis__cross__rf-transport__interface-readiness")
     scope = "comsol" if workflow.endswith("comsol") else "simion"
@@ -174,6 +190,8 @@ def _retention(workflow: str, arguments: Sequence[str],
         commitment.append(file_record(Path(_option(arguments, "-LimitsPath") or ""), "required_evidence"))
         return retention, commitment
     action = {"interface-simion": "rf_interface_simion", "mass-filter-simion": "rf_mass_filter_simion",
+              "mass-filter-comsol": "rf_mass_filter_comsol", "convergence-comparison": "rf_same_solver_convergence",
+              "response-comparison": "rf_mass_response_comparison",
               "cross-solver": "rf_cross_solver_analysis", "campaign-analysis": "rf_campaign_analysis"}[workflow]
     stage, record = _stage_policy(context, action)
     commitment.append(record)
@@ -419,7 +437,7 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
     if workflow not in _WORKFLOWS:
         raise ValueError("Unknown RF Store workflow")
     selected = _WORKFLOWS[workflow]
-    if workflow.startswith("interface-") or workflow == "cross-solver":
+    if workflow.startswith("interface-") or workflow in {"cross-solver", "response-comparison"}:
         if _option(arguments, "-WorkspaceRoot") is None:
             arguments = [*arguments, "-WorkspaceRoot", str(context.workspace)]
         if _option(arguments, "-ArtifactRootPath") is None:
@@ -433,14 +451,22 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
               if workflow.startswith("finite-") else
               _limits_from_interface(arguments) if workflow == "interface-comsol" else
               _stage_policy(context, {"interface-simion": "rf_interface_simion",
-                  "mass-filter-simion": "rf_mass_filter_simion", "cross-solver": "rf_cross_solver_analysis",
+                  "mass-filter-simion": "rf_mass_filter_simion", "mass-filter-comsol": "rf_mass_filter_comsol",
+                  "convergence-comparison": "rf_same_solver_convergence", "response-comparison": "rf_mass_response_comparison",
+                  "cross-solver": "rf_cross_solver_analysis",
                   "campaign-analysis": "rf_campaign_analysis"}[workflow])[0]["limits"])
     retention, commitments = _retention(workflow, arguments, context)
     paths = _worker_paths(arguments)
-    for option in ("-ComsolRunId", "-SimionRunId", "-ReferenceComsolRunId"):
+    for option, manifest_option in {
+        "-ComsolRunId": "-ComsolManifestPath", "-SimionRunId": "-SimionManifestPath",
+        "-ReferenceComsolRunId": "-ReferenceComsolManifestPath", "-BaselineRunId": "-BaselineManifestPath",
+        "-RefinedRunId": "-RefinedManifestPath", "-L1RunId": "-L1ManifestPath",
+    }.items():
         stored = _store_manifest(artifact_store, _option(arguments, option))
         if stored is not None:
             paths.append(stored)
+            if workflow in {"cross-solver", "convergence-comparison", "response-comparison"}:
+                arguments = [*arguments, manifest_option, str(stored)]
     if workflow == "campaign-analysis":
         plan = _json(Path(_option(arguments, "-PlanPath") or ""))
         paths.extend(Path(source["run_manifest_path"]) for source in plan.get("sources", []))
@@ -451,7 +477,7 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
     script = script.resolve()
     if not script.is_file():
         raise FileNotFoundError(script)
-    operation = ("analysis" if workflow in {"cross-solver", "campaign-analysis"} or
+    operation = ("analysis" if workflow in {"cross-solver", "campaign-analysis", "convergence-comparison", "response-comparison"} or
                  "-analyzeonly" in {value.lower() for value in arguments} else "native_workflow")
     role, stage = ("GATE", "postprocess") if operation == "analysis" else (selected["role"], selected["stage"])
     mode = selected["mode"]

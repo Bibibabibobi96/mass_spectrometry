@@ -5,13 +5,16 @@ param(
     [Parameter(Mandatory = $true)][string]$WorkspaceRoot,
     [Parameter(Mandatory = $true)][string]$ArtifactRootPath,
     [string]$RunId = '',
-    [string]$PythonExe = ''
+    [string]$PythonExe = '',
+    [string]$ComsolManifestPath = '',
+    [string]$SimionManifestPath = '',
+    [string]$L1ManifestPath = '',
+    [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
-$repoRoot = $workspaceRoot
 $artifactRootPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRootPath)
 $python = if ($PythonExe) {
     [IO.Path]::GetFullPath($PythonExe)
@@ -23,35 +26,42 @@ $python = if ($PythonExe) {
 $packageRootText = & $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
 if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
 $packageRoot = (Resolve-Path -LiteralPath $packageRootText).Path
-. (Join-Path $packageRoot 'execution/resources/workspace_paths.ps1')
-$artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactRootPath -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-$sourceRoot = Split-Path -Parent $packageRoot
+$repoRoot=Split-Path -Parent $packageRoot
+$artifactRoot = [IO.Path]::GetFullPath($ArtifactRootPath)
+$sourceRoot = $repoRoot
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $packageRoot 'workflows/resources/analysis_run_lifecycle.ps1')
 . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$artifactRoot=[IO.Path]::GetFullPath($ArtifactRootPath)
+$ResultPath=[string]$storeRequest.result_path
 
 if ([string]::IsNullOrWhiteSpace($RunId)) {
     $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') +
         '__analysis__python__rf-mass-filter-response-comparison'
 }
 $software = @('Python 3.11')
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactRoot -RunId $RunId `
-    -Project 'rf_multipole_ion_optics' `
-    -Mode 'mass_filter_reference' -Software $software `
-    -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled
 $inputDir = $package.input_dir
 $resultDir = $package.result_dir
 $runConfigPath = $package.run_config
 $summaryPath = $package.summary
+$sourceGuards=[Collections.Generic.List[IDisposable]]::new()
 
 try {
     $sourceManifests = [ordered]@{
-        COMSOL = Join-Path $artifactRoot "runs\$ComsolRunId\run_manifest.json"
-        SIMION = Join-Path $artifactRoot "runs\$SimionRunId\run_manifest.json"
-        L1 = Join-Path $artifactRoot "runs\$L1RunId\run_manifest.json"
+        COMSOL = if($ComsolManifestPath){[IO.Path]::GetFullPath($ComsolManifestPath)}else{Join-Path $artifactRoot "runs\$ComsolRunId\run_manifest.json"}
+        SIMION = if($SimionManifestPath){[IO.Path]::GetFullPath($SimionManifestPath)}else{Join-Path $artifactRoot "runs\$SimionRunId\run_manifest.json"}
+        L1 = if($L1ManifestPath){[IO.Path]::GetFullPath($L1ManifestPath)}else{Join-Path $artifactRoot "runs\$L1RunId\run_manifest.json"}
+    }
+    foreach($manifest in $sourceManifests.Values){
+      $storeSourceRoot=[IO.Path]::GetFullPath((Join-Path $package.path_context.artifact_root 'assets\native_stage'))
+      if(-not ([IO.Path]::GetFullPath($manifest).StartsWith($storeSourceRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){
+        $sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory (Split-Path -Parent $manifest)))
+      }
     }
     $comsolClosure = Copy-PortableRunManifestClosure `
         -SourceManifest $sourceManifests.COMSOL `
@@ -207,8 +217,7 @@ try {
     }
 
     $frozenAnalysisSupport = Copy-VerifiedRunInput `
-        -Source (Join-Path $projectRoot `
-            'runtime\analysis_run_lifecycle.ps1') `
+        -Source (Join-Path $PSScriptRoot 'analysis_run_lifecycle.ps1') `
         -Destination (Join-Path $inputDir 'analysis_run_lifecycle.ps1')
     $frozenPythonSupport = Copy-VerifiedRunInput `
         -Source (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1') `
@@ -260,7 +269,7 @@ try {
         -RequiredModuleNames $requiredModules `
         -ForbiddenRoots @($repoRoot,$projectRoot) -ProbeOnly
     $runConfiguration = [ordered]@{
-        schema_version = 1
+        schema_version = 2
         role = 'rf_quadrupole_mass_filter_response_comparison_run_config'
         run_id = $RunId
         project = 'rf_multipole_ion_optics'
@@ -332,17 +341,19 @@ try {
         figure = 'results/mass-response__l0-l1-simion-comsol.png'
         claim_limit = [string]$report.claim_limit
     })
-    $retentionActions = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath
-    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath -Status success -Software $software `
-        -Outputs @($comparison,$metrics,$figure,$summaryPath,$retentionActions)
+    $summaryDocument=Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $summaryDocument `
+      -OutputPaths @($comparison,$metrics,$figure,$summaryPath) -RequiredOutputPaths @($comparison,$metrics,$figure,$summaryPath) `
+      -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
     "STATUS=PASS RUN_ID=$RunId DECISION=$($report.decision_status)"
 } catch {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath -Summary $summaryPath `
-        -SummaryRole `
-        'rf_quadrupole_mass_filter_response_comparison_summary' `
-        -Reason $_.Exception.Message -Software $software
+    $failure=$_
+    $failedSummary=@{schema_version=1;role='rf_quadrupole_mass_filter_response_comparison_summary';
+      status='failed';decision_status='NOT_EVALUATED';failure_reason=$failure.Exception.Message}
+    Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary $failedSummary `
+      -OutputPaths @((Get-ChildItem -LiteralPath $resultDir -File -ErrorAction SilentlyContinue|ForEach-Object FullName)) `
+      -RequiredOutputPaths @() -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true -OriginalFailure $failure
     throw
+} finally {
+    foreach($guard in $sourceGuards){$guard.Dispose()}
 }

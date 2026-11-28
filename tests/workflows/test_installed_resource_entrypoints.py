@@ -106,7 +106,8 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
             with self.subTest(entry=name):
                 result = self.invoke(
                     name,
-                    [*arguments, "-ArtifactRootPath", str(self.artifacts)],
+                    [*arguments, "-ArtifactRootPath", str(self.artifacts),
+                     "-StoreWorkerRequest", str(self.root / "unused-store-request.json")],
                 )
                 self.assert_boundary(result, "INSTALLED_COMPARISON_SUPPORT")
 

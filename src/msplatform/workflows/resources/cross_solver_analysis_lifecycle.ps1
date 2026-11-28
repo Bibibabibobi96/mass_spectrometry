@@ -1,18 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function New-CrossSolverAnalysisPackage {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot,
-        [Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$RunId,
-        [Parameter(Mandatory)][string]$PackageMode,[Parameter(Mandatory)][string[]]$Software
-    )
-    New-RunPackage -Python $Python -RepoRoot $RepoRoot -ArtifactRoot $ArtifactRoot `
-        -RunId $RunId -Project 'rf_multipole_ion_optics' -Mode $PackageMode -Software $Software `
-        -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled
-}
-
 function Assert-CrossSolverSourceManifest {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot,
@@ -28,18 +16,31 @@ function Get-CrossSolverSourcePair {
     param(
         [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$ComsolRunId,
-        [Parameter(Mandatory)][string]$SimionRunId
+        [Parameter(Mandatory)][string]$SimionRunId,[string]$ComsolManifestPath='',[string]$SimionManifestPath=''
     )
     $result=[ordered]@{}
-    foreach($entry in @([pscustomobject]@{Name='comsol';RunId=$ComsolRunId},
-        [pscustomobject]@{Name='simion';RunId=$SimionRunId})){
-        $run=Join-Path $ArtifactRoot "runs\$($entry.RunId)";$manifest=Join-Path $run 'run_manifest.json'
-        $manifestData=Assert-CrossSolverSourceManifest -Python $Python -RepoRoot $RepoRoot -Manifest $manifest
-        $configPath=[IO.Path]::GetFullPath([string]$manifestData.run_config.path)
-        $result[$entry.Name]=[pscustomobject]@{run=$run;manifest=$manifest;manifest_data=$manifestData;
-            config_path=$configPath;config=(Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json)}
+    try {
+        foreach($entry in @([pscustomobject]@{Name='comsol';RunId=$ComsolRunId},
+            [pscustomobject]@{Name='simion';RunId=$SimionRunId})){
+            $explicit=if($entry.Name-eq'comsol'){$ComsolManifestPath}else{$SimionManifestPath}
+            $run=if($explicit){Split-Path -Parent ([IO.Path]::GetFullPath($explicit))}else{Join-Path $ArtifactRoot "runs\$($entry.RunId)"}
+            $manifest=Join-Path $run 'run_manifest.json'
+            $storeSourceRoot=[IO.Path]::GetFullPath((Join-Path $ArtifactRoot 'assets\native_stage'))
+            $reader=if($run.StartsWith($storeSourceRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){
+                $null
+            }else{Enter-RunTerminalConsumptionGuard -RunDirectory $run}
+            try {
+                $manifestData=Assert-CrossSolverSourceManifest -Python $Python -RepoRoot $RepoRoot -Manifest $manifest
+                $configPath=[IO.Path]::GetFullPath([string]$manifestData.run_config.path)
+                $result[$entry.Name]=[pscustomobject]@{run=$run;manifest=$manifest;manifest_data=$manifestData;reader=$reader;
+                    config_path=$configPath;config=(Get-Content -LiteralPath $configPath -Raw -Encoding UTF8|ConvertFrom-Json)}
+            } catch {if($null-ne$reader){$reader.Dispose()};throw}
+        }
+        return [pscustomobject]$result
+    } catch {
+        foreach($source in $result.Values){if($null-ne$source.reader){$source.reader.Dispose()}}
+        throw
     }
-    [pscustomobject]$result
 }
 
 function Get-CrossSolverResolvedDrive {
@@ -149,20 +150,4 @@ function Invoke-CrossSolverAnalyzer {
     foreach($path in $RequiredOutputs){
         if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Cross-solver analyzer output is missing: $path"}
     }
-}
-
-function Complete-CrossSolverAnalysis {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)][string]$Python,[Parameter(Mandatory)][string]$RepoRoot,
-        [Parameter(Mandatory)][string]$RunConfig,[Parameter(Mandatory)][string]$Summary,
-        [Parameter(Mandatory)][object]$SummaryValue,[Parameter(Mandatory)][string[]]$Outputs,
-        [Parameter(Mandatory)][string[]]$Software,[Parameter(Mandatory)][string[]]$Logs
-    )
-    Write-RunJson -Path $Summary -Depth 10 -Value $SummaryValue
-    $retentionActions = Apply-RunArtifactRetention -Python $Python -RepoRoot $RepoRoot `
-        -RunConfig $RunConfig
-    Write-VerifiedRunManifest -Python $Python -RepoRoot $RepoRoot -RunConfig $RunConfig `
-        -Status success -Software $Software `
-        -Outputs ($Outputs+@($Summary)+$Logs+@($retentionActions))
 }

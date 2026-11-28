@@ -6,13 +6,14 @@ param(
     [Parameter(Mandatory = $true)][string]$RefinedRunId,
     [string]$RunId = '',
     [string]$ArtifactRootPath = '',
-    [string]$PythonExe = ''
+    [string]$PythonExe = '',
+    [string]$BaselineManifestPath = '',
+    [string]$RefinedManifestPath = '',
+    [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../components/rf_multipole')).Path
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $python = if ($PythonExe) {
     [IO.Path]::GetFullPath($PythonExe)
 } elseif ($env:SIMULATION_PYTHON_EXE) {
@@ -20,37 +21,42 @@ $python = if ($PythonExe) {
 } else {
     throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'
 }
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-$pathArguments = @{SourceRoot = $repoRoot; Python = $python}
-if ($ArtifactRootPath) {$pathArguments.ArtifactRoot = $ArtifactRootPath}
-$workspacePaths = Resolve-WorkspacePaths @pathArguments
-$artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
+$projectRoot=Join-Path $packageRoot 'components/rf_multipole'
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $PSScriptRoot 'analysis_run_lifecycle.ps1')
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_publication.ps1')
+. (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
+. (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$artifactRoot=if($ArtifactRootPath){[IO.Path]::GetFullPath($ArtifactRootPath)}else{[string]$package.path_context.artifact_root}
+$ResultPath=[string]$storeRequest.result_path
 
 if ([string]::IsNullOrWhiteSpace($RunId)) {
     $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') +
         "__analysis__python__rf-$($Solver.ToLower())-time-convergence"
 }
 $software = @('Python 3.11')
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactRoot -RunId $RunId `
-    -Project 'rf_multipole_ion_optics' `
-    -Mode 'same_solver_numerical_convergence' -Software $software `
-    -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled
 $inputDir = $package.input_dir
 $resultDir = $package.result_dir
 $runConfigPath = $package.run_config
 $summaryPath = $package.summary
 $decisionStatus = 'NOT_EVALUATED'
+$sourceGuards=[Collections.Generic.List[IDisposable]]::new()
 
 try {
-    $baselineRun = Join-Path $artifactRoot "runs\$BaselineRunId"
-    $refinedRun = Join-Path $artifactRoot "runs\$RefinedRunId"
-    $baselineManifest = Join-Path $baselineRun 'run_manifest.json'
-    $refinedManifest = Join-Path $refinedRun 'run_manifest.json'
+    $baselineManifest=if($BaselineManifestPath){[IO.Path]::GetFullPath($BaselineManifestPath)}else{Join-Path $artifactRoot "runs\$BaselineRunId\run_manifest.json"}
+    $refinedManifest=if($RefinedManifestPath){[IO.Path]::GetFullPath($RefinedManifestPath)}else{Join-Path $artifactRoot "runs\$RefinedRunId\run_manifest.json"}
+    foreach($manifest in @($baselineManifest,$refinedManifest)){
+      $storeSourceRoot=[IO.Path]::GetFullPath((Join-Path $package.path_context.artifact_root 'assets\native_stage'))
+      if(-not ([IO.Path]::GetFullPath($manifest).StartsWith($storeSourceRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){
+        $sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory (Split-Path -Parent $manifest)))
+      }
+    }
 
     $runtimeRoot = Join-Path $inputDir 'runtime'
     $runtimeFiles = Get-FrozenPythonPackageRelativePaths -SourceRoot $repoRoot -Python $python `
@@ -64,7 +70,7 @@ try {
             'src\msplatform\contracts\particle_count_policy.json'
         )
     $frozenPythonSupport = Copy-VerifiedRunInput `
-        -Source (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1') `
+        -Source (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1') `
         -Destination (Join-Path $inputDir 'frozen_python_package.ps1')
     $frozenPythonPackage = New-FrozenPythonPackage -Python $python `
         -SourceRoot $repoRoot -CodeRoot $runtimeRoot `
@@ -100,12 +106,11 @@ try {
             $frozenComsolNumerics
         ),
         @(
-            (Join-Path $repoRoot 'src\msplatform\contracts\particle_count_policy.json'),
+            (Join-Path $packageRoot 'contracts\particle_count_policy.json'),
             $frozenParticleCountPolicy
         ),
         @(
-            (Join-Path $projectRoot `
-                'runtime\analysis_run_lifecycle.ps1'),
+            (Join-Path $PSScriptRoot 'analysis_run_lifecycle.ps1'),
             $frozenAnalysisSupport
         )
     )) {
@@ -225,7 +230,7 @@ try {
         -Python $python -Package $frozenPythonPackage `
         -Module `
         'msplatform.workflows.rf_convergence_comparison' `
-        -Arguments @() -DistributionNames @('numpy') -RequiredModuleNames @(
+        -Arguments @('--help') -DistributionNames @('numpy') -RequiredModuleNames @(
             'msplatform.workflows.rf_convergence_comparison',
             'msplatform.analysis.particle_state_comparison',
             'msplatform.components.rf_multipole.particle_source_binding',
@@ -297,10 +302,11 @@ try {
         throw 'Same-solver numerical comparison report identity or status is invalid.'
     }
     $decisionStatus = [string]$report.status
+    $completionStatus = if ($decisionStatus -eq 'PASS') { 'success' } else { 'failed' }
     Write-RunJson -Path $summaryPath -Depth 12 -Value ([ordered]@{
         schema_version=2
         role='rf_quadrupole_same_solver_numerical_convergence_summary'
-        status='success'
+        status=$completionStatus
         execution_status='success'
         decision_status=$decisionStatus
         solver=$report.solver
@@ -311,18 +317,20 @@ try {
         comparison='results/same_solver_numerical_convergence.json'
         census='results/particle_event_census.csv'
     })
-    $retentionActions = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath
-    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath -Status success -Software $software `
-        -Outputs @($comparison,$census,$summaryPath,$retentionActions)
+    $summaryDocument=Get-Content -LiteralPath $summaryPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    Write-RfStoreWorkerCompletion -Request $storeRequest -Status $completionStatus -Summary $summaryDocument `
+      -OutputPaths @($comparison,$census,$summaryPath) -RequiredOutputPaths @($comparison,$census,$summaryPath) `
+      -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true
 } catch {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot `
-        -RunConfig $runConfigPath -Summary $summaryPath `
-        -SummaryRole `
-        'rf_quadrupole_same_solver_numerical_convergence_summary' `
-        -Reason $_.Exception.Message -Software $software
+    $failure=$_
+    $failedSummary=@{schema_version=2;role='rf_quadrupole_same_solver_numerical_convergence_summary';
+      status='failed';execution_status='failed';decision_status='NOT_EVALUATED';failure_reason=$failure.Exception.Message}
+    Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary $failedSummary `
+      -OutputPaths @((Get-ChildItem -LiteralPath $resultDir -File -ErrorAction SilentlyContinue|ForEach-Object FullName)) `
+      -RequiredOutputPaths @() -WriterCompletion @{operations=@();resource_releases=@()} -WritersStopped $true -OriginalFailure $failure
     throw
+} finally {
+    foreach($guard in $sourceGuards){$guard.Dispose()}
 }
 if ($decisionStatus -ne 'PASS') {
     throw "Same-solver numerical comparison completed with decision $decisionStatus."

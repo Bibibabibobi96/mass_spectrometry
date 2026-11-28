@@ -281,7 +281,8 @@ $ErrorActionPreference = 'Stop'
 $python = {_ps(Path(sys.executable).resolve())}
 $package = @{{python=$python}}
 $repoRoot = {_ps(active)}
-$projectRoot = Join-Path $repoRoot 'src/msplatform/components/rf_multipole'
+$packageRoot = Join-Path $repoRoot 'src/msplatform'
+$projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 $inputDir = {_ps(inputs)}
 $resultDir = {_ps(results)}
 $scanConfig = {_ps(scan)}
@@ -730,6 +731,7 @@ $ErrorActionPreference = 'Stop'
 . {_ps(SUPPORT)}
 . {_ps(HELPER)}
 $repoRoot = {_ps(REPO_ROOT)}
+$packageRoot = {_ps(REPO_ROOT / 'src/msplatform')}
 $sourceRoot = {_ps(REPO_ROOT)}
 $projectRoot = {_ps(PROJECT_ROOT)}
 $python = {_ps(Path(sys.executable).resolve())}

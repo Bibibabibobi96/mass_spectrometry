@@ -6,14 +6,18 @@ RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatfor
 
 ## RF native ArtifactStore transport
 
-五个活动 execution-profile 原生步骤现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
-interface COMSOL／SIMION 和 SIMION mass-filter。Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、
-manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。
-旧 `project_transport_launcher_support.ps1` 已删除，五 worker 不再调用 `New-RunPackage`、capacity session 或私有
+五个活动 execution-profile 原生步骤及三个原 standalone RF worker 现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
+interface COMSOL／SIMION、SIMION／COMSOL mass-filter、同求解器数值比较和三源质量响应比较。
+Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。
+旧 `project_transport_launcher_support.ps1` 已删除，八 worker 不再调用 `New-RunPackage`、capacity session 或私有
 finalization／recovery。campaign 的只读状态、diff 和 dry-run 保留直接检查，实际执行经 `campaign` 子命令；
 campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-solver`。这些变化不重写历史 owner 证据。
 legacy checkpoint 的 `ParentManifestPath + StoppedReceiptPath` 现由 `guard_historical_run` 持有 manifest、停止收据和
 run config 的精确只读身份，不再调用 `resolve_consumed_run_capacity_owner`；伪造或不匹配收据在进入科学 worker 前拒绝。
+同求解器比较、三源响应比较和 cross-solver 的 Store run ID 由 adapter 解析成显式 manifest path 并加入源保护；
+worker 对 Store 源依赖 `claim_verified`，只对旧 artifact-root 回退源持 terminal-consumption 读锁，避免在不可变资产内新增锁文件。
+cross-solver 第二源准入或配置读取失败会释放已取得的第一源 reader。比较及 mass-filter COMSOL 的 schema 2 run config
+由 stage policy 冻结 compact retention；其 seal／publish 恢复统一使用 Store `resume`，不重放科学 worker。
 interface 正常 native 保留 `solver_review`，AnalyzeOnly 后继显式使用 `compact`，与本次仅有的小型分析载荷一致。
 实际科学 worker 统一从所选 Python 的 `importlib.resources.files('msplatform')` 解析安装包根；`repoRoot` 取其父目录，
 资源由该包读取，冻结清单仍保持 `src/msplatform/...` 身份。普通 `Lib/site-packages/msplatform` 运行不需要 checkout、
@@ -22,6 +26,8 @@ workspace `src`、PYTHONPATH fallback 或兼容性目录；仓库级项目注册
 迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
 field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。真实 COMSOL／SIMION、GUI/CAD
 和科学资格不由本次软件接线迁移授予。
+同求解器及 cross-solver 比较若科学 decision 非 PASS，Store 终态为 failed，同时保留 `execution_status=success`、
+完整比较输出和原 `decision_status`；不再让“已写 success receipt 后非零退出”被误归类为缺少科学结果的执行错误。
 
 本轮 campaign/runtime/family 87 项及执行编译、架构、SIMION runner 来源与 Store 生命周期 121 项分组测试通过。
 后续定向回归覆盖 normal prepare 两个分支、owner/Store 成功与科学失败、worker 失败、seal 恢复幂等、源防写、
@@ -35,6 +41,14 @@ compact/review 分支。interface 实际消费者 97.693 秒通过，finite 分�
 现有成功 historical guard 另以 0.081 秒复验。未扩大为完整 Changed 或商业 native 验收。
 installed-package 复核使用临时 venv 的真实 `Lib/site-packages/msplatform` 且清空 PYTHONPATH：真实 finite AnalyzeOnly 124.698 秒通过，
 真实 campaign DryRun 21.329 秒通过；interface 全链 129.127 秒通过。相邻 runner／架构 69 项在 212.260 秒通过。
+本轮剩余 standalone 迁移的同求解器／三源比较完整模块 28 项在 351.607 秒通过，覆盖 Store 源 manifest 注入、比较 PASS、
+科学 FAIL、执行失败、seal 后幂等恢复、三源响应生成及源身份不匹配拒绝；源资产复核未创建 terminal 锁文件。
+通用 Store worker 生命周期 8 项在 29.633 秒通过。installed-resource 完整模块 3 项在 317.828 秒通过，其中新增 mass-filter COMSOL
+仅替换安装副本最外层 launcher，以明确 inert 子进程覆盖成功／退出7两臂，实际准备、state metrics、响应评估、native operation
+与 host release 映射均通过；这不是商业 COMSOL 求解。冻结分析包完整模块 11 项在 349.091 秒通过。
+质量过滤／通用架构 31 项、COMSOL 架构 24 项及 installed comparison
+资源边界复验通过。全 RF PowerShell parser、改动 Python Ruff、文档结构和 scoped diff 检查通过；未运行完整 Changed、
+商业 native、GUI/CAD 或 Formal。
 
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 
@@ -543,8 +557,9 @@ RF+DC已有理论和有限几何功能响应，网格、跨求解器一致性及
 旧矩形PA导出／比较三脚本已退役，不恢复硬编码0.2 mm基线的GEM文本替换链。
 
 完整质量响应比较正文归`msplatform.workflows.rf_mass_filter.response_comparison`，原根Python实现退出；
-现有`compare_responses.ps1`仍负责显式三来源选择、既有冻结与发布，不据此宣称整个finite3D／接口／campaign外层已安装。
-比较入口要求显式工作区和产物根，并从所选安装包冻结实际源码；分析只消费run-local快照，不回退到checkout的`.venv`或外部`PYTHONPATH`。
+`compare_responses.ps1`只作为`rf_native_transport response-comparison`选择的内部科学worker，负责显式三来源选择与既有冻结，
+Store独占发布和恢复。比较入口要求显式工作区、执行环境和Store根，并从所选安装包冻结实际源码；分析只消费run-local快照，
+不回退到checkout的`.venv`或外部`PYTHONPATH`。三个Store run ID均经显式manifest注入，源身份或母群不一致失败关闭。
 比较API／CLI只消费显式CSV、metrics、baseline、mode与实际源N，无项目默认回退；原七点／29点、资格与PNG输出保持。
 Its selected-source inventory now contains the canonical provider, required schemas
 and explicit RF family JSON, without the former common/project Python copies.

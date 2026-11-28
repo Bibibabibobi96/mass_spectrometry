@@ -4,35 +4,55 @@ param(
   [Parameter(Mandatory=$true)][string]$SolverNumericsContractPath,
   [Parameter(Mandatory=$true)][string]$SolverNumericsProfileId,
   [string]$ArtifactRootPath='',
-  [string]$PythonExe=''
+  [string]$PythonExe='',
+  [Parameter(Mandatory=$true)][string]$StoreWorkerRequest
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$projectRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../components/rf_multipole'))
-$repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
 $python=if($PythonExe){[IO.Path]::GetFullPath($PythonExe)}elseif($env:SIMULATION_PYTHON_EXE){[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)}else{throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-$pathArguments=@{SourceRoot=$repoRoot;Python=$python}
-if($ArtifactRootPath){$pathArguments.ArtifactRoot=$ArtifactRootPath}
-$workspacePaths=Resolve-WorkspacePaths @pathArguments
-$artifactRoot=Resolve-RunArtifactRoot -ArtifactRoot $workspacePaths.artifact_root -OwnerKind component -OwnerId rf_multipole_ion_optics -Python $python
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_publication.ps1')
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
+$projectRoot=Join-Path $packageRoot 'components/rf_multipole'
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
 . (Join-Path $PSScriptRoot 'comsol_solver_numerics.ps1')
+. (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$package=New-RfStoreWorkerPackage -Request $storeRequest
+$artifactRoot=[string]$package.path_context.artifact_root
+$ResultPath=[string]$storeRequest.result_path
 if([string]::IsNullOrWhiteSpace($RunId)){
   $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__sim__comsol__mass-filter__rf-dc-scan'
 }
 $software=@('COMSOL 6.4','MATLAB R2025b','Python 3.11')
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot -RunId $RunId `
-  -Project 'rf_multipole_ion_optics' -Mode 'mass_filter_reference' -Software $software `
-  -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled `
-  -AdditionalDirectories @('comsol','runtime') -UseShortExecutionPath
 $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result_dir;$logDir=$package.log_dir
+New-Item -ItemType Directory -Force -Path (Join-Path $runDir 'comsol'),(Join-Path $runDir 'runtime')|Out-Null
 $report=Join-Path $logDir 'comsol_mass_filter_scan.txt'
 $scanConfig=Join-Path $inputDir 'comsol_mass_scan_cases.json'
-$massScanTask=Join-Path $projectRoot 'comsol\mass_filter_reference\run_scan.m'
+$massScanTask=Join-Path $packageRoot 'backends/comsol/matlab/mass_filter_reference/run_scan.m'
+$nativeAttempted=$false
+$launcherCompletion=Join-Path $logDir 'comsol_launcher_completion.json'
+$pathContext=$package.path_context
+$script:HostResourceExecutionContext=@{workspace=[string]$pathContext.workspace;python_executable=$python;
+  host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $packageRoot 'execution/resources/host_resource_policy.json')}
+
+function Get-MassFilterComsolWriterCompletion {
+  if(-not$nativeAttempted){return @{operations=@();resource_releases=@()}}
+  if(-not(Test-Path -LiteralPath $launcherCompletion -PathType Leaf)){throw 'COMSOL mass-filter launcher completion is unknown.'}
+  $receipt=Get-Content -LiteralPath $launcherCompletion -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($receipt.role-cne'comsol_launcher_completion'-or$receipt.run_id-cne$RunId){throw 'COMSOL mass-filter launcher identity differs.'}
+  if($null-ne$receipt.host_release.error){throw "COMSOL mass-filter host release failed: $($receipt.host_release.error)"}
+  $releases=[Collections.Generic.List[object]]::new()
+  Add-RfStoreResourceRelease -ResourceReleases $releases -ReleaseId 'comsol' -Receipt @{host_release=$receipt.host_release}
+  $operations=@($receipt.operations|ForEach-Object{
+    @{operation_id=('comsol-'+$_.operation_id);observation=$_.observation;resource_release_id='comsol'}
+  })
+  return @{operations=$operations;resource_releases=@($releases.ToArray())}
+}
 
 try {
   $officialNumerics=Join-Path $projectRoot 'variants\quadrupole\config\comsol_solver_numerics.json'
@@ -68,10 +88,10 @@ try {
     -ProfileId $SolverNumericsProfileId
   $compiledNumerics=$numericsCompilation.compiled
   $frozenPythonSupport = Copy-VerifiedRunInput `
-      -Source (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1') `
+      -Source (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1') `
       -Destination (Join-Path $inputDir 'frozen_python_package.ps1')
   . $frozenPythonSupport
-    . (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_publication.ps1')
+    . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
   $analysisModule = 'msplatform.workflows.rf_mass_filter.evaluate_comsol'
   $analysisFiles = Get-FrozenPythonPackageRelativePaths -SourceRoot $repoRoot -Python $python `
       -PythonPackages @(
@@ -111,11 +131,10 @@ try {
   $codeSources=[ordered]@{
     runner=$PSCommandPath
     matlab_task=$massScanTask
-    comsol_builder=(Join-Path $projectRoot `
-      'comsol\solve_deterministic_rf_quadrupole_particles.m')
-    contract_loader=(Join-Path $repoRoot 'src/msplatform/backends/comsol/matlab/load_rf_quadrupole_contract.m')
-    case_preparer=(Join-Path $repoRoot 'src/msplatform/workflows/rf_mass_filter/prepare_comsol_scan.py')
-    paired_mass_library=(Join-Path $repoRoot 'src\msplatform\particle_release\paired_mass_scan.py')
+    comsol_builder=(Join-Path $packageRoot 'backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m')
+    contract_loader=(Join-Path $packageRoot 'backends/comsol/matlab/load_rf_quadrupole_contract.m')
+    case_preparer=(Join-Path $packageRoot 'workflows/rf_mass_filter/prepare_comsol_scan.py')
+    paired_mass_library=(Join-Path $packageRoot 'particle_release/paired_mass_scan.py')
   }
   foreach($key in $codeSources.Keys){
     $extension=[IO.Path]::GetExtension($codeSources[$key]);$destination=Join-Path $inputDir "$key$extension.txt"
@@ -135,7 +154,7 @@ try {
   }
   $caseTableDir=Join-Path $inputDir 'particle_cases'
   $caseMetadata=Join-Path $inputDir 'particle_cases.json'
-  & $package.python -m `
+  & $python -m `
     msplatform.workflows.rf_mass_filter.prepare_comsol_scan `
     --source $sources.particles --mode $sources.mode --output-dir $caseTableDir --metadata $caseMetadata
   if($LASTEXITCODE-ne 0){throw 'COMSOL mass-case preparation failed.'}
@@ -188,7 +207,7 @@ try {
   }
   Write-RunJson -Value ([ordered]@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_scan_execution';cases=$cases}) -Path $scanConfig
   $runConfiguration=[ordered]@{
-    schema_version=1;role='rf_quadrupole_comsol_mass_filter_run_config'
+    schema_version=2;role='rf_quadrupole_comsol_mass_filter_run_config'
     run_id=$RunId;project='rf_multipole_ion_optics';mode='mass_filter_reference';project_root=$repoRoot
     inputs=[ordered]@{
       baseline=$sources.baseline
@@ -215,10 +234,11 @@ try {
   try {
     $env:RFQUAD_SCAN_CONFIG=$scanConfig;$env:COMSOL_BOOTSTRAP_REPORT=$report
     $massScanTask=Join-Path $frozenAnalysisPackage.code_root 'src/msplatform/backends/comsol/matlab/mass_filter_reference/run_scan.m'
-    . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+    . (Join-Path (Split-Path -Parent ((Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-    & (Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
-      -TaskScript $massScanTask -ReportPath $report `
+    $nativeAttempted=$true
+    & (Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters `
+      -TaskScript $massScanTask -ReportPath $report -RunId $RunId -RunDir $runDir -CompletionPath $launcherCompletion `
       -StartupAttempts 1 -StartupReportTimeoutSeconds 1200
     if($LASTEXITCODE-ne 0){throw 'COMSOL RF+DC mass-filter scan failed.'}
   } finally { Restore-RunEnvironment -Names @('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT') -Snapshot $environment }
@@ -259,17 +279,23 @@ try {
   $centerToken=('{0:g}' -f $centerMass).Replace('.','p')
   $centerModel=Join-Path $runDir "comsol\mass_$centerToken`_Th\rf_multipole_ion_optics__model.mph"
   if(Test-Path -LiteralPath $centerModel -PathType Leaf){$outputs+=$centerModel}
-  $retentionActions=Apply-RunArtifactRetention -Python $package.python -RepoRoot $repoRoot `
-    -RunConfig $package.run_config
-  Write-VerifiedRunManifest -Python $package.python -RepoRoot $repoRoot -RunConfig $package.run_config `
-    -Status success -Software $software -Outputs ($outputs+@($retentionActions))
+  $summaryDocument=Get-Content -LiteralPath $package.summary -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $writerCompletion=Get-MassFilterComsolWriterCompletion
+  Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary $summaryDocument `
+    -OutputPaths $outputs -RequiredOutputPaths @($response,$metrics,$package.summary) `
+    -WriterCompletion $writerCompletion -WritersStopped $true
   "STATUS=PASS RUN_ID=$RunId FUNCTIONAL_GATE=$($metricDocument.status)"
 } catch {
-  Complete-FailedRun -Python $package.python -RepoRoot $repoRoot -RunConfig $package.run_config `
-    -Summary $package.summary -SummaryRole 'rf_quadrupole_comsol_mass_filter_summary' -Reason $_.Exception.Message -Software $software
-  throw
-} finally {
-  try { Remove-RunPackageExecutionAlias -Package $package } catch {
-    Write-Warning "Could not remove short execution alias after mass-filter COMSOL run: $($_.Exception.Message)"
+  $failure=$_
+  $failedSummary=@{schema_version=1;role='rf_quadrupole_comsol_mass_filter_summary';status='failed';
+    execution_status='failed';failure_reason=$failure.Exception.Message}
+  try{$writerCompletion=Get-MassFilterComsolWriterCompletion}catch{
+    $failure.Exception.Data['writer_completion_error']=$_.Exception.Message
+    throw $failure
   }
+  $failureOutputs=@((Get-ChildItem -LiteralPath $resultDir,$logDir -Recurse -File -ErrorAction SilentlyContinue|ForEach-Object FullName))
+  Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary $failedSummary `
+    -OutputPaths $failureOutputs -RequiredOutputPaths @() -WriterCompletion $writerCompletion `
+    -WritersStopped $true -OriginalFailure $failure
+  throw
 }

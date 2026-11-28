@@ -82,6 +82,93 @@ class InstalledWorkerResourceTests(unittest.TestCase):
                       {row["path"] for row in inventory["files"]})
         self.assertTrue((run / "inputs/code/src/msplatform/execution/resources/frozen_python_package.ps1").is_file())
 
+    def test_mass_filter_comsol_installed_worker_maps_native_completion(self):
+        stages_path = self.root / "stages.json"
+        stages = json.loads(stages_path.read_text(encoding="utf-8"))
+        stages["stages"]["rf_mass_filter_comsol"] = dict(limits=dict(
+            wall_clock_seconds=300, transient_run_directory_bytes=268435456,
+            process_tree_working_set_bytes=2147483648,
+            minimum_system_available_memory_bytes=1048576,
+            compact_final_retained_bytes=67108864, automatic_retry_count=0),
+            artifact_retention=dict(policy_version=1, **{"class": "compact"}, reason=None))
+        stages_path.write_text(json.dumps(stages), encoding="utf-8")
+        generator = self.root / "inert_mass_case_generator.py"
+        generator.write_text(r'''import csv,json,os,sys
+from pathlib import Path
+scan=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+transmissions=[0.0,0.2,0.92,1.0,0.72,0.24,0.04]
+for index,case in enumerate(scan["cases"]):
+    config=json.loads(Path(case["run_config"]).read_text(encoding="utf-8-sig"))
+    count=config["particles"]
+    hits=round(count*transmissions[index])
+    raw={"role":"rf_quadrupole_comsol_raw_solver_metadata","mode":"mass_filter_reference","mass_Th":case["mass_Th"]}
+    Path(case["raw_metadata"]).write_text(json.dumps(raw),encoding="utf-8")
+    with Path(case["particle_state"]).open("w",newline="",encoding="utf-8") as stream:
+        writer=csv.DictWriter(stream,fieldnames=("particle_id","event","status","radial_position_mm","kinetic_energy_eV"))
+        writer.writeheader()
+        for particle in range(1,count+1):
+            writer.writerow(dict(particle_id=particle,event="source",status="alive",radial_position_mm=.1,kinetic_energy_eV=2.))
+            writer.writerow(dict(particle_id=particle,event="terminal",status="transmitted" if particle<=hits else "lost",radial_position_mm=.1,kinetic_energy_eV=2.))
+    Path(case["release_source_mapping"]).write_text(json.dumps({"source_particle_ids":list(range(1,count+1))}),encoding="utf-8")
+if os.environ.get("RF_INERT_MASS_FILTER_FAIL")=="1":
+    raise SystemExit(7)
+''', encoding="utf-8")
+        launcher = self.package / "backends/comsol/launcher/run_comsol_r2025b.ps1"
+        launcher.write_text(r'''param([Parameter(Mandatory)][string]$HostContextJson,[Parameter(Mandatory)][string]$WorkingDirectory,
+ [string]$ComsolLauncherPath='',[string]$MatlabRootPath='',
+ [Parameter(Mandatory)][string]$TaskScript,[Parameter(Mandatory)][string]$ReportPath,[string]$RunId='',
+ [int]$StartupAttempts=1,[int]$StartupRetryDelaySeconds=5,[int]$StartupReportTimeoutSeconds=1200,
+ [string]$StartupReportTimeoutAction='warn',[int]$ProcessorCount=0,[string]$Allocator='auto',
+ [string]$AssemblyScalabilityMode='auto',[hashtable]$ResourceBudgets=@{},
+ [pscustomobject]$Limits=$null,[string]$RunDir='',[string]$UsagePath='',[string]$CompletionPath='')
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$hostContext=ConvertFrom-Json $HostContextJson -AsHashtable
+. (Join-Path $PSScriptRoot '../../../execution/resources/host_execution_lease.ps1') -HostContext $hostContext
+$lease=Enter-HostResourceStage -Role COMSOL -Stage solver -RunId $RunId -Budget (Get-HostResourceBudget -Role COMSOL -Stage solver)
+$process=Start-Process -FilePath $hostContext.python_executable -ArgumentList @($env:RF_INERT_MASS_GENERATOR,$env:RFQUAD_SCAN_CONFIG) `
+ -WorkingDirectory $WorkingDirectory -NoNewWindow -Wait -PassThru
+$release=Exit-HostResourceStage -Lease $lease -PassThru
+Set-Content -LiteralPath $ReportPath -Value 'INERT_MASS_FILTER_LAUNCHER=COMPLETED'
+$receipt=@{schema_version=1;role='comsol_launcher_completion';run_id=$RunId;operations=@(@{operation_id='inert-mass-scan';observation=@{
+ exit_confirmed=$true;returncode=$process.ExitCode;process_id=$process.Id;process_started_at_utc_ticks=$process.StartTime.ToUniversalTime().Ticks}});
+ host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$release;error=$null}}
+[IO.File]::WriteAllText($CompletionPath,($receipt|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+if($process.ExitCode-ne0){exit $process.ExitCode}
+''', encoding="utf-8")
+        self.environment["RF_INERT_MASS_GENERATOR"] = str(generator)
+        source = self.package / "components/rf_multipole/variants/quadrupole/config/particles/official_fixed_100.ion"
+        numerics = self.package / "components/rf_multipole/variants/quadrupole/config/comsol_solver_numerics.json"
+        store_root = self.root / "mass-store"
+        for label, fail in (("success", False), ("failure", True)):
+            with self.subTest(outcome=label):
+                if fail:
+                    self.environment["RF_INERT_MASS_FILTER_FAIL"] = "1"
+                else:
+                    self.environment.pop("RF_INERT_MASS_FILTER_FAIL", None)
+                run_id = f"20261129_13000{0 if not fail else 1}__sim__comsol__installed-mass-{label}"
+                completed = subprocess.run([self.python, "-m", "msplatform.workflows.rf_native_transport", "mass-filter-comsol",
+                    "--workspace", str(self.root / "workspace"), "--execution-environment", str(self.deployment),
+                    "--environment-profile", "test", "--artifact-root", str(store_root),
+                    "-SourceIonPath", str(source), "-SolverNumericsContractPath", str(numerics),
+                    "-SolverNumericsProfileId", "baseline", "-RunId", run_id], cwd=self.root,
+                    env=self.environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=300, check=False)
+                self.assertEqual(completed.returncode, 1 if fail else 0, completed.stdout + completed.stderr)
+                store = ArtifactStore(store_root)
+                with store._db() as db:
+                    asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
+                run = store.asset_status(asset)["path"] / "runs" / run_id
+                completion = json.loads((run / "results/store_worker_completion.json").read_text(encoding="utf-8-sig"))
+                operation = completion["writer_completion"]["operations"][0]
+                self.assertEqual(operation["operation_id"], "comsol-inert-mass-scan")
+                self.assertEqual(operation["observation"]["returncode"], 7 if fail else 0)
+                self.assertEqual(len(completion["writer_completion"]["resource_releases"]), 1)
+                self.assertEqual(completion["status"], "failed" if fail else "success")
+                if not fail:
+                    metrics = json.loads((run / "results/mass-filter__comsol-functional-metrics.json").read_text(encoding="utf-8-sig"))
+                    self.assertEqual(metrics["status"], "PASS")
+
     def test_campaign_dry_run_resolves_installed_resources_without_checkout(self):
         campaign = REPO / "src/msplatform/components/rf_multipole/config/campaigns/20260914__host_dispatch_acceptance.json"
         worker = self.package / "workflows/resources/run_simion_transport_campaign.ps1"

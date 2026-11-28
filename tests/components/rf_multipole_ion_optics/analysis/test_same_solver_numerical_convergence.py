@@ -9,7 +9,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
+
+from msplatform.storage import ArtifactStore
+from msplatform.workflows import rf_native_transport as transport
+from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import (
+    private_host_environment,
+)
+from tests.components.rf_multipole_ion_optics.analysis.test_mass_filter_response_comparison import (
+    write_response,
+)
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 
 from msplatform.workflows.rf_interface_readiness.particle_source_policy import (
@@ -1018,15 +1029,110 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(output.exists())
 
+    def make_store_comparison_fixture(self, root: Path, *, refined_tof_scale: float = 1.0):
+        store = ArtifactStore(root / "store")
+        stages = root / "stages.json"
+        stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={
+            "rf_same_solver_convergence": dict(limits=dict(
+                wall_clock_seconds=300, transient_run_directory_bytes=268435456,
+                process_tree_working_set_bytes=2147483648,
+                minimum_system_available_memory_bytes=1048576,
+                compact_final_retained_bytes=67108864, automatic_retry_count=0),
+                artifact_retention=dict(policy_version=1, **{"class": "compact"}, reason=None))
+        })), encoding="utf-8")
+        deployment = root / "environment.json"
+        deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+            tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
+            policy=dict(host_state_path=str(root / "host.sqlite3")),
+            profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
+        context = transport.load_environment(deployment, workspace=root / "workspace", profile="test")
+        for name, steps, tof_scale in (("baseline", 40, 1.0), ("refined", 80, refined_tof_scale)):
+            with store.inplace_asset("native_stage", "convergence-fixture:" + name,
+                                     retention="preserve", run_id=name) as (_asset, destination, _claim, seal):
+                self.make_run(destination / "runs", name, solver="SIMION", steps=steps,
+                    handoff_ids=set(range(1, self.particles + 1)), bundle_root=self.primary_bundle,
+                    tof_scale=tof_scale)
+                seal()
+        return store, context
+
+    def run_store_comparison(self, store, context, run_id: str, *, refined: str = "refined"):
+        return transport.run_workflow("convergence-comparison", [
+            "-Solver", "SIMION", "-BaselineRunId", "baseline", "-RefinedRunId", refined,
+            "-RunId", run_id], context=context, artifact_store=store)
+
+    def store_run(self, store: ArtifactStore, run_id: str):
+        with store._db() as db:
+            asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
+        return asset, store.asset_status(asset)["path"] / "runs" / run_id
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
+    def test_store_worker_success_preserves_decision_and_source_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+            root = Path(temporary)
+            store, context = self.make_store_comparison_fixture(root)
+            run_id = "20261129_120000__analysis__python__rf-store-convergence"
+            result = self.run_store_comparison(store, context, run_id)
+            asset, run = self.store_run(store, run_id)
+            self.assertEqual((result["status"], store.asset_status(asset)["state"]), ("success", "ready"))
+            summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual((summary["execution_status"], summary["decision_status"]), ("success", "PASS"))
+            config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(config["parameters"]["baseline_run_id"], "baseline")
+            manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8-sig"))
+            self.assertTrue(Path(manifest["inputs"]["baseline_manifest"]["path"]).is_file())
+            self.assertTrue(transport._store_manifest(store, "baseline").is_file())
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
+    def test_store_worker_scientific_fail_is_not_execution_success(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+            root = Path(temporary)
+            store, context = self.make_store_comparison_fixture(root, refined_tof_scale=1.02)
+            run_id = "20261129_120001__analysis__python__rf-store-convergence-fail"
+            result = self.run_store_comparison(store, context, run_id)
+            _asset, run = self.store_run(store, run_id)
+            summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual((summary["execution_status"], summary["decision_status"]), ("success", "FAIL"))
+            self.assertEqual(result["status"], "failed")
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
+    def test_store_worker_failure_and_seal_recovery_do_not_replay_science(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+            root = Path(temporary)
+            store, context = self.make_store_comparison_fixture(root)
+            failed_id = "20261129_120002__analysis__python__rf-store-convergence-error"
+            result = self.run_store_comparison(store, context, failed_id, refined="missing")
+            _asset, failed_run = self.store_run(store, failed_id)
+            self.assertEqual(result["status"], "failed")
+            self.assertTrue(json.loads((failed_run / "summary.json").read_text(encoding="utf-8-sig"))["failure_reason"])
+            run_id = "20261129_120003__analysis__python__rf-store-convergence-recovery"
+            actual = store.inplace_asset
+            @contextmanager
+            def interrupted(*args, **kwargs):
+                with actual(*args, **kwargs) as (asset, path, claim, _seal):
+                    def fail_seal(**_kwargs):
+                        raise OSError("injected comparison Store seal failure")
+                    yield asset, path, claim, fail_seal
+            with patch.object(store, "inplace_asset", side_effect=interrupted):
+                with self.assertRaisesRegex(OSError, "injected comparison Store seal failure"):
+                    self.run_store_comparison(store, context, run_id)
+            asset, run = self.store_run(store, run_id)
+            before = (run / "results/store_worker_completion.json").read_bytes()
+            recovered = transport.resume(run_id, asset, context=context, artifact_store=store)
+            repeated = transport.resume(run_id, asset, context=context, artifact_store=store)
+            self.assertEqual((recovered["replayed"], repeated["replayed"]), (True, False))
+            self.assertEqual(before, (run / "results/store_worker_completion.json").read_bytes())
+
     def test_managed_runner_separates_execution_and_decision(self) -> None:
         runner = (
             REPO_ROOT
             / "src/msplatform/workflows/resources/run_comparison.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("--require-status success", runner)
-        self.assertIn("Complete-FailedRun", runner)
+        self.assertIn("Write-RfStoreWorkerCompletion", runner)
+        self.assertNotIn("Complete-FailedRun", runner)
+        self.assertIn("New-RfStoreWorkerPackage", runner)
         self.assertIn("decision_status=$decisionStatus", runner)
-        success_manifest = runner.index("-Status success")
+        success_manifest = runner.index("-Status $completionStatus")
         decision_failure = runner.index("if ($decisionStatus -ne 'PASS')")
         self.assertLess(success_manifest, decision_failure)
         self.assertIn("Copy-VerifiedRunInput", runner)
@@ -1457,6 +1563,140 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
             / "solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         self.assertIn("'mesh_elements_total',sum(mi.numelem)", builder)
+
+
+@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows Store worker required")
+class MassResponseStoreWorkerTests(unittest.TestCase):
+    def make_fixture(self, root: Path):
+        store = ArtifactStore(root / "store")
+        stages = root / "stages.json"
+        stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={
+            "rf_mass_response_comparison": dict(limits=dict(
+                wall_clock_seconds=300, transient_run_directory_bytes=268435456,
+                process_tree_working_set_bytes=2147483648,
+                minimum_system_available_memory_bytes=1048576,
+                compact_final_retained_bytes=67108864, automatic_retry_count=0),
+                artifact_retention=dict(policy_version=1, **{"class": "compact"}, reason=None))
+        })), encoding="utf-8")
+        deployment = root / "environment.json"
+        deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+            tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
+            policy=dict(host_state_path=str(root / "host.sqlite3")),
+            profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
+        context = transport.load_environment(deployment, workspace=root / "workspace", profile="test")
+        mode_path = PROJECT_ROOT / "config/modes/quadrupole_mass_filter_reference.json"
+        mode = json.loads(mode_path.read_text(encoding="utf-8"))
+        solver_masses = [float(value) for value in mode["mass_scan_spec"]["paired_source_masses_Th"]]
+        l1_masses = [94.0 + 0.5 * index for index in range(29)]
+        common_sources = {
+            "baseline": PROJECT_ROOT / "variants/quadrupole/config/baseline.json",
+            "mode": mode_path,
+            "resolved_design": PROJECT_ROOT / "variants/quadrupole/config/resolved_design_mass_filter.json",
+            "interface_contract": PROJECT_ROOT / "variants/quadrupole/config/interface_contract.json",
+            "comsol_solver_numerics": PROJECT_ROOT / "variants/quadrupole/config/comsol_solver_numerics.json",
+            "numerical_contract": PROJECT_ROOT / "variants/quadrupole/config/simion_solver_numerics.json",
+            "source": PROJECT_ROOT / "variants/quadrupole/config/official_particle_source.json",
+            "runner": REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/finite_length.py",
+            "l0_reference": PROJECT_ROOT / "variants/quadrupole/config/baseline.json",
+        }
+        common_inputs = {
+            "COMSOL": ("baseline", "mode", "resolved_design", "interface_contract", "comsol_solver_numerics"),
+            "SIMION": ("baseline", "mode", "resolved_design", "interface_contract", "numerical_contract"),
+            "L1": ("baseline", "mode", "resolved_design", "source", "runner", "l0_reference"),
+        }
+        for solver in ("COMSOL", "SIMION", "L1"):
+            names = [solver.lower()]
+            if solver == "SIMION":
+                names.append("simion_mismatch")
+            for name in names:
+                with store.inplace_asset("native_stage", "response-fixture:" + name,
+                                         retention="preserve", run_id=name) as (_asset, destination, _claim, seal):
+                    run = destination / "runs" / name
+                    inputs_dir = run / "inputs"
+                    results_dir = run / "results"
+                    inputs_dir.mkdir(parents=True)
+                    results_dir.mkdir()
+                    inputs = {}
+                    for role in common_inputs[solver]:
+                        target = inputs_dir / (role + common_sources[role].suffix)
+                        if role == "baseline" and name == "simion_mismatch":
+                            target.write_text('{"mismatch":true}', encoding="utf-8")
+                        else:
+                            shutil.copy2(common_sources[role], target)
+                        inputs[role] = str(target)
+                    ion = inputs_dir / "source.ion"
+                    ion.write_text((PROJECT_ROOT / "variants/quadrupole/config/particles/official_fixed_100.ion").read_text(encoding="utf-8") * 10,
+                                   encoding="utf-8")
+                    if solver in {"COMSOL", "SIMION"}:
+                        inputs["source_ion11"] = str(ion)
+                    for role in ({"COMSOL": ("particle_cases", "scan_execution"),
+                                  "SIMION": ("mass_scan_ion11", "mass_scan_metadata"), "L1": ()}[solver]):
+                        target = inputs_dir / (role + ".json")
+                        target.write_text("{}", encoding="utf-8")
+                        inputs[role] = str(target)
+                    response = results_dir / {"COMSOL": "mass-response__comsol.csv",
+                        "SIMION": "mass-response__simion.csv", "L1": "mass-response__finite-length.csv"}[solver]
+                    write_response(response, l1_masses if solver == "L1" else solver_masses,
+                                   particles=100 if solver == "L1" else 1000)
+                    metrics = results_dir / {"COMSOL": "mass-filter__comsol-functional-metrics.json",
+                        "SIMION": "mass-filter__simion-functional-metrics.json", "L1": "mass-filter__functional-metrics.json"}[solver]
+                    metrics.write_text(json.dumps(dict(
+                        role={"COMSOL": "rf_quadrupole_comsol_mass_filter_functional_metrics",
+                              "SIMION": "rf_quadrupole_simion_mass_filter_functional_metrics",
+                              "L1": "quadrupole_mass_filter_l1_metrics"}[solver],
+                        status="PASS", **({
+                        "particle_count_per_mass": 100} if solver == "L1" else {"particles_per_mass": 1000}))), encoding="utf-8")
+                    summary = results_dir / "summary.json"
+                    summary.write_text(json.dumps(dict(role="quadrupole_mass_filter_l1_run_summary" if solver == "L1" else "mass_filter_source_summary",
+                        status="success")), encoding="utf-8")
+                    config = run / "run_config.json"
+                    config.write_text(json.dumps(dict(schema_version=1,
+                        role={"COMSOL": "rf_quadrupole_comsol_mass_filter_run_config",
+                              "SIMION": "rf_quadrupole_simion_mass_filter_run_config",
+                              "L1": "rf_quadrupole_mass_filter_l1_run_config"}[solver],
+                        run_id=name, project="rf_multipole_ion_optics", mode="mass_filter_reference",
+                        project_root=str(run), inputs=inputs)), encoding="utf-8")
+                    (run / "run_manifest.json").write_text(json.dumps(dict(schema_version=1,
+                        role="simulation_run_manifest", status="success", run_id=name,
+                        project="rf_multipole_ion_optics", mode="mass_filter_reference", run_config=record(config),
+                        inputs={role: record(Path(path)) for role, path in inputs.items()},
+                        outputs=[record(path) for path in (response, metrics, summary)])), encoding="utf-8")
+                    seal()
+        return store, context
+
+    def run_comparison(self, store, context, run_id: str, *, simion: str = "simion"):
+        return transport.run_workflow("response-comparison", ["-ComsolRunId", "comsol",
+            "-SimionRunId", simion, "-L1RunId", "l1", "-RunId", run_id],
+            context=context, artifact_store=store)
+
+    def test_three_store_sources_execute_real_response_worker(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+            root = Path(temporary)
+            store, context = self.make_fixture(root)
+            run_id = "20261129_140000__analysis__python__rf-store-response"
+            result = self.run_comparison(store, context, run_id)
+            self.assertEqual(result["status"], "success")
+            with store._db() as db:
+                asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
+            run = store.asset_status(asset)["path"] / "runs" / run_id
+            summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(summary["decision_status"], "NOT_EVALUATED")
+            self.assertTrue((run / "results/mass-response__l0-l1-simion-comsol.png").is_file())
+            with store._db() as db:
+                source_assets = {source: db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                    (source,)).fetchone()[0] for source in ("comsol", "simion", "l1")}
+            for source, source_asset in source_assets.items():
+                self.assertFalse((transport._store_manifest(store, source).parent / ".run_terminal_publication.lock").exists())
+                with store.claim_verified(source_asset):
+                    pass
+
+    def test_three_store_source_identity_mismatch_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
+            root = Path(temporary)
+            store, context = self.make_fixture(root)
+            run_id = "20261129_140001__analysis__python__rf-store-response-mismatch"
+            result = self.run_comparison(store, context, run_id, simion="simion_mismatch")
+            self.assertEqual(result["status"], "failed")
 
 
 if __name__ == "__main__":

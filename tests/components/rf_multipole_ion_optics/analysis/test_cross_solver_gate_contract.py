@@ -333,6 +333,9 @@ class CrossSolverLifecycleTests(unittest.TestCase):
             )
             command = (
                 ". $env:RF_LIFECYCLE_SUPPORT; "
+                "function Enter-RunTerminalConsumptionGuard { param([string]$RunDirectory) "
+                "$reader=[pscustomobject]@{run_directory=$RunDirectory}; "
+                "$reader|Add-Member ScriptMethod Dispose {}; $reader }; "
                 "$pair=Get-CrossSolverSourcePair "
                 "-Python $env:RF_PYTHON -RepoRoot $env:RF_FAKE_REPO "
                 "-ArtifactRoot $env:RF_ARTIFACT_ROOT "
@@ -365,6 +368,39 @@ class CrossSolverLifecycleTests(unittest.TestCase):
             rejected = self.invoke_lifecycle(command, environment)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn("Source run-manifest verification failed", rejected.stderr)
+
+    def test_source_pair_releases_all_readers_when_second_source_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact_root = root / "artifacts"
+            for solver in ("comsol", "simion"):
+                run = artifact_root / "runs" / solver
+                run.mkdir(parents=True)
+                config = run / "run_config.json"
+                config.write_text(json.dumps({"role": solver}), encoding="utf-8")
+                (run / "run_manifest.json").write_text("{}", encoding="utf-8")
+            environment = dict(os.environ, RF_LIFECYCLE_SUPPORT=str(LIFECYCLE_SUPPORT),
+                RF_FAKE_REPO=str(root), RF_ARTIFACT_ROOT=str(artifact_root), RF_PYTHON=sys.executable)
+            command = r'''
+. $env:RF_LIFECYCLE_SUPPORT
+$script:disposed=[Collections.Generic.List[string]]::new()
+function Enter-RunTerminalConsumptionGuard { param([string]$RunDirectory)
+    $reader=[pscustomobject]@{run_directory=$RunDirectory}
+    $reader|Add-Member ScriptMethod Dispose {$script:disposed.Add($this.run_directory)}
+    $reader
+}
+function Assert-CrossSolverSourceManifest { param([string]$Python,[string]$RepoRoot,[string]$Manifest)
+    if($Manifest-match'simion'){throw 'injected second source failure'}
+    @{run_config=@{path=Join-Path (Split-Path -Parent $Manifest) 'run_config.json'}}
+}
+try {Get-CrossSolverSourcePair -Python $env:RF_PYTHON -RepoRoot $env:RF_FAKE_REPO `
+    -ArtifactRoot $env:RF_ARTIFACT_ROOT -ComsolRunId comsol -SimionRunId simion} catch {}
+$script:disposed -join "`n"
+'''
+            result = self.invoke_lifecycle(command, environment)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            disposed = set(result.stdout.splitlines())
+            self.assertEqual(disposed, {str(artifact_root / "runs/comsol"), str(artifact_root / "runs/simion")})
 
     def invoke_resolved_drive(
         self,
@@ -502,24 +538,28 @@ class CandidateGateParameterContractTests(unittest.TestCase):
 
     def test_runner_separates_execution_manifest_from_scientific_decision(self) -> None:
         cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
-        support = LIFECYCLE_SUPPORT.read_text(encoding="utf-8")
         self.assertIn("'--particles',$fion", cross_runner)
         self.assertIn("execution_status='success'", cross_runner)
         self.assertIn("decision_status=$decisionStatus", cross_runner)
-        self.assertIn("-Status success", support)
+        self.assertIn("-Status $completionStatus", cross_runner)
         self.assertIn("if($decisionStatus-ne'PASS')", cross_runner)
-        self.assertIn("Complete-FailedRun", cross_runner)
+        self.assertIn("Write-RfStoreWorkerCompletion", cross_runner)
+        self.assertNotIn("Complete-FailedRun", cross_runner)
         self.assertIn("$decisionStatus='NOT_EVALUATED'", cross_runner)
 
     def test_cross_run_config_freezes_cross_representation_bindings(self) -> None:
         cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
+        support = LIFECYCLE_SUPPORT.read_text(encoding="utf-8")
         self.assertIn("particle_table_ion11=$fion", cross_runner)
         self.assertIn("particle_table_canonical10=$fcan", cross_runner)
         self.assertIn("Assert-RfTransportParticleTableIdentity", cross_runner)
         self.assertIn("Format='ion11'", cross_runner)
         self.assertIn("Format='canonical'", cross_runner)
         self.assertIn("Copy-CrossSolverAnalysisInputs", cross_runner)
-        self.assertIn("Complete-CrossSolverAnalysis", cross_runner)
+        self.assertIn("Get-CrossSolverSourcePair", cross_runner)
+        self.assertNotIn("Complete-CrossSolverAnalysis", cross_runner)
+        self.assertNotIn("New-CrossSolverAnalysisPackage", support)
+        self.assertNotIn("Complete-CrossSolverAnalysis", support)
 
     def test_cross_source_contract_uses_single_manifest_and_resolved_drive(self) -> None:
         cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")

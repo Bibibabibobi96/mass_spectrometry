@@ -15,7 +15,7 @@
 |---|---|
 | 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-comsol` |
 | 四／六／八极无碰撞传输 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `finite-comsol` |
-| RF+DC质量过滤 | [原 CLI](../../../workflows/resources/run_mass_filter_comsol.ps1) |
+| RF+DC质量过滤 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `mass-filter-comsol` |
 | release构造诊断 | 接口 CLI 的 `-ReleaseConstructionGate`；[安装任务](../../../backends/comsol/matlab/interface_readiness/run_release_construction_gate.m) |
 | 四、六、八极杆同源功能闭合 | [公共 Recipe 与追踪合同](../../../../../docs/TRACING.md)；具体多极杆组合及后端需分别验证 |
 
@@ -47,6 +47,25 @@ API supports `createAutoSequence`, `attach`, `runAll`, solution size and solutio
 the two-operation orchestration and evidence contracts are repository implementation, not a second
 commercial driver or a vendor qualification. Native field accuracy, convergence and scientific
 qualification remain separate.
+
+## 质量过滤的 Store 执行与恢复
+
+`mass-filter-comsol` 保留原 `prepare_comsol_scan`、MATLAB `run_scan`、canonical state metrics 和 `evaluate_comsol` 科学链，
+但 run package、schema 2 `artifact_retention`、manifest、compact 清理和恢复只由 Python ArtifactStore 管理。正常入口为：
+
+```powershell
+python -m msplatform.workflows.rf_native_transport mass-filter-comsol `
+  --workspace <workspace> --execution-environment <environment.json> `
+  --environment-profile <profile> --artifact-root <artifact-store> `
+  -RunId <new-run-id> -SourceIonPath <source.ion> `
+  -SolverNumericsContractPath <quadrupole-numerics.json> -SolverNumericsProfileId <profile-id>
+```
+
+所选 execution environment 的 stage policy 必须显式提供 `rf_mass_filter_comsol` 的完整 limits 与 compact retention。
+科学 worker 从所选 Python 的安装包读取资源；最外层 COMSOL launcher 仍返回 `comsol_launcher_completion`，worker 只转换其真实
+operation／host-release 事实供 Store 收尾。缺少或身份不符的 launcher receipt、未知 writer 或 release 错误均失败关闭。
+功能判据继续单独写入 `functional_gate`，不授予质量分辨或原生资格。Store seal／publish 中断使用本页统一的 `resume`，
+不重新准备质量点或重启 COMSOL；旧 `New-RunPackage`、私有 retention／manifest 和 `Complete-FailedRun` 不再是该入口的收尾路径。
 
 ## interface readiness 的预算、分析与 Store 恢复
 
