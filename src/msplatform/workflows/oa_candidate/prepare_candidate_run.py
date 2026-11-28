@@ -800,28 +800,53 @@ def _manifest_alias_record(records: list[dict], path: Path, *, base_dir: Path) -
     return dict(identity, path=str(path))
 
 
+def _enter_postprocess_source_guard(manifest_record: dict, guards) -> object:
+    from msplatform.execution.native_source_guard import guard_historical_run, guard_oa_failed_historical_run
+    from msplatform.io.manifest_records import record_path
+    path = record_path(manifest_record).resolve(strict=True)
+    for candidate in path.parents:
+        try:
+            relative = path.relative_to(candidate)
+        except ValueError:
+            continue
+        if relative.parts[:2] == ("assets", "native_stage"):
+            from msplatform.storage import ArtifactStore
+            from msplatform.workflows.oa_candidate.store_execution import guard_store_manifests
+            store = ArtifactStore(candidate)
+            guards.enter_context(guard_store_manifests(store, [manifest_record]))
+            break
+    manifest = load_json(path)
+    if manifest.get("status") == "failed":
+        try:
+            return guards.enter_context(guard_oa_failed_historical_run(manifest_record))
+        except ValueError as error:
+            if "Native writer observation" in str(error):
+                raise ValueError(f"SOURCE_WRITER_UNCONFIRMED: {error}") from error
+            raise
+    return guards.enter_context(guard_historical_run(manifest_record, expected_project=PROJECT_ID,
+                                                    expected_mode=manifest.get("mode")))
+
+
 def select_postprocess_parent(parent: Path, consumer_artifact_root: Path) -> dict:
-    """Admit only sealed Candidate inputs/exports, never a guessed old model."""
-    from msplatform.execution.capacity_ledger import load_capacity_ledger
-    from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
+    """Admit sealed Candidate evidence under Store or historical read-only guards."""
+    from contextlib import ExitStack
+    from msplatform.execution.retention import file_record
+    parent = parent.resolve(strict=True)
+    manifest_record = file_record(parent / "run_manifest.json")
+    with ExitStack() as guards:
+        source = _enter_postprocess_source_guard(manifest_record, guards)
+        return _select_postprocess_parent(source, guards)
+
+
+def _select_postprocess_parent(source, guards) -> dict:
     from msplatform.io.manifest_records import record_path
     from msplatform.execution.retention import verify_record
     from msplatform.execution.retention import file_record
-    from msplatform.io.manifest_records import require_completed_terminal_publication
-    parent = parent.resolve(strict=True)
-    manifest_path = parent / "run_manifest.json"
-    require_completed_terminal_publication(manifest_path)
-    manifest_record = file_record(manifest_path)
-    authority = resolve_consumed_run_capacity_owner(manifest_record, consumer_artifact_root=consumer_artifact_root)
-    manifest = load_json(manifest_path)
+    parent = source.root
+    manifest_record = file_record(parent / "run_manifest.json")
+    manifest = source.manifest
     if manifest.get("project") != PROJECT_ID or manifest.get("mode") not in {"design_candidate", "candidate_comsol_postprocess"}:
         raise ValueError("Postprocessing requires an explicit original design_candidate owner")
-    ledger_root = Path(authority["artifact_root"])
-    ledger = load_capacity_ledger(ledger_root)
-    owners = [] if ledger is None else [item for item in ledger["objects"]
-        if item.get("path") == parent.relative_to(ledger_root).as_posix()]
-    if len(owners) != 1 or owners[0].get("status") != "ready":
-        raise ValueError("SOURCE_WRITER_UNCONFIRMED: complete original owner release before postprocessing")
     records = [*manifest.get("inputs", {}).values(), *manifest.get("outputs", [])]
     def bound(path: Path, *, payload: bool = False) -> dict:
         record = _manifest_alias_record(records, path, base_dir=parent)
@@ -832,7 +857,7 @@ def select_postprocess_parent(parent: Path, consumer_artifact_root: Path) -> dic
         return record
     config_record = bound(parent / "run_config.json") if any(record_path(v, base_dir=parent) == parent / "run_config.json" for v in records) else manifest["run_config"]
     verify_record("parent config", config_record, base_dir=parent)
-    config = load_json(parent / "run_config.json")
+    config = source.config
     request_path = Path(config.get("inputs", {}).get("execution_request", ""))
     if not request_path.is_absolute():
         raise ValueError("Original frozen public execution request is missing")
@@ -883,7 +908,7 @@ def select_postprocess_parent(parent: Path, consumer_artifact_root: Path) -> dic
             (manifest["mode"] == "design_candidate" and
              isinstance(config.get("provenance", {}).get("comsol_phases"), dict) and
              "postprocess_source_selection" in config.get("inputs", {}))):
-        return _select_postprocess_child_exports(parent, manifest_record, manifest, config, completion, bound)
+        return _select_postprocess_child_exports(parent, manifest_record, manifest, config, completion, bound, guards)
     from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
     native_receipt = parent / "logs/comsol_build_completion.json"
     native_record = bound(native_receipt)
@@ -929,25 +954,17 @@ def select_postprocess_parent(parent: Path, consumer_artifact_root: Path) -> dic
         save_state = context.get("model_save_state")
         if "model_save_state" in context and (not isinstance(save_state,str) or save_state not in {"raw_complete","gui_update_complete"}):
             raise ValueError("MODEL_SAVE_COMPLETION_UNKNOWN: same-path GUI model update is not confirmed; sufficient sealed CSV can still be analyzed, otherwise inspect the original saved/recovery data")
-        if "model_save_state" not in context:
-            # Existing sidecars are not rewritten or assigned today's marker.
-            # They need their own bound final-task PASS and stopped successful
-            # native operations; an old failed raw wrapper is insufficient.
-            try:
-                original_report = bound(parent / "logs/comsol_build.txt")
-            except ValueError as error:
+        from msplatform.backends.comsol.historical_detector_extraction import validate_historical_save_completion
+        try:
+            validate_historical_save_completion(source, require_final_pass="model_save_state" not in context)
+        except ValueError as error:
+            if "model_save_state" not in context:
                 raise ValueError("MODEL_SAVE_COMPLETION_MISSING: old sidecar lacks original final-save/task completion; use sufficient sealed CSV or inspect saved/recovery data") from error
-            lines = Path(original_report["path"]).read_text(encoding="utf-8").splitlines()
-            if "STATUS=PASS" not in lines or any(op["observation"].get("returncode") != 0 for op in writer["operations"]):
-                raise ValueError("MODEL_SAVE_COMPLETION_MISSING: old sidecar lacks original successful final-save/task facts; use sufficient sealed CSV or inspect the original saved/recovery model")
+            raise
         model = Path(context_record["path"].removesuffix(".postprocess.json"))
         model_record = bound(model, payload=True)
         if context.get("saved_model_bytes") != model_record["bytes"]:
             raise ValueError("Saved model final save is not confirmed by its context")
-        # Use the existing sealed identity. Do not rehash the protected MPH.
-        from msplatform.execution.run_capacity_lifecycle import recorded_heavy_identity
-        if recorded_heavy_identity(parent, model, model_record["bytes"]) != model_record["sha256"]:
-            raise ValueError("Saved model lacks its original retained heavy identity")
         scientific_inputs = {}
         for name in ("contract_path", "source_path"):
             path = Path(context.get(name, ""))
@@ -1019,11 +1036,10 @@ def candidate_native_execution_relative_paths(closure: dict, *, code_relative_ro
 
 
 def _select_postprocess_child_exports(parent: Path, manifest_record: dict, manifest: dict,
-                                       config: dict, completion: dict, bound) -> dict:
+                                       config: dict, completion: dict, bound, guards) -> dict:
     """Admit only sealed exports with one explicit, flat original science binding."""
     from msplatform.io.manifest_records import record_path
     from msplatform.execution.retention import verify_record
-    from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
     if completion.get("summary", {}).get("source_identity_verified") is not True:
         raise ValueError("POSTPROCESS_SOURCE_UNVERIFIED: use the explicit original verified source owner")
     source_path = Path(config.get("inputs", {}).get("postprocess_source_selection", ""))
@@ -1036,7 +1052,7 @@ def _select_postprocess_child_exports(parent: Path, manifest_record: dict, manif
         raise ValueError("POSTPROCESS_SCIENCE_BINDING_MISSING: one explicit original science owner is required")
     science_record = science_reference["manifest_record"]
     science_root = record_path(science_record).parent
-    resolve_consumed_run_capacity_owner(science_record)
+    _enter_postprocess_source_guard(science_record, guards)
     science = load_json(record_path(science_record))
     if science.get("project") != PROJECT_ID or science.get("mode") != "design_candidate":
         raise ValueError("POSTPROCESS_SCIENCE_BINDING_INVALID: no recursive postprocess-parent discovery is allowed")
@@ -1089,7 +1105,6 @@ def _select_postprocess_child_exports(parent: Path, manifest_record: dict, manif
         if not isinstance(exports, dict) or not isinstance(export_reference, dict):
             raise ValueError("POSTPROCESS_EXPORTS_INCOMPLETE: no sufficiently frozen event export; no implicit solve")
         export_manifest_record = export_reference["manifest_record"]
-        resolve_consumed_run_capacity_owner(export_manifest_record)
         export_root = record_path(export_manifest_record).parent
         export_manifest = load_json(record_path(export_manifest_record))
         if export_manifest.get("mode") == "design_candidate":
@@ -1110,6 +1125,7 @@ def _select_postprocess_child_exports(parent: Path, manifest_record: dict, manif
                 raise ValueError("CSV exporter scientific source binding differs")
         else:
             raise ValueError("CSV exporter is outside the existing Candidate/postprocess domain")
+        _enter_postprocess_source_guard(export_manifest_record, guards)
         export_records = [*export_manifest.get("inputs", {}).values(), *export_manifest.get("outputs", [])]
         for name in ("events", "request"):
             record = exports[name]

@@ -2632,7 +2632,7 @@ def postprocess_source_fixture(directory, *, unknown=False, cold=False, comsol_b
         "aggregate_metrics_owner":"python_reference_analysis"}), encoding="utf-8")
     native = parent / "logs/comsol_build_completion.json"
     native.write_text(json.dumps({"schema_version":1,"role":"comsol_launcher_completion","run_id":parent.name,
-        "operations":[{"operation_id":"launcher-attempt-1","observation":{"exit_confirmed":not unknown,"returncode":0}}],
+        "operations":[{"operation_id":"launcher-attempt-1","observation":{"exit_confirmed":not unknown,"returncode":0,"process_id":111,"process_started_at_utc_ticks":222}}],
         "host_release":{"inherited":False,"token":"fixture-released","result":{"status":"released","token":"fixture-released"},"error":None}}), encoding="utf-8")
     writer = {"operations":[],"resource_releases":[]}
     append_native_stage_completion(writer,native,role="comsol_launcher_completion",run_id=parent.name)

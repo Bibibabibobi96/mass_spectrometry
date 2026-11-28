@@ -57,7 +57,7 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
         if "model_save_state" in document and document["model_save_state"] not in ("raw_complete", "gui_update_complete"):
             raise ValueError("saved COMSOL model completion is unknown")
         if source_status == "success":
-            _validate_legacy_save_completion(source, require_final_pass="model_save_state" not in document)
+            validate_historical_save_completion(source, require_final_pass="model_save_state" not in document)
         label = document.get("label")
         if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_ -]+", label):
             raise ValueError("saved COMSOL label is not a safe output name")
@@ -81,7 +81,7 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
         return product, scope["parent_run_id"]
 
 
-def _validate_legacy_save_completion(source, *, require_final_pass=True):
+def validate_historical_save_completion(source, *, require_final_pass=True):
     """Verify original public and native stop evidence when the old sidecar lacks a save state."""
     from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
     from msplatform.execution.owner import validate_writer_completion

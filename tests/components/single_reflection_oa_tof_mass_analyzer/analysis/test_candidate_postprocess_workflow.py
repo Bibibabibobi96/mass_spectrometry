@@ -22,6 +22,7 @@ class CandidatePostprocessTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
         from msplatform.workflows.oa_candidate.prepare_candidate_run import select_postprocess_parent
+        from msplatform.workflows.oa_candidate.run_candidate_workflow import _validate_candidate_writer
         from msplatform.workflows.oa_candidate import candidate_comsol_stage
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -69,7 +70,8 @@ class CandidatePostprocessTests(unittest.TestCase):
                     mock.patch.object(candidate_comsol_stage,"analyze_detector_request") as analyze:
                 with self.assertRaisesRegex(RuntimeError,"EVENT_WINDOW_SENTINEL"):
                     candidate_comsol_stage.execute_saved_postprocess(selected,child,closure,plan,
-                        runtime=SimpleNamespace(_run_command=lambda *args,**kwargs:None,_run_managed_stage_command=stopped_export))
+                        runtime=SimpleNamespace(_run_command=lambda *args,**kwargs:None,_run_managed_stage_command=stopped_export,
+                                                _validate_candidate_writer=_validate_candidate_writer))
             analyze.assert_not_called()
             self.assertTrue(plan["postprocess_evidence"]["detector_exports_ready"])
             self.assertNotIn("writer_completion_unconfirmed",plan["postprocess_evidence"])
@@ -120,10 +122,10 @@ class CandidatePostprocessTests(unittest.TestCase):
                 if case == "role_only":
                     self.assertIsNone(select_postprocess_parent(parent, artifact)["exports"])
                 elif case == "same_bytes_wrong_path":
-                    with self.assertRaisesRegex(ValueError, "Public completion and original request/config identity differ"):
+                    with self.assertRaisesRegex(ValueError, "OA historical public completion differs"):
                         select_postprocess_parent(parent, artifact)
                 else:
-                    with self.assertRaisesRegex(AssertionError, "original completion request.*(?:byte count|SHA-256) changed"):
+                    with self.assertRaisesRegex(ValueError, "OA historical public completion differs"):
                         select_postprocess_parent(parent, artifact)
 
     def test_saved_dependency_aliases_require_complete_identity_consensus(self):
@@ -366,10 +368,10 @@ class CandidatePostprocessTests(unittest.TestCase):
                 "capacity_ledger_lifecycle":{"schema_version":1,"enabled":True,"artifact_root":str(artifact),"light_evidence_budget_bytes":67108864}}),encoding="utf-8")
             completion=parent/"results/execution_completion.json"
             completion.write_text(json.dumps({"schema_version":1,"role":"run_artifact_workflow_completion",
-                "project":"single_reflection_oa_tof_mass_analyzer","run_id":parent.name,"status":"failed","execution_request":file_record(request),
+                "project":"single_reflection_oa_tof_mass_analyzer","run_id":parent.name,"status":"success","execution_request":file_record(request),
                 "run_config":file_record(config),"writer_completion":{"operations":[],"resource_releases":[]},
                 "summary":{"source_identity_verified":True}}),encoding="utf-8")
-            publish_run_manifest(config,"failed",output_paths=[completion], retention_api=_manifest_retention_api)
+            publish_run_manifest(config,"success",output_paths=[completion], retention_api=_manifest_retention_api)
             record_capacity_object(artifact,path=parent,object_class="light_evidence",bytes_count=sum(
                 path.stat().st_size for path in parent.rglob("*") if path.is_file()),owner="single_reflection_oa_tof_mass_analyzer")
             before={str(path):path.read_bytes() for owner in (science,foreign,parent) for path in owner.rglob("*") if path.is_file()}

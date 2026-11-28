@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.backends.comsol.historical_detector_extraction import (
-    _extract_action, _validate_legacy_save_completion, extract_historical_detector, validate_stopped_cold_launcher,
+    _extract_action, validate_historical_save_completion, extract_historical_detector, validate_stopped_cold_launcher,
 )
 from msplatform.io.manifest_records import file_record
 from msplatform.results.historical_comsol_request import validate_detector_cohort
@@ -227,11 +227,11 @@ class ColdActionTests(unittest.TestCase):
                 writer["operations"].append({"operation_id": "x", "observation": {"returncode": 0, "exit_confirmed": True}})
             with (patch("msplatform.backends.simion.native_stage_completion.append_native_stage_completion", side_effect=append),
                   patch("msplatform.execution.owner.validate_writer_completion")):
-                _validate_legacy_save_completion(Source())
+                validate_historical_save_completion(Source())
                 completion["execution_request"] = dict(completion["execution_request"], sha256="0" * 64)
                 completion_path.write_text(json.dumps(completion), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "request identity"):
-                    _validate_legacy_save_completion(Source())
+                    validate_historical_save_completion(Source())
 
 
 if __name__ == "__main__":
