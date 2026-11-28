@@ -4022,5 +4022,102 @@ class PAFamilyCacheTest(unittest.TestCase):
         )
 
 
+class StorePAFamilyCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "field.pa").write_bytes(b"field")
+        (self.source / "other.pa").write_bytes(b"other")
+        from msplatform.storage import ArtifactStore
+        self.store = ArtifactStore(self.root / "store")
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _evidence(self, names):
+        log = self.root / ("verify-" + names[0] + ".log")
+        log.write_text("NATIVE_REOPEN=PASS", encoding="utf-8")
+        records = pa_family_inventory(self.source, names)
+        evidence = self.root / ("verify-" + names[0] + ".json")
+        evidence.write_text(json.dumps({
+            "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
+            "cache_key": canonical_pa_family_cache_key(identity()),
+            "inventory_sha256": pa_family_cache.canonical_json_sha256(records),
+            "verification_output_path": str(log),
+        }), encoding="utf-8")
+        return evidence
+
+    def test_store_publish_reopen_reuse_and_independent_member_slots(self):
+        first = pa_family_cache.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+        )
+        self.assertEqual(first.disposition, CacheDisposition.PUBLISHED)
+        self.assertEqual(first.manifest["schema_version"], 3)
+        repeated = pa_family_cache.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+        )
+        self.assertEqual(repeated.disposition, CacheDisposition.HIT)
+        self.assertEqual(repeated.asset_id, first.asset_id)
+        other = pa_family_cache.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["other.pa"], self._evidence(["other.pa"]),
+        )
+        self.assertNotEqual(other.asset_id, first.asset_id)
+        self.assertNotEqual(other.store_key, first.store_key)
+        output = pa_family_cache.materialize_store_pa_family_cache(
+            self.store, identity(), ["field.pa"], self.root / "consumer",
+        )
+        self.assertEqual((output.destination_directory / "field.pa").read_bytes(), b"field")
+        self.assertFalse((output.destination_directory / "other.pa").exists())
+
+    def test_store_missing_and_tampered_payload_fail_closed(self):
+        missing = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        self.assertEqual(missing.disposition, CacheDisposition.MISS)
+        published = pa_family_cache.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+        )
+        member = published.generation_directory / "field.pa"
+        member.chmod(stat.S_IWRITE)
+        member.write_bytes(b"XXXXX")
+        tampered = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        self.assertEqual(tampered.disposition, CacheDisposition.MISS)
+        with self.assertRaises(PAFamilyCacheError):
+            pa_family_cache.materialize_store_pa_family_cache(
+                self.store, identity(), ["field.pa"], self.root / "refused",
+            )
+
+    def test_store_claim_and_pin_protect_gc(self):
+        published = pa_family_cache.publish_store_pa_family_cache(
+            self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]), pin_reason="test pin",
+        )
+        self.assertEqual(self.store.collect(1)["released_bytes"], 0)
+        with self.store.claim(published.asset_id):
+            self.store.pin(published.asset_id, False)
+            self.assertEqual(self.store.collect(1)["released_bytes"], 0)
+        self.assertGreater(self.store.collect(1)["released_bytes"], 0)
+        self.assertEqual(pa_family_cache.probe_store_pa_family_cache(
+            self.store, identity(), ["field.pa"]).disposition, CacheDisposition.MISS)
+
+    def test_store_interrupted_publication_recovers_without_rebuild(self):
+        import msplatform.storage.store as store_module
+        original = store_module.os.replace
+        def interrupt_asset_replace(source, destination):
+            if Path(destination).parent.parent.name == "simion_pa_family":
+                raise OSError("injected publication interruption")
+            return original(source, destination)
+        with patch.object(store_module.os, "replace", side_effect=interrupt_asset_replace):
+            with self.assertRaisesRegex(OSError, "injected publication interruption"):
+                pa_family_cache.publish_store_pa_family_cache(
+                    self.store, identity(), self.source, ["field.pa"], self._evidence(["field.pa"]),
+                )
+        recovered = self.store.recover_publications()
+        self.assertEqual(len(recovered), 1)
+        probe = pa_family_cache.probe_store_pa_family_cache(self.store, identity(), ["field.pa"])
+        self.assertEqual(probe.disposition, CacheDisposition.HIT)
+        self.assertEqual((probe.generation_directory / "field.pa").read_bytes(), b"field")
+        self.assertIs(store_module.os.replace, original)
+
+
 if __name__ == "__main__":
     unittest.main()

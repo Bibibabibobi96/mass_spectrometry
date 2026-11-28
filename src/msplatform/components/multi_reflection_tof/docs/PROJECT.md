@@ -9,6 +9,8 @@
 
 The coarse-raw, corridor-qualification and response-bank entrypoints resolve code and scientific defaults from the selected Python's installed `msplatform` package. Their `WorkspaceRoot`, `ArtifactRoot` and `PythonExe` are explicit and independent; response workers retain separate admission, split logs, stop-dispatch and natural-drain behavior. Focused software regression passed 48 MR tests and 49 public-gate tests. No native solver or complete outside-install acceptance follows from those tests.
 
+The symmetric coarse-raw entry now additionally requires an explicit `StoreRoot`. Its existing PowerShell scientific action runs inside `standalone_native_store`/`run_managed_stage`; Store schema-3 PA assets bind the exact member namespace, payload inventory and copied native-reopen evidence. Store claims protect materialization, pins and claims exclude GC, and interrupted atomic publication is recovered by `ArtifactStore.recover_publications` without rebuilding. A real PowerShell inert-native fixture built the raw and independent fallback assets, then reused both without additional native calls; Store missing/tamper, interrupted recovery and consumer checks also passed. No commercial SIMION run or scientific qualification follows. Corridor qualification and response-bank still use their frozen legacy transaction CLI and remain exact callers to migrate; historical PA evidence is unchanged.
+
 The mirror L0/L1, exact-K, dual-Stripe and target operating-point studies now enter through
 `msplatform.workflows.mr_study_store`. Their explicit JSON request carries `run_id`, scientific
 `arguments` and an optional reservation override; the Store root and execution context are separate.

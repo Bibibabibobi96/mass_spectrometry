@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -346,6 +348,83 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core 7 is required")
+class CoarseRawStoreVerticalTests(unittest.TestCase):
+    def test_real_powershell_managed_stage_builds_then_reuses_store_assets(self):
+        from msplatform.backends.simion.pa_family_cache import run_store_coarse_raw
+        from msplatform.storage import ArtifactStore
+
+        repository = PROJECT.parents[3]
+        with TemporaryDirectory(prefix="coarse_store_vertical_") as temporary:
+            root = Path(temporary)
+            venv = root / "venv"
+            subprocess.run([
+                sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", str(venv),
+            ], cwd=root, check=True, capture_output=True, text=True, timeout=60)
+            python = venv / "Scripts/python.exe"
+            package = venv / "Lib/site-packages/msplatform"
+            shutil.copytree(repository / "src/msplatform", package,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            calls = root / "native-calls.txt"
+            fake = root / "inert_simion.py"
+            fake.write_text(
+                "import pathlib,sys\n"
+                f"pathlib.Path(r'{calls}').open('a').write(' '.join(sys.argv[1:])+'\\n')\n"
+                "if 'gem2pa' in sys.argv:pathlib.Path(sys.argv[-1]).write_bytes(b'INERT-PA')\n",
+                encoding="utf-8",
+            )
+            simion = root / "inert-simion.cmd"
+            simion.write_text(f'@"{sys.executable}" "{fake}" %*\n', encoding="utf-8")
+            accelerator = root / "accelerator.json"
+            accelerator.write_text("{}\n", encoding="utf-8")
+            contract = root / "contract.json"
+            contract.write_text("{}\n", encoding="utf-8")
+            store = ArtifactStore(root / "store")
+
+            def prepare(*arguments, **_kwargs):
+                argv = arguments[0]
+                identity_path = Path(argv[argv.index("--identity-output") + 1])
+                gem_path = Path(argv[argv.index("--gem-output") + 1])
+                identity_path.write_text(json.dumps({
+                    "geometry": {"grid_shape": [1, 1, 1]}, "gem": {}, "basis_namespace": {},
+                    "mesh": {"mm_per_gu": [1, 1, 1]},
+                    "grid_phase": {"analyzer_origin_mm": [0, 0, 0]}, "surface": "none",
+                    "simion_identity": {"release": "2020"}, "refine_policy": {}, "builder_identity": {},
+                }), encoding="utf-8")
+                gem_path.write_text("INERT-GEM\n", encoding="utf-8")
+
+            common = dict(
+                store=store, workspace=root, python_executable=python,
+                powershell_executable=Path(shutil.which("pwsh") or "pwsh"),
+                host_state_path=root / "host.sqlite3",
+                policy_path=repository / "src/msplatform/execution/resources/host_resource_policy.json",
+                execution_root=root / "aliases",
+                script=repository / "src/msplatform/backends/simion/resources/run_native_analyzer_coarse_raw.ps1",
+                accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
+                store_root=root / "store", artifact_root=root / "payload", contract=contract,
+            )
+            with patch("msplatform.backends.simion.pa_family_cache.subprocess.run", side_effect=prepare):
+                first = run_store_coarse_raw(
+                    run_id="20261129_000000__build__simion__coarse-store-first", **common,
+                )
+                first_summary = json.loads((Path(first["run_directory"]) / "summary.json").read_text(encoding="utf-8"))
+                native_calls = calls.read_text(encoding="utf-8")
+                self.assertIn("gem2pa", native_calls)
+                second = run_store_coarse_raw(
+                    run_id="20261129_000001__build__simion__coarse-store-second", **common,
+                )
+            second_summary = json.loads((Path(second["run_directory"]) / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(first["status"], "success")
+            self.assertFalse(first_summary["reused"])
+            self.assertEqual(second["status"], "success")
+            self.assertTrue(second_summary["reused"])
+            self.assertEqual(second_summary["cache_key"], first_summary["cache_key"])
+            self.assertEqual(second_summary["generation_sha256"], first_summary["generation_sha256"])
+            self.assertEqual(calls.read_text(encoding="utf-8"), native_calls)
+            store.inspect_run(first["store_run_id"])
+            store.inspect_run(second["store_run_id"])
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "PowerShell Core 7 is required")
 class NativeStartupBoundaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -353,7 +432,7 @@ class NativeStartupBoundaryTests(unittest.TestCase):
         cls.root = Path(cls.temporary.name)
         cls.venv = cls.root / "venv"
         subprocess.run(
-            [sys.executable, "-m", "venv", "--without-pip", str(cls.venv)],
+            [sys.executable, "-m", "venv", "--without-pip", "--system-site-packages", str(cls.venv)],
             cwd=cls.root, check=True, capture_output=True, text=True, timeout=60,
         )
         cls.python = cls.venv / "Scripts/python.exe"
@@ -377,8 +456,9 @@ class NativeStartupBoundaryTests(unittest.TestCase):
             ("run_native_analyzer_coarse_raw.ps1", [
                 "-AcceleratorComponentContractPath", str(missing_contract),
                 "-AcceleratorGeometryProfileId", "fixture",
+                "-StoreRoot", str(self.root / "coarse-store"),
                 "-RunId", "20261125_000000__test__python__host-context-coarse",
-            ], "capacity ledger is missing, incomplete, or uncalibrated"),
+            ], "missing-oa.json"),
             ("run_native_corridor_response_bank.ps1", [], "Provide exactly one frozen input directory"),
             ("run_native_corridor_qualification.ps1", [
                 "-FrozenInputDirectory", str(missing_frozen),

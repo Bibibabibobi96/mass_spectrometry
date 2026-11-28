@@ -391,6 +391,13 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 
 ## 构建与独立验收
 
+`run_native_analyzer_coarse_raw.ps1`要求独立显式`StoreRoot`，由`pa_family_cache`的
+`run-coarse-raw`操作进入现有`standalone_native_store`／`run_managed_stage`。PowerShell科学action保留原GEM、
+原生重开验证、独立global-fallback成员和公共短PA复制；新缓存由Store schema 3资产持有精确成员清单及
+原生重开证据，消费副本在Store claim内物化。发布中断沿`ArtifactStore.recover_publications`恢复，GC只由Store执行。
+本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank尚未切换，
+继续是旧transaction API的具名剩余caller；它们的冻结行为和历史资产不在本次改动中重写。
+
 [run_native_corridor_response_bank.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
 生成，调用公共 PA transaction 完成 Refine、inventory、封存和发布。
 底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_qualification.ps1)。

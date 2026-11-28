@@ -15,12 +15,15 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
+from functools import partial
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
+import sys
 import tempfile
 import time
 from typing import Any, Mapping, Sequence
@@ -30,7 +33,7 @@ from msplatform.execution import capacity_ledger, capacity_protection
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.file_identity import file_sha256_unbuffered
 from msplatform.execution.recorded_file_removal import remove_recorded_files
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.cache_generation import (
     PAYLOAD_VERIFICATION_RETRY_DELAY_S,
     _flush_writable_source,
@@ -4362,8 +4365,388 @@ def audit_pa_transaction_maintenance(cache_root: str | Path) -> dict[str, int]:
     return result
 
 
+STORE_SCHEMA_VERSION = 3
+STORE_KEY_PREFIX = "simion-pa-family-v1:"
+STORE_VERIFICATION_NAME = "native_reopen.json"
+STORE_VERIFICATION_LOG_NAME = "native_reopen.log"
+
+
+@dataclass(frozen=True)
+class StoreCachePublication:
+    disposition: CacheDisposition
+    cache_key: str
+    store_key: str
+    generation_sha256: str
+    generation_directory: Path
+    asset_id: str
+    manifest: dict[str, Any]
+
+
+def pa_family_store_key(identity: Mapping[str, Any], filenames: Sequence[str]) -> str:
+    """Return the Store cache key, including the independent member namespace."""
+
+    cache_key = canonical_pa_family_cache_key(identity)
+    slot = canonical_json_sha256({"cache_key": cache_key, "filenames": list(_family_names(filenames))})
+    return STORE_KEY_PREFIX + slot
+
+
+def _store_document(
+    identity: Mapping[str, Any], filenames: Sequence[str], records: list[dict[str, Any]],
+    verification: Mapping[str, Any], verification_record: Mapping[str, Any],
+    verification_log_record: Mapping[str, Any],
+) -> dict[str, Any]:
+    cache_key = canonical_pa_family_cache_key(identity)
+    if verification.get("cache_key") != cache_key or verification.get("inventory_sha256") != canonical_json_sha256(records):
+        raise PAFamilyCacheError("native reopen evidence does not bind the Store PA inventory")
+    return {
+        "schema_version": STORE_SCHEMA_VERSION,
+        "role": ROLE,
+        "cache_key": cache_key,
+        "store_key": pa_family_store_key(identity, filenames),
+        "identity": _canonical_identity(identity),
+        "generation_sha256": _generation_sha256(cache_key, records),
+        "filenames": list(_family_names(filenames)),
+        "files": records,
+        "verification": dict(verification),
+        "verification_record": dict(verification_record),
+        "verification_log": dict(verification_log_record),
+    }
+
+
+def validate_store_pa_family_cache(
+    generation_directory: str | Path, *, identity: Mapping[str, Any],
+    expected_filenames: Sequence[str], verify_payload: bool = True,
+) -> dict[str, Any]:
+    """Validate a Store asset's exact member identity and native reopen proof."""
+
+    root = Path(generation_directory)
+    try:
+        manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PAFamilyCacheError("Store PA cache manifest is unreadable") from exc
+    expected = _store_document(
+        identity, expected_filenames, manifest.get("files", []), manifest.get("verification", {}),
+        manifest.get("verification_record", {}), manifest.get("verification_log", {}),
+    ) if isinstance(manifest, dict) else {}
+    if manifest != expected or manifest.get("store_key") != pa_family_store_key(identity, expected_filenames):
+        raise PAFamilyCacheError("Store PA cache identity or fields differ")
+    if set(manifest) != {
+        "schema_version", "role", "cache_key", "store_key", "identity", "generation_sha256",
+        "filenames", "files", "verification", "verification_record", "verification_log",
+    }:
+        raise PAFamilyCacheError("Store PA cache manifest fields differ")
+    records = validate_direct_inventory(manifest["files"])
+    if [row["name"] for row in records] != list(_family_names(expected_filenames)):
+        raise PAFamilyCacheError("Store PA cache member namespace differs")
+    expected_names = {*manifest["filenames"], MANIFEST_NAME, STORE_VERIFICATION_NAME, STORE_VERIFICATION_LOG_NAME}
+    actual_names = {item.name for item in root.iterdir() if item.is_file()}
+    if actual_names != expected_names or any(not item.is_file() or item.is_symlink() for item in root.iterdir()):
+        raise PAFamilyCacheError("Store PA cache inventory differs")
+    for name, record in ((STORE_VERIFICATION_NAME, manifest["verification_record"]),
+                         (STORE_VERIFICATION_LOG_NAME, manifest["verification_log"])):
+        verify_record("Store PA cache native reopen evidence", dict(record, path=str(root / name)))
+    if json.loads((root / STORE_VERIFICATION_NAME).read_text(encoding="utf-8-sig")) != manifest["verification"]:
+        raise PAFamilyCacheError("Store PA cache native reopen receipt differs")
+    if verify_payload:
+        for record in records:
+            _verify_payload_record(root, record)
+    return manifest
+
+
+def probe_store_pa_family_cache(
+    store, identity: Mapping[str, Any], filenames: Sequence[str],
+) -> CacheProbe:
+    """Probe only ready Store assets; a missing or modified asset is a cache miss."""
+
+    key = canonical_pa_family_cache_key(identity)
+    with store.claim_key(pa_family_store_key(identity, filenames)) as selected:
+        if selected is None:
+            return CacheProbe(CacheDisposition.MISS, key, detail="no intact Store asset")
+        _asset_id, directory = selected
+        try:
+            validate_store_pa_family_cache(directory, identity=identity, expected_filenames=filenames)
+        except (OSError, ValueError, PAFamilyCacheError) as exc:
+            return CacheProbe(CacheDisposition.CORRUPT, key, directory, str(exc))
+        return CacheProbe(CacheDisposition.HIT, key, directory)
+
+
+def publish_store_pa_family_cache(
+    store, identity: Mapping[str, Any], source_directory: str | Path, filenames: Sequence[str],
+    verification_evidence: str | Path, *, pin_reason: str | None = None,
+) -> StoreCachePublication:
+    """Publish one complete verified family through the Store's atomic asset owner."""
+
+    source = Path(source_directory)
+    evidence_path = Path(verification_evidence)
+    try:
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8-sig"))
+        output = Path(evidence["verification_output_path"]).resolve(strict=True)
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise PAFamilyCacheError("Store PA cache native reopen evidence is unreadable") from exc
+    existing = probe_store_pa_family_cache(store, identity, filenames)
+    if existing.disposition is CacheDisposition.HIT:
+        manifest = validate_store_pa_family_cache(
+            existing.generation_directory, identity=identity, expected_filenames=filenames,
+        )
+        with store.claim_key(manifest["store_key"]) as selected:
+            if selected is None or selected[1] != existing.generation_directory:
+                raise PAFamilyCacheError("Store PA cache changed during publication reuse")
+            asset_id = selected[0]
+        return StoreCachePublication(
+            CacheDisposition.HIT, existing.cache_key, manifest["store_key"],
+            manifest["generation_sha256"], existing.generation_directory, asset_id, manifest,
+        )
+    if existing.disposition is CacheDisposition.CORRUPT:
+        raise PAFamilyCacheError(f"refusing to replace corrupt Store PA asset: {existing.detail}")
+    work = store.new_work()
+    publication_started = False
+    try:
+        payload = work / "payload"
+        records = _copy_payload(source, payload, filenames)
+        for item in payload.iterdir():
+            os.replace(item, work / item.name)
+        payload.rmdir()
+        evidence_record = copy_verified_file(evidence_path, work / STORE_VERIFICATION_NAME)
+        log_record = copy_verified_file(output, work / STORE_VERIFICATION_LOG_NAME)
+        manifest = _store_document(identity, filenames, records, evidence, evidence_record, log_record)
+        _write_json(work / MANIFEST_NAME, manifest)
+        publication_started = True
+        with store.put_asset_claimed(
+            "simion_pa_family", manifest["store_key"], work, retention="cache",
+        ) as (asset_id, directory):
+            validate_store_pa_family_cache(directory, identity=identity, expected_filenames=filenames)
+            if pin_reason is not None:
+                if not isinstance(pin_reason, str) or not pin_reason.strip():
+                    raise PAFamilyCacheError("Store PA cache pin reason must be nonempty")
+                store.pin(asset_id)
+        return StoreCachePublication(
+            CacheDisposition.PUBLISHED, manifest["cache_key"], manifest["store_key"],
+            manifest["generation_sha256"], directory, asset_id, manifest,
+        )
+    except BaseException:
+        if work.exists() and not publication_started:
+            store.discard_work(work)
+        raise
+
+
+def materialize_store_pa_family_cache(
+    store, identity: Mapping[str, Any], filenames: Sequence[str], destination: str | Path,
+) -> MaterializedFamily:
+    """Copy the selected exact members while a Store claim prevents collection."""
+
+    with store.claim_key(pa_family_store_key(identity, filenames)) as selected:
+        if selected is None:
+            raise PAFamilyCacheError("Store PA family is missing or modified")
+        _asset_id, source = selected
+        validate_store_pa_family_cache(source, identity=identity, expected_filenames=filenames)
+        target = Path(destination)
+        if target.exists():
+            raise PAFamilyCacheError("Store PA materialization destination already exists")
+        records = _copy_payload(source, target, filenames)
+        return MaterializedFamily(target, tuple(records), source)
+
+
+def _store_publication_document(result: StoreCachePublication) -> dict[str, Any]:
+    return {
+        "disposition": result.disposition.value,
+        "cache_key": result.cache_key,
+        "store_key": result.store_key,
+        "generation_sha256": result.generation_sha256,
+        "generation_directory": str(result.generation_directory),
+        "asset_id": result.asset_id,
+        "files": result.manifest["files"],
+    }
+
+
+def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[str], source_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Run the reviewed PowerShell scientific action inside its Store stage."""
+
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.retention import classify_file
+
+    package = session.declare_file(session.input_dir / "native_action_package.json", "required_evidence")
+    write_json_atomic(package, {
+        "run_dir": str(session.run_dir), "artifact_run_dir": str(session.artifact_run_dir),
+        "input_dir": str(session.input_dir), "result_dir": str(session.result_dir),
+        "log_dir": str(session.log_dir), "run_config": str(session.run_config),
+        "summary": str(session.artifact_run_dir / "summary.json"),
+    })
+    package_record = file_record(package, "required_evidence")
+    session.add_input("native_action_package", package_record)
+    session.run_process(
+        "native_action", executable=session.context.powershell_executable,
+        arguments=["-NoProfile", "-NonInteractive", "-File", str(script), "-PackagePath", str(package), *action_arguments],
+        role="GATE", stage="native_analyzer_coarse_raw", limits=None,
+        immutable_input_records=[package_record, file_record(script, "required_evidence"), *source_records],
+    )
+    for path in session.artifact_run_dir.rglob("*"):
+        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
+            session.declare_file(path, classify_file(path))
+    summary = json.loads((session.artifact_run_dir / "summary.json").read_text(encoding="utf-8-sig"))
+    outputs = [path for path in session.artifact_run_dir.rglob("*") if path.is_file() and path.name != "run_manifest.json"]
+    return {
+        "status": "success" if summary.get("status") == "success" else "failed",
+        "summary": summary, "output_paths": outputs,
+        "required_output_paths": [session.artifact_run_dir / "summary.json"],
+        "retention_preserve_paths": [], "manifest_extra_fields": {},
+    }
+
+
+def run_store_coarse_raw(
+    *, store, workspace: Path, python_executable: Path, powershell_executable: Path,
+    host_state_path: Path, policy_path: Path, execution_root: Path, script: Path,
+    accelerator_contract: Path, accelerator_profile_id: str, run_id: str, simion: Path,
+    store_root: Path, artifact_root: Path, contract: Path,
+) -> dict[str, Any]:
+    """Own the coarse-raw native vertical with the existing managed-stage protocol."""
+
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.artifact_retention import load_policy
+
+    with tempfile.TemporaryDirectory(prefix="mrtof-coarse-prepare-") as temporary:
+        prepared = Path(temporary)
+        identity = prepared / "coarse_raw_identity.json"
+        gem = prepared / "mrtof_analyzer.gem"
+        subprocess.run([
+            str(python_executable), "-I", "-B", "-m", "msplatform.backends.simion.native_analyzer_coarse_raw",
+            "--accelerator-component-contract", str(accelerator_contract), "--accelerator-geometry-profile-id", accelerator_profile_id,
+            "--contract", str(contract), "--simion-executable", str(simion), "--simion-release", "SIMION 2020",
+            "--identity-output", str(identity), "--gem-output", str(gem),
+        ], cwd=workspace, check=True, timeout=60)
+        plan = json.loads(identity.read_text(encoding="utf-8-sig"))
+        estimated = 8
+        for dimension in plan["geometry"]["grid_shape"]:
+            estimated *= int(dimension)
+        context = ExecutionContext(
+            workspace=workspace, python_executable=python_executable, powershell_executable=powershell_executable,
+            tools={"simion": simion}, host_state_path=host_state_path, policy_path=policy_path,
+            execution_root=execution_root,
+        )
+        policy = load_policy()
+        records = [file_record(path, "required_evidence") for path in (accelerator_contract, contract, identity, gem)]
+        action_arguments = [
+            "-AcceleratorComponentContractPath", str(accelerator_contract),
+            "-AcceleratorGeometryProfileId", accelerator_profile_id,
+            "-WorkspaceRoot", str(workspace), "-ArtifactRoot", str(artifact_root),
+            "-StoreRoot", str(store_root), "-PythonExe", str(python_executable),
+            "-RunId", run_id, "-SimionExe", str(simion), "-ContractPath", str(contract),
+            "-PreparedIdentityPath", str(identity), "-PreparedGemPath", str(gem),
+        ]
+        action = partial(_store_coarse_action, script=script, action_arguments=action_arguments, source_records=records)
+        return run_managed_stage(
+            context, descriptor={"project": "multi_reflection_tof", "mode": "native_analyzer_symmetric_coarse_raw", "software": ["SIMION 2020", "Python 3.11"]},
+            run_id=run_id, payload={"store_root": str(store_root)}, committed_new_bytes=2 * estimated + 1048576,
+            commitment_inputs=records, retention={"policy_version": policy["schema_version"], "class": policy["default_class"], "reason": None},
+            expected_operation_ids=("native_action",), operation_dependencies={}, action=action,
+            action_record=file_record(Path(__file__).resolve(), "required_evidence"),
+            use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
+            artifact_store=store,
+        )
+
+
+def _store_main(arguments: Sequence[str]) -> int:
+    from msplatform.storage import ArtifactStore
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--action", choices=("store-probe", "store-publish", "store-materialize", "store-recover", "store-collect", "run-coarse-raw"), required=True)
+    parser.add_argument("--store-root", type=Path, required=True)
+    parser.add_argument("--workspace-root", type=Path)
+    parser.add_argument("--artifact-root", type=Path)
+    parser.add_argument("--python-exe", type=Path)
+    parser.add_argument("--powershell-exe", type=Path)
+    parser.add_argument("--host-state-path", type=Path)
+    parser.add_argument("--policy-path", type=Path)
+    parser.add_argument("--execution-root", type=Path)
+    parser.add_argument("--entry-script", type=Path)
+    parser.add_argument("--accelerator-contract", type=Path)
+    parser.add_argument("--accelerator-profile-id")
+    parser.add_argument("--run-id")
+    parser.add_argument("--simion-exe", type=Path)
+    parser.add_argument("--contract", type=Path)
+    parser.add_argument("--identity", type=Path)
+    parser.add_argument("--filenames")
+    parser.add_argument("--source-directory", type=Path)
+    parser.add_argument("--destination-directory", type=Path)
+    parser.add_argument("--verification-evidence", type=Path)
+    parser.add_argument("--pin-reason")
+    parser.add_argument("--target-bytes", type=int, default=0)
+    args = parser.parse_args(arguments)
+    store = ArtifactStore(args.store_root)
+    if args.action == "run-coarse-raw":
+        required = {
+            "workspace_root": args.workspace_root, "artifact_root": args.artifact_root,
+            "python_exe": args.python_exe, "powershell_exe": args.powershell_exe,
+            "host_state_path": args.host_state_path, "policy_path": args.policy_path,
+            "execution_root": args.execution_root, "entry_script": args.entry_script,
+            "accelerator_contract": args.accelerator_contract, "accelerator_profile_id": args.accelerator_profile_id,
+            "run_id": args.run_id, "simion_exe": args.simion_exe, "contract": args.contract,
+        }
+        missing = [name for name, value in required.items() if value is None]
+        if missing:
+            parser.error("run-coarse-raw requires " + ", ".join(missing))
+        document = run_store_coarse_raw(
+            store=store, workspace=args.workspace_root, python_executable=args.python_exe,
+            powershell_executable=args.powershell_exe, host_state_path=args.host_state_path,
+            policy_path=args.policy_path, execution_root=args.execution_root, script=args.entry_script,
+            accelerator_contract=args.accelerator_contract, accelerator_profile_id=args.accelerator_profile_id,
+            run_id=args.run_id, simion=args.simion_exe, store_root=args.store_root,
+            artifact_root=args.artifact_root, contract=args.contract,
+        )
+    elif args.action == "store-recover":
+        document = {"recovered": store.recover_publications()}
+    elif args.action == "store-collect":
+        document = store.collect(args.target_bytes)
+    else:
+        if args.identity is None or args.filenames is None:
+            parser.error("Store cache operation requires identity and filenames")
+        identity = _cli_identity(args.identity)
+        filenames = _cli_filenames(args.filenames)
+        if args.action == "store-probe":
+            result = probe_store_pa_family_cache(store, identity, filenames)
+            generation_sha256 = None
+            if result.disposition is CacheDisposition.HIT:
+                generation_sha256 = validate_store_pa_family_cache(
+                    result.generation_directory, identity=identity, expected_filenames=filenames,
+                )["generation_sha256"]
+            document = {
+                "disposition": result.disposition.value, "cache_key": result.cache_key,
+                "store_key": pa_family_store_key(identity, filenames),
+                "generation_sha256": generation_sha256,
+                "generation_directory": str(result.generation_directory) if result.generation_directory else None,
+                "detail": result.detail,
+            }
+        elif args.action == "store-publish":
+            if args.source_directory is None or args.verification_evidence is None:
+                parser.error("Store publication requires source and native reopen evidence")
+            result = publish_store_pa_family_cache(
+                store, identity, args.source_directory, filenames, args.verification_evidence,
+                pin_reason=args.pin_reason,
+            )
+            document = _store_publication_document(result)
+        else:
+            if args.destination_directory is None:
+                parser.error("Store materialization requires a destination")
+            result = materialize_store_pa_family_cache(store, identity, filenames, args.destination_directory)
+            document = {
+                "disposition": "materialized", "cache_key": canonical_pa_family_cache_key(identity),
+                "generation_directory": str(result.source_generation_directory),
+                "destination_directory": str(result.destination_directory), "files": list(result.files),
+            }
+    print(json.dumps(document, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Expose probe, one transaction advance, and writable materialization."""
+    """Expose legacy evidence operations and explicit ArtifactStore cache operations."""
+
+    selected = list(sys.argv[1:] if arguments is None else arguments)
+    if "--action" in selected and (
+        selected[selected.index("--action") + 1].startswith("store-")
+        or selected[selected.index("--action") + 1] == "run-coarse-raw"
+    ):
+        return _store_main(selected)
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

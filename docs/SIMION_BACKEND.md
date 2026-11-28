@@ -237,6 +237,18 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 [`pa_family_cache.py`](../src/msplatform/backends/simion/pa_family_cache.py)提供完整静电PA-family的内容寻址复用：调用方必须给出完整的
 数值身份与精确文件清单。family可以只有一份工作PA，沿同一事务、owner和generation协议发布；
+### Store PA family schema 3
+
+新的显式Store缓存使用`simion-pa-family-v1:<slot>`键，slot同时绑定完整科学cache key和排序后的独立成员名集合。
+`publish_store_pa_family_cache`把完整成员、schema 3 manifest、原生重开receipt及日志作为同一不可变`simion_pa_family`
+资产原子发布；`probe_store_pa_family_cache`只接受ready且记录完整的资产，`materialize_store_pa_family_cache`在Store
+claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发布中断由`recover_publications`重放，不建立PA私有
+容量账本或第二GC。缺失或被修改的缓存不是有效输入；materialization失败关闭。当前对称coarse-raw入口已接此API。
+下面的XOR／transaction文本描述仍由corridor qualification、response-bank及其他未迁caller消费的冻结legacy机制，
+不是新Store资产的并行生产协议；历史证据继续按原schema只读。
+
+### Legacy PA family transaction
+
 独立求解单元的划分与审计证据边界见[统一复用规则](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)。
 身份包含resolved geometry、GEM、xyz网格、网格相位、surface、SIMION可执行文件
 和构建器身份；响应基另声明basis namespace与Refine策略，实际工作场则声明完整工作点电压／收敛表和边界策略；
