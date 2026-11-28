@@ -85,6 +85,10 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
             document = json.loads(budget.read_text(encoding="utf-8-sig"))
             document["pilot_authorization"]["authorized"] = True
             budget.write_text(json.dumps(document), encoding="utf-8")
+            venv = root / "venv"
+            subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
+                           cwd=root, check=True, capture_output=True, timeout=120)
+            python = venv / "Scripts/python.exe"
             runtime_path = root / "resolved_runtime.json"
             from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
             runtime_path.write_text(json.dumps(resolve_runtime_profile(
@@ -93,7 +97,7 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
             stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={})), encoding="utf-8")
             deployment = root / "environment.json"
             deployment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
-                tools=dict(python=sys.executable, powershell=PWSH),
+                tools=dict(python=str(python), powershell=PWSH),
                 policy=dict(host_state_path=str(root / "host.sqlite3")),
                 profiles=dict(test=dict(stage_policy_path=str(stages))))), encoding="utf-8")
             store_root = root / "store"
@@ -109,6 +113,7 @@ function Invoke-ResourceBudgetedProcess {
  throw 'P4_INERT_NATIVE_BOUNDARY_NO_PROCESS_STARTED'
 }
 """)
+            shutil.copytree(source / "src/msplatform", venv / "Lib/site-packages/msplatform")
             original_source = source / "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv"
             family = root / "family.json"
             family.write_text(json.dumps({"schema_version": 1, "operating_points": {
@@ -118,7 +123,7 @@ function Invoke-ResourceBudgetedProcess {
                 with self.subTest(family=family_enabled):
                     boundary = root / ("family_boundary.json" if family_enabled else "plain_boundary.json")
                     run_id = "20261031_09000" + str(int(family_enabled)) + "__test__comsol__p4-normal"
-                    command = [sys.executable, "-m", "msplatform.workflows.rf_native_transport", "finite-comsol",
+                    command = [str(python), "-m", "msplatform.workflows.rf_native_transport", "finite-comsol",
                                "--workspace", str(root / "workspace"), "--execution-environment", str(deployment),
                                "--environment-profile", "test", "--artifact-root", str(store_root),
                                "-ResolvedRuntimeProfilePath", str(runtime_path)]
@@ -129,14 +134,14 @@ function Invoke-ResourceBudgetedProcess {
                                     "-SourceFamilyPath", str(family), "-OperatingPointId", "fixture",
                                     "-WorkingRegionMaximumElementSizeMm", "0.5"]
                     command += ["-RuntimeProfileId", "quadrupole_no_acceleration_full_length",
-                                "-RunId", run_id, "-PythonExe", sys.executable]
+                                "-RunId", run_id, "-PythonExe", str(python)]
                     environment = dict(os.environ, MASS_SPECTROMETRY_ARTIFACT_ROOT=str(artifacts),
                                        MASS_SPECTROMETRY_EXECUTION_ROOT=str(root / "exec"),
                                        MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root / "host.sqlite3"),
                                        P4_BOUNDARY_PATH=str(boundary))
                     environment.update(COMSOL_64_ROOT=str(comsol_root),
                                        MATLAB_R2025B_ROOT=str(matlab_root))
-                    environment["PYTHONPATH"] = str(source / "src")
+                    environment.pop("PYTHONPATH", None)
                     for name in ("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
                                  "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
                                  "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE"):

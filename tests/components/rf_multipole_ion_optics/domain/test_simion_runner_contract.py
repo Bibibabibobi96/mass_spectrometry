@@ -366,7 +366,7 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
             "src/msplatform/execution/resources/host_execution_lease.ps1", "src/msplatform/execution/host_resource_scheduler.py",
             "src/msplatform/execution/resources/host_resource_policy.json", "src/msplatform/execution/resources/require_powershell7.ps1",
             "src/msplatform/execution/resources/resource_process_support.ps1",
-            "src/msplatform/analysis/particle_census.py", "config/project_registry.json",
+            "src/msplatform/analysis/particle_census.py", "src/msplatform/components/rf_multipole/config/project.json",
         }
         expected |= {path.relative_to(REPO_ROOT).as_posix()
                      for root_name in ("src/msplatform/components/rf_multipole/variants",)
@@ -382,23 +382,27 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
 $repoRoot=@@REPO@@;$inputDir=@@INPUT@@;$python=@@PYTHON@@
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
+$packageRoot=Join-Path $repoRoot 'src/msplatform'
 $ast=[Management.Automation.Language.Parser]::ParseFile(@@ENTRY@@,[ref]$null,[ref]$null)
 $declarations=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.AssignmentStatementAst]-and
  $n.Left.Extent.Text-in@('$hostRuntimeSourcePaths','$analysisSourcePaths','$executionCapacityPaths')},$true)|Sort-Object {$_.Extent.StartOffset})
-if($declarations.Count-lt4){throw 'Declared copy/capacity inputs missing'}
-foreach($declaration in $declarations){Invoke-Expression $declaration.Extent.Text}
+$sourceDeclarations=@($declarations|Where-Object{$_.Left.Extent.Text-ne'$executionCapacityPaths'})
+$capacityDeclarations=@($declarations|Where-Object{$_.Left.Extent.Text-eq'$executionCapacityPaths'})
+if($sourceDeclarations.Count-lt2-or$capacityDeclarations.Count-lt1){throw 'Declared copy/capacity inputs missing'}
+foreach($declaration in $sourceDeclarations){Invoke-Expression $declaration.Extent.Text}
 if('@@NAME@@'-eq'run_finite_3d_transport.ps1'){
  $function=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Copy-FiniteComsolRuntime'},$true))
  if($function.Count-ne1){throw 'Actual shared finite runtime copier missing'}
  Invoke-Expression $function[0].Extent.Text
  $call=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Copy-FiniteComsolRuntime'},$true))[-1]
- $copied=Invoke-Expression $call.Extent.Text;$codeRoot=$copied.code_root
+ $copied=Invoke-Expression $call.Extent.Text;$codeRoot=$copied.code_root;$inventory=$copied.files
 }else{
  $begin=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$codeRoot'},$true))[0]
  $finish=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$ownerSource'},$true))[0]
  $source=[IO.File]::ReadAllText(@@ENTRY@@)
  Invoke-Expression $source.Substring($begin.Extent.StartOffset,$finish.Extent.StartOffset-$begin.Extent.StartOffset)
 }
+Invoke-Expression $capacityDeclarations[-1].Extent.Text
 $executionCapacityPaths|ConvertTo-Json|Set-Content @@CAPACITY@@
 . (Join-Path $codeRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
 $hostContext=@{workspace=$inputDir;python_executable=$python;host_state_path=(Join-Path $inputDir 'host.sqlite3');policy_path=(Join-Path $codeRoot 'src/msplatform/execution/resources/host_resource_policy.json')}
@@ -1289,7 +1293,7 @@ exit 0
     def test_pa_grid_budget_accepts_below_cap_and_rejects_over_cap(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
         start = source.index("function Get-SimionPaGridAudit")
-        end = source.index("\n$repoRoot=", start)
+        end = source.index("\n$python=", start)
         audit_function = source[start:end]
         with tempfile.TemporaryDirectory() as directory:
             gem = Path(directory) / "anisotropic.gem"
