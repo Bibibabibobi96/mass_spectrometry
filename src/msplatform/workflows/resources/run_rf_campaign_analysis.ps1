@@ -10,7 +10,7 @@ $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $repoRoot=[string]$storeRequest.package.path_context.source_root
 $python=[string]$storeRequest.package.path_context.python_executable
 if(-not$python){$python=$storeRequest.package.path_context.python}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $repoRoot 'msplatform/execution/resources/run_artifact_support.ps1')
 $plan=Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8|ConvertFrom-Json
 $preflight=Get-Content -LiteralPath $PreflightPath -Raw -Encoding UTF8|ConvertFrom-Json
 if([string]$plan.status-ne'READY'){throw "Campaign analysis is not ready: $($plan.status)"}
@@ -29,7 +29,7 @@ try{
     analysis_capability_catalog=Copy-VerifiedRunInput -Source ([string]$preflight.catalog_path) -Destination (Join-Path $package.input_dir 'analysis_capabilities.json')
   }
   foreach($property in $plan.consumer.PSObject.Properties){
-    $source=Join-Path $repoRoot ('src\'+([string]$property.Value-replace'\.','\')+'.py')
+    $source=Join-Path $repoRoot ('msplatform\'+([string]$property.Value-replace'\.','\')+'.py')
     $inputs[$property.Name]=Copy-VerifiedRunInput -Source $source -Destination (Join-Path $package.input_dir ("$($property.Name).py"))
   }
   $analysisArgs=@('-m',[string]$plan.consumer.analysis_module)

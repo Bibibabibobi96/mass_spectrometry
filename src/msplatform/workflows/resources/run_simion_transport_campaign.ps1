@@ -13,7 +13,7 @@ param(
   [string]$SemanticDiffAgainst,
   [switch]$DryRun,
   [string]$DryRunOutput = '',
-  [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')),
+  [string]$RepoRoot = '',
   [string]$WorkspaceRoot = '',
   [string]$ArtifactRootPath = '',
   [string]$PythonExe = '',
@@ -25,11 +25,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:campaignFailed=$false
+$python = if ($PythonExe) {[IO.Path]::GetFullPath($PythonExe)} elseif ($env:SIMULATION_PYTHON_EXE) {[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)} else {throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repo=if($RepoRoot){[IO.Path]::GetFullPath($RepoRoot)}else{Split-Path -Parent $packageRoot}
 $storeRequest=if($StoreWorkerRequest){Get-Content -LiteralPath $StoreWorkerRequest -Raw -Encoding UTF8|ConvertFrom-Json}else{
-  @{role='rf_store_campaign_request';source_root=[string]$RepoRoot;workspace=$WorkspaceRoot;artifact_root=''}
+  @{role='rf_store_campaign_request';source_root=$repo;workspace=$WorkspaceRoot;artifact_root=''}
 }
 if($storeRequest.role-cne'rf_store_campaign_request'){throw 'RF Store campaign request differs.'}
-. (Join-Path ([string]$storeRequest.source_root) 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 
 function Get-AnalysisPreflight {
   param([string]$Python,[string]$Repository,[string]$Workspace,[string]$Campaign)
@@ -65,12 +70,7 @@ function Invoke-StoreAnalysisLifecycle {
   }finally{Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue}
 }
 
-$repo = [IO.Path]::GetFullPath($RepoRoot)
-$python = if ($PythonExe) {[IO.Path]::GetFullPath($PythonExe)} elseif ($env:SIMULATION_PYTHON_EXE) {[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)} else {throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
-$workspaceSupport = Join-Path $repo 'src/msplatform/execution/resources/workspace_paths.ps1'
-if (-not (Test-Path -LiteralPath $workspaceSupport -PathType Leaf)) {
-  $workspaceSupport = Join-Path $repo 'msplatform/execution/resources/workspace_paths.ps1'
-}
+$workspaceSupport = Join-Path $packageRoot 'execution/resources/workspace_paths.ps1'
 . $workspaceSupport
 $pathArguments = @{SourceRoot = $repo; Python = $python}
 if ($ArtifactRootPath) {$pathArguments.ArtifactRoot = $ArtifactRootPath}

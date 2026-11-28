@@ -15,6 +15,9 @@ campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-s
 legacy checkpoint 的 `ParentManifestPath + StoppedReceiptPath` 现由 `guard_historical_run` 持有 manifest、停止收据和
 run config 的精确只读身份，不再调用 `resolve_consumed_run_capacity_owner`；伪造或不匹配收据在进入科学 worker 前拒绝。
 interface 正常 native 保留 `solver_review`，AnalyzeOnly 后继显式使用 `compact`，与本次仅有的小型分析载荷一致。
+实际科学 worker 统一从所选 Python 的 `importlib.resources.files('msplatform')` 解析安装包根；`repoRoot` 取其父目录，
+资源由该包读取，冻结清单仍保持 `src/msplatform/...` 身份。普通 `Lib/site-packages/msplatform` 运行不需要 checkout、
+workspace `src`、PYTHONPATH fallback 或兼容性目录；仓库级项目注册表不再是有限输运前置依赖。
 
 迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
 field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。真实 COMSOL／SIMION、GUI/CAD
@@ -30,6 +33,8 @@ diff 检查通过。未运行完整 Changed、商业 COMSOL/SIMION native、GUI/
 后续 stopped-source/retention 复核新增 2 项防回归通过：旧 lifecycle 调用即失败的反证、真实 guard 的删除/篡改拒绝、
 compact/review 分支。interface 实际消费者 97.693 秒通过，finite 分析续用 118.131 秒通过，SIMION 负结果续算 6.442 秒通过；
 现有成功 historical guard 另以 0.081 秒复验。未扩大为完整 Changed 或商业 native 验收。
+installed-package 复核使用临时 venv 的真实 `Lib/site-packages/msplatform` 且清空 PYTHONPATH：真实 finite AnalyzeOnly 124.698 秒通过，
+真实 campaign DryRun 21.329 秒通过；interface 全链 129.127 秒通过。相邻 runner／架构 69 项在 212.260 秒通过。
 
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 

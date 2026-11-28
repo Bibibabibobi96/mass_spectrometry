@@ -32,15 +32,15 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if($AnalyzeOnly-and[string]::IsNullOrWhiteSpace($EngineeringBudgetPath)){throw 'AnalyzeOnly requires an explicit EngineeringBudgetPath for its new analysis payload; parent native commitment is not a fallback.'}
-$repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $initialPythonPath=$env:PYTHONPATH
 $python=if($PythonExe){[IO.Path]::GetFullPath($PythonExe)}elseif($env:SIMULATION_PYTHON_EXE){[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)}else{throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
-$executionResources=Join-Path $repoRoot 'src/msplatform/execution/resources'
-$workspaceRoot=Split-Path -Parent $repoRoot
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
+$executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'workspace_paths.ps1')
-$hostState=if($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH){$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}else{Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath @('host_resources.sqlite3') -Python $python}
-$hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
@@ -49,7 +49,7 @@ $pathContext=$storeRequest.package.path_context
 $workspacePaths=$pathContext
 $workspaceRoot=[string]$pathContext.workspace
 $hostState=[string]$pathContext.host_resource_state_path
-$hostContext.host_state_path=$hostState
+$hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 $projectArtifactRoot=$null
 if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot 'finite_3d_transport_preflight.ps1')}
 if(-not [double]::IsNaN($WorkingRegionMaximumElementSizeMm) -and $WorkingRegionMaximumElementSizeMm-le 0){
@@ -130,7 +130,7 @@ function Copy-FiniteComsolRuntime {
   param([string]$RepoRoot,[string]$InputDir,[string[]]$SourceAreas,[string[]]$AdditionalPaths=@())
   $codeRoot=Join-Path $inputDir 'code'
   foreach($area in $SourceAreas){
-    $sourceRoot=Join-Path $repoRoot $area;$destinationRoot=Join-Path $codeRoot $area
+    $sourceRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','');$destinationRoot=Join-Path $codeRoot $area
     Get-ChildItem -LiteralPath $sourceRoot -Recurse -File|Where-Object{
       $_.Extension -in @('.py','.json','.ps1','.m','.lua')
     }|ForEach-Object{
@@ -141,7 +141,7 @@ function Copy-FiniteComsolRuntime {
     }
   }
   foreach($relative in $AdditionalPaths){
-    Copy-VerifiedRunInput -Source (Join-Path $repoRoot $relative) `
+    Copy-VerifiedRunInput -Source (Join-Path $packageRoot ($relative -replace '^src/msplatform/?','')) `
       -Destination (Join-Path $codeRoot $relative)|Out-Null
   }
   $codeInventory=Join-Path $inputDir 'code_inventory.json'
@@ -706,12 +706,18 @@ function Invoke-FiniteComsolAnalysisChild {
     if($ReextractFromModel){
       $analysisAdditional=@('src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py','src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
     }
-    $copiedPaths=@(Get-RunPackageCopiedSourcePaths -RepoRoot $RepoRoot -SourceRelativeDirectories $analysisAreas -Extensions @('.py','.json','.ps1','.m','.lua'))
+    $copiedPaths=@(foreach($area in $analysisAreas){
+      $providerRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','')
+      Get-ChildItem -LiteralPath $providerRoot -Recurse -File|Where-Object{$_.Extension-in@('.py','.json','.ps1','.m','.lua')}|ForEach-Object{
+        $nested=$_.FullName.Substring($providerRoot.Length).TrimStart([char[]]@(92,47))
+        ('inputs/code/'+$area+'/'+$nested).Replace([string][char]92,'/')
+      }
+    })
     $copiedPaths+=@($analysisAdditional|ForEach-Object{"inputs/code/$_"})
     [long]$codeBytes=0
     $inventoryTemplate=@(foreach($relative in $copiedPaths){
       $inside=$relative.Substring('inputs/code/'.Length)
-      $codeBytes+=[long](Get-Item -LiteralPath (Join-Path $RepoRoot $inside)).Length
+      $codeBytes+=[long](Get-Item -LiteralPath (Join-Path $packageRoot ($inside -replace '^src/msplatform/?',''))).Length
       [ordered]@{path=$inside;sha256=('0'*64)}
     })
     $inventoryDocument=[ordered]@{schema_version=1;role='frozen_code_inventory';files=$inventoryTemplate}
@@ -803,9 +809,8 @@ if($hasSourceFamily-ne$hasOperatingPoint){
   throw 'SourceFamilyPath and OperatingPointId must be supplied together.'
 }
 $sourceFamilyInput=if($hasSourceFamily){(Resolve-Path -LiteralPath $SourceFamilyPath).Path}else{$null}
-$registryPreflight=Get-Content -LiteralPath (Join-Path $repoRoot 'config\project_registry.json') -Raw -Encoding UTF8|ConvertFrom-Json
-$projectMatches=@($registryPreflight.projects|Where-Object{[string]$_.project_id-eq$ProjectId})
-if($projectMatches.Count-ne 1){throw "ProjectId is not unique in the canonical project registry: $ProjectId"}
+$projectPreflight=Get-Content -LiteralPath (Join-Path $packageRoot 'components/rf_multipole/config/project.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if([string]$projectPreflight.project_id-cne$ProjectId){throw "ProjectId differs from the installed RF project: $ProjectId"}
 if([string]::IsNullOrWhiteSpace($RunId)){
   $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+"__sim__comsol__$($ProjectId.Replace('_','-'))-$($DesignProfileId.Replace('_','-'))__resolved-l3"
 }
@@ -898,14 +903,9 @@ try{
   Remove-Item -LiteralPath $budgetPreflight -Force -ErrorAction SilentlyContinue
 }
 $hostRuntimeSourcePaths=@(
-  'config/project_registry.json',
   'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
 $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py','src/msplatform/analysis/native_completion.py','src/msplatform/backends/simion/native_completion.py')
-$executionCapacityPaths=Get-RunPackageCopiedSourcePaths -RepoRoot $repoRoot `
-  -SourceRelativeDirectories @('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants') `
-  -Extensions @('.py','.json','.ps1','.m','.lua')
-$executionCapacityPaths+=@(($hostRuntimeSourcePaths+$analysisSourcePaths)|ForEach-Object{"inputs/code/$_"})
 $entryScriptHash=(Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
 $workerPackage=$package;$comsolRunFailure=$null
 $resourceBudgetExceeded=$false
@@ -934,6 +934,7 @@ $comsolRunFailure=$null
   $copied=Copy-FiniteComsolRuntime -RepoRoot $repoRoot -InputDir $inputDir -SourceAreas @(
     'src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants') -AdditionalPaths @($hostRuntimeSourcePaths+$analysisSourcePaths)
   $codeRoot=$copied.code_root;$codeInventory=$copied.inventory_path;$inventory=$copied.files
+  $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
 
   $profileResolution=Join-Path $inputDir 'design_profile_resolution.json'
   $engineeringBudget=Join-Path $inputDir 'engineering_budget.json'

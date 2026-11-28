@@ -24,9 +24,6 @@ $ErrorActionPreference = 'Stop'
 $execution=@{clock=[Diagnostics.Stopwatch]::StartNew();phase='prepare';phase_started=0.0;phase_seconds=[ordered]@{};elapsed_seconds=0.0}
 $executionStatus='failed';$dataValidity='unavailable';$scienceStatus='not_evaluated';$failureStage=$null
 $modeName = 'mass_filter_reference'
-$projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../components/rf_multipole'))
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../../..')).Path
-$workspaceRoot = Split-Path -Parent $repoRoot
 $python = if ($PythonExe) {
     [IO.Path]::GetFullPath($PythonExe)
 } elseif ($env:SIMULATION_PYTHON_EXE) {
@@ -34,19 +31,24 @@ $python = if ($PythonExe) {
 } else {
     throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'
 }
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
+$projectRoot=Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 $artifactRoot=[string]$package.path_context.artifact_root
 $ResultPath=[string]$storeRequest.result_path
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_publication.ps1')
-. (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\simion_layout_template_support.ps1')
+. (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
+. (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
+. (Join-Path $packageRoot 'backends/simion/resources/simion_layout_template_support.ps1')
 . (Join-Path $PSScriptRoot 'simion_run_config.ps1')
-. (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/simion_execution.ps1')
-. (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $packageRoot 'backends/simion/resources/simion_execution.ps1')
+. (Join-Path $packageRoot 'backends/simion/resources/simion_field_checkpoint_support.ps1')
 if ([string]::IsNullOrWhiteSpace($RunId)) {
     $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__sim__simion__rf-mass-filter__reference'
 }
@@ -100,10 +102,10 @@ try {
     Copy-VerifiedRunInput -Source (Join-Path $projectRoot 'config\modes\quadrupole_mass_filter_reference.json') `
         -Destination $frozenMode | Out-Null
     $frozenPythonSupport = Copy-VerifiedRunInput `
-        -Source (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1') `
+        -Source (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1') `
         -Destination (Join-Path $inputDir 'frozen_python_package.ps1')
     . $frozenPythonSupport
-    . (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_publication.ps1')
+    . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
     $publishedDesignFreshness = New-RfPublishedDesignFreshnessPackage `
         -Python $python -SourceRoot $repoRoot `
         -SnapshotRoot (Join-Path $inputDir 'published_design_snapshot') -Profile mass_filter
@@ -168,17 +170,17 @@ try {
             Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
     ).Count
 
-    Copy-VerifiedRunInput -Source (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/quad_include.gem') `
+    Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/quad_include.gem') `
         -Destination (Join-Path $candidateDir 'quad_include.gem') | Out-Null
-    Copy-VerifiedRunInput -Source (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/quad_monolithic.gem') `
+    Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/quad_monolithic.gem') `
         -Destination (Join-Path $candidateDir 'quad_monolithic.gem') | Out-Null
     $programSource = Copy-VerifiedRunInput `
-        -Source (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\simion_transport.lua') `
+        -Source (Join-Path $packageRoot 'backends\simion\resources\simion_transport.lua') `
         -Destination (Join-Path $candidateDir 'multipole_runtime_program.lua')
-    $rfDriveKernel=Copy-VerifiedRunInput -Source (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/rf_drive.lua') `
+    $rfDriveKernel=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/rf_drive.lua') `
         -Destination (Join-Path $inputDir 'multipole_rf_drive_kernel.lua')
     $iobBuilder = Copy-VerifiedRunInput `
-        -Source (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\build_simion_runtime_iob.lua') `
+        -Source (Join-Path $packageRoot 'backends\simion\resources\build_simion_runtime_iob.lua') `
         -Destination (Join-Path $candidateDir 'build_simion_runtime_iob.lua')
     $flyPath = Join-Path $candidateDir 'quad_monolithic.fly2'
     $sourceStatesLua = Join-Path $inputDir 'source_states.lua'
@@ -393,12 +395,12 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
     # Windows PowerShell 5.1 writes a BOM for UTF8; SIMION Lua 5.1 treats it as source text.
     $luaConfig | Set-Content -LiteralPath $runConfigLua -Encoding ASCII
 
-    $inspectScript = Join-Path $repoRoot 'src/msplatform/backends/simion/resources/inspect_builtin_quad_reference.lua'
+    $inspectScript = Join-Path $packageRoot 'backends/simion/resources/inspect_builtin_quad_reference.lua'
 
 $workerSource=Copy-VerifiedRunInput -Source $PSCommandPath -Destination (Join-Path $package.artifact_run_dir 'inputs/powershell_worker.ps1')
 if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash){throw 'Frozen PowerShell worker differs from launched source.'}
 $runConfig.inputs.powershell_worker=$workerSource
-$runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
+$runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
 Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
 if($null-eq$continuation-or-not$continuation.all_reused){$hostExecutionLease = Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId}
 else{$hostExecutionLease=Enter-HostExecutionLease -Role GATE -Stage postprocess -RunId $RunId}

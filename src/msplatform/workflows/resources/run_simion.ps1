@@ -28,7 +28,6 @@ $ErrorActionPreference = 'Stop'
 $execution=@{clock=[Diagnostics.Stopwatch]::StartNew();phase='prepare';phase_started=0.0;phase_seconds=[ordered]@{};elapsed_seconds=0.0}
 $executionStatus='failed';$dataValidity='unavailable';$scienceStatus='not_evaluated';$failureStage=$null
 $workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
-$repoRoot = $workspaceRoot
 $artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRootPath)
 $python = if ($PythonExe) {
     [IO.Path]::GetFullPath($PythonExe)
@@ -40,6 +39,7 @@ $python = if ($PythonExe) {
 $packageRootText = & $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
 if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
 $packageRoot = (Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 $mode = 'transport_interface_readiness'
 . (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')

@@ -87,20 +87,18 @@ function Get-SimionPaGridAudit {
   }
 }
 
-$repoRoot=(Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $python=if($PythonExe){[IO.Path]::GetFullPath($PythonExe)}elseif($env:SIMULATION_PYTHON_EXE){[IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE)}else{throw 'Explicit PythonExe or SIMULATION_PYTHON_EXE is required'}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
-$pathArguments=@{SourceRoot=$repoRoot;Python=$python}
-if($ArtifactRootPath){$pathArguments.ArtifactRoot=$ArtifactRootPath}
-$workspacePaths=Resolve-WorkspacePaths @pathArguments
-$workspaceRoot=Split-Path -Parent $workspacePaths.artifact_root
+$packageRootText=& $python -I -B -c 'from importlib.resources import files;print(files("msplatform"))'
+if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'}
+$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
+$repoRoot=Split-Path -Parent $packageRoot
 . (Join-Path $PSScriptRoot 'rf_store_worker.ps1')
 $storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 $workspacePaths=$storeRequest.package.path_context
 $workspaceRoot=[string]$workspacePaths.workspace
 $ResultPath=[string]$storeRequest.result_path
-$executionResources=Join-Path $repoRoot 'src/msplatform/execution/resources'
+$executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 $hostState=[string]$workspacePaths.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
@@ -172,9 +170,8 @@ if($hasSourceFamily-ne$hasOperatingPoint){
   throw 'SourceFamilyPath and OperatingPointId must be supplied together.'
 }
 $sourceFamilyInput=if($hasSourceFamily){(Resolve-Path -LiteralPath $SourceFamilyPath).Path}else{$null}
-$registryPreflight=Get-Content -LiteralPath (Join-Path $repoRoot 'config\project_registry.json') -Raw -Encoding UTF8|ConvertFrom-Json
-$projectMatches=@($registryPreflight.projects|Where-Object{[string]$_.project_id-eq$ProjectId})
-if($projectMatches.Count-ne 1){throw "ProjectId is not unique in the canonical project registry: $ProjectId"}
+$projectPreflight=Get-Content -LiteralPath (Join-Path $packageRoot 'components/rf_multipole/config/project.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if([string]$projectPreflight.project_id-cne$ProjectId){throw "ProjectId differs from the installed RF project: $ProjectId"}
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
 if([string]::IsNullOrWhiteSpace($RunId)){
   $RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+"__sim__simion__$($ProjectId.Replace('_','-'))-$($DesignProfileId.Replace('_','-'))__resolved-l3"
@@ -225,14 +222,9 @@ if(-not(Test-Path -LiteralPath $simion -PathType Leaf)){
   throw "SIMION executable is missing: $simion"
 }
 $hostRuntimeSourcePaths=@(
-  'config/project_registry.json',
   'src/msplatform/execution/resources/host_execution_lease.ps1','src/msplatform/execution/host_resource_scheduler.py',
   'src/msplatform/execution/resources/host_resource_policy.json','src/msplatform/execution/resources/require_powershell7.ps1','src/msplatform/execution/resources/resource_process_support.ps1')
 $analysisSourcePaths=@('src/msplatform/analysis/particle_census.py')
-$executionCapacityPaths=Get-RunPackageCopiedSourcePaths -RepoRoot $repoRoot `
-  -SourceRelativeDirectories @('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants') `
-  -Extensions @('.py','.json','.ps1','.lua')
-$executionCapacityPaths+=@(($hostRuntimeSourcePaths+$analysisSourcePaths)|ForEach-Object{"inputs/code/$_"})
 $continuationGuards=[Collections.ArrayList]::new();$continuationPredecessor=$null;$continuationChain=@()
 if($ContinuationPredecessorManifestPath){
   $ContinuationPredecessorManifestPath=(Resolve-Path -LiteralPath $ContinuationPredecessorManifestPath).Path
@@ -275,7 +267,7 @@ catch{foreach($stream in $continuationGuards){$stream.Dispose()};throw}
 try{
   $codeRoot=Join-Path $inputDir 'code'
   foreach($area in @('src/msplatform','src/msplatform/components/rf_multipole/config','src/msplatform/components/rf_multipole/variants')){
-    $sourceRoot=Join-Path $repoRoot $area;$destinationRoot=Join-Path $codeRoot $area
+    $sourceRoot=Join-Path $packageRoot ($area -replace '^src/msplatform/?','');$destinationRoot=Join-Path $codeRoot $area
     Get-ChildItem -LiteralPath $sourceRoot -Recurse -File|Where-Object{
       $_.Extension -in @('.py','.json','.ps1','.lua')
     }|ForEach-Object{
@@ -286,7 +278,7 @@ try{
     }
   }
   foreach($relative in @($hostRuntimeSourcePaths+$analysisSourcePaths)){
-    Copy-VerifiedRunInput -Source (Join-Path $repoRoot $relative) `
+    Copy-VerifiedRunInput -Source (Join-Path $packageRoot ($relative -replace '^src/msplatform/?','')) `
       -Destination (Join-Path $codeRoot $relative)|Out-Null
   }
   $codeInventory=Join-Path $inputDir 'code_inventory.json'
@@ -324,6 +316,7 @@ try{
   $ownerRecord=Get-Item -LiteralPath $ownerSource
   $ownerInventory=@($inventory|Where-Object{$_.path-ceq'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1'})
   if($ownerInventory.Count-ne1-or$ownerInventory[0].sha256-ine$entryScriptHash){throw 'Frozen PowerShell owner differs from the launched source.'}
+  $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
   $workflowRequestPath=$workerPackage.request_path
   $manifestRepoRoot=$codeRoot
   . (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\simion_layout_template_support.ps1')

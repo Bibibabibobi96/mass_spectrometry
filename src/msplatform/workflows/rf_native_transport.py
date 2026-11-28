@@ -359,7 +359,7 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
         log_dir=str(session.log_dir), run_config=str(session.run_config),
         summary=str(session.artifact_run_dir / "summary.json"), result_path=str(session.result_path),
         request_path=str(session.execution_request), execution_request=str(session.execution_request),
-        path_context=dict(source_root=str(Path(script).resolve().parents[4]), workspace=str(session.context.workspace),
+        path_context=dict(source_root=str(script.resolve().parents[2].parent), workspace=str(session.context.workspace),
             python_executable=str(session.context.python_executable),
             artifact_root=str(session.artifact_root), execution_root=str(session.context.execution_root),
             host_resource_state_path=str(session.context.host_state_path)))
@@ -421,7 +421,7 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
     selected = _WORKFLOWS[workflow]
     if workflow.startswith("interface-") or workflow == "cross-solver":
         if _option(arguments, "-WorkspaceRoot") is None:
-            arguments = [*arguments, "-WorkspaceRoot", str(Path(__file__).resolve().parents[3])]
+            arguments = [*arguments, "-WorkspaceRoot", str(context.workspace)]
         if _option(arguments, "-ArtifactRootPath") is None:
             arguments = [*arguments, "-ArtifactRootPath", str(artifact_store.root)]
     if workflow.startswith("finite-"):
@@ -502,7 +502,7 @@ def _run_campaign(arguments: Sequence[str], *, context: ExecutionContext,
     script = Path(str(files("msplatform").joinpath(
         "workflows/resources/run_simion_transport_campaign.ps1"))).resolve()
     request = dict(schema_version=1, role="rf_store_campaign_request",
-        source_root=str(script.parents[4]), workspace=str(context.workspace),
+        source_root=str(script.parents[2].parent), workspace=str(context.workspace),
         execution_environment=context.environment["source"]["path"],
         environment_profile=context.environment["profile"], artifact_root=str(artifact_store.root))
     projected = list(arguments)

@@ -29,7 +29,6 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
-$repoRoot = $workspaceRoot
 $artifactRootPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRootPath)
 $python = if ($PythonExe) {
     [IO.Path]::GetFullPath($PythonExe)
@@ -45,6 +44,7 @@ if ($CorePackageRoot) {
     if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
     $packageRoot = (Resolve-Path -LiteralPath $packageRootText).Path
 }
+$repoRoot=Split-Path -Parent $packageRoot
 $projectRoot = Join-Path $packageRoot 'components/rf_multipole'
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_store_worker.ps1')

@@ -266,7 +266,12 @@ function Invoke-StoreAnalysis([string]$Id,[string]$Parent,[string]$Stopped){
   -ParentManifestPath $Parent -StoppedReceiptPath $Stopped -LimitsPath LIMITS -RunId $Id `
   -CorePackageRoot (Join-Path $repo 'src/msplatform') 2>&1)
  $script:storeOutput|Write-Host
- if($LASTEXITCODE){throw ($script:storeOutput-join"`n")};return Get-StoreRun $Id
+ if($LASTEXITCODE){
+  $failedRun=Get-ChildItem -LiteralPath $store -Recurse -Directory -Filter $Id|Where-Object{$_.Parent.Name-eq'runs'}
+  $stderr=if(@($failedRun).Count-eq1){Join-Path $failedRun[0].FullName 'logs/postprocess.stderr.log'}else{''}
+  $detail=if($stderr-and(Test-Path $stderr)){Get-Content $stderr -Raw}else{''}
+  throw (($script:storeOutput-join"`n")+"`n"+$detail)
+ };return Get-StoreRun $Id
 }
 . (Join-Path $repo 'src/msplatform/execution/resources/workspace_paths.ps1')
 . (Join-Path $repo 'src/msplatform/execution/resources/host_execution_lease.ps1') -HostContext @{workspace=$artifact;python_executable=$python;host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH;policy_path=(Join-Path $repo 'src/msplatform/execution/resources/host_resource_policy.json')}

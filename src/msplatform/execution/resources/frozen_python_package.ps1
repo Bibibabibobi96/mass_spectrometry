@@ -87,7 +87,8 @@ function Get-FrozenPythonPackageRelativePaths {
     if($PythonPackages.Count-or$PythonModules.Count){
         $selections=@(@{package_roots=@($PythonPackages);module_paths=@($PythonModules)})
         $resources=@()
-        if(Test-Path -LiteralPath (Join-Path $SourceRoot 'src/msplatform') -PathType Container){
+        if((Test-Path -LiteralPath (Join-Path $SourceRoot 'src/msplatform') -PathType Container) -or
+            (Test-Path -LiteralPath (Join-Path $SourceRoot 'msplatform') -PathType Container)){
             $selections+=@{package_roots=@('src/msplatform');provider_root='src/msplatform';resource_suffixes=@('.schema.json')}
             $resources=@('src/msplatform/execution/resources/frozen_python_package.ps1')
         }
