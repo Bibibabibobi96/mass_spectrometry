@@ -12,9 +12,8 @@ import unittest
 from msplatform.execution.retention import file_record
 from msplatform.execution.retention import classify_file
 from msplatform.execution.artifact_retention import load_policy
-from msplatform.execution.diagnostic_inputs import (
-    PROJECT_ID, stage_diagnostic_inputs,
-)
+
+PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
 
 ROOT = Path(__file__).resolve().parents[4]
 PROJECT = ROOT/'src/msplatform/components/single_reflection_oa_tof'
@@ -72,103 +71,6 @@ def sweep_source_fixture(root: Path) -> tuple[Path, Path]:
         run_config=file_record(source/'run_config.json'), inputs={'case_config': file_record(case_path)},
         outputs=outputs)))
     return source, case_path
-
-
-class DiagnosticInputTests(unittest.TestCase):
-    def test_sweep_freezes_authenticated_shared_source_and_rejects_tamper(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source, case_path = sweep_source_fixture(root)
-            original = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
-            result = stage_diagnostic_inputs(source, root/'inputs/source', root/'inputs/receipt.json',
-                                             ['actual', 'ideal'])
-            self.assertEqual(result['particle_count'], 2)
-            self.assertEqual(result['inputs']['case_config.json']['sha256'], file_record(case_path)['sha256'])
-            self.assertEqual({p: p.read_bytes() for p in original}, original)
-            write(case_path, '{"cases":[]}')
-            with self.assertRaises((AssertionError, ValueError)):
-                stage_diagnostic_inputs(source, root/'second/source', root/'second/receipt.json',
-                                        ['actual', 'ideal'])
-            self.assertFalse((root/'second/source').exists())
-
-    def test_sweep_rejects_foreign_or_mismatched_case_authority(self):
-        for condition in ('foreign', 'case_order', 'unsafe_case'):
-            with self.subTest(condition=condition), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                source, case_path = sweep_source_fixture(root)
-                cases = ['actual', 'ideal']
-                if condition == 'foreign':
-                    foreign = root/'foreign.json'
-                    foreign.write_bytes(case_path.read_bytes())
-                    manifest_path = source/'run_manifest.json'
-                    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-                    manifest['inputs']['case_config'] = file_record(foreign)
-                    write(manifest_path, json.dumps(manifest))
-                elif condition == 'case_order':
-                    cases.reverse()
-                else:
-                    cases[0] = '../outside'
-                destination = root/'new-inputs/source'
-                with self.assertRaises((ValueError, AssertionError)):
-                    stage_diagnostic_inputs(source, destination, root/'new-inputs/receipt.json', cases)
-                self.assertFalse(destination.exists())
-
-    def test_freezes_only_actual_records_with_source_controls_and_no_formal_assets(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = source_fixture(root)
-            before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
-            result = stage_diagnostic_inputs(source, root/'inputs/source', root/'inputs/receipt.json', CASES)
-            self.assertEqual(result['particle_count'], 2)
-            self.assertEqual(result['seed'], 17)
-            self.assertEqual(len(result['inputs']), 30)
-            self.assertEqual({p: p.read_bytes() for p in before}, before)
-            self.assertFalse(list((root/'inputs').rglob('*.pa*')))
-
-    def test_missing_or_changed_consumed_record_rejects_without_materialization(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = source_fixture(root)
-            for change in ('missing','changed'):
-                path = source/'logs'/f'{CASES[0]}.log'
-                if change == 'missing':
-                    path.unlink()
-                else:
-                    write(path, 'changed')
-                with self.subTest(change=change), self.assertRaises((AssertionError, subprocess.CalledProcessError)):
-                    stage_diagnostic_inputs(source, root/'inputs/source', root/'inputs/receipt.json', CASES)
-                self.assertFalse((root/'inputs/source').exists())
-
-    def test_invalid_source_controls_and_authority_fail_before_copy(self):
-        for scenario in ('running', 'mode', 'project', 'seed', 'foreign_config'):
-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                source = source_fixture(root)
-                manifest_path = source/'run_manifest.json'
-                manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-                config_path = source/'run_config.json'
-                config = json.loads(config_path.read_text(encoding='utf-8'))
-                if scenario == 'running':
-                    manifest['status'] = 'running'
-                elif scenario == 'mode':
-                    config['mode'] = 'other_workflow'
-                elif scenario == 'seed':
-                    config.pop('seed')
-                elif scenario == 'project':
-                    manifest['project'] = 'other_project'
-                else:
-                    config_path = root/'foreign_run_config.json'
-                write(config_path, json.dumps(config))
-                manifest['run_config'] = file_record(config_path)
-                write(manifest_path, json.dumps(manifest))
-                before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
-                destination = root/'new-inputs/source'
-                with self.assertRaises((ValueError, AssertionError, subprocess.CalledProcessError)):
-                    stage_diagnostic_inputs(source, destination, root/'new-inputs/receipt.json', CASES)
-                self.assertFalse(destination.exists())
-                self.assertEqual(before, {p: p.read_bytes() for p in before})
-
-
 
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell required')

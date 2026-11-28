@@ -19,19 +19,6 @@ def entry_source(relative: str) -> Path:
 
 
 class GovernedRunEntrypointTests(unittest.TestCase):
-    def test_governed_oa_artifact_entrypoints_use_registered_run_packages(self):
-        entries = {
-            "workflows/field_idealization/run_field_idealization_sweep.ps1": "compact",
-        }
-        for relative, retention_class in entries.items():
-            with self.subTest(entry=relative):
-                source = entry_source(relative).read_text(encoding="utf-8")
-                self.assertIn("New-RunPackage", source)
-                self.assertIn("-RetentionContractEnabled", source)
-                self.assertIn("-CapacityLedgerLifecycleEnabled", source)
-                self.assertIn(f"-RetentionClass {retention_class}", source)
-                self.assertNotIn("Initialize-RunRecord", source)
-
     def test_installed_entrypoints_require_explicit_roots_without_checkout_fallbacks(self):
         public_entries = (
             "workflows/cross_solver_diagnostics/run_cross_solver_diagnostics.ps1",
@@ -53,16 +40,6 @@ class GovernedRunEntrypointTests(unittest.TestCase):
         self.assertIn("inputs/code", transport)
         self.assertNotIn(".venv", transport)
         self.assertNotIn("PYTHONPATH", transport)
-
-    def test_public_output_directory_overrides_are_canonical_run_paths(self):
-        for relative in (
-            "workflows/field_idealization/run_field_idealization_sweep.ps1",
-        ):
-            with self.subTest(entry=relative):
-                source = entry_source(relative).read_text(encoding="utf-8")
-                self.assertIn("$expectedOutputDir", source)
-                self.assertIn("canonical artifacts/runs", source)
-                self.assertLess(source.index("$expectedOutputDir"), source.index("New-RunPackage"))
 
 
 if __name__ == "__main__":

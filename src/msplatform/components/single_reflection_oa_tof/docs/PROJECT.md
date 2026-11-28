@@ -48,7 +48,9 @@ installed-path探针直接验证`store_execution`和radial Store入口；已删�
 
 2026-11-29：Formal cross-solver诊断的profile-backed saved-asset导出和比较改由`msplatform.workflows.oa_formal_diagnostics`经ArtifactStore拥有。原3个COMSOL saved-MPH导出、2个SIMION导出、粒子配对和3个比较器保持；Formal/source由原只读guard保护，PowerShell只运输显式Store、HostContext和预算。软件fixture实际运行3个比较器并核对Store身份和父字节，未启动商业COMSOL/SIMION。
 
-2026-11-29：正常24-case理想场矩阵由`ideal_field_diagnostic`经Store拥有，AnalyzeOnly由扩展后的`historical_field_diagnostic`读取原24份日志和4份ION发布；旧PowerShell私有run-package、直接Start-Process和手工manifest退出。正常原生argv、母群、几何验证、24份CSV及Gaussian proxy保持。9项历史/正常Store行为测试通过，另有正常产物→AnalyzeOnly闭环定向复验通过；均为软件原生夹具，未运行商业SIMION。区域Ez sweep因Recipe particle-data/split-assembly与旧detector-census reader尚未证明等价而保留，未删除活跃入口。
+2026-11-29：正常24-case理想场矩阵由`ideal_field_diagnostic`经Store拥有，AnalyzeOnly由扩展后的`historical_field_diagnostic`读取原24份日志和4份ION发布；旧PowerShell私有run-package、直接Start-Process和手工manifest退出。正常原生argv、母群、几何验证、24份CSV及Gaussian proxy保持。9项历史/正常Store行为测试通过，另有正常产物→AnalyzeOnly闭环定向复验通过；均为软件原生夹具，未运行商业SIMION。
+
+2026-11-29：区域Ez sweep不再保留旧legacy owner，也不强行投影到split-OA/TOF Recipe。`field_idealization_sweep`直接在Store中执行原selector、共享ION母群、逐case原生argv和detector-census分析；`historical_field_diagnostic`继续拥有成功封存来源的只读重分析。旧独立PowerShell package/capacity/finalization入口及无生产消费者的diagnostic staging API已删除，selector测试直接调用Python校验。软件fixture覆盖成功、原生失败、发布恢复、Formal/历史源保护及正常→历史闭环；未运行商业SIMION。
 
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real
@@ -286,9 +288,11 @@ Paper 1 专用研究准备API的归属与退出条件见[分析说明](ANALYSIS.
 已闭合的提供者迁移、回归及失败链冻结在[文档收口记录](../../../../../docs/history/projects/single_reflection_oa_tof_mass_analyzer/20261026__assembly-documentation-consolidation.md)，
 不把实现迁移、局部验证或旧运行自动提升为新整机资格。
 
-## 历史场理想化 sweep 分析
+## 场理想化 sweep 执行与历史分析
 
-安装包的 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 接受成功封存的原 sweep `run_manifest.json`、显式 ArtifactStore 和预算。它在原 OS 只读持权下认证冻结 case、同一 ION 母群与各 case 日志，使用现有 detector census 分析并发布可重读结果；manifest、run_config 和消费记录原字节随新结果归档。失败或中断源不会被当作完整 sweep；0 hit 的不可用统计与无法从记录证明的原求解耗时保持 null。不启动商业软件、不重采样，不产生新科学资格。旧 normal sweep 尚未退役：当前native Recipe `field_interventions`发布canonical particle-data collection并要求split OA/TOF assembly，旧sweep reader消费单母群detector-census CSV；两者结果身份与reader合同尚未证明等价，不能用24-case矩阵测试替代。旧入口和ValidateConfigOnly因此保留，商业native资格不变。
+`msplatform.workflows.field_idealization_sweep` 是正常区域 Ez sweep 的唯一生产入口。它直接消费原 case JSON，经现有 `build_field_intervention_argv` 保留选择器、同一 ION 母群和逐 case SIMION 参数，由 ArtifactStore 和受管 `RunSession` 拥有原生进程、失败证据及发布恢复；不经过 native Recipe，也不改变 detector-census CSV 或方法可行性声明。`--validate-config-only` 仅做配置/selector校验。
+
+安装包的 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 接受成功封存的原 sweep `run_manifest.json`、显式 ArtifactStore 和预算。它在 Store claim（适用时）及原 OS 只读持权下认证冻结 case、同一 ION 母群与各 case 日志，使用现有 detector census 分析并发布可重读结果；manifest、run_config 和消费记录原字节随新结果归档。失败或中断源不会被当作完整 sweep；0 hit 的不可用统计与无法从记录证明的原求解耗时保持 null。不启动商业软件、不重采样，不产生新科学资格。旧正常入口的独立 package/capacity/finalization owner 和旧 diagnostic staging reader 已退役，无 forwarding shell。
 
 ## 历史质谱分析及旧执行退役
 

@@ -146,9 +146,6 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
                              "-ScienceRoot", str(science), *arguments]
             elif installed == "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1":
                 arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"), *arguments]
-            elif installed == "src/msplatform/workflows/resources/run_field_idealization_sweep.ps1":
-                arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"),
-                             "-ScienceRoot", str(science), *arguments]
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(target), *arguments],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False, env=environment, cwd=root,
@@ -188,19 +185,6 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
         self.assertIn("TEST_LEASE_STAGE=prepare", output)
         self.assertEqual(output.count("TEST_LEASE_ENTER=SIMION"), 1, output)
         self.assertEqual(output.count("TEST_LEASE_EXIT=SIMION"), 1, output)
-
-    def test_active_sweep_entrypoint_preserves_lease_boundaries(self) -> None:
-        cases = (
-            ("workflows/field_idealization/run_field_idealization_sweep.ps1", [], "SIMION"),
-            ("workflows/field_idealization/run_field_idealization_sweep.ps1", ["-ValidateConfigOnly"], "GATE"),
-        )
-        for relative, arguments, role in cases:
-            for nested in (False, True):
-                with self.subTest(entry=relative, arguments=arguments, nested=nested):
-                    output = self.run_failure(relative, arguments, nested=nested)
-                    self.assertEqual(output.count(f"TEST_LEASE_ENTER={role}"), 1, output)
-                    self.assertEqual(output.count(f"TEST_LEASE_EXIT={role}"), 1, output)
-                    self.assertIn(f"TEST_LEASE_INHERITED={nested}", output)
 
     def test_deep_lua_transport_uses_frozen_root_and_preserves_unknown_writer(self) -> None:
         script = r"""
@@ -368,8 +352,7 @@ foreach($nested in @($false,$true)) {
                 self.assertIn("HANDOFF=PASS", result.stdout)
 
     def test_direct_flights_have_stage_boundaries_and_builder_marks_real_refine(self) -> None:
-        for relative in ("simion/workbench/run_parameterized_geometry_smoke.ps1",
-                         "workflows/field_idealization/run_field_idealization_sweep.ps1"):
+        for relative in ("simion/workbench/run_parameterized_geometry_smoke.ps1",):
             with self.subTest(entry=relative):
                 source = (PROJECT.parents[3] / _entry_relative(relative)).read_text(encoding="utf-8")
                 flight = source.index("= Start-Process -FilePath $SimionExe")
