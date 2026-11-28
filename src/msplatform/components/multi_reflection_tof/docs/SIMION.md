@@ -395,19 +395,19 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 `run-coarse-raw`操作进入现有`standalone_native_store`／`run_managed_stage`。PowerShell科学action保留原GEM、
 原生重开验证、独立global-fallback成员和公共短PA复制；新缓存由Store schema 3资产持有精确成员清单及
 原生重开证据，消费副本在Store claim内物化。发布中断沿`ArtifactStore.recover_publications`恢复，GC只由Store执行。
-本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank尚未切换，
-继续是旧transaction API的具名剩余caller；它们的冻结行为和历史资产不在本次改动中重写。
+本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank使用同一Store owner和
+可恢复schema 3资产；构建期payload、scratch、receipt及member-recovery证据留在publishing资产内，不由另一GC管理。
 
 [run_native_corridor_response_bank.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
-生成，调用公共 PA transaction 完成 Refine、inventory、封存和发布。
+生成，调用Store-native PA advance完成Refine、inventory、封存和发布。
 底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_qualification.ps1)。
 [native_corridor_identity.py](../../../backends/simion/native_corridor_identity.py)定义项目 family 身份；
 物理到局部 ID 映射和响应数量来自冻结 plan，不在本文固定某次 bank 的数量。
 
 响应成员遵守原生 Fast Adjust 的 `10000 V` 参考归一化，不能把 1 V 文件当原生 `.paN`。
 发布前在精确私有 family 上验证非零电压表及关闭／重开，最终 inventory 绑定持久字节和验证证据。
-公共 transaction 是 payload、scratch、发布指针和容量账本的唯一 owner；
-项目不维护第二份 PA 生命周期。缓存命中不得再做 GEM、Refine 或大 PA 复制。
+公共Store advance是payload、scratch、发布和恢复的唯一owner；
+项目不维护第二份PA生命周期。缓存命中不得再做GEM、Refine或大PA复制。
 
 原生响应固定点物化使用安装SIMION backend的
 [`standalone_pa_composition.py`](../../../../../src/msplatform/backends/simion/standalone_pa_composition.py)。

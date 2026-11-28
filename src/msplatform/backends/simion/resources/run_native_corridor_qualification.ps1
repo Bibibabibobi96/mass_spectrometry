@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory)][string]$FrozenInputDirectory,
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
+  [Parameter(Mandatory)][string]$StoreRoot,
   [Parameter(Mandatory)][string]$PythonExe,
   [string]$ContractPath='',
   [string]$RunId='',
@@ -12,7 +13,8 @@ param(
   [string]$InternalScratchDirectory='',
   [string]$InternalCoarseRawGeometryPath='',
   [string]$InternalCoarseBasisDirectory='',
-  [string]$InternalCoarseOrigin=''
+  [string]$InternalCoarseOrigin='',
+  [string]$PackagePath=''
 )
 
 Set-StrictMode -Version Latest
@@ -20,6 +22,7 @@ $ErrorActionPreference='Stop'
 $projectId='multi_reflection_tof'
 $workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
 $artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
+$storeRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StoreRoot)
 $publishedPinReason='MR-TOF native adjustable analyzer PA family; rebuild only on frozen geometry identity change'
 $python=[IO.Path]::GetFullPath($PythonExe)
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
@@ -42,8 +45,6 @@ if(-not$RunId){$RunId=(Get-Date -Format 'yyyyMMdd_HHmmss')+'__build__simion__mrt
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactRoot -Python $python
 $artifactRoot=[string]$pathContext.artifact_root
-$projectArtifactRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python
-$cacheRoot=Resolve-PlatformArtifactPath -ArtifactRoot $artifactRoot -RelativePath simion,pa_family_cache -Python $python
 $executionResources=Join-Path $packageRoot 'execution/resources'
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
@@ -58,65 +59,26 @@ function Invoke-ProjectPython {
 
 function Get-NativeCorridorTransactionArguments {
   param([string]$Owner='',[string]$VerificationEvidence='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','advance-transaction','--cache-root',$cacheRoot,
-    '--identity',$identityPath,'--filenames',($familyMembers-join','),'--recovery-policy','none',
-    '--published-pin-reason',$publishedPinReason,'--producer-run-config',$runConfig)
-  if($Owner){$arguments+=@('--owner',$Owner)}
+  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+    '--identity',$identityPath,'--filenames',($familyMembers-join','),
+    '--pin-reason',$publishedPinReason)
   if($VerificationEvidence){$arguments+=@('--verification-evidence',$VerificationEvidence)}
   return @($arguments)
-}
-
-function Get-NativeCorridorRemainingPeakBytes {
-  param(
-    [Parameter(Mandatory)][pscustomobject]$Plan,
-    [Parameter(Mandatory)][string]$CacheKey
-  )
-  [int64]$memberEstimate=[int64]([double]$Plan.family_bytes/[int]$Plan.native_family_members)
-  $transactionDirectory=Join-Path $cacheRoot ".transactions\$($CacheKey.ToUpperInvariant())"
-  $transactionPath=Join-Path $transactionDirectory 'transaction.json'
-  $payload=Join-Path $transactionDirectory 'payload'
-  [int64]$landedPayloadBytes=0
-  $landedNames=@()
-  if(Test-Path -LiteralPath $transactionPath -PathType Leaf){
-    $transaction=Get-Content -LiteralPath $transactionPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 40
-    if([string]$transaction.role-ne'simion_pa_family_cache_transaction'-or
-       [string]$transaction.cache_key-ne$CacheKey.ToUpperInvariant()-or
-       [string]$transaction.status-notin@('building','prepared')){
-      throw 'Existing native-corridor transaction cannot supply a remaining-space commitment.'
-    }
-    $declared=@($transaction.filenames|ForEach-Object{[string]$_}|Sort-Object)
-    if(Compare-Object $declared @($familyMembers|Sort-Object)){
-      throw 'Existing native-corridor transaction member namespace differs.'
-    }
-    if(Test-Path -LiteralPath $payload -PathType Container){
-      $payloadChildren=@(Get-ChildItem -LiteralPath $payload -Force)
-      foreach($child in $payloadChildren){
-        if($child.PSIsContainer-or$child.LinkType-or$child.Name-notin$familyMembers){
-          throw 'Existing native-corridor transaction payload contains an unexpected entry.'
-        }
-        $landedNames+=@($child.Name)
-        $landedPayloadBytes+=[int64]$child.Length
-      }
-    }
-  }
-  [int64]$remaining=[Math]::Max([int64]0,([int64]$Plan.peak_additional_bytes-$landedPayloadBytes))
-  if('mrtof_analyzer_corridor.pa#'-notin$landedNames){$remaining+=$memberEstimate}
-  return $remaining
 }
 
 function Enter-NativeCorridorWriterLock {
   param(
     [Parameter(Mandatory)][string]$Root,
-    [Parameter(Mandatory)][string]$CacheKey
+    [Parameter(Mandatory)][string]$StoreKey
   )
-  if($CacheKey-notmatch'^[0-9A-Fa-f]{64}$'){throw 'Native-corridor writer lock requires one SHA-256 cache key.'}
-  $directory=Join-Path ([IO.Path]::GetFullPath($Root)) '.build-locks'
+  $directory=Join-Path ([IO.Path]::GetFullPath($Root)) 'control'
   [IO.Directory]::CreateDirectory($directory)|Out-Null
-  $path=Join-Path $directory ($CacheKey.ToUpperInvariant()+'.lock')
+  $hash=[Security.Cryptography.SHA256]::Create();try{$token=([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($StoreKey))).Replace('-','').ToLowerInvariant())}finally{$hash.Dispose()}
+  $path=Join-Path $directory ('pa-family-builder-'+$token+'.lock')
   try{
     return [IO.FileStream]::new($path,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
   }catch [IO.IOException] {
-    throw "Native-corridor cache key already has an active builder: $($CacheKey.ToUpperInvariant())"
+    throw "Native-corridor cache key already has an active builder: $StoreKey"
   }
 }
 
@@ -280,7 +242,7 @@ function Invoke-NativeCorridorResponseWave {
       $stderr=Join-Path $resultDir ('native_corridor_response_{0:D2}.stderr.log'-f$id)
       $arguments=@('-NoProfile','-File',$PSCommandPath,'-FrozenInputDirectory',$frozenDirectory,
         '-RunId',$RunId,'-SimionExe',$simion,'-PythonExe',$python,
-        '-WorkspaceRoot',$workspaceRoot,'-ArtifactRoot',$artifactRoot,'-InternalResponseId',([string]$id),
+        '-WorkspaceRoot',$workspaceRoot,'-ArtifactRoot',$artifactRoot,'-StoreRoot',$storeRoot,'-InternalResponseId',([string]$id),
         '-InternalBuildDirectory',$BuildDirectory,'-InternalScratchDirectory',$ScratchDirectory,
         '-InternalCoarseRawGeometryPath',$CoarseRawGeometryPath,'-InternalCoarseBasisDirectory',$CoarseBasisDirectory,
         '-InternalCoarseOrigin',$CoarseOrigin)
@@ -322,7 +284,6 @@ function Invoke-NativeCorridorResponseWave {
 function Invoke-NativeCorridorFamilyBuild {
   param(
     [Parameter(Mandatory)][pscustomobject]$State,
-    [Parameter(Mandatory)][pscustomobject]$CapacitySession,
     [Parameter(Mandatory)][string]$CacheKey,
     [Parameter(Mandatory)][string]$CoarseRawGeometryPath,
     [Parameter(Mandatory)][string]$CoarseBasisDirectory,
@@ -354,8 +315,6 @@ function Invoke-NativeCorridorFamilyBuild {
   if($coarseOriginValues.Count-ne3-or$corridorOriginValues.Count-ne3){throw 'Native-corridor origins must have three axes.'}
   $aliases=@();$lease=$null
   try{
-    Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $CapacitySession `
-      -ProtectedPaths @($buildDirectory,$scratchDirectory) -ProtectedCacheKeys @($CacheKey)|Out-Null
     $buildAlias=New-RunExecutionAlias -TargetDirectory $buildDirectory;$aliases+=@($buildAlias)
     $scratchAlias=New-RunExecutionAlias -TargetDirectory $scratchDirectory;$aliases+=@($scratchAlias)
     $buildExecution=[string]$buildAlias.execution_alias
@@ -472,18 +431,29 @@ if(@($InternalBuildDirectory,$InternalScratchDirectory,$InternalCoarseRawGeometr
   throw 'Internal response worker paths are forbidden without InternalResponseId.'
 }
 
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $projectArtifactRoot `
-  -RunId $RunId -Project $projectId -Mode 'native_corridor_pa_family_qualification' `
-  -Software @('SIMION 2020','Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled -UseShortExecutionPath
+if(-not$PackagePath){
+  $requestPath=Join-Path ([IO.Path]::GetTempPath()) ('mrtof-corridor-qualification-'+[guid]::NewGuid().ToString('N')+'.json')
+  try{
+    Write-RunJson -Path $requestPath -Depth 12 -Value ([ordered]@{kind='native_corridor_pa_family_qualification';parameters=[ordered]@{
+      FrozenInputDirectory=$frozenDirectory;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot;StoreRoot=$storeRoot;PythonExe=$python
+      ContractPath=$contract;RunId=$RunId;SimionExe=$simion
+    }})
+    & $python -I -B -m msplatform.backends.simion.pa_family_cache --action run-corridor-qualification --store-root $storeRoot `
+      --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
+      --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
+      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
+    if($LASTEXITCODE-ne0){throw 'Managed native-corridor qualification Store stage failed.'}
+  }finally{Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue}
+  return
+}
+$managedPackage=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$package=[pscustomobject]@{artifact_run_dir=[string]$managedPackage.artifact_run_dir;run_dir=[string]$managedPackage.run_dir;input_dir=[string]$managedPackage.input_dir;result_dir=[string]$managedPackage.result_dir;run_config=[string]$managedPackage.run_config;summary=[string]$managedPackage.summary}
 $runConfig=$package.run_config;$summary=$package.summary;$resultDir=$package.result_dir
-$startupPath=Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-$terminalPath=Join-Path $resultDir 'artifact_capacity_gate_terminal.json'
 $publicationPath=Join-Path $resultDir 'pa_family_cache_publication.json'
 $verificationLog=Join-Path $resultDir 'native_corridor_family_verification.log'
 $verificationEvidence=Join-Path $resultDir 'native_corridor_family_verification.json'
 $nativeCorridorDispatchArtifacts=@()
-$capacitySession=$null;$writerLock=$null;$terminalized=$false;$failureStage='frozen_input_validation';$cacheKey=''
+$writerLock=$null;$failureStage='frozen_input_validation';$cacheKey=''
 try{
   $freezeManifest=Get-Content -LiteralPath $freezeManifestPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 20
   if([string]$freezeManifest.role-ne'mrtof_native_corridor_frozen_inputs'-or[string]$freezeManifest.status-ne'frozen'){throw 'Frozen native-corridor package differs.'}
@@ -493,44 +463,35 @@ try{
     if(-not(Test-Path -LiteralPath $path -PathType Leaf)-or[int64](Get-Item -LiteralPath $path).Length-ne[int64]$record.bytes-or
        (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash-ne[string]$record.sha256){throw "Frozen input identity differs: $path"}
   }
-  $probe=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','probe','--cache-root',$cacheRoot,'--identity',$identityPath,'--filenames',($familyMembers-join',')))-join"`n")|ConvertFrom-Json -Depth 30
+  $probe=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,'--identity',$identityPath,'--filenames',($familyMembers-join',')))-join"`n")|ConvertFrom-Json -Depth 30
   if([string]$probe.disposition-notin@('hit','miss')){throw "Native-corridor cache is unusable: $($probe.detail)"}
   $cacheKey=[string]$probe.cache_key
   [int64]$remainingPeakBytes=0;$coarseRaw='';$coarseOrigin=''
   if([string]$probe.disposition-eq'miss'){
     $plan=Get-Content -LiteralPath $planPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
-    $remainingPeakBytes=Get-NativeCorridorRemainingPeakBytes -Plan $plan -CacheKey $cacheKey
+    $remainingPeakBytes=[int64]$plan.peak_additional_bytes
     $recipe=Get-Content -LiteralPath $recipePath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $coarseKey=([string]$recipe.coarse_raw_generation_identity.cache_key).ToUpperInvariant()
     $coarseGeneration=([string]$recipe.coarse_raw_generation_identity.generation_sha256).ToUpperInvariant()
-    $coarseGenerationDirectory=Join-Path $cacheRoot "$coarseKey\generations\$coarseGeneration"
-    $coarseManifest=Get-Content -LiteralPath (Join-Path $coarseGenerationDirectory 'cache_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
+    $coarseResolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
+    $coarseGenerationDirectory=[string]$coarseResolved.generation_directory
+    $coarseManifest=Get-Content -LiteralPath ([string]$coarseResolved.manifest_path) -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
     $coarseRaw=Join-Path $coarseGenerationDirectory ([string]$recipe.coarse_raw_member.name)
     if(-not(Test-Path -LiteralPath $coarseRaw -PathType Leaf)){throw "Frozen coarse raw member is missing: $coarseRaw"}
     $coarseOrigin=@($coarseManifest.identity.grid_phase.analyzer_origin_mm)-join','
     $basisCount=@($recipe.response_recipes|ForEach-Object{@($_.scratch_basis_names)}|ForEach-Object{[string]$_}|Sort-Object -Unique).Count
     if($basisCount-le0){throw 'Frozen response recipe has no scratch physical basis.'}
     $remainingPeakBytes+=([int64]$basisCount+1)*[int64](Get-Item -LiteralPath $coarseRaw).Length
-  }
-  $failureStage='capacity_startup'
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactRoot -RunDirectory $package.artifact_run_dir -CommittedNewBytes $remainingPeakBytes `
-    -ProtectedPaths @($package.artifact_run_dir,$frozenDirectory) -ProtectedCacheKeys @($cacheKey) -Owner "mrtof-native-corridor:$RunId"
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession.startup_gate
-  if([string]$probe.disposition-eq'miss'){
     $failureStage='transaction_writer_lock'
-    $writerLock=Enter-NativeCorridorWriterLock -Root $cacheRoot -CacheKey $cacheKey
+    $writerLock=Enter-NativeCorridorWriterLock -Root $storeRoot -StoreKey ([string]$probe.store_key)
   }
   $advance={param($evidence)
-    $transactionPath=Join-Path $cacheRoot ('.transactions\'+$cacheKey+'\transaction.json')
-    $owner=if(Test-Path -LiteralPath $transactionPath -PathType Leaf){''}else{[string]$capacitySession.owner}
-    $arguments=Get-NativeCorridorTransactionArguments -Owner $owner -VerificationEvidence $evidence
+    $arguments=Get-NativeCorridorTransactionArguments -VerificationEvidence $evidence
     return ((@(Invoke-ProjectPython -Arguments $arguments)-join"`n")|ConvertFrom-Json -Depth 40)
   }
   $build={param($state)
     $script:failureStage='transaction_build'
-    Invoke-NativeCorridorFamilyBuild -State $state -CapacitySession $capacitySession `
-      -CacheKey $cacheKey -CoarseRawGeometryPath $coarseRaw `
+    Invoke-NativeCorridorFamilyBuild -State $state -CacheKey $cacheKey -CoarseRawGeometryPath $coarseRaw `
       -CoarseBasisDirectory (Join-Path ([string]$state.scratch_directory) 'coarse-basis') -CoarseOrigin $coarseOrigin
   }
   $preverify={param($state)
@@ -541,37 +502,18 @@ try{
     $script:failureStage='transaction_bind_verification_evidence'
     Write-NativeCorridorFamilyVerificationEvidence -State $state -VerifiedOutputPath $verifiedOutput -EvidencePath $verificationEvidence
   }
-  $publication=Invoke-NativeCorridorTransactionLoop -Advance $advance -Build $build `
-    -Preverify $preverify -BindEvidence $bindEvidence
+  $publication=Invoke-NativeCorridorTransactionLoop -Advance $advance -Build $build -Preverify $preverify -BindEvidence $bindEvidence
   if([string]$publication.status-ne'published'-or[string]$publication.action_required-ne'complete'){throw 'Native-corridor transaction did not publish.'}
   Write-RunJson -Path $publicationPath -Depth 30 -Value $publication
-  $failureStage='capacity_terminal'
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession `
-    -ProtectedPaths @($package.artifact_run_dir,$frozenDirectory) -ProtectedCacheKeys @($cacheKey) -RemainingCommittedNewBytes 0
-  $capacitySession=$terminal.session;Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
   Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1;role='mrtof_native_corridor_pa_family_qualification';status='success';qualification='native_family_cached__materialization_iob_equivalence_and_flight_pending';cache_key=$cacheKey;generation_sha256=[string]$publication.generation_sha256})
   $config=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $config.inputs=[ordered]@{frozen_input_directory=$frozenDirectory;frozen_identity=$identityPath;frozen_plan=$planPath;frozen_response_recipe=$recipePath;frozen_manifest=$freezeManifestPath}
-  $config.parameters=[ordered]@{cache_key=$cacheKey;transaction_state='published';startup_peak_commitment_bytes=$remainingPeakBytes;remaining_peak_commitment_bytes=0}
+  $config.inputs.frozen_input_directory=$frozenDirectory;$config.inputs.frozen_identity=$identityPath;$config.inputs.frozen_plan=$planPath;$config.inputs.frozen_response_recipe=$recipePath;$config.inputs.frozen_manifest=$freezeManifestPath
+  $config.parameters=[ordered]@{cache_key=$cache_key;store_root=$storeRoot;transaction_state='published';startup_peak_commitment_bytes=$remainingPeakBytes;remaining_peak_commitment_bytes=0}
   Write-RunJson -Path $runConfig -Depth 30 -Value $config
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $outputs=@(@($summary,$publicationPath,$verificationLog,$verificationEvidence,$startupPath,$terminalPath,$retention)+@($nativeCorridorDispatchArtifacts))|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf}
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success -Software @('SIMION 2020','Python 3.11') -Outputs $outputs
-  $terminalized=$true
   Write-Host "MRTOF_NATIVE_CORRIDOR_QUALIFICATION=PASS RUN_ID=$RunId CACHE_KEY=$cacheKey"
 }catch{
-  if(-not$terminalized){
-    $outputs=@(@($verificationLog,$verificationEvidence,$startupPath)+@($nativeCorridorDispatchArtifacts))|Where-Object{Test-Path -LiteralPath $_ -PathType Leaf}
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-      -SummaryRole 'mrtof_native_corridor_pa_family_qualification' -Reason $_.Exception.Message `
-      -Software @('SIMION 2020','Python 3.11') -Status failed -FailureStage $failureStage -AdditionalOutputs $outputs
-    $terminalized=$true
-  }
+  Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1;role='mrtof_native_corridor_pa_family_qualification';status='failed';failure_stage=$failureStage;failure_reason=$_.Exception.Message})
   throw
 }finally{
-  try{Exit-NativeCorridorWriterLock -Lock $writerLock}
-  finally{
-    try{if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}}
-    finally{Remove-RunPackageExecutionAlias -Package $package}
-  }
+  Exit-NativeCorridorWriterLock -Lock $writerLock
 }

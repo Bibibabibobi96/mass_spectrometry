@@ -243,9 +243,11 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 `publish_store_pa_family_cache`把完整成员、schema 3 manifest、原生重开receipt及日志作为同一不可变`simion_pa_family`
 资产原子发布；`probe_store_pa_family_cache`只接受ready且记录完整的资产，`materialize_store_pa_family_cache`在Store
 claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发布中断由`recover_publications`重放，不建立PA私有
-容量账本或第二GC。缺失或被修改的缓存不是有效输入；materialization失败关闭。当前对称coarse-raw入口已接此API。
-下面的XOR／transaction文本描述仍由corridor qualification、response-bank及其他未迁caller消费的冻结legacy机制，
-不是新Store资产的并行生产协议；历史证据继续按原schema只读。
+容量账本或第二GC。缺失或被修改的缓存不是有效输入；materialization失败关闭。当前对称coarse-raw入口已接原子发布API。
+`advance_store_pa_family_transaction`另覆盖corridor qualification、response-bank及其coarse-basis bank的可恢复独立成员构建：
+payload、scratch、response recipe、inventory和精确member-recovery证据都在同一个publishing Store资产内，沿用既有恢复验证器；
+最终generation在资产内原子落位，再由Store seal。完成后的重复advance幂等返回同一资产；metadata correction创建不可变successor，
+不原位修改旧ready资产。下面的XOR／transaction文本只描述field/formal未迁caller及历史legacy机制，历史证据继续按原schema只读。
 
 ### Legacy PA family transaction
 

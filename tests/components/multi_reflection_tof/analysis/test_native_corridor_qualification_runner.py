@@ -45,12 +45,12 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
     def test_one_owner_and_one_common_transaction(self) -> None:
         source = self.source
         self.assertFalse(REMOVED_STREAM.exists())
-        self.assertIn("'--action','advance-transaction'", source)
+        self.assertIn("'--action','store-advance'", source)
         self.assertIn("Invoke-NativeCorridorTransactionLoop", source)
         self.assertIn("if([string]$probe.disposition-eq'miss')", source)
         self.assertIn("$writerLock=Enter-NativeCorridorWriterLock", source)
-        self.assertEqual(source.count("Enter-ArtifactWorkflowCapacitySession"), 1)
-        self.assertEqual(source.count("Exit-ArtifactWorkflowCapacitySession"), 1)
+        self.assertNotIn("Enter-ArtifactWorkflowCapacitySession", source)
+        self.assertNotIn("New-RunPackage", source)
         for retired in (
             "PreparedStageToken",
             "prepared_marker",
@@ -77,7 +77,8 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
         self.assertNotIn("& $python -m", source)
         self.assertNotIn("Remove-Item -LiteralPath $buildDirectory", source)
         self.assertNotIn("Remove-Item -LiteralPath $destination", source)
-        self.assertNotIn("NewGuid", source)
+        build_source = source.split("function Invoke-NativeCorridorFamilyBuild", 1)[1].split("function Invoke-NativeCorridorFamilyPreverification", 1)[0]
+        self.assertNotIn("NewGuid", build_source)
         self.assertNotIn(".staging", source)
 
     def test_physical_donors_are_published_read_only_inputs(self) -> None:
@@ -178,14 +179,13 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
             "$fn=$ast.Find({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
             "-and $n.Name -eq 'Get-NativeCorridorTransactionArguments'},$true);"
             "Invoke-Expression ('function Get-NativeCorridorTransactionArguments '+$fn.Body.Extent.Text);"
-            "$cacheRoot='cache';$identityPath='identity.json';$familyMembers=@('a','b');"
+            "$storeRoot='store';$identityPath='identity.json';$familyMembers=@('a','b');"
             "$publishedPinReason='MR-TOF native adjustable analyzer PA family; rebuild only on frozen geometry identity change';"
-            "$runConfig='run_config.json';"
-            "$a=@(Get-NativeCorridorTransactionArguments -Owner test-owner);"
-            "$b=@(Get-NativeCorridorTransactionArguments -Owner test-owner -VerificationEvidence verify.json);"
-            "$pin=[Array]::IndexOf($a,'--published-pin-reason');"
-            "if($pin-lt0-or$a[$pin+1]-ne$publishedPinReason-or([Array]::IndexOf($b,'--published-pin-reason'))-lt0-or"
-            "([Array]::IndexOf($b,'--verification-evidence'))-lt0-or([Array]::IndexOf($a,'--owner'))-lt0){exit 3};'PASS'"
+            "$a=@(Get-NativeCorridorTransactionArguments);"
+            "$b=@(Get-NativeCorridorTransactionArguments -VerificationEvidence verify.json);"
+            "$pin=[Array]::IndexOf($a,'--pin-reason');"
+            "if($pin-lt0-or$a[$pin+1]-ne$publishedPinReason-or([Array]::IndexOf($b,'--pin-reason'))-lt0-or"
+            "([Array]::IndexOf($b,'--verification-evidence'))-lt0-or([Array]::IndexOf($a,'--store-root'))-lt0){exit 3};'PASS'"
         )
         completed = subprocess.run(
             [pwsh, "-NoProfile", "-Command", command], check=True, cwd=PROJECT,
@@ -206,11 +206,11 @@ class NativeCorridorQualificationRunnerTest(unittest.TestCase):
                 "foreach($name in @('Enter-NativeCorridorWriterLock','Exit-NativeCorridorWriterLock')){"
                 "$fn=$ast.Find({param($n)$n -is [System.Management.Automation.Language.FunctionDefinitionAst] "
                 "-and $n.Name -eq $name},$true);Invoke-Expression ('function '+$name+' '+$fn.Body.Extent.Text)};"
-                f"$root='{root.as_posix()}';$key='A'*64;"
-                "$first=Enter-NativeCorridorWriterLock -Root $root -CacheKey $key;$blocked=$false;"
-                "try{$second=Enter-NativeCorridorWriterLock -Root $root -CacheKey $key}catch{$blocked=$_.Exception.Message-like'*active builder*'};"
+                f"$root='{root.as_posix()}';$key='simion-pa-family-v1:fixture';"
+                "$first=Enter-NativeCorridorWriterLock -Root $root -StoreKey $key;$blocked=$false;"
+                "try{$second=Enter-NativeCorridorWriterLock -Root $root -StoreKey $key}catch{$blocked=$_.Exception.Message-like'*active builder*'};"
                 "if(-not$blocked){exit 3};Exit-NativeCorridorWriterLock -Lock $first;"
-                "$third=Enter-NativeCorridorWriterLock -Root $root -CacheKey $key;"
+                "$third=Enter-NativeCorridorWriterLock -Root $root -StoreKey $key;"
                 "if($null-eq$third){exit 4};Exit-NativeCorridorWriterLock -Lock $third;'PASS'"
             )
             completed = subprocess.run(
@@ -456,7 +456,6 @@ class NativeStartupBoundaryTests(unittest.TestCase):
             ("run_native_analyzer_coarse_raw.ps1", [
                 "-AcceleratorComponentContractPath", str(missing_contract),
                 "-AcceleratorGeometryProfileId", "fixture",
-                "-StoreRoot", str(self.root / "coarse-store"),
                 "-RunId", "20261125_000000__test__python__host-context-coarse",
             ], "missing-oa.json"),
             ("run_native_corridor_response_bank.ps1", [], "Provide exactly one frozen input directory"),
@@ -474,6 +473,7 @@ class NativeStartupBoundaryTests(unittest.TestCase):
                     [shutil.which("pwsh") or "pwsh", "-NoProfile", "-NonInteractive", "-File",
                      str(self.package / "backends/simion/resources" / name),
                      "-WorkspaceRoot", str(self.workspace), "-ArtifactRoot", str(self.root / f"{name}-payload"),
+                     "-StoreRoot", str(self.root / f"{name}-store"),
                      "-PythonExe", str(self.python), "-SimionExe", str(missing_simion), *arguments],
                     cwd=self.root, env=environment, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=30, check=False,

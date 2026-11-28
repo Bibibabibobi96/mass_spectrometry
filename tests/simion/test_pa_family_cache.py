@@ -4119,5 +4119,119 @@ class StorePAFamilyCacheTests(unittest.TestCase):
         self.assertIs(store_module.os.replace, original)
 
 
+class StoreTransactionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        from msplatform.storage import ArtifactStore
+        self.store = ArtifactStore(self.root / "store")
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _evidence(self, state):
+        log = self.root / "native.log"
+        log.write_text("NATIVE_REOPEN=PASS", encoding="utf-8")
+        verifier = self.root / "verifier.lua"
+        verifier.write_text("-- inert fixture", encoding="utf-8")
+        return {
+            "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
+            "cache_key": state.cache_key, "inventory_sha256": state.inventory_sha256,
+            "solver_release": "SIMION 2020", "verifier_path": str(verifier),
+            "verifier_sha256": pa_family_cache.file_sha256(verifier),
+            "verification_output_path": str(log), "verification_output_sha256": pa_family_cache.file_sha256(log),
+        }
+
+    def test_store_transaction_resumes_independent_missing_members(self):
+        names = ("a.pa#", "b.pa0", "c.pa1")
+        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(first.action_required, "build")
+        self.assertEqual(first.missing_files, names)
+        (first.build_directory / "a.pa#").write_bytes(b"raw")
+        second = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(second.action_required, "build")
+        self.assertEqual(second.missing_files, ("b.pa0", "c.pa1"))
+        self.assertEqual((second.build_directory / "a.pa#").read_bytes(), b"raw")
+        (second.build_directory / "b.pa0").write_bytes(b"zero")
+        (second.build_directory / "c.pa1").write_bytes(b"one")
+        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(sealed.action_required, "verify")
+        published = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, verification_evidence=self._evidence(sealed),
+        )
+        self.assertEqual(published.action_required, "complete")
+        repeated = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(repeated.action_required, "complete")
+        self.assertEqual(repeated.generation_sha256, published.generation_sha256)
+        self.assertEqual(repeated.generation_directory, published.generation_directory)
+
+    def test_store_transaction_recovers_after_generation_before_store_seal(self):
+        names = ("field.pa",)
+        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        (first.build_directory / "field.pa").write_bytes(b"field")
+        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        evidence = self._evidence(sealed)
+        with patch.object(self.store, "_recover_inplace_asset", side_effect=OSError("injected seal interruption")):
+            with self.assertRaisesRegex(OSError, "injected seal interruption"):
+                pa_family_cache.advance_store_pa_family_transaction(
+                    self.store, identity(), names, verification_evidence=evidence,
+                )
+        recovered = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(recovered.action_required, "complete")
+        self.assertEqual((recovered.generation_directory / "field.pa").read_bytes(), b"field")
+        self.assertEqual(recovered.missing_files, ())
+
+    def test_store_response_member_recovery_rebuilds_only_bound_mismatch(self):
+        exporter = self.root / "export.lua"
+        exporter.write_text("-- exporter", encoding="utf-8")
+        names = ("field.pa#", "field.pa1", "field.response1.pa", "responses.json")
+        recipe = {
+            "schema_version": 2, "source_location": "payload", "receipt_name": "responses.json",
+            "exporter_path": str(exporter),
+            "exports": [{"response_id": 1, "source_name": "field.pa1", "standalone_name": "field.response1.pa"}],
+        }
+        first = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, response_receipt=recipe,
+        )
+        for name, payload in (("field.pa#", b"raw"), ("field.pa1", b"native"), ("field.response1.pa", b"good")):
+            (first.build_directory / name).write_bytes(payload)
+        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(sealed.action_required, "verify")
+        transaction_path = sealed.transaction_directory / "transaction.json"
+        document = json.loads(transaction_path.read_text(encoding="utf-8"))
+        original_raw = next(row for row in document["files"] if row["name"] == "field.pa#")
+        receipt = json.loads((sealed.build_directory / "responses.json").read_text(encoding="utf-8"))
+        expected = receipt["responses"][0]["standalone"]
+        wrong = dict(expected, sha256="A" * 64)
+        document["files"] = [wrong if row["name"] == wrong["name"] else row for row in document["files"]]
+        document["inventory_sha256"] = pa_family_cache.canonical_json_sha256(document["files"])
+        pa_family_cache._write_transaction(transaction_path, document)
+        request = {
+            "schema_version": 1, "role": "simion_pa_family_member_recovery", "cache_key": document["cache_key"],
+            "owner": document["owner"], "inventory_sha256": document["inventory_sha256"],
+            "receipt": next(row for row in document["files"] if row["name"] == "responses.json"),
+            "members": [{"sealed": wrong, "expected": expected, "receipt_record_path": ["responses", 0, "standalone"]}],
+        }
+        recovery = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, member_recovery=request,
+        )
+        self.assertEqual(recovery.action_required, "build")
+        self.assertEqual(recovery.missing_files, ("field.response1.pa",))
+        self.assertFalse((recovery.build_directory / "responses.json").exists())
+        self.assertEqual((recovery.build_directory / "field.pa1").read_bytes(), b"native")
+        self.assertEqual(pa_family_cache.pa_family_inventory(recovery.build_directory, ["field.pa#"])[0], original_raw)
+        (recovery.build_directory / "field.response1.pa").write_bytes(b"good")
+        replay = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, member_recovery=request,
+        )
+        self.assertEqual(replay.action_required, "verify")
+        self.assertEqual((replay.build_directory / "field.response1.pa").read_bytes(), b"good")
+        published = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, verification_evidence=self._evidence(replay),
+        )
+        self.assertEqual(published.action_required, "complete")
+        self.assertEqual((published.generation_directory / "field.response1.pa").read_bytes(), b"good")
+
+
 if __name__ == "__main__":
     unittest.main()

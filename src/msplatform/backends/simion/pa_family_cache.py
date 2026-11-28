@@ -12,6 +12,7 @@ from msplatform.execution.file_lock import acquire_exclusive_byte_lock, release_
 import argparse
 import hashlib
 from contextlib import contextmanager, nullcontext
+import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -1956,7 +1957,12 @@ def _load_transaction(
         if journal["verified_records"] != list(replacements.values()) or compared != expected_files:
             raise PAFamilyCacheError("PA retained inventory recovery evidence differs")
     if "publication_metadata_correction" in document:
-        _validate_publication_correction_journal(document)
+        journal = document["publication_metadata_correction"]
+        if journal.get("store_schema") != 1:
+            _validate_publication_correction_journal(document)
+        elif (set(journal) != {"store_schema", "request", "prior_asset_id", "receipt", "complete"}
+              or journal["complete"] is not True or not Path(journal["receipt"]).is_file()):
+            raise PAFamilyCacheError("Store PA publication correction journal differs")
     return document
 
 
@@ -4394,11 +4400,16 @@ def _store_document(
     identity: Mapping[str, Any], filenames: Sequence[str], records: list[dict[str, Any]],
     verification: Mapping[str, Any], verification_record: Mapping[str, Any],
     verification_log_record: Mapping[str, Any],
+    correction: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     cache_key = canonical_pa_family_cache_key(identity)
-    if verification.get("cache_key") != cache_key or verification.get("inventory_sha256") != canonical_json_sha256(records):
+    inventory_sha256 = canonical_json_sha256(records)
+    valid_inventory = {inventory_sha256}
+    if correction is not None:
+        valid_inventory.add(correction["prior_inventory_sha256"])
+    if verification.get("cache_key") != cache_key or verification.get("inventory_sha256") not in valid_inventory:
         raise PAFamilyCacheError("native reopen evidence does not bind the Store PA inventory")
-    return {
+    document = {
         "schema_version": STORE_SCHEMA_VERSION,
         "role": ROLE,
         "cache_key": cache_key,
@@ -4411,7 +4422,9 @@ def _store_document(
         "verification_record": dict(verification_record),
         "verification_log": dict(verification_log_record),
     }
-
+    if correction is not None:
+        document["publication_correction"] = dict(correction)
+    return document
 
 def validate_store_pa_family_cache(
     generation_directory: str | Path, *, identity: Mapping[str, Any],
@@ -4427,13 +4440,17 @@ def validate_store_pa_family_cache(
     expected = _store_document(
         identity, expected_filenames, manifest.get("files", []), manifest.get("verification", {}),
         manifest.get("verification_record", {}), manifest.get("verification_log", {}),
+        manifest.get("publication_correction"),
     ) if isinstance(manifest, dict) else {}
     if manifest != expected or manifest.get("store_key") != pa_family_store_key(identity, expected_filenames):
         raise PAFamilyCacheError("Store PA cache identity or fields differ")
-    if set(manifest) != {
+    expected_fields = {
         "schema_version", "role", "cache_key", "store_key", "identity", "generation_sha256",
         "filenames", "files", "verification", "verification_record", "verification_log",
-    }:
+    }
+    if "publication_correction" in manifest:
+        expected_fields.add("publication_correction")
+    if set(manifest) != expected_fields:
         raise PAFamilyCacheError("Store PA cache manifest fields differ")
     records = validate_direct_inventory(manifest["files"])
     if [row["name"] for row in records] != list(_family_names(expected_filenames)):
@@ -4453,6 +4470,11 @@ def validate_store_pa_family_cache(
     return manifest
 
 
+def _store_asset_generation(directory: Path) -> Path:
+    nested = directory / "generation"
+    return nested if nested.is_dir() else directory
+
+
 def probe_store_pa_family_cache(
     store, identity: Mapping[str, Any], filenames: Sequence[str],
 ) -> CacheProbe:
@@ -4462,7 +4484,8 @@ def probe_store_pa_family_cache(
     with store.claim_key(pa_family_store_key(identity, filenames)) as selected:
         if selected is None:
             return CacheProbe(CacheDisposition.MISS, key, detail="no intact Store asset")
-        _asset_id, directory = selected
+        _asset_id, asset_directory = selected
+        directory = _store_asset_generation(asset_directory)
         try:
             validate_store_pa_family_cache(directory, identity=identity, expected_filenames=filenames)
         except (OSError, ValueError, PAFamilyCacheError) as exc:
@@ -4489,7 +4512,7 @@ def publish_store_pa_family_cache(
             existing.generation_directory, identity=identity, expected_filenames=filenames,
         )
         with store.claim_key(manifest["store_key"]) as selected:
-            if selected is None or selected[1] != existing.generation_directory:
+            if selected is None or _store_asset_generation(selected[1]) != existing.generation_directory:
                 raise PAFamilyCacheError("Store PA cache changed during publication reuse")
             asset_id = selected[0]
         return StoreCachePublication(
@@ -4537,13 +4560,243 @@ def materialize_store_pa_family_cache(
     with store.claim_key(pa_family_store_key(identity, filenames)) as selected:
         if selected is None:
             raise PAFamilyCacheError("Store PA family is missing or modified")
-        _asset_id, source = selected
+        _asset_id, asset_directory = selected
+        source = _store_asset_generation(asset_directory)
         validate_store_pa_family_cache(source, identity=identity, expected_filenames=filenames)
         target = Path(destination)
         if target.exists():
             raise PAFamilyCacheError("Store PA materialization destination already exists")
         records = _copy_payload(source, target, filenames)
         return MaterializedFamily(target, tuple(records), source)
+
+
+@contextmanager
+def _store_builder_slot(store, identity: Mapping[str, Any], filenames: Sequence[str]):
+    from msplatform.execution.file_lock import process_file_lock
+
+    store_key = pa_family_store_key(identity, filenames)
+    key_lock = store.root / "control" / ("pa-family-builder-" + hashlib.sha256(store_key.encode()).hexdigest() + ".lock")
+    with process_file_lock(key_lock, timeout_seconds=30):
+        with store._db() as db:
+            rows = db.execute("SELECT id,path,work FROM assets WHERE key=? AND state='publishing'", (store_key,)).fetchall()
+        if len(rows) > 1:
+            raise PAFamilyCacheError("multiple Store PA builders claim one scientific slot")
+        if rows:
+            asset_id, relative, work = rows[0]
+            if not work.startswith("inplace:"):
+                raise PAFamilyCacheError("Store PA builder is not an in-place asset")
+            token = work[len("inplace:"):]
+            with store._control_lock(token):
+                yield asset_id, store.root / relative
+            return
+        with store.inplace_asset("simion_pa_family", store_key, retention="cache") as (asset_id, directory, _claim, _seal):
+            (directory / "payload").mkdir()
+            (directory / "build-scratch").mkdir()
+            document = {
+                "schema_version": 1, "role": TRANSACTION_ROLE,
+                "cache_key": canonical_pa_family_cache_key(identity), "identity": _canonical_identity(identity),
+                "filenames": list(_family_names(filenames)), "status": "building", "owner": asset_id,
+                "files": [], "inventory_sha256": None, "verification": None,
+                "generation_sha256": None, "published_pin_reason": None, "retirement": None, "last_error": None,
+            }
+            _write_transaction(directory / TRANSACTION_NAME, document)
+            yield asset_id, directory
+
+
+def _store_transaction_progress(asset_id: str, directory: Path, document: Mapping[str, Any], action: str, missing=()) -> TransactionAdvance:
+    generation = document.get("generation_sha256")
+    correction = document.get("publication_metadata_correction", {})
+    receipt = Path(correction["receipt"]) if correction.get("store_schema") == 1 and correction.get("complete") else None
+    return TransactionAdvance(
+        cache_key=str(document["cache_key"]), status=str(document["status"]), action_required=action,
+        transaction_directory=directory, build_directory=directory / "payload",
+        scratch_directory=directory / "build-scratch", inventory_sha256=document.get("inventory_sha256"),
+        generation_sha256=generation, generation_directory=directory / "generation" if generation is not None else None,
+        missing_files=tuple(missing), publication_metadata_correction_receipt=receipt,
+    )
+
+
+def correct_store_pa_family_publication(
+    store, identity: Mapping[str, Any], filenames: Sequence[str], request: Mapping[str, Any],
+) -> TransactionAdvance:
+    """Publish a new immutable generation for one retained metadata correction."""
+
+    names = _family_names(filenames)
+    normalized = _correction_request(request)
+    transaction_path, original = read_store_pa_family_transaction_by_key(store, normalized["cache_key"])
+    journal = original.get("publication_metadata_correction")
+    if journal is not None:
+        if journal.get("store_schema") == 1 and journal["request"] == normalized:
+            return _store_transaction_progress(original["owner"], transaction_path.parent, original, "complete")
+        raise PAFamilyCacheError("Store PA publication correction differs from completed request")
+    asset = transaction_path.parent
+    old_generation = asset / "generation"
+    old_manifest = validate_store_pa_family_cache(old_generation, identity=identity, expected_filenames=names)
+    if (original["owner"] != normalized["owner"] or original["generation_sha256"] != normalized["generation_sha256"]
+            or original["inventory_sha256"] != normalized["inventory_sha256"]):
+        raise PAFamilyCacheError("Store PA correction authority differs")
+    prior = original.get("member_recovery")
+    if not isinstance(prior, Mapping) or prior.get("complete") is not True:
+        raise PAFamilyCacheError("Store PA correction requires original member recovery")
+    sealed = next((row for row in original["files"] if row["name"] == normalized["member_name"]), None)
+    retained = next((row for row in prior["files"] if row["name"] == normalized["member_name"]), None)
+    if (sealed is None or retained is None or sealed["sha256"] != normalized["sealed_sha256"]
+            or retained["sha256"] != normalized["retained_sha256"] or sealed == retained
+            or sealed["bytes"] != retained["bytes"]):
+        raise PAFamilyCacheError("Store PA correction member proof differs")
+    corrected = [retained if row["name"] == retained["name"] else row for row in original["files"]]
+    store_key = pa_family_store_key(identity, names)
+    with store.inplace_asset("simion_pa_family", store_key, retention="cache") as (asset_id, directory, _claim, seal):
+        generation = directory / "generation"
+        generation.mkdir()
+        for record in corrected:
+            observed = snapshot_immutable_file(old_generation / record["name"], generation / record["name"], record)
+            if observed != record:
+                raise PAFamilyCacheError("Store PA retained payload differs from correction proof")
+        for name in (STORE_VERIFICATION_NAME, STORE_VERIFICATION_LOG_NAME):
+            copy_verified_file(old_generation / name, generation / name)
+        evidence_record = pa_family_inventory(generation, [STORE_VERIFICATION_NAME])[0]
+        log_record = pa_family_inventory(generation, [STORE_VERIFICATION_LOG_NAME])[0]
+        correction = {
+            "prior_asset_id": original["owner"], "prior_inventory_sha256": normalized["inventory_sha256"],
+            "member_name": normalized["member_name"], "sealed_sha256": normalized["sealed_sha256"],
+            "retained_sha256": normalized["retained_sha256"],
+        }
+        manifest = _store_document(
+            identity, names, corrected, old_manifest["verification"], evidence_record, log_record, correction,
+        )
+        _write_json(generation / MANIFEST_NAME, manifest)
+        _seal_generation_files(generation, manifest)
+        receipt = directory / "publication_metadata_correction.json"
+        _write_json(receipt, {"schema_version": 1, "role": "simion_pa_publication_metadata_correction", "status": "pass", **correction,
+                              "generation_sha256": manifest["generation_sha256"]})
+        updated = dict(original)
+        member_journal = copy.deepcopy(dict(prior))
+        member_journal["request"] = dict(member_journal["request"], owner=asset_id)
+        updated.update(
+            owner=asset_id, files=corrected, inventory_sha256=canonical_json_sha256(corrected),
+            generation_sha256=manifest["generation_sha256"], member_recovery=member_journal,
+            publication_metadata_correction={"store_schema": 1, "request": normalized, "prior_asset_id": original["owner"],
+                                             "receipt": str(receipt), "complete": True},
+        )
+        _write_transaction(directory / TRANSACTION_NAME, updated)
+        validate_store_pa_family_cache(generation, identity=identity, expected_filenames=names)
+        seal()
+    if original.get("published_pin_reason") is not None:
+        store.pin(asset_id)
+    return _store_transaction_progress(asset_id, directory, updated, "complete")
+
+
+def advance_store_pa_family_transaction(
+    store, identity: Mapping[str, Any], filenames: Sequence[str], *,
+    verification_evidence: Mapping[str, Any] | None = None,
+    response_receipt: Mapping[str, Any] | None = None,
+    member_recovery: Mapping[str, Any] | None = None,
+    retained_inventory_recovery: Mapping[str, Any] | None = None,
+    publication_metadata_correction: Mapping[str, Any] | None = None,
+    published_pin_reason: str | None = None,
+) -> TransactionAdvance:
+    """Advance a resumable PA build while Store remains the sole lifecycle owner."""
+
+    names = _family_names(filenames)
+    receipt = None if response_receipt is None else _normalize_response_receipt(response_receipt, names)
+    if receipt is not None and receipt["schema_version"] != 2:
+        raise PAFamilyCacheError("new PA response receipt recipes require schema_version 2")
+    if published_pin_reason is not None and (not isinstance(published_pin_reason, str) or not published_pin_reason.strip()):
+        raise PAFamilyCacheError("Store PA pin reason must be nonempty")
+    if publication_metadata_correction is not None:
+        return correct_store_pa_family_publication(store, identity, names, publication_metadata_correction)
+    existing = probe_store_pa_family_cache(store, identity, names)
+    if existing.disposition is CacheDisposition.HIT:
+        asset = existing.generation_directory.parent if existing.generation_directory.name == "generation" else existing.generation_directory
+        document = _load_transaction(asset / TRANSACTION_NAME, cache_key=existing.cache_key, identity=identity, filenames=names)
+        return _store_transaction_progress(document["owner"], asset, document, "complete")
+    if existing.disposition is CacheDisposition.CORRUPT:
+        raise PAFamilyCacheError(f"Store PA cache is corrupt: {existing.detail}")
+    with _store_builder_slot(store, identity, names) as (asset_id, directory):
+        transaction_path = directory / TRANSACTION_NAME
+        document = _load_transaction(transaction_path, cache_key=canonical_pa_family_cache_key(identity), identity=identity, filenames=names)
+        if document["owner"] != asset_id:
+            raise PAFamilyCacheError("Store PA builder owner differs")
+        if published_pin_reason is not None:
+            if document["published_pin_reason"] not in {None, published_pin_reason}:
+                raise PAFamilyCacheError("Store PA builder pin reason differs")
+            document["published_pin_reason"] = published_pin_reason
+            _write_transaction(transaction_path, document)
+        payload = directory / "payload"
+        scratch = directory / "build-scratch"
+        if document["status"] == "building":
+            if receipt is not None:
+                registered = document.get("response_receipt")
+                if registered is not None:
+                    if registered != receipt:
+                        raise PAFamilyCacheError("PA response receipt recipe differs from Store builder")
+                elif document["files"]:
+                    raise PAFamilyCacheError("PA response receipt recipe cannot be added after inventory")
+                else:
+                    document["response_receipt"] = receipt
+                    _write_transaction(transaction_path, document)
+            _advance_member_recovery(document, transaction_path, payload, member_recovery)
+            _advance_retained_inventory_recovery(document, transaction_path, payload, retained_inventory_recovery)
+            receipt = document.get("response_receipt")
+            if not document["files"]:
+                payload.mkdir(exist_ok=True)
+                scratch.mkdir(exist_ok=True)
+                missing = _missing_transaction_members(payload, scratch, names, receipt)
+                if missing:
+                    return _store_transaction_progress(asset_id, directory, document, "build", missing)
+                records = (_inventory_transaction_payload(payload, names) if receipt is None else
+                           _inventory_with_response_receipt(payload, scratch, names, receipt))
+                for record in records:
+                    _set_file_read_only(payload / record["name"])
+                document.update(files=records, inventory_sha256=canonical_json_sha256(records), last_error=None)
+                _write_transaction(transaction_path, document)
+            if verification_evidence is None:
+                return _store_transaction_progress(asset_id, directory, document, "verify")
+            _validate_retained_member_inventory(document)
+            document["verification"] = _validate_verification_evidence(
+                verification_evidence, cache_key=document["cache_key"], inventory_sha256=document["inventory_sha256"],
+            )
+            document["status"] = "prepared"
+            _write_transaction(transaction_path, document)
+        if document["status"] == "prepared":
+            _validate_retained_member_inventory(document)
+            evidence = _validate_verification_evidence(
+                document["verification"], cache_key=document["cache_key"], inventory_sha256=document["inventory_sha256"],
+            )
+            if verification_evidence is not None and evidence != _validate_verification_evidence(
+                verification_evidence, cache_key=document["cache_key"], inventory_sha256=document["inventory_sha256"],
+            ):
+                raise PAFamilyCacheError("Store PA verification evidence differs")
+            generation = directory / "generation"
+            if not generation.exists():
+                source_evidence = directory / "native-reopen-source.json"
+                _write_json(source_evidence, evidence)
+                evidence_record = copy_verified_file(source_evidence, payload / STORE_VERIFICATION_NAME)
+                source_evidence.unlink()
+                log_record = copy_verified_file(Path(evidence["verification_output_path"]), payload / STORE_VERIFICATION_LOG_NAME)
+                manifest = _store_document(identity, names, document["files"], evidence, evidence_record, log_record)
+                _write_json(payload / MANIFEST_NAME, manifest)
+                for name in (STORE_VERIFICATION_NAME, STORE_VERIFICATION_LOG_NAME):
+                    _set_file_read_only(payload / name)
+                _seal_generation_files(payload, manifest)
+                document["generation_sha256"] = manifest["generation_sha256"]
+                _write_transaction(transaction_path, document)
+                os.replace(payload, generation)
+            manifest = validate_store_pa_family_cache(generation, identity=identity, expected_filenames=names)
+            if manifest["files"] != document["files"]:
+                raise PAFamilyCacheError("Store PA generation differs from prepared inventory")
+            document["status"] = "published"
+            _write_transaction(transaction_path, document)
+            if scratch.exists():
+                _remove_tree_writable(scratch)
+        if document["status"] != "published":
+            raise PAFamilyCacheError("Store PA builder state differs")
+    store._recover_inplace_asset(asset_id, verify=lambda _path: ("ready", None))
+    document = _load_transaction(directory / TRANSACTION_NAME, cache_key=document["cache_key"], identity=identity, filenames=names)
+    if document["published_pin_reason"] is not None:
+        store.pin(asset_id)
+    return _store_transaction_progress(asset_id, directory, document, "complete")
 
 
 def _store_publication_document(result: StoreCachePublication) -> dict[str, Any]:
@@ -4573,17 +4826,30 @@ def _store_coarse_action(session, *, script: Path, action_arguments: Sequence[st
     })
     package_record = file_record(package, "required_evidence")
     session.add_input("native_action_package", package_record)
-    session.run_process(
-        "native_action", executable=session.context.powershell_executable,
-        arguments=["-NoProfile", "-NonInteractive", "-File", str(script), "-PackagePath", str(package), *action_arguments],
-        role="GATE", stage="native_analyzer_coarse_raw", limits=None,
-        immutable_input_records=[package_record, file_record(script, "required_evidence"), *source_records],
-    )
-    for path in session.artifact_run_dir.rglob("*"):
-        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
-            session.declare_file(path, classify_file(path))
+    immutable_records = [package_record, file_record(script, "required_evidence"), *source_records]
+    immutable_records = list({str(Path(record["path"]).resolve()): record for record in immutable_records}.values())
+    def declare_action_files():
+        for path in session.artifact_run_dir.rglob("*"):
+            if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
+                session.declare_file(path, classify_file(path))
+        return [path for path in session.artifact_run_dir.rglob("*") if path.is_file() and path.name != "run_manifest.json"]
+    try:
+        session.run_process(
+            "native_action", executable=session.context.powershell_executable,
+            arguments=["-NoProfile", "-NonInteractive", "-File", str(script), "-PackagePath", str(package), *action_arguments],
+            role="GATE", stage="native_analyzer_coarse_raw", limits=None,
+            environment={
+                "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": "",
+                "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID": "",
+                "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE": "",
+            },
+            immutable_input_records=immutable_records,
+        )
+    except BaseException as failure:
+        failure.failure_output_paths = declare_action_files()
+        raise
+    outputs = declare_action_files()
     summary = json.loads((session.artifact_run_dir / "summary.json").read_text(encoding="utf-8-sig"))
-    outputs = [path for path in session.artifact_run_dir.rglob("*") if path.is_file() and path.name != "run_manifest.json"]
     return {
         "status": "success" if summary.get("status") == "success" else "failed",
         "summary": summary, "output_paths": outputs,
@@ -4646,11 +4912,117 @@ def run_store_coarse_raw(
         )
 
 
+def read_store_pa_family_transaction_by_key(store, cache_key: str) -> tuple[Path, dict[str, Any]]:
+    """Read the unique atomic Store builder journal for explicit continuation."""
+
+    with store._db() as db:
+        rows = db.execute("SELECT id,path FROM assets WHERE path LIKE 'assets/simion_pa_family/%' AND state IN ('publishing','ready') ORDER BY created DESC,id DESC").fetchall()
+    matches = []
+    for _asset_id, relative in rows:
+        path = store.root / relative / TRANSACTION_NAME
+        try:
+            document = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if document.get("cache_key") == cache_key:
+            matches.append((path, document))
+    if not matches:
+        raise PAFamilyCacheError("explicit Store PA transaction is missing")
+    if len(matches) > 1 and matches[0][1].get("publication_metadata_correction", {}).get("complete") is not True:
+        raise PAFamilyCacheError("explicit Store PA transaction is ambiguous")
+    return matches[0]
+
+
+def resolve_store_pa_family_generation(store, cache_key: str, generation_sha256: str) -> tuple[str, Path, dict[str, Any]]:
+    """Resolve an explicitly identified ready generation under a Store claim."""
+
+    with store._db() as db:
+        rows = db.execute("SELECT id,path FROM assets WHERE state='ready' AND path LIKE 'assets/simion_pa_family/%'").fetchall()
+    for asset_id, relative in rows:
+        with store.claim(asset_id) as asset:
+            directory = _store_asset_generation(asset)
+            try:
+                manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8-sig"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if manifest.get("cache_key") == cache_key and manifest.get("generation_sha256") == generation_sha256:
+                validate_store_pa_family_cache(
+                    directory, identity=manifest["identity"], expected_filenames=manifest["filenames"],
+                )
+                return asset_id, directory, manifest
+    raise PAFamilyCacheError("Store PA generation is missing or modified")
+
+
+def run_store_corridor_action(
+    *, store, kind: str, request_path: Path, workspace: Path, python_executable: Path,
+    powershell_executable: Path, host_state_path: Path, policy_path: Path,
+    execution_root: Path, script: Path,
+) -> dict[str, Any]:
+    """Run one reviewed corridor PowerShell action with its original argument vector."""
+
+    from msplatform.execution.completion import no_particle_batch_completion_api
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.owner import run_managed_stage
+    from msplatform.execution.artifact_retention import load_policy
+
+    request = json.loads(request_path.read_text(encoding="utf-8-sig"))
+    parameters = request["parameters"]
+    if request.get("kind") != kind or not isinstance(parameters, dict):
+        raise ValueError("corridor action request differs")
+    run_id = parameters["RunId"]
+    store_root = Path(parameters["StoreRoot"])
+    artifact_root = Path(parameters["ArtifactRoot"])
+    paths = {script, request_path}
+    for value in parameters.values():
+        if isinstance(value, str) and value and Path(value).is_file():
+            paths.add(Path(value))
+    if kind == "native_corridor_pa_family_qualification":
+        plan = json.loads(Path(parameters["FrozenInputDirectory"]).joinpath("native_corridor_plan.json").read_text(encoding="utf-8-sig"))
+        committed = 4 * int(plan["family_bytes"]) + 1048576
+        operation = "run-corridor-qualification"
+    else:
+        frozen = parameters.get("FrozenInputDirectory", "")
+        if frozen:
+            plan = json.loads(Path(frozen).joinpath("native_corridor_plan.json").read_text(encoding="utf-8-sig"))
+            committed = 4 * int(plan["family_bytes"]) + 1048576
+        else:
+            coarse = json.loads(Path(parameters["CoarseRawGenerationManifest"]).read_text(encoding="utf-8-sig"))
+            committed = 128 * sum(int(row["bytes"]) for row in coarse["files"]) + 1048576
+        operation = "run-response-bank"
+    arguments = []
+    for name, value in parameters.items():
+        option = "-" + name
+        if isinstance(value, list):
+            if value:
+                arguments.append(option)
+                arguments.extend(str(item) for item in value)
+        elif value is not None and value != "":
+            arguments.extend([option, str(value)])
+    records = [file_record(path.resolve(), "required_evidence") for path in sorted(paths)]
+    context = ExecutionContext(
+        workspace=workspace, python_executable=python_executable, powershell_executable=powershell_executable,
+        tools={"simion": Path(parameters["SimionExe"])}, host_state_path=host_state_path,
+        policy_path=policy_path, execution_root=execution_root,
+    )
+    policy = load_policy()
+    action = partial(_store_coarse_action, script=script, action_arguments=arguments, source_records=records)
+    result = run_managed_stage(
+        context, descriptor={"project": "multi_reflection_tof", "mode": kind, "software": ["SIMION 2020", "Python 3.11"]},
+        run_id=run_id, payload={"store_root": str(store_root), "artifact_root": str(artifact_root), "operation": operation},
+        committed_new_bytes=committed, commitment_inputs=records,
+        retention={"policy_version": policy["schema_version"], "class": policy["default_class"], "reason": None},
+        expected_operation_ids=("native_action",), operation_dependencies={}, action=action,
+        action_record=file_record(Path(__file__).resolve(), "required_evidence"),
+        use_short_execution_path=True, completion_api=no_particle_batch_completion_api, artifact_store=store,
+    )
+    return result
+
+
 def _store_main(arguments: Sequence[str]) -> int:
     from msplatform.storage import ArtifactStore
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=("store-probe", "store-publish", "store-materialize", "store-recover", "store-collect", "run-coarse-raw"), required=True)
+    parser.add_argument("--action", choices=("store-probe", "store-publish", "store-materialize", "store-advance", "store-resolve-generation", "store-transaction-info", "store-recover", "store-collect", "run-coarse-raw", "run-corridor-qualification", "run-response-bank"), required=True)
     parser.add_argument("--store-root", type=Path, required=True)
     parser.add_argument("--workspace-root", type=Path)
     parser.add_argument("--artifact-root", type=Path)
@@ -4665,11 +5037,18 @@ def _store_main(arguments: Sequence[str]) -> int:
     parser.add_argument("--run-id")
     parser.add_argument("--simion-exe", type=Path)
     parser.add_argument("--contract", type=Path)
+    parser.add_argument("--action-request", type=Path)
+    parser.add_argument("--cache-key")
+    parser.add_argument("--generation-sha256")
     parser.add_argument("--identity", type=Path)
     parser.add_argument("--filenames")
     parser.add_argument("--source-directory", type=Path)
     parser.add_argument("--destination-directory", type=Path)
     parser.add_argument("--verification-evidence", type=Path)
+    parser.add_argument("--response-receipt", type=Path)
+    parser.add_argument("--member-recovery", type=Path)
+    parser.add_argument("--retained-inventory-recovery", type=Path)
+    parser.add_argument("--publication-metadata-correction", type=Path)
     parser.add_argument("--pin-reason")
     parser.add_argument("--target-bytes", type=int, default=0)
     args = parser.parse_args(arguments)
@@ -4694,6 +5073,28 @@ def _store_main(arguments: Sequence[str]) -> int:
             run_id=args.run_id, simion=args.simion_exe, store_root=args.store_root,
             artifact_root=args.artifact_root, contract=args.contract,
         )
+    elif args.action in {"run-corridor-qualification", "run-response-bank"}:
+        required = [args.workspace_root, args.python_exe, args.powershell_exe, args.host_state_path,
+                    args.policy_path, args.execution_root, args.entry_script, args.action_request]
+        if any(value is None for value in required):
+            parser.error("managed corridor action requires its complete execution context and request")
+        document = run_store_corridor_action(
+            store=store, kind="native_corridor_pa_family_qualification" if args.action == "run-corridor-qualification" else "native_corridor_detached_response_bank",
+            request_path=args.action_request, workspace=args.workspace_root, python_executable=args.python_exe,
+            powershell_executable=args.powershell_exe, host_state_path=args.host_state_path,
+            policy_path=args.policy_path, execution_root=args.execution_root, script=args.entry_script,
+        )
+    elif args.action == "store-transaction-info":
+        if args.cache_key is None:
+            parser.error("transaction info requires cache key")
+        path, transaction = read_store_pa_family_transaction_by_key(store, args.cache_key)
+        document = {"transaction_path": str(path), "transaction_directory": str(path.parent), "transaction": transaction}
+    elif args.action == "store-resolve-generation":
+        if args.cache_key is None or args.generation_sha256 is None:
+            parser.error("generation resolution requires cache key and generation SHA-256")
+        asset_id, directory, manifest = resolve_store_pa_family_generation(store, args.cache_key, args.generation_sha256)
+        document = {"asset_id": asset_id, "generation_directory": str(directory),
+                    "manifest_path": str(directory / MANIFEST_NAME), "files": manifest["files"]}
     elif args.action == "store-recover":
         document = {"recovered": store.recover_publications()}
     elif args.action == "store-collect":
@@ -4716,6 +5117,26 @@ def _store_main(arguments: Sequence[str]) -> int:
                 "generation_sha256": generation_sha256,
                 "generation_directory": str(result.generation_directory) if result.generation_directory else None,
                 "detail": result.detail,
+            }
+        elif args.action == "store-advance":
+            evidence = json.loads(args.verification_evidence.read_text(encoding="utf-8-sig")) if args.verification_evidence else None
+            receipt = json.loads(args.response_receipt.read_text(encoding="utf-8-sig")) if args.response_receipt else None
+            recovery = json.loads(args.member_recovery.read_text(encoding="utf-8-sig")) if args.member_recovery else None
+            retained = json.loads(args.retained_inventory_recovery.read_text(encoding="utf-8-sig")) if args.retained_inventory_recovery else None
+            correction = json.loads(args.publication_metadata_correction.read_text(encoding="utf-8-sig")) if args.publication_metadata_correction else None
+            result = advance_store_pa_family_transaction(
+                store, identity, filenames, verification_evidence=evidence, response_receipt=receipt,
+                member_recovery=recovery, retained_inventory_recovery=retained,
+                publication_metadata_correction=correction, published_pin_reason=args.pin_reason,
+            )
+            document = {
+                "cache_key": result.cache_key, "status": result.status, "action_required": result.action_required,
+                "transaction_directory": str(result.transaction_directory), "build_directory": str(result.build_directory),
+                "scratch_directory": str(result.scratch_directory), "inventory_sha256": result.inventory_sha256,
+                "generation_sha256": result.generation_sha256,
+                "generation_directory": str(result.generation_directory) if result.generation_directory else None,
+                "missing_files": list(result.missing_files),
+                "publication_metadata_correction_receipt": str(result.publication_metadata_correction_receipt) if result.publication_metadata_correction_receipt else None,
             }
         elif args.action == "store-publish":
             if args.source_directory is None or args.verification_evidence is None:
@@ -4744,7 +5165,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     selected = list(sys.argv[1:] if arguments is None else arguments)
     if "--action" in selected and (
         selected[selected.index("--action") + 1].startswith("store-")
-        or selected[selected.index("--action") + 1] == "run-coarse-raw"
+        or selected[selected.index("--action") + 1] in {"run-coarse-raw", "run-corridor-qualification", "run-response-bank"}
     ):
         return _store_main(selected)
 

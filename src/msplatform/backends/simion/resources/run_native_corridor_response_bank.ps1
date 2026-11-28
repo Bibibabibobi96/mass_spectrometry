@@ -10,9 +10,11 @@ param(
   [string]$CorrectPublishedInventoryMember='',
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
+  [Parameter(Mandatory)][string]$StoreRoot,
   [Parameter(Mandatory)][string]$PythonExe,
   [string]$RunId='',
-  [string]$SimionExe=''
+  [string]$SimionExe='',
+  [string]$PackagePath=''
 )
 
 Set-StrictMode -Version Latest
@@ -25,6 +27,7 @@ $ErrorActionPreference='Stop'
 $projectId='multi_reflection_tof'
 $workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
 $artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
+$storeRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StoreRoot)
 $python=[IO.Path]::GetFullPath($PythonExe)
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
 $legacyFrozen=if($FrozenInputDirectory){(Resolve-Path -LiteralPath $FrozenInputDirectory).Path}else{''}
@@ -43,8 +46,6 @@ $repoRoot=$workspaceRoot
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactRoot -Python $python
 $artifactRoot=[string]$pathContext.artifact_root
-$projectArtifactRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python
-$cacheRoot=Resolve-PlatformArtifactPath -ArtifactRoot $artifactRoot -RelativePath simion,pa_family_cache -Python $python
 $executionResources=Join-Path $packageRoot 'execution/resources'
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
@@ -58,10 +59,8 @@ function Invoke-ProjectPython {
 
 function Invoke-Transaction {
   param([Parameter(Mandatory)][string]$IdentityPath,[string]$Owner='',[string]$VerificationEvidence='',[string]$MemberRecovery='',[string]$ResponseReceipt='',[string]$RetainedInventoryRecovery='',[string]$PublicationMetadataCorrection='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','advance-transaction','--cache-root',$cacheRoot,
-    '--identity',$IdentityPath,'--filenames',($bankMembers-join','),'--recovery-policy','none',
-    '--published-pin-reason',$pinReason,'--producer-run-config',$runConfig)
-  if($Owner){$arguments+=@('--owner',$Owner)}
+  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+    '--identity',$IdentityPath,'--filenames',($bankMembers-join','),'--pin-reason',$pinReason)
   if($VerificationEvidence){$arguments+=@('--verification-evidence',$VerificationEvidence)}
   if($MemberRecovery){$arguments+=@('--member-recovery',$MemberRecovery)}
   if($ResponseReceipt){$arguments+=@('--response-receipt',$ResponseReceipt)}
@@ -107,7 +106,7 @@ function New-ResponseBankMemberRecovery {
 
 function Invoke-CacheProbe {
   param([Parameter(Mandatory)][string]$IdentityPath)
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','probe','--cache-root',$cacheRoot,
+  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,
     '--identity',$IdentityPath,'--filenames',($bankMembers-join','))
   return ((@(Invoke-ProjectPython -Arguments $arguments)-join"`n")|ConvertFrom-Json -Depth 40)
 }
@@ -126,7 +125,8 @@ function Get-FrozenInputGenerationManifests {
   if([IO.Path]::GetFileName($coarseRaw)-ne$coarseRaw-or$coarseKey-notmatch'^[0-9a-fA-F]{64}$'-or$coarseGeneration-notmatch'^[0-9a-fA-F]{64}$'){
     throw 'Frozen native-corridor source generation identity is invalid.'
   }
-  $coarseManifest=Join-Path $cacheRoot "$($coarseKey.ToUpperInvariant())\generations\$($coarseGeneration.ToUpperInvariant())\cache_manifest.json"
+  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$coarseKey,'--generation-sha256',$coarseGeneration))-join"`n")|ConvertFrom-Json -Depth 30
+  $coarseManifest=[string]$resolved.manifest_path
   if(-not(Test-Path -LiteralPath $coarseManifest -PathType Leaf)){throw "Frozen native-corridor coarse generation manifest is missing: $coarseManifest"}
   return [pscustomobject]@{coarse_manifest=(Resolve-Path -LiteralPath $coarseManifest).Path;source_freeze_manifest=(Resolve-Path -LiteralPath $manifestPath).Path}
 }
@@ -171,9 +171,10 @@ function Get-CoarseInputs {
   $key=([string]$recipe.coarse_raw_generation_identity.cache_key).ToUpperInvariant()
   $generation=([string]$recipe.coarse_raw_generation_identity.generation_sha256).ToUpperInvariant()
   if($key-notmatch'^[0-9A-F]{64}$'-or$generation-notmatch'^[0-9A-F]{64}$'){throw 'Frozen response recipe has invalid coarse generation identity.'}
-  $directory=Join-Path $cacheRoot "$key\generations\$generation"
+  $resolved=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-resolve-generation','--store-root',$storeRoot,'--cache-key',$key,'--generation-sha256',$generation))-join"`n")|ConvertFrom-Json -Depth 30
+  $directory=[string]$resolved.generation_directory
   $raw=Join-Path $directory ([string]$recipe.coarse_raw_member.name)
-  $manifest=Get-Content -LiteralPath (Join-Path $directory 'cache_manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
+  $manifest=Get-Content -LiteralPath ([string]$resolved.manifest_path) -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
   if(-not(Test-Path -LiteralPath $raw -PathType Leaf)){throw 'Frozen coarse raw geometry is unavailable.'}
   $basisCount=@($recipe.response_recipes|ForEach-Object{@($_.scratch_basis_names)}|ForEach-Object{[string]$_}|Sort-Object -Unique).Count
   if($basisCount-le0){throw 'Frozen response recipe has no scratch physical basis.'}
@@ -183,10 +184,9 @@ function Get-CoarseInputs {
 
 function Invoke-CoarseBasisTransaction {
   param([Parameter(Mandatory)][string]$IdentityPath,[Parameter(Mandatory)][string[]]$Names,[string]$Owner='',[string]$Evidence='')
-  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','advance-transaction','--cache-root',$cacheRoot,
-    '--identity',$IdentityPath,'--filenames',($Names-join','),'--recovery-policy','none',
-    '--published-pin-reason','MR-TOF coarse boundary donors reused across native corridor builds','--producer-run-config',$runConfig)
-  if($Owner){$arguments+=@('--owner',$Owner)}
+  $arguments=@('-m','msplatform.backends.simion.pa_family_cache','--action','store-advance','--store-root',$storeRoot,
+    '--identity',$IdentityPath,'--filenames',($Names-join','),
+    '--pin-reason','MR-TOF coarse boundary donors reused across native corridor builds')
   if($Evidence){$arguments+=@('--verification-evidence',$Evidence)}
   return ((@(Invoke-ProjectPython -Arguments $arguments)-join"`n")|ConvertFrom-Json -Depth 40)
 }
@@ -198,18 +198,13 @@ function Ensure-CoarseBasisBank {
   Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.native_corridor_coarse_basis_bank',
     '--recipe',$recipePath,'--coarse-manifest',$Coarse.manifest,'--builder',$builder,
     '--simion-executable',$simion,'--simion-release','SIMION 2020','--output',$identityPath)|Out-Null
-  $probe=((@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','probe','--cache-root',$cacheRoot,
+  $probe=((@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-probe','--store-root',$storeRoot,
     '--identity',$identityPath,'--filenames',($Coarse.basis_names-join',')))-join"`n")|ConvertFrom-Json -Depth 40)
   if([string]$probe.disposition-eq'hit'){
     return [pscustomobject]@{directory=[string]$probe.generation_directory;cache_key=[string]$probe.cache_key;identity=$identityPath;reused=$true}
   }
   if([string]$probe.disposition-ne'miss'){throw "Coarse basis bank is not usable: $($probe.disposition)"}
-  $transactionPath=Join-Path $cacheRoot ('.transactions\'+[string]$probe.cache_key+'\transaction.json')
-  $state=if(Test-Path -LiteralPath $transactionPath -PathType Leaf){
-    Invoke-CoarseBasisTransaction -IdentityPath $identityPath -Names $Coarse.basis_names
-  }else{
-    Invoke-CoarseBasisTransaction -IdentityPath $identityPath -Names $Coarse.basis_names -Owner $Owner
-  }
+  $state=Invoke-CoarseBasisTransaction -IdentityPath $identityPath -Names $Coarse.basis_names
   if([string]$state.action_required-eq'build'){
     $scratch=[IO.Path]::GetFullPath([string]$state.scratch_directory)
     $build=[IO.Path]::GetFullPath([string]$state.build_directory)
@@ -220,7 +215,7 @@ function Ensure-CoarseBasisBank {
     try{
       $alias=New-RunExecutionAlias -TargetDirectory $scratch
       $lease=Enter-HostExecutionLease -Role SIMION -Stage dirichlet_response_refine -RunId $RunId
-      & $simion --nogui --noprompt lua $builder (Join-Path ([string]$alias.execution_alias) 'mrtof_analyzer.pa#') ($Coarse.basis_ids-join',')
+      & $simion --nogui --noprompt lua $builder (Join-Path ([string]$alias.execution_alias) 'mrtof_analyzer.pa#') ($Coarse.basis_ids-join',')|Out-Host
       if($LASTEXITCODE-ne0){throw 'Coarse physical-basis generation failed.'}
       foreach($name in $Coarse.basis_names){Move-NewMember -Source (Join-Path $scratch $name) -Destination (Join-Path $build $name)}
       Exit-HostExecutionLease -Lease $lease -Outcome success -RunId $RunId;$lease=$null
@@ -244,28 +239,6 @@ function Ensure-CoarseBasisBank {
   # already established transaction key instead of assuming both reply shapes
   # are identical.
   return [pscustomobject]@{directory=[string]$state.generation_directory;cache_key=[string]$probe.cache_key;identity=$identityPath;reused=$false}
-}
-
-function Get-ResponseBankPeakBytes {
-  $plan=Get-Content -LiteralPath $planPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
-  [int64]$familyBytes=$plan.family_bytes
-  [int64]$nativeMembers=$plan.native_family_members
-  # A response bank has raw geometry plus eight native and eight detached
-  # response arrays.  The physical-ID compilation intermediate is explicitly
-  # released before any response construction, so it is not part of the
-  # workflow peak.  The receipt is negligible and recorded at publication.
-  [int64]$arrayMembers=$bankMembers.Count-1
-  if($familyBytes-le0-or$nativeMembers-le0-or($familyBytes%$nativeMembers)-ne0){throw 'Frozen native corridor plan has no integral PA-array byte estimate.'}
-  return ($familyBytes/$nativeMembers)*$arrayMembers
-}
-
-function Get-ExistingTransactionPayloadBytes {
-  param([Parameter(Mandatory)][string]$CacheKey)
-  $payload=Join-Path $cacheRoot ('.transactions\'+$CacheKey+'\payload')
-  if(-not(Test-Path -LiteralPath $payload -PathType Container)){return [int64]0}
-  $files=@(Get-ChildItem -LiteralPath $payload -File -ErrorAction Stop)
-  if($files.Count-eq0){return [int64]0}
-  return [int64]($files|Measure-Object -Property Length -Sum).Sum
 }
 
 function Build-RawGeometry {
@@ -307,7 +280,7 @@ function Build-DetachedResponse {
   if(-not(Test-Path -LiteralPath $native -PathType Leaf)){
     $responseLog=Join-Path $resultDir ('native_corridor_response_{0:D2}.log'-f$ResponseId)
     & (Join-Path $PSScriptRoot 'run_native_corridor_qualification.ps1') -FrozenInputDirectory $frozen -RunId $RunId `
-      -SimionExe $simion -PythonExe $python -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactRoot `
+      -SimionExe $simion -PythonExe $python -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactRoot -StoreRoot $storeRoot `
       -InternalResponseId $ResponseId -InternalBuildDirectory $BuildDirectory `
       -InternalScratchDirectory $ScratchDirectory -InternalCoarseRawGeometryPath $Coarse.raw `
       -InternalCoarseBasisDirectory $CoarseBasisDirectory -InternalCoarseOrigin $Coarse.origin *>&1 `
@@ -346,12 +319,29 @@ function Verify-PrivateResponseBank {
   }
 }
 
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $projectArtifactRoot -RunId $RunId `
-  -Project $projectId -Mode 'native_corridor_detached_response_bank' -Software @('SIMION 2020','Python 3.11') `
-  -RetentionContractEnabled -RetentionClass compact -CapacityLedgerLifecycleEnabled -UseShortExecutionPath
+if(-not$PackagePath){
+  $requestPath=Join-Path ([IO.Path]::GetTempPath()) ('mrtof-response-bank-'+[guid]::NewGuid().ToString('N')+'.json')
+  try{
+    Write-RunJson -Path $requestPath -Depth 16 -Value ([ordered]@{kind='native_corridor_detached_response_bank';parameters=[ordered]@{
+      AcceleratorComponentContractPath=$AcceleratorComponentContractPath;AcceleratorGeometryProfileId=$AcceleratorGeometryProfileId
+      FrozenInputDirectory=$legacyFrozen;CoarseRawGenerationManifest=$directCoarseManifest;TransactionCacheKey=$TransactionCacheKey
+      RecoverMembers=@($RecoverMembers);RecoverRetainedInventoryMembers=@($RecoverRetainedInventoryMembers)
+      CorrectPublishedInventoryMember=$CorrectPublishedInventoryMember;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot
+      StoreRoot=$storeRoot;PythonExe=$python;RunId=$RunId;SimionExe=$simion
+    }})
+    & $python -I -B -m msplatform.backends.simion.pa_family_cache --action run-response-bank --store-root $storeRoot `
+      --workspace-root $workspaceRoot --artifact-root $artifactRoot --python-exe $python --powershell-exe (Get-Process -Id $PID).Path `
+      --host-state-path ([string]$pathContext.host_resource_state_path) --policy-path (Join-Path $executionResources 'host_resource_policy.json') `
+      --execution-root (Join-Path $workspaceRoot 'artifacts\platform\execution_aliases') --entry-script $PSCommandPath --action-request $requestPath
+    if($LASTEXITCODE-ne0){throw 'Managed native-corridor response-bank Store stage failed.'}
+  }finally{Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue}
+  return
+}
+$managedPackage=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$package=[pscustomobject]@{artifact_run_dir=[string]$managedPackage.artifact_run_dir;run_dir=[string]$managedPackage.run_dir;input_dir=[string]$managedPackage.input_dir;result_dir=[string]$managedPackage.result_dir;run_config=[string]$managedPackage.run_config;summary=[string]$managedPackage.summary}
 $resultDir=$package.result_dir;$summary=$package.summary;$runConfig=$package.run_config
 $identityPath=Join-Path $resultDir 'response_bank_identity.json';$verificationLog=Join-Path $resultDir 'response_bank_private_verify.log';$evidencePath=Join-Path $resultDir 'response_bank_verification.json'
-$terminalized=$false;$failureStage='freeze_managed_inputs';$capacitySession=$null;$publication=$null
+$failureStage='freeze_managed_inputs';$publication=$null
 $managedFrozen=$null;$frozen='';$freezeManifest='';$recipePath='';$planPath='';$frozenOutputs=@()
 $continuationOutputs=@();$memberRecoveryPath='';$retainedInventoryRecoveryPath='';$publishedReuse=$false
 $publicationCorrectionPath='';$correctPublication=-not[string]::IsNullOrWhiteSpace($CorrectPublishedInventoryMember)
@@ -369,9 +359,10 @@ try {
   if($RecoverMembers.Count-gt0-and-not$TransactionCacheKey){throw 'Member recovery requires an explicit frozen transaction key.'}
   if($RecoverRetainedInventoryMembers.Count-gt0-and(-not$TransactionCacheKey-or$RecoverMembers.Count-gt0)){throw 'Retained inventory repair requires an explicit frozen transaction and cannot rebuild members.'}
   if($correctPublication-and(-not$TransactionCacheKey-or$RecoverMembers.Count-gt0-or$RecoverRetainedInventoryMembers.Count-gt0)){throw 'Published inventory correction requires one explicit transaction and cannot rebuild members.'}
+  $transaction=$null;$transactionPath='';$transactionDirectory=''
   if($TransactionCacheKey){
-    $transactionPath=Join-Path $cacheRoot ('.transactions/'+$TransactionCacheKey.ToUpperInvariant()+'/transaction.json')
-    $transaction=Get-Content -LiteralPath $transactionPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 60
+    $info=(@(Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.pa_family_cache','--action','store-transaction-info','--store-root',$storeRoot,'--cache-key',$TransactionCacheKey.ToUpperInvariant()))-join"`n")|ConvertFrom-Json -Depth 60
+    $transactionPath=[string]$info.transaction_path;$transactionDirectory=[string]$info.transaction_directory;$transaction=$info.transaction
     $currentIdentity=Get-Content -LiteralPath $identityPath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 60
     $isPublished=[string]$transaction.status-eq'published'
     $publishedReuse=$isPublished-and-not$correctPublication
@@ -383,21 +374,17 @@ try {
     $continuationOutputs+=@($continuationPath)
     Write-RunJson -Path $identityPath -Depth 60 -Value $frozenIdentity
     if($publishedReuse){
-      $verifiedOutput=[string]$transaction.verification.verification_output_path
-      if((Get-FileHash -LiteralPath $verifiedOutput -Algorithm SHA256).Hash-ne[string]$transaction.verification.verification_output_sha256){throw 'Published bank verification evidence changed.'}
+      $verifiedOutput=Join-Path $transactionDirectory 'generation/native_reopen.log'
       $null=Copy-VerifiedRunInput -Source $verifiedOutput -Destination $verificationLog
       Write-RunJson -Path $evidencePath -Depth 20 -Value $transaction.verification
     }
     if($RecoverRetainedInventoryMembers.Count-gt0){
       $retainedInventoryRecoveryPath=Join-Path $resultDir 'response_bank_retained_inventory_recovery.json'
-      Write-RunJson -Path $retainedInventoryRecoveryPath -Depth 20 -Value ([ordered]@{
-        schema_version=1;cache_key=$TransactionCacheKey.ToUpperInvariant();owner=$transaction.owner
-        inventory_sha256=$transaction.inventory_sha256;names=@($RecoverRetainedInventoryMembers)
-      })
+      Write-RunJson -Path $retainedInventoryRecoveryPath -Depth 20 -Value ([ordered]@{schema_version=1;cache_key=$TransactionCacheKey.ToUpperInvariant();owner=$transaction.owner;inventory_sha256=$transaction.inventory_sha256;names=@($RecoverRetainedInventoryMembers)})
       $continuationOutputs+=@($retainedInventoryRecoveryPath)
     }
     if($RecoverMembers.Count-gt0){
-      $receipt=Get-Content -LiteralPath (Join-Path (Split-Path -Parent $transactionPath) 'payload/mrtof_analyzer_corridor.standalone_responses.json') -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
+      $receipt=Get-Content -LiteralPath (Join-Path $transactionDirectory 'payload/mrtof_analyzer_corridor.standalone_responses.json') -Raw -Encoding UTF8|ConvertFrom-Json -Depth 30
       $memberRecoveryPath=Join-Path $resultDir 'response_bank_member_recovery.json'
       Write-RunJson -Path $memberRecoveryPath -Depth 40 -Value (New-ResponseBankMemberRecovery -Transaction $transaction -Receipt $receipt -Names $RecoverMembers)
       $continuationOutputs+=@($memberRecoveryPath)
@@ -409,8 +396,8 @@ try {
   $probe=if($correctPublication){[pscustomobject]@{cache_key=$transaction.cache_key;disposition='publication_metadata_correction'}}else{Invoke-CacheProbe -IdentityPath $identityPath}
   if($TransactionCacheKey-and[string]$probe.cache_key-cne$TransactionCacheKey.ToUpperInvariant()){throw 'Frozen response-bank transaction key differs.'}
   $responseReceiptPath=''
-  $registeredResponseReceipt=$TransactionCacheKey-and$null-ne$transaction.PSObject.Properties['response_receipt']
-  $receiptAlreadyPresent=Test-Path -LiteralPath (Join-Path $cacheRoot ('.transactions/'+[string]$probe.cache_key+'/payload/mrtof_analyzer_corridor.standalone_responses.json'))
+  $registeredResponseReceipt=$null-ne$transaction-and$null-ne$transaction.PSObject.Properties['response_receipt']
+  $receiptAlreadyPresent=$transactionDirectory-and(Test-Path -LiteralPath (Join-Path $transactionDirectory 'payload/mrtof_analyzer_corridor.standalone_responses.json'))
   # The public owner validates and replays a registered recipe unchanged,
   # including after explicit member recovery; new recipes use schema 2.
   if(-not$registeredResponseReceipt-and-not$correctPublication-and[string]$probe.disposition-ne'hit'-and(-not$receiptAlreadyPresent-or$RecoverMembers.Count-gt0)){
@@ -425,33 +412,10 @@ try {
     })
     $continuationOutputs+=@($responseReceiptPath)
   }
-  # A resumed transaction already occupies its payload bytes.  Reserve only
-  # space still capable of being added; otherwise a failed final seal can
-  # falsely block its own no-Refine recovery.
-  [int64]$peakBytes=0
-  if(-not$correctPublication-and[string]$probe.disposition-ne'hit'){
-    [int64]$existingPayloadBytes=Get-ExistingTransactionPayloadBytes -CacheKey ([string]$probe.cache_key)
-    [int64]$remainingPeakBytes=(Get-ResponseBankPeakBytes)-$existingPayloadBytes
-    $peakBytes=[math]::Max([int64]0,$remainingPeakBytes)
-    $coarseForCapacity=Get-CoarseInputs
-    $peakBytes+=([int64]$coarseForCapacity.basis_count+1)*[int64](Get-Item -LiteralPath $coarseForCapacity.raw).Length
-  }
-  if($RecoverRetainedInventoryMembers.Count-gt0){
-    [int64]$snapshotBytes=(@($transaction.files|Where-Object{$_.name-in$RecoverRetainedInventoryMembers})|Measure-Object -Property bytes -Maximum).Maximum
-    $peakBytes=[math]::Max($peakBytes,$snapshotBytes)
-  }
-  $coarseRecipe=Get-Content -LiteralPath $recipePath -Raw -Encoding UTF8|ConvertFrom-Json -Depth 40
-  $coarseKey=([string]$coarseRecipe.coarse_raw_generation_identity.cache_key).ToUpperInvariant()
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot `
-    -RunDirectory $package.artifact_run_dir -CommittedNewBytes $peakBytes -ProtectedPaths @($package.artifact_run_dir,$frozen,(Join-Path $cacheRoot ('.transactions\'+([string]$probe.cache_key)+'\payload'))) `
-    -ProtectedCacheKeys @([string]$probe.cache_key,$coarseKey) -Owner "mrtof-native-corridor-response-bank:$RunId"
   if(-not$correctPublication-and[string]$probe.disposition-ne'hit'){
     $failureStage='coarse_basis_bank'
     $coarse=Get-CoarseInputs
-    $coarseBank=Ensure-CoarseBasisBank -Coarse $coarse -Owner ([string]$capacitySession.owner)
-    $reservation=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession `
-      -ProtectedCacheKeys @([string]$probe.cache_key,$coarseKey,[string]$coarseBank.cache_key)
-    $capacitySession=$reservation.session
+    $coarseBank=Ensure-CoarseBasisBank -Coarse $coarse -Owner 'store-native'
   }
   if($correctPublication){
     $priorCorrection=$transaction.PSObject.Properties['publication_metadata_correction']
@@ -466,16 +430,13 @@ try {
         generation_sha256=$transaction.generation_sha256;inventory_sha256=$transaction.inventory_sha256;
         member_name=$CorrectPublishedInventoryMember;sealed_sha256=$sealed[0].sha256;retained_sha256=$retained[0].sha256}
     }
-    $correctionRequest.capacity_lease_id=$capacitySession.lease_id
-    $correctionRequest.capacity_lease_owner=$capacitySession.owner
     $publicationCorrectionPath=Join-Path $resultDir 'response_bank_publication_metadata_correction_request.json'
     Write-RunJson -Path $publicationCorrectionPath -Depth 30 -Value $correctionRequest
     $continuationOutputs+=@($publicationCorrectionPath)
   }
   $evidence=''
   for($step=0;$step-lt4;$step++){
-    $transactionOwner=if($TransactionCacheKey){''}else{[string]$capacitySession.owner}
-    $state=Invoke-Transaction -IdentityPath $identityPath -Owner $transactionOwner -VerificationEvidence $evidence -MemberRecovery $memberRecoveryPath -ResponseReceipt $responseReceiptPath -RetainedInventoryRecovery $retainedInventoryRecoveryPath -PublicationMetadataCorrection $publicationCorrectionPath
+    $state=Invoke-Transaction -IdentityPath $identityPath -VerificationEvidence $evidence -MemberRecovery $memberRecoveryPath -ResponseReceipt $responseReceiptPath -RetainedInventoryRecovery $retainedInventoryRecoveryPath -PublicationMetadataCorrection $publicationCorrectionPath
     $memberRecoveryPath=''
     $retainedInventoryRecoveryPath=''
     if([string]$state.action_required-eq'complete'){
@@ -486,12 +447,8 @@ try {
       if($RecoverRetainedInventoryMembers.Count-gt0){throw 'Retained inventory repair must never trigger PA rebuilding.'}
       $failureStage='private_response_build'
       $build=[IO.Path]::GetFullPath([string]$state.build_directory);$scratch=[IO.Path]::GetFullPath([string]$state.scratch_directory)
-      [int64]$remainingBytes=[math]::Max([int64]0,((Get-ResponseBankPeakBytes)-(Get-ExistingTransactionPayloadBytes -CacheKey ([string]$state.cache_key))))
       if($null-eq$coarse){$coarse=Get-CoarseInputs}
       if($null-eq$coarseBank){throw 'Coarse basis bank was not prepared.'}
-      if(-not$coarseBank.reused){$remainingBytes+=([int64]$coarse.basis_count+1)*[int64](Get-Item -LiteralPath $coarse.raw).Length}
-      $reservation=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -RemainingCommittedNewBytes $remainingBytes
-      $capacitySession=$reservation.session
       New-Item -ItemType Directory -Force -Path $build,$scratch|Out-Null
       Build-RawGeometry -BuildDirectory $build -ScratchDirectory $scratch
       $coarseBasisDirectory=[string]$coarseBank.directory
@@ -521,24 +478,14 @@ try {
     response_refine_performed=$false;published_native_members_opened=$false;controller_refine='solutions={0}'
     cache_key=[string]$publication.cache_key;generation_sha256=[string]$publication.generation_sha256
   })
-  $protectedPublishedKeys=@([string]$publication.cache_key)
-  if($null-ne$coarseBank){$protectedPublishedKeys+=@([string]$coarseBank.cache_key)}
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedCacheKeys $protectedPublishedKeys -RemainingCommittedNewBytes 0;$capacitySession=$terminal.session
   $configuration=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $configuration.inputs=[ordered]@{native_corridor_freeze_manifest=$freezeManifest}
+  $configuration.inputs.native_corridor_freeze_manifest=$freezeManifest
   if($managedFrozen.source_freeze_manifest){$configuration.inputs.native_corridor_freeze_source_manifest=[string]$managedFrozen.source_freeze_manifest}
   else{$configuration.inputs.coarse_raw_generation_manifest=$directCoarseManifest}
   Write-RunJson -Path $runConfig -Depth 20 -Value $configuration
   Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1;role='mrtof_native_corridor_detached_response_bank';status='success';cache_key=[string]$publication.cache_key;generation_sha256=[string]$publication.generation_sha256;coarse_basis_cache_key=if($null-ne$coarseBank){[string]$coarseBank.cache_key}else{$null};coarse_basis_reused=if($null-ne$coarseBank){[bool]$coarseBank.reused}else{$null};published_bank_reused=$publishedReuse;published_inventory_corrected=$correctPublication;solver_rerun_for_metadata_correction=$false;runtime_input='detached_standalone_responses_only';native_published_member_opening='forbidden'})
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $outputs=@($summary,$identityPath,$publicationPath,$runtimeIdentityPath,$retention)+$frozenOutputs+$continuationOutputs
-  foreach($path in @($verificationLog,$evidencePath)){if(Test-Path -LiteralPath $path -PathType Leaf){$outputs+=@($path)}}
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success -Software @('SIMION 2020','Python 3.11') -Outputs $outputs
-  $terminalized=$true;Write-Host "MRTOF_NATIVE_CORRIDOR_RESPONSE_BANK=PASS RUN_ID=$RunId CACHE_KEY=$($publication.cache_key)"
+  Write-Host "MRTOF_NATIVE_CORRIDOR_RESPONSE_BANK=PASS RUN_ID=$RunId CACHE_KEY=$($publication.cache_key)"
 } catch {
-  if(-not$terminalized){Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary -SummaryRole 'mrtof_native_corridor_detached_response_bank' -Reason $_.Exception.Message -Software @('SIMION 2020','Python 3.11') -Status failed -FailureStage $failureStage;$terminalized=$true}
+  Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{schema_version=1;role='mrtof_native_corridor_detached_response_bank';status='failed';failure_stage=$failureStage;failure_reason=$_.Exception.Message})
   throw
-} finally {
-  try{if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}}
-  finally{Remove-RunPackageExecutionAlias -Package $package}
 }
