@@ -1077,8 +1077,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         for runner in ('run_dual_stripe_operating_seed.ps1',
                        'run_mirror_exact_k_operating_point.ps1',
                        'run_mirror_l0_l1_candidate.ps1',
-                       'run_two_prism_segmented_continuation.ps1',
-                       'run_two_prism_segmented_coverage.ps1'):
+                       'two_prism_segmented_continuation_action.ps1',
+                       'two_prism_segmented_coverage_action.ps1'):
             # Only the four changed Stripe source lists gain these two tests.
             expected = (runner_modules if runner == 'run_mirror_l0_l1_candidate.ps1'
                         else stripe_runner_modules)
@@ -1319,8 +1319,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         for runner in [
             'run_dual_stripe_operating_seed.ps1',
             'run_mirror_exact_k_operating_point.ps1',
-            'run_two_prism_segmented_continuation.ps1',
-            'run_two_prism_segmented_coverage.ps1',
+            'two_prism_segmented_continuation_action.ps1',
+            'two_prism_segmented_coverage_action.ps1',
         ]:
             cases.append(dict(stage=stage, paths=['src/msplatform/workflows/resources/' + runner], modules=runner_names))
         for case in cases:

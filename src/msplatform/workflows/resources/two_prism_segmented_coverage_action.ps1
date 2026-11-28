@@ -26,16 +26,15 @@ param(
   [Parameter(Mandatory)][double]$StageAMaximumReducedTimeMmPerSqrtV,
   [Parameter(Mandatory)][double]$StageBMaximumReducedTimeMmPerSqrtV,
   [string]$ContractPath = '', [string]$RunId = '',
-  [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $projectId = 'multi_reflection_tof'
-$workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
+$package = Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8 | ConvertFrom-Json
+$workspaceRoot = [string]$package.project_root
 $repoRoot = $workspaceRoot
-$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
 $python = [IO.Path]::GetFullPath($PythonExe)
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python 3.11 environment is missing: $python" }
 $packageRootText = & $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
@@ -68,17 +67,11 @@ $exitManifest = (Resolve-Path -LiteralPath $AcceleratorExitRunManifest).Path
 if ([string]::IsNullOrWhiteSpace($RunId)) { $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__python__mrtof-two-prism-segmented-coverage' }
 
 $executionResources = Join-Path $packageRoot 'execution/resources'
-$hostState = if ($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH) { $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH } else { Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath host_resources.sqlite3 -Python $python }
-$hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
+$hostContext = ConvertFrom-Json $env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON -AsHashtable
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'run_artifact_support.ps1')
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python) `
-  -RunId $RunId -Project $projectId -Mode 'two_prism_segmented_voltage_branch_coverage' `
-  -Software @('Python 3.11', 'SciPy') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
 $runConfig = $package.run_config; $summary = $package.summary; $inputDir = $package.input_dir
-$resultDir = $package.result_dir; $logDir = $package.log_dir; $terminalized = $false; $failureStage = 'preflight'
-$capacitySession = $null
+$resultDir = $package.result_dir; $logDir = $package.log_dir; $failureStage = 'preflight'
 
 function Invoke-ProjectPython {
   param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogPath,
@@ -124,13 +117,6 @@ function Invoke-ProjectPython {
 }
 
 try {
-  $failureStage = 'capacity_startup'
-  $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot ($artifactRoot) -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 1048576 -ProtectedPaths @($package.artifact_run_dir) `
-    -Owner "mrtof-two-prism-segmented-coverage:$RunId"
-  $startupPath = Join-Path $resultDir 'artifact_capacity_gate_startup.json'; Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
-
   $failureStage = 'verify_inputs'
   $exit = Get-Content -LiteralPath $exitManifest -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
   if($exit.schema_version-ne2-or$exit.project-ne'instrument_assembly'-or$exit.status-ne'success'-or
@@ -199,7 +185,7 @@ try {
     'src\msplatform\execution\resources\host_execution_lease.ps1',
     'src\msplatform\execution\host_resource_scheduler.py',
     'src\msplatform\execution\resources\host_resource_policy.json',
-    'src\msplatform\workflows\resources\run_two_prism_segmented_coverage.ps1',
+    'src\msplatform\workflows\resources\two_prism_segmented_coverage_action.ps1',
     'src\msplatform\components\multi_reflection_tof\prism_analytic.py',
     'src\msplatform\components\multi_reflection_tof\prism_l0.py',
     'src\msplatform\workflows\mr_design\__init__.py'
@@ -275,22 +261,11 @@ try {
     if (-not (Test-RunFilesIdentical -Left $pair.source -Right $pair.frozen)) { throw "Frozen analytic source changed during execution: $($pair.source)" }
   }
 
-  $failureStage = 'retention'; $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $failureStage = 'capacity_terminal'
-  $terminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession = $terminal.session
-  $terminalPath = Join-Path $resultDir 'artifact_capacity_gate_terminal.json'; Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success -Software @('Python 3.11','SciPy') `
-    -Outputs @($summary,$sourceReceipt,$startupPath,$terminalPath,$retention,$logPath)
-  $terminalized = $true; Write-Host "MRTOF_TWO_PRISM_SEGMENTED_COVERAGE=PASS RUN_ID=$RunId SUMMARY=$summary"
+  Write-Host "MRTOF_TWO_PRISM_SEGMENTED_COVERAGE=PASS RUN_ID=$RunId SUMMARY=$summary"
 } catch {
-  if (-not $terminalized) { Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary -SummaryRole 'mrtof_two_prism_segmented_voltage_branch_coverage' -Reason $_.Exception.Message -Software @('Python 3.11','SciPy') -Status failed -FailureStage $failureStage; $terminalized = $true }
+  Write-RunJson -Path $summary -Depth 20 -Value ([ordered]@{
+    schema_version=1;role='mrtof_two_prism_segmented_voltage_branch_coverage';status='failed'
+    failure_stage=$failureStage;reason=$_.Exception.Message
+  })
   throw
-} finally {
-  try {
-    if (-not $terminalized -and (Test-Path -LiteralPath $runConfig -PathType Leaf)) { Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary -SummaryRole 'mrtof_two_prism_segmented_voltage_branch_coverage' -Reason 'Runner stopped before terminal coverage publication.' -Software @('Python 3.11','SciPy') -Status interrupted -FailureStage $failureStage }
-  } finally {
-    if ($null -ne $capacitySession) { $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession }
-  }
 }

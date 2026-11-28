@@ -155,17 +155,7 @@ foreach($name in @('Get-MrtofContinuationProtectionProjection','Protect-MrtofCon
  Invoke-Expression $node.Extent.Text
 }
 function Update-ArtifactWorkflowCapacitySession {
- param($Python,$RepoRoot,$Session,$ProtectedPaths,$SourceReferences)
- if(@($ProtectedPaths).Count-ne0-or@($SourceReferences).Count-ne2){throw 'Explicit manifest authorities were not admitted'}
- foreach($reference in $SourceReferences){
-  $record=$reference.manifest_record;$authority=Split-Path -Parent $record.path
-  if($authority-notin@($Parent,(Split-Path $Borrowed))-or$reference.protected_paths[0]-ne$authority){throw 'Wrong explicit authority'}
-  if(-not$record.exists-or$record.bytes-ne(Get-Item $record.path).Length-or$record.sha256-ne(Get-FileHash $record.path -Algorithm SHA256).Hash){throw 'Manifest binding changed'}
-  if($authority-eq(Split-Path $Borrowed)-and$reference.protected_paths-notcontains$Borrowed){throw 'Borrowed evidence not protected by its manifest'}
- }
- # Admission must precede read locks; this is still writable at this boundary.
- $writer=[IO.File]::Open($Borrowed,'Open','ReadWrite','ReadWrite');$writer.Dispose()
- $script:admitted=$true;return @{session=$Session}
+ throw 'Legacy continuation capacity renewal must not be called'
 }
 $script:projectionCalls=0;$script:drift=$false;$script:omitAuthority=$false
 function pythonFixture {
@@ -177,9 +167,9 @@ function pythonFixture {
    files=@($Borrowed,(Join-Path $Parent 'logs/native_two_prism_flight__batch01.log'),$parentManifest,$ancestorManifest);
    manifests=$manifests}|ConvertTo-Json -Depth 20 -Compress
 }
-$guards=[Collections.Generic.List[IO.FileStream]]::new();$script:admitted=$false
+$guards=[Collections.Generic.List[IO.FileStream]]::new()
 $null=Protect-MrtofContinuationEvidence -Parent $Parent -Session @{status='active'} -Python pythonFixture -RepoRoot $Parent -Guards $guards
-if(-not$script:admitted-or$script:projectionCalls-ne2){throw 'capacity renewal or locked reprojection missing'}
+if($script:projectionCalls-ne2){throw 'locked reprojection missing'}
 foreach($path in @($Borrowed,(Join-Path $Parent 'logs/native_two_prism_flight__batch01.log'),(Join-Path $Parent 'run_manifest.json'))){
  $blocked=$false;try{$w=[IO.File]::Open($path,'Open','Write','ReadWrite');$w.Dispose()}catch{$blocked=$true}
  if(-not$blocked){throw 'continuation source is writable'}
@@ -189,15 +179,15 @@ $guards=[Collections.Generic.List[IO.FileStream]]::new();$script:projectionCalls
 try{Protect-MrtofContinuationEvidence -Parent $Parent -Session @{status='active'} -Python pythonFixture -RepoRoot $Parent -Guards $guards|Out-Null}catch{$caught=$_.Exception.Message-match'projection changed'}
 foreach($stream in $guards){$stream.Dispose()}
 if(-not$caught){throw 'changed projection was accepted'}
-$guards=[Collections.Generic.List[IO.FileStream]]::new();$script:projectionCalls=0;$script:drift=$false;$script:omitAuthority=$true;$script:admitted=$false;$caught=$false
+$guards=[Collections.Generic.List[IO.FileStream]]::new();$script:projectionCalls=0;$script:drift=$false;$script:omitAuthority=$true;$caught=$false
 try{Protect-MrtofContinuationEvidence -Parent $Parent -Session @{status='active'} -Python pythonFixture -RepoRoot $Parent -Guards $guards|Out-Null}catch{$caught=$_.Exception.Message-match'no explicit projected run authority'}
 foreach($stream in $guards){$stream.Dispose()}
-if(-not$caught-or$script:admitted){throw 'Missing explicit authority reached admission'}
-$guards=[Collections.Generic.List[IO.FileStream]]::new();$script:projectionCalls=0;$script:omitAuthority=$false;$script:admitted=$false;$caught=$false
+if(-not$caught){throw 'Missing explicit authority was accepted'}
+$guards=[Collections.Generic.List[IO.FileStream]]::new();$script:projectionCalls=0;$script:omitAuthority=$false;$caught=$false
 $expected=@{run_directories=@($Parent);files=@();manifests=@{}}
 try{Protect-MrtofContinuationEvidence -Parent $Parent -Session @{status='active'} -Python pythonFixture -RepoRoot $Parent -Guards $guards -ExpectedProjection $expected|Out-Null}catch{$caught=$_.Exception.Message-match'differs from initial admission'}
 foreach($stream in $guards){$stream.Dispose()}
-if(-not$caught-or$script:admitted-or$script:projectionCalls-ne1){throw 'Changed frozen projection reached admission or locking'}
+if(-not$caught-or$script:projectionCalls-ne1){throw 'Changed frozen projection reached locking'}
 
 ''', encoding="utf-8")
             result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script), str(RUNNER), str(parent), str(borrowed), str(REPO)],

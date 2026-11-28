@@ -51,25 +51,21 @@ function Protect-MrtofContinuationEvidence {
      (ConvertTo-Json -InputObject $before -Depth 100 -Compress)-cne(ConvertTo-Json -InputObject $ExpectedProjection -Depth 100 -Compress)){
     throw 'Continuation protection projection differs from initial admission.'
   }
-  $sourceReferences=@()
+  $authorities=@()
   foreach($manifestPath in @($before.manifests.Keys|Sort-Object)){
     $authority=Split-Path -Parent ([string]$manifestPath)
     if($authority-notin@($before.run_directories)){throw 'Continuation manifest has no explicit projected run authority.'}
-    $prefix=[IO.Path]::GetFullPath($authority).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
-    $authorityFiles=@($before.files|Where-Object{[IO.Path]::GetFullPath([string]$_).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)})
-    $sourceReferences+=@{manifest_record=@{path=[string]$manifestPath;exists=$true;bytes=[long](Get-Item -LiteralPath $manifestPath).Length;sha256=[string]$before.manifests[$manifestPath]};
-      protected_paths=@($authority)+$authorityFiles;protected_cache_keys=@()}
+    $authorities+=,$authority
   }
   foreach($path in @($before.run_directories)+@($before.files)){
-    if(-not@($sourceReferences|Where-Object{$root=[string]$_.protected_paths[0];$full=[IO.Path]::GetFullPath([string]$path);$prefix=[IO.Path]::GetFullPath($root).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar;$full-eq[IO.Path]::GetFullPath($root)-or$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)}).Count){throw 'Continuation evidence lacks an explicit manifest authority.'}
+    if(-not@($authorities|Where-Object{$root=[string]$_;$full=[IO.Path]::GetFullPath([string]$path);$prefix=[IO.Path]::GetFullPath($root).TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar;$full-eq[IO.Path]::GetFullPath($root)-or$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)}).Count){throw 'Continuation evidence lacks an explicit manifest authority.'}
   }
-  $Session=(Update-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $Session -ProtectedPaths @() -SourceReferences $sourceReferences).session
   foreach($path in @($before.files|Select-Object -Unique)){
     $Guards.Add([IO.File]::Open([string]$path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
   }
   $after=Get-MrtofContinuationProtectionProjection -Parent $Parent -Python $Python -RepoRoot $RepoRoot
   if((ConvertTo-Json -InputObject $before -Depth 100 -Compress)-cne(ConvertTo-Json -InputObject $after -Depth 100 -Compress)){
-    throw 'Continuation protection projection changed after admission.'
+    throw 'Continuation protection projection changed after source guarding.'
   }
   return $Session
 }
@@ -343,10 +339,6 @@ function Get-ManagedNativeCorridorRuntimeFamily {
     Write-VerifiedRunManifest -Python $Python -RepoRoot $RepoRoot -RunConfig $Session.owner_run_config `
       -Status checkpoint -Software @('SIMION 2020','Python 3.11','NumPy') `
       -Outputs $ownerOutputs | Out-Host
-    $null=Invoke-RunCapacityLifecycleAdapter -Python $Python -RepoRoot $RepoRoot -Action register-writing `
-      -ArtifactRoot $CapacityWorkflowSession.artifact_root -RunConfig $Session.owner_run_config
-    $remaining=[math]::Max([int64]0,[int64]$CapacityWorkflowSession.committed_new_bytes-10*[int64]$runtime.receipt.source_raw.bytes)
-    $null=Update-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $RepoRoot -Session $CapacityWorkflowSession -RemainingCommittedNewBytes $remaining
   }
   $runtime=$Session.runtime
   if($runtime.receipt.cache_key-ne$CacheKey-or$runtime.receipt.generation_sha256-ne$GenerationSha256-or

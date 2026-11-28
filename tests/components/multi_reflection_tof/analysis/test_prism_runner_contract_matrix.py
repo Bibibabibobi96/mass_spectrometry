@@ -19,7 +19,7 @@ RUNNERS = PROJECT.parents[3] / "src/msplatform/workflows/resources"
 
 PRISM_CASES = {
     "segmented_coverage": {
-        "runner": "run_two_prism_segmented_coverage.ps1",
+        "runner": "two_prism_segmented_coverage_action.ps1",
         "required": (
             "Copy-VerifiedRunInput",
             "Assert-VerifiedRunRecordHash",
@@ -27,8 +27,7 @@ PRISM_CASES = {
             "Enter-HostExecutionLease -Role GATE -Stage theory_compute",
             "Register-HostResourceProcess", "Wait-HostResourceProcess",
             "-ResourceLease $lease",
-            "Apply-RunArtifactRetention",
-            "Complete-FailedRun",
+            "PackagePath",
             "two_prism_segmented_coverage.py",
             "src\\msplatform\\execution\\resources\\host_execution_lease.ps1",
             "src\\msplatform\\execution\\host_resource_scheduler.py",
@@ -49,10 +48,13 @@ PRISM_CASES = {
         "forbidden": (
             "SIMION", "'--local-p2-values-v',$localP2",
             "msplatform.execution.manifest_verification',$exitManifest",
+            "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession",
+            "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+            "Write-VerifiedRunManifest", "Complete-FailedRun", "Apply-RunArtifactRetention",
         ),
     },
     "segmented_continuation": {
-        "runner": "run_two_prism_segmented_continuation.ps1",
+        "runner": "two_prism_segmented_continuation_action.ps1",
         "required": (
             "[Parameter(Mandatory)][string]$CoverageRunManifest",
             "[ValidateSet('angle_then_y','y_then_angle_diagnostic')][string]$SolveMode",
@@ -91,7 +93,9 @@ PRISM_CASES = {
             "[Parameter(Mandatory)][string]$ExactKRunManifest",
             "[Parameter(Mandatory)][string]$StripeSeedRunManifest",
             "[Parameter(Mandatory)][string]$AcceleratorExitRunManifest",
-            "SIMION",
+            "SIMION", "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession",
+            "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+            "Write-VerifiedRunManifest", "Complete-FailedRun", "Apply-RunArtifactRetention",
         ),
     },
 }
@@ -123,7 +127,7 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
             "--stage-a-maximum-reduced-time", "--stage-b-maximum-reduced-time",
         )
         cases = {
-            "run_two_prism_segmented_continuation.ps1": (
+            "two_prism_segmented_continuation_action.ps1": (
                 "--coverage-summary", "--solve-mode", "--expected-topology-signature-sha256",
                 "--initial-p1-v", "--initial-p2-lower-v", "--initial-p2-upper-v",
                 "--p1-min-v", "--p1-max-v", "--p2-min-v", "--p2-max-v",
@@ -210,8 +214,8 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
         powershell = shutil.which("pwsh")
         if not powershell:
             self.skipTest("PowerShell 7 required")
-        expected_runner_names = ("run_two_prism_segmented_coverage.ps1",
-                                 "run_two_prism_segmented_continuation.ps1",
+        expected_runner_names = ("two_prism_segmented_coverage_action.ps1",
+                                 "two_prism_segmented_continuation_action.ps1",
                                  "run_dual_stripe_operating_seed.ps1", "run_mirror_exact_k_operating_point.ps1")
         repository = PROJECT.parents[3]
         harness = r"""param($Repository,$Output)
@@ -223,7 +227,7 @@ $copy=@($support.FindAll({param($n)$n-is[Management.Automation.Language.Function
 if($copy.Count-ne1){throw 'Public input-copy function must be unique'}
 . ([scriptblock]::Create($copy[0].Extent.Text))
 $reports=@()
-foreach($name in @('run_two_prism_segmented_coverage.ps1','run_two_prism_segmented_continuation.ps1','run_dual_stripe_operating_seed.ps1','run_mirror_exact_k_operating_point.ps1')){
+foreach($name in @('two_prism_segmented_coverage_action.ps1','two_prism_segmented_continuation_action.ps1','run_dual_stripe_operating_seed.ps1','run_mirror_exact_k_operating_point.ps1')){
  $tokens=$null;$errors=$null
  $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repository ('src/msplatform/workflows/resources/'+$name)),[ref]$tokens,[ref]$errors)
  if($errors.Count){throw 'Actual runner parse failed'}

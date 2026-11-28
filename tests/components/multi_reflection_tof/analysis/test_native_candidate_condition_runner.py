@@ -15,7 +15,7 @@ RUNNER = (
 )
 PROFILE = RUNNER.parents[2] / "components/multi_reflection_tof/config/execution_profiles.json"
 STORE_OWNER = RUNNER.parents[1] / "mr_native_condition.py"
-CONTINUATION_RUNNER = RUNNER.with_name("run_two_prism_segmented_continuation.ps1")
+CONTINUATION_RUNNER = RUNNER.with_name("two_prism_segmented_continuation_action.ps1")
 OA_RELEASE = RUNNER.parents[4] / "src/msplatform/components/multi_reflection_tof/config" / "accelerator_component_release_n100.json"
 
 
@@ -29,13 +29,16 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
             "run_dual_stripe_operating_seed.ps1",
             "msplatform.workflows.oa_focus_component",
             "oa_mr.ps1",
-            "run_two_prism_segmented_coverage.ps1",
-            "run_two_prism_segmented_continuation.ps1",
             "run_downstream_workpoint_iteration.ps1",
             "run_native_candidate_chain.ps1",
         ]
         positions = [self.source.index(stage) for stage in stages]
         self.assertEqual(positions, sorted(positions))
+        owner = STORE_OWNER.read_text(encoding="utf-8")
+        self.assertLess(owner.index("two_prism_segmented_coverage_action.ps1"),
+                        owner.index("two_prism_segmented_continuation_action.ps1"))
+        self.assertIn("Phase-eq'prepare'", self.source)
+        self.assertIn("condition_resume", owner)
         self.assertIn("FixedGridRunManifest=$fixedMirrorManifest", self.source)
         self.assertIn("'--release-spec-path',$releaseSpec", self.source)
         self.assertIn("AcceleratorSafeExitOnly=$true", self.source)
@@ -188,12 +191,15 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertNotIn("function Select-ContinuationSeed", self.source)
         self.assertNotIn("both_residual_ranges_enclose_zero", self.source)
         self.assertNotIn("prism_continuation_selection.json", self.source)
-        self.assertIn("$continuationArgs.CoverageRunManifest=$coverageManifest", self.source)
+        owner = STORE_OWNER.read_text(encoding="utf-8")
+        self.assertIn("CoverageRunManifest=coverage['manifest']['path']", owner)
+        self.assertIn("ContinuationRunManifest=continuation['manifest']['path']", owner)
         self.assertNotIn("$continuationArgs.ExpectedTopologySignatureSha256", self.source)
         self.assertNotIn("$continuationArgs.InitialP1V", self.source)
 
     def test_context_cannot_override_pair_identity_or_selected_bracket(self) -> None:
-        self.assertIn("Condition context may not override orchestrator argument", self.source)
+        owner = STORE_OWNER.read_text(encoding="utf-8")
+        self.assertIn("Condition context may not override orchestrator argument", owner)
         for name in (
             "FixedMirrorStripeRunManifest",
             "AcceleratorExitRunManifest",
@@ -204,7 +210,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
             "WorkspaceRoot",
             "ArtifactRoot",
         ):
-            self.assertIn(f"'{name}'", self.source)
+            self.assertIn(f"'{name}'", owner)
 
     def test_n1_is_qualified_before_candidate_and_parent_publishes_child_lineage(self) -> None:
         self.assertIn("best_physical_workpoint_handoff.json", self.source)
@@ -255,10 +261,9 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("$workflowResources=Join-Path $packageRoot 'workflows/resources'", self.source)
         self.assertIn("$simionResources=Join-Path $packageRoot 'backends/simion/resources'", self.source)
         self.assertIn("'--workspace-root',$workspaceRoot,'--store-root',$storeRoot", self.source)
-        for name in ("stripeArgs", "safeExitArgs", "coverageArgs", "continuationArgs",
-                     "workpointArgs", "candidateArgs"):
+        for name in ("stripeArgs", "safeExitArgs", "workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.PythonExe=$python", self.source)
-        for name in ("stripeArgs", "coverageArgs", "continuationArgs", "workpointArgs", "candidateArgs"):
+        for name in ("stripeArgs", "workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.WorkspaceRoot=$workspaceRoot", self.source)
             self.assertIn(f"${name}.ArtifactRoot=$artifactRoot", self.source)
         self.assertIn("RepoRoot=$workspaceRoot", self.source)
@@ -433,7 +438,7 @@ function Complete-FailedRun {
                 self.assertEqual(frozen_contract["nominal"]["target_drift_period_ratio"], 25.5)
                 self.assertEqual(frozen_contract["accelerator"]["focus_y_anchor"]["project_y_mm"], -55.0)
 
-    def test_new_oa_provider_is_read_only_from_the_component_artifact_root(self) -> None:
+    def test_new_oa_provider_and_real_phased_prism_handoff(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             repo = root / "repo"
@@ -478,6 +483,15 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
 @{run_id=$RunId}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json')
 @{selected_seed=@{selected_exact_K_slow_energy_per_charge_v=5.0}}|ConvertTo-Json -Depth 5|
   Set-Content -LiteralPath (Join-Path $run 'summary.json')
+""", encoding="utf-8")
+            (resources / "oa_mr.ps1").write_text(f"""
+param($AcceleratorComponentContractPath,$AcceleratorGeometryProfileId,$GeometryReviewRunPath,$MirrorRunPath,
+  $StripeRunPath,$AcceleratorProviderReceiptPath,$NativeCorridorBankRunPath,$CompositionPlanPath,
+  $LocalScopePath,$NativeSystemRuntimeBundlePath,$Prism1VoltageV,$Prism2VoltageV,$AcceleratorSafeExitOnly,
+  $AcceleratorSourceYOffsetMm,$AcceleratorYAnchorMm,$ContractPath,$RunId,$RepoRoot,$PythonExe)
+$run=Join-Path '{(root / 'artifacts/assemblys/instrument_assembly/runs').as_posix()}' $RunId
+New-Item -ItemType Directory -Path $run -Force|Out-Null
+@{{run_id=$RunId}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json')
 """, encoding="utf-8")
             receipt = {
                 "role": "orthogonal_accelerator_mrtof_runtime_receipt",
@@ -582,6 +596,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "native_system_runtime_bundle_path": str(contract), "native_runtime_checkpoint_path": "",
                 "source_definition_path": str(contract), "oa_base_release_spec_path": str(release),
                 "oa_request_path": str(contract),
+                "accelerator_safe_exit": {"prism_1_placeholder_v": 0.0, "prism_2_placeholder_v": 0.0},
             }), encoding="utf-8")
             condition = root / "condition.json"
             condition.write_text(json.dumps({
@@ -594,20 +609,55 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             (root / "results/pa_family_cache_publication.json").write_text(json.dumps({
                 "cache_key": "fixture-cache", "generation_sha256": "fixture-generation",
             }), encoding="utf-8")
+            state_path = run_inputs / "prism-handoff.json"
+            phase_arguments = [
+                "-ConditionPath", str(condition), "-ContextPath", str(context), "-RunId", run_id,
+                "-WorkspaceRoot", str(repo), "-ArtifactRoot", str(root / "artifacts"),
+                "-PythonExe", str(selected_python), "-CompositionPlanPath", str(plan),
+                "-StoreRoot", str(root / "store"), "-PackagePath", str(package),
+            ]
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(condition_runner),
-                 "-ConditionPath", str(condition), "-ContextPath", str(context), "-RunId", run_id,
-                 "-WorkspaceRoot", str(repo), "-ArtifactRoot", str(root / "artifacts"),
-                 "-PythonExe", str(selected_python), "-CompositionPlanPath", str(plan),
-                 "-StoreRoot", str(root / "store"), "-PackagePath", str(package)],
+                 *phase_arguments, "-Phase", "prepare", "-ConditionStatePath", str(state_path)],
                 cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=60, check=False,
             )
-            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr
+                + (run / "summary.json").read_text(encoding="utf-8-sig"))
+            state = json.loads(state_path.read_text(encoding="utf-8-sig"))
+            safe_exit_manifest = Path(state["safeExitManifest"])
+            self.assertTrue(safe_exit_manifest.is_file())
+            coverage_run = root / "store/assets/native_stage/fixture-coverage/runs/coverage"
+            continuation_run = root / "store/assets/native_stage/fixture-continuation/runs/continuation"
+            coverage_run.mkdir(parents=True)
+            continuation_run.mkdir(parents=True)
+            (coverage_run / "run_manifest.json").write_text("{}", encoding="utf-8")
+            (continuation_run / "run_manifest.json").write_text("{}", encoding="utf-8")
+            (continuation_run / "summary.json").write_text(json.dumps({
+                "role": "mrtof_two_prism_segmented_voltage_branch_continuation",
+                "status": "continuation_complete",
+                "continuation": {"joint_root_tolerance_reached": False, "joint_root_candidates": []},
+            }), encoding="utf-8")
+            resumed = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(condition_runner),
+                 *phase_arguments, "-Phase", "resume", "-ConditionStatePath", str(state_path),
+                 "-CoverageRunManifest", str(coverage_run / "run_manifest.json"),
+                 "-ContinuationRunManifest", str(continuation_run / "run_manifest.json")],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=60, check=False,
+            )
+            self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
             summary = json.loads((
                 root / "artifacts/components/multi_reflection_tof/runs" / run_id / "summary.json"
             ).read_text(encoding="utf-8-sig"))
-            self.assertEqual(summary["failure_stage"], "accelerator_safe_exit")
+            self.assertEqual(summary["status"], "success")
+            self.assertEqual(summary["workflow_outcome"],
+                "warning_prism_continuation_not_qualified__continue_parameter_scan")
+            self.assertEqual(summary["child_run_manifests"], {
+                "stripe": state["stripeManifest"], "accelerator_safe_exit": str(safe_exit_manifest),
+                "coverage": str(coverage_run / "run_manifest.json"),
+                "continuation": str(continuation_run / "run_manifest.json"),
+            })
             self.assertTrue((run_inputs / "native_system_runtime_bundle.json").is_file())
             provider_run = root / "artifacts/components/orthogonal_accelerator/runs/20261125_000000__sim__simion__mrtof-condition-oa-provider"
             self.assertTrue((provider_run / "run_manifest.json").is_file())
@@ -647,7 +697,8 @@ class NativeConditionStoreTests(unittest.TestCase):
             "role": "mrtof_native_candidate_campaign_condition", "K": 25.5, "accelerator_y": -55.0}), encoding="utf-8")
         self.context_path = self.root / "context.json"
         self.context_path.write_text(json.dumps({"schema_version": 2,
-            "role": "mrtof_native_candidate_condition_context"}), encoding="utf-8")
+            "role": "mrtof_native_candidate_condition_context",
+            "coverage_arguments": {}, "continuation_arguments": {}}), encoding="utf-8")
         self.plan = self.root / "plan.json"
         self.plan.write_text('{"fixture":"plan"}', encoding="utf-8")
         self.original_process = RunSession.run_process
@@ -675,7 +726,8 @@ class NativeConditionStoreTests(unittest.TestCase):
                 "msplatform.execution.run_session.RunSession.run_process", new=transport):
             return run_native_condition(self.context, artifact_store=self.store,
                 condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
-                run_id=run_id, artifact_root=self.root/"legacy", receipt_path=receipt)
+                run_id=run_id, artifact_root=self.root/"legacy", receipt_path=receipt,
+                stripe_reuse_run_manifest=self.plan, continuation_reuse_run_manifest=self.plan)
 
     def test_store_success_cold_read_and_public_recovery(self) -> None:
         from msplatform.workflows.mr_native_condition import recover_native_condition_publication
@@ -698,6 +750,89 @@ class NativeConditionStoreTests(unittest.TestCase):
         published = json.loads(receipt.read_text(encoding="utf-8-sig"))
         self.assertTrue(Path(published["manifest"]["path"]).is_file())
         self.assertEqual(self.store.run_status(result["store_run_id"])["execution_status"], "failed")
+
+    def invoke_prism_chain(self, run_id: str, *, fail_continuation: bool = False):
+        from msplatform.workflows.mr_native_condition import run_native_condition
+
+        operations = []
+
+        def transport(session, operation_id, **kwargs):
+            operations.append((session.run_id, operation_id))
+            summary_path = session.artifact_run_dir / "summary.json"
+            if operation_id == "condition_prepare":
+                state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionStatePath") + 1])
+                safe_exit = self.root / "safe-exit-manifest.json"
+                safe_exit.write_text("{}", encoding="utf-8")
+                state_path.write_text(json.dumps({
+                    "frozenOaComponentContract": str(self.plan), "oaGeometryProfileId": "fixture-profile",
+                    "stripeManifest": str(self.plan), "safeExitManifest": str(safe_exit),
+                    "conditionContract": str(self.plan),
+                }), encoding="utf-8")
+                code = "import sys;sys.exit(0)"
+            else:
+                failed = fail_continuation and operation_id == "continuation_action"
+                role = {
+                    "condition_resume": "mrtof_native_candidate_single_condition_summary",
+                    "coverage_action": "mrtof_two_prism_segmented_voltage_branch_coverage",
+                    "continuation_action": "mrtof_two_prism_segmented_voltage_branch_continuation",
+                }[operation_id]
+                summary = dict(schema_version=1, role=role,
+                    status="failed" if failed else "continuation_complete"
+                    if operation_id == "continuation_action" else "success")
+                if failed:
+                    summary.update(failure_stage="segmented_voltage_continuation", reason="INERT_CONTINUATION_FAILURE")
+                if operation_id == "condition_resume":
+                    summary.update(workflow_outcome="within_tolerance", K=25.5, accelerator_y_mm=-55.0)
+                code = ("import json,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(json.dumps("
+                        + repr(summary) + "),encoding='utf8');sys.exit(" + ("7" if failed else "0") + ")")
+            kwargs.update(executable=Path(sys.executable),
+                arguments=(["-c", code] if operation_id == "condition_prepare"
+                           else ["-c", code, str(summary_path)]))
+            return self.original_process(session, operation_id, **kwargs)
+
+        environment = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="",
+            MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
+        with patch.dict(os.environ, environment), patch(
+                "msplatform.execution.run_session.RunSession.run_process", new=transport):
+            result = run_native_condition(self.context, artifact_store=self.store,
+                condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
+                run_id=run_id, artifact_root=self.root/"legacy")
+        return result, operations
+
+    def test_prism_children_share_condition_parent_and_reopen_idempotently(self) -> None:
+        from msplatform.workflows.mr_native_condition import recover_native_condition_publication
+
+        result, operations = self.invoke_prism_chain("20261128_010004__test__python__store-prism-chain")
+        self.assertEqual(result["status"], "success")
+        self.assertEqual([name for _, name in operations], [
+            "condition_prepare", "coverage_action", "continuation_action", "condition_resume"])
+        with self.store._db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 1)
+            stages = dict(db.execute("SELECT run_id,asset_id FROM native_run_ids").fetchall())
+        self.assertEqual(len(stages), 3)
+        for run_id, asset_id in stages.items():
+            asset = self.store.asset_status(asset_id)
+            self.assertEqual(asset["state"], "ready")
+            self.assertTrue((asset["path"] / "runs" / run_id / "run_manifest.json").is_file())
+            recovery = recover_native_condition_publication(store=self.store,
+                store_run_id=result["store_run_id"], context=self.context, stage_asset_id=asset_id)
+            self.assertFalse(recovery["stage_recovered"])
+            self.assertFalse(recovery["run_recovered"])
+
+    def test_continuation_failure_stops_resume_and_preserves_failed_child(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010005__test__python__store-prism-failure", fail_continuation=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual([name for _, name in operations], [
+            "condition_prepare", "coverage_action", "continuation_action"])
+        self.assertEqual(self.store.run_status(result["store_run_id"])["execution_status"], "failed")
+        with self.store._db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 1)
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010005__analysis__python__mrtof-condition-prism-continuation",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "failed")
+        summary = json.loads(Path(result["run_directory"], "summary.json").read_text(encoding="utf-8-sig"))
+        self.assertIn("INERT_CONTINUATION_FAILURE", summary["reason"])
 
     def test_python_cli_requires_legacy_root_before_store_registration(self) -> None:
         result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_native_condition", "condition",

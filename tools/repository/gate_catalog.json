@@ -4499,11 +4499,11 @@
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_two_prism_segmented_continuation.ps1",
+                "exact": "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_two_prism_segmented_coverage.ps1",
+                "exact": "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               }
             ],
@@ -4810,11 +4810,11 @@
                 "reason": "mr_stripe_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_two_prism_segmented_continuation.ps1",
+                "exact": "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_two_prism_segmented_coverage.ps1",
+                "exact": "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               }
             ],

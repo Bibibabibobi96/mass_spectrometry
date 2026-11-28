@@ -466,10 +466,10 @@ native Candidate 链的受控焦点对及回退区间只供导数，不混入正
 [OA真实源与束团证据](PROJECT.md#oa真实源与束团证据)，不从历史配置推定。
 
 解析电压链使用 [run_target_operating_point_chain.ps1](../../../workflows/resources/run_target_operating_point_chain.ps1)，
-从同一合同串接镜 exact-K 与双 Stripe 反演。P1/P2 分段射击继续使用
-[coverage](../../../workflows/resources/run_two_prism_segmented_coverage.ps1)、
-[continuation](../../../workflows/resources/run_two_prism_segmented_continuation.ps1)：continuation 只追踪
-冻结的单一事件签名，理论覆盖点不能直接称为真实三维工作点。
+从同一合同串接镜 exact-K 与双 Stripe 反演。P1/P2 分段射击由 `mr_native_condition` 在同一 condition Store 父作用域内
+依次调用 `two_prism_segmented_coverage_action.ps1` 和 `two_prism_segmented_continuation_action.ps1`；两者只是科学 action，
+不再接受独立运行或创建第二容量 owner。父 action 在 safe-exit 后冻结交接，两个子 stage 的 manifest 直接交给恢复段；
+continuation 只追踪冻结的单一事件签名，理论覆盖点不能直接称为真实三维工作点。
 
 ### 控制器职责与普通S恢复策略
 
@@ -578,7 +578,9 @@ native bank 的 `-TransactionCacheKey` 只恢复／复用指定事务；已发�
 `-CorrectPublishedInventoryMember` 仅处理有原 journal 证明的 inventory 问题，
 不得借此重写物理输入、重建发布成员或伪称新求解验证。
 公共 owner 负责单写者、库存、封存及退休；身份不符保留证据并停止，不静默重建。
-运行中断保留受管 checkpoint，恢复复用仍有效的 payload 身份和容量记录。
+运行中断保留受管 checkpoint，恢复复用仍有效的 payload 身份和 Store 父作用域的进程／来源保护。
+`native_corridor_runtime_support.ps1` 不再写旧容量台账或续租；continuation 的逐文件只读 guard 由外层
+`oa_mr.store_workflow` 持续持有，私有 family 的 checkpoint manifest、只读成员和原 lease 身份检查保持。
 
 长 PA 输入复用[公共短路径支持](../../../../../src/msplatform/backends/simion/resources/short_pa_path_support.ps1)；
 先查[已关闭的长路径结论](../../../../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，

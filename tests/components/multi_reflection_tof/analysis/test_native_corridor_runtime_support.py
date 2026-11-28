@@ -22,8 +22,7 @@ param($Support,$Parent,$CodeRoot,$Python)
 $ErrorActionPreference='Stop'
 . $Support
 function Update-ArtifactWorkflowCapacitySession {
-  param($Python,$RepoRoot,$Session,$ProtectedPaths,$SourceReferences)
-  return @{session=$Session}
+  throw 'Legacy continuation capacity renewal must not be called'
 }
 $guards=[Collections.Generic.List[object]]::new()
 try {
@@ -144,7 +143,9 @@ try{
     def test_support_loads_its_short_pa_copy_dependency(self) -> None:
         source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("short_pa_path_support.ps1", source)
-        self.assertIn("[math]::Max([int64]0,[int64]$CapacityWorkflowSession.committed_new_bytes", source)
+        self.assertNotIn("Invoke-RunCapacityLifecycleAdapter", source)
+        self.assertNotIn("Update-ArtifactWorkflowCapacitySession", source)
+        self.assertIn("Write-VerifiedRunManifest", source)
 
     def test_continuation_projection_uses_selected_source_with_workspace_local_cwd(self) -> None:
         with TemporaryDirectory(prefix="mrtof-continuation-normal-") as temporary:
@@ -253,19 +254,11 @@ function New-NativeCorridorRuntimeFamily {
   return [pscustomobject]@{controller_path=(Join-Path $DestinationDirectory 'mrtof_analyzer_corridor.pa0');resource_lease=$ResourceLease;
     receipt=[ordered]@{run_id=$RunId;cache_key=('A'*64);generation_sha256=('B'*64);generation_directory=$BankGenerationDirectory;source_raw=@{bytes=10};controller_path='temporary';controller_refine='solutions={0}';response_refine_performed=$false;published_native_members_opened=$false}}
 }
-function Invoke-RunCapacityLifecycleAdapter {param($Python,$RepoRoot,$Action,$ArtifactRoot,$RunConfig)
-  if($Action-ne'register-writing'-or$RunConfig-ne(Join-Path $owner 'run_config.json')){throw 'Wrong owner accounting'}
-  $script:registered++
-}
 function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
   if($Status-ne'checkpoint'-or$RunConfig-ne(Join-Path $owner 'run_config.json')-or
      $Outputs-notcontains(Join-Path $owner 'results/native_corridor_runtime_checkpoint.json')){throw 'Prepared family lacks owner manifest binding'}
   Write-Output 'RUN_MANIFEST=PASS'
   Write-Output 'RUN_MANIFEST_VERIFY=PASS'
-}
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$RemainingCommittedNewBytes)
-  if($script:registered-ne1){throw 'Commitment reduced before resident accounting'}
-  $Session.committed_new_bytes=$RemainingCommittedNewBytes
 }
 $originalInventory=${function:Get-NativeRuntimeInventory}
 function Get-NativeRuntimeInventory {param($Directory,$Python,$RepoRoot)
@@ -286,7 +279,7 @@ try{
   if(@($first).Count-ne1-or$null-eq$first.PSObject.Properties['resource_lease']){throw 'Manifest logging polluted the runtime return value'}
   $second=Get-NativeCorridorRuntimeFamily @args
   if($script:builds-ne1-or$script:inventories-ne1-or-not$second.receipt.reused){throw 'Active session redundantly materialized or hashed'}
-  if($session.resident_bytes-ne81-or$capacity.committed_new_bytes-ne25){throw 'Family resident and commitment double-counted'}
+  if($session.resident_bytes-ne81-or$capacity.committed_new_bytes-ne125){throw 'Family resident or Store commitment changed'}
   $args.CacheKey='C'*64
   try{$null=Get-NativeCorridorRuntimeFamily @args;throw 'Wrong bank accepted'}catch{if($_.Exception.Message-notlike'*another bank*'){throw}}
   $args.CacheKey='A'*64;$capacity.lease_id='other'

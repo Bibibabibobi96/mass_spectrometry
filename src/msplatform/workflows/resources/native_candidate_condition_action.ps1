@@ -19,7 +19,11 @@ param(
   [Parameter(Mandatory)][string]$PythonExe,
   [Parameter(Mandatory)][string]$StoreRoot,
   [Parameter(Mandatory)][string]$PackagePath,
-  [string]$SimionExe=''
+  [string]$SimionExe='',
+  [ValidateSet('complete','prepare','resume')][string]$Phase='complete',
+  [string]$ConditionStatePath='',
+  [string]$CoverageRunManifest='',
+  [string]$ContinuationRunManifest=''
 )
 
 # Store-stage scientific action, not a public run/lifecycle entrypoint.
@@ -52,17 +56,6 @@ function Resolve-ContextPath {
   param([Parameter(Mandatory)][string]$Value)
   $candidate=if([IO.Path]::IsPathRooted($Value)){$Value}else{Join-Path $contextDirectory $Value}
   return (Resolve-Path -LiteralPath $candidate).Path
-}
-
-function Copy-ArgumentMap {
-  param([Parameter(Mandatory)]$Source,[Parameter(Mandatory)][string[]]$Forbidden)
-  if($Source-isnot[Collections.IDictionary]){throw 'Condition context argument map is invalid.'}
-  $target=@{}
-  foreach($entry in $Source.GetEnumerator()){
-    if([string]$entry.Key-in$Forbidden){throw "Condition context may not override orchestrator argument: $($entry.Key)"}
-    $target[[string]$entry.Key]=$entry.Value
-  }
-  return $target
 }
 
 function Get-RunManifest {
@@ -284,6 +277,10 @@ if($QualifiedWorkpointRunPath-and(
    $reuseArguments.Count-ne2-or$CandidateReuseRunManifest-or$workpointResumeArguments.Count-ne0)){
   throw 'Qualified workpoint reuse requires Stripe/Continuation reuse and excludes Candidate or checkpoint resume.'
 }
+if($Phase-eq'prepare'-and$reuseArguments.Count-ne0){throw 'Phased prism execution is only for a new coverage/continuation pair.'}
+if($Phase-eq'resume'-and(-not$ConditionStatePath-or-not$CoverageRunManifest-or-not$ContinuationRunManifest)){
+  throw 'Condition resume requires its frozen state and both Store child manifests.'
+}
 $k=[double]$condition.K;$acceleratorY=[double]$condition.accelerator_y
 if(-not[double]::IsFinite($k)-or-not[double]::IsFinite($acceleratorY)){throw 'Condition K and accelerator y must be finite.'}
 
@@ -330,6 +327,18 @@ try{
   Write-RunJson -Path $package.run_config -Depth 12 -Value $runConfig
 
   $reusedPair=$null
+  if($Phase-eq'resume'){
+    $state=Get-Content -LiteralPath $ConditionStatePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    foreach($name in @('conditionContract','frozenOaComponentContract','oaGeometryProfileId','stripeManifest','stripeRun',
+      'slowEnergy','providerManifest','acceleratorReceipt','provider','sourceYOffset','conditionSourceDefinition',
+      'nativeBank','nativeBundle','nativeRuntimeCheckpoint','geometryRun','mirrorRun','safeExitManifest',
+      'CompositionPlanPath','LocalScopePath')){
+      if(-not$state.Contains($name)){throw "Condition state lacks $name."}
+      Set-Variable -Name $name -Value $state[$name]
+    }
+    $coverageManifest=[string]$CoverageRunManifest
+    $continuationManifest=[string]$ContinuationRunManifest
+  }else{
   if($reuseArguments.Count-eq2){
     $failureStage='reuse_stripe_continuation'
     $reusedPair=Assert-ReusedStripeAndContinuation -StripeManifestPath $StripeReuseRunManifest `
@@ -453,30 +462,22 @@ try{
     & (Join-Path $workflowResources 'oa_mr.ps1') @safeExitArgs|Out-Host
     $safeExitManifest=Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly -OwnerId instrument_assembly -Python $python) "runs/$safeExitId/run_manifest.json"
 
-    $failureStage='pair_specific_coverage'
-    $coverageId=$stamp+'__analysis__python__mrtof-condition-prism-coverage'
-    $coverageArgs=Copy-ArgumentMap -Source $context.coverage_arguments -Forbidden @(
-      'ExactKRunManifest','StripeSeedRunManifest','FixedMirrorStripeRunManifest','AcceleratorExitRunManifest',
-      'ContractPath','RunId','WorkspaceRoot','ArtifactRoot','PythonExe')
-    $coverageArgs.AcceleratorComponentContractPath=$frozenOaComponentContract
-    $coverageArgs.AcceleratorGeometryProfileId=$oaGeometryProfileId
-    $coverageArgs.FixedMirrorStripeRunManifest=$stripeManifest
-    $coverageArgs.AcceleratorExitRunManifest=$safeExitManifest
-    $coverageArgs.ContractPath=$conditionContract;$coverageArgs.RunId=$coverageId
-    $coverageArgs.WorkspaceRoot=$workspaceRoot;$coverageArgs.ArtifactRoot=$artifactRoot;$coverageArgs.PythonExe=$python
-    & (Join-Path $workflowResources 'run_two_prism_segmented_coverage.ps1') @coverageArgs|Out-Host
-    $coverageManifest=Get-RunManifest -ChildRunId $coverageId
+    if($Phase-eq'prepare'){
+      Write-RunJson -Path $ConditionStatePath -Depth 100 -Value ([ordered]@{
+        schema_version=1;role='mrtof_native_condition_prism_handoff'
+        conditionContract=$conditionContract;frozenOaComponentContract=$frozenOaComponentContract
+        oaGeometryProfileId=$oaGeometryProfileId;stripeManifest=$stripeManifest;stripeRun=$stripeRun
+        slowEnergy=$slowEnergy;providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt
+        provider=$provider;sourceYOffset=$sourceYOffset;conditionSourceDefinition=$conditionSourceDefinition
+        nativeBank=$nativeBank;nativeBundle=$nativeBundle;nativeRuntimeCheckpoint=$nativeRuntimeCheckpoint
+        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest
+        CompositionPlanPath=$CompositionPlanPath;LocalScopePath=$LocalScopePath
+      })
+      return
+    }
 
-    $failureStage='pair_specific_continuation'
-    $continuationId=$stamp+'__analysis__python__mrtof-condition-prism-continuation'
-    $continuationArgs=Copy-ArgumentMap -Source $context.continuation_arguments -Forbidden @(
-      'CoverageRunManifest','ExpectedTopologySignatureSha256','SolveMode','InitialP1V','InitialP2LowerV','InitialP2UpperV',
-      'P1MinimumV','P1MaximumV','P2MinimumV','P2MaximumV','RunId','WorkspaceRoot','ArtifactRoot','PythonExe')
-    $continuationArgs.CoverageRunManifest=$coverageManifest
-    $continuationArgs.RunId=$continuationId
-    $continuationArgs.WorkspaceRoot=$workspaceRoot;$continuationArgs.ArtifactRoot=$artifactRoot;$continuationArgs.PythonExe=$python
-    & (Join-Path $workflowResources 'run_two_prism_segmented_continuation.ps1') @continuationArgs|Out-Host
-    $continuationManifest=Get-RunManifest -ChildRunId $continuationId
+    throw 'New prism coverage/continuation requires the outer condition Store scope.'
+  }
   }
   $continuationSummary=Get-Content -LiteralPath (Join-Path (Split-Path -Parent $continuationManifest) 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($continuationSummary.role-ne'mrtof_two_prism_segmented_voltage_branch_continuation'-or

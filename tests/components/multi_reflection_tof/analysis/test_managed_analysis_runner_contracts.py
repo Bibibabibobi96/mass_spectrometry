@@ -185,7 +185,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             "run_mirror_exact_k_operating_point.ps1",
             "run_native_candidate_chain.ps1",
             "run_target_operating_point_chain.ps1",
-            "run_two_prism_segmented_coverage.ps1",
+            "two_prism_segmented_coverage_action.ps1",
         )
         default = (
             "Join-Path $packageRoot "
@@ -212,13 +212,15 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1",
             "src/msplatform/workflows/resources/run_mirror_fixed_grid_voltage_correction.ps1",
             "src/msplatform/workflows/resources/run_mirror_l0_l1_candidate.ps1",
-            "src/msplatform/workflows/resources/run_two_prism_segmented_continuation.ps1",
-            "src/msplatform/workflows/resources/run_two_prism_segmented_coverage.ps1",
+            "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
+            "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
         ]
         for runner in runners:
             with self.subTest(runner=runner):
                 source = (PROJECT.parents[3] / runner).read_text(encoding="utf-8-sig")
-                for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
+                required = (("PythonExe", "PackagePath") if "two_prism_segmented_" in runner
+                            else ("WorkspaceRoot", "ArtifactRoot", "PythonExe"))
+                for parameter in required:
                     self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", source)
                 for forbidden in (".venv", "PYTHONPATH", "SIMULATION_PYTHON_EXE", "Get-RunPythonImportRoots"):
                     self.assertNotIn(forbidden, source)
@@ -246,7 +248,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 "-AcceleratorComponentContractPath", "missing-oa.json",
                 "-AcceleratorGeometryProfileId", "profile", "-MirrorRunManifest", "missing.json",
             ],
-            "run_two_prism_segmented_continuation.ps1": [
+            "two_prism_segmented_continuation_action.ps1": [
                 "-CoverageRunManifest", "missing.json", "-AngleToleranceDeg", "1",
                 "-PositiveMirrorTurnYToleranceMm", "1", "-P2RootToleranceV", "1",
                 "-InitialP1StepV", "1", "-MinimumP1StepV", "1", "-MaximumP1StepV", "1",
@@ -261,7 +263,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 "-MaximumSteps", "1", "-StageAMaximumReducedTimeMmPerSqrtV", "1",
                 "-StageBMaximumReducedTimeMmPerSqrtV", "1",
             ],
-            "run_two_prism_segmented_coverage.ps1": [
+            "two_prism_segmented_coverage_action.ps1": [
                 "-AcceleratorComponentContractPath", "missing-oa.json",
                 "-AcceleratorGeometryProfileId", "profile", "-FixedMirrorStripeRunManifest", "missing.json",
                 "-AcceleratorExitRunManifest", "missing-exit.json", "-SobolSampleCount", "1",
@@ -288,13 +290,17 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             foreign = root / "foreign/msplatform"
             foreign.mkdir(parents=True)
             (foreign / "__init__.py").write_text("raise RuntimeError('foreign PYTHONPATH loaded')\n", encoding="utf-8")
+            action_package = root / "action-package.json"
+            action_package.write_text(json.dumps({"project_root": str(root)}), encoding="utf-8")
             for name, specific in arguments.items():
                 with self.subTest(runner=name):
+                    context_arguments = (["-PackagePath", str(action_package)]
+                        if "two_prism_segmented_" in name else
+                        ["-WorkspaceRoot", str(root), "-ArtifactRoot", str(root / "artifacts")])
                     result = subprocess.run(
                         [
                             shell, "-NoProfile", "-NonInteractive", "-File", str(resource_root / name),
-                            *specific, "-WorkspaceRoot", str(root), "-ArtifactRoot", str(root / "artifacts"),
-                            "-PythonExe", sys.executable,
+                            *specific, *context_arguments, "-PythonExe", sys.executable,
                         ],
                         cwd=root, env=dict(os.environ, PYTHONPATH=str(foreign.parent)),
                         capture_output=True, text=True, encoding="utf-8", errors="replace",
