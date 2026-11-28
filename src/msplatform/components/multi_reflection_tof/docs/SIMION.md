@@ -594,6 +594,9 @@ native bank 的 `-TransactionCacheKey` 只恢复／复用指定事务；已发�
 运行中断保留受管 checkpoint，恢复复用仍有效的 payload 身份和 Store 父作用域的进程／来源保护。
 `native_corridor_runtime_support.ps1` 不再写旧容量台账或续租；continuation 的逐文件只读 guard 由外层
 `oa_mr.store_workflow` 持续持有，私有 family 的 checkpoint manifest、只读成员和原 lease 身份检查保持。
+Staged compose 的下游消费者也只读核验既有 `solver_review_retirement_receipt.json`；它不再调用已删除的
+`invoke_solver_review_retirement.ps1`、apply 新退休、轮换容量租约或执行 `finalize-ready`。尚未退休的 PA 继续
+由原 owner 保留，直至对应 Store owner 接管其回收；缺件、篡改和只读验证失败仍停止下游消费。
 
 长 PA 输入复用[公共短路径支持](../../../../../src/msplatform/backends/simion/resources/short_pa_path_support.ps1)；
 先查[已关闭的长路径结论](../../../../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，

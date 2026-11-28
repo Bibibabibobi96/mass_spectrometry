@@ -860,118 +860,30 @@ function Resolve-StagedComposeRetirementOwner {
   return $owner
 }
 
-function Invoke-StagedComposeRetirement {
-  param($Owner,[string]$Disposition)
-  $reason="Staged $($Owner.operation) $Disposition consumed by $RunId/$($Owner.child_run_id); sealed trial, controller checkpoint and rebuild inputs retained; no future field/GUI use."
+function Assert-StagedComposeRetirementReadOnly {
+  param($Owner)
   $receipt=Join-Path $Owner.provider_run 'solver_review_retirement_receipt.json'
-  $complete=(Test-Path -LiteralPath $receipt)-and
-    (Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json).lifecycle_status-eq'completed_experiment_payload_retired'
-  if(-not$complete){
-    $arguments=@{ArtifactRoot=$artifactWorkspaceRoot;RepositoryRoot=$repoRoot;TargetRun=$Owner.provider_run;Owner=$project;OwnerAbandonmentReason=$reason}
-    & {
-      & (Join-Path $executionResources 'invoke_solver_review_retirement.ps1') @arguments -Apply -Confirm:$false | Out-Host
-      if($LASTEXITCODE-ne0){throw 'Staged compose public retirement apply failed.'}
-    }
-  }
-  $finalized=& {
-    & $python -I -B -m msplatform.execution.solver_review_retirement --verify $Owner.provider_run | Out-Host
-    if($LASTEXITCODE-ne0){throw 'Staged compose public retirement verification failed.'}
-    $result=@(& $python -I -B -m msplatform.execution.run_capacity_lifecycle --action finalize-ready --artifact-root $artifactWorkspaceRoot --run-config (Join-Path $Owner.provider_run 'run_config.json'))
-    if($LASTEXITCODE-ne0){throw 'Staged compose public retirement finalize failed.'}
-    return (($result-join"`n")|ConvertFrom-Json -AsHashtable)
-  }
-  return @{retirement_receipt=@{path=$receipt;bytes=(Get-Item -LiteralPath $receipt).Length;sha256=(Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant()};capacity_finalization=$finalized}
+  if(-not(Test-Path -LiteralPath $receipt -PathType Leaf)){throw 'Staged compose retirement receipt is missing.'}
+  & $python -I -B -m msplatform.execution.solver_review_retirement --verify $Owner.provider_run | Out-Host
+  if($LASTEXITCODE-ne0){throw 'Staged compose public retirement verification failed.'}
+  return @{retirement_receipt=@{path=$receipt;bytes=(Get-Item -LiteralPath $receipt).Length;sha256=(Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant()}}
 }
 
 function Reclaim-StagedComposeProviders {
   param($State,$Lineage)
   if(-not$staticFieldMode-or$staticBindingMode-ne'native_static_pa'){return}
-  $targets=@()
   foreach($entry in $Lineage.children){
-    if(-not$entry.Contains('compose_payload_use')-or$entry.compose_payload_use-notin@('stencil','rejected_candidate','keep')){continue}
-    if(-not$entry.Contains('provider_reference')){continue}
+    if(-not$entry.Contains('compose_payload_retirement')){continue}
     $owner=Resolve-StagedComposeRetirementOwner -Reference $entry.provider_reference -ChildRunId ([string]$entry.run_id)
-    if($null-eq$owner){continue}
-    if($entry.Contains('compose_payload_retirement')){
-      $record=$entry.compose_payload_retirement.retirement_receipt
-      if([IO.Path]::GetFullPath($record.path)-ne[IO.Path]::GetFullPath((Join-Path $owner.provider_run 'solver_review_retirement_receipt.json'))-or
-         (Get-Item -LiteralPath $record.path).Length-ne$record.bytes-or
-         (Get-FileHash -LiteralPath $record.path -Algorithm SHA256).Hash.ToLowerInvariant()-ne$record.sha256){throw 'Persisted public compose retirement receipt differs.'}
-      continue
-    }
-    # Historical parent links consume sealed trial metadata, not the old PA.
-    # Current rollback and pending anchors still require their live fields.
-    $anchorUse=$State.anchor_manifest-eq$entry.child_manifest
-    $pendingUse=$State.Contains('pending_trial')-and(
-      $State.pending_trial.child_manifest-eq$entry.child_manifest-or
-      ($State.pending_trial.Contains('anchor_manifest')-and$State.pending_trial.anchor_manifest-eq$entry.child_manifest))
-    if($anchorUse-or$pendingUse){continue}
-    $childCfgPath=Join-Path (Split-Path $entry.child_manifest) 'run_config.json'
-    $childDocument=Get-Content -LiteralPath $entry.child_manifest -Raw|ConvertFrom-Json -AsHashtable
-    if((Get-FileHash -LiteralPath $entry.child_manifest -Algorithm SHA256).Hash.ToLowerInvariant()-ne$entry.child_manifest_sha256-or
-       (Get-FileHash -LiteralPath $childCfgPath -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$childDocument.run_config.sha256).ToLowerInvariant()){throw 'Staged compose child GUI identity differs.'}
-    $childCfg=Get-Content -LiteralPath $childCfgPath -Raw|ConvertFrom-Json -AsHashtable
-    if($childCfg.parameters-isnot[Collections.IDictionary]){continue}
-    if($childCfg.parameters.Contains('gui_workbench_retained')-and$childCfg.parameters.gui_workbench_retained-is[bool]-and$childCfg.parameters.gui_workbench_retained){continue}
-    $declaredPrivate=$childCfg.parameters.Contains('gui_workbench_retained')-and$childCfg.parameters.gui_workbench_retained-is[bool]-and-not$childCfg.parameters.gui_workbench_retained
-    if(-not$declaredPrivate){continue}
-    $disposition=$entry.compose_payload_use
-    if($disposition-eq'keep'){
-      # Preserve every physically qualified point eligible for the existing best
-      # handoff selector. Only an explicitly unqualified superseded point retires.
-      $full=Invoke-PreclosureDecision -Context $controllerContext -Stage stripe_preclosure -Anchor $entry.child_manifest -Columns ([ordered]@{}) -OutputPath (Join-Path $package.result_dir ('iteration_staged_payload_{0:D3}_decision.json'-f$entry.iteration))
-      if($full-isnot[Collections.IDictionary]-or-not$full.Contains('full_workpoint_qualified')-or
-         $full.full_workpoint_qualified-isnot[bool]-or$full.full_workpoint_qualified){continue}
-      $disposition='superseded_anchor'
-    }
-    $targets+=,@{owner=$owner;disposition=$disposition;entry=$entry}
+    if($null-eq$owner){throw 'Persisted staged compose retirement owner differs.'}
+    $record=$entry.compose_payload_retirement.retirement_receipt
+    if([IO.Path]::GetFullPath($record.path)-ne[IO.Path]::GetFullPath((Join-Path $owner.provider_run 'solver_review_retirement_receipt.json'))-or
+       (Get-Item -LiteralPath $record.path).Length-ne$record.bytes-or
+       (Get-FileHash -LiteralPath $record.path -Algorithm SHA256).Hash.ToLowerInvariant()-ne$record.sha256){throw 'Persisted public compose retirement receipt differs.'}
+    $entry.compose_payload_retirement=Assert-StagedComposeRetirementReadOnly -Owner $owner
   }
-  $releasePaths=@();$releaseGroups=@()
-  if($script:restoredAnchorFieldProtection){
-    $retiringChildren=@($targets|ForEach-Object{$_.entry.child_manifest})
-    $consumers=@($State.anchor_manifest)+@($State.columns.Values|Where-Object{$_-notin$retiringChildren})
-    if($State.Contains('pending_trial')){$consumers+=@($State.pending_trial.child_manifest,$State.pending_trial.anchor_manifest)}
-    foreach($restored in $script:restoredAnchorFieldProtection.groups){
-    if($restored.anchor_manifest-notin$consumers){
-      $childDocument=Get-Content -LiteralPath $restored.anchor_manifest -Raw|ConvertFrom-Json -AsHashtable
-      $childCfgPath=Join-Path (Split-Path $restored.anchor_manifest) 'run_config.json'
-      if((Get-FileHash $restored.anchor_manifest -Algorithm SHA256).Hash.ToLowerInvariant()-ne$restored.manifest_sha256-or
-         (Get-FileHash $childCfgPath -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$childDocument.run_config.sha256).ToLowerInvariant()){throw 'Restored anchor GUI identity differs.'}
-      $cfg=Get-Content -LiteralPath $childCfgPath -Raw|ConvertFrom-Json -AsHashtable
-      if($cfg.parameters-is[Collections.IDictionary]-and$cfg.parameters.Contains('gui_workbench_retained')-and$cfg.parameters.gui_workbench_retained-is[bool]-and-not$cfg.parameters.gui_workbench_retained){
-        $full=Invoke-PreclosureDecision -Context $controllerContext -Stage stripe_preclosure -Anchor $restored.anchor_manifest -Columns ([ordered]@{}) -OutputPath (Join-Path $package.result_dir 'iteration_restored_anchor_payload_decision.json')
-        if($full-is[Collections.IDictionary]-and$full.Contains('full_workpoint_qualified')-and$full.full_workpoint_qualified-is[bool]-and-not$full.full_workpoint_qualified){$releaseGroups+=,$restored}
-      }
-    }
-    }
-    $releaseIds=@($releaseGroups|ForEach-Object{$_.anchor_manifest})
-    $livePaths=@($script:restoredAnchorFieldProtection.groups|Where-Object{$_.anchor_manifest-notin$releaseIds}|ForEach-Object{$_.all_paths})
-    $releasePaths=@($releaseGroups|ForEach-Object{$_.paths}|Where-Object{$_-notin$livePaths}|Select-Object -Unique)
-  }
-  if(-not$targets.Count-and-not$releaseGroups.Count){return}
-  # Callers have already published the ordinary checkpoint. Never edit the
-  # union-only public Update API or withdraw protection before new admission.
-  $keep=@($capacitySession.protected_paths|Where-Object{
-    $candidate=[IO.Path]::GetFullPath($_)
-    $candidate-notin$releasePaths-and-not@($targets|Where-Object{
-      $target=[IO.Path]::GetFullPath($_.owner.provider_run).TrimEnd('\','/')
-      $candidate-eq$target-or$candidate.StartsWith($target+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
-    }).Count
-  })
-  $old=$capacitySession
-  $script:failureStage='staged_compose_payload_retirement'
-  $new=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactWorkspaceRoot -RunDirectory $package.artifact_run_dir -Owner $old.owner -LeaseTtlSeconds $old.lease_ttl_seconds -CommittedNewBytes $old.committed_new_bytes -ProtectedPaths $keep -ProtectedCacheKeys @($old.protected_cache_keys)
-  $script:capacitySession=$new
-  $rotation=Join-Path $package.result_dir 'iteration_compose_capacity_rotation.json'
-  Write-RunJson -Path $rotation -Depth 30 -Value @{previous_session=$old;current_session=$new;retirement_targets=@($targets|ForEach-Object{$_.owner.provider_run})}
-  $script:protectionReceipts+=,$rotation
-  $null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $old
-  if($releaseGroups.Count){$script:restoredAnchorFieldProtection.groups=@($script:restoredAnchorFieldProtection.groups|Where-Object{$_.anchor_manifest-notin$releaseIds})}
-  foreach($target in $targets){
-    $target.entry['compose_payload_retirement']=Invoke-StagedComposeRetirement -Owner $target.owner -Disposition $target.disposition
-    Write-RunJson -Path (Join-Path $package.result_dir 'iteration_lineage.json') -Depth 100 -Value $Lineage
-    Save-NativeWorkflowCheckpoint -Reason 'Consumed compose payload retired through public owner; lineage binds its public receipts.' -WorkflowOutcome bootstrap_in_progress
-  }
+  # Live compose payloads stay under their current owner. This read-only
+  # consumer never applies retirement, rotates leases or mutates a legacy ledger.
 }
 
 function Complete-StagedTrial {

@@ -1273,340 +1273,114 @@ if($PendingStatus-eq'success'){
         complete = source.split('function Complete-StagedTrial {', 1)[1].split('function Update-StagedAnchorFieldProtection', 1)[0]
         self.assertNotIn('Update-StagedAnchorFieldProtection', complete)
 
-    def test_staged_compose_public_owner_sequence_and_completed_receipt_resume(self):
+    def test_staged_compose_retirement_is_read_only(self):
         script = r'''
-param($Source,$Root,$Refuse,$Completed,$Support)
+param($Source,$Root,$Completed,$Refuse)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. $Support
-$callerLocation=(Get-Location).Path
-$env:PYTHONPATH='caller-python-path';$env:PYTHONNOUSERSITE='caller-site'
 $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
-$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-StagedComposeRetirement'},$true)
+$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Assert-StagedComposeRetirementReadOnly'},$true)
 Invoke-Expression $node.Extent.Text
-$repoRoot=$Root;$executionResources=Join-Path $Root 'src/msplatform/execution/resources';$artifactWorkspaceRoot=$Root;$RunId='parent';$project='multi_reflection_tof';$python='Invoke-PublicMock'
-$target=Join-Path $Root 'provider';$null=New-Item -ItemType Directory -Path $target
-$owner=@{provider_run=$target;child_run_id='parent-stage-001';operation='compose'}
-if($Completed-eq'yes'){@{lifecycle_status='completed_experiment_payload_retired'}|ConvertTo-Json|Set-Content (Join-Path $target 'solver_review_retirement_receipt.json')}
+$python='Invoke-PublicMock';$target=Join-Path $Root 'provider';$null=New-Item -ItemType Directory -Path $target
+$owner=@{provider_run=$target};$receipt=Join-Path $target 'solver_review_retirement_receipt.json'
+if($Completed-eq'yes'){@{lifecycle_status='completed_experiment_payload_retired'}|ConvertTo-Json|Set-Content $receipt}
 function Invoke-PublicMock {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$Arguments)
- if(-not$I-or-not$B-or$env:PYTHONPATH-ne'caller-python-path'-or$env:PYTHONNOUSERSITE-ne'caller-site'){throw 'Public CLI isolated context differs'}
- if($Arguments-contains'--verify'){'verify'|Add-Content (Join-Path $Root 'calls.txt')}
- elseif($Arguments-contains'finalize-ready'){'finalize'|Add-Content (Join-Path $Root 'calls.txt');@{status='ready';action='finalize_ready'}|ConvertTo-Json -Compress}
- else{throw 'Unknown public CLI'}
- if(($Refuse-eq'verify'-and$Arguments-contains'--verify')-or($Refuse-eq'finalize'-and$Arguments-contains'finalize-ready')){$global:LASTEXITCODE=2;return}
- $global:LASTEXITCODE=0
+ if($Arguments-contains'--verify'){'verify'|Add-Content (Join-Path $Root 'calls.txt')}else{throw 'Unexpected retirement mutation CLI'}
+ $global:LASTEXITCODE=if($Refuse-eq'verify'){2}else{0}
 }
 $errorText=$null;$result=$null
-try{$result=Invoke-StagedComposeRetirement -Owner $owner -Disposition stencil}catch{$errorText=$_.Exception.Message}
-@{error=$errorText;calls=@(Get-Content (Join-Path $Root 'calls.txt'));result=$result;location=(Get-Location).Path;caller=$callerLocation;pythonpath=$env:PYTHONPATH;nouser=$env:PYTHONNOUSERSITE;receipt=$(if(Test-Path (Join-Path $target 'solver_review_retirement_receipt.json')){Get-Content (Join-Path $target 'solver_review_retirement_receipt.json') -Raw|ConvertFrom-Json}else{$null})}|ConvertTo-Json -Depth 20|Set-Content (Join-Path $Root 'output.json')
+try{$result=Assert-StagedComposeRetirementReadOnly -Owner $owner}catch{$errorText=$_.Exception.Message}
+@{error=$errorText;calls=if(Test-Path (Join-Path $Root 'calls.txt')){@(Get-Content (Join-Path $Root 'calls.txt'))}else{@()};result=$result;receipt_exists=Test-Path $receipt}|ConvertTo-Json -Depth 20|Set-Content (Join-Path $Root 'output.json')
 '''
-        wrapper = r'''
-[CmdletBinding(SupportsShouldProcess)]
-param($ArtifactRoot,$RepositoryRoot,$TargetRun,$Owner,$OwnerAbandonmentReason,[switch]$Apply)
-if($env:PYTHONPATH-ne'caller-python-path'-or$env:PYTHONNOUSERSITE-ne'caller-site'){throw 'Retirement wrapper changed the caller environment'}
-if($Owner-ne'multi_reflection_tof'-or-not$OwnerAbandonmentReason.Contains('parent/parent-stage-001')){throw 'Owner scope differs'}
-$(if($Apply){'apply'}else{'plan'})|Add-Content (Join-Path $RepositoryRoot 'calls.txt')
-if(Test-Path (Join-Path $RepositoryRoot 'refuse')){exit 2}
-if($Apply){@{lifecycle_status='completed_experiment_payload_retired';preserved_files=@(@{path='evidence.json';bytes=123;sha256='sealed-small-evidence'});removed_files=@(@{path='field.pa';bytes=999;sha256='sealed-payload'})}|ConvertTo-Json -Depth 10|Set-Content (Join-Path $TargetRun 'solver_review_retirement_receipt.json')}
-exit 0
-'''
-        for refused, completed in (('', False), ('apply', False), ('', True), ('verify', False), ('finalize', False)):
-            with self.subTest(refused=refused, completed=completed), TemporaryDirectory() as temporary:
+        for completed, refused in ((False, ''), (True, ''), (True, 'verify')):
+            with self.subTest(completed=completed, refused=refused), TemporaryDirectory() as temporary:
                 root = Path(temporary)
-                public = root / 'src/msplatform/execution/resources'
-                public.mkdir(parents=True)
-                (public / 'invoke_solver_review_retirement.ps1').write_text(wrapper, encoding='utf-8')
-                if refused == 'apply':
-                    (root / 'refuse').write_text('active consumer', encoding='utf-8')
-                (root / 'calls.txt').write_text('', encoding='utf-8')
-                path = root / 'owner.ps1'
+                path = root / 'verify.ps1'
                 path.write_text(script, encoding='utf-8')
-                caller = root / 'outside-repository'
-                caller.mkdir()
                 result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
-                                         str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
-                                         temporary, refused or 'no', 'yes' if completed else 'no',
-                                         str(PROJECT.parents[3] / 'src/msplatform/execution/resources/run_artifact_support.ps1')],
-                                        cwd=caller, timeout=30, capture_output=True, text=True,
-                                        encoding='utf-8', errors='replace')
+                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                    temporary, 'yes' if completed else 'no', refused or 'no'], cwd=PROJECT, timeout=30,
+                    capture_output=True, text=True, encoding='utf-8', errors='replace')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 report = json.loads((root / 'output.json').read_text(encoding='utf-8-sig'))
-                self.assertEqual(Path(report['location']), caller)
-                self.assertEqual(report['location'], report['caller'])
-                self.assertEqual(report['pythonpath'], 'caller-python-path')
-                self.assertEqual(report['nouser'], 'caller-site')
-                if refused:
-                    self.assertIn({'apply': 'apply failed', 'verify': 'verification failed',
-                                   'finalize': 'finalize failed'}[refused], report['error'])
-                    self.assertEqual(report['calls'], {'apply': ['apply'],
-                        'verify': ['apply', 'verify'], 'finalize': ['apply', 'verify', 'finalize']}[refused])
+                calls = report['calls'] or []
+                report['calls'] = [calls] if isinstance(calls, str) else calls
+                if not completed:
+                    self.assertIn('receipt is missing', report['error'])
+                    self.assertEqual(report['calls'], [])
                     self.assertIsNone(report['result'])
+                elif refused:
+                    self.assertIn('verification failed', report['error'])
+                    self.assertEqual(report['calls'], ['verify'])
                 else:
                     self.assertIsNone(report['error'])
-                    self.assertEqual(report['calls'], ['verify', 'finalize'] if completed else
-                                     ['apply', 'verify', 'finalize'])
-                    self.assertEqual(report['result']['capacity_finalization']['status'], 'ready')
-                    if not completed:
-                        self.assertEqual(report['receipt']['preserved_files'], [
-                            {'path': 'evidence.json', 'bytes': 123, 'sha256': 'sealed-small-evidence'}])
-                        self.assertEqual(report['receipt']['removed_files'], [
-                            {'path': 'field.pa', 'bytes': 999, 'sha256': 'sealed-payload'}])
+                    self.assertEqual(report['calls'], ['verify'])
+                    self.assertEqual(report['result']['retirement_receipt']['path'], str(root / 'provider/solver_review_retirement_receipt.json'))
 
-    def _run_compose_reclamation_cases(self, options):
+    def test_compose_reclamation_verifies_receipts_without_mutating_live_payloads(self):
         script = r'''
-param($Source,$Root,$PreparedAst)
+param($Source,$Root,$Mode)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=$PreparedAst
-foreach($name in @('New-StagedComposeProviderReference','Assert-StagedComposeProviderReference','Resolve-StagedComposeRetirementOwner','Reclaim-StagedComposeProviders')){
- $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
- Invoke-Expression $node.Extent.Text
+$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Reclaim-StagedComposeProviders'},$true)
+Invoke-Expression $node.Extent.Text
+$staticFieldMode=$true;$staticBindingMode='native_static_pa';$script:events=@()
+$provider=Join-Path $Root 'provider';$null=New-Item -ItemType Directory -Path $provider
+$payload=Join-Path $provider 'field.pa';'live-payload'|Set-Content $payload
+$receipt=Join-Path $provider 'solver_review_retirement_receipt.json';'{}'|Set-Content $receipt
+$record=@{path=$receipt;bytes=(Get-Item $receipt).Length;sha256=(Get-FileHash $receipt -Algorithm SHA256).Hash.ToLowerInvariant()}
+if($Mode-eq'hash'){$record.sha256='0'*64}
+$owner=@{provider_run=$provider}
+function Resolve-StagedComposeRetirementOwner {param($Reference,$ChildRunId)
+ if($Mode-eq'authority'){throw 'provider reference differs'};return $owner
 }
-$fixture=Get-Content (Join-Path $Root 'fixture.json') -Raw|ConvertFrom-Json -AsHashtable
-$RunId='parent';$project='multi_reflection_tof';$artifactRoot=$Root;$artifactWorkspaceRoot=$Root;$repoRoot=$Root;$python='mock'
-$controllerContext=@{run_id=$RunId;artifact_root=$artifactRoot}
-$trialArtifactRoot=$artifactRoot
-$staticFieldMode=$true;$staticBindingMode='native_static_pa'
-$package=@{input_dir=(Join-Path $Root 'inputs');result_dir=(Join-Path $Root 'results');artifact_run_dir=(Join-Path $Root 'runs/parent')}
-foreach($path in @($package.input_dir,$package.result_dir,$package.artifact_run_dir)){$null=New-Item -ItemType Directory -Path $path -Force}
-$script:events=@('checkpoint');$script:entered=$null;$script:retired=@();$script:protectionReceipts=@()
-$script:restoredAnchorFieldProtection=$null
-function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content -LiteralPath $Path}
-function Enter-ArtifactWorkflowCapacitySession {
- param($Python,$RepoRoot,$ArtifactRoot,$RunDirectory,$Owner,$LeaseTtlSeconds,$CommittedNewBytes,$ProtectedPaths,$ProtectedCacheKeys)
- $script:events+='enter_new'
- if($fixture.failure-eq'new_lease'){throw 'new lease refused'}
- $script:entered=@{status='active';lease_id='new';owner=$Owner;lease_ttl_seconds=$LeaseTtlSeconds;committed_new_bytes=$CommittedNewBytes;protected_paths=@($ProtectedPaths);protected_cache_keys=@($ProtectedCacheKeys)}
- return $script:entered
+function Assert-StagedComposeRetirementReadOnly {param($Owner)
+ $script:events+='verify';if($Mode-eq'verify'){throw 'verification failed'};return @{retirement_receipt=$record}
 }
-function Exit-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session) $script:events+='exit_'+$Session.lease_id;$Session.status='released'}
-function Save-NativeWorkflowCheckpoint {param($Reason,$WorkflowOutcome)}
-function Get-ManifestOutputPath {param($ManifestPath,$FileName)$script:events+='freeze_light';return $ManifestPath}
-function Invoke-PreclosureDecision {
- param($Stage,$Anchor,$Columns,$OutputPath,$Context)
- if($Anchor.EndsWith('parent-stage-009/run_manifest.json')-or$Anchor.EndsWith('parent-stage-009\run_manifest.json')){
-  if($fixture.restored-eq'unknown'){return @{}}
-  return @{full_workpoint_qualified=($fixture.restored-eq'best')}
- }
- if($Anchor.EndsWith('parent-stage-007/run_manifest.json')-or$Anchor.EndsWith('parent-stage-007\run_manifest.json')){
-  if($fixture.unknown_best){return @{}}
-  return @{full_workpoint_qualified=$true}
- }
- return @{full_workpoint_qualified=$false}
-}
-function Invoke-StagedComposeRetirement {
- param($Owner,$Disposition)
- $script:events+='plan_'+$Owner.child_run_id
- if($fixture.failure-eq'dependency'){throw 'public dependency refuses retirement'}
- $receipt=Join-Path $Owner.provider_run 'solver_review_retirement_receipt.json'
- if(Test-Path $receipt){return @{retirement_receipt=@{path=$receipt;bytes=(Get-Item $receipt).Length;sha256=(Get-FileHash $receipt -Algorithm SHA256).Hash.ToLowerInvariant()};capacity_finalization=@{status='ready'}}}
- $script:events+='apply_'+$Owner.child_run_id;$script:events+='verify_'+$Owner.child_run_id;$script:events+='finalize_'+$Owner.child_run_id
- $script:retired+=$Owner.provider_run
- $receipt=Join-Path $Owner.provider_run 'solver_review_retirement_receipt.json';'{}'|Set-Content -LiteralPath $receipt
- return @{retirement_receipt=@{path=$receipt;bytes=(Get-Item $receipt).Length;sha256=(Get-FileHash $receipt -Algorithm SHA256).Hash.ToLowerInvariant()};capacity_finalization=@{status='ready'}}
-}
-$entries=@();$paths=@('fixed_bank','baseline','unrelated_provider');$references=@{}
-$producer=if($fixture.imported){'old_parent'}else{'parent'}
-$producerInputs=if($fixture.imported){Join-Path $Root 'runs/old_parent/inputs'}else{$package.input_dir}
-if($fixture.imported){
- $null=New-Item -ItemType Directory -Path $producerInputs -Force
- $parentCfg=Join-Path $Root 'runs/old_parent/run_config.json';'{}'|Set-Content $parentCfg
- @{run_id='old_parent';project=$(if($fixture.cross_project){'another_project'}else{$project});mode='downstream_fixed_grid_workpoint_iteration';run_config=@{sha256=(Get-FileHash $parentCfg -Algorithm SHA256).Hash}}|ConvertTo-Json -Depth 10|Set-Content (Join-Path $Root 'runs/old_parent/run_manifest.json')
-}
-foreach($i in 1..$(if($fixture.accepted){9}else{5})){
- $childId=$producer+'-stage-00'+$i;$provider=Join-Path $Root ('runs/'+$childId+'-field');$child=Join-Path $Root ('runs/'+$childId)
- $null=New-Item -ItemType Directory -Path $provider,$child -Force
- $request=Join-Path $producerInputs ($childId+'-field_request.json');'{}'|Set-Content -LiteralPath $request
- $cfg=Join-Path $provider 'run_config.json';@{parameters=@{operation=$fixture.operation}}|ConvertTo-Json -Depth 10|Set-Content -LiteralPath $cfg
- $sha=(Get-FileHash $request -Algorithm SHA256).Hash
- @{status='success';project=$project;mode='native_static_field_provider';run_id=($childId+'-field');inputs=@{request=@{path=$request;sha256=$sha}};run_config=@{sha256=(Get-FileHash $cfg -Algorithm SHA256).Hash}}|ConvertTo-Json -Depth 15|Set-Content (Join-Path $provider 'run_manifest.json')
- $reference=New-StagedComposeProviderReference -ChildRunId $childId -ProviderRun $provider -RequestPath $request -ParentRunId $producer
- $references[[string]$i]=$reference
- $parameters=@{gui_workbench_retained=($i-eq4-or($i-eq9-and$fixture.restored-eq'gui'))}
- @{parameters=$parameters}|ConvertTo-Json -Depth 10|Set-Content (Join-Path $child 'run_config.json')
- @{run_config=@{sha256=(Get-FileHash (Join-Path $child 'run_config.json') -Algorithm SHA256).Hash}}|ConvertTo-Json -Depth 10|Set-Content (Join-Path $child 'run_manifest.json')
- $use=if($i-eq2){'rejected_candidate'}elseif($i-eq3-or$i-ge6){'keep'}else{'stencil'}
- $entries+=,@{iteration=$i;run_id=$childId;child_manifest=(Join-Path $child 'run_manifest.json');child_manifest_sha256=(Get-FileHash (Join-Path $child 'run_manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant();parent_manifest='root.json';compose_payload_use=$use;provider_reference=$reference}
- $paths+=@($provider,(Join-Path $provider 'results/field_binding.json'))
-}
-$state=@{anchor_manifest=$entries[2].child_manifest;pending_trial=@{child_manifest=$entries[4].child_manifest};columns=@{}}
-if($fixture.accepted){
- $entries[2].parent_manifest=$entries[5].child_manifest
- $state.pending_trial.anchor_manifest=$entries[7].child_manifest
- if(-not$fixture.imported){$entries[8].provider_reference.parent_run_id='old_parent'}
-}
-if($fixture.restored){
- $foreign=$entries[8]
- $foreignPaths=@($foreign.provider_reference.provider_run,(Join-Path $foreign.provider_reference.provider_run 'results/field_binding.json'))
- $script:restoredAnchorFieldProtection=@{groups=@(@{anchor_manifest=$foreign.child_manifest;manifest_sha256=$foreign.child_manifest_sha256;paths=$foreignPaths;all_paths=$foreignPaths})}
- if($fixture.restored-eq'current'){$state.anchor_manifest=$foreign.child_manifest}
- if($fixture.restored-eq'pending'){$state.pending_trial.anchor_manifest=$foreign.child_manifest}
- if($fixture.restored-eq'column'){$state.columns['0']=$foreign.child_manifest}
- if($fixture.restored-eq'shared'){
-  $script:restoredAnchorFieldProtection.groups+=,@{anchor_manifest=$entries[2].child_manifest;manifest_sha256=$entries[2].child_manifest_sha256;paths=@();all_paths=@($foreignPaths[1])}
- }
-}
-if($fixture.imported-and$fixture.restored-eq'consumed_column'){
- $consumed=$entries[0];$state.columns['0']=$consumed.child_manifest
- $columnPaths=@($consumed.provider_reference.provider_run,(Join-Path $consumed.provider_reference.provider_run 'results/field_binding.json'))
- $script:restoredAnchorFieldProtection=@{groups=@(@{anchor_manifest=$consumed.child_manifest;manifest_sha256=$consumed.child_manifest_sha256;paths=$columnPaths;all_paths=$columnPaths})}
-}
-if($fixture.foreign){$entries[0].provider_reference.parent_run_id='old_parent'}
-if($fixture.tampered){$entries[0].provider_reference.request_sha256='bad'}
-if($fixture.retired){'{}'|Set-Content (Join-Path $entries[0].provider_reference.provider_run 'solver_review_retirement_receipt.json')}
-if($fixture.resume){$references=$references|ConvertTo-Json -Depth 20|ConvertFrom-Json -AsHashtable;$entries=$entries|ConvertTo-Json -Depth 20|ConvertFrom-Json -AsHashtable}
-$old=@{status='active';lease_id='old';owner='parent-owner';lease_ttl_seconds=600;committed_new_bytes=0;protected_paths=$paths;protected_cache_keys=@('immutable-bank')}
-$script:capacitySession=$old;$errorText=$null
-try{
- Reclaim-StagedComposeProviders -State $state -Lineage @{children=$entries}
- if($fixture.resume){Reclaim-StagedComposeProviders -State $state -Lineage @{children=$entries}}
-}catch{$errorText=$_.Exception.Message}
-@{events=$script:events;retired=$script:retired;old_status=$old.status;session=$script:capacitySession;error=$errorText;root=$Root;state=$state}|ConvertTo-Json -Depth 30|Set-Content (Join-Path $Root 'output.json')
+function Enter-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
+function Exit-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
+function Update-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
+$children=@(@{run_id='live-child';provider_reference=@{}},@{run_id='retired-child';provider_reference=@{};compose_payload_retirement=@{retirement_receipt=$record}})
+if($Mode-eq'live'){$children=$children[0]}
+$lineage=@{children=$children};$errorText=$null
+try{Reclaim-StagedComposeProviders -State @{} -Lineage $lineage;if($Mode-eq'retired'){Reclaim-StagedComposeProviders -State @{} -Lineage $lineage}}catch{$errorText=$_.Exception.Message}
+@{error=$errorText;events=$script:events;payload=(Get-Content $payload -Raw);receipt_exists=Test-Path $receipt}|ConvertTo-Json -Depth 20|Set-Content (Join-Path $Root 'output.json')
 '''
-        defaults = dict(failure='', foreign=False, tampered=False, resume=False,
-                        accepted=False, unknown_best=False, restored='', imported=False,
-                        retired=False, cross_project=False, operation='compose')
-        cases = [(str(index), [], dict(defaults, **case)) for index, case in enumerate(options)]
-        yield from self._isolated_fixture_cases(script, cases, timeout=40)
+        expectations = {
+            'live': (None, 0), 'retired': (None, 2), 'hash': ('receipt differs', 0),
+            'authority': ('reference differs', 0), 'verify': ('verification failed', 1),
+        }
+        for mode, (message, calls) in expectations.items():
+            with self.subTest(mode=mode), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = root / 'reclaim.ps1'
+                path.write_text(script, encoding='utf-8')
+                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
+                    str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'),
+                    temporary, mode], cwd=PROJECT, timeout=30, capture_output=True, text=True,
+                    encoding='utf-8', errors='replace')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                report = json.loads((root / 'output.json').read_text(encoding='utf-8-sig'))
+                events = report['events'] or []
+                report['events'] = [events] if isinstance(events, str) else events
+                if message is None:
+                    self.assertIsNone(report['error'])
+                else:
+                    self.assertIn(message, report['error'])
+                self.assertEqual(len(report['events']), calls)
+                self.assertEqual(report['payload'].strip(), 'live-payload')
+                self.assertTrue(report['receipt_exists'])
 
-    def _run_compose_reclamation_fixture(self, **options):
-        return list(self._run_compose_reclamation_cases([options]))[0]
-
-
-
-    def test_staged_compose_reclaims_only_consumed_owned_fields_after_new_protection(self):
-        results = self._run_compose_reclamation_cases([{'resume': False}, {'resume': True}])
-        for resume in (False, True):
-            with self.subTest(resume=resume):
-                result = next(results)
-                self.assertIsNone(result['error'])
-                self.assertEqual(result['events'][:3], ['checkpoint', 'enter_new', 'exit_old'])
-                self.assertEqual(len(result['retired']), 2)
-                self.assertTrue(result['retired'][0].endswith('parent-stage-001-field'))
-                self.assertTrue(result['retired'][1].endswith('parent-stage-002-field'))
-                keep = result['session']['protected_paths']
-                self.assertIn('fixed_bank', keep)
-                self.assertIn('unrelated_provider', keep)
-                for index in (3, 4, 5):
-                    self.assertTrue(any(p.endswith(f'parent-stage-00{index}-field') for p in keep))
-                self.assertFalse(any(p.endswith('parent-stage-001-field') for p in keep))
-                self.assertEqual(result['session']['protected_cache_keys'], ['immutable-bank'])
-                self.assertEqual(result['old_status'], 'released')
-                self.assertEqual(result['events'][3:7], ['plan_parent-stage-001', 'apply_parent-stage-001',
-                                                        'verify_parent-stage-001', 'finalize_parent-stage-001'])
-        self.assertEqual(list(results), [])
-
-    def test_restored_compose_uses_original_owner_and_keeps_current_pending_gui(self):
-        result = self._run_compose_reclamation_fixture(imported=True, resume=True,
-                                                       accepted=True, restored='consumed_column')
-        self.assertIsNone(result['error'])
-        self.assertTrue(len(result['retired']) >= 2)
-        for index in (1, 2):
-            self.assertTrue(any(p.endswith(f'old_parent-stage-00{index}-field')
-                                for p in result['retired']))
-        for index in (3, 4, 5):
-            self.assertTrue(any(p.endswith(f'old_parent-stage-00{index}-field')
-                                for p in result['session']['protected_paths']))
-        self.assertIn('fixed_bank', result['session']['protected_paths'])
-        self.assertIn('baseline', result['session']['protected_paths'])
-
-    def test_restored_compose_public_retired_receipt_skips_apply_and_bad_authority_rejects(self):
-        results = self._run_compose_reclamation_cases([{'imported': True, 'retired': True, 'resume': True}, {'imported': True, 'cross_project': True}, {'imported': True, 'tampered': True}])
-        result = next(results)
-        self.assertIsNone(result['error'])
-        self.assertNotIn('apply_old_parent-stage-001', result['events'])
-        self.assertEqual(result['events'].count('apply_old_parent-stage-002'), 1)
-        for options, message in ((dict(cross_project=True), 'parent authority differs'),
-                                 (dict(tampered=True), 'provider reference differs')):
-            with self.subTest(options=options):
-                rejected = next(results)
-                self.assertIn(message, rejected['error'])
-                self.assertEqual(rejected['retired'], [])
-        self.assertEqual(list(results), [])
-
-    def test_restored_superseded_anchor_can_retire_before_next_compose(self):
-        result = self._run_compose_reclamation_fixture(imported=True, accepted=True)
-        self.assertIsNone(result['error'])
-        self.assertTrue(any(p.endswith('old_parent-stage-006-field') for p in result['retired']))
+    def test_retirement_path_has_no_deleted_wrapper_or_ledger_mutation(self):
         source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8')
-        bootstrap = source[source.index('function Invoke-StagedWorkpointBootstrap'):]
-        self.assertLess(bootstrap.index("Reclaim-StagedComposeProviders -State $state -Lineage $lineage"),
-                        bootstrap.index('while($null-eq$terminal)'))
-
-    def test_restored_anchor_protection_rotates_only_after_last_live_consumer(self):
-        results = self._run_compose_reclamation_cases([{'accepted': True, 'restored': 'current'}, {'accepted': True, 'restored': 'pending'}, {'accepted': True, 'restored': 'column'}, {'accepted': True, 'restored': 'best'}, {'accepted': True, 'restored': 'gui'}, {'accepted': True, 'restored': 'unknown'}, {'accepted': True, 'restored': 'obsolete'}, {'accepted': True, 'restored': 'shared'}])
-        for use in ('current', 'pending', 'column', 'best', 'gui', 'unknown', 'obsolete', 'shared'):
-            with self.subTest(use=use):
-                result = next(results)
-                self.assertIsNone(result['error'])
-                keep = result['session']['protected_paths']
-                foreign_kept = any(p.endswith('parent-stage-009-field') for p in keep)
-                self.assertEqual(foreign_kept, use not in ('obsolete', 'shared'))
-                if use == 'shared':
-                    self.assertTrue(any(p.endswith('parent-stage-009-field\\results/field_binding.json')
-                                        or p.endswith('parent-stage-009-field\\results\\field_binding.json')
-                                        for p in keep))
-                self.assertFalse(any(p.endswith('parent-stage-009-field') for p in result['retired']))
-                self.assertIn('fixed_bank', keep)
-                self.assertIn('baseline', keep)
-                self.assertTrue(any(p.endswith('parent-stage-005-field') for p in keep))
-        self.assertEqual(list(results), [])
-
-    def test_restored_anchor_new_lease_refusal_keeps_old_protection(self):
-        result = self._run_compose_reclamation_fixture(accepted=True, restored='obsolete', failure='new_lease')
-        self.assertIn('new lease refused', result['error'])
-        self.assertEqual(result['old_status'], 'active')
-        self.assertTrue(any(p.endswith('parent-stage-009-field') for p in result['session']['protected_paths']))
-        self.assertEqual(result['retired'], [])
-
-    def test_staged_compose_reclaims_superseded_accepted_anchor_but_keeps_live_and_best_fields(self):
-        results = self._run_compose_reclamation_cases([{'accepted': True, 'resume': False, 'unknown_best': False}, {'accepted': True, 'resume': True, 'unknown_best': False}, {'accepted': True, 'resume': False, 'unknown_best': True}])
-        for resume, unknown_best in ((False, False), (True, False), (False, True)):
-            with self.subTest(resume=resume, unknown_best=unknown_best):
-                result = next(results)
-                self.assertIsNone(result['error'])
-                self.assertEqual(len(result['retired']), 3)
-                self.assertTrue(any(p.endswith('parent-stage-006-field') for p in result['retired']))
-                keep = result['session']['protected_paths']
-                for index in (3, 4, 5, 7, 8, 9):
-                    self.assertTrue(any(p.endswith(f'parent-stage-00{index}-field') for p in keep))
-                self.assertIn('fixed_bank', keep)
-                self.assertIn('unrelated_provider', keep)
-                self.assertFalse(any(p.endswith('parent-stage-006-field') for p in keep))
-        self.assertEqual(list(results), [])
-
-    def test_superseded_accepted_anchor_public_dependency_refusal_remains_closed(self):
-        result = self._run_compose_reclamation_fixture(accepted=True, failure='dependency')
-        self.assertIn('dependency refuses', result['error'])
-        self.assertFalse(any(event.startswith('apply_') for event in result['events']))
-        self.assertEqual(result['retired'], [])
-        self.assertEqual(result['session']['status'], 'active')
-
-    def test_staged_compose_new_lease_refusal_preserves_old_and_dependency_refusal_never_applies(self):
-        results = self._run_compose_reclamation_cases([{'failure': 'new_lease'}, {'failure': 'dependency'}])
-        result = next(results)
-        self.assertIn('new lease refused', result['error'])
-        self.assertEqual(result['old_status'], 'active')
-        self.assertEqual(result['session']['lease_id'], 'old')
-        self.assertEqual(result['events'], ['checkpoint', 'enter_new'])
-        self.assertEqual(result['retired'], [])
-        result = next(results)
-        self.assertIn('dependency refuses', result['error'])
-        self.assertFalse(any(event.startswith('apply_') for event in result['events']))
-        self.assertEqual(result['retired'], [])
-        self.assertEqual(result['session']['status'], 'active')
-        self.assertEqual(list(results), [])
-
-    def test_staged_compose_foreign_and_conflicting_reference_never_retired(self):
-        results = self._run_compose_reclamation_cases([{'foreign': True}, {'tampered': True}])
-        result = next(results)
-        self.assertIsNone(result['error'])
-        self.assertEqual(len(result['retired']), 1)
-        self.assertTrue(result['retired'][0].endswith('parent-stage-002-field'))
-        result = next(results)
-        self.assertIn('reference differs', result['error'])
-        self.assertEqual(result['events'], ['checkpoint'])
-        self.assertEqual(result['old_status'], 'active')
-        self.assertEqual(list(results), [])
+        start = source.index('function Assert-StagedComposeRetirementReadOnly')
+        end = source.index('function Complete-StagedTrial', start)
+        block = source[start:end]
+        for token in ('invoke_solver_review_retirement.ps1', 'run_capacity_lifecycle', 'finalize-ready',
+                      'Enter-ArtifactWorkflowCapacitySession', 'Exit-ArtifactWorkflowCapacitySession',
+                      'Update-ArtifactWorkflowCapacitySession', '-Apply'):
+            self.assertNotIn(token, block)
+        self.assertIn('solver_review_retirement --verify', block)
 
     def test_terminal_replay_optional_handoff_is_symmetric_and_required_inputs_stay_strict(self):
         script = r"""
