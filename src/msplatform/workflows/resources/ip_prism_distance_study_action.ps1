@@ -1,17 +1,17 @@
 [CmdletBinding()]
 param(
- [Parameter(Mandatory)][string]$RunId,
- [Parameter(Mandatory)][string]$ContractPath,
- [Parameter(Mandatory)][string]$WorkspaceRoot,
- [Parameter(Mandatory)][string]$ArtifactRoot,
- [Parameter(Mandatory)][string]$PythonExe,
- [string]$SimionExe=''
+ [Parameter(Mandatory)][string]$PackagePath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$repoRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
-$artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python=[IO.Path]::GetFullPath($PythonExe)
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$studyArguments=$package.arguments
+$repoRoot=$package.workspace_root
+$artifactRoot=$package.artifact_root
+$python=$package.python_exe
+$RunId=$package.run_id
+$ContractPath=[string]$studyArguments.ContractPath
+$SimionExe=[string]$package.simion_exe
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
 $packageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
@@ -26,7 +26,7 @@ $hostContext=@{workspace=$repoRoot;python_executable=$python;host_state_path=[st
 . (Join-Path $executionResources 'simion_dispatch_support.ps1')
 $module='msplatform.workflows.mr_design.ip_prism_distance_study'
 $projectId='multi_reflection_tof'
-$projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python
+$resourceProfileRunsRoot=if($studyArguments.PSObject.Properties['ResourceProfileRunsRoot']-and[string]$studyArguments.ResourceProfileRunsRoot){[string]$studyArguments.ResourceProfileRunsRoot}else{Join-Path $repoRoot 'artifacts/components/multi_reflection_tof/runs'}
 $contract=(Resolve-Path -LiteralPath $ContractPath).Path
 $author=Get-Content -LiteralPath $contract -Raw|ConvertFrom-Json
 if($author.role-eq'ip_prism_recorded_aperture_comparison'){
@@ -80,7 +80,7 @@ function Invoke-StudyDispatchPhase {
  $profiles=Join-Path $package.result_dir ($prefix+'_resource_profiles.json')
  $dispatch=Join-Path $package.result_dir ($prefix+'_repository_dispatch_plan.json')
  $usage=Join-Path $package.result_dir ($prefix+'_batch_resource_usage.json')
- Invoke-StudyPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',(Join-Path $projectArtifacts 'runs'),'--output',$profiles)
+ Invoke-StudyPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$resourceProfileRunsRoot,'--output',$profiles)
  Invoke-StudyPython -Arguments @('-m','msplatform.execution.simion_dispatch','--request',$request,'--profiles',$profiles,'--output',$dispatch)
  $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 40
  $expected=if($build){$study.build_cases.Count}else{$study.cases.Count}
@@ -113,21 +113,11 @@ function Invoke-StudyDispatchPhase {
  Complete-ResourceUsage -RunDir $run -UsagePath $usage|Out-Null
  $script:existing=@()
 }
-$capacity=$null;$package=$null;$lease=$null;$succeeded=$false;$stage='capacity_startup'
+$lease=$null;$succeeded=$false;$stage='prepare_local_study'
 $existing=@()
 try {
- $protected=@($contract)
- if($author.role-eq'ip_prism_local_replay_package'){$protected+=@($author.cases|ForEach-Object{[IO.Path]::GetFullPath([string]$_.source_run)})}
- if($author.role-eq'ip_prism_contour_focus_experiment'){
-  $protected+=@($author.field_sources.PSObject.Properties.Value|Where-Object{$_.action-eq'reuse'}|ForEach-Object{[IO.Path]::GetFullPath([string]$_.source_run)})
- }
- $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot `
-  -RunDirectory (Join-Path $projectArtifacts "runs/$RunId") -CommittedNewBytes $commitment -ProtectedPaths $protected
- $package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $projectArtifacts -RunId $RunId `
-  -Project $projectId -Mode ip_prism_distance_study -Software @('SIMION 2020','Python 3.11') `
-  -RetentionContractEnabled -RetentionClass solver_review -RetentionReason 'Retain local IP/Prism fields, all mother-cohort losses and phase-space diagnostics; no full analyzer flight' -CapacityLedgerLifecycleEnabled
  $run=[string]$package.run_dir
- Copy-VerifiedRunInput (Join-Path $packageRoot 'workflows/resources/run_ip_prism_distance_study.ps1') (Join-Path $package.input_dir 'run_ip_prism_distance_study.ps1')|Out-Null
+ Copy-VerifiedRunInput (Join-Path $packageRoot 'workflows/resources/ip_prism_distance_study_action.ps1') (Join-Path $package.input_dir 'ip_prism_distance_study_action.ps1')|Out-Null
  $stage='prepare_local_study'
  Invoke-StudyPython -Arguments @('-m',$module,'prepare','--run',$run,'--contract',$contract)
  $study=Get-Content -LiteralPath (Join-Path $package.input_dir 'resolved_study.json') -Raw|ConvertFrom-Json -Depth 60
@@ -173,17 +163,5 @@ try {
  if($null-ne$package){Write-RunJson -Path $package.summary -Value @{schema_version=1;role='ip_prism_distance_study_summary';status='failed';stage=$stage;reason=$_.Exception.Message;gui_executed=$false;full_analyzer_flight_executed=$false}}
  throw
 } finally {
- try {
-  if($null-ne$lease){Exit-HostExecutionLease -Lease $lease -Outcome $(if($succeeded){'success'}else{'failed'}) -RunId $RunId;$lease=$null}
-  if($null-ne$package){
-   $null=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-   Invoke-StudyPython -Arguments @('-m',$module,'publish-manifest','--run',$run,'--status',$(if($succeeded){'success'}else{'failed'}))
-   Invoke-StudyPython -Arguments @('-c', 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',(Join-Path $run 'run_manifest.json'),'--require-status',$(if($succeeded){'success'}else{'failed'}),'--require-project',$projectId)
-  }
-  if($null-ne$capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity|Out-Null;$capacity=$null}
-  if($null-ne$package){Invoke-StudyPython -Arguments @('-m','msplatform.execution.run_capacity_lifecycle','--action','seal-stopped-payload','--artifact-root',$artifactRoot,'--run-config',$package.run_config,'--owner',$projectId,'--confirm-writing-stopped','--retention-reason','Retain local case fields and complete diagnostics for reproducibility')}
- } finally {
-  if($null-ne$capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacity|Out-Null}
-
- }
+ if($null-ne$lease){Exit-HostExecutionLease -Lease $lease -Outcome $(if($succeeded){'success'}else{'failed'}) -RunId $RunId;$lease=$null}
 }

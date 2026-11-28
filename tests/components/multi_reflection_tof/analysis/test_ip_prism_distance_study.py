@@ -29,7 +29,7 @@ MODULE = "msplatform.workflows.mr_design.ip_prism_distance_study"
 class FrozenStudySourceTests(unittest.TestCase):
     def test_real_source_snapshot_and_runner_use_selected_installed_core(self):
         repo = Path(__file__).resolve().parents[4]
-        runner = repo / "src/msplatform/workflows/resources/run_ip_prism_distance_study.ps1"
+        runner = repo / "src/msplatform/workflows/resources/ip_prism_distance_study_action.ps1"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             inputs = root / "inputs"
@@ -84,8 +84,9 @@ Invoke-StudyPython -Arguments @('-m','msplatform.workflows.mr_design.ip_prism_di
                                          encoding="utf-8", errors="backslashreplace", timeout=60, check=False)
             self.assertEqual(independent.returncode, 0, independent.stdout + independent.stderr)
             runner_source = runner.read_text(encoding="utf-8-sig")
+            self.assertIn("[Parameter(Mandatory)][string]$PackagePath", runner_source)
             for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
-                self.assertIn(f"[Parameter(Mandatory)][string]${parameter}", runner_source)
+                self.assertNotIn(f"[Parameter(Mandatory)][string]${parameter}", runner_source)
             self.assertNotIn("PYTHONPATH", runner_source)
             self.assertNotIn("SIMULATION_PYTHON_EXE", runner_source)
 

@@ -94,7 +94,8 @@ OA PA 以 `x=0` 为镜像面，只存半域；实例原点必须保留镜像面�
 
 ### IP到P1的局部距离对照
 
-`src/msplatform/workflows/resources/run_ip_prism_distance_study.ps1 -RunId <new-run> -ContractPath <experiment.json>`
+`python -m msplatform.workflows.mr_study_store run --study ip_prism_distance_study --request <request.json> ...`
+的请求`run_id`与`arguments.ContractPath`对应原`RunId/ContractPath`，Store根、workspace、Python、PowerShell及SIMION为独立执行参数。
 只求解IP出口与第一Prism的小域静电场，并在合同的`p1_exit`面停止，不进入镜组或整机闭合。
 合同显式冻结五份封存来源（几何、电压、实测出口、完整母群、提取时序）、距离列表、局部盒／网格、
 Refine精度、最大积分步长、观测面和容量承诺。`analysis/ip_prism_distance_study.py`验证并准备输入；
@@ -102,7 +103,8 @@ Refine精度、最大积分步长、观测面和容量承诺。`analysis/ip_pris
 距离指名义束轴处离轴三角电极的投影近端，不冒充尖锐的电场入口；实际场剖面随运行输出。
 
 入口复用公共主机许可、资源画像和独立工作项调度；每工况原生GEM→普通PA Refine→保存重载IOB→Fly，
-自动并发由首工况实测决定。同一进程分配多个工况时按公共计划串行执行，没有嵌套并行。
+自动并发由首工况实测决定。历史资源画像默认从`<workspace>/artifacts/components/multi_reflection_tof/runs`读取，
+也可由请求`arguments.ResourceProfileRunsRoot`显式指定；该只读来源不再是输出根或旧run回退。同一进程分配多个工况时按公共计划串行执行，没有嵌套并行。
 测得的出口六维状态与绝对时间保持，仅位置作刚体平移；原母群未交接离子继续登记为上游损失。
 `ip_prism_local_diagnostics.py`自动输出全部损失原行身份、共同ID与各自到达群的相空间／时间宽度、
 共同时间空间云及静态K+qV漂移；时间宽度采用人口SD，不据此给出整机R或高斯FWHM。

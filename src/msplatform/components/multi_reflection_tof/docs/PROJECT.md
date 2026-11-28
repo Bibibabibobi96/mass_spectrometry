@@ -32,6 +32,16 @@ unchanged. Real solver-free fixtures publish N=100 pulse schedule success, rejec
 pilot without replaying recovery, and compare three sealed timestep runs. The three former
 PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
 
+IP/Prism local native studies now enter through `mr_study_store --study ip_prism_distance_study`.
+The author `committed_new_bytes` is the actual Store reservation, SIMION/pa_refine admission and native
+completion apply, and solver-review retention preserves the local fields and complete diagnostics.
+The action-only controller retains ordered case dispatch, split worker logs, first-case observation,
+stop-new-dispatch and natural drain. Source references and replay/reuse producer manifests are guarded;
+preparation still verifies and privately materializes their selected payloads. Store finalization replaces
+`publish-manifest`, capacity-session exit and stopped-payload sealing. Focused tests cover author budget,
+SIMION metadata, failed-stage recovery without replay, analysis-only rejection and the original dispatch
+fixtures; no commercial SIMION run or new local-field/flight qualification follows.
+
 The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.
