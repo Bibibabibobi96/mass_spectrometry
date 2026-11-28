@@ -4,6 +4,16 @@ import re
 from typing import Any
 
 
+IDEAL_MATRIX_DISTRIBUTIONS = (
+    ("all", 0.5, 0.5, 0.5, 0.4), ("z_only", 0.0, 0.0, 0.5, 0.0),
+    ("xy_only", 0.5, 0.5, 0.0, 0.0), ("energy_only", 0.0, 0.0, 0.0, 0.4),
+)
+IDEAL_MATRIX_MODES = (("actual", 0, 0, 0), ("ideal_accel", 1, 0, 0), ("ideal_stage1", 0, 1, 0),
+                      ("ideal_stage2", 0, 0, 1), ("ideal_reflectron", 0, 1, 1), ("ideal_all", 1, 1, 1))
+IDEAL_MATRIX_CASES = tuple((distribution, mode, flags)
+    for distribution, *_ in IDEAL_MATRIX_DISTRIBUTIONS for mode, *flags in IDEAL_MATRIX_MODES)
+
+
 def resolve_field_selector(selector: str) -> dict[str, int]:
     """Project one declared regional Ez selector to the existing SIMION flags."""
     flags = dict(A=0, D=0, S1=0, S2=0)

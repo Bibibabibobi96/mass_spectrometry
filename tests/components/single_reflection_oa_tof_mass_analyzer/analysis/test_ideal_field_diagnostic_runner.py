@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -170,235 +169,10 @@ class DiagnosticInputTests(unittest.TestCase):
                 self.assertEqual(before, {p: p.read_bytes() for p in before})
 
 
+
+
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell required')
-class DiagnosticRunnerTests(unittest.TestCase):
-    def fixture(self, root: Path):
-        repo = root/'repo'
-        project = repo/'projects'/PROJECT_ID
-        script = repo/'src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1'
-        body = (PROJECT.parents[1]/'backends/simion/resources/run_ideal_field_diagnostic.ps1').read_text(encoding='utf-8')
-        write(script, body)
-        write(repo/'src/msplatform/execution/resources/workspace_paths.ps1', r'''
-function Resolve-WorkspacePaths {param($SourceRoot,$ArtifactRoot,$ExecutionRoot,$HostResourceStatePath,$FrozenContext,$Python)
- return @{source_root=$SourceRoot;artifact_root=$(if($ArtifactRoot){$ArtifactRoot}else{$env:MASS_SPECTROMETRY_ARTIFACT_ROOT});
- execution_root=$([IO.Path]::GetFullPath($(if($ExecutionRoot){$ExecutionRoot}else{$env:MASS_SPECTROMETRY_EXECUTION_ROOT})));
- host_resource_state_path=$(if($HostResourceStatePath){$HostResourceStatePath}else{$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH})}
-}
-function Resolve-RunArtifactRoot {param($ArtifactRoot,$OwnerKind,$OwnerId,$Python) return (Join-Path $ArtifactRoot "components/$OwnerId")}
-''')
-        write(repo/'src/msplatform/execution/resources/host_execution_lease.ps1', r'''
-function Enter-HostExecutionLease {param($Role,$Stage,$StatePath) if($StatePath-cne$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH){throw 'Host state differs'};Add-Content $env:DIAGNOSTIC_TRACE "lease:$Role";return @{role=$Role}}
-function Exit-HostExecutionLease {param($Lease)}
-function Update-HostResourceStage {param($Lease,$Stage,$Budget,$RetainedMemoryBytes) return $Lease}
-function Get-HostResourceBudget {param($Role,$Stage) return @{}}
-''')
-        write(repo/'src/msplatform/execution/resources/run_artifact_support.ps1', r'''
-. (Join-Path $PSScriptRoot 'host_execution_lease.ps1')
-$publicAst=[Management.Automation.Language.Parser]::ParseFile($env:DIAGNOSTIC_PUBLIC_SUPPORT,[ref]$null,[ref]$null)
-foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment','Write-RunJson')){
- $node=$publicAst.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)
- Invoke-Expression $node.Extent.Text
-}
-function New-RunPackage {param($Python,$RepoRoot,$ArtifactRoot,$RunId,$Project,$Mode,$Software,$RetentionClass,$RetentionReason,$AdditionalDirectories,$PathContext,[switch]$RetentionContractEnabled,[switch]$CapacityLedgerLifecycleEnabled)
- if($null-eq$PathContext-or$ArtifactRoot-cne(Join-Path $PathContext.artifact_root ('components/'+$Project))){throw 'Package roots differ'}
- $run=Join-Path $ArtifactRoot "runs/$RunId";foreach($name in @('inputs','results','logs','simion')){New-Item -ItemType Directory (Join-Path $run $name) -Force|Out-Null}
- $config=Join-Path $run 'run_config.json';Write-RunJson -Path $config -Value @{schema_version=2;run_id=$RunId;project=$Project;mode=$Mode;paths=$PathContext;package_sentinel='keep';artifact_retention=@{policy_version=1;class=$RetentionClass;reason=$RetentionReason};capacity_ledger_lifecycle=@{artifact_root=$PathContext.artifact_root}}
- return @{artifact_run_dir=$run;input_dir=(Join-Path $run 'inputs');result_dir=(Join-Path $run 'results');log_dir=(Join-Path $run 'logs');run_config=$config}
-}
-function New-RunExecutionAlias {param($TargetDirectory,$AdditionalDirectories,$ExpectedExecutionRelativePaths,$ExecutionRoot) if($ExecutionRoot-cne$env:MASS_SPECTROMETRY_EXECUTION_ROOT){throw 'Execution root differs'};return @{execution_alias=$TargetDirectory}}
-function Remove-RunExecutionAlias {param($ExecutionAlias,$TargetDirectory)}
-function Write-TerminalRunRecord {param($RunDir,$Status,$Reason,$RepoRoot,$Python,$SummaryRole) Add-Content $env:DIAGNOSTIC_TRACE "failed:$Reason"}
-function Enter-RunTerminalConsumptionGuard {param($RunDirectory) Add-Content $env:DIAGNOSTIC_TRACE 'source_guard';$guard=[pscustomobject]@{};$guard|Add-Member ScriptMethod Dispose {};return $guard}
-function Start-Process {param($FilePath,$ArgumentList,$WorkingDirectory,$RedirectStandardOutput,$RedirectStandardError,[switch]$NoNewWindow,[switch]$Wait,[switch]$PassThru) Add-Content $env:DIAGNOSTIC_TRACE 'native_fly';'inert'|Set-Content $RedirectStandardOutput;''|Set-Content $RedirectStandardError;return @{ExitCode=0}}
-''')
-        lifecycle = (PROJECT.parents[1]/'workflows/resources/oatof_lifecycle_preflight.ps1').read_text(encoding='utf-8')
-        readable_guard = lifecycle[:lifecycle.index('function New-OaTofFormalSimionRuntime')]
-        write(project/'config/project.json', json.dumps({
-            'schema_version': 2,
-            'project_id': PROJECT_ID,
-            'asset_references': {'identity_contract': 'config/formal_assets.json'},
-        }))
-        write(repo/'src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1', readable_guard + r'''
-function New-OaTofFormalSimionRuntime {param($ProjectRoot,$ArtifactRoot,$PythonExe,$Destination,$Receipt)
- Add-Content $env:DIAGNOSTIC_TRACE 'prepare_runtime';New-Item -ItemType Directory $Destination -Force|Out-Null;'inert'|Set-Content (Join-Path $Destination 'oatof_ideal_grounded.iob');'{}'|Set-Content $Receipt;return $Destination
-}
-function Remove-OaTofFormalSimionRuntime {param($ArtifactRoot,$RuntimeRoot) Add-Content $env:DIAGNOSTIC_TRACE 'remove_runtime'}
-''')
-        write(repo/'src/msplatform/workflows/resources/verify_geometry_contract.ps1', r'''
-param($PreparedRuntime,$SimionExe,$RuntimeReportPath)
-if(-not$PreparedRuntime-or-not(Test-Path (Join-Path $PreparedRuntime 'oatof_ideal_grounded.iob'))){throw 'validation used another runtime'}
-Add-Content $env:DIAGNOSTIC_TRACE 'validate_actual_runtime';'STATUS=PASS'|Set-Content $RuntimeReportPath
-''')
-        write(script.parent/'generate_comsol_consistent_particles.ps1', r'''
-param($N,$Seed,$HalfWidthXmm,$HalfWidthYmm,$HalfWidthZmm,$EnergyStdEv,$Output,[switch]$AllowNonstandardDiagnosticCount)
-Add-Content $env:DIAGNOSTIC_TRACE 'generate_ion';'inert'|Set-Content $Output
-''')
-        write(script.parent/'analyze_ideal_field_log.ps1', r'''
-param($Log,$IonFile,$Mode,$Distribution,$ParticleCsv)
-if(-not(Test-Path $Log)-or-not(Test-Path $IonFile)){throw 'actual consumed records missing'}
-'inert'|Set-Content $ParticleCsv
-return [pscustomobject]@{Distribution=$Distribution;Mode=$Mode;Emitted=2;Hit=0;EfficiencyPct=0;MeanTofUs=$null;StdTofNs=$null;GaussianProxyFwhmTofNs=$null;GaussianProxyTimeEquivalentResolution=$null;MaxCrossingRadiusMm=$null}
-''')
-        for name in ('artifact_naming.py',):
-            write(repo/'common/contracts'/name, '# inert outer lifecycle adapter\n')
-        return script, repo
-
-    def environment(self, root: Path, trace: Path):
-        return dict(os.environ, DIAGNOSTIC_TRACE=str(trace),
-                    SIMULATION_PYTHON_EXE=sys.executable,
-                    DIAGNOSTIC_PUBLIC_SUPPORT=str(ROOT/'src/msplatform/execution/resources/run_artifact_support.ps1'),
-                    MASS_SPECTROMETRY_ARTIFACT_ROOT=str(root/'artifacts'),
-                    MASS_SPECTROMETRY_EXECUTION_ROOT=str(root/'configured-execution'),
-                    MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root/'configured-host.sqlite3'))
-
-    def test_sweep_restores_parent_host_context_on_rejected_selector(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            _, repo = self.fixture(root)
-            script = repo/'src/msplatform/workflows/resources/run_field_idealization_sweep.ps1'
-            write(script, (ROOT/'src/msplatform/workflows/resources/run_field_idealization_sweep.ps1').read_text(encoding='utf-8'))
-            lease = repo/'src/msplatform/execution/resources/host_execution_lease.ps1'
-            with lease.open('a', encoding='utf-8') as stream:
-                stream.write("\n$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON='fixture-mutated'\n")
-            invalid = root/'invalid.json'
-            write(invalid, json.dumps({'cases': [{'id': 'bad', 'selector': 'ideal:stage1.ex'}]}))
-            wrapper = root/'wrapper.ps1'
-            write(wrapper, r'''
-param($Entry,$Workspace,$Artifact,$Science,$CaseConfig)
-$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON='parent-value'
-$caught=$false
-try { & $Entry -WorkspaceRoot $Workspace -ArtifactRootPath $Artifact -ScienceRoot $Science -CaseConfig $CaseConfig -ValidateConfigOnly }
-catch { $caught=$_.Exception.Message -match 'supports composable Ez only' }
-if(-not$caught){throw 'invalid selector was not rejected'}
-if($env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON-cne'parent-value'){throw 'host context was not restored'}
-''')
-            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(wrapper), str(script), str(repo),
-                str(root/'artifacts'), str(repo/'projects'/PROJECT_ID), str(invalid)], cwd=root,
-                timeout=30, env=self.environment(root, root/'trace.txt'), capture_output=True,
-                text=True, encoding='utf-8', errors='replace')
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-
-    def test_analyze_only_never_admits_simion_prepares_runtime_or_generates_particles(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            script, repo = self.fixture(root)
-            source = source_fixture(root)
-            write(repo/'projects'/PROJECT_ID/'config/project.json', json.dumps({'lifecycle_status': 'formal_revalidation_pending'}))
-            trace = root/'trace.txt'
-            env = self.environment(root, trace)
-            run_id = '20261030_120100__analysis__python__diagnostic-fixture'
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(script),'-AnalyzeOnly',
-                '-WorkspaceRoot',str(repo),'-ArtifactRootPath',str(root/'artifacts'),
-                '-SourceRunPath',str(source),'-RunId',run_id,'-SimionExe',str(root/'missing_simion.exe')],
-                cwd=ROOT, timeout=120, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            self.assertEqual(trace.read_text(encoding="utf-8-sig").splitlines(), ['lease:GATE','source_guard'])
-            run = root/'artifacts/components'/PROJECT_ID/'runs'/run_id
-            config = json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))
-            self.assertEqual((config['particles'], config['seed']), (2, 17))
-            self.assertTrue(config['analysis_only'])
-            self.assertEqual(config['package_sentinel'], 'keep')
-            self.assertEqual(config['paths']['artifact_root'], str(root/'artifacts'))
-            self.assertEqual(config['paths']['host_resource_state_path'], str(root/'configured-host.sqlite3'))
-            self.assertEqual(json.loads((run/'summary.json').read_text(encoding='utf-8-sig'))['cases'], 24)
-            self.assertFalse((root/'artifacts/components'/PROJECT_ID/'formal').exists())
-            self.assertFalse(list(run.rglob('*.pa*')))
-
-    def test_analyze_only_missing_bound_record_reports_stable_reason_and_no_native(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            script, repo = self.fixture(root)
-            source = source_fixture(root)
-            (source/'logs'/f'{CASES[0]}.log').unlink()
-            trace = root/'trace.txt'
-            run_id = '20261030_120400__analysis__python__diagnostic-missing'
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(script),'-AnalyzeOnly',
-                '-WorkspaceRoot',str(repo),'-ArtifactRootPath',str(root/'artifacts'),
-                '-SourceRunPath',str(source),'-RunId',run_id], cwd=ROOT, timeout=60,
-                env=self.environment(root, trace),
-                capture_output=True, text=True, encoding='utf-8', errors='replace')
-            self.assertNotEqual(result.returncode, 0)
-            events = trace.read_text(encoding='utf-8-sig').splitlines()
-            self.assertTrue(any('ACTION=provide_complete_manifest_bound' in event for event in events))
-            self.assertNotIn('lease:SIMION', events)
-            self.assertNotIn('native_fly', events)
-            self.assertNotIn('prepare_runtime', events)
-            error_log = root/'artifacts/components'/PROJECT_ID/'runs'/run_id/'logs/analysis_source_validation.stderr.log'
-            details = error_log.read_text(encoding='utf-8-sig')
-            self.assertIn('ACTION=provide_complete_manifest_bound', details)
-            self.assertIn(CASES[0]+'.log', details)
-
-    def test_normal_run_prepares_and_validates_only_actual_runtime_once(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            script, repo = self.fixture(root)
-            trace = root/'trace.txt'
-            env = self.environment(root, trace)
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(script),'-N','2',
-                '-WorkspaceRoot',str(repo),'-ArtifactRootPath',str(root/'artifacts'),
-                '-ScienceRoot',str(repo/'projects'/PROJECT_ID),
-                '-RunId','20261030_120200__test__simion__diagnostic-fixture'],
-                cwd=ROOT, timeout=120, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            events = trace.read_text(encoding="utf-8-sig").splitlines()
-            self.assertEqual(events.count('prepare_runtime'), 1)
-            self.assertEqual(events.count('validate_actual_runtime'), 1)
-            self.assertEqual(events.count('generate_ion'), 4)
-            self.assertEqual(events.count('native_fly'), 24)
-
-    def test_nondefault_workspace_context_survives_publication_and_caller_environment_restores(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            script, repo = self.fixture(root)
-            source = source_fixture(root)
-            before = {p: p.read_bytes() for p in source.rglob('*') if p.is_file()}
-            trace = root/'trace.txt'
-            environment = self.environment(root, trace)
-            environment['MASS_SPECTROMETRY_ARTIFACT_ROOT'] = str(root/'unused/../separate-data')
-            environment['MASS_SPECTROMETRY_EXECUTION_ROOT'] = str(root/'unused/../short-execution')
-            wrapper = root/'invoke.ps1'
-            write(wrapper, r'''param($Entry,$Source,$RunId,$Workspace,$ArtifactRoot)
-$ErrorActionPreference='Stop'
-$names=@('SIMULATION_PYTHON_EXE','MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXECUTION_ROOT','MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH')
-$before=@{};foreach($name in $names){$before[$name]=[Environment]::GetEnvironmentVariable($name)}
-& $Entry -AnalyzeOnly -SourceRunPath $Source -RunId $RunId -WorkspaceRoot $Workspace -ArtifactRootPath $ArtifactRoot
-foreach($name in $names){if([Environment]::GetEnvironmentVariable($name)-cne$before[$name]){throw 'Caller environment was not restored'}}
-''')
-            run_id = '20261030_120500__analysis__python__diagnostic-context'
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(wrapper),str(script),str(source),run_id,
-                str(repo),str(root/'separate-data')],
-                cwd=root, timeout=60, env=environment, capture_output=True, text=True, encoding='utf-8', errors='replace')
-            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            run = root/'separate-data/components'/PROJECT_ID/'runs'/run_id
-            config = json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))
-            self.assertEqual(config['package_sentinel'], 'keep')
-            self.assertEqual(config['paths']['artifact_root'], str(root/'separate-data'))
-            self.assertEqual(config['paths']['execution_root'], str(root/'short-execution'))
-            self.assertEqual(config['paths']['source_root'], str(repo))
-            self.assertEqual(config['capacity_ledger_lifecycle']['artifact_root'], config['paths']['artifact_root'])
-            self.assertFalse((root/'artifacts').exists())
-            self.assertEqual(before, {p: p.read_bytes() for p in before})
-
-    def test_normal_pending_formal_assets_reject_before_runtime_or_native(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            script, repo = self.fixture(root)
-            write(repo/'projects'/PROJECT_ID/'config/project.json', json.dumps({
-                'schema_version': 1, 'lifecycle_status': 'formal_revalidation_pending',
-            }))
-            trace = root/'trace.txt'
-            result = subprocess.run(['pwsh','-NoProfile','-File',str(script),'-N','2',
-                '-WorkspaceRoot',str(repo),'-ArtifactRootPath',str(root/'artifacts'),
-                '-ScienceRoot',str(repo/'projects'/PROJECT_ID),
-                '-RunId','20261030_120300__test__simion__diagnostic-pending'],
-                cwd=ROOT, timeout=60, env=self.environment(root, trace),
-                capture_output=True, text=True, encoding='utf-8', errors='replace')
-            self.assertNotEqual(result.returncode, 0)
-            events = trace.read_text(encoding='utf-8-sig').splitlines()
-            self.assertTrue(any('FORMAL_REVALIDATION_REQUIRED' in event for event in events))
-            for action in ('prepare_runtime', 'validate_actual_runtime', 'generate_ion', 'native_fly'):
-                self.assertNotIn(action, events)
-
+class PreparedGeometryContractTests(unittest.TestCase):
     def test_prepared_geometry_branch_uses_frozen_runtime_and_default_retains_formal_qualification(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -428,7 +202,7 @@ $global:LASTEXITCODE=0
                        '-SimionExe',str(native),'-RuntimeReportPath',str(root/'report.txt')]
             result = subprocess.run(command, cwd=ROOT, timeout=120, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-            self.assertEqual(trace.read_text(encoding="utf-8-sig").splitlines(), ['verify_saved_iob','verify_actual_fields'])
+            self.assertEqual(trace.read_text(encoding='utf-8-sig').splitlines(), ['verify_saved_iob','verify_actual_fields'])
             self.assertIn('PREPARED_RUNTIME_GEOMETRY=PASS', result.stdout)
             result = subprocess.run(command, cwd=ROOT, timeout=120, env=dict(env, DIAGNOSTIC_FAIL_NATIVE='1'), capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertNotEqual(result.returncode, 0)

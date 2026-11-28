@@ -189,9 +189,8 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
         self.assertEqual(output.count("TEST_LEASE_ENTER=SIMION"), 1, output)
         self.assertEqual(output.count("TEST_LEASE_EXIT=SIMION"), 1, output)
 
-    def test_retired_and_active_flight_entrypoints_preserve_lease_boundaries(self) -> None:
+    def test_active_sweep_entrypoint_preserves_lease_boundaries(self) -> None:
         cases = (
-            ("simion/workbench/run_ideal_field_diagnostic.ps1", ["-AnalyzeOnly", "-SourceRunPath", "fixture-source"], "GATE"),
             ("workflows/field_idealization/run_field_idealization_sweep.ps1", [], "SIMION"),
             ("workflows/field_idealization/run_field_idealization_sweep.ps1", ["-ValidateConfigOnly"], "GATE"),
         )
@@ -370,7 +369,6 @@ foreach($nested in @($false,$true)) {
 
     def test_direct_flights_have_stage_boundaries_and_builder_marks_real_refine(self) -> None:
         for relative in ("simion/workbench/run_parameterized_geometry_smoke.ps1",
-                         "simion/workbench/run_ideal_field_diagnostic.ps1",
                          "workflows/field_idealization/run_field_idealization_sweep.ps1"):
             with self.subTest(entry=relative):
                 source = (PROJECT.parents[3] / _entry_relative(relative)).read_text(encoding="utf-8")

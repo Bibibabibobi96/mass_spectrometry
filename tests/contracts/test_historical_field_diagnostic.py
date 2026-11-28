@@ -8,8 +8,12 @@ from unittest.mock import patch
 from msplatform.backends.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.historical_field_diagnostic import analyze_recorded_field_sweep
-from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_field_diagnostic_runner import sweep_source_fixture
+from msplatform.workflows.historical_field_diagnostic import (
+    analyze_recorded_field_sweep, analyze_recorded_ideal_field_matrix,
+)
+from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_ideal_field_diagnostic_runner import (
+    CASES, source_fixture, sweep_source_fixture,
+)
 
 
 def sealed_sweep(root):
@@ -26,6 +30,49 @@ def sealed_sweep(root):
 
 @unittest.skipUnless(__import__('os').name == 'nt', 'Windows historical OS guard required')
 class HistoricalFieldDiagnosticTests(unittest.TestCase):
+    def test_matrix_24_cases_use_their_own_mother_cohorts_and_store_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = source_fixture(root)
+            outputs = []
+            for case in CASES:
+                log = source/'logs'/f'{case}.log'
+                log.write_text('TRACE: detector_crossing ion=1 t=2 x=1 y=2 z=3 r=1 zmax=4\n'
+                               'TRACE: detector_crossing ion=2 t=3 x=1 y=2 z=3 r=2 zmax=4\n', encoding='utf8')
+                outputs.append(log)
+            outputs.extend(source/'simion'/f'ions_{name}_N2.ion' for name in ('all','z_only','xy_only','energy_only'))
+            (source/'run_manifest.json').unlink()
+            publish_run_manifest(source/'run_config.json', 'success', output_paths=outputs, retention_api=retention_api)
+            before = {path: path.read_bytes() for path in source.rglob('*') if path.is_file()}
+            store = ArtifactStore(root/'matrix-store')
+            result = analyze_recorded_ideal_field_matrix(source_manifest=source/'run_manifest.json',
+                artifact_store=store, budget_bytes=16*1024*1024)
+            self.assertEqual(result['cases'], 24)
+            run = store.inspect_run(result['store_run_id'])
+            summary = json.loads((run/'summary.json').read_text(encoding='utf8'))
+            self.assertEqual((summary['particle_count'], summary['seed']), (2, 17))
+            self.assertTrue(summary['analysis_only'])
+            import csv
+            with (run/'results/ideal_field_matrix_summary.csv').open(encoding='utf8', newline='') as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 24)
+            self.assertEqual({row['Distribution'] for row in rows}, {'all','z_only','xy_only','energy_only'})
+            self.assertTrue(all(row['Emitted'] == '2' and row['Hit'] == '2' for row in rows))
+            self.assertEqual(before, {path: path.read_bytes() for path in before})
+            self.assertFalse(list(run.rglob('*.pa*')))
+
+    def test_matrix_missing_case_fails_without_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = source_fixture(root)
+            (source/'logs'/f'{CASES[0]}.log').unlink()
+            store = ArtifactStore(root/'matrix-store')
+            with self.assertRaises((ValueError, FileNotFoundError)):
+                analyze_recorded_ideal_field_matrix(source_manifest=source/'run_manifest.json',
+                    artifact_store=store, budget_bytes=16*1024*1024)
+            with store._db() as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
+
     def test_store_cold_read_same_cohort_zero_hit_and_source_immutable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

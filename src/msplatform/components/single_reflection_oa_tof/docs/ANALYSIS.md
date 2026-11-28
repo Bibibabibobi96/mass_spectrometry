@@ -213,7 +213,9 @@ ID解析统一在`msplatform.results.single_reflection_particle_table`：CSV仅�
 
 ## 自动理想场比较
 
-旧的区域 Ez 方法诊断现由安装资源 `msplatform/workflows/resources/run_field_idealization_sweep.ps1` 承载，显式提供 `WorkspaceRoot`、`ArtifactRootPath` 和 `ScienceRoot`；`-ValidateConfigOnly` 只检查选择器，不启动 SIMION。选择器支持声明的区域 Ez，拒绝 Ex/Ey；此路径的原生飞行与新的公共生命周期接线尚未在本次迁移中验收，不能由配置检查推断成功。原正式资产与历史数据仍按原 manifest 认证。
+旧的区域 Ez 方法诊断现由安装资源 `msplatform/workflows/resources/run_field_idealization_sweep.ps1` 承载，显式提供 `WorkspaceRoot`、`ArtifactRootPath` 和 `ScienceRoot`；`-ValidateConfigOnly` 只检查选择器，不启动 SIMION。选择器支持声明的区域 Ez，拒绝 Ex/Ey；此路径的原生飞行与新的公共生命周期接线尚未在本次迁移中验收，不能由配置检查推断成功。原正式资产与历史数据仍按原 manifest 认证。当前native Recipe的particle-data collection和split assembly合同尚未证明与该reader等价，因此本入口保留。
+
+24-case局部理想场矩阵的正常运行由`msplatform.workflows.ideal_field_diagnostic`经ArtifactStore执行，保留四种母群和原六组全理想开关；成功封存来源的AnalyzeOnly由`msplatform.workflows.historical_field_diagnostic`读取24份日志及对应4份ION并发布Store分析，不启动SIMION。两者均不授予Formal资格。
 
 The three solver-free scientific roles use the sole installed
 `msplatform.workflows.oa_tof_design.source_comparison` entry. Select the scientific

@@ -48,6 +48,8 @@ installed-path探针直接验证`store_execution`和radial Store入口；已删�
 
 2026-11-29：Formal cross-solver诊断的profile-backed saved-asset导出和比较改由`msplatform.workflows.oa_formal_diagnostics`经ArtifactStore拥有。原3个COMSOL saved-MPH导出、2个SIMION导出、粒子配对和3个比较器保持；Formal/source由原只读guard保护，PowerShell只运输显式Store、HostContext和预算。软件fixture实际运行3个比较器并核对Store身份和父字节，未启动商业COMSOL/SIMION。
 
+2026-11-29：正常24-case理想场矩阵由`ideal_field_diagnostic`经Store拥有，AnalyzeOnly由扩展后的`historical_field_diagnostic`读取原24份日志和4份ION发布；旧PowerShell私有run-package、直接Start-Process和手工manifest退出。正常原生argv、母群、几何验证、24份CSV及Gaussian proxy保持。9项历史/正常Store行为测试通过，另有正常产物→AnalyzeOnly闭环定向复验通过；均为软件原生夹具，未运行商业SIMION。区域Ez sweep因Recipe particle-data/split-assembly与旧detector-census reader尚未证明等价而保留，未删除活跃入口。
+
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real
 host/freezer entrypoint regressions passed in 28.144 seconds, including bound
@@ -286,7 +288,7 @@ Paper 1 专用研究准备API的归属与退出条件见[分析说明](ANALYSIS.
 
 ## 历史场理想化 sweep 分析
 
-安装包的 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 接受成功封存的原 sweep `run_manifest.json`、显式 ArtifactStore 和预算。它在原 OS 只读持权下认证冻结 case、同一 ION 母群与各 case 日志，使用现有 detector census 分析并发布可重读结果；manifest、run_config 和消费记录原字节随新结果归档。失败或中断源不会被当作完整 sweep；0 hit 的不可用统计与无法从记录证明的原求解耗时保持 null。不启动商业软件、不重采样，不产生新科学资格。旧 normal sweep 向公共 Study 的迁移仍在进行中。
+安装包的 `msplatform.workflows.historical_field_diagnostic.analyze_recorded_field_sweep` 接受成功封存的原 sweep `run_manifest.json`、显式 ArtifactStore 和预算。它在原 OS 只读持权下认证冻结 case、同一 ION 母群与各 case 日志，使用现有 detector census 分析并发布可重读结果；manifest、run_config 和消费记录原字节随新结果归档。失败或中断源不会被当作完整 sweep；0 hit 的不可用统计与无法从记录证明的原求解耗时保持 null。不启动商业软件、不重采样，不产生新科学资格。旧 normal sweep 尚未退役：当前native Recipe `field_interventions`发布canonical particle-data collection并要求split OA/TOF assembly，旧sweep reader消费单母群detector-census CSV；两者结果身份与reader合同尚未证明等价，不能用24-case矩阵测试替代。旧入口和ValidateConfigOnly因此保留，商业native资格不变。
 
 ## 历史质谱分析及旧执行退役
 
@@ -1326,20 +1328,11 @@ JSON/Lua；相关安装和软件夹具曾通过。旧公共响应适配曾完成
 
 ## 局部理想场诊断与重分析
 
-`simion/workbench/run_ideal_field_diagnostic.ps1`的正常运行只准备一次实际消费的隔离SIMION runtime，
-并通过`verify_geometry_contract.ps1 -PreparedRuntime`核对该runtime的IOB、Program、几何、优先级与场；
-使用其自带冻结resolved合同，不先物化另一份验证副本。正常物化前仍执行既有Formal可读性guard，`formal_revalidation_pending`提前拒绝；局部runtime核对不授予Formal资格。完整CAD、COMSOL与历史Formal资格仍由
-`workflows/formal_reference/verify_geometry_contract.ps1`默认显式入口验证，不是局部诊断前置。
+`simion/workbench/run_ideal_field_diagnostic.ps1`现只运输显式Store、HostContext和预算。正常运行由`msplatform.workflows.ideal_field_diagnostic`经ArtifactStore管理，只准备一次实际消费的隔离SIMION runtime，并通过`verify_geometry_contract.ps1 -PreparedRuntime`核对该runtime的IOB、Program、几何、优先级与场。四种.NET随机母群、六个原生开关组合、24次SIMION argv、detector census、粒子CSV和Gaussian proxy定义保持；`formal_revalidation_pending`仍在物化前拒绝。局部runtime核对不授予Formal资格。完整CAD、COMSOL与历史Formal资格仍由`workflows/formal_reference/verify_geometry_contract.ps1`默认显式入口验证。
 
-重分析使用原入口的`-AnalyzeOnly -SourceRunPath <已封存诊断run> -RunId <新analysis ID>`。
-它在公共终态消费guard内按父manifest的consumer projection核对并冻结实际24份日志、4份ION及父控制，
-继承父N和seed，只做日志分析与新结果发布；不生成ION、不准入SIMION、不物化PA，
-也不要求未消费的当前Formal、CAD、MPH或SIMION安装存在。缺日志或源身份不匹配明确失败。
-这两条路径都不重新授予Formal资格；分析沿既有出生相对时钟、母群和Gaussian proxy定义。
+重分析使用原入口的`-AnalyzeOnly -SourceRunPath <成功封存诊断run> -StoreRoot <Store> -ReserveBytes <预算>`，由`msplatform.workflows.historical_field_diagnostic.analyze_recorded_ideal_field_matrix`发布新Store run。它在历史只读guard内按父manifest核对并冻结实际24份日志、4份ION及父控制，继承父N和seed，只做日志分析；不生成ION、不准入SIMION、不物化PA，也不要求当前Formal、CAD、MPH或SIMION安装存在。缺日志或源身份不匹配明确失败。两条路径都不重新授予Formal资格；分析沿既有出生相对时钟、母群和Gaussian proxy定义。
 
-`mass_spectrum_candidate`仅把原纯几何新鲜度移到正常新run的实际prepare：原Formal可读guard先执行，pending仍拒绝；guard允许后冻结原纯resolver及实际输入并检查同snapshot的resolved。Resume／ReanalyzeOnly继续消费该run记录的冻结输入，不重新绑定今天baseline。未调用sync、跨求解器资格、GUI或CAD，也未解锁Formal；本次软件回归不能替代该入口缺少的科学验收。
-
-两个入口的新run沿公共workspace resolver选择根，并向原NewRunPackage传同一PathContext；原生别名显式使用该冻结执行根，嵌套调用沿同一主机状态，退出后恢复调用者环境。科学结果合并进原包配置，保留paths、schema、容量owner与其它公共字段。质量谱续跑只接受原run记录的完整paths及匹配的run/root/容量身份；较早记录缺少这些证据时明确阻断并给下一动作，不以今日默认补造旧根。
+`mass_spectrum_candidate`仅把原纯几何新鲜度移到正常新run的实际prepare：原Formal可读guard先执行，pending仍拒绝；guard允许后冻结原纯resolver及实际输入并检查同snapshot的resolved。Resume／ReanalyzeOnly继续消费该run记录的冻结输入，不重新绑定今天baseline。未调用sync、跨求解器资格、GUI或CAD，也未解锁Formal；本次软件回归不能替代该入口缺少的科学验收。其新run仍沿公共workspace resolver和原NewRunPackage传递同一PathContext，科学结果合并进原包配置；本条不适用于已迁入Store的理想场矩阵。
 
 质量谱封存记录的后继分析与恢复，见[质量谱封存记录重分析](#质量谱封存记录重分析)。
 

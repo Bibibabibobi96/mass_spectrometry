@@ -134,20 +134,21 @@ for name in ("msplatform.backends.simion.formal_runtime", "msplatform.workflows.
         root = Path(__file__).resolve().parents[4]
         workflows = root / "src/msplatform/workflows/resources"
         scripts = {
-            "ideal": root / "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1",
             "geometry": workflows / "verify_geometry_contract.ps1",
             "stable": workflows / "verify_stable_entry.ps1",
-            "diagnostics": workflows / "run_cross_solver_diagnostics.ps1",
         }
         combined = "\n".join(path.read_text(encoding="utf-8") for path in scripts.values())
         self.assertNotIn("-WorkingDirectory $formalSimion", combined)
         self.assertNotIn("-WorkingDirectory $formalDir", combined)
         self.assertNotIn("Push-Location $formalDir", combined)
-        for name in ("ideal", "geometry", "stable", "diagnostics"):
+        for name in ("geometry", "stable"):
             self.assertIn(
                 "New-OaTofFormalSimionRuntime",
                 scripts[name].read_text(encoding="utf-8"),
             )
+        for name in ("ideal_field_diagnostic.py", "oa_formal_diagnostics.py"):
+            source = (root / "src/msplatform/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("stage_verified_simion_runtime", source)
 
 
 if __name__ == "__main__":

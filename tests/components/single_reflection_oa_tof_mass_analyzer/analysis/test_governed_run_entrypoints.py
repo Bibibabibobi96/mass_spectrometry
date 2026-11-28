@@ -21,8 +21,6 @@ def entry_source(relative: str) -> Path:
 class GovernedRunEntrypointTests(unittest.TestCase):
     def test_governed_oa_artifact_entrypoints_use_registered_run_packages(self):
         entries = {
-            "workflows/cross_solver_diagnostics/run_cross_solver_diagnostics.ps1": "solver_review",
-            "simion/workbench/run_ideal_field_diagnostic.ps1": "solver_review",
             "workflows/field_idealization/run_field_idealization_sweep.ps1": "compact",
         }
         for relative, retention_class in entries.items():
@@ -33,13 +31,6 @@ class GovernedRunEntrypointTests(unittest.TestCase):
                 self.assertIn("-CapacityLedgerLifecycleEnabled", source)
                 self.assertIn(f"-RetentionClass {retention_class}", source)
                 self.assertNotIn("Initialize-RunRecord", source)
-                if relative not in ("simion/workbench/run_ideal_field_diagnostic.ps1",
-                                    "workflows/field_idealization/run_field_idealization_sweep.ps1"):
-                    self.assertIn("artifact_retention", source)
-                    self.assertIn("capacity_ledger_lifecycle", source)
-                # Ideal diagnostics now retain these fields by merging the existing public package.
-                # Its actual normal-entrypoint test checks retained paths/capacity/sentinel values;
-                # the public New-RunPackage/retention/lifecycle switches above remain required here.
 
     def test_installed_entrypoints_require_explicit_roots_without_checkout_fallbacks(self):
         public_entries = (
@@ -65,7 +56,6 @@ class GovernedRunEntrypointTests(unittest.TestCase):
 
     def test_public_output_directory_overrides_are_canonical_run_paths(self):
         for relative in (
-            "simion/workbench/run_ideal_field_diagnostic.ps1",
             "workflows/field_idealization/run_field_idealization_sweep.ps1",
         ):
             with self.subTest(entry=relative):
