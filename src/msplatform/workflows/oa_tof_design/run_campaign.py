@@ -16,6 +16,8 @@ from msplatform.workflows.oa_candidate.run_candidate import (
     execute_request,
     validate_candidate_runtime,
 )
+from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+from msplatform.storage import ArtifactStore
 
 
 def main() -> None:
@@ -29,6 +31,10 @@ def main() -> None:
     parser.add_argument("--campaign-run-id")
     parser.add_argument("--artifact-root", type=Path, required=True)
     parser.add_argument("--science-root", type=Path, required=True)
+    parser.add_argument("--store-root", type=Path,
+                        help="Independent ArtifactStore for new Candidate children; required for execution")
+    parser.add_argument("--host-context", type=Path,
+                        help="Managed ExecutionContext JSON; required for execution")
     parser.add_argument("--simion-exe", type=Path)
     args = parser.parse_args()
 
@@ -48,8 +54,8 @@ def main() -> None:
         return
     if not args.campaign_run_id:
         parser.error("execution requires --campaign-run-id")
-    if args.simion_exe is None:
-        parser.error("execution requires --simion-exe")
+    if args.simion_exe is None or args.store_root is None or args.host_context is None:
+        parser.error("execution requires --simion-exe, --store-root and --host-context")
 
     # Machine/runtime evidence is intentionally outside CI artifacts. Validate it
     # before execute_campaign is allowed to allocate campaign or child evidence.
@@ -61,7 +67,9 @@ def main() -> None:
         run_all=args.all,
         artifact_root=args.artifact_root,
         science_root=args.science_root,
-        candidate_executor=partial(execute_request, simion_executable=args.simion_exe),
+        candidate_executor=partial(execute_request, simion_executable=args.simion_exe,
+            artifact_store=ArtifactStore(args.store_root),
+            context=execution_context_from_record(args.host_context)),
     )
     print(
         f"OATOF_CAMPAIGN={summary['status'].upper()} "

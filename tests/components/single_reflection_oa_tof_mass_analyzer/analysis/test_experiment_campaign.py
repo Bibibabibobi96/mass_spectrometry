@@ -240,6 +240,47 @@ class ExperimentCampaignTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(completed.stdout)["status"], "retired")
 
+    def test_execution_entry_supplies_store_context_and_rejects_missing_execution_paths(self):
+        from msplatform.execution.resources import resource_path
+        from msplatform.workflows.oa_tof_design import run_campaign as entry
+
+        with authorized_campaign_fixture() as (campaign_path, _), tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = campaign_path.read_bytes()
+            host = root / "host.json"
+            host.write_text(json.dumps({"workspace": str(root), "python_executable": sys.executable,
+                "host_state_path": str(root / "host.sqlite3"),
+                "policy_path": str(resource_path("host_resource_policy.json"))}), encoding="utf-8")
+            argv = ["run_campaign", "--campaign", str(campaign_path), "--all",
+                "--campaign-run-id", "20261129_120000__test__cross__campaign-store-entry",
+                "--artifact-root", str(root / "component-artifacts"), "--science-root", str(REPO_ROOT),
+                "--simion-exe", sys.executable, "--store-root", str(root / "store"),
+                "--host-context", str(host)]
+            returned = (root / "campaign-run", {"status": "success", "rows": []})
+            with mock.patch.object(entry, "validate_candidate_runtime"), \
+                    mock.patch.object(entry, "execute_campaign", return_value=returned) as execute, \
+                    mock.patch.object(sys, "argv", argv):
+                entry.main()
+            executor = execute.call_args.kwargs["candidate_executor"]
+            self.assertIs(executor.func, entry.execute_request)
+            self.assertEqual(executor.keywords["artifact_store"].root, (root / "store").resolve())
+            self.assertEqual(executor.keywords["context"].workspace, root)
+            self.assertEqual(executor.keywords["context"].python_executable, Path(sys.executable))
+            self.assertEqual(executor.keywords["simion_executable"], Path(sys.executable))
+            self.assertEqual(execute.call_args.kwargs["artifact_root"], root / "component-artifacts")
+            for option in ("--store-root", "--host-context"):
+                reduced = list(argv)
+                index = reduced.index(option)
+                del reduced[index:index + 2]
+                with self.subTest(missing=option), mock.patch.object(entry, "execute_campaign") as blocked, \
+                        mock.patch.object(sys, "argv", reduced):
+                    with self.assertRaises(SystemExit) as caught:
+                        entry.main()
+                    self.assertEqual(caught.exception.code, 2)
+                    blocked.assert_not_called()
+            self.assertEqual(campaign_path.read_bytes(), original)
+
+
     def test_checked_in_campaign_is_retired_after_its_completed_runs(self):
         with tempfile.TemporaryDirectory() as root:
             artifact_root = Path(root)

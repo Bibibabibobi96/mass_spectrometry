@@ -72,7 +72,8 @@ SIMION运行边界见[`docs/SIMION.md`](docs/SIMION.md)，Formal与开放任务�
 收尾中断时通过原入口提供`--artifact-root`、`--host-context`、`--resume-finalization <store-run-id>`和
 `--stage-asset-id <asset>`，只重放已有Store stage及`recover_run_publication`，不重做科学stage或飞行。
 旧PA producer handoff记录仍可经身份验证只读消费；新run不再生成`--pa-handoff-output`或scratch owner Result。
-Candidate campaign从仓库根通过以下模块查看参数，再提供表中要求的显式输入：
+Candidate campaign从仓库根通过以下模块查看参数，再提供表中要求的显式输入。`--artifact-root`继续选择campaign父run与模板根；
+执行新campaign另需`--store-root`和`--host-context`，Candidate子run进入独立ArtifactStore；`--status`／`--receipt`只读调用不需要这两项。
 
 ```powershell
 python -m msplatform.workflows.oa_tof_design.run_campaign --help

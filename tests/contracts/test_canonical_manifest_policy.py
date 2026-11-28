@@ -45,33 +45,51 @@ class CanonicalManifestPolicyTests(unittest.TestCase):
             with patch('sys.argv',argv),self.assertRaisesRegex(AssertionError,'SHA-256 changed'):verify_main()
 
 
-    def test_admitted_candidate_schema2_binds_native_policy_for_both_publishers(self):
-        from msplatform.workflows.oa_candidate.candidate_run_lifecycle import finalize_candidate_run, _write_manifest
-        for direct in (False, True):
-            with self.subTest(direct=direct), tempfile.TemporaryDirectory() as directory:
-                run=Path(directory)/'20261110_120000__test__python__candidate-manifest-policy'
-                (run/'logs').mkdir(parents=True)
-                (run/'inputs').mkdir()
-                request=run/'inputs/execution_request.json'
-                request.write_text('{}',encoding='utf-8')
-                trace=run/'logs/simion__batch01.trace.log'
-                trace.write_text('status,Fly completed.\n',encoding='utf-8')
-                original=trace.read_bytes()
-                (run/'retention_actions.json').write_text(json.dumps(dict(schema_version=1,role='artifact_retention_actions',retention_class='compact',status='complete',preserved=[dict(path='logs/simion__batch01.trace.log',bytes=len(original),retention_role='dense_trajectory',action='retained_completed_native_trace_for_recovery')])),encoding='utf-8')
-                config=dict(schema_version=2,run_id=run.name,project='single_reflection_oa_tof_mass_analyzer',mode='design_candidate',inputs=dict(execution_request=str(request)),input_sha256={},parameters=dict(lifecycle_stage='run_package_initialized'),capacity_ledger_lifecycle=dict(enabled=True),artifact_retention=dict(policy_version=1,**{'class':'compact'},reason=None))
-                (run/'run_config.json').write_text(json.dumps(config),encoding='utf-8')
-                (run/'candidate_workflow_plan.json').write_text(json.dumps(dict(stages=[dict(stage_id='materialize')])),encoding='utf-8')
-                (run/'summary.json').write_text(json.dumps(dict(status='interrupted')),encoding='utf-8')
-                if direct:
-                    manifest=_write_manifest(run,'failed')
-                else:
-                    summary,manifest=finalize_candidate_run(run,'failed',[dict(stage_id='materialize',status='failed')],'materialize')
-                    self.assertEqual(json.loads((run/'summary.json').read_text()),summary)
-                self.assertEqual(manifest['status'],'failed')
-                self.assertNotIn('formal_eligible', manifest)
-                self.assertNotIn('promotion_authorized', manifest)
-                self.assertEqual(json.loads((run/'run_manifest.json').read_text()),manifest)
-                self.assertEqual(trace.read_bytes(),original)
-                self.assertFalse((run/'.run_terminal_publication.json').exists())
-                with patch('sys.argv',['verify',str(run/'run_manifest.json'),'--require-status','failed']),contextlib.redirect_stdout(io.StringIO()):
-                    verify_main(retention_api=native_policy)
+    def test_managed_store_failed_run_preserves_native_trace_policy(self):
+        import shutil
+        import sys
+        from msplatform.backends.simion import native_completion
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.owner import run_managed_stage
+        from msplatform.execution.resources import resource_path
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            budget = root / "budget.json"
+            budget.write_text('{"bytes":1000000}', encoding="utf-8")
+            context = ExecutionContext(workspace=root / "workspace", python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which("pwsh") or sys.executable), tools={},
+                host_state_path=root / "host.sqlite3", policy_path=resource_path("host_resource_policy.json"))
+
+            def action(session):
+                trace = session.declare_file(session.log_dir / "simion__batch01.trace.log", "dense_trajectory")
+                trace.write_bytes(b"status,Fly completed.\n")
+                return dict(status="failed", summary={"failure_reason": "deliberate failed Store stage"},
+                    output_paths=[trace], required_output_paths=[], retention_preserve_paths=[trace],
+                    manifest_extra_fields={})
+
+            result = run_managed_stage(context,
+                descriptor=dict(project="instrument_assembly", mode="native_policy_fixture", software=[]),
+                run_id="20261129_120000__test__python__managed-store-native-policy", payload={},
+                committed_new_bytes=1000000, commitment_inputs=[file_record(budget, "required_evidence")],
+                retention={"policy_version": 1, "class": "compact", "reason": None},
+                expected_operation_ids=(), operation_dependencies={}, action=action,
+                action_record=file_record(Path(__file__), "required_evidence"),
+                completion_api=lambda: native_completion, artifact_store=store)
+            run = Path(result["run_directory"])
+            trace = run / "logs/simion__batch01.trace.log"
+            self.assertEqual(trace.read_bytes(), b"status,Fly completed.\n")
+            manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["status"], "failed")
+            self.assertNotIn("formal_eligible", manifest)
+            self.assertNotIn("promotion_authorized", manifest)
+            self.assertFalse((run / ".run_terminal_publication.json").exists())
+            self.assertEqual(store.run_status(result["store_run_id"])["execution_status"], "failed")
+            argv = ["verify", str(run / "run_manifest.json"), "--require-status", "failed",
+                "--consumer-projection-id", "managed_store_native_policy_v1",
+                "--consumed-output", str(trace)]
+            with patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                verify_main(retention_api=native_policy)

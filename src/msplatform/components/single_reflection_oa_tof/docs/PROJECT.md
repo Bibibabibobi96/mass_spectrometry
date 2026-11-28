@@ -38,6 +38,11 @@ Candidate主直接模块82项均取得最终通过证据：整轮80项通过（2
 两个修复项分别定向复验通过（14.873秒／328.717秒）；因果复用模块10项由整轮7项和三个修复项定向复验闭合。
 覆盖campaign/seed、真实`candidate_science`进程、failed父复用、保存失败分类、缺件/篡改、重复run、恢复幂等和父只读；
 未运行商业COMSOL/SIMION/SolidWorks、完整Changed/Repository或安装资格验收。
+2026-11-29：`run_campaign`的执行支路现显式要求`--store-root`与`--host-context`，并把ArtifactStore和
+ExecutionContext传给每个Candidate child；`--artifact-root`仍拥有campaign父run和科学模板，status/receipt及
+campaign表、串行失败和历史语义不变。共享manifest-policy回归改由真实managed-stage/Store fixture覆盖，
+installed-path探针直接验证`store_execution`和radial Store入口；已删除私有生命周期的三个残留引用全部闭合。
+相关直接验证为manifest-policy 3项、campaign 16项和installed-path 1项通过，未启动商业native。
 
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real
