@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack
+from contextvars import copy_context
 from functools import partial
 from importlib.resources import files
 import json
 import os
 from pathlib import Path
 import sys
+from threading import Event, Thread
 from typing import Any, Iterable, Mapping
 
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -121,21 +123,79 @@ def _action_result(session, summary: dict, status: str) -> dict:
         retention_preserve_paths=[], manifest_extra_fields={})
 
 
+def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactStore,
+                          session, directory: Path, stop: Event,
+                          workpoint_options: Mapping[str, Any] | None = None) -> None:
+    from msplatform.workflows.oa_mr.store_workflow import run_oa_mr
+
+    while True:
+        pending = [path for path in sorted(directory.glob('*.request.json'))
+                   if not Path(str(path)+'.complete').is_file()]
+        for request in pending:
+            envelope = _read_json(request)
+            source = Path(envelope['request_path']).resolve(strict=True)
+            output = Path(envelope['output_path']).resolve()
+            if (not source.is_relative_to(session.artifact_run_dir)
+                    or not output.is_relative_to(session.artifact_run_dir)):
+                raise ValueError('OA–MR broker request escapes its workpoint run')
+            try:
+                if envelope.get('kind') == 'workpoint':
+                    if workpoint_options is None:
+                        raise ValueError('Candidate workpoint broker is not configured')
+                    child_arguments = _read_json(source)
+                    result = _run_store_child(context, artifact_store=artifact_store,
+                        script_name='run_downstream_workpoint_iteration.ps1',
+                        mode='downstream_fixed_grid_workpoint_iteration', run_id=child_arguments['RunId'],
+                        arguments=child_arguments, **workpoint_options)
+                else:
+                    result = run_oa_mr(context=context, artifact_store=artifact_store, request_path=source)
+            except BaseException as failure:
+                result = dict(status='failed', error=dict(type=type(failure).__name__,
+                    message=str(failure), notes=list(getattr(failure, '__notes__', ()))))
+            write_json_atomic(output, result)
+            write_json_atomic(Path(str(request)+'.complete'), dict(output=str(output)))
+        stop.wait(0.05)
+        if stop.is_set() and not pending:
+            break
+
+
 def _invoke_powershell(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
-                       limits: Mapping[str, Any], source_records: list[dict]) -> dict:
+                       limits: Mapping[str, Any], source_records: list[dict],
+                       oa_mr_broker: bool = False,
+                       workpoint_broker: Mapping[str, Any] | None = None) -> dict:
     package = session.declare_file(session.input_dir/(operation_id+'_package.json'), 'required_evidence')
     write_json_atomic(package, dict(run_dir=str(session.run_dir), artifact_run_dir=str(session.artifact_run_dir),
         input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
         run_config=str(session.run_config), summary=str(session.artifact_run_dir/'summary.json'),
-        project_root=str(session.context.workspace)))
+        project_root=str(session.context.workspace), capacity_session=session.capacity_session))
     session.add_input(operation_id+'_package', file_record(package, 'required_evidence'))
     argv = ['-NoProfile', '-NonInteractive', '-File', str(script), '-PackagePath', str(package)]
     _append_arguments(argv, arguments)
     records = [file_record(script, 'required_evidence'), file_record(package, 'required_evidence'), *source_records]
+    stop = Event()
+    broker = None
+    broker_directory = session.log_dir/'oa_mr_broker'
+    environment = {}
+    if oa_mr_broker or workpoint_broker is not None:
+        broker_directory.mkdir(parents=True, exist_ok=True)
+        environment['MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY'] = str(broker_directory)
+        store = current_managed_native_store()['store']
+        invocation = copy_context()
+        broker = Thread(target=lambda: invocation.run(_serve_oa_mr_requests,
+            session.context, store, session, broker_directory, stop, workpoint_broker),
+            name='mr-oa-mr-scientific-actions', daemon=True)
+        broker.start()
     try:
-        session.run_process(operation_id, executable=session.context.powershell_executable,
-            arguments=argv, role='GATE', stage='mr_native_condition', limits=limits,
-            immutable_input_records=_unique_records(records))
+        try:
+            session.run_process(operation_id, executable=session.context.powershell_executable,
+                arguments=argv, role='GATE', stage='mr_native_condition', limits=limits,
+                environment=environment, immutable_input_records=_unique_records(records))
+        finally:
+            stop.set()
+            if broker is not None:
+                broker.join(30)
+                if broker.is_alive():
+                    raise RuntimeError('OA–MR scientific-action broker did not drain')
     except ProcessExecutionError as failure:
         summary_path = session.artifact_run_dir/'summary.json'
         if not summary_path.is_file():
@@ -150,9 +210,12 @@ def _invoke_powershell(session, *, operation_id: str, script: Path, arguments: M
 
 
 def _powershell_action(session, *, operation_id: str, script: Path, arguments: Mapping[str, Any],
-                       limits: Mapping[str, Any], source_records: list[dict]) -> dict:
+                       limits: Mapping[str, Any], source_records: list[dict],
+                       oa_mr_broker: bool = False,
+                       workpoint_broker: Mapping[str, Any] | None = None) -> dict:
     summary = _invoke_powershell(session, operation_id=operation_id, script=script,
-        arguments=arguments, limits=limits, source_records=source_records)
+        arguments=arguments, limits=limits, source_records=source_records, oa_mr_broker=oa_mr_broker,
+        workpoint_broker=workpoint_broker)
     return _action_result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success')
 
 
@@ -182,8 +245,9 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
     script = _resource(script_name)
     records = _child_records(arguments)
     operation = ('candidate_action' if mode == 'native_candidate_end_to_end_chain'
+                 else 'workpoint_action' if mode == 'downstream_fixed_grid_workpoint_iteration'
                  else 'coverage_action' if mode.endswith('coverage') else 'continuation_action')
-    software = (['SIMION 2020', 'Python 3.11'] if operation == 'candidate_action'
+    software = (['SIMION 2020', 'Python 3.11', 'NumPy'] if operation in {'candidate_action', 'workpoint_action'}
                 else ['Python 3.11', 'SciPy'])
     return run_managed_stage(context, descriptor=dict(project=_PROJECT, mode=mode,
         software=software), run_id=run_id,
@@ -191,7 +255,10 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
         commitment_inputs=[policy, file_record(script, 'required_evidence'), *records], retention=retention,
         expected_operation_ids=[operation], operation_dependencies={},
         action=partial(_powershell_action, operation_id=operation, script=script, arguments=arguments,
-                       limits=limits, source_records=records),
+                       limits=limits, source_records=records,
+                       oa_mr_broker=(operation == 'workpoint_action'),
+                       workpoint_broker=(dict(policy=policy, retention=retention, limits=limits,
+                           committed_new_bytes=committed_new_bytes) if operation == 'candidate_action' else None)),
         action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
         artifact_store=artifact_store)
@@ -206,9 +273,11 @@ def _forbidden_context_arguments(document: Mapping[str, Any], forbidden: set[str
 def _run_prism_sequence(session, *, context: ExecutionContext, artifact_store: ArtifactStore,
                         script: Path, arguments: Mapping[str, Any], limits: Mapping[str, Any],
                         source_records: list[dict], policy: Mapping[str, Any], retention: Mapping[str, Any],
-                        committed_new_bytes: int, state_path: Path, candidate_state_path: Path) -> dict:
+                        committed_new_bytes: int, state_path: Path, candidate_state_path: Path,
+                        workpoint_state_path: Path) -> dict:
     prepare = dict(arguments, Phase='prepare', ConditionStatePath=state_path,
-                   ConditionCandidateStatePath=candidate_state_path)
+                   ConditionCandidateStatePath=candidate_state_path,
+                   ConditionWorkpointStatePath=workpoint_state_path)
     summary = _invoke_powershell(session, operation_id='condition_prepare', script=script,
         arguments=prepare, limits=limits, source_records=source_records)
     if summary.get('status') == 'failed':
@@ -251,7 +320,7 @@ def _run_prism_sequence(session, *, context: ExecutionContext, artifact_store: A
             status='failed', failure_stage='pair_specific_continuation',
             reason=_read_json(Path(continuation['run_directory'])/'summary.json').get('reason', 'Continuation child failed'))
     resume = dict(arguments, Phase='resume', ConditionStatePath=state_path,
-        ConditionCandidateStatePath=candidate_state_path,
+        ConditionCandidateStatePath=candidate_state_path, ConditionWorkpointStatePath=workpoint_state_path,
         CoverageRunManifest=coverage['manifest']['path'], ContinuationRunManifest=continuation['manifest']['path'])
     return _invoke_powershell(session, operation_id='condition_resume', script=script,
         arguments=resume, limits=limits, source_records=[*source_records,
@@ -263,25 +332,63 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
                       source_records: list[dict], policy: Mapping[str, Any], retention: Mapping[str, Any],
                       committed_new_bytes: int, phased_prism: bool) -> dict:
     needs_candidate = not arguments.get('CandidateReuseRunManifest')
+    needs_workpoint = needs_candidate and not arguments.get('QualifiedWorkpointRunPath')
     candidate_state_path = session.declare_file(
         session.input_dir/'condition_candidate_handoff.json', 'required_evidence')
+    workpoint_state_path = session.declare_file(
+        session.input_dir/'condition_workpoint_handoff.json', 'required_evidence')
     if phased_prism:
         state_path = session.declare_file(session.input_dir/'condition_prism_handoff.json', 'required_evidence')
         summary = _run_prism_sequence(session, context=context, artifact_store=artifact_store,
             script=script, arguments=arguments, limits=limits, source_records=source_records,
             policy=policy, retention=retention, committed_new_bytes=committed_new_bytes,
-            state_path=state_path, candidate_state_path=candidate_state_path)
+            state_path=state_path, candidate_state_path=candidate_state_path,
+            workpoint_state_path=workpoint_state_path)
     else:
-        complete = dict(arguments, Phase='complete', ConditionCandidateStatePath=candidate_state_path)
+        complete = dict(arguments, Phase='complete', ConditionCandidateStatePath=candidate_state_path,
+                        ConditionWorkpointStatePath=workpoint_state_path)
         summary = _invoke_powershell(session, operation_id='condition_action', script=script,
             arguments=complete, limits=limits, source_records=source_records)
     if summary.get('status') == 'failed':
         write_json_atomic(session.artifact_run_dir/'summary.json', summary)
         return _action_result(session, summary, 'failed')
+    if needs_workpoint:
+        if workpoint_state_path.is_file():
+            workpoint_state = _read_json(workpoint_state_path)
+            workpoint_arguments = dict(workpoint_state['workpoint_arguments'])
+            workpoint = _run_store_child(context, artifact_store=artifact_store,
+                script_name='run_downstream_workpoint_iteration.ps1',
+                mode='downstream_fixed_grid_workpoint_iteration', run_id=workpoint_arguments['RunId'],
+                arguments=workpoint_arguments, policy=policy, retention=retention, limits=limits,
+                committed_new_bytes=committed_new_bytes)
+            if workpoint['status'] != 'success':
+                summary = dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
+                    status='failed', failure_stage='n1_workpoint', reason='Workpoint child failed')
+                write_json_atomic(session.artifact_run_dir/'summary.json', summary)
+                return _action_result(session, summary, 'failed')
+            after = dict(arguments, Phase='resume', ConditionStatePath=workpoint_state_path,
+                ConditionCandidateStatePath=candidate_state_path, ConditionWorkpointStatePath=workpoint_state_path,
+                QualifiedWorkpointRunPath=workpoint['run_directory'], WorkpointStoreHandoff=True,
+                CoverageRunManifest=workpoint_state['coverageManifest'],
+                ContinuationRunManifest=workpoint_state['continuationManifest'])
+            summary = _invoke_powershell(session, operation_id='condition_after_workpoint', script=script,
+                arguments=after, limits=limits, source_records=[*source_records,
+                    file_record(workpoint_state_path, 'required_evidence'), workpoint['manifest']])
+        else:
+            write_json_atomic(candidate_state_path, dict(final_summary=summary))
+            after = dict(arguments, Phase='finalize', ConditionCandidateStatePath=candidate_state_path)
+            summary = _invoke_powershell(session, operation_id='condition_after_workpoint', script=script,
+                arguments=after, limits=limits, source_records=[*source_records,
+                    file_record(candidate_state_path, 'required_evidence')])
+        if summary.get('status') == 'failed':
+            write_json_atomic(session.artifact_run_dir/'summary.json', summary)
+            return _action_result(session, summary, 'failed')
     if not needs_candidate:
         return _action_result(session, summary, 'success')
     if not candidate_state_path.is_file():
         write_json_atomic(candidate_state_path, dict(final_summary=summary))
+    elif 'final_summary' in _read_json(candidate_state_path):
+        pass
     else:
         candidate_state = _read_json(candidate_state_path)
         candidate_arguments = dict(candidate_state['candidate_arguments'])
@@ -340,9 +447,13 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
                 phased_prism = not (reuse.get('stripe_reuse_run_manifest')
                                     and reuse.get('continuation_reuse_run_manifest'))
                 needs_candidate = not reuse.get('candidate_reuse_run_manifest')
+                needs_workpoint = needs_candidate and not reuse.get('qualified_workpoint_run_path')
                 operations = (['condition_prepare', 'condition_resume'] if phased_prism
                               else ['condition_action'])
                 dependencies = {'condition_resume': ['condition_prepare']} if phased_prism else {}
+                if needs_workpoint:
+                    operations.append('condition_after_workpoint')
+                    dependencies['condition_after_workpoint'] = [operations[-2]]
                 if needs_candidate:
                     operations.append('condition_finalize')
                     dependencies['condition_finalize'] = [operations[-2]]

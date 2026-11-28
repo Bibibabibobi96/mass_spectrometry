@@ -175,14 +175,14 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
             "child_manifest_sha256", "iteration_{0:D2}_decision.json",
             "__sim__simion__mrtof-downstream-auto-workpoint",
             "$childRunId = '{0}-iter-{1:D2}'", "terminal_reason='solver_failure'",
-            "Enter-ArtifactWorkflowCapacitySession", "-CapacityWorkflowSession $capacitySession",
-            "Update-ArtifactWorkflowCapacitySession", "Exit-ArtifactWorkflowCapacitySession",
+            "PackagePath", "-CapacityWorkflowSession $capacitySession",
+            "Update-WorkpointSourceProtection", "Protect-WorkpointSourcePath",
             "native_corridor_protection_renewal.json", "--cache-protection-renewal",
             "$operatingCacheKey = [string]$cacheBinding.cache_key",
             "ResumeSuccessfulChildManifest", "if (-not $resumeThisIteration)",
             "Child materialization does not match the controller's requested voltage vector",
             "ResumeParentCheckpoint", "$startIteration = [int]$checkpoint.next_iteration",
-            "-RemainingCommittedNewBytes 0", "Write-VerifiedRunManifest",
+            "Write-VerifiedRunManifest",
         ):
             self.assertIn(token, source, token)
         for token in (
@@ -200,13 +200,8 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
         loop = source.index("for ($iteration = $startIteration;")
         self.assertLess(argument_binding, loop)
         native_checkpoint = source.index("Save-NativeWorkflowCheckpoint -Reason", loop)
-        native_release = source.index("Exit-ArtifactWorkflowCapacitySession", native_checkpoint)
+        native_release = source.index("foreach($guard in $sourceGuards)", native_checkpoint)
         self.assertLess(native_checkpoint, native_release)
-        terminal = source.index("$capacityTerminal = Update-ArtifactWorkflowCapacitySession")
-        manifest = source.index("Write-VerifiedRunManifest", terminal)
-        final_release = source.index("Exit-ArtifactWorkflowCapacitySession", manifest)
-        self.assertLess(terminal, manifest)
-        self.assertLess(manifest, final_release)
 
 
     def test_segmented_declared_sources_copy_the_exact_prism_triad(self) -> None:

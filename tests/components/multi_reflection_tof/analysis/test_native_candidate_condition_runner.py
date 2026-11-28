@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -29,13 +30,13 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
             "msplatform.workflows.mr_study_store",
             "msplatform.workflows.oa_focus_component",
             "oa_mr.ps1",
-            "run_downstream_workpoint_iteration.ps1",
         ]
         positions = [self.source.index(stage) for stage in stages]
         self.assertEqual(positions, sorted(positions))
         owner = STORE_OWNER.read_text(encoding="utf-8")
         self.assertLess(owner.index("two_prism_segmented_coverage_action.ps1"),
                         owner.index("two_prism_segmented_continuation_action.ps1"))
+        self.assertIn("run_downstream_workpoint_iteration.ps1", owner)
         self.assertIn("run_native_candidate_chain.ps1", owner)
         self.assertIn("condition_finalize", owner)
         self.assertIn("Phase-eq'prepare'", self.source)
@@ -166,7 +167,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
     def test_new_provider_rebinds_only_the_accelerator_before_any_mr_flight(self) -> None:
         rebind = self.source.index("native_system_runtime rebind-accelerator")
         safe_exit = self.source.index("Join-Path $workflowResources 'oa_mr.ps1'")
-        workpoint = self.source.index("run_downstream_workpoint_iteration.ps1")
+        workpoint = self.source.index("$workpointArgs=@{")
         candidate = self.source.index("$candidateArgs=@{")
         self.assertLess(rebind, safe_exit)
         self.assertLess(rebind, workpoint)
@@ -786,10 +787,23 @@ class NativeConditionStoreTests(unittest.TestCase):
         self.assertEqual(self.store.run_status(result["store_run_id"])["execution_status"], "failed")
 
     def invoke_prism_chain(self, run_id: str, *, fail_continuation: bool = False,
-                           fail_candidate: bool = False):
+                           fail_candidate: bool = False, fail_workpoint: bool = False,
+                           exercise_broker: bool = False, exercise_candidate_workpoint: bool = False):
         from msplatform.workflows.mr_native_condition import run_native_condition
 
         operations = []
+        broker_calls = []
+
+        def write_candidate_state(state_path):
+            candidate_id = run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-candidate"
+            state_path.write_text(json.dumps({
+                "candidate_arguments": {"RunId": candidate_id},
+                "providerManifest": str(self.plan), "acceleratorReceipt": str(self.plan),
+                "provider": {"exit_energy_acceptance": {}}, "slowEnergy": 5.0, "sourceYOffset": -1.0,
+                "k": 25.5, "acceleratorY": -55.0, "stripeManifest": str(self.plan),
+                "safeExitManifest": str(self.plan), "coverageManifest": str(self.plan),
+                "continuationManifest": str(self.plan), "workpointManifest": str(self.plan),
+            }), encoding="utf-8")
 
         def transport(session, operation_id, **kwargs):
             operations.append((session.run_id, operation_id))
@@ -805,24 +819,52 @@ class NativeConditionStoreTests(unittest.TestCase):
                     "conditionContract": str(self.plan),
                 }), encoding="utf-8")
             elif operation_id == "condition_resume":
-                state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionCandidateStatePath") + 1])
-                candidate_id = run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-candidate"
+                state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionWorkpointStatePath") + 1])
+                workpoint_id = run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-n1-workpoint"
                 state_path.write_text(json.dumps({
-                    "candidate_arguments": {"RunId": candidate_id},
-                    "providerManifest": str(self.plan), "acceleratorReceipt": str(self.plan),
-                    "provider": {"exit_energy_acceptance": {}}, "slowEnergy": 5.0, "sourceYOffset": -1.0,
-                    "k": 25.5, "acceleratorY": -55.0, "stripeManifest": str(self.plan),
-                    "safeExitManifest": str(self.plan), "coverageManifest": str(self.plan),
-                    "continuationManifest": str(self.plan), "workpointManifest": str(self.plan),
+                    "workpoint_arguments": {"RunId": workpoint_id},
+                    "coverageManifest": str(self.plan), "continuationManifest": str(self.plan),
                 }), encoding="utf-8")
+            elif operation_id == "condition_after_workpoint":
+                state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionCandidateStatePath") + 1])
+                write_candidate_state(state_path)
             else:
+                if exercise_candidate_workpoint and operation_id == "candidate_action" and not fail_candidate:
+                    directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                    source = session.declare_file(session.input_dir/"fixture_reclosure_arguments.json", "required_evidence")
+                    output = session.declare_file(session.result_dir/"fixture_reclosure_result.json", "required_evidence")
+                    source.write_text(json.dumps({"RunId": "20261128_010009__test__python__fixture-reclosure"}), encoding="utf-8")
+                    request = directory/"fixture-reclosure.workpoint.request.json"
+                    request.write_text(json.dumps({"kind": "workpoint", "request_path": str(source),
+                        "output_path": str(output)}), encoding="utf-8")
+                    deadline = time.monotonic()+60
+                    while not output.is_file():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("inert candidate workpoint broker request did not complete")
+                        time.sleep(.01)
+                    if json.loads(output.read_text(encoding="utf-8-sig")).get("status") != "success":
+                        raise RuntimeError("candidate workpoint broker returned failure")
+                if exercise_broker and operation_id == "workpoint_action" and not fail_workpoint:
+                    directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                    source = session.declare_file(session.input_dir/"fixture_oa_request.json", "required_evidence")
+                    output = session.declare_file(session.result_dir/"fixture_oa_result.json", "required_evidence")
+                    source.write_text("{}", encoding="utf-8")
+                    request = directory/"fixture-flight.request.json"
+                    request.write_text(json.dumps({"request_path": str(source), "output_path": str(output)}), encoding="utf-8")
+                    deadline = time.monotonic()+60
+                    while not output.is_file():
+                        if time.monotonic() > deadline:
+                            raise TimeoutError("inert OA–MR broker request did not complete")
+                        time.sleep(.01)
                 failed = ((fail_continuation and operation_id == "continuation_action")
-                          or (fail_candidate and operation_id == "candidate_action"))
+                          or (fail_candidate and operation_id == "candidate_action")
+                          or (fail_workpoint and operation_id == "workpoint_action"))
                 role = {
                     "condition_finalize": "mrtof_native_candidate_single_condition_summary",
                     "coverage_action": "mrtof_two_prism_segmented_voltage_branch_coverage",
                     "continuation_action": "mrtof_two_prism_segmented_voltage_branch_continuation",
                     "candidate_action": "mrtof_native_candidate_end_to_end_chain_summary",
+                    "workpoint_action": "mrtof_downstream_workpoint_iteration_summary",
                 }[operation_id]
                 summary = dict(schema_version=1, role=role,
                     status="failed" if failed else "continuation_complete"
@@ -834,17 +876,27 @@ class NativeConditionStoreTests(unittest.TestCase):
                 code = ("import json,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(json.dumps("
                         + repr(summary) + "),encoding='utf8');sys.exit(" + ("7" if failed else "0") + ")")
             kwargs.update(executable=Path(sys.executable),
-                arguments=(["-c", code] if operation_id in {"condition_prepare", "condition_resume"}
+                arguments=(["-c", code] if operation_id in {"condition_prepare", "condition_resume", "condition_after_workpoint"}
                            else ["-c", code, str(summary_path)]))
             return self.original_process(session, operation_id, **kwargs)
+
+        def fake_run_oa_mr(*, context, artifact_store, request_path):
+            from msplatform.execution.owner import current_managed_native_store
+            scope = current_managed_native_store()
+            broker_calls.append(dict(parent_store=scope is not None and scope['store'] is artifact_store,
+                request_path=request_path))
+            return dict(status='success', run_id='fixture-flight', run_directory=str(self.plan.parent),
+                manifest={'path': str(self.plan)})
 
         environment = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="",
             MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
         with patch.dict(os.environ, environment), patch(
-                "msplatform.execution.run_session.RunSession.run_process", new=transport):
+                "msplatform.execution.run_session.RunSession.run_process", new=transport), patch(
+                "msplatform.workflows.oa_mr.store_workflow.run_oa_mr", new=fake_run_oa_mr):
             result = run_native_condition(self.context, artifact_store=self.store,
                 condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
                 run_id=run_id, artifact_root=self.root/"legacy")
+        self.broker_calls = broker_calls
         return result, operations
 
     def test_prism_children_share_condition_parent_and_reopen_idempotently(self) -> None:
@@ -854,11 +906,11 @@ class NativeConditionStoreTests(unittest.TestCase):
         self.assertEqual(result["status"], "success")
         self.assertEqual([name for _, name in operations], [
             "condition_prepare", "coverage_action", "continuation_action", "condition_resume",
-            "candidate_action", "condition_finalize"])
+            "workpoint_action", "condition_after_workpoint", "candidate_action", "condition_finalize"])
         with self.store._db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 1)
             stages = dict(db.execute("SELECT run_id,asset_id FROM native_run_ids").fetchall())
-        self.assertEqual(len(stages), 4)
+        self.assertEqual(len(stages), 5)
         for run_id, asset_id in stages.items():
             asset = self.store.asset_status(asset_id)
             self.assertEqual(asset["state"], "ready")
@@ -888,7 +940,8 @@ class NativeConditionStoreTests(unittest.TestCase):
         result, operations = self.invoke_prism_chain(run_id, fail_candidate=True)
         self.assertEqual(result["status"], "failed")
         self.assertEqual([name for _, name in operations], [
-            "condition_prepare", "coverage_action", "continuation_action", "condition_resume", "candidate_action"])
+            "condition_prepare", "coverage_action", "continuation_action", "condition_resume",
+            "workpoint_action", "condition_after_workpoint", "candidate_action"])
         with self.store._db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM run_execution").fetchone()[0], 1)
             asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
@@ -897,6 +950,38 @@ class NativeConditionStoreTests(unittest.TestCase):
         summary = json.loads(Path(result["run_directory"], "summary.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(summary["failure_stage"], "native_candidate")
         self.assertIn("INERT_CANDIDATE_ACTION_FAILURE", summary["reason"])
+
+    def test_workpoint_failure_stops_resume_and_candidate(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010007__test__python__store-workpoint-failure", fail_workpoint=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual([name for _, name in operations], [
+            "condition_prepare", "coverage_action", "continuation_action", "condition_resume", "workpoint_action"])
+        with self.store._db() as db:
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010007__sim__simion__mrtof-condition-n1-workpoint",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "failed")
+
+    def test_oa_mr_broker_executes_in_parent_store_scope(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010008__test__python__store-workpoint-broker", exercise_broker=True)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("workpoint_action", [name for _, name in operations])
+        self.assertEqual(len(self.broker_calls), 1)
+        self.assertTrue(self.broker_calls[0]["parent_store"])
+        self.assertEqual(self.broker_calls[0]["request_path"].name, "fixture_oa_request.json")
+
+    def test_candidate_reclosure_uses_nested_workpoint_store_stage(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010009__test__python__store-candidate-reclosure", exercise_candidate_workpoint=True)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("candidate_action", [name for _, name in operations])
+        self.assertIn("20261128_010009__test__python__fixture-reclosure",
+            [run_id for run_id, name in operations if name == "workpoint_action"])
+        with self.store._db() as db:
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010009__test__python__fixture-reclosure",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
 
     def test_python_cli_requires_legacy_root_before_store_registration(self) -> None:
         result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_native_condition", "condition",

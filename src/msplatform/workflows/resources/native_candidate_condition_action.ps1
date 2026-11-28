@@ -23,6 +23,8 @@ param(
   [ValidateSet('complete','prepare','resume','finalize')][string]$Phase='complete',
   [string]$ConditionStatePath='',
   [string]$ConditionCandidateStatePath='',
+  [string]$ConditionWorkpointStatePath='',
+  [switch]$WorkpointStoreHandoff,
   [string]$CoverageRunManifest='',
   [string]$ContinuationRunManifest=''
 )
@@ -274,7 +276,7 @@ if($workpointResumeArguments.Count-ne0-and$workpointResumeArguments.Count-ne3){
 if($workpointResumeArguments.Count-eq3-and($reuseArguments.Count-ne2-or$CandidateReuseRunManifest)){
   throw 'Workpoint resume requires Stripe/Continuation reuse and cannot reuse a completed Candidate.'
 }
-if($QualifiedWorkpointRunPath-and(
+if($QualifiedWorkpointRunPath-and-not$WorkpointStoreHandoff-and(
    $reuseArguments.Count-ne2-or$CandidateReuseRunManifest-or$workpointResumeArguments.Count-ne0)){
   throw 'Qualified workpoint reuse requires Stripe/Continuation reuse and excludes Candidate or checkpoint resume.'
 }
@@ -542,13 +544,29 @@ try{
       $workpointRun=(Resolve-Path -LiteralPath $QualifiedWorkpointRunPath).Path
       $workpointManifest=Join-Path $workpointRun 'run_manifest.json'
       $workpointManifestData=Get-Content -LiteralPath $workpointManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+      $workpointSummary=Get-Content -LiteralPath (Join-Path $workpointRun 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+      if($WorkpointStoreHandoff-and-not(Test-Path -LiteralPath (Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json') -PathType Leaf)){
+        if($workpointManifestData.status-eq'success'-and$workpointSummary.role-eq'mrtof_downstream_workpoint_iteration_summary'-and
+           $workpointSummary.status-eq'checkpoint'-and$workpointSummary.workflow_outcome-eq'workpoint_incomplete_downstream_blocked'-and
+           $workpointSummary.external_interruption-eq$false){
+          Complete-PhysicalConditionWarning -Package $package `
+            -Outcome 'warning_n1_workpoint_not_qualified__continue_parameter_scan' `
+            -Stage 'n1_workpoint' -Reason ([string]$workpointSummary.reason) `
+            -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt `
+            -SlowEnergy $slowEnergy -SourceYOffset $sourceYOffset -K $k -AcceleratorY $acceleratorY `
+            -ChildRunManifests ([ordered]@{stripe=$stripeManifest;accelerator_safe_exit=$safeExitManifest;coverage=$coverageManifest;continuation=$continuationManifest;workpoint=$workpointManifest})
+          return
+        }
+        throw 'N=1 iteration did not publish a summary or a qualified physical workpoint.'
+      }
+      $expectedWorkpointManifestStatus=if($WorkpointStoreHandoff){'success'}else{'checkpoint'}
       $workpointContractPath=Join-Path $workpointRun 'inputs\contract.json'
       $workpointHandoffPath=Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json'
       $workpointContract=Get-Content -LiteralPath $workpointContractPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       $workpointHandoff=Get-Content -LiteralPath $workpointHandoffPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       if($workpointManifestData.project-ne$project-or
          $workpointManifestData.mode-ne'downstream_fixed_grid_workpoint_iteration'-or
-         $workpointManifestData.status-ne'checkpoint'-or
+         $workpointManifestData.status-ne$expectedWorkpointManifestStatus-or
          [double]$workpointContract.nominal.target_drift_period_ratio-ne$k-or
          [double]$workpointContract.accelerator.focus_y_anchor.project_y_mm-ne$acceleratorY-or
          $workpointHandoff.role-ne'mrtof_best_physical_workpoint_handoff'-or
@@ -578,32 +596,19 @@ try{
       if($nativeRuntimeCheckpoint){$workpointArgs.NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint}
       }
       $workpointArgs.PythonExe=$python;if($SimionExe){$workpointArgs.SimionExe=$SimionExe}
-      & (Join-Path $workflowResources 'run_downstream_workpoint_iteration.ps1') @workpointArgs|Out-Host
-      $workpointManifest=Get-RunManifest -ChildRunId $workpointId
-      $workpointRun=Split-Path -Parent $workpointManifest
-      if(-not(Test-Path -LiteralPath (Join-Path $workpointRun 'results\best_physical_workpoint_handoff.json') -PathType Leaf)){
-      $workpointManifestData=Get-Content -LiteralPath $workpointManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-      $workpointSummaryPath=Join-Path $workpointRun 'summary.json'
-      if(-not(Test-Path -LiteralPath $workpointSummaryPath -PathType Leaf)){
-        throw 'N=1 iteration did not publish a summary or a qualified physical workpoint.'
-      }
-      $workpointSummary=Get-Content -LiteralPath $workpointSummaryPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-      if($workpointManifestData.status-eq'checkpoint'-and
-         $workpointSummary.role-eq'mrtof_downstream_workpoint_iteration_summary'-and
-         $workpointSummary.status-eq'checkpoint'-and
-         $workpointSummary.workflow_outcome-eq'workpoint_incomplete_downstream_blocked'-and
-         $workpointSummary.external_interruption-eq$false){
-        $failureStage='publish_physical_nonqualification'
-        Complete-PhysicalConditionWarning -Package $package `
-          -Outcome 'warning_n1_workpoint_not_qualified__continue_parameter_scan' `
-          -Stage 'n1_workpoint' -Reason ([string]$workpointSummary.reason) `
-          -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt `
-          -SlowEnergy $slowEnergy -SourceYOffset $sourceYOffset -K $k -AcceleratorY $acceleratorY `
-          -ChildRunManifests ([ordered]@{stripe=$stripeManifest;accelerator_safe_exit=$safeExitManifest;coverage=$coverageManifest;continuation=$continuationManifest;workpoint=$workpointManifest})
-            return
-      }
-        throw 'N=1 iteration did not publish a qualified physical workpoint.'
-      }
+      if(-not$ConditionWorkpointStatePath){throw 'Workpoint Store handoff path is missing.'}
+      Write-RunJson -Path $ConditionWorkpointStatePath -Depth 100 -Value ([ordered]@{
+        schema_version=1;role='mrtof_native_condition_workpoint_handoff';workpoint_arguments=$workpointArgs
+        conditionContract=$conditionContract;frozenOaComponentContract=$frozenOaComponentContract
+        oaGeometryProfileId=$oaGeometryProfileId;stripeManifest=$stripeManifest;stripeRun=$stripeRun
+        slowEnergy=$slowEnergy;providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt
+        provider=$provider;sourceYOffset=$sourceYOffset;conditionSourceDefinition=$conditionSourceDefinition
+        nativeBank=$nativeBank;nativeBundle=$nativeBundle;nativeRuntimeCheckpoint=$nativeRuntimeCheckpoint
+        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest
+        coverageManifest=$coverageManifest;continuationManifest=$continuationManifest
+        CompositionPlanPath=$CompositionPlanPath;LocalScopePath=$LocalScopePath
+      })
+      return
     }
 
     $failureStage='native_candidate'

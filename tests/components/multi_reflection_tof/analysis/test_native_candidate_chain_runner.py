@@ -58,7 +58,7 @@ class NativeCandidateChainRunnerTests(unittest.TestCase):
 
         source = RUNNER.read_text(encoding="utf-8-sig")
         start = source.index("$executionResources=Join-Path $packageRoot 'execution/resources'")
-        block = source[start:source.index("\n$workpointRunner=", start)]
+        block = source[start:source.index("\n$sourceRunner=", start)]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             workspace = root / "repo"
@@ -501,7 +501,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
     def test_chain_reuses_existing_boundaries_in_physical_order(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
         stages = [
-            "$workpointRunner @arguments",
+            "Invoke-CandidateWorkpointChild -Arguments $arguments",
             "& $sourceRunner",
             "-Stage 'baseline-envelope'",
             "Invoke-Diagnostic -Stage 'baseline-envelope'",
@@ -1050,8 +1050,8 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
                 "$sourceYOffsetMm=-1; $python='python'; $SimionExe=''; "
                 "$FieldProviderRequestPath='request'; $CenterSourceReceiptPath='source';$PrismControllerPolicyPath='';"
                 "$compositionPlan='frozen-plan';$localScope=$null;$workspaceRoot='workspace';$artifactWorkspaceRoot='artifacts'\n"
-                + "$workpointRunner={param([Parameter(Mandatory)]$TrajectoryProfileId,[Parameter(Mandatory)]$TrajectoryStepScale,[Parameter(Mandatory)]$SeedTrialManifest,[Parameter(Mandatory)]$MirrorVoltageVariationPath,[Parameter(Mandatory)]$GeometryReviewRunPath,[Parameter(Mandatory)]$MirrorRunPath,[Parameter(Mandatory)]$StripeRunPath,[Parameter(Mandatory)]$AcceleratorProviderReceiptPath,[Parameter(Mandatory)]$AcceleratorYAnchorMm,[Parameter(Mandatory)]$AcceleratorSourceYOffsetMm,[Parameter(Mandatory)]$ContractPath,[Parameter(Mandatory)]$RunId,[Parameter(Mandatory)]$PythonExe,[Parameter(Mandatory)]$FieldProviderRequestPath,[Parameter(Mandatory)]$CenterSourceReceiptPath,$PrismControllerPolicyPath,[Parameter(Mandatory)]$AcceleratorComponentContractPath,[Parameter(Mandatory)]$AcceleratorGeometryProfileId,[Parameter(Mandatory)]$CompositionPlanPath,[Parameter(Mandatory)]$WorkspaceRoot,[Parameter(Mandatory)]$ArtifactRoot) "
-                "$captured=@{profile=$TrajectoryProfileId;scale=$TrajectoryStepScale};if($PSBoundParameters.ContainsKey('PrismControllerPolicyPath')){$captured.policy=$PrismControllerPolicyPath};$captured|ConvertTo-Json -Compress; "
+                + "function Invoke-CandidateWorkpointChild {param($Arguments) "
+                "$captured=@{profile=$Arguments.TrajectoryProfileId;scale=$Arguments.TrajectoryStepScale};if($Arguments.Contains('PrismControllerPolicyPath')){$captured.policy=$Arguments.PrismControllerPolicyPath};$captured|ConvertTo-Json -Compress|Write-Host; "
                 "throw 'fixture_runner_reached'}\n"
                 + f"try {{ Invoke-Te1WorkpointReclosure -Attempt 1 -SeedManifest '{manifest}' "
                 f"-Variation 'variation' -CurrentContractPath '{contract}' -RuntimeCheckpoint '' }} "
@@ -1501,11 +1501,14 @@ $config|ConvertTo-Json -Compress
                       "$AcceleratorProviderReceiptPath='oa';$AcceleratorYAnchorMm=-55;"
                       "$oaComponentContractFrozen='frozen-oa-contract.json';$AcceleratorGeometryProfileId='closed_two_zone_compact_mr_axial_r3_gap1_4mm';"
                       f"$FieldProviderRequestPath='{request}';$CenterSourceReceiptPath='center-receipt';"
-                      "$workpointRunner={param([Parameter(Mandatory)]$SeedTrialManifest,[Parameter(Mandatory)]$MirrorVoltageVariationPath,[Parameter(Mandatory)]$GeometryReviewRunPath,[Parameter(Mandatory)]$MirrorRunPath,[Parameter(Mandatory)]$StripeRunPath,[Parameter(Mandatory)]$AcceleratorProviderReceiptPath,[Parameter(Mandatory)]$AcceleratorYAnchorMm,[Parameter(Mandatory)]$AcceleratorSourceYOffsetMm,[Parameter(Mandatory)]$ContractPath,[Parameter(Mandatory)]$RunId,[Parameter(Mandatory)]$PythonExe,[Parameter(Mandatory)]$FieldProviderRequestPath,[Parameter(Mandatory)]$CenterSourceReceiptPath,[Parameter(Mandatory)]$TrajectoryProfileId,[Parameter(Mandatory)]$TrajectoryStepScale,[Parameter(Mandatory)]$AcceleratorComponentContractPath,[Parameter(Mandatory)]$AcceleratorGeometryProfileId,[Parameter(Mandatory)]$CompositionPlanPath,[Parameter(Mandatory)]$WorkspaceRoot,[Parameter(Mandatory)]$ArtifactRoot) $global:received=$PSBoundParameters};"
+                      "function Invoke-CandidateWorkpointChild {param($Arguments) $global:received=$Arguments;return @{status='success';run_directory=$package.input_dir;manifest=@{path='manifest'}}};"
                       f"Invoke-Te1WorkpointReclosure -Attempt 1 -SeedManifest selected-actual-child -Variation absolute-target -CurrentContractPath '{contract}' -RuntimeCheckpoint ''|Out-Null;"
                       "$received|ConvertTo-Json -Compress")
+            (root / "results").mkdir()
+            (root / "results/best_physical_workpoint_handoff.json").write_text(json.dumps({
+                "status": "within_tolerance", "qualification": "candidate_bunch_screening_authorized"}), encoding="utf-8")
             completed = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             received = json.loads(completed.stdout)
             self.assertEqual(received["SeedTrialManifest"], "selected-actual-child")
@@ -1860,7 +1863,7 @@ $config|ConvertTo-Json -Compress
                 + "} catch {$caught=$_.Exception.Message};@{caught=$caught}|ConvertTo-Json -Compress"
             )
             completed = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             return json.loads(completed.stdout)["caught"]
 
@@ -1964,7 +1967,7 @@ $config|ConvertTo-Json -Compress
                 + "Get-Content $FieldProviderRequestPath -Raw"
             )
             completed = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
-                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+                                       cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
             self.assertEqual(completed.returncode, 0, completed.stderr)
             request = json.loads(completed.stdout)
             self.assertEqual(request["mirror_reference_trial_manifest"], "initial-reference")

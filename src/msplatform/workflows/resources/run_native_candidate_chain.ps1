@@ -80,7 +80,6 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -Python $python
 $artifactWorkspaceRoot=[string]$pathContext.artifact_root
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-$workpointRunner=Join-Path $workflowResources 'run_downstream_workpoint_iteration.ps1'
 $sourceRunner=Join-Path $workflowResources 'run_publish_bunch_source.ps1'
 $screeningRunner=Join-Path $workflowResources 'run_native_corridor_bunch_screening.ps1'
 $analysisModule='msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic'
@@ -910,6 +909,24 @@ function Get-QualifiedCenterSeedManifest {
   return (Resolve-Path -LiteralPath ([string]$matches[0].child_manifest)).Path
 }
 
+function Invoke-CandidateWorkpointChild {
+  param([Parameter(Mandatory)][Collections.IDictionary]$Arguments)
+  $childId=[string]$Arguments.RunId
+  $requestPath=Join-Path $package.input_dir ($childId+'_workpoint_arguments.json')
+  $resultPath=Join-Path $package.result_dir ($childId+'_workpoint_store_result.json')
+  Write-RunJson -Path $requestPath -Depth 100 -Value $Arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw 'Candidate workpoint request lacks its parent scientific-action broker.'}
+  $brokerRequest=Join-Path $brokerDirectory ($childId+'.workpoint.request.json')
+  $pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind='workpoint';request_path=$requestPath;output_path=$resultPath})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw "Candidate workpoint scientific action failed: $childId"}
+  return $result
+}
+
 function Invoke-Te1WorkpointReclosure {
   param(
     [Parameter(Mandatory)][int]$Attempt,
@@ -969,9 +986,9 @@ function Invoke-Te1WorkpointReclosure {
   if($null-eq$oaComponentContractFrozen){throw 'New workpoint construction requires explicit complete OA geometry authority.'}
   $arguments.AcceleratorComponentContractPath=$oaComponentContractFrozen
   $arguments.AcceleratorGeometryProfileId=$AcceleratorGeometryProfileId
-  & $workpointRunner @arguments|Out-Host
-  $childRun=Join-Path $artifactRoot "runs\$childId"
-  $manifest=Assert-Manifest -RunPath $childRun -Status $(if($staticFieldMode){'success'}else{'checkpoint'}) -Mode downstream_fixed_grid_workpoint_iteration
+  $workpointResult=Invoke-CandidateWorkpointChild -Arguments $arguments
+  $childRun=[string]$workpointResult.run_directory
+  $manifest=Assert-Manifest -RunPath $childRun -Status success -Mode downstream_fixed_grid_workpoint_iteration
   $handoffPath=Join-Path $childRun 'results\best_physical_workpoint_handoff.json'
   if(-not(Test-Path -LiteralPath $handoffPath -PathType Leaf)){
     throw 'TE1 workpoint reclosure did not publish a qualified centre handoff.'
@@ -989,7 +1006,7 @@ function Read-CompletedTe1WorkpointReclosure {
     [Parameter(Mandatory)][string]$Variation
   )
   $childRun=(Resolve-Path -LiteralPath $RunPath).Path
-  $manifest=Assert-Manifest -RunPath $childRun -Status $(if($staticFieldMode){'success'}else{'checkpoint'}) -Mode downstream_fixed_grid_workpoint_iteration
+  $manifest=Assert-Manifest -RunPath $childRun -Status success -Mode downstream_fixed_grid_workpoint_iteration
   $handoffPath=Join-Path $childRun 'results\best_physical_workpoint_handoff.json'
   if(-not(Test-Path -LiteralPath $handoffPath -PathType Leaf)){
     throw 'Completed TE1 workpoint reclosure lacks a qualified centre handoff.'
@@ -1198,10 +1215,10 @@ try{
     if($null-eq$oaComponentContractFrozen){throw 'New workpoint construction requires explicit complete OA geometry authority.'}
     $arguments.AcceleratorComponentContractPath=$oaComponentContractFrozen
     $arguments.AcceleratorGeometryProfileId=$AcceleratorGeometryProfileId
-    & $workpointRunner @arguments
-    $workpointRun=Join-Path $artifactRoot "runs\$workpointId"
+    $workpointResult=Invoke-CandidateWorkpointChild -Arguments $arguments
+    $workpointRun=[string]$workpointResult.run_directory
   }
-  $workpointManifest=Assert-Manifest -RunPath $workpointRun -Status $(if($staticFieldMode){'success'}else{'checkpoint'}) -Mode downstream_fixed_grid_workpoint_iteration
+  $workpointManifest=Assert-Manifest -RunPath $workpointRun -Status success -Mode downstream_fixed_grid_workpoint_iteration
   Assert-WorkpointPhysicalBinding -WorkpointRun $workpointRun `
     -ExpectedGeometryRun $GeometryReviewRunPath -ExpectedMirrorRun $MirrorRunPath `
     -ExpectedStripeRun $StripeRunPath -ExpectedProviderReceipt $providerReceipt `

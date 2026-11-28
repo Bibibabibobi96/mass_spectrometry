@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from functools import partial
 from importlib.resources import files
 import json
@@ -13,6 +13,7 @@ from msplatform.contracts.trajectory_recording import resolve_trajectory_recordi
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import (
+    current_managed_native_store,
     recover_managed_native_store_stage,
     run_managed_stage,
     standalone_native_store,
@@ -362,9 +363,14 @@ def run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: P
         if request.get("field_binding_path"):
             commitment.append(file_record(Path(request["field_binding_path"]).resolve(strict=True), "required_evidence"))
         scope = None
+        parent = current_managed_native_store()
+        if parent is not None and parent['store'] is not artifact_store:
+            raise ValueError('OA–MR child must use the active parent Store')
+        owner = (nullcontext() if parent is not None else standalone_native_store(
+            artifact_store, task_key='oa-mr:' + request['run_id'], budget=committed))
         try:
-            with standalone_native_store(artifact_store, task_key="oa-mr:" + request["run_id"],
-                                         budget=committed) as scope:
+            with owner as active:
+                scope = parent if parent is not None else active
                 try:
                     result = run_managed_stage(context, artifact_store=artifact_store,
                         descriptor=dict(project="instrument_assembly", mode=MODE,
@@ -379,17 +385,19 @@ def run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: P
                             committed_new_bytes=committed),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
                         completion_api=_completion_policy, use_short_execution_path=True)
-                    scope["reported_status"] = result["status"]
+                    if parent is None:
+                        scope['reported_status'] = result['status']
                 except BaseException as failure:
-                    scope["reported_status"] = "failed"
+                    if parent is None:
+                        scope['reported_status'] = 'failed'
                     _annotate_failure(failure, scope)
                     raise
         except BaseException as failure:
             _annotate_failure(failure, scope)
             raise
-        return dict(result, run_id=request["run_id"], store_run_id=scope["parent_run_id"],
-                    store_run_path=str(scope["published_path"]),
-                    native_stage_asset_ids=list(scope["produced"]))
+        return dict(result, run_id=request['run_id'], store_run_id=scope['parent_run_id'],
+                    store_run_path=(str(scope['published_path']) if scope['published_path'] is not None else None),
+                    native_stage_asset_ids=list(scope['produced']))
 
 
 def _request_locator(path: Path) -> str:

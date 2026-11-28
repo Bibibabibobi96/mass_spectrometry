@@ -47,7 +47,8 @@ param(
   [string]$SimionExe = '',
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 # Production workflow: each iteration is a separately manifested real N=1
@@ -471,7 +472,7 @@ print(json.dumps(str(p)))
     }
     if($retainedBinding){
       $Arguments.FieldBindingPath=[string]$retainedBinding
-      $renewal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @((Split-Path -Parent $StagedPending.provider_reference.provider_manifest))
+      $renewal=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @((Split-Path -Parent $StagedPending.provider_reference.provider_manifest))
       $script:capacitySession=$renewal.session
     }elseif($sameSourceField){
       # All other voltages/geometry remain the validated binding authority.
@@ -530,7 +531,7 @@ print(json.dumps(str(p)))
         }
         $Arguments.FieldBindingPath=[string]$providerSummary.field_binding
       }
-      $renewal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @($providerRun)
+      $renewal=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @($providerRun)
       $script:capacitySession=$renewal.session
     }
     }
@@ -559,16 +560,15 @@ function Invoke-OaMrStoreTrial {
   $requestPath=Join-Path $package.input_dir ([string]$Arguments.RunId+'_oa_mr_request.json')
   $transportPath=Join-Path $package.result_dir ([string]$Arguments.RunId+'_oa_mr_store_result.json')
   Write-RunJson -Path $requestPath -Depth 100 -Value $request
-  $runtimeSimion=if($SimionExe){$SimionExe}else{Join-Path $env:ProgramFiles 'SIMION-2020/simion.exe'}
-  & $python -I -B -m msplatform.workflows.oa_mr.store_workflow run --request $requestPath --output $transportPath `
-    --workspace $workspaceRoot --python-exe $python --powershell-exe (Get-Command pwsh).Source --simion-exe $runtimeSimion `
-    --host-state-path $hostContext.host_state_path --policy-path $hostContext.policy_path --execution-root $pathContext.execution_root `
-    --artifact-root (Join-Path $artifactWorkspaceRoot 'store') | Out-Host
-  if($LASTEXITCODE-ne0){
-    if(Test-Path -LiteralPath $transportPath -PathType Leaf){$script:lastOaMrResult=Get-Content -LiteralPath $transportPath -Raw|ConvertFrom-Json -Depth 30}
-    throw "OA-MR Store workflow failed: $($Arguments.RunId)"
-  }
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw 'OA–MR workpoint request lacks its parent scientific-action broker.'}
+  $brokerRequest=Join-Path $brokerDirectory (([string]$Arguments.RunId)+'.request.json')
+  $brokerPending=$brokerRequest+'.pending'
+  Write-RunJson -Path $brokerPending -Depth 20 -Value ([ordered]@{request_path=$requestPath;output_path=$transportPath})
+  Move-Item -LiteralPath $brokerPending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $transportPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
   $script:lastOaMrResult=Get-Content -LiteralPath $transportPath -Raw|ConvertFrom-Json -Depth 30
+  if([string]$script:lastOaMrResult.status-eq'failed'){throw "OA-MR scientific action failed: $($Arguments.RunId)"}
   if([string]$script:lastOaMrResult.run_id-ne[string]$Arguments.RunId){throw 'OA-MR Store result run identity differs.'}
 }
 & $trialRunner @Arguments
@@ -755,32 +755,31 @@ function Publish-StagedPrismModel {
   # successful evidence, not a mutable parent checkpoint or a transported fit.
   # This light child uses the parent's capacity reservation; no field payloads.
   $modelId=('{0}__analysis__python__mrtof-prism-model-{1:D3}'-f (Get-Date -Format 'yyyyMMdd_HHmmss'),$State.flight_count)
-  $modelPackage=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot `
-    -RunId $modelId -Project $project -Mode prism_preclosure_analysis -Software @('Python 3.11','NumPy') `
-    -RetentionContractEnabled -CapacityLedgerLifecycleEnabled -CapacityLedgerArtifactRoot $artifactWorkspaceRoot
-  $modelPath=Join-Path $modelPackage.result_dir 'prism_preclosure_decision.json'
+  $modelRun=Join-Path $package.result_dir ('prism_models/'+$modelId)
+  $modelInputs=Join-Path $modelRun 'inputs';$modelResults=Join-Path $modelRun 'results'
+  New-Item -ItemType Directory -Path $modelInputs,$modelResults -Force|Out-Null
+  $modelConfig=Join-Path $modelRun 'run_config.json';$modelSummary=Join-Path $modelRun 'summary.json'
+  $modelPath=Join-Path $modelResults 'prism_preclosure_decision.json'
   try{
-    $configuration=Get-Content -LiteralPath $modelPackage.run_config -Raw|ConvertFrom-Json -AsHashtable
-    $configuration.inputs=[ordered]@{baseline_manifest=$State.anchor_manifest;workpoint_contract=$frozenContract;controller_source=$controllerSource;controller_state_source=$controllerStateSource}
+    $parentConfig=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
+    $configuration=[ordered]@{schema_version=2;run_id=$modelId;project=$project;mode='prism_preclosure_analysis'
+      project_root=$repoRoot;artifact_retention=$parentConfig.artifact_retention
+      inputs=[ordered]@{baseline_manifest=$State.anchor_manifest;workpoint_contract=$frozenContract;controller_source=$controllerSource;controller_state_source=$controllerStateSource}
+      parameters=[ordered]@{control_stage='prism_preclosure';measured_model_only=$true;full_workpoint_qualified=$false}}
     if($Decision.Contains('prism_controller_policy')){$configuration.inputs.prism_controller_policy=$Decision.prism_controller_policy.path}
     foreach($axis in 2,3){$configuration.inputs[('p{0}_child_manifest'-f($axis-1))]=[string]$State.columns[[string]$axis]}
-    $configuration.parameters=[ordered]@{control_stage='prism_preclosure';measured_model_only=$true;full_workpoint_qualified=$false}
-    Write-RunJson -Path $modelPackage.run_config -Depth 100 -Value $configuration
+    Write-RunJson -Path $modelConfig -Depth 100 -Value $configuration
     Write-RunJson -Path $modelPath -Depth 100 -Value $Decision
-    Write-RunJson -Path $modelPackage.summary -Value ([ordered]@{schema_version=1;role='mrtof_prism_model_summary';status='success';full_workpoint_qualified=$false})
-    $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $modelPackage.run_config
-    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $modelPackage.run_config `
-      -Status success -Software @('Python 3.11','NumPy') -Outputs @($modelPackage.summary,$modelPath,$retention) | Out-Host
+    Write-RunJson -Path $modelSummary -Value ([ordered]@{schema_version=1;role='mrtof_prism_model_summary';status='success';full_workpoint_qualified=$false})
+    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $modelConfig `
+      -Status success -Software @('Python 3.11','NumPy') -Outputs @($modelSummary,$modelPath) | Out-Host
   }catch{
-    Write-RunJson -Path $modelPackage.summary -Value ([ordered]@{schema_version=1;role='mrtof_prism_model_summary';status='failed';reason=$_.Exception.Message})
-    $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $modelPackage.run_config
-    $outputs=@($modelPackage.summary,$retention)
-    if(Test-Path -LiteralPath $modelPath){$outputs+=$modelPath}
-    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $modelPackage.run_config `
-      -Status failed -Software @('Python 3.11','NumPy') -Outputs $outputs | Out-Host
+    Write-RunJson -Path $modelSummary -Value ([ordered]@{schema_version=1;role='mrtof_prism_model_summary';status='failed';reason=$_.Exception.Message})
+    Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $modelConfig `
+      -Status failed -Software @('Python 3.11','NumPy') -Outputs @($modelSummary,$modelPath) | Out-Host
     throw
   }
-  return Join-Path $modelPackage.artifact_run_dir 'run_manifest.json'
+  return Join-Path $modelRun 'run_manifest.json'
 }
 
 function Invoke-StagedPreclosureDecision {
@@ -945,7 +944,7 @@ function Complete-StagedTrial {
 function Update-StagedAnchorFieldProtection {
   param($State)
   if(-not$staticFieldMode-or$staticBindingMode-ne'native_static_pa'){return}
-  if(-not$script:restoredAnchorFieldProtection){$script:restoredAnchorFieldProtection=@{initial_paths=@($capacitySession.protected_paths);groups=@()}}
+  if(-not$script:restoredAnchorFieldProtection){$script:restoredAnchorFieldProtection=@{initial_paths=@($workflowInputPaths);groups=@()}}
   $consumers=@($State.anchor_manifest)
   if($State.Contains('pending_trial')-and(Test-Path -LiteralPath $State.pending_trial.child_manifest -PathType Leaf)){
     $pendingDocument=Get-Content -LiteralPath $State.pending_trial.child_manifest -Raw|ConvertFrom-Json
@@ -977,7 +976,7 @@ print(json.dumps(list(dict.fromkeys(p for p in paths if p))))
     return @($resolved|ConvertFrom-Json)
   }
   $addedPaths=@($protectedPaths|Where-Object{$_-notin$script:restoredAnchorFieldProtection.initial_paths})
-  $renewal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @($protectedPaths)
+  $renewal=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession -ProtectedPaths @($protectedPaths)
   $script:capacitySession=$renewal.session
   # Ephemeral consumer tracking only; this grants no foreign retirement right.
   $script:restoredAnchorFieldProtection.groups+=,@{anchor_manifest=$consumer;manifest_sha256=(Get-FileHash $consumer -Algorithm SHA256).Hash.ToLowerInvariant();paths=$addedPaths;all_paths=@($protectedPaths)}
@@ -1371,16 +1370,6 @@ function Invoke-SLocalModelRecovery {
 function Save-NativeWorkflowCheckpoint {
   param([Parameter(Mandatory)][string]$Reason,[switch]$ExternalInterruption,
     [string]$WorkflowOutcome='execution_failed_recovery_pending',$FinalDecision=$null)
-  if($null-ne$nativeRuntimeSession-and$nativeRuntimeSession.directory-and(Test-Path -LiteralPath $nativeRuntimeSession.directory)){
-    $ownerManifest=Join-Path $nativeRuntimeSession.owner_run_directory 'run_manifest.json'
-    $ownerStatus=if(Test-Path -LiteralPath $ownerManifest -PathType Leaf){
-      [string](Get-Content -LiteralPath $ownerManifest -Raw|ConvertFrom-Json).status
-    }else{''}
-    if($ownerStatus-notin@('checkpoint','success')){
-      $null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repoRoot -Action register-writing `
-        -ArtifactRoot $artifactWorkspaceRoot -RunConfig $nativeRuntimeSession.owner_run_config
-    }
-  }
   $checkpointOutputs=@()
   if($null-ne$nativeRuntimeSession-and(Test-Path -LiteralPath $nativeRuntimeSession.checkpoint_path)){$checkpointOutputs+=$nativeRuntimeSession.checkpoint_path}
   foreach($name in @('workpoint_bootstrap.json','initial_grouped_workpoint_decision.json','iteration_history.json','iteration_lineage.json','iteration_recovery_state.json')){
@@ -1399,9 +1388,6 @@ function Save-NativeWorkflowCheckpoint {
   })
   Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config `
     -Status checkpoint -Software @('SIMION 2020','Python 3.11','NumPy') -Outputs (@($package.summary)+$checkpointOutputs) | Out-Host
-  $null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repoRoot -Action register-writing `
-    -ArtifactRoot $artifactWorkspaceRoot -RunConfig $package.run_config
-  if($null-ne$capacitySession){$null=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -RemainingCommittedNewBytes 0}
 }
 
 function New-RecoveredSFirstCandidate {
@@ -1482,18 +1468,52 @@ if($NativeRuntimeCheckpoint){
   if($LASTEXITCODE-ne0){throw 'Native runtime reuse checkpoint manifest binding differs.'}
 }
 
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactRoot `
-  -RunId $RunId -Project $project -Mode downstream_fixed_grid_workpoint_iteration `
-  -Software @('SIMION 2020', 'Python 3.11', 'NumPy') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$terminalized = $false
-$failureStage = 'freeze_inputs'
-$protectionReceipts = @()
-$protectionLeaseOwner = "mrtof-downstream-workpoint:$RunId"
-$protectionTtlSeconds = 0
-$finalCacheKey = $null
-$capacitySession = $null
-$restoredAnchorFieldProtection = $null
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$terminalized=$false
+$failureStage='freeze_inputs'
+$protectionReceipts=@()
+$finalCacheKey=$null
+$capacitySession=$package.capacity_session
+$sourceGuards=[Collections.Generic.List[object]]::new()
+
+function Protect-WorkpointSourceRun {
+  param([Parameter(Mandatory)][string]$RunPath)
+  $ancestor=(Resolve-Path -LiteralPath $RunPath).Path
+  [void]$sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory $ancestor))
+  $manifestPath=Join-Path $ancestor 'run_manifest.json'
+  $manifestSha=(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
+  $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8|ConvertFrom-Json
+  $records=@($manifest.outputs)+@($manifest.inputs.PSObject.Properties|ForEach-Object{$_.Value})+@($manifest.run_config)
+  $paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  [void]$paths.Add([IO.Path]::GetFullPath($manifestPath))
+  $prefix=[IO.Path]::GetFullPath($ancestor).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+  foreach($record in $records){
+    if($null-eq$record-or-not$record.path){continue}
+    $path=if([IO.Path]::IsPathRooted([string]$record.path)){[string]$record.path}else{Join-Path $ancestor ([string]$record.path)}
+    $path=[IO.Path]::GetFullPath($path)
+    if($path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-and(Test-Path -LiteralPath $path -PathType Leaf)){[void]$paths.Add($path)}
+  }
+  foreach($path in $paths){[void]$sourceGuards.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+  if((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash-ne$manifestSha){throw 'Workpoint source manifest changed while acquiring guards.'}
+}
+
+function Protect-WorkpointSourcePath {
+  param([Parameter(Mandatory)][string]$SourcePath)
+  if(Test-Path -LiteralPath $SourcePath -PathType Container){
+    if(Test-Path -LiteralPath (Join-Path $SourcePath 'run_manifest.json') -PathType Leaf){Protect-WorkpointSourceRun -RunPath $SourcePath}
+    else{foreach($path in Get-ChildItem -LiteralPath $SourcePath -File -Recurse){[void]$sourceGuards.Add([IO.File]::Open($path.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
+  }else{
+    $resolved=(Resolve-Path -LiteralPath $SourcePath).Path
+    [void]$sourceGuards.Add([IO.File]::Open($resolved,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
+  }
+}
+
+function Update-WorkpointSourceProtection {
+  param($Python,$RepoRoot,$Session,$ProtectedPaths=@(),$ProtectedCacheKeys=@(),$RemainingCommittedNewBytes=$null)
+  foreach($path in @($ProtectedPaths|Where-Object{-not[string]::IsNullOrWhiteSpace([string]$_)})){Protect-WorkpointSourcePath -SourcePath ([string]$path)}
+  return @{session=$Session;renewal=@{source_guard_count=$sourceGuards.Count;owner='condition_store'};admission_gate=@{status='active';owner='condition_store'}}
+}
+$restoredAnchorFieldProtection=$null
 $nativeRuntimeSession = $null
 $resourceLease = $null
 $hostOutcome = 'failed'
@@ -1548,21 +1568,13 @@ try {
   if($resumeParentRun){$workflowInputPaths+=@($resumeParentRun,$runtimeOwnerRun)}
   $workflowInputPaths = @($workflowInputPaths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
     ForEach-Object { (Resolve-Path -LiteralPath $_).Path } | Select-Object -Unique)
-  $failureStage = 'capacity_startup'
-  Write-Host 'MRTOF_WORKPOINT_STAGE=capacity_startup'
-  if($runtimeOwnerRun-and$runtimeOwnerStatus-ne'success'){
-    $null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repoRoot -Action register-writing `
-      -ArtifactRoot $artifactWorkspaceRoot -RunConfig (Join-Path $runtimeOwnerRun 'run_config.json')
-  }
-  $capacityArguments=@{}
-  $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactWorkspaceRoot -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 26214400 -ProtectedPaths $workflowInputPaths `
-    -Owner $protectionLeaseOwner -LeaseTtlSeconds $protectionTtlSeconds @capacityArguments
+  $failureStage='capacity_startup'
+  Write-Host 'MRTOF_WORKPOINT_STAGE=store_source_guards'
+  foreach($sourcePath in $workflowInputPaths){Protect-WorkpointSourcePath -SourcePath $sourcePath}
   Write-Host 'MRTOF_WORKPOINT_STAGE=capacity_ready'
-  $capacityStartupPath = Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $capacityStartupPath -Depth 20 -Value $capacitySession
-  $protectionReceipts += $capacityStartupPath
+  $capacityStartupPath=Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
+  Write-RunJson -Path $capacityStartupPath -Depth 20 -Value @{session=$capacitySession;source_guard_count=$sourceGuards.Count;owner='condition_store'}
+  $protectionReceipts+=$capacityStartupPath
   $failureStage = 'host_resource_startup'
   if(-not$staticFieldMode){
   $resourceLease=Enter-HostResourceStage -Role SIMION -Stage 'mrtof_prepare' `
@@ -2128,7 +2140,7 @@ try {
       Write-RunJson -Path $historyPath -Depth 40 -Value $history
       $current=@($recoveryProposal.proposed_voltages_v|ForEach-Object{[double]$_})
       $previousManifest=[string]$recovery.accepted_anchor.evidence.child_manifest
-      $recoveryCapacity=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
+      $recoveryCapacity=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession
       $capacitySession=$recoveryCapacity.session
       $recoveryCapacityPath=Join-Path $package.result_dir ('capacity_protection_recovery_{0:D2}_renew.json' -f $startIteration)
       Write-RunJson -Path $recoveryCapacityPath -Depth 20 -Value $recoveryCapacity
@@ -2192,7 +2204,7 @@ try {
         trajectory_profile=$childField.trajectory_profile
       })
       $operatingCacheKey=$null
-      $fieldRenewal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession `
+      $fieldRenewal=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession `
         -ProtectedPaths @($childField.field_binding.path)
       $capacitySession=$fieldRenewal.session
     }else{
@@ -2217,8 +2229,8 @@ try {
     )
     if (-not $resumeThisIteration) {
       $cacheBindingArguments += @(
-        '--expected-lease-id',([string]$capacitySession.lease_id),
-        '--expected-lease-owner',$protectionLeaseOwner
+        '--expected-lease-id',([string]$script:lastOaMrResult.capacity_session.lease_id),
+        '--expected-lease-owner',([string]$script:lastOaMrResult.capacity_session.owner)
       )
     }
     & {
@@ -2238,7 +2250,7 @@ try {
     }
     $childProtection = Get-Content -LiteralPath $childProtectionPath -Raw | ConvertFrom-Json -AsHashtable
     if ($resumeThisIteration) {
-      $resumeProtection = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
+      $resumeProtection = Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot `
         -Session $capacitySession -ProtectedCacheKeys @($operatingCacheKey) `
         -ProtectedPaths @($operatingGenerationDirectory)
       $capacitySession = $resumeProtection.session
@@ -2317,7 +2329,7 @@ try {
       Write-RunJson -Path $historyPath -Depth 40 -Value $history
       $current=@($recoveryProposal.proposed_voltages_v|ForEach-Object{[double]$_})
       $previousManifest=[string]$recovery.accepted_anchor.evidence.child_manifest
-      $recoveryCapacity=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
+      $recoveryCapacity=Update-WorkpointSourceProtection -Python $python -RepoRoot $repoRoot -Session $capacitySession
       $capacitySession=$recoveryCapacity.session
       $recoveryCapacityPath=Join-Path $package.result_dir ('capacity_protection_recovery_{0:D2}_renew.json' -f $iteration)
       Write-RunJson -Path $recoveryCapacityPath -Depth 20 -Value $recoveryCapacity
@@ -2389,13 +2401,10 @@ try {
     $terminalized=$true
     Write-Host "MRTOF_DOWNSTREAM_AUTO_WORKPOINT=$($terminalDecision.terminal_reason) CHECKPOINT=$nativeOutcome RUN_ID=$RunId"
     if($terminalDecision.terminal_reason-eq'success'-and-not[string]::IsNullOrWhiteSpace($BunchSourceReceiptPath)){
-      # Release the workpoint owner's runtime and capacity lease before the
-      # downstream workflow reopens the same checkpointed family.  The handoff
-      # therefore remains one-way and never nests two owners of the large PA set.
+      # Suspend this stage's runtime handles before the downstream workflow
+      # reopens the same checkpointed family under the existing Store parent.
       Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession
       $nativeRuntimeSession=$null
-      $null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
-      $capacitySession=$null
       $screeningArguments=@{
         WorkpointRunPath=$package.artifact_run_dir
         NativeCorridorBankRunPath=$NativeCorridorBankRunPath
@@ -2419,27 +2428,8 @@ try {
     final_decision=$terminalDecision
     qualification=$(if($terminalDecision.terminal_reason -eq 'success'){'real_center_fixed_grid_workpoint'}else{'stopped_without_workpoint_qualification'})
   })
-  $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $capacityTerminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession = $capacityTerminal.session
-  $capacityTerminalPath = Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $capacityTerminalPath -Depth 20 -Value $capacityTerminal
-  $protectionReceipts += $capacityTerminalPath
-  $outputs = @($package.summary,$historyPath,$lineagePath,$retention) + @($protectionReceipts) + @(
-    Get-ChildItem -LiteralPath $package.result_dir -Filter 'iteration_*_decision.json' -File | ForEach-Object { $_.FullName }
-  ) + @(
-    Get-ChildItem -LiteralPath $package.result_dir -Filter 'iteration_*_cache_binding.json' -File | ForEach-Object { $_.FullName }
-  )
-  if(Test-Path -LiteralPath $initialGroupedDecisionPath -PathType Leaf){$outputs += $initialGroupedDecisionPath}
-  foreach($name in @('workpoint_bootstrap.json','iteration_recovery_state.json','best_physical_workpoint_handoff.json')){
-    $path=Join-Path $package.result_dir $name
-    if(Test-Path -LiteralPath $path -PathType Leaf){$outputs+=$path}
-  }
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config `
-    -Status success -Software @('SIMION 2020','Python 3.11','NumPy') -Outputs $outputs
-  $terminalized = $true
-  $hostOutcome = 'success'
+  $terminalized=$true
+  $hostOutcome='success'
   Write-Host "MRTOF_DOWNSTREAM_AUTO_WORKPOINT=$($terminalDecision.terminal_reason) RUN_ID=$RunId"
 } catch {
   Write-Host "MRTOF_WORKPOINT_FAILURE stage=$failureStage reason=$($_.Exception.Message)"
@@ -2449,11 +2439,12 @@ try {
     Save-NativeWorkflowCheckpoint -Reason $_.Exception.Message -FinalDecision $caughtDecision
     $terminalized=$true
   }
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-      -SummaryRole mrtof_downstream_workpoint_iteration_summary -Reason $_.Exception.Message `
-      -Software @('SIMION 2020','Python 3.11','NumPy') -Status failed -FailureStage $failureStage
-    $terminalized = $true
+  if(-not$terminalized){
+    Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{
+      schema_version=1;role='mrtof_downstream_workpoint_iteration_summary';status='failed'
+      failure_stage=$failureStage;reason=$_.Exception.Message
+    })
+    $terminalized=$true
   }
   throw
 } finally {
@@ -2462,17 +2453,16 @@ try {
     Save-NativeWorkflowCheckpoint -Reason 'Automatic workpoint workflow externally interrupted; retained for a new parent run.' -ExternalInterruption
     $terminalized=$true
   }
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary `
-      -SummaryRole mrtof_downstream_workpoint_iteration_summary -Reason 'Automatic workpoint workflow interrupted.' `
-      -Software @('SIMION 2020','Python 3.11','NumPy') -Status interrupted -FailureStage $failureStage
-  }
-  if ($null -ne $capacitySession) {
-    $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
+  if(-not$terminalized){
+    Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{
+      schema_version=1;role='mrtof_downstream_workpoint_iteration_summary';status='interrupted'
+      failure_stage=$failureStage;reason='Automatic workpoint workflow interrupted.'
+    })
   }
   if($null-ne$resourceLease){
     $topLevelLease=-not[bool]$resourceLease.inherited
     Exit-HostResourceStage -Lease $resourceLease
     if($topLevelLease){Invoke-HostExecutionCompletionNotification -Outcome $hostOutcome -RunId $RunId}
   }
+  foreach($guard in $sourceGuards){$guard.Dispose()}
 }

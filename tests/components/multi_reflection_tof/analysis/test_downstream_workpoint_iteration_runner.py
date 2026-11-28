@@ -1162,6 +1162,7 @@ foreach($level in @('parent','window_0','window_1','window_2')){
  $paths+=@(Join-Path $owner "$level/field.pa"),@(Join-Path $owner "$level/field.pa-surf")
 }
 $old.protected_paths+=,$paths[0]
+$workflowInputPaths=$old.protected_paths
 $binding=Join-Path $owner 'results/field_binding.json'
 $child=Join-Path $Root 'foreign-child';$null=New-Item -ItemType Directory $child
 '{}'|Set-Content (Join-Path $child 'run_manifest.json')
@@ -1179,7 +1180,7 @@ function Read-BindingMock {
  $script:seenBinding=$Arguments[2];$global:LASTEXITCODE=0
  $paths|ConvertTo-Json -Compress
 }
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths)
+function Update-WorkpointSourceProtection {param($Python,$RepoRoot,$Session,$ProtectedPaths)
  if($Refuse-eq'yes'){throw 'public protection update refused'}
  return @{session=@{lease_id='renewed';protected_paths=@(@($Session.protected_paths)+@($ProtectedPaths)|Select-Object -Unique)}}
 }
@@ -1226,6 +1227,7 @@ $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitio
 Invoke-Expression $node.Extent.Text
 $staticFieldMode=$true;$staticBindingMode='native_static_pa';$repoRoot=$Root;$python='Read-BindingMock'
 $script:capacitySession=@{lease_id='old';protected_paths=@('shared_collision','immutable_bank')}
+$workflowInputPaths=$script:capacitySession.protected_paths
 $script:restoredAnchorFieldProtection=$null;$script:calls=@();$manifests=@{}
 foreach($id in @('003','006')){
  $dir=Join-Path $Root $id;$null=New-Item -ItemType Directory $dir
@@ -1240,7 +1242,7 @@ function Read-BindingMock {
  $id=$Arguments[2];$script:calls+=,$id;$global:LASTEXITCODE=0
  @('shared_collision',"$id-owner", "$id-parent.pa", "$id-parent.pa-surf", "$id-window0.pa", "$id-window0.pa-surf", "$id-window1.pa", "$id-window1.pa-surf", "$id-window2.pa", "$id-window2.pa-surf")|ConvertTo-Json -Compress
 }
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths)
+function Update-WorkpointSourceProtection {param($Python,$RepoRoot,$Session,$ProtectedPaths)
  @{session=@{lease_id='renewed';protected_paths=@(@($Session.protected_paths)+@($ProtectedPaths)|Select-Object -Unique)}}
 }
 $state=@{anchor_manifest=$manifests['003'];pending_trial=@{child_manifest=$manifests['006']}}
@@ -1339,7 +1341,7 @@ function Assert-StagedComposeRetirementReadOnly {param($Owner)
 }
 function Enter-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
 function Exit-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
-function Update-ArtifactWorkflowCapacitySession {throw 'legacy capacity mutation attempted'}
+function Update-WorkpointSourceProtection {throw 'legacy capacity mutation attempted'}
 $children=@(@{run_id='live-child';provider_reference=@{}},@{run_id='retired-child';provider_reference=@{};compose_payload_retirement=@{retirement_receipt=$record}})
 if($Mode-eq'live'){$children=$children[0]}
 $lineage=@{children=$children};$errorText=$null
@@ -1378,7 +1380,7 @@ try{Reclaim-StagedComposeProviders -State @{} -Lineage $lineage;if($Mode-eq'reti
         block = source[start:end]
         for token in ('invoke_solver_review_retirement.ps1', 'run_capacity_lifecycle', 'finalize-ready',
                       'Enter-ArtifactWorkflowCapacitySession', 'Exit-ArtifactWorkflowCapacitySession',
-                      'Update-ArtifactWorkflowCapacitySession', '-Apply'):
+                      'Update-WorkpointSourceProtection', '-Apply'):
             self.assertNotIn(token, block)
         self.assertIn('solver_review_retirement --verify', block)
 
@@ -1687,7 +1689,7 @@ if($fixture.retained){$fieldProviderRequest.role='mrtof_native_static_field_prov
 $staticBinding=@{authority=@{analyzer_electrode_voltages_v=@(0,0,0,0,0,0,0,0,0,0,-27,-27,54,54,0,189,-190,0,0,0)}}
 function Invoke-RunToolRootContext {param($RepoRoot,[scriptblock]$Operation)& $Operation}
 function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths)@{session=$Session}}
+function Update-WorkpointSourceProtection {param($Python,$RepoRoot,$Session,$ProtectedPaths)@{session=$Session}}
 function Invoke-MockPython {
  param([switch]$I,[switch]$B,[Parameter(ValueFromRemainingArguments=$true)][object[]]$TestArguments)
  $CommandArgs=$TestArguments
@@ -1919,7 +1921,7 @@ try{Assert-ResponseFieldResumeDeclaration -ParentRun $Root -BindingPath 'changed
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("RESPONSE_RESUME=PASS", result.stdout)
 
-    def test_prism_model_publication_uses_public_light_lifecycle_and_seals_original_inputs(self):
+    def test_prism_model_publication_uses_parent_store_and_seals_original_inputs(self):
         script = r"""
 param($Source,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
@@ -1929,17 +1931,11 @@ Invoke-Expression $node.Extent.Text
 $python='python';$repoRoot=$Root;$artifactRoot=$Root;$artifactWorkspaceRoot=$Root
 $trialArtifactRoot=$artifactRoot
 $project='multi_reflection_tof';$frozenContract='frozen-contract.json';$controllerSource='frozen-controller.py';$controllerStateSource='frozen-controller-state.py'
+$package=@{result_dir=(Join-Path $Root 'results');run_config=(Join-Path $Root 'run_config.json')}
+New-Item -ItemType Directory -Path $package.result_dir -Force|Out-Null
+@{artifact_retention=@{policy_version=1;class='compact'}}|ConvertTo-Json|Set-Content $package.run_config
 $script:statuses=@();$script:retentions=0
-function New-RunPackage {
- param($Python,$RepoRoot,$ArtifactRoot,$RunId,$Project,$Mode,$Software,
-       [switch]$RetentionContractEnabled,[switch]$CapacityLedgerLifecycleEnabled,$CapacityLedgerArtifactRoot)
- if(-not$RetentionContractEnabled-or-not$CapacityLedgerLifecycleEnabled-or$Mode-ne'prism_preclosure_analysis'){throw 'Missing public light lifecycle'}
- $dir=Join-Path $Root $RunId;New-Item -ItemType Directory $dir|Out-Null
- @{inputs=@{}}|ConvertTo-Json|Set-Content (Join-Path $dir 'run_config.json')
- return @{artifact_run_dir=$dir;result_dir=$dir;run_config=(Join-Path $dir 'run_config.json');summary=(Join-Path $dir 'summary.json')}
-}
 function Write-RunJson {param($Path,$Depth,$Value)$Value|ConvertTo-Json -Depth 100|Set-Content $Path}
-function Apply-RunArtifactRetention {param($Python,$RepoRoot,$RunConfig)$script:retentions++;return Join-Path (Split-Path $RunConfig) 'retention_actions.json'}
 function Write-VerifiedRunManifest {
  param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
  $script:statuses+=,@{status=$Status;outputs=@($Outputs)}
@@ -1950,10 +1946,10 @@ $state=@{flight_count=2;anchor_manifest='measured-anchor.json';columns=@{'2'='p1
 $decision=@{role='mrtof_prism_preclosure_decision';status='proposed';anchor_manifest=$state.anchor_manifest}
 $errorMessage=$null;$manifest=$null
 try{$manifest=Publish-StagedPrismModel -State $state -Decision $decision}catch{$errorMessage=$_.Exception.Message}
-$dir=(Get-ChildItem -LiteralPath $Root -Directory|Select-Object -First 1).FullName
+$dir=(Get-ChildItem -LiteralPath (Join-Path $Root 'results/prism_models') -Directory|Select-Object -First 1).FullName
 @{manifest=$manifest;failure=$errorMessage;statuses=$script:statuses;retentions=$script:retentions;
  config=(Get-Content (Join-Path $dir 'run_config.json') -Raw|ConvertFrom-Json);
- decision=(Get-Content (Join-Path $dir 'prism_preclosure_decision.json') -Raw|ConvertFrom-Json)}|ConvertTo-Json -Depth 100|Set-Content (Join-Path $Root 'output.json')
+ decision=(Get-Content (Join-Path $dir 'results/prism_preclosure_decision.json') -Raw|ConvertFrom-Json)}|ConvertTo-Json -Depth 100|Set-Content (Join-Path $Root 'output.json')
 """
         for failed in (False, True):
             with self.subTest(failed=failed), TemporaryDirectory() as temporary:
@@ -1976,9 +1972,9 @@ $dir=(Get-ChildItem -LiteralPath $Root -Directory|Select-Object -First 1).FullNa
                 self.assertEqual(result["decision"]["anchor_manifest"], "measured-anchor.json")
                 self.assertEqual([s["status"] for s in result["statuses"]],
                                  ["success", "failed"] if failed else ["success"])
-                self.assertEqual(result["retentions"], 2 if failed else 1)
+                self.assertEqual(result["retentions"], 0)
                 self.assertEqual(result["failure"], "sealed model publication failed" if failed else None)
-                self.assertEqual(len(result["statuses"][-1]["outputs"]), 3)
+                self.assertEqual(len(result["statuses"][-1]["outputs"]), 2)
 
     def _run_stage_fixture(self, decisions, state=None, *, interrupt_after_publish=False, corrupt_voltage=False,
                            replay_manifest="measured-P-replay.json",
@@ -2772,8 +2768,8 @@ foreach($stagedBootstrap in $false,$true){foreach($resumeStatus in 'checkpoint',
         )
         self.assertIn("$runtimeOwnerStatus-notin@('checkpoint','success')", source)
         self.assertIn("--require-status $runtimeOwnerStatus", source)
-        self.assertIn("if($runtimeOwnerRun-and$runtimeOwnerStatus-ne'success')", source)
-        self.assertIn("if($ownerStatus-notin@('checkpoint','success'))", source)
+        self.assertNotIn("Invoke-RunCapacityLifecycleAdapter", source)
+        self.assertIn("PackagePath", source)
         self.assertIn("-FinalDecision $caughtDecision", source)
         self.assertNotIn("Native runtime owner is already terminal.", source)
 
@@ -3042,7 +3038,7 @@ Write-Output 'RECOVERY_ANCHOR_BINDING=PASS'
 
     def test_recovery_handoffs_renew_parent_capacity_session(self):
         source = (PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1').read_text(encoding='utf-8-sig')
-        self.assertEqual(source.count('$recoveryCapacity=Update-ArtifactWorkflowCapacitySession'), 2)
+        self.assertEqual(source.count('$recoveryCapacity=Update-WorkpointSourceProtection'), 2)
         self.assertEqual(source.count('$capacitySession=$recoveryCapacity.session'), 2)
         self.assertEqual(source.count('$protectionReceipts += $recoveryCapacityPath'), 2)
 
@@ -3242,20 +3238,15 @@ $package=@{result_dir=$Root;summary=(Join-Path $Root 'summary.json');run_config=
 $artifactWorkspaceRoot=$Root;$failureStage='bootstrap_center_1'
 $nativeRuntimeSession=[pscustomobject]@{directory=$Root;owner_run_config='original-owner-config';owner_run_directory='original-owner';checkpoint_path=(Join-Path $Root 'family-receipt.json')}
 [IO.File]::WriteAllText($nativeRuntimeSession.checkpoint_path,'{}')
-function Invoke-RunCapacityLifecycleAdapter {param($Python,$RepoRoot,$Action,$ArtifactRoot,$RunConfig) $script:events+=,@('resident',$RunConfig)}
 function Write-VerifiedRunManifest {param($Python,$RepoRoot,$RunConfig,$Status,$Software,$Outputs)
   if($Status-ne'checkpoint'-or$Outputs-notcontains$nativeRuntimeSession.checkpoint_path){throw 'Family was not checkpointed'}
   $script:events+=,@('manifest',$Status)
   Write-Output 'RUN_MANIFEST_VERIFY=PASS'
 }
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$RemainingCommittedNewBytes)
-  if($RemainingCommittedNewBytes-ne0-or$script:events[-1][0]-ne'resident'){throw 'Commitment dropped before resident update'}
-  $script:events+=,@('commitment',0)
-}
 $script:events=@()
 $checkpointOutput=@(Save-NativeWorkflowCheckpoint -Reason 'real child IOB failure')
 if($checkpointOutput.Count-ne0){throw 'Checkpoint logging polluted the stencil return value'}
-if($script:events[0][1]-ne'original-owner-config'-or-not(Test-Path $nativeRuntimeSession.checkpoint_path)){throw 'Old owner asset was lost'}
+if(-not(Test-Path $nativeRuntimeSession.checkpoint_path)-or$script:events[0][0]-ne'json'){throw 'Old owner asset was lost'}
 $summary=@($script:events|Where-Object{$_[0]-eq'json'})[0][2]
 if($summary.reason-ne'real child IOB failure'-or$summary.external_interruption-or-not$summary.resume_requires_new_run_id){throw 'Handled failure provenance differs'}
 $script:events=@()
@@ -3488,7 +3479,8 @@ Write-Output 'BOOTSTRAP=PASS'
         self.assertIn("[string]$BunchSourceReceiptPath = ''", source)
         self.assertIn("$terminalDecision.terminal_reason-eq'success'", source)
         self.assertIn("Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession", source)
-        self.assertIn("$capacitySession=$null", source)
+        self.assertNotIn("Exit-ArtifactWorkflowCapacitySession", source)
+        self.assertIn("$capacitySession=$package.capacity_session", source)
         self.assertIn("BunchSourceReceiptPath=$BunchSourceReceiptPath", source)
         self.assertIn("& $bunchScreeningRunner @screeningArguments", source)
 

@@ -448,7 +448,7 @@ GUI 重载及正式资格属于不同验证层，不能互相替代。
 | N=1 或 N>1 OA→MR完整飞行 | `msplatform.workflows.oa_mr.store_workflow` | 显式科学请求、ExecutionContext、ArtifactStore；冻结装配plan、几何、镜、Stripe、OA receipt、P1/P2电压及一种场消费输入；资格见集成状态 |
 | 束团源发布 | [run_publish_bunch_source.ps1](../../../workflows/resources/run_publish_bunch_source.ps1) | `-SourceDefinitionPath`、`-GeometryContractPath`、`-AcceleratorProviderReceiptPath`；发布 CSV/Fly2/receipt |
 | P/S 四列单步审计 | [run_downstream_fixed_grid_workpoint.ps1](../../../workflows/resources/run_downstream_fixed_grid_workpoint.ps1) | baseline 与四个独立单轴扰动 manifest，输出有界电压提议 |
-| P/S 自动重闭合 | [run_downstream_workpoint_iteration.ps1](../../../workflows/resources/run_downstream_workpoint_iteration.ps1) | 唯一初始工作点、seed 或 continuation；独立 child 飞行及控制器记录 |
+| P/S 自动重闭合 | `run_downstream_workpoint_iteration.ps1`（condition/candidate Store 作用域内的科学 action） | 唯一初始工作点、seed 或 continuation；子飞行经显式 JSON 请求在同一父 Store 内执行，控制器记录与 checkpoint 保留 |
 | native 束团筛选 | [run_native_corridor_bunch_screening.ps1](../../../workflows/resources/run_native_corridor_bunch_screening.ps1) | 同一 checkpoint、冻结静态 cohort；受控小样本不提供正式峰宽 |
 | native Candidate／TE1 链 | `run_native_candidate_chain.ps1`（仅由 `mr_native_condition` 在当前 Store 作用域调用） | 已接受中心工作点、common 源及相同前缀的 baseline/调焦比较；不再创建独立 package/capacity owner |
 | K/y campaign | [`mr_native_condition.py campaign`](../../../workflows/mr_native_condition.py) | [工况表](../config/native_candidate_campaign_k_y_scan.json)；发布统一 comparison |
@@ -607,6 +607,9 @@ native bank 的 `-TransactionCacheKey` 只恢复／复用指定事务；已发�
 Staged compose 的下游消费者也只读核验既有 `solver_review_retirement_receipt.json`；它不再调用已删除的
 `invoke_solver_review_retirement.ps1`、apply 新退休、轮换容量租约或执行 `finalize-ready`。尚未退休的 PA 继续
 由原 owner 保留，直至对应 Store owner 接管其回收；缺件、篡改和只读验证失败仍停止下游消费。
+Workpoint 主入口不再创建 `New-RunPackage`、容量租约或终态 writer；工作点与 OA–MR 子 stage 共用 condition
+Store 父作用域，运行中的 checkpoint manifest 继续绑定恢复证据，成功封存 manifest 的科学状态仍可为
+`summary.status=checkpoint`。显式输入、动态 field/flight 来源由终端消费锁和只读 OS guard 保护至 writer／host 释放。
 
 长 PA 输入复用[公共短路径支持](../../../../../src/msplatform/backends/simion/resources/short_pa_path_support.ps1)；
 先查[已关闭的长路径结论](../../../../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，
