@@ -54,7 +54,7 @@ CURRENT_CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflect
 
 class FixedHardwareMirrorPointContractTests(unittest.TestCase):
     def test_exact_k_provenance_declares_current_retention_closure(self) -> None:
-        runner = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1"
+        runner = PROJECT.parents[3] / "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1"
         script = r"""
 param($Source)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest

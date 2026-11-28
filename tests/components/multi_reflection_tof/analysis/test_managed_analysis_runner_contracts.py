@@ -70,20 +70,6 @@ CASES = {
         ),
         "forbidden": ("SIMION.exe", "refine"),
     },
-    "target_operating_chain": {
-        "path": "src/msplatform/workflows/resources/run_target_operating_point_chain.ps1",
-        "required": (
-            "run_mirror_exact_k_operating_point.ps1",
-            "run_dual_stripe_operating_seed.ps1",
-            "ExactKRunManifest = $exactManifest",
-            "target_drift_period_ratio",
-            "target_half_oscillation_count",
-            "qualification = [string]$stripeSummary.qualification",
-            "ContractPath",
-            "refuses to overwrite",
-        ),
-        "forbidden": ("[double]$K", "25.5"),
-    },
 }
 
 
@@ -153,10 +139,9 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
     def test_default_contracts_resolve_beside_the_installed_workflow_resources(self) -> None:
         runners = (
             "run_downstream_fixed_grid_workpoint.ps1",
-            "run_dual_stripe_operating_seed.ps1",
-            "run_mirror_exact_k_operating_point.ps1",
+            "dual_stripe_operating_seed_action.ps1",
+            "mirror_exact_k_operating_point_action.ps1",
             "run_native_candidate_chain.ps1",
-            "run_target_operating_point_chain.ps1",
             "two_prism_segmented_coverage_action.ps1",
         )
         default = (
@@ -180,10 +165,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
 
     def test_runners_require_explicit_context_and_use_isolated_installed_python(self) -> None:
         runners = [case["path"] for case in CASES.values()] + [
-            "src/msplatform/workflows/resources/run_dual_stripe_operating_seed.ps1",
-            "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1",
             "src/msplatform/workflows/resources/run_mirror_fixed_grid_voltage_correction.ps1",
-            "src/msplatform/workflows/resources/run_mirror_l0_l1_candidate.ps1",
             "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
             "src/msplatform/workflows/resources/two_prism_segmented_coverage_action.ps1",
         ]
@@ -197,8 +179,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 for forbidden in (".venv", "PYTHONPATH", "SIMULATION_PYTHON_EXE", "Get-RunPythonImportRoots"):
                     self.assertNotIn(forbidden, source)
                 self.assertIn("from pathlib import Path;import msplatform", source)
-                if not runner.endswith("run_target_operating_point_chain.ps1"):
-                    self.assertIn("run_artifact_support.ps1", source)
+                self.assertIn("run_artifact_support.ps1", source)
 
     def test_real_pwsh_preflights_reject_missing_inputs_without_checkout_or_pythonpath(self) -> None:
         shell = shutil.which("pwsh")
@@ -206,18 +187,11 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
             self.skipTest("PowerShell 7 is required")
         resource_root = PROJECT.parents[3] / "src/msplatform/workflows/resources"
         arguments = {
-            "run_dual_stripe_operating_seed.ps1": ["-MirrorRunManifest", "missing.json"],
-            "run_mirror_exact_k_operating_point.ps1": ["-MirrorRunManifest", "missing.json"],
             "run_mirror_fixed_grid_voltage_correction.ps1": [
                 "-CoarseRefinementRunPath", "missing-coarse", "-FixedGridRunPath", "missing-fixed",
             ],
-            "run_mirror_l0_l1_candidate.ps1": ["-ContractPath", "missing.json"],
             "run_single_center_timestep_convergence.ps1": [
                 "-RunManifestPaths", "missing-1.json,missing-2.json,missing-3.json",
-            ],
-            "run_target_operating_point_chain.ps1": [
-                "-AcceleratorComponentContractPath", "missing-oa.json",
-                "-AcceleratorGeometryProfileId", "profile", "-MirrorRunManifest", "missing.json",
             ],
             "two_prism_segmented_continuation_action.ps1": [
                 "-CoverageRunManifest", "missing.json", "-AngleToleranceDeg", "1",

@@ -216,7 +216,7 @@ class PrismRunnerContractMatrixTests(unittest.TestCase):
             self.skipTest("PowerShell 7 required")
         expected_runner_names = ("two_prism_segmented_coverage_action.ps1",
                                  "two_prism_segmented_continuation_action.ps1",
-                                 "run_dual_stripe_operating_seed.ps1", "run_mirror_exact_k_operating_point.ps1")
+                                 "dual_stripe_operating_seed_action.ps1", "mirror_exact_k_operating_point_action.ps1")
         repository = PROJECT.parents[3]
         harness = r"""param($Repository,$Output)
 $ErrorActionPreference='Stop'
@@ -227,7 +227,7 @@ $copy=@($support.FindAll({param($n)$n-is[Management.Automation.Language.Function
 if($copy.Count-ne1){throw 'Public input-copy function must be unique'}
 . ([scriptblock]::Create($copy[0].Extent.Text))
 $reports=@()
-foreach($name in @('two_prism_segmented_coverage_action.ps1','two_prism_segmented_continuation_action.ps1','run_dual_stripe_operating_seed.ps1','run_mirror_exact_k_operating_point.ps1')){
+foreach($name in @('two_prism_segmented_coverage_action.ps1','two_prism_segmented_continuation_action.ps1','dual_stripe_operating_seed_action.ps1','mirror_exact_k_operating_point_action.ps1')){
  $tokens=$null;$errors=$null
  $tree=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repository ('src/msplatform/workflows/resources/'+$name)),[ref]$tokens,[ref]$errors)
  if($errors.Count){throw 'Actual runner parse failed'}
@@ -280,7 +280,7 @@ ConvertTo-Json -InputObject @($reports) -Depth 8 -Compress
                         self.assertEqual(row["key"], f"analytic_source_{index:02d}")
                         self.assertEqual(Path(row["source"]), source)
                         self.assertEqual(row["checked_frozen"], row["frozen"])
-                        self.assertEqual(frozen.name, source.name if report["runner"] == "run_mirror_exact_k_operating_point.ps1" else f"source_{index:02d}" + source.suffix)
+                        self.assertEqual(frozen.name, source.name if report["runner"] == "mirror_exact_k_operating_point_action.ps1" else f"source_{index:02d}" + source.suffix)
                         self.assertEqual(frozen.read_bytes(), source.read_bytes())
                         self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), row["sha256"].lower())
                     for name in (("prism_l0", "prism_analytic", "drift_phase_contract") if report["runner"].startswith("run_two_prism_segmented_") else ("drift_phase_contract",)):

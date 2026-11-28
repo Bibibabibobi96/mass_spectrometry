@@ -4487,15 +4487,15 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/run_dual_stripe_operating_seed.ps1",
+                "exact": "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1",
+                "exact": "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_mirror_l0_l1_candidate.ps1",
+                "exact": "src/msplatform/workflows/resources/mirror_l0_l1_candidate_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
@@ -4802,11 +4802,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/resources/run_dual_stripe_operating_seed.ps1",
+                "exact": "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1",
+                "exact": "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1",
                 "reason": "mr_stripe_selected_source_runner_changed"
               },
               {

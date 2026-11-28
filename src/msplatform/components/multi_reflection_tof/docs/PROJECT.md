@@ -9,6 +9,19 @@
 
 The coarse-raw, corridor-qualification and response-bank entrypoints resolve code and scientific defaults from the selected Python's installed `msplatform` package. Their `WorkspaceRoot`, `ArtifactRoot` and `PythonExe` are explicit and independent; response workers retain separate admission, split logs, stop-dispatch and natural-drain behavior. Focused software regression passed 48 MR tests and 49 public-gate tests. No native solver or complete outside-install acceptance follows from those tests.
 
+The mirror L0/L1, exact-K, dual-Stripe and target operating-point studies now enter through
+`msplatform.workflows.mr_study_store`. Their explicit JSON request carries `run_id`, scientific
+`arguments` and an optional reservation override; the Store root and execution context are separate.
+`standalone_native_store` and `run_managed_stage` own reservation, process binding, split logs,
+terminal publication and stopped-stage/publication recovery. The remaining PowerShell files are
+action-only scientific controllers, not lifecycle entries, and the four former `run_*` owner scripts
+are removed without forwarding shells. The native-condition controller consumes the Stripe Store
+result receipt instead of deriving a legacy component-run path. Scientific source freezing, numerical
+inputs and target-chain result fields are unchanged. Focused solver-free tests cover real Store and
+PowerShell success/failure, source write exclusion, independent logs, interrupted-publication recovery,
+condition transport and the exact-K to Stripe manifest handoff; no native solver or scientific
+qualification follows.
+
 The MR workflow, COMSOL-corridor, resolved-CAD and three native corridor entrypoints now obtain their HostContext from the canonical four-root workspace resolver. Distinct payload roots therefore retain distinct artifact destinations without deriving distinct host ledgers; an explicit `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` remains authoritative. Real PowerShell regressions cover two payload roots, the environment override and native startup ordering without creating a host ledger or starting a solver. Native Refine/Fly, COMSOL Compute and CAD/GUI acceptance remain unexecuted for this closure.
 
 Current MR corridor and field-lineage records no longer use total Candidate/Formal eligibility fields.

@@ -27,9 +27,9 @@ from msplatform.components.multi_reflection_tof.candidate_contract import Candid
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 CONTRACT = PROJECT.parents[3] / "src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json"
-RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_mirror_l0_l1_candidate.ps1"
-OPERATING_SEED_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_dual_stripe_operating_seed.ps1"
-EXACT_K_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/run_mirror_exact_k_operating_point.ps1"
+RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/mirror_l0_l1_candidate_action.ps1"
+OPERATING_SEED_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1"
+EXACT_K_RUNNER = PROJECT.parents[3] / "src/msplatform/workflows/resources/mirror_exact_k_operating_point_action.ps1"
 VALID_ENERGY_ENVELOPE_MIRROR_VOLTAGES = (
     0.0,
     -5303.6360420719,
@@ -40,21 +40,17 @@ VALID_ENERGY_ENVELOPE_MIRROR_VOLTAGES = (
 
 
 class MirrorL0L1RunnerTests(unittest.TestCase):
-    def _assert_workflow_capacity(self, source: str, committed_token: str) -> None:
-        for token in (
-            "-CapacityLedgerLifecycleEnabled",
+    def _assert_action_contract(self, source: str) -> None:
+        self.assertIn("[Parameter(Mandatory)][string]$PackagePath", source)
+        self.assertIn("Copy-VerifiedRunInput", source)
+        for forbidden in (
+            "New-RunPackage",
             "Enter-ArtifactWorkflowCapacitySession",
             "Update-ArtifactWorkflowCapacitySession",
             "Exit-ArtifactWorkflowCapacitySession",
-            committed_token,
-            "-RemainingCommittedNewBytes 0",
-        ):
-            self.assertIn(token, source)
-        for forbidden in (
-            "Invoke-ArtifactCapacityGate",
-            "RequiredHeadroomBytes",
-            "KnownMeasuredBytes",
-            "MaximumNewArtifactBytes",
+            "Apply-RunArtifactRetention",
+            "Write-VerifiedRunManifest",
+            "Complete-FailedRun",
         ):
             self.assertNotIn(forbidden, source)
 
@@ -162,28 +158,24 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
     def test_runner_reuses_the_common_managed_run_contract(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
         for token in (
-            "New-RunPackage",
+            "PackagePath",
             "Copy-VerifiedRunInput",
-            "Apply-RunArtifactRetention",
-            "Write-VerifiedRunManifest",
             "mirror_l0_hardware_candidate",
             "mirror_l0_l1_hardware_candidate",
             "mirror_l0_l1_run_summary",
             "Assert-FrozenSourcesUnchanged",
         ):
             self.assertIn(token, source)
-        self._assert_workflow_capacity(source, "-CommittedNewBytes $inputCopyBytes")
-        self.assertEqual(source.count("Complete-FailedRun"), 2)
+        self._assert_action_contract(source)
+        self.assertEqual(source.count("Complete-FailedRun"), 0)
         self.assertNotIn("SIMION", source)
         self.assertNotIn("Refine", source)
 
     def test_operating_seed_runner_freezes_theory_and_uses_common_run_lifecycle(self) -> None:
         source = OPERATING_SEED_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
-            "New-RunPackage",
+            "PackagePath",
             "Copy-VerifiedRunInput",
-            "Apply-RunArtifactRetention",
-            "Write-VerifiedRunManifest",
             "parent_mirror_run_manifest.json",
             "dual_stripe_operating_seed",
             "Test-RunFilesIdentical",
@@ -192,8 +184,8 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
             "Exit-HostExecutionLease -Lease $theoryLease",
         ):
             self.assertIn(token, source)
-        self._assert_workflow_capacity(source, "-CommittedNewBytes 1048576")
-        self.assertEqual(source.count("Complete-FailedRun"), 2)
+        self._assert_action_contract(source)
+        self.assertEqual(source.count("Complete-FailedRun"), 0)
         self.assertNotIn("SIMION", source)
         self.assertNotIn("Refine", source)
 
@@ -223,18 +215,16 @@ class MirrorL0L1RunnerTests(unittest.TestCase):
     def test_exact_k_runner_is_managed_and_does_not_modify_solver_geometry(self) -> None:
         source = EXACT_K_RUNNER.read_text(encoding="utf-8-sig")
         for token in (
-            "New-RunPackage",
+            "PackagePath",
             "Copy-VerifiedRunInput",
-            "Apply-RunArtifactRetention",
-            "Write-VerifiedRunManifest",
             "parent_mirror_run_manifest.json",
             "mirror_exact_k_operating_point",
             "T_D_stripe_on(E_z,v1(E_z),v2(E_z))/T_0=K",
             "geometry_change = 'none'",
         ):
             self.assertIn(token, source)
-        self._assert_workflow_capacity(source, "-CommittedNewBytes 2097152")
-        self.assertEqual(source.count("Complete-FailedRun"), 2)
+        self._assert_action_contract(source)
+        self.assertEqual(source.count("Complete-FailedRun"), 0)
         self.assertNotIn("SIMION", source)
         self.assertNotIn("Refine", source)
 

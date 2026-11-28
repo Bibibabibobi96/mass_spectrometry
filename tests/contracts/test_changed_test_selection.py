@@ -1074,13 +1074,13 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
                  modules=sorted([*math_modules, changed_test])),
             dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
-        for runner in ('run_dual_stripe_operating_seed.ps1',
-                       'run_mirror_exact_k_operating_point.ps1',
-                       'run_mirror_l0_l1_candidate.ps1',
+        for runner in ('dual_stripe_operating_seed_action.ps1',
+                       'mirror_exact_k_operating_point_action.ps1',
+                       'mirror_l0_l1_candidate_action.ps1',
                        'two_prism_segmented_continuation_action.ps1',
                        'two_prism_segmented_coverage_action.ps1'):
             # Only the four changed Stripe source lists gain these two tests.
-            expected = (runner_modules if runner == 'run_mirror_l0_l1_candidate.ps1'
+            expected = (runner_modules if runner == 'mirror_l0_l1_candidate_action.ps1'
                         else stripe_runner_modules)
             cases.append(dict(stage=stage, paths=[f"src/msplatform/workflows/resources/{runner}"], modules=expected))
         # Combination and runner mappings use the existing selector boundary in
@@ -1317,8 +1317,8 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
             dict(stage=stage, paths=["src/msplatform/components/multi_reflection_tof/deleted_source.py"], modules=None),
         ]
         for runner in [
-            'run_dual_stripe_operating_seed.ps1',
-            'run_mirror_exact_k_operating_point.ps1',
+            'dual_stripe_operating_seed_action.ps1',
+            'mirror_exact_k_operating_point_action.ps1',
             'two_prism_segmented_continuation_action.ps1',
             'two_prism_segmented_coverage_action.ps1',
         ]:

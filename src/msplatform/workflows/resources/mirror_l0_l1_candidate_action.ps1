@@ -1,20 +1,20 @@
 [CmdletBinding()]
 param(
-  [string]$ContractPath = '',
-  [string]$RunId = '',
-  [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $projectId = 'multi_reflection_tof'
-$workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
+$package = Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+$studyArguments = $package['arguments']
+$workspaceRoot = $package['workspace_root']
 $repoRoot = $workspaceRoot
-$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python = [IO.Path]::GetFullPath($PythonExe)
+$artifactRoot = $package['artifact_root']
+$python = $package['python_exe']
+$RunId = $package['run_id']
+$ContractPath = [string]$studyArguments['ContractPath']
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python 3.11 environment is missing: $python" }
 $packageRootText = & $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
@@ -24,24 +24,13 @@ $contractInput = if ($ContractPath) {
 } else {
   Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'
 }
-if ([string]::IsNullOrWhiteSpace($RunId)) {
-  $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__python__mirror-l0-l1-family'
-}
 
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python) `
-  -RunId $RunId -Project $projectId -Mode 'analytic_mirror_l0_l1_candidate' `
-  -Software @('Python 3.11', 'SciPy') -RetentionContractEnabled `
-  -CapacityLedgerLifecycleEnabled
-$inputDir = $package.input_dir
-$resultDir = $package.result_dir
-$logDir = $package.log_dir
-$runConfig = $package.run_config
-$summary = $package.summary
-$artifactCapacityRoot = $artifactRoot
-$capacitySession = $null
-$terminalized = $false
+$inputDir = $package['input_dir']
+$resultDir = $package['result_dir']
+$logDir = $package['log_dir']
+$runConfig = $package['run_config']
+$summary = $package['summary']
 $failureStage = 'preflight'
 
 function Invoke-MirrorPython {
@@ -83,23 +72,13 @@ try {
     'src\msplatform\workflows\mr_design\mirror_l0_l1_hardware_candidate.py',
     'src\msplatform\workflows\mr_design\mirror_l0_l1_run_summary.py',
     'src\msplatform\workflows\mr_design\mirror_l1.py',
-    'src\msplatform\workflows\resources\run_mirror_l0_l1_candidate.ps1',
+    'src\msplatform\workflows\resources\mirror_l0_l1_candidate_action.ps1',
     'src\msplatform\components\multi_reflection_tof\candidate_contract.py'
   )
   $sourcePaths = @($sourceRelativePaths | ForEach-Object { Join-Path $packageRoot ($_ -replace '^src\\msplatform\\', '') })
-  $inputCopyBytes = [int64](Get-Item -LiteralPath $contractInput).Length
   foreach ($sourcePath in $sourcePaths) {
     if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) { throw "Analytic source is missing: $sourcePath" }
-    $inputCopyBytes += [int64](Get-Item -LiteralPath $sourcePath).Length
   }
-
-  $failureStage = 'capacity_preflight'
-  $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactCapacityRoot -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes $inputCopyBytes -ProtectedPaths @($package.artifact_run_dir) `
-    -Owner "mrtof-mirror-l0-l1-candidate:$RunId"
-  $artifactCapacityStartupPath = Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $artifactCapacityStartupPath -Depth 14 -Value $capacitySession
 
   $failureStage = 'freeze_inputs'
   $frozenContract = Copy-VerifiedRunInput -Source $contractInput `
@@ -163,44 +142,14 @@ try {
   )
   Assert-FrozenSourcesUnchanged -Records $sourceRecords
 
-  $failureStage = 'retention'
-  $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $failureStage = 'capacity_terminal'
-  $artifactCapacityTerminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession = $artifactCapacityTerminal.session
-  $artifactCapacityTerminalPath = Join-Path $resultDir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $artifactCapacityTerminalPath -Depth 14 -Value $artifactCapacityTerminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success `
-    -Software @('Python 3.11', 'SciPy') `
-    -Outputs @($summary, $l0Receipt, $l1Receipt, $sourceIdentityPath, $retention,
-      $artifactCapacityStartupPath, $artifactCapacityTerminalPath,
-      (Join-Path $logDir 'mirror_l0_family_search.log'),
-      (Join-Path $logDir 'mirror_l1_family_selection.log'),
-      (Join-Path $logDir 'validate_receipt_chain.log'))
-  $terminalized = $true
   Write-Host "MRTOF_MIRROR_L0_L1_CANDIDATE=PASS RUN_ID=$RunId SUMMARY=$summary"
 } catch {
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-      -SummaryRole 'mrtof_mirror_l0_l1_candidate_summary' -Reason $_.Exception.Message `
-      -Software @('Python 3.11', 'SciPy') -Status failed -FailureStage $failureStage
-    $terminalized = $true
-  }
+  Write-RunJson -Path $summary -Depth 12 -Value ([ordered]@{
+    schema_version = 1
+    role = 'mrtof_mirror_l0_l1_candidate_summary'
+    status = 'failed'
+    failure_stage = $failureStage
+    reason = $_.Exception.Message
+  })
   throw
-} finally {
-  try {
-    if (-not $terminalized -and (Test-Path -LiteralPath $runConfig -PathType Leaf)) {
-      Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-        -SummaryRole 'mrtof_mirror_l0_l1_candidate_summary' `
-        -Reason 'Runner stopped before terminal analytic evidence publication.' `
-        -Software @('Python 3.11', 'SciPy') -Status interrupted -FailureStage $failureStage
-    }
-  } finally {
-    try {
-      if ($null -ne $capacitySession) { $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession }
-    } finally {
-      Remove-RunPackageExecutionAlias -Package $package
-    }
-  }
 }

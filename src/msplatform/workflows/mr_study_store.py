@@ -1,0 +1,433 @@
+"""Store owners for independent MR analytic and native study controllers."""
+from __future__ import annotations
+
+import argparse
+from contextlib import ExitStack
+from functools import partial
+from importlib.resources import files
+import json
+import os
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+from msplatform.execution.completion import no_particle_batch_completion_api
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.owner import (
+    recover_managed_native_store_stage,
+    run_managed_stage,
+    standalone_native_store,
+)
+from msplatform.execution.retention import classify_file
+from msplatform.execution.run_session import RunSession
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import (
+    file_record,
+    record_path,
+    require_completed_terminal_publication,
+)
+from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.storage import ArtifactStore
+
+_PROJECT = "multi_reflection_tof"
+_OPERATION = "mr_study_action"
+_RUN_ID_SUFFIXES = {
+    "mirror_l0_l1_candidate": "mirror-l0-l1-family",
+    "mirror_exact_k_operating_point": "mirror-exact-k-operating-point",
+    "dual_stripe_operating_seed": "dual-stripe-operating-seed",
+}
+_MODES = {
+    "mirror_l0_l1_candidate": "analytic_mirror_l0_l1_candidate",
+    "mirror_exact_k_operating_point": "analytic_mirror_exact_k_operating_point",
+    "dual_stripe_operating_seed": "dual_stripe_paper_theory_instance_seed",
+}
+
+
+def _study_mode(study: str, arguments: Mapping[str, Any]) -> str:
+    if study != "dual_stripe_operating_seed":
+        return _MODES[study]
+    selected = [name for name in ("ExistingOperatingSeedManifest", "MirrorRunManifest",
+                                  "ExactKRunManifest", "FixedGridRunManifest") if arguments.get(name)]
+    if len(selected) != 1:
+        raise ValueError("Dual-Stripe study requires exactly one scientific input mode")
+    return {
+        "ExistingOperatingSeedManifest": "fixed_stripe_parameter_authority",
+        "MirrorRunManifest": "dual_stripe_paper_theory_instance_seed",
+        "ExactKRunManifest": "dual_stripe_exact_k_downstream_seed",
+        "FixedGridRunManifest": "dual_stripe_fixed_grid_native_downstream_seed",
+    }[selected[0]]
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _resource(name: str) -> Path:
+    return Path(str(files("msplatform.workflows").joinpath("resources/" + name))).resolve(strict=True)
+
+
+def _request(path: Path) -> dict[str, Any]:
+    value = _read(path)
+    if not isinstance(value, dict) or set(value) - {"run_id", "arguments", "committed_new_bytes"}:
+        raise ValueError("MR study request accepts only run_id, arguments and committed_new_bytes")
+    arguments = value.get("arguments")
+    if not isinstance(arguments, dict) or any(not isinstance(name, str) or not name for name in arguments):
+        raise ValueError("MR study arguments must be a string-keyed object")
+    forbidden = {"WorkspaceRoot", "ArtifactRoot", "PythonExe", "RunId", "PackagePath"} & set(arguments)
+    if forbidden:
+        raise ValueError("MR study execution context is owned by the Store entry: " + ", ".join(sorted(forbidden)))
+    run_id = value.get("run_id")
+    if run_id is not None and (not isinstance(run_id, str) or not run_id):
+        raise ValueError("MR study run_id must be a nonempty string")
+    committed = value.get("committed_new_bytes")
+    if committed is not None and (type(committed) is not int or committed <= 0):
+        raise ValueError("MR study committed_new_bytes must be a positive integer")
+    return value
+
+
+def _argument_values(value: Any) -> Iterable[Any]:
+    if isinstance(value, Mapping):
+        for item in value.values():
+            yield from _argument_values(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _argument_values(item)
+    else:
+        yield value
+
+
+def _hold(stack: ExitStack, path: Path) -> dict[str, Any]:
+    path = path.resolve(strict=True)
+    record = file_record(path, "required_evidence")
+    stack.enter_context(guarded_file_identity(
+        path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+    return record
+
+
+def _guard_terminal_manifest(stack: ExitStack, path: Path) -> dict[str, Any]:
+    _hold(stack, path)
+    require_completed_terminal_publication(path)
+    document = _read(path)
+    if not isinstance(document, dict) or document.get("status") != "success":
+        raise ValueError("MR study source must be a sealed successful run: " + str(path))
+    if document.get("run_id") != path.parent.name:
+        raise ValueError("MR study source run identity differs: " + str(path))
+    config_record = document.get("run_config")
+    if isinstance(config_record, Mapping):
+        config_path = record_path(config_record, base_dir=path.parent)
+        if config_path != path.parent / "run_config.json":
+            raise ValueError("MR study source config path differs: " + str(path))
+        stack.enter_context(guarded_file_identity(
+            config_path, expected_bytes=config_record["bytes"], expected_sha256=config_record["sha256"]))
+    return document
+
+
+def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
+    required = {
+        "mirror_exact_k_operating_point": ("MirrorRunManifest",),
+    }.get(study, ())
+    for name in required:
+        value = arguments.get(name)
+        if not value:
+            raise ValueError("MR study requires its scientific input: " + name)
+        for item in value if isinstance(value, list) else [value]:
+            Path(item).resolve(strict=True)
+    if arguments.get("ContractPath"):
+        Path(arguments["ContractPath"]).resolve(strict=True)
+    if study == "dual_stripe_operating_seed":
+        selected = [arguments[name] for name in ("ExistingOperatingSeedManifest", "MirrorRunManifest",
+                                                  "ExactKRunManifest", "FixedGridRunManifest") if arguments.get(name)]
+        if len(selected) != 1:
+            raise ValueError("Dual-Stripe study requires exactly one scientific input")
+        Path(selected[0]).resolve(strict=True)
+
+
+def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
+    records = []
+    seen = set()
+    for value in _argument_values(arguments):
+        if not isinstance(value, (str, os.PathLike)) or not value:
+            continue
+        path = Path(value)
+        if path.is_dir() and (path / "run_manifest.json").is_file():
+            path = path / "run_manifest.json"
+        if not path.is_file():
+            continue
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if path.name == "run_manifest.json" or path.name.endswith("_manifest.json"):
+            _guard_terminal_manifest(stack, path)
+            records.append(file_record(path, "required_evidence"))
+        else:
+            records.append(_hold(stack, path))
+    return records
+
+
+def _declare_payload(session: RunSession) -> list[Path]:
+    for path in session.artifact_run_dir.rglob("*"):
+        if path.is_file() and path.name != "run_manifest.json" and str(path) not in session.file_roles:
+            session.declare_file(path, classify_file(path))
+    config = _read(session.run_config)
+    inputs = set()
+    for value in config.get("inputs", {}).values():
+        if isinstance(value, Mapping) and "path" in value:
+            inputs.add(record_path(value, base_dir=session.artifact_run_dir))
+        elif isinstance(value, str):
+            path = Path(value)
+            inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / value).resolve())
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, Mapping) and "path" in item:
+                    inputs.add(record_path(item, base_dir=session.artifact_run_dir))
+                elif isinstance(item, str):
+                    path = Path(item)
+                    inputs.add(path.resolve() if path.is_absolute() else (session.artifact_run_dir / path).resolve())
+    return [path for path in session.artifact_run_dir.rglob("*")
+            if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}
+            and path.resolve() not in inputs]
+
+
+def _execute(session: RunSession, *, study: str, script: Path, request_path: Path,
+             request_record: Mapping[str, Any], arguments: Mapping[str, Any],
+             limits: Mapping[str, Any], source_records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    package = session.declare_file(session.input_dir / "mr_study_package.json", "required_evidence")
+    write_json_atomic(package, dict(
+        schema_version=1, role="mr_store_study_package", study=study, run_id=session.run_id,
+        workspace_root=str(session.context.workspace), artifact_root=str(session.artifact_root),
+        python_exe=str(session.context.python_executable), simion_exe=str(session.context.tools.get("simion", "")),
+        artifact_run_dir=str(session.artifact_run_dir), run_dir=str(session.run_dir),
+        input_dir=str(session.input_dir), result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+        run_config=str(session.run_config), summary=str(session.artifact_run_dir / "summary.json"),
+        arguments=dict(arguments)))
+    session.add_input("mr_study_package", file_record(package, "required_evidence"))
+    records = [file_record(script, "required_evidence"), request_record,
+               file_record(package, "required_evidence"), *source_records]
+    unique = list({str(Path(record["path"]).resolve()): record for record in records}.values())
+    try:
+        session.run_process(_OPERATION, executable=session.context.powershell_executable,
+            arguments=["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
+                       "-PackagePath", str(package)],
+            role="GATE", stage="theory_compute", limits=limits, immutable_input_records=unique)
+        summary_path = session.artifact_run_dir / "summary.json"
+        summary = _read(summary_path)
+        if not isinstance(summary, dict) or summary.get("status") != "success":
+            raise ValueError("MR scientific action did not publish its success summary")
+        outputs = _declare_payload(session)
+        return dict(status="success", summary=summary, output_paths=outputs,
+            required_output_paths=[summary_path], retention_preserve_paths=[], manifest_extra_fields={})
+    except BaseException as failure:
+        try:
+            failure.failure_output_paths = _declare_payload(session)
+        except BaseException as secondary:
+            failure.add_note(f"MR failure evidence selection failed: {secondary!r}")
+        raise
+
+
+def _annotate_failure(failure: BaseException, scope: Mapping[str, Any] | None) -> None:
+    if scope is None:
+        return
+    failure.add_note("MR Store run_id: " + str(scope["parent_run_id"]))
+    for asset_id in scope["produced"]:
+        failure.add_note("MR native stage asset_id: " + str(asset_id))
+
+
+def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, study: str,
+                 request_path: Path) -> dict[str, Any]:
+    """Run one independent MR study under its explicit Store and source guards."""
+    if study not in _MODES:
+        raise ValueError("Unsupported independent MR study: " + study)
+    request_path = Path(request_path).resolve(strict=True)
+    request_record = file_record(request_path, "required_evidence")
+    with ExitStack() as guards:
+        guards.enter_context(guarded_file_identity(
+            request_path, expected_bytes=request_record["bytes"], expected_sha256=request_record["sha256"]))
+        request = _request(request_path)
+        arguments = request["arguments"]
+        _validate_required_inputs(study, arguments)
+        source_records = _source_records(guards, arguments)
+        stage, policy = read_stage_policy(context, "mr_" + study)
+        committed = request.get("committed_new_bytes", stage["limits"]["transient_run_directory_bytes"])
+        if committed > stage["limits"]["transient_run_directory_bytes"]:
+            raise ValueError("MR study reservation exceeds its selected stage budget")
+        mode = _study_mode(study, arguments)
+        run_id = request.get("run_id")
+        if run_id is None:
+            from datetime import datetime
+            suffix = _RUN_ID_SUFFIXES[study]
+            if arguments.get("ExactKRunManifest"):
+                suffix = "dual-stripe-exact-k-operating-seed"
+            elif arguments.get("FixedGridRunManifest"):
+                suffix = "dual-stripe-fixed-grid-operating-seed"
+            elif arguments.get("ExistingOperatingSeedManifest"):
+                suffix = "fixed-stripe-parameter-authority"
+            run_id = datetime.now().strftime("%Y%m%d_%H%M%S") + f"__analysis__python__{suffix}"
+        script = _resource(study + "_action.ps1")
+        scope = None
+        try:
+            with standalone_native_store(artifact_store, task_key="mr-study:" + run_id,
+                                         budget=committed) as scope:
+                try:
+                    result = run_managed_stage(context, artifact_store=artifact_store,
+                        descriptor=dict(project=_PROJECT, mode=mode, software=["Python 3.11", "SciPy"]),
+                        run_id=run_id, payload=dict(workflow=mode, study=study),
+                        committed_new_bytes=committed,
+                        commitment_inputs=[policy, request_record, file_record(script, "required_evidence"), *source_records],
+                        retention=stage["artifact_retention"], expected_operation_ids=(_OPERATION,),
+                        operation_dependencies={}, action=partial(_execute, study=study, script=script,
+                            request_path=request_path, request_record=request_record, arguments=arguments,
+                            limits=stage["limits"], source_records=source_records),
+                        action_record=file_record(Path(__file__).resolve(), "required_evidence"),
+                        completion_api=no_particle_batch_completion_api, use_short_execution_path=True)
+                    scope["reported_status"] = result["status"]
+                except BaseException as failure:
+                    scope["reported_status"] = "failed"
+                    _annotate_failure(failure, scope)
+                    raise
+        except BaseException as failure:
+            _annotate_failure(failure, scope)
+            raise
+        return dict(result, run_id=run_id, store_run_id=scope["parent_run_id"],
+                    store_run_path=str(scope["published_path"]),
+                    native_stage_asset_ids=list(scope["produced"]))
+
+
+def run_target_operating_point_chain(context: ExecutionContext, *, artifact_store: ArtifactStore,
+                                     request_path: Path) -> dict[str, Any]:
+    """Run exact-K then dual-Stripe inversion through their two Store owners."""
+    from datetime import datetime
+    import re
+    import tempfile
+
+    request_path = Path(request_path).resolve(strict=True)
+    request_record = file_record(request_path, "required_evidence")
+    with ExitStack() as guards:
+        guards.enter_context(guarded_file_identity(
+            request_path, expected_bytes=request_record["bytes"], expected_sha256=request_record["sha256"]))
+        request = _request(request_path)
+        arguments = request["arguments"]
+        for name in ("AcceleratorComponentContractPath", "AcceleratorGeometryProfileId", "MirrorRunManifest"):
+            if not arguments.get(name):
+                raise ValueError("Target operating-point chain requires " + name)
+        Path(arguments["AcceleratorComponentContractPath"]).resolve(strict=True)
+        Path(arguments["MirrorRunManifest"]).resolve(strict=True)
+        _source_records(guards, arguments)
+        stamp = arguments.get("ChainStamp") or datetime.now().strftime("%Y%m%d_%H%M%S")
+        if re.fullmatch(r"\d{8}_\d{6}(?:-[A-Za-z0-9][A-Za-z0-9_-]*)?", stamp) is None:
+            raise ValueError("ChainStamp must be YYYYMMDD_HHMMSS with an optional safe suffix")
+        contract = Path(arguments.get("ContractPath") or
+            Path(str(files("msplatform.components.multi_reflection_tof")) / "simion_candidate_two_zone.json")).resolve(strict=True)
+        exact_run_id = stamp + "__analysis__python__mirror-exact-k-operating-point"
+        stripe_run_id = stamp + "__analysis__python__dual-stripe-exact-k-operating-seed"
+        with tempfile.TemporaryDirectory(prefix="mr-target-chain-") as directory:
+            exact_request = Path(directory) / "exact.json"
+            exact_request.write_text(json.dumps({"run_id": exact_run_id, "arguments": {
+                "MirrorRunManifest": arguments["MirrorRunManifest"], "ContractPath": str(contract)}}), encoding="utf-8")
+            exact = run_mr_study(context, artifact_store=artifact_store,
+                study="mirror_exact_k_operating_point", request_path=exact_request)
+            stripe_request = Path(directory) / "stripe.json"
+            stripe_request.write_text(json.dumps({"run_id": stripe_run_id, "arguments": {
+                "AcceleratorComponentContractPath": arguments["AcceleratorComponentContractPath"],
+                "AcceleratorGeometryProfileId": arguments["AcceleratorGeometryProfileId"],
+                "ExactKRunManifest": exact["manifest"]["path"], "ContractPath": str(contract)}}), encoding="utf-8")
+            stripe = run_mr_study(context, artifact_store=artifact_store,
+                study="dual_stripe_operating_seed", request_path=stripe_request)
+        exact_manifest = Path(exact["manifest"]["path"])
+        stripe_manifest = Path(stripe["manifest"]["path"])
+        exact_summary = _read(exact_manifest.parent / "summary.json")
+        stripe_summary = _read(stripe_manifest.parent / "summary.json")
+        baseline = _read(contract)
+        target = float(baseline["nominal"]["target_drift_period_ratio"])
+        return dict(status="success", qualification=stripe_summary["qualification"], contract=str(contract),
+            target_drift_period_ratio=target,
+            achieved_drift_period_ratio=exact_summary["selected_operating_point"]["calculated_td_over_t0"],
+            target_half_oscillation_count=round(2.0 * target),
+            exact_k_run_manifest=str(exact_manifest), stripe_run_manifest=str(stripe_manifest),
+            mirror_energy_per_charge_v=exact_summary["selected_operating_point"]["energy_per_charge_v"],
+            mirror_voltages_v=exact_summary["selected_operating_point"]["mirror_voltages_v"],
+            stripe_biases_v=stripe_summary["selected_seed"]["stripe_biases_v"],
+            next_gate=stripe_summary["next_gate"], exact_k_store_run_id=exact["store_run_id"],
+            stripe_store_run_id=stripe["store_run_id"])
+
+
+def recover_mr_study_stage(*, artifact_store: ArtifactStore, native_stage_asset_id: str,
+                           context: ExecutionContext) -> dict[str, Any]:
+    """Recover exactly one terminal MR stage without invoking scientific work."""
+    if not isinstance(native_stage_asset_id, str) or not native_stage_asset_id.strip():
+        raise ValueError("MR recovery requires an exact native stage asset ID")
+    recovered = recover_managed_native_store_stage(artifact_store, native_stage_asset_id, context=context)
+    return dict(role="mr_study_native_stage_recovery", native_stage_asset_id=native_stage_asset_id,
+                recovered=recovered)
+
+
+def recover_mr_study_publication(*, artifact_store: ArtifactStore, store_run_id: str) -> dict[str, Any]:
+    """Replay exactly one stopped MR Store parent publication."""
+    if not isinstance(store_run_id, str) or not store_run_id.strip():
+        raise ValueError("MR publication recovery requires an exact Store run ID")
+    recovered = artifact_store.recover_run_publication(store_run_id)
+    return dict(role="mr_study_store_publication_recovery", store_run_id=store_run_id,
+                recovered=recovered, run_path=str(artifact_store.inspect_run(store_run_id)))
+
+
+def _default_stage_policy() -> Path:
+    return Path(str(files("msplatform.components.multi_reflection_tof")
+                .joinpath("config/mr_study_store_policy.json"))).resolve(strict=True)
+
+
+def _context(args: argparse.Namespace) -> ExecutionContext:
+    from msplatform.execution.resources import resource_path
+    workspace = Path(args.workspace).absolute()
+    simion = Path(args.simion_exe).absolute() if args.simion_exe else Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/simion.exe"
+    return ExecutionContext(workspace=workspace, python_executable=Path(args.python_exe).absolute(),
+        powershell_executable=Path(args.powershell_exe).absolute(), tools={"simion": simion},
+        host_state_path=Path(args.host_state_path).absolute() if args.host_state_path else workspace / "artifacts/platform/host_resources.sqlite3",
+        policy_path=resource_path("host_resource_policy.json"),
+        stage_policy_path=Path(args.stage_policy).absolute() if args.stage_policy else _default_stage_policy())
+
+
+def _write_result(path: Path | None, result: Mapping[str, Any]) -> None:
+    rendered = json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2, default=str) + "\n"
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rendered, encoding="utf-8", newline="\n")
+    print(rendered, end="")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("--study", choices=sorted([*_MODES, "target_operating_point_chain"]), required=True)
+    run.add_argument("--request", type=Path, required=True)
+    recover_stage = commands.add_parser("recover-stage")
+    recover_stage.add_argument("--native-stage-asset-id", required=True)
+    recover_publication = commands.add_parser("recover-publication")
+    recover_publication.add_argument("--store-run-id", required=True)
+    for command in (run, recover_stage, recover_publication):
+        command.add_argument("--store-root", type=Path, required=True)
+        command.add_argument("--workspace", required=True)
+        command.add_argument("--python-exe", required=True)
+        command.add_argument("--powershell-exe", required=True)
+        command.add_argument("--simion-exe")
+        command.add_argument("--host-state-path")
+        command.add_argument("--stage-policy", type=Path)
+        command.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    context = _context(args)
+    store = ArtifactStore(args.store_root.absolute())
+    if args.action == "run" and args.study == "target_operating_point_chain":
+        result = run_target_operating_point_chain(context, artifact_store=store, request_path=args.request)
+    elif args.action == "run":
+        result = run_mr_study(context, artifact_store=store, study=args.study, request_path=args.request)
+    elif args.action == "recover-stage":
+        result = recover_mr_study_stage(artifact_store=store,
+            native_stage_asset_id=args.native_stage_asset_id, context=context)
+    else:
+        result = recover_mr_study_publication(artifact_store=store, store_run_id=args.store_run_id)
+    _write_result(args.output, result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

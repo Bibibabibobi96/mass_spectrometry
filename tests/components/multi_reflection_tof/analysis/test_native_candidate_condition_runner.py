@@ -26,7 +26,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
 
     def test_physical_stages_delegate_to_existing_runners_in_order(self) -> None:
         stages = [
-            "run_dual_stripe_operating_seed.ps1",
+            "msplatform.workflows.mr_study_store",
             "msplatform.workflows.oa_focus_component",
             "oa_mr.ps1",
             "run_downstream_workpoint_iteration.ps1",
@@ -262,9 +262,12 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("$workflowResources=Join-Path $packageRoot 'workflows/resources'", self.source)
         self.assertIn("$simionResources=Join-Path $packageRoot 'backends/simion/resources'", self.source)
         self.assertIn("'--workspace-root',$workspaceRoot,'--store-root',$storeRoot", self.source)
-        for name in ("stripeArgs", "safeExitArgs", "workpointArgs", "candidateArgs"):
+        self.assertIn("'--python-exe',$python", self.source)
+        self.assertIn("'--study','dual_stripe_operating_seed'", self.source)
+        for name in ("safeExitArgs", "coverageArgs", "continuationArgs",
+                     "workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.PythonExe=$python", self.source)
-        for name in ("stripeArgs", "workpointArgs", "candidateArgs"):
+        for name in ("coverageArgs", "continuationArgs", "workpointArgs", "candidateArgs"):
             self.assertIn(f"${name}.WorkspaceRoot=$workspaceRoot", self.source)
             self.assertIn(f"${name}.ArtifactRoot=$artifactRoot", self.source)
         self.assertIn("RepoRoot=$workspaceRoot", self.source)
@@ -342,18 +345,22 @@ function Complete-FailedRun {
 """,
                     encoding="utf-8",
                 )
-                (analysis / "run_dual_stripe_operating_seed.ps1").write_text(
-                    "param([Parameter(Mandatory)]$AcceleratorComponentContractPath,"
-                    "[Parameter(Mandatory)]$AcceleratorGeometryProfileId,"
-                    "[Parameter(Mandatory)]$FixedGridRunManifest,[Parameter(Mandatory)]$ContractPath,"
-                    "[Parameter(Mandatory)]$RunId,[Parameter(Mandatory)]$WorkspaceRoot,"
-                    "[Parameter(Mandatory)]$ArtifactRoot,[Parameter(Mandatory)]$PythonExe)\n"
-                    "throw 'PREPARE_BOUNDARY_BEFORE_PHYSICS'\n",
+                stripe_driver = root / "stripe_driver.py"
+                stripe_driver.write_text(
+                    "import sys\n"
+                    f"repo={str(repo)!r}\n"
+                    "args=sys.argv[1:]\n"
+                    "if '-c' in args:\n"
+                    "    from pathlib import Path\n"
+                    "    print((Path(repo)/'src/msplatform').as_posix());raise SystemExit(0)\n"
+                    "assert 'msplatform.workflows.mr_study_store' in args\n"
+                    "sys.stderr.write('PREPARE_BOUNDARY_BEFORE_PHYSICS\\n')\n"
+                    "raise SystemExit(7)\n",
                     encoding="utf-8",
                 )
                 selected_python = root / "selected_python.cmd"
                 selected_python.write_text(
-                    f"@echo off\r\necho {(repo / 'src/msplatform').as_posix()}\r\n",
+                    f"@echo off\r\n\"{sys.executable}\" \"{stripe_driver}\" %*\r\nexit /b %errorlevel%\r\n",
                     encoding="utf-8",
                 )
                 condition_entry = analysis / "condition_entry.ps1"
@@ -425,7 +432,8 @@ function Complete-FailedRun {
                 config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
                 summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
                 self.assertEqual(summary["failure_stage"], "fixed_grid_stripe_seed")
-                self.assertEqual(summary["reason"], "PREPARE_BOUNDARY_BEFORE_PHYSICS")
+                self.assertEqual(summary["reason"], "Store-owned dual-Stripe seed failed.")
+                self.assertIn("PREPARE_BOUNDARY_BEFORE_PHYSICS", result.stdout + result.stderr)
                 for key, source in (("composition_plan", plan), ("local_scope", scope)):
                     if key == "local_scope" and not with_scope:
                         self.assertIsNone(state[key])
@@ -475,16 +483,6 @@ function Complete-FailedRun {
 """,
                 encoding="utf-8",
             )
-            (resources / "run_dual_stripe_operating_seed.ps1").write_text(r"""
-param([Parameter(Mandatory)]$AcceleratorComponentContractPath,[Parameter(Mandatory)]$AcceleratorGeometryProfileId,
-  [Parameter(Mandatory)]$FixedGridRunManifest,[Parameter(Mandatory)]$ContractPath,[Parameter(Mandatory)]$RunId,
-  [Parameter(Mandatory)]$WorkspaceRoot,[Parameter(Mandatory)]$ArtifactRoot,[Parameter(Mandatory)]$PythonExe)
-$run=Join-Path $ArtifactRoot "components/multi_reflection_tof/runs/$RunId"
-New-Item -ItemType Directory -Path $run -Force|Out-Null
-@{run_id=$RunId}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json')
-@{selected_seed=@{selected_exact_K_slow_energy_per_charge_v=5.0}}|ConvertTo-Json -Depth 5|
-  Set-Content -LiteralPath (Join-Path $run 'summary.json')
-""", encoding="utf-8")
             (resources / "oa_mr.ps1").write_text(f"""
 param($AcceleratorComponentContractPath,$AcceleratorGeometryProfileId,$GeometryReviewRunPath,$MirrorRunPath,
   $StripeRunPath,$AcceleratorProviderReceiptPath,$NativeCorridorBankRunPath,$CompositionPlanPath,
@@ -494,6 +492,7 @@ $run=Join-Path '{(root / 'artifacts/assemblys/instrument_assembly/runs').as_posi
 New-Item -ItemType Directory -Path $run -Force|Out-Null
 @{{run_id=$RunId}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json')
 """, encoding="utf-8")
+            stripe_transport = root / "stripe_transport.json"
             receipt = {
                 "role": "orthogonal_accelerator_mrtof_runtime_receipt",
                 "status": "published_standalone_response_bank",
@@ -538,6 +537,14 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "    print((repo/'src/msplatform').as_posix());raise SystemExit(0)\n"
                 "if 'msplatform.workflows.oa_mr.native_system_runtime' in args:\n"
                 "    output=Path(args[args.index('--bundle-output')+1]);output.write_text('{}');raise SystemExit(0)\n"
+                "if 'msplatform.workflows.mr_study_store' in args:\n"
+                "    request=json.loads(Path(args[args.index('--request')+1]).read_text())\n"
+                "    run=root/'artifacts/components/multi_reflection_tof/runs'/request['run_id']\n"
+                "    run.mkdir(parents=True)\n"
+                "    (run/'run_manifest.json').write_text('{}')\n"
+                "    (run/'summary.json').write_text(json.dumps({'selected_seed':{'selected_exact_K_slow_energy_per_charge_v':5.0}}))\n"
+                "    (root/'stripe_transport.json').write_text(json.dumps({'workspace':args[args.index('--workspace')+1],'store':args[args.index('--store-root')+1],'powershell':args[args.index('--powershell-exe')+1]}))\n"
+                "    (Path(args[args.index('--output')+1])).write_text(json.dumps({'manifest':{'path':str(run/'run_manifest.json')}}));raise SystemExit(0)\n"
                 "assert 'msplatform.workflows.oa_focus_component' in args\n"
                 "def option(name): return args[args.index(name)+1]\n"
                 "run=root/'artifacts/components/orthogonal_accelerator/runs'/option('--run-id')\n"
@@ -693,6 +700,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "workspace": str(repo), "store": str(root / "store"),
                 "powershell": str(Path(shutil.which("pwsh")).resolve()),
             })
+            self.assertEqual(json.loads(stripe_transport.read_text(encoding="utf-8-sig")), transport)
             self.assertFalse((root / "artifacts/projects").exists())
 
 

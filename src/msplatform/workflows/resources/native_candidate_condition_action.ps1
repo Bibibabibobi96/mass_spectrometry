@@ -363,10 +363,19 @@ try{
   }else{
     $failureStage='fixed_grid_stripe_seed'
     $stripeId=$stamp+'__analysis__python__mrtof-condition-stripe'
-    $stripeArgs=@{AcceleratorComponentContractPath=$frozenOaComponentContract;AcceleratorGeometryProfileId=$oaGeometryProfileId;FixedGridRunManifest=$fixedMirrorManifest;ContractPath=$conditionContract;RunId=$stripeId}
-    $stripeArgs.WorkspaceRoot=$workspaceRoot;$stripeArgs.ArtifactRoot=$artifactRoot;$stripeArgs.PythonExe=$python
-    & (Join-Path $workflowResources 'run_dual_stripe_operating_seed.ps1') @stripeArgs|Out-Host
-    $stripeManifest=Get-RunManifest -ChildRunId $stripeId
+    $stripeRequest=Join-Path $package.input_dir 'stripe_store_request.json'
+    $stripeResultPath=Join-Path $package.input_dir 'stripe_store_result.json'
+    Write-RunJson -Path $stripeRequest -Depth 20 -Value ([ordered]@{
+      run_id=$stripeId;arguments=[ordered]@{AcceleratorComponentContractPath=$frozenOaComponentContract
+        AcceleratorGeometryProfileId=$oaGeometryProfileId;FixedGridRunManifest=$fixedMirrorManifest;ContractPath=$conditionContract}
+    })
+    $stripeArgv=@('-I','-B','-m','msplatform.workflows.mr_study_store','run','--study','dual_stripe_operating_seed',
+      '--request',$stripeRequest,'--store-root',$storeRoot,'--workspace',$workspaceRoot,'--python-exe',$python,
+      '--powershell-exe',(Get-Process -Id $PID).Path,'--output',$stripeResultPath)
+    & $python @stripeArgv|Out-Host
+    if($LASTEXITCODE-ne0){throw 'Store-owned dual-Stripe seed failed.'}
+    $stripeResult=Get-Content -LiteralPath $stripeResultPath -Raw -Encoding UTF8|ConvertFrom-Json
+    $stripeManifest=[string]$stripeResult.manifest.path
   }
   $stripeRun=Split-Path -Parent $stripeManifest
 

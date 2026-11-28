@@ -465,8 +465,21 @@ native Candidate 链的受控焦点对及回退区间只供导数，不混入正
 活动任务的样本、TE1 范围及源参数见
 [OA真实源与束团证据](PROJECT.md#oa真实源与束团证据)，不从历史配置推定。
 
-解析电压链使用 [run_target_operating_point_chain.ps1](../../../workflows/resources/run_target_operating_point_chain.ps1)，
-从同一合同串接镜 exact-K 与双 Stripe 反演。P1/P2 分段射击由 `mr_native_condition` 在同一 condition Store 父作用域内
+解析电压链使用 [`msplatform.workflows.mr_study_store`](../../../workflows/mr_study_store.py)的
+`--study target_operating_point_chain`，从同一合同串接镜 exact-K 与双 Stripe 反演。单独的
+`mirror_l0_l1_candidate`、`mirror_exact_k_operating_point` 和 `dual_stripe_operating_seed`
+也由该入口执行。请求JSON只含`run_id`、科学`arguments`及可选`committed_new_bytes`；Store根、
+workspace、Python和PowerShell是独立执行参数，不再从`ArtifactRoot`推导旧run位置。恢复使用同一
+模块的`recover-stage`／`recover-publication`及精确资产／父run身份，不重放科学计算：
+
+```powershell
+python -m msplatform.workflows.mr_study_store run `
+  --study target_operating_point_chain --request <request.json> `
+  --store-root <ArtifactStore根> --workspace <工作区> `
+  --python-exe <Python 3.11> --powershell-exe <pwsh>
+```
+
+P1/P2 分段射击由 `mr_native_condition` 在同一 condition Store 父作用域内
 依次调用 `two_prism_segmented_coverage_action.ps1` 和 `two_prism_segmented_continuation_action.ps1`；两者只是科学 action，
 不再接受独立运行或创建第二容量 owner。父 action 在 safe-exit 后冻结交接，两个子 stage 的 manifest 直接交给恢复段；
 continuation 只追踪冻结的单一事件签名，理论覆盖点不能直接称为真实三维工作点。

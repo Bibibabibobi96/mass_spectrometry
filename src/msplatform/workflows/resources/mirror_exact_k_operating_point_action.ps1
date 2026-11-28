@@ -1,21 +1,21 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][string]$MirrorRunManifest,
-  [string]$ContractPath = '',
-  [string]$RunId = '',
-  [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $projectId = 'multi_reflection_tof'
-$workspaceRoot = (Resolve-Path -LiteralPath $WorkspaceRoot).Path
+$package = Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+$studyArguments = $package['arguments']
+$workspaceRoot = $package['workspace_root']
 $repoRoot = $workspaceRoot
-$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
-$python = [IO.Path]::GetFullPath($PythonExe)
+$artifactRoot = $package['artifact_root']
+$python = $package['python_exe']
+$RunId = $package['run_id']
+$ContractPath = [string]$studyArguments['ContractPath']
+$MirrorRunManifest = [string]$studyArguments['MirrorRunManifest']
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Python 3.11 environment is missing: $python" }
 $packageRootText = & $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if ($LASTEXITCODE -ne 0) { throw 'Installed msplatform package is unavailable.' }
@@ -26,28 +26,18 @@ $contract = if ($ContractPath) {
   Join-Path $packageRoot 'components\multi_reflection_tof\simion_candidate_two_zone.json'
 }
 $parentManifest = (Resolve-Path -LiteralPath $MirrorRunManifest).Path
-if ([string]::IsNullOrWhiteSpace($RunId)) {
-  $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__python__mirror-exact-k-operating-point'
-}
 
 $executionResources = Join-Path $packageRoot 'execution/resources'
 $hostState = if ($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH) { $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH } else { Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath host_resources.sqlite3 -Python $python }
 $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'run_artifact_support.ps1')
-$package = New-RunPackage -Python $python -RepoRoot $repoRoot `
-  -ArtifactRoot (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $projectId -Python $python) `
-  -RunId $RunId -Project $projectId -Mode 'analytic_mirror_exact_k_operating_point' `
-  -Software @('Python 3.11', 'SciPy') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$inputDir = $package.input_dir
-$resultDir = $package.result_dir
-$logDir = $package.log_dir
-$runConfig = $package.run_config
-$summary = $package.summary
-$terminalized = $false
+$inputDir = $package['input_dir']
+$resultDir = $package['result_dir']
+$logDir = $package['log_dir']
+$runConfig = $package['run_config']
+$summary = $package['summary']
 $failureStage = 'preflight'
-$capacitySession = $null
 
 function Invoke-ProjectPython {
   param([Parameter(Mandatory)][string[]]$Arguments, [Parameter(Mandatory)][string]$LogPath)
@@ -75,14 +65,6 @@ function Invoke-ProjectPython {
 }
 
 try {
-  $failureStage = 'capacity_startup'
-  $capacitySession = Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot ($artifactRoot) -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 2097152 -ProtectedPaths @($package.artifact_run_dir) `
-    -Owner "mrtof-mirror-exact-k-operating-point:$RunId"
-  $startupPath = Join-Path $resultDir 'artifact_capacity_gate_startup.json'
-  Write-RunJson -Path $startupPath -Depth 14 -Value $capacitySession
-
   $failureStage = 'freeze_inputs'
   $frozenContract = Copy-VerifiedRunInput -Source $contract `
     -Destination (Join-Path $inputDir 'simion_candidate_two_zone.json')
@@ -133,7 +115,7 @@ try {
     'src\msplatform\backends\simion\rectangular_accelerator.py',
     'src\msplatform\backends\simion\bare_three_zone_component.py',
     'src\msplatform\components\multi_reflection_tof\candidate_contract.py',
-    'src\msplatform\workflows\resources\run_mirror_exact_k_operating_point.ps1',
+    'src\msplatform\workflows\resources\mirror_exact_k_operating_point_action.ps1',
     'src\msplatform\workflows\mr_design\__init__.py'
   )
   $configuration = Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
@@ -182,36 +164,14 @@ try {
     }
   }
 
-  $failureStage = 'retention'
-  $retention = Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $runConfig
-  $failureStage = 'capacity_terminal'
-  $terminal = Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession = $terminal.session
-  $terminalPath = Join-Path $resultDir 'artifact_capacity_gate_terminal.json'
-  Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Status success `
-    -Software @('Python 3.11', 'SciPy') `
-    -Outputs @($summary, $startupPath, $terminalPath, $retention, (Join-Path $logDir 'exact_k_operating_point.log'))
-  $terminalized = $true
   Write-Host "MRTOF_MIRROR_EXACT_K_OPERATING_POINT=PASS RUN_ID=$RunId SUMMARY=$summary"
 } catch {
-  if (-not $terminalized) {
-    Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-      -SummaryRole 'mrtof_exact_k_mirror_energy_operating_point' -Reason $_.Exception.Message `
-      -Software @('Python 3.11', 'SciPy') -Status failed -FailureStage $failureStage
-    $terminalized = $true
-  }
+  Write-RunJson -Path $summary -Depth 12 -Value ([ordered]@{
+    schema_version = 1
+    role = 'mrtof_exact_k_mirror_energy_operating_point'
+    status = 'failed'
+    failure_stage = $failureStage
+    reason = $_.Exception.Message
+  })
   throw
-} finally {
-  try {
-    if (-not $terminalized -and (Test-Path -LiteralPath $runConfig -PathType Leaf)) {
-      Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $runConfig -Summary $summary `
-        -SummaryRole 'mrtof_exact_k_mirror_energy_operating_point' `
-        -Reason 'Runner stopped before terminal exact-K evidence publication.' `
-        -Software @('Python 3.11', 'SciPy') -Status interrupted -FailureStage $failureStage
-    }
-  } finally {
-    if ($null -ne $capacitySession) { $null = Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession }
-  }
 }
