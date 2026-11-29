@@ -222,13 +222,9 @@ function Convert-RfStoreWorkerPath($Package,$Path) {{ return $Path }}
 function Get-RfSimionStoppedWriterCompletion {{return @{{operations=@();resource_releases=@()}}}}
 function Write-RfStoreWorkerCompletion {{
  param($Request,$Status,$Summary,$OutputPaths,$RequiredOutputPaths,$WriterCompletion,$WritersStopped,$OriginalFailure)
- if(-not$WritersStopped-or$null-ne$OriginalFailure){{throw 'Scientific result changed writer completion facts'}}
+ if(-not$WritersStopped){{throw 'Scientific result changed writer completion facts'}}
  $Summary|ConvertTo-Json -Depth 12|Set-Content -LiteralPath $script:summary -Encoding utf8
- @{{status=$Status;outputs=@($OutputPaths)}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $resultDir 'publication.json') -Encoding utf8
-}}
-function Complete-FailedRun {{
- param($Python,$RepoRoot,$RunConfig,$Summary,$SummaryRole,$Reason,$Software,$Status,$FailureClass,$ResourceUsagePath)
- @{{schema_version=1;role=$SummaryRole;status=$Status;reason=$Reason}}|ConvertTo-Json|Set-Content -LiteralPath $Summary -Encoding utf8
+ if($null-eq$OriginalFailure){{@{{status=$Status;outputs=@($OutputPaths)}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $resultDir 'publication.json') -Encoding utf8}}
 }}
 try {{
 """ + evaluation + summary + publication + """
@@ -236,7 +232,8 @@ try {{
  $result=Get-Content $summary -Raw|ConvertFrom-Json
  @{published=$true;manifest=$published;summary=$result;outcome=$hostExecutionOutcome}|ConvertTo-Json -Depth 10 -Compress
 }catch{
- Complete-FailedRun -Summary $summary -SummaryRole 'multipole_simion_finite_3d_transport_summary' -Status 'failed' -Reason $_.Exception.Message
+ Write-RfStoreWorkerCompletion -Request $storeRequest -Status failed -Summary @{schema_version=1;role='multipole_simion_finite_3d_transport_summary';status='failed';reason=$_.Exception.Message} `
+  -OutputPaths @() -RequiredOutputPaths @() -WriterCompletion (Get-RfSimionStoppedWriterCompletion) -WritersStopped $true -OriginalFailure $_
 }finally{
  Set-Content -LiteralPath (Join-Path $resultDir 'grant_released.txt') -Value 'released'
 }
@@ -1165,14 +1162,9 @@ exit 0
 
     def test_manifest_lifecycle_preserves_partial_outputs(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
-        support = (
-            REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1"
-        ).read_text(encoding="utf-8")
         self.assertEqual(source.count("Write-RfStoreWorkerCompletion -Request $storeRequest"), 2)
         self.assertNotIn("Complete-RunArtifactPowerShellOwner", source)
         self.assertNotIn("Complete-FailedRun", source)
-        self.assertIn("Get-ChildItem -LiteralPath $directory -Recurse -File", support)
-        self.assertIn("Write-VerifiedRunManifest", support)
         for output in (
             'simion_summary__$primaryName.json',
             'simion_summary__$controlName.json',

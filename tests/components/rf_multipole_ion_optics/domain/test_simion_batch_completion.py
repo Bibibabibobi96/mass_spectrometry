@@ -12,42 +12,6 @@ from msplatform.backends.simion.rf_batch_completion import validate_batch_comple
 
 
 class SimionBatchCompletionTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_failed_owner_binds_retained_receipt_and_outputs(self):
-        repo = Path(__file__).resolve().parents[4]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "runs/20261029_120000__sim__simion__rf-receipt"
-            root.mkdir(parents=True)
-            (root / "results").mkdir()
-            (root / "logs").mkdir()
-            (root / "run_config.json").write_text(json.dumps({
-                "schema_version": 2, "run_id": "20261029_120000__sim__simion__rf-receipt", "project": "rf_multipole_ion_optics",
-                "mode": "resolved_design_transport", "inputs": {},
-                "artifact_retention": {"policy_version": 1, "class": "compact", "reason": None},
-            }), encoding="utf-8")
-            receipt = root / "results/simion_batch_completion__rf_on__batch_01.json"
-            state = root / "results/particle_states__rf_on__batch_01.csv"
-            log = root / "logs/simion_stdout__fly__rf_on__batch_1.txt"
-            receipt.write_text('{"role":"multipole_simion_completed_batch"}', encoding="utf-8")
-            state.write_text("particle_id,event\n1,terminal\n", encoding="utf-8")
-            log.write_text("Fly completed. 1 splats\n", encoding="utf-8")
-            script = r"""param($Repo,$Python,$Root)
-. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-Complete-FailedRun -Python $Python -RepoRoot $Repo -RunConfig (Join-Path $Root 'run_config.json') `
- -Summary (Join-Path $Root 'summary.json') -SummaryRole 'rf_test_summary' `
- -Reason 'injected analysis failure' -Software @('SIMION 2020')
-"""
-            script_path = root / "fail-owner.ps1"
-            script_path.write_text(script, encoding="utf-8")
-            result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(script_path),
-                                     str(repo), sys.executable, str(root)], cwd=repo,
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            manifest = json.loads((root / "run_manifest.json").read_text(encoding="utf-8-sig"))
-            self.assertEqual(manifest["status"], "failed")
-            bound = {Path(record["path"]) for record in manifest["outputs"] if record["exists"]}
-            self.assertTrue({receipt, state, log} <= bound)
-
     def test_requires_native_completion_and_complete_local_terminal_population(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -57,7 +57,9 @@ PA 验证及模板复制，但继续比较本次实际 Fly 布局与参数。原
 启动，并显式提供 `--workspace`、`--execution-environment`、`--environment-profile`、`--artifact-root`。Python
 ArtifactStore 独占 run 创建、输入保护、manifest 与发布；原 PowerShell 脚本只作为内部科学 worker，不再直接公开调用。
 Store 发布中断后以 `resume --asset-id <资产ID> -RunId <原runID>` 及同一部署上下文恢复，零科学 worker 重放；
-旧 `-ResumeFinalization`、run 外 Result 和容量会话不再是活动接口。显式前驱仍用于以新 run 补缺批，二者不能混同。
+旧 `-ResumeFinalization`、run 外 Result 和容量会话不再是活动接口，旧 PowerShell capacity/package/failure writer 已删除。
+显式前驱仍用于以新 run 补缺批，二者不能混同。continuation 与 prepared-field 只由 `rf_store_worker.ps1` 的 Store 函数提供，
+`simion_execution.ps1` 不再保留旧容量会话版本或转发入口。
 真实 SIMION 求解资格不因 Store 接线或恢复测试而改变；未知 writer/release 继续失败关闭，不能推定成功。
 
 | 科学问题 | 入口 |

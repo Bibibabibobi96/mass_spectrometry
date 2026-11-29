@@ -41,10 +41,10 @@ class RfContinuationTests(unittest.TestCase):
             script = root/'fixed_profile.ps1'
             script.write_text(r'''param($Repo,$Root,$Python)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/backends/simion/resources/simion_execution.ps1'),[ref]$null,[ref]$errors)
+$errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/rf_store_worker.ps1'),[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Initialize-RfSimionPreparedContinuation'},$true)
-$branch=$helper.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text-eq'-not$context.all_reused'},$true)
+$helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Initialize-RfStoreSimionPreparedContinuation'},$true)
+$branch=$helper.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text.Replace(' ','')-eq'-not$context.all_reused'},$true)
 $context=@{all_reused=$false};$RunConfig=@{inputs=@{simion_resource_profiles=(Join-Path $Root 'profiles.json')}}
 $DispatchPlanPath=Join-Path $Root 'dispatch.json';$BatchPlanPath=Join-Path $Root 'fixed.json';$PythonExe=$Python;$env:PYTHONPATH=$Repo
 $plan=@{replay=@{units=@(@{key='transport.batch_01';action='reuse'},@{key='transport.batch_02';action='replay'})}}
@@ -175,7 +175,6 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
 . (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
-function Remove-RunPackageExecutionAlias {}
 function Invoke-ArtifactCapacityGate {return @{satisfied=$true;fixture_admission=$true}}
 function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
 function Initialize-RfSimionPaBasis {throw 'REFINE_MUST_NOT_START'}
@@ -301,12 +300,11 @@ exit 0
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
-function Enter-ArtifactWorkflowCapacitySession {param($ProtectedPaths) if(@($ProtectedPaths).Count-ne1){throw 'Missing source protection'};@{lease_id='fixture'}}
-function Exit-ArtifactWorkflowCapacitySession {}
+. (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
 $config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
-$context=Initialize-RfSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `
- -RunDir $child -ArtifactRoot (Split-Path -Parent $child) -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD `
+$context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $parent 'run_manifest.json') `
+ -RunDir $child -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $PWD `
  -RunConfig $config -RunConfigPath (Join-Path $child 'run_config.json') -CaseName $env:RF_TEST_CASE `
  -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') `
  -BatchPlanPath (Join-Path $child 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath 'unused'
@@ -316,7 +314,7 @@ try{
  try{$handle=[IO.File]::Open((Join-Path $parent 'run_manifest.json'),[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite);$handle.Dispose()}
  catch{$blocked=$true}
  if(-not$blocked){throw 'Source manifest is not protected during consumption'}
-}finally{foreach($guard in $context.guards){$guard.Dispose()};Exit-ArtifactWorkflowCapacitySession}
+}finally{foreach($guard in $context.guards){$guard.Dispose()}}
 'INITIALIZATION=PASS'
 """
                     result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", script], cwd=repo,

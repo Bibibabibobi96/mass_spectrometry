@@ -51,11 +51,11 @@ function Write-RunJson {param($Path,$Value,$Depth)}
 $script:calls=0
 $ownerCapacity=@{protected_paths=@()};$ownerContext=@{request_path=(Join-Path $env:RF_TEST_TEMP 'owner_request.json')}
 '{"capacity":{"protected_paths":[]}}'|Set-Content $ownerContext.request_path
-function Initialize-RfSimionPreparedField {
- param($SourceRunPath,$ExistingProtectedRuns,$CapacitySession,$Preparation)
+function Initialize-RfStoreSimionPreparedField {
+ param($SourceRunPath,$ExistingProtectedRuns,$Preparation)
  if($SourceRunPath-cne$script:expected){throw 'CLI field source not forwarded'}
  if($Preparation.RfDriveKernelPath-cne'kernel'-or$Preparation.ProgramSourcePath-cne'program'){throw 'frozen native inputs absent'}
- $script:calls++;[pscustomobject]@{capacity=$CapacitySession;iob_path='original.iob';source_reused=$true;checkpoint_path='small.json';producer_manifest='producer/run_manifest.json'}
+ $script:calls++;[pscustomobject]@{iob_path='original.iob';source_reused=$true;checkpoint_path='small.json';producer_manifest='producer/run_manifest.json'}
 }
 $template=@{placeholder_pa0='registered-seed'};$package=@{};$execution=@{};$candidateDir='candidate';$simion='unused';$flyPath='source';$iobBuilder='builder';$programSource='program';$runConfigLua=Join-Path $env:RF_TEST_TEMP 'run.lua';$inspectScript='inspect';$iobReport='report';$logDir='logs';$rfDriveKernel='kernel';$hostExecutionLease=@{};$templateIob='template';$templateCon='con';$python='python';$repoRoot=$PWD;$artifactRoot=Join-Path $env:RF_TEST_TEMP 'artifacts/components/rf';$nativePreparation=[Collections.Generic.List[object]]::new();$runConfigPath='unused'
 foreach($workflow in @('interface_readiness','mass_filter_reference')){
@@ -63,7 +63,7 @@ foreach($workflow in @('interface_readiness','mass_filter_reference')){
  $path=Join-Path $PWD "src/msplatform/workflows/resources/$name"
  if(-not(Get-Command $path).Parameters.ContainsKey('NativeFieldRunPath')){throw 'formal CLI lacks field option'}
  $ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$null)
- $branch=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.IfStatementAst]-and$n.Extent.Text.StartsWith('if($null-eq$continuation-or-not$continuation.all_reused)')-and$n.Extent.Text.Contains('Initialize-RfSimionPreparedField')},$true))
+ $branch=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.IfStatementAst]-and$n.Extent.Text.StartsWith('if($null-eq$continuation-or-not$continuation.all_reused)')-and$n.Extent.Text.Contains('Initialize-RfStoreSimionPreparedField')},$true))
  if($branch.Count-ne1){throw 'field owner not wired once'}
  foreach($kind in @('normal','partial','explicit','all')){
   $coreConfig=@{iob='planned.iob'};$runConfig=@{inputs=@{simion_field_identity='identity'};project='rf'}
@@ -108,9 +108,8 @@ foreach($workflow in @('interface_readiness','mass_filter_reference')){
                 script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
-function Enter-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$ArtifactRoot,$RunDirectory,$CommittedNewBytes,$ProtectedPaths,$Owner)
- if($ProtectedPaths.Count-lt1){throw 'source capacity not protected'};return @{protected_paths=$ProtectedPaths}}
 function Initialize-RfSimionPaBasis {throw 'valid predecessor field must not be refined'}
 $script:layouts=0
 function Initialize-RfSimionPreparedBatch {param($SimionExe,$CandidateDir,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)
@@ -118,7 +117,7 @@ function Initialize-RfSimionPreparedBatch {param($SimionExe,$CandidateDir,$IobPa
  if($IobPath-cne(Join-Path $env:RF_TEST_CHILD 'simion/quad_monolithic.iob')){throw 'layout save/inspect must use permanent physical IOB'}
  if(-not(Test-Path $IobPath)){throw 'required template absent'}}
 $child=$env:RF_TEST_CHILD;$alias=Join-Path (Split-Path $child -Parent) 'short-execution-alias';$preparation=@{SimionExe='not-started';CandidateDir=(Join-Path $alias 'simion');IobPath=(Join-Path $alias 'simion/quad_monolithic.iob');Fly2Path='unused';IobBuilderScript='unused';ProgramSourcePath=$env:RF_TEST_PROGRAM;RunConfigLua='unused';InspectScript='unused';IobReport='unused';LogDir='unused';RfDriveKernelPath='unused'}
-$context=Initialize-RfSimionPreparedField -Package @{run_dir=$alias;artifact_run_dir=$child} -IdentityPath $env:RF_TEST_IDENTITY -Preparation $preparation -HostLease @{} -TemplateIobPath $env:RF_TEST_TEMPLATE -TemplateConPath ([IO.Path]::ChangeExtension($env:RF_TEST_TEMPLATE,'.con')) -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $env:RF_TEST_REPO -ArtifactRoot $child -Owner rf_multipole_ion_optics -NativeOperations ([Collections.Generic.List[object]]::new()) -SourceRunPath $env:RF_TEST_PARENT
+$context=Initialize-RfStoreSimionPreparedField -Package @{run_dir=$alias;artifact_run_dir=$child} -IdentityPath $env:RF_TEST_IDENTITY -Preparation $preparation -HostLease @{} -TemplateIobPath $env:RF_TEST_TEMPLATE -TemplateConPath ([IO.Path]::ChangeExtension($env:RF_TEST_TEMPLATE,'.con')) -PythonExe $env:RF_TEST_PYTHON -RepositoryRoot $env:RF_TEST_REPO -NativeOperations ([Collections.Generic.List[object]]::new()) -SourceRunPath $env:RF_TEST_PARENT
 try{
  $expected=[int]$env:RF_TEST_LAYOUTS;if($script:layouts-ne$expected){throw 'layout rebuilt unnecessarily or missing'}
  if(-not$context.source_reused-or$context.output_paths.Count){throw 'reused field copied into child outputs'}

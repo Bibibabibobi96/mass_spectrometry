@@ -114,9 +114,8 @@ class MassFilterSimionContractTests(unittest.TestCase):
         self.assertIn("$physicalDecision = [string]$massMetrics.status", runner)
         self.assertIn("status = 'success'", runner)
         self.assertIn("physical_decision = $physicalDecision", runner)
-        self.assertIn("Complete-RunArtifactPowerShellOwner -Context $ownerContext -Status success -Summary $rootSummary", runner)
-        self.assertIn("$rootSummary.scientific_result=$scienceStatus", runner)
-        self.assertIn("Complete-FailedRun", runner)
+        self.assertIn("Write-RfStoreWorkerCompletion", runner)
+        self.assertNotIn("Complete-FailedRun", runner)
         self.assertIn("analyzer exit/status mismatch", runner)
 
     def test_mass_filter_voltage_contract_is_unambiguous(self) -> None:

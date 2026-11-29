@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -164,82 +161,7 @@ class ArtifactIdentityArchiveTests(unittest.TestCase):
         self.assertEqual(json.loads(resource.read_text(encoding="utf-8")),
                          new_run_project_identity_registry(repository))
 
-    @unittest.skipUnless(shutil.which("pwsh") and sys.version_info[:2] == (3, 11), "requires pwsh and Python 3.11")
-    def test_invalid_capacity_policy_leaves_no_run_or_ledger(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            policy = root / "invalid.json"
-            policy.write_text('{"light_evidence_budget_bytes": 0}\n', encoding="utf-8")
-            support = Path(__file__).resolve().parents[2] / "src/msplatform/execution/resources/run_artifact_support.ps1"
-            script = f"""
-. '{support}'
-New-RunPackage -Python '{sys.executable}' -RepoRoot '{root}' -ArtifactRoot '{root}/artifacts/assemblies/instrument_assembly' `
-  -RunId '20261121_120000__test__python__invalid-policy' -Project instrument_assembly `
-  -Mode fixture -Software @('python') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
-  -CapacityPolicyPath '{policy}'
-"""
-            result = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=root,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("light-evidence budget must be positive", result.stdout + result.stderr)
-            self.assertFalse((root / "artifacts").exists())
 
-    @unittest.skipUnless(shutil.which("pwsh") and sys.version_info[:2] == (3, 11), "requires pwsh and Python 3.11")
-    def test_run_package_guard_precedes_directory_and_capacity_mutation(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            fixture = Path(directory)
-            repository = fixture / "repo"
-            retirement_fixture(repository)
-            source = Path(__file__).resolve().parent
-            source = Path(__file__).resolve().parents[2] / "src/msplatform/execution/artifact_identity_archive.py"
-            target = repository / "src/msplatform/execution/artifact_identity_archive.py"
-            target.parent.mkdir(parents=True)
-            shutil.copyfile(source, target)
-            from tests.contracts.test_support.source_copy import copy_workspace_path_support
-            copy_workspace_path_support(Path(__file__).resolve().parents[2], repository)
-            for relative in (
-                "src/msplatform/execution/resources/run_artifact_support.ps1",
-                "src/msplatform/execution/resources/require_powershell7.ps1",
-                "src/msplatform/execution/resources/run_paths.ps1",
-                "src/msplatform/execution/resources/host_execution_lease.ps1",
-                "src/msplatform/execution/resources/host_resource_policy.json",
-            ):
-                support = repository / relative
-                support.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(Path(__file__).resolve().parents[2] / relative, support)
-            ledger = fixture / "artifacts/platform/fixture.sqlite3"
-            ledger.parent.mkdir(parents=True)
-            ledger.write_bytes(b"untouched ledger fixture")
-            quote = lambda value: "'" + str(value).replace("'", "''") + "'"
-            script = f"""
-$ErrorActionPreference='Stop'
-. {quote(repository / 'src/msplatform/execution/resources/run_artifact_support.ps1')}
-$script:capacityCalls=0
-function Invoke-RunCapacityLifecycleAdapter {{ $script:capacityCalls++; throw 'CAPACITY_CALLED' }}
-foreach($owner in @('electron_impact_ion_source','mr_tof')) {{
-  $rejected=$false
-  try {{
-    New-RunPackage -Python {quote(sys.executable)} -RepoRoot {quote(repository)} `
-      -ArtifactRoot (Join-Path {quote(fixture / 'artifacts/components')} $owner) `
-      -RunId '20261026_120000__test__python__retired-owner' -Project $owner `
-      -Mode 'fixture' -Software @('python') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled | Out-Null
-  }} catch {{
-    if($_.Exception.Message -notmatch 'retired project identity') {{ throw }}
-    $rejected=$true
-  }}
-  if(-not $rejected) {{ throw 'retired owner was accepted' }}
-}}
-if($script:capacityCalls -ne 0) {{ throw 'capacity mutation reached' }}
-Write-Output 'RETIRED_RUN_GUARD=PASS'
-"""
-            process = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                cwd=repository, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
-            )
-            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
-            self.assertIn("RETIRED_RUN_GUARD=PASS", process.stdout)
-            self.assertFalse((fixture / "artifacts/components").exists())
-            self.assertEqual(ledger.read_bytes(), b"untouched ledger fixture")
 
     def test_location_contract_has_one_active_root(self) -> None:
         pending = legacy_artifact_location(_location("source_pending_relocation"), CURRENT)

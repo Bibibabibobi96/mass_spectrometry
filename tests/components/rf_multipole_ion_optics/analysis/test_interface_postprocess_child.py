@@ -279,7 +279,12 @@ function Invoke-StoreAnalysis([string]$Id,[string]$Parent,[string]$Stopped){
 . (Join-Path $repo 'src/msplatform/execution/resources/host_execution_lease.ps1') -HostContext @{workspace=$artifact;python_executable=$python;host_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH;policy_path=(Join-Path $repo 'src/msplatform/execution/resources/host_resource_policy.json')}
 $paths=Resolve-WorkspacePaths -SourceRoot $repo -Python $python
 $parentId='20261031_230000__test__python__interface-parent'
-$parent=New-RunPackage -Python $python -RepoRoot $repo -ArtifactRoot (Join-Path $artifact 'components/rf_multipole_ion_optics') -PathContext $paths -RunId $parentId -Project rf_multipole_ion_optics -Mode transport_interface_readiness -RetentionContractEnabled -RetentionClass solver_review -RetentionReason 'synthetic completed stage test' -CapacityLedgerLifecycleEnabled -Software @('Python software fixture') -AdditionalDirectories @('comsol')
+$parentRun=Join-Path $artifact ('components/rf_multipole_ion_optics/runs/'+$parentId)
+$parent=[pscustomobject]@{run_dir=$parentRun;artifact_run_dir=$parentRun;input_dir=(Join-Path $parentRun 'inputs');result_dir=(Join-Path $parentRun 'results');log_dir=(Join-Path $parentRun 'logs');run_config=(Join-Path $parentRun 'run_config.json');summary=(Join-Path $parentRun 'summary.json')}
+New-Item -ItemType Directory -Force -Path $parent.input_dir,$parent.result_dir,$parent.log_dir,(Join-Path $parentRun 'comsol')|Out-Null
+$null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repo -Action register-writing-range -ArtifactRoot $artifact -RunDirectory $parentRun
+Write-RunJson -Path $parent.run_config -Depth 64 -Value @{schema_version=2;run_id=$parentId;project='rf_multipole_ion_optics';mode='transport_interface_readiness';project_root=$repo;inputs=@{};parameters=@{lifecycle_stage='fixture_initialized'};paths=$paths;artifact_retention=@{policy_version=1;class='solver_review';reason='synthetic completed stage test'};capacity_ledger_lifecycle=@{schema_version=1;enabled=$true;artifact_root=$artifact;light_evidence_budget_bytes=1048576}}
+Write-RunJson -Path $parent.summary -Value @{schema_version=1;role='fixture_parent_summary';status='checkpoint'}
 $config=Get-Content $parent.run_config -Raw|ConvertFrom-Json -AsHashtable
 $config.parameters=@{execution_stage='full_particle_transport'}
 $source=Join-Path $parent.input_dir 'source.ion';Copy-Item IONS $source
@@ -304,6 +309,9 @@ $released=Exit-HostResourceStage -Lease $lease -PassThru
 if($lease.inherited-or$released.status-cne'released'-or$released.token-cne$lease.token){throw 'Original independent COMSOL release changed'}
 $receipt=@{role='comsol_launcher_completion';run_id=$parentId;fixture='not_native_comsol';host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$released;error=$null};operations=@(@{operation_id='synthetic-completed-task';observation=@{exit_confirmed=$true;returncode=[int]$seen.exit_code;process_id=[int]$seen.root_process_id;process_started_at_utc_ticks=[long]$seen.root_process_started_at_utc_ticks}})}
 Write-RunJson -Path (Join-Path $parent.log_dir 'native_completion.json') -Value $receipt -Depth 20
+$parentOutputs=@(Get-ChildItem -LiteralPath $parentRun -Recurse -File|Where-Object{$_.Name-ne'run_manifest.json'}|ForEach-Object FullName)
+Write-VerifiedRunManifest -Python $python -RepoRoot $repo -RunConfig $parent.run_config -Status checkpoint -Software @('Python software fixture') -Outputs $parentOutputs -DeferCapacityFinalization
+$null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repo -Action register-writing -ArtifactRoot $artifact -RunConfig $parent.run_config
 $stopped=Join-Path ROOT 'stopped.json'
 $seal="import json,sys;from pathlib import Path;from msplatform.execution.run_capacity_lifecycle import seal_checkpoint;print(json.dumps(seal_checkpoint(Path(sys.argv[1]),Path(sys.argv[2]),owner='rf_multipole_ion_optics',writing_stopped=True,retain_payload=True,retention_reason='explicit synthetic fixture source')))"
 Push-Location $repo;try{$json=& $python -B -c $seal $artifact $parent.run_config;if($LASTEXITCODE){throw 'fixture seal failed'};$json|Set-Content $stopped}finally{Pop-Location}

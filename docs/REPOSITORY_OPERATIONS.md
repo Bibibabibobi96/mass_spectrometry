@@ -984,7 +984,8 @@ cooled 路径夹具在较短 CI TEMP 下未达到原生长度边界，却要求 
 
 ## 主机资源实现
 
-运行前磁盘准入沿`Enter-ArtifactWorkflowCapacitySession`与现有容量台账执行；旧`Test-RepositoryDiskCapacity`及其专属测试已退役，
+运行前磁盘准入由当前 ArtifactStore／Python capacity owner与现有容量台账执行；旧PowerShell
+`Enter/Update/Exit-ArtifactWorkflowCapacitySession`及`Test-RepositoryDiskCapacity`已退役，
 当前最低余量、承诺、来源保护和失败关闭测试保持。
 
 粒子拆批与默认并发遵循[开发标准](../docs/DEVELOPMENT_STANDARDS.md#独立粒子与耦合求解的调度)，

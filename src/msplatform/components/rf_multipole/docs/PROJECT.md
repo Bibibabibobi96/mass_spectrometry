@@ -50,6 +50,18 @@ installed-package 复核使用临时 venv 的真实 `Lib/site-packages/msplatfor
 资源边界复验通过。全 RF PowerShell parser、改动 Python Ruff、文档结构和 scoped diff 检查通过；未运行完整 Changed、
 商业 native、GUI/CAD 或 Formal。
 
+C-r2 删除了 `simion_execution.ps1` 中无生产调用者的 `Initialize-RfSimionPreparedContinuation` 与
+`Initialize-RfSimionPreparedField`，以及 `run_artifact_support.ps1` 的旧 capacity session、run package、
+terminal/failure writer 和仅供其使用的 source-context/package helpers；不保留转发或第二入口。
+三条 SIMION worker 继续直接调用 `rf_store_worker.ps1` 的 Store continuation／prepared-field 实现，
+`Copy-VerifiedRunInput`、terminal/source guards、manifest verification、通用 retention 与路径资源保持。
+continuation 身份、完整单元 replay、field checkpoint/reuse、IOB 重绑及来源防写测试均迁移到真实 Store 函数；
+只验证旧 PowerShell owner 的测试随实现删除。本项是软件退役，不运行商业 SIMION，也不改变科学资格。
+Python `capacity_session.py`／`run_capacity_lifecycle.py` 与历史 GC/maintenance 残余由主线另行处理。
+最终 RF continuation/prepared-field/architecture/Store worker/runner/接口 Store 回归 151 项在 515.645 秒通过；
+受影响通用执行与容量合同 40 项通过，通用 `test_run_artifact_support.ps1` 通过。生产 PowerShell AST
+确认旧命令调用为 0，Ruff、开发标准、文档 StructureOnly 与规范 CLOC 2.10 通过。
+
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 
 SelectedTestModules now validates the current `tests.components.rf_multipole_ion_optics` root rather than the retired `tests.projects` namespace. The isolated verifier fixture carries the actual execution package, and the field-solve fixture supplies the workspace host-state context used by the real branch. Nine affected verifier/field-solve tests passed in 121.030 seconds, including valid changed modules, duplicate/foreign-module refusal and failure propagation. This is software-selection evidence only; no native run or qualification is added.

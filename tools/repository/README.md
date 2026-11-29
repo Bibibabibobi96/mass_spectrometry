@@ -120,11 +120,10 @@ Main-tree focused behavior and retry tests passed two parents in 1.272 seconds;
 PowerShell parsing and focused Ruff passed. All original retention test methods
 and the protected six-scenario parent are preserved.
 
-新run由公共`msplatform.execution`解析并冻结源码、产物、执行根和主机库，说明见
-[运行根与执行表示](../../docs/PATHS.md#公共运行根与原生执行表示)。现有`New-RunPackage`
-在声明路径需要时自动创建既有短junction；`-UseShortExecutionPath`仍供已有显式调用兼容。
-原生消费者用`Get-RunNativeExecutionContext`声明实际cwd、输入/输出及必要companions，
-按返回执行表示投影参数并传递环境。持久身份、锁、容量及manifest仍绑定真实`artifact_run_dir`。
+新run由所属 Python ArtifactStore workflow 解析并冻结源码、产物、执行根和主机库，说明见
+[运行根与执行表示](../../docs/PATHS.md#公共运行根与原生执行表示)。通用 PowerShell `New-RunExecutionAlias`
+只提供显式路径需要的短junction，不再由第二套package writer创建run。原生消费者沿当前owner声明实际cwd、
+输入/输出及必要companions；持久身份、锁、容量及manifest绑定真实`artifact_run_dir`。
 当前 Store worker／`run_managed_stage` 在完成记录保存alias清理事实，writer确认结束后执行清理，失败由 Store 恢复接口重放。
 此junction只指向本次可写run；外部只读PA仍沿[既有隔离入口](../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，
 不能用alias代替不可变源的独立普通副本或防写保护。
@@ -132,12 +131,10 @@ and the protected six-scenario parent are preserved.
 避免大量文件路径超过Windows进程命令行长度；列表严格为字符串数组，不再落盘临时运输文件。
 原Python入口的重复`--output`仍可使用，两种输入共同进入同一manifest校验和身份计算。
 该CLI的状态输出与错误诊断也显式使用UTF-8，不因非UTF-8系统locale丢失中文发布路径。
-保留原生载荷的owner可对`Write-VerifiedRunManifest`／`Complete-FailedRun`显式使用
-`-DeferCapacityFinalization`：仍验证保留合同并原子发布manifest，随后由owner释放其保护租约、调用公共
-`seal-stopped-payload`完成容量交接。此选项只延后容量收尾，不跳过输入、输出或终态验证；普通小证据入口
-继续默认`finalize-ready`。封存后出现的容量错误不得重写已经发布的科学终态。
-`Complete-FailedRun`在修改配置、摘要或保留文件前读取同run的manifest身份与状态；已有终态时告警并保留，
-不把这次小文件检查称为重新核验全部产物。未发布或checkpoint仍沿原失败收尾；调用者继续报告原始异常。
+保留原生载荷的owner可对`Write-VerifiedRunManifest`显式使用`-DeferCapacityFinalization`：仍验证保留合同并原子发布manifest，
+随后由owner释放其保护租约、调用公共`seal-stopped-payload`完成容量交接。此选项只延后容量收尾，不跳过输入、输出或终态验证；
+普通小证据入口继续默认`finalize-ready`。封存后出现的容量错误不得重写已经发布的科学终态。
+旧`New-RunPackage`、`Write-TerminalRunRecord`和`Complete-FailedRun`已删除，不提供转发入口。
 
 `Enter-RunTerminalConsumptionGuard`在原终态锁协议中取得共享读保护，多个run可同时消费同一父结果；
 终态发布仍独占同一字节，任何读者尚未释放时不得创建发布journal。读者全部释放后writer才继续，
@@ -145,32 +142,22 @@ and the protected six-scenario parent are preserved.
 共享读者／发布者及 pending journal 拒绝由 `test_terminal_publication_lock` 的同一公共 fixture 验证；
 IP 保留生产场消费 guard 接线，不再复制不调用项目入口的公共锁矩阵。
 
-跨产物根消费沿现`Enter/Update-ArtifactWorkflowCapacitySession -SourceReferences`传递显式来源：
-每项为`@{manifest_record=<已有小fileRecord>;protected_paths=@(...);protected_cache_keys=@(...)}`。
-公共层在共享终态锁内核对小manifest和其绑定配置，依据冻结的容量owner归组；同根并入原租约，
-外根使用该根已有零新增承诺租约，不在目标根登记来源对象，也不对来源重复做新载荷准入或读取大场。
-临时来源租约描述符保留在原session的`source_protection_leases`，获取失败回滚已获租约；
-描述符采用实际租约的规范scope，普通`Update`也续所有仍活动的来源保护，不依赖再次传入来源列表。
-同根来源的共享guard保持到主租约创建／扩展真正完成，跨根保持到来源租约取得。
-只读来源可为`superseded`，不改变通用终态枚举。`checkpoint`来源还必须显式提供
-`stopped_receipt_record`，匹配既有`seal_stopped_payload`收据及原owner实际ready／pinned台账项；
-不能凭文件存在或checkpoint状态消费未完成载荷。来源解析只核对绑定的小元数据，不扫描载荷。
-已确认writer停止后的`Exit`可幂等恢复独立释放失败。writer未知时调用方仍保留整个session及原读／PA保护。
-来源缺少充分冻结owner证据时早拒，不按目录猜测、不用当前环境补造；这些消费保护不等于资产迁移或永久保留。
-同一已知根内的合法旧run仍可凭绑定的manifest/config和精确项目run位置受原租约保护，
-不要求为它补写历史容量配置；该兼容边界不能用于推断另一产物根。
+跨产物根消费由当前 ArtifactStore claim 或`guard_historical_run`持有显式来源。Store 源不创建旧容量session；
+历史run核对manifest、run config、实际输入／输出记录及项目／模式身份。`checkpoint`来源还必须显式提供匹配的
+`seal_stopped_payload`收据和ready／pinned owner事实，缺失、篡改或writer未知均失败关闭。
+旧`Enter/Update/Exit-ArtifactWorkflowCapacitySession`及PowerShell source-execution-context已删除；
+历史记录和冻结run仍按原字节只读追溯，不在新入口恢复第二套来源owner。
 `Package.native_path_preparation`累计公共准备的calls、elapsed_seconds和transport_bytes，未调用时为零；
 当前 Store worker 将同一计量放入现有摘要。当前路径投影/junction本身不搬载荷；seed与PA复制沿原记录另计。
 Windows实现采用官方[LockFileEx](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
 的共享字节锁，与Python现有独占锁互操作；允许锁EOF之外，空文件的初始化仅在writer取得独占后执行。
 2026-10-30已在Windows 10.0.19045核对两独立读者与Python发布者，包含空lock文件首次创建。
 
-运行初始化统一使用`New-RunPackage`；`-ArtifactRoot`由`Resolve-RunArtifactRoot`从全局artifact根和owner身份解析。
-组件结果为`artifacts/components/<component_id>/runs/`，Assembly为`artifacts/assemblies/instrument_assembly/runs/`；
-旧`artifacts/projects/`及`artifacts/common/`不是新RunPackage的合法输出根，调用者不得继续手工拼接。
-Python对应API为`resolve_run_artifact_root`；平台cache/host/alias/capacity路径由`resolve_platform_artifact_path`解析。
-现有冻结run的manifest、config和路径记录保持原字节，只读消费使用其显式位置，不自动映射到新目录。
-原仅由测试调用的初始化包装和无调用的依赖复制包装已移除。
+运行初始化由所属 ArtifactStore workflow 独占；组件结果为`artifacts/components/<component_id>/runs/`，
+Assembly为`artifacts/assemblies/instrument_assembly/runs/`。`Resolve-RunArtifactRoot`及Python
+`resolve_run_artifact_root`继续提供owner根解析，平台cache/host/alias/capacity路径由`resolve_platform_artifact_path`解析。
+旧`artifacts/projects/`及`artifacts/common/`不是新run的合法输出根。现有冻结run的manifest、config和路径记录保持原字节，
+只读消费使用其显式位置，不自动映射到新目录。无生产调用者的旧package、依赖复制和source-context包装均已删除。
 writer与verifier共用保留策略入口，独立消费时仍重新验证完整内容，不维护两份同义导入逻辑。
 冻结执行快照中的公共IOB占位模板属于必需输入，所有已引用槽位均须保留；该分类不适用于运行目录中
 同名的普通求解PA。它们的来源与用途见[模板说明](../../src/msplatform/backends/simion/resources/iob_instance_seeds/README.md)。
@@ -405,7 +392,6 @@ pending、损坏、断链或范围不一致的历史收据失败关闭，不能�
 默认dry-run，`--apply`仍要求HostExecutionLease；复用原raw备份和pending journal，原子发布后可严格重放。
 历史完成恢复收据仍可认证原raw。其他损坏或完整账本拒绝，不重新校准、不扫描载荷。
 
-`New-RunPackage`在创建前要求受管`ArtifactRoot`精确指向公共解析器给出的当前组件或Assembly owner根。
 历史误传导致的`projects/<owner>/runs/runs/<run-id>`轻证据包，可显式用
 `python -m msplatform.execution.legacy_owner_disposition --action retire-misplaced-light-run --artifact-root <root> --run-config <original-config> --backup-manifest <backup-manifest> --owner <project>`预检。
 备份须为同项目规范run、模式`misplaced_light_run_backup`，其完整manifest绑定
@@ -430,13 +416,13 @@ manifest schema v2记录保留类和每项输出角色；
 writer/verifier同时扫描未列出的重型文件，防止通过漏报output绕过。schema v1只承担历史兼容，不因
 新增合同而失效；未迁移入口由测试中的具名棘轮清单约束，新建或实质修改时必须退出该清单。
 
-`Complete-FailedRun`只传递调用方的`PreserveRawOutputs/PreserveRawOutputPaths`声明；
-`Apply-RunArtifactRetention -FailedRun`由同一Python保留入口处理未显式保留的批次日志。
+`Apply-RunArtifactRetention -FailedRun`由Python保留入口处理未显式保留的批次日志。
 保留声明仅适用于schema v2，必须在任何删除或收据写入前通过
 [SIMION日志完成校验](../../docs/SIMION_BACKEND.md#原生完成事实)；畸形或未完成日志不能取得恢复豁免。
-已有终态的run先退出，不覆盖其日志、summary或manifest；原生完成不代表科学成功。
-PowerShell入口使用精确RepoRoot上下文。独立writer/verifier的直接文件入口仍受支持，
-所需SIMION适配器只从同一源码树加载，冻结闭包必须包含该文件，缺失时不搜索活动仓库补齐。
+已有终态不得被失败收尾覆盖；原生完成不代表科学成功。当前科学失败由所属Store workflow发布，
+旧PowerShell `Complete-FailedRun`已删除。PowerShell保留入口使用精确RepoRoot上下文。
+独立writer/verifier的直接文件入口仍受支持，所需SIMION适配器只从同一源码树加载，冻结闭包必须包含该文件，
+缺失时不搜索活动仓库补齐。
 
 ### 容量准入与维护
 
@@ -565,30 +551,12 @@ PA cache 的锁、build-lock 与 staging 目录则是可复用 runtime state：P
 发布缓存必须绑定SHA-256代际。`writing`必须登记`owner/recovery_reason/review_deadline`，可列出消费者；到期后按下文startup规则判断：影响当前输入或使容量不可判定时失败关闭，无关对象保留占用并报告精确路径warning；
 不能自动删除，也不能无限期成为未知垃圾。完整台账不允许未分类对象。
 
-所有生产`New-RunPackage`调用都必须启用`CapacityLedgerLifecycleEnabled`：创建时登记精确run目录为
-`rebuildable_payload/writing`；终态retention完成后，只有不含求解器原生二进制、稠密轨迹或大型可选文件且不超过
-统一light-evidence预算的run，才能按实际大小登记为`light_evidence/ready`；否则保持writing并列出问题文件。
-公共缓存发布入口负责把唯一缓存代际登记为
-`published_cache/ready`，run只保存身份和轻量结果。
-
-跨“构建→发布→装配→飞行”的工作流只持有一个由`Enter-ArtifactWorkflowCapacitySession`建立的租约；
-子步骤用`Update-ArtifactWorkflowCapacitySession`扩展输入保护并更新“从当前时刻起仍可能新增的峰值字节”，
-最后一个消费者结束后由`Exit-ArtifactWorkflowCapacitySession`释放。输入保护和新增空间承诺分别记录，
-共享输入只计一次。调用方不得传裸`KnownMeasuredBytes/MaximumNewArtifactBytes/RequiredHeadroomBytes`，也不得覆盖
-`TargetGiB/MinimumFreeGiB`。
-
-会话建立或提高新增空间承诺时，若结构化startup receipt仅因`TARGET_CAPACITY_EXCEEDED`或
-`MINIMUM_FREE_CAPACITY_UNAVAILABLE`拒绝，会话保留同一owner、输入scope和租约，续期后尝试一次
-既有owner maintenance，再续期并重新执行startup。全部活动承诺只计一次；仍不足时失败关闭，
-不循环维护、不降低水位。直接`Invoke-ArtifactCapacityGate`与startup CLI仍只执行单次判断。
-自动维护先检查台账和当前租约；损坏、缺失、scope不完整或未知承诺直接失败，不从异常文本猜原因。
-每个owner动作及计划删除目标开始前重读租约和scope；过期租约不得续活，不扩大TTL或closure deadline。
-续期位于维护前和重准入前，没有常驻heartbeat；调用方仍须在既有租约有效期和owner保护边界内完成工作。
-
-成功receipt的`pressure_maintenance`保留初始拒绝、维护结果、阶段和耗时；该计时从首次拒绝后开始，
-与单次startup CLI计时分开。失败保留初始原因、后续错误和失败阶段；会话建立失败仍尝试释放容量租约，
-结果写入异常的`capacity_lease_cleanup`。主机租约释放错误以`host_execution_lease_cleanup`附加，
-不能覆盖原容量或CLI错误，也不能继续维护或准入。承诺增长后失败仍保留已登记的较大承诺，按原工作流收尾。
+当前 ArtifactStore 在run／stage创建时登记容量与来源保护，终态retention完成后按实际保留文件和角色发布；
+旧PowerShell `New-RunPackage`、`CapacityLedgerLifecycleEnabled`和
+`Enter/Update/Exit-ArtifactWorkflowCapacitySession`已删除，不再维护第二条run写账或压力维护状态机。
+公共缓存发布入口负责把唯一缓存代际登记为`published_cache/ready`，run只保存身份和轻量结果。
+直接`Invoke-ArtifactCapacityGate`与startup CLI仍只执行单次容量判断；维护、来源保护、未知writer和
+容量错误继续由现存Python owner及公共host入口失败关闭，不因旧PowerShell会话退出而绕过。
 
 startup只查询磁盘空闲并读取台账、当前租约和全部活动承诺；不遍历artifact、run或缓存，不哈希PA，
 不做历史清理。缺失/损坏台账、当前租约scope不完整、未知承诺、影响当前输入或使容量不可判定的writing复核逾期、
@@ -654,11 +622,10 @@ maintenance先处理`ready`、未pin且无租约保护的`rebuildable_payload`�
 该目标只作用于本次维护，必须为有限正数且不高于公共policy目标；不得与租约操作或startup并用。
 项目生产调用仍不得覆盖全局准入水位，物理空闲底线和policy文件保持不变。
 
-PowerShell 的 `Invoke-ArtifactCapacityGate` 与 `Enter-ArtifactWorkflowCapacitySession` 必须满足公共
-容量判据；startup与maintenance均失败关闭，不提供容量warning放行选项。会话按上述受保护压力恢复
-流程处理空间不足；startup本身不删除载荷，历史会话中的warning字段不能绕过重新准入。容量耗时的
-性能warning不改变该硬判据，
-CPU、内存和时间的运行策略由各自既有边界管理，不与容量准入混用。
+PowerShell `Invoke-ArtifactCapacityGate`与当前Python ArtifactStore capacity owner均必须满足公共容量判据；
+startup与maintenance失败关闭，不提供容量warning放行选项。startup本身不删除载荷，历史会话中的warning字段
+不能绕过重新准入。容量耗时的性能warning不改变该硬判据，CPU、内存和时间的运行策略由各自既有边界管理，
+不与容量准入混用。
 
 maintenance 默认只返回聚合 receipt：`resident_bytes`、`free_bytes`、`capacity_gap_bytes`及
 `removed.bytes/object_count`；PowerShell 适配器直接消费这些字段。逐项处置清单仍由 owner 收据保存，
@@ -833,7 +800,7 @@ Euler顺序或器件参数反写到公共刚体语义。供应商局部坐标映
 来源commit必须明确，旧owner和其更早aliases仍使用原artifact位置、记录身份及资格边界。
 [`artifact_identity_archive.py`](../../src/msplatform/execution/artifact_identity_archive.py)只读展开这些身份；旧capabilities不进入活动项目注册，
 行政改名的`legacy_identities`也不因合并改写为新的归档owner。
-`New-RunPackage`在创建目录和登记容量前调用同一身份检查，拒绝明确退休owner及其aliases创建新run；
+当前 ArtifactStore run创建入口在目录和容量登记前使用同一身份资源，拒绝明确退休owner及其aliases创建新run；
 普通安装从包内`execution/resources/new_run_project_identities.json`显式读取由上述完整描述符闭包生成的
 `new_run_project_identity_registry`，不将HostContext workspace当作checkout或回读其实现。项目身份变化时由
 `new_run_project_identity_registry`重新生成该资源，一致性回归核对完整闭包。

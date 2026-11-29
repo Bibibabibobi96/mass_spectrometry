@@ -90,20 +90,34 @@ EXECUTION_SUPPORT_FUNCTIONS = {
     "Get-RfSimionStoppedWriterCompletion",
     "New-RfSimionLayoutSeedCompanion",
     "Remove-RfSimionLayoutSeedCompanion",
-    "Initialize-RfSimionPreparedField",
     "Get-RfSimionPaBasisArguments",
     "Invoke-RfSimionPreparationProcess",
     "Set-RfSimionExecutionPhase",
     "Protect-RfSimionContinuationEvidence",
     "Get-RfSimionFlyArgumentIdentity",
     "Write-RfSimionPreparedBatchCompletion",
-    "Initialize-RfSimionPreparedContinuation",
     "Initialize-RfSimionPaBasis",
     "Initialize-RfSimionPreparedBatch",
     "New-RfSimionFlyProcessSpecification",
     "Invoke-RfSimionParticleBatchWave",
     "Invoke-RfSimionAdaptiveBatchWave",
     "Update-RfSimionDispatchAfterFormalObservation",
+}
+
+RETIRED_RUN_ARTIFACT_FUNCTIONS = {
+    "Invoke-ArtifactWorkflowCapacityAdmission",
+    "Invoke-CanonicalCapacitySession",
+    "Enter-ArtifactWorkflowCapacitySession",
+    "Update-ArtifactWorkflowCapacitySession",
+    "Exit-ArtifactWorkflowCapacitySession",
+    "Write-TerminalRunRecord",
+    "Get-RunPackageCopiedSourcePaths",
+    "Resolve-RunSourceExecutionInputs",
+    "New-RunSourceExecutionContext",
+    "Remove-RunSourceExecutionContext",
+    "New-RunPackage",
+    "Remove-RunPackageExecutionAlias",
+    "Complete-FailedRun",
 }
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
@@ -460,6 +474,7 @@ Get-Content $specification.stdout|Write-Output
                 "Get-RunFileSha256",
             }.issubset(artifact_functions)
         )
+        self.assertTrue(RETIRED_RUN_ARTIFACT_FUNCTIONS.isdisjoint(artifact_functions))
         self.assertNotRegex(
             artifact_support,
             r"(?i)\b(?:rf_quadrupole|mass[_-]?filter|"

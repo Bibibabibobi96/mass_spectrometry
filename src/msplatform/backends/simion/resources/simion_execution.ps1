@@ -87,64 +87,6 @@ function Write-RfSimionPreparedBatchCompletion {
     foreach($path in @($paths)+@($receipt)){if(-not$Outputs.Contains($path)){$Outputs.Add($path)}}
 }
 
-function Initialize-RfSimionPreparedContinuation {
-    param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$RunDir,
-          [Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$PythonExe,
-          [Parameter(Mandatory)][string]$RepositoryRoot,[Parameter(Mandatory)]$RunConfig,
-          [Parameter(Mandatory)][string]$RunConfigPath,[Parameter(Mandatory)][string]$CaseName,
-          [Parameter(Mandatory)][string[]]$InputNames,[Parameter(Mandatory)][string]$BatchPlanPath,
-          [Parameter(Mandatory)][string]$DispatchPlanPath,[string]$CapacityOwner='')
-    $manifest=(Resolve-Path -LiteralPath $ManifestPath).Path
-    if([IO.Path]::GetFileName($manifest)-cne'run_manifest.json'){throw 'RF continuation requires an explicit run manifest.'}
-    $parent=Split-Path -Parent $manifest
-    $prefix=[IO.Path]::GetFullPath((Split-Path -Parent $RunDir)).TrimEnd('\')+'\'
-    if(-not$parent.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)-or$parent-ieq[IO.Path]::GetFullPath($RunDir)){
-        throw 'RF continuation requires a distinct same-project run.'
-    }
-    $context=[pscustomobject]@{capacity=$null;guards=[Collections.Generic.List[IDisposable]]::new();units=@{};all_reused=$false;chain=@();predecessor=$parent}
-    Push-Location $RepositoryRoot
-    try{
-        $chain=& $PythonExe -m msplatform.workflows.rf_batch_continuation `
-            --predecessor $parent --project $RunConfig.project --mode $RunConfig.mode
-        if($LASTEXITCODE-ne0){throw 'RF continuation ancestry is invalid.'}
-        $context.chain=@(($chain-join"`n")|ConvertFrom-Json)
-        if(@($context.chain|Where-Object{-not[IO.Path]::GetFullPath($_).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)}).Count){throw 'RF ancestry escapes its project.'}
-        $context.capacity=Enter-ArtifactWorkflowCapacitySession -Python $PythonExe -RepoRoot $RepositoryRoot `
-            -ArtifactRoot $ArtifactRoot -RunDirectory $RunDir -CommittedNewBytes 0 -ProtectedPaths $context.chain `
-            -Owner $(if($CapacityOwner){$CapacityOwner}else{$RunConfig.project})
-        Protect-RfSimionContinuationEvidence -Chain $context.chain -Guards $context.guards
-        $arguments=@('-m','msplatform.workflows.rf_batch_continuation',
-            '--predecessor',$parent,'--project',$RunConfig.project,'--run-dir',$RunDir,'--case',$CaseName,'--output-layout','prepared')
-        foreach($name in $InputNames){$arguments+=@('--input',$name)}
-        $planned=& $PythonExe @arguments
-        if($LASTEXITCODE-ne0){throw 'RF prepared continuation identity is invalid.'}
-        $plan=($planned-join"`n")|ConvertFrom-Json
-        Write-RunJson -Path $BatchPlanPath -Value $plan.batch_plan -Depth 20
-        foreach($unit in $plan.replay.units){if($unit.action-eq'reuse'){$context.units[[string]$unit.key]=$unit}}
-        $context.all_reused=[int]$plan.replay.replay_unit_count-eq0
-        if(-not$context.all_reused){
-            $fixed=@('-m','msplatform.execution.simion_dispatch','--prepare-fixed-recovery-plan',$DispatchPlanPath,
-                '--fixed-batch-plan',$BatchPlanPath,'--profiles',[string]$RunConfig.inputs.simion_resource_profiles,'--output',$DispatchPlanPath)
-            foreach($unit in $plan.replay.units|Where-Object{$_.action-eq'replay'}){
-                if($unit.key-notmatch'\.batch_(\d+)$'){throw 'RF continuation batch key is invalid.'}
-                $fixed+=@('--replay-batch-index',[string][int]$Matches[1])
-            }
-            & $PythonExe @fixed | Out-Null
-            if($LASTEXITCODE-ne0){throw 'RF fixed continuation resource planning failed.'}
-        }
-        $RunConfig.inputs.continuation_predecessor_manifest=$manifest
-        $RunConfig.inputs.continuation_plan=Join-Path $RunDir 'inputs/simion_whole_unit_replay_plan.json'
-        $RunConfig.execution_batch_count=[int]$plan.batch_plan.batch_count
-        Write-RunJson -Path $RunConfigPath -Value $RunConfig -Depth 20
-        return $context
-    }catch{
-        $failure=$_
-        foreach($guard in $context.guards){$guard.Dispose()}
-        if($null-ne$context.capacity){try{Exit-ArtifactWorkflowCapacitySession -Python $PythonExe -RepoRoot $RepositoryRoot -Session $context.capacity|Out-Null}catch{$failure.Exception.Data['capacity_release_error']=[string]$_}}
-        throw $failure
-    }finally{Pop-Location}
-}
-
 function Get-RfSimionPaBasisArguments {
     return @{gem2pa=@('--nogui','--noprompt','gem2pa','quad_monolithic.gem','quad_monolithic.pa#');
         refine=@('--nogui','--noprompt','refine','quad_monolithic.pa#')}
@@ -168,70 +110,6 @@ function Remove-RfSimionLayoutSeedCompanion {
     $item=Get-Item -LiteralPath $Companion.path
     if($item.IsReadOnly){$item.IsReadOnly=$false}
     [IO.File]::Delete($Companion.path)
-}
-
-function Initialize-RfSimionPreparedField {
-    param([Parameter(Mandatory)]$Package,[Parameter(Mandatory)][string]$IdentityPath,
-          [Parameter(Mandatory)][hashtable]$Preparation,[Parameter(Mandatory)]$HostLease,
-          [Parameter(Mandatory)][string]$TemplateIobPath,[Parameter(Mandatory)][string]$TemplateConPath,
-          [Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$RepositoryRoot,
-          [Parameter(Mandatory)][string]$ArtifactRoot,[Parameter(Mandatory)][string]$Owner,
-          [Parameter(Mandatory)][AllowEmptyCollection()][Collections.Generic.List[object]]$NativeOperations,
-          [string]$SourceRunPath='',[string[]]$ExistingProtectedRuns=@(),$CapacitySession=$null,
-          [string]$TemplateSeedPaPath='')
-    $physicalIob=Join-Path $Package.artifact_run_dir ([IO.Path]::GetRelativePath($Package.run_dir,$Preparation.IobPath))
-    $context=[pscustomobject]@{iob_path=$physicalIob;checkpoint_path=$null;producer_manifest=$null;
-        guard=$null;capacity=$CapacitySession;owns_capacity=$false;output_paths=@();source_reused=$false}
-    $layoutArguments=$Preparation.Clone()
-    # SIMION saves relative PA references against the IOB save location. Bind
-    # both save and inspect to its permanent location, never the execution alias.
-    $layoutArguments.IobPath=$physicalIob
-    $layoutArguments.NativeOperations=$NativeOperations
-    if($TemplateSeedPaPath){$layoutArguments.TemplateSeedPaPath=$TemplateSeedPaPath}
-    try{
-        $needsLayout=$true
-        if($SourceRunPath){
-            $source=Read-RfSimionFieldCheckpoint -SourceRunPath $SourceRunPath -IdentityPath $IdentityPath `
-                -ProgramSourcePath $Preparation.ProgramSourcePath -TemplateIobPath $TemplateIobPath -TemplateConPath $TemplateConPath `
-                -Python $PythonExe -RepoRoot $RepositoryRoot
-            if($null-ne$CapacitySession){
-                $updated=Update-ArtifactWorkflowCapacitySession -Python $PythonExe -RepoRoot $RepositoryRoot -Session $CapacitySession `
-                    -ProtectedPaths @(@($CapacitySession.protected_paths)+@($source.protected_paths)|Select-Object -Unique)
-                $context.capacity=$updated.session
-            }else{
-                $context.capacity=Enter-ArtifactWorkflowCapacitySession -Python $PythonExe -RepoRoot $RepositoryRoot `
-                    -ArtifactRoot $ArtifactRoot -RunDirectory $Package.artifact_run_dir -CommittedNewBytes 0 `
-                    -ProtectedPaths @($source.protected_paths) -Owner $Owner
-                $context.owns_capacity=$true
-            }
-            $context.guard=Protect-RfSimionFieldCheckpoint -Checkpoint $source -ExistingProtectedRuns $ExistingProtectedRuns
-            $context.checkpoint_path=$source.checkpoint_path;$context.producer_manifest=$source.producer_manifest;$context.source_reused=$true
-            $layoutArguments.ControllerPath=[string]$source.controller_path
-            $needsLayout=[bool]$source.requires_iob_rebind
-            if(-not$needsLayout){$context.iob_path=[string]$source.iob_path}
-        }else{
-            Initialize-RfSimionPaBasis -SimionExe $Preparation.SimionExe -CandidateDir $Preparation.CandidateDir `
-                -HostLease $HostLease -NativeOperations $NativeOperations | Write-Host
-            $checkpoint=Write-RfSimionFieldCheckpoint -RunDirectory $Package.artifact_run_dir -IdentityPath $IdentityPath `
-                -IobPath $physicalIob -NativeOperations $NativeOperations -Python $PythonExe -RepoRoot $RepositoryRoot
-            $context.checkpoint_path=$checkpoint.checkpoint_path;$context.output_paths=@($checkpoint.output_paths)
-            $layoutArguments.ControllerPath=[IO.Path]::ChangeExtension($physicalIob,'.pa0')
-        }
-        if($needsLayout){
-            Copy-VerifiedRunInput -Source $TemplateIobPath -Destination $physicalIob|Out-Null
-            Copy-VerifiedRunInput -Source $TemplateConPath -Destination ([IO.Path]::ChangeExtension($physicalIob,'.con'))|Out-Null
-            Initialize-RfSimionPreparedBatch @layoutArguments | Write-Host
-            if(-not$SourceRunPath){
-                $checkpoint=Write-RfSimionFieldCheckpoint -RunDirectory $Package.artifact_run_dir -IdentityPath $IdentityPath `
-                    -IobPath $physicalIob -NativeOperations $NativeOperations -Python $PythonExe -RepoRoot $RepositoryRoot
-                $context.output_paths=@($context.output_paths)+@($checkpoint.output_paths)|Select-Object -Unique
-            }
-        }
-        return $context
-    }catch{
-        $_.Exception.Data['rf_field_context']=$context
-        throw
-    }
 }
 
 function Invoke-RfSimionPreparationProcess {

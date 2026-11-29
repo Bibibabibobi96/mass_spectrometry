@@ -69,7 +69,6 @@ $script:reads=0;$script:protects=0
 function New-RfSimionFieldIdentity {return @{field='fixture'}}
 function Write-RunJson {param($Path,$Value,$Depth,[switch]$Atomic) $Value|ConvertTo-Json -Depth 30|Set-Content $Path}
 function Read-RfSimionFieldCheckpoint {$script:reads++;return @{protected_paths=@('original');checkpoint_path='receipt';producer_manifest='producer-manifest';iob_path='original.iob';requires_iob_rebind=$false}}
-function Update-ArtifactWorkflowCapacitySession {return @{session=@{}}}
 function Protect-RfSimionFieldCheckpoint {$script:protects++;return @{guard='held'}}
 function Invoke-SimionStep {throw 'valid field unexpectedly recomputed or rebound'}
 function Write-RfSimionFieldCheckpoint {throw 'child overwrote original checkpoint'}

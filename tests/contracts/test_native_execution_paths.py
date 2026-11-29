@@ -156,7 +156,7 @@ try{
  if(-not$caught){throw 'Original failure was lost'}
  if((Get-Location).Path-cne$beforeLocation){throw 'Working directory leaked'}
  if([Environment]::GetEnvironmentVariable('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY')-cne$before){throw ('Environment leaked: before='+($null-eq$before)+' after='+[Environment]::GetEnvironmentVariable('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'))}
-}finally{Remove-RunPackageExecutionAlias -Package $package}
+}finally{if($null-ne$package.execution_alias){Remove-RunExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir;$package.run_dir=$package.artifact_run_dir;$package.execution_alias=$null;$package.execution_path_capacity=$null}}
 if(-not(Test-Path -LiteralPath $InputFile)-or(Test-Path -LiteralPath $context.run_dir)){throw 'Alias cleanup changed persistent inputs'}
 if($null-ne$package.execution_alias-or$package.run_dir-cne$Deep-or$null-ne$package.execution_path_capacity){throw 'Package retained a deleted execution representation'}
 $reopened=Get-RunNativeExecutionContext -Package $package -Paths @($InputFile) -Tool 'fixture cold reopen'
@@ -167,7 +167,7 @@ try{
  Remove-RunExecutionAlias -ExecutionAlias $expired -TargetDirectory $Deep
  $restored=Get-RunNativeExecutionContext -Package $package -Paths @($InputFile) -Tool 'fixture restored package'
  if($restored.run_dir-ceq$expired-or[IO.File]::ReadAllText($restored.projected_paths[0])-cne'frozen native input'){throw 'Restored package did not recreate its execution representation'}
-}finally{Remove-RunPackageExecutionAlias -Package $package}
+}finally{if($null-ne$package.execution_alias){Remove-RunExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir;$package.run_dir=$package.artifact_run_dir;$package.execution_alias=$null;$package.execution_path_capacity=$null}}
 $external=Join-Path (Join-Path (Split-Path -Parent $Root) ('external-'+('x'*180))) (('y'*80)+'.lua')
 $caught=$false;try{Get-RunNativeExecutionContext -Package $short -Paths @($external) -Tool 'fixture'|Out-Null}catch{if($_.Exception.Message-notmatch'external_input_requires_its_existing_owner_transport'){throw};$caught=$true}
 if(-not$caught){throw 'Untransported long external input passed native preparation'}

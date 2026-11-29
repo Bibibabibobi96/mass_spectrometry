@@ -202,7 +202,7 @@ try{
  if($ipSpec.working_directory-eq(Join-Path $run 'simion_batch_0001')-or$ipSpec.stdout-ne(Join-Path $package.log_dir 'flight_batch_0001.log')){throw 'IP mixed native/persistent paths'}
  if($ipSpec.environment.MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH-ne$package.path_context.host_resource_state_path){throw 'IP host identity drifted'}
  'IP_NATIVE_CONSUMER=PASS'
-}finally{Remove-RunPackageExecutionAlias -Package $package}
+}finally{if($null-ne$package.execution_alias){Remove-RunExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir;$package.run_dir=$package.artifact_run_dir;$package.execution_alias=$null;$package.execution_path_capacity=$null}}
 '''
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -273,7 +273,7 @@ try{
   if($spec.working_directory-eq$native-or$spec.stdout-ne$case.stdout){throw 'execution and persistent paths were mixed'}
  }
  'NATIVE_FACT_BEFORE_SCIENCE=PASS'
-}finally{Remove-RunPackageExecutionAlias -Package $package}
+}finally{if($null-ne$package.execution_alias){Remove-RunExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir;$package.run_dir=$package.artifact_run_dir;$package.execution_alias=$null;$package.execution_path_capacity=$null}}
 '''
         for scenario in ("success", "science_failure", "unknown"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:

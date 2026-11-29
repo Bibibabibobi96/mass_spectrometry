@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +11,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "com
 REPO_ROOT = PROJECT_ROOT.parents[3]
 EXECUTION_SUPPORT = REPO_ROOT / "src/msplatform/backends/simion/resources/simion_execution.ps1"
 INSPECT_SCRIPT = REPO_ROOT / "src/msplatform/backends/simion/resources/inspect_builtin_quad_reference.lua"
-ARTIFACT_SUPPORT = REPO_ROOT / "src" / "msplatform" / "execution" / "resources" / "run_artifact_support.ps1"
 INTERFACE_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
 MASS_FILTER_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
 
@@ -98,63 +95,6 @@ if($operations.Count-ne2-or-not$operations[0].observation.exit_confirmed-or$oper
             for name in IOB_EVIDENCE_NAMES:
                 self.assertIn(name, source, f"{runner.name} does not register {name}")
 
-    def test_failed_run_manifest_recovers_iob_evidence_from_logs(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            run_dir = Path(directory) / "runs" / (
-                "20260725_000000__test__simion__iob-observability"
-            )
-            log_dir = run_dir / "logs"
-            log_dir.mkdir(parents=True)
-            run_config = run_dir / "run_config.json"
-            summary = run_dir / "summary.json"
-            run_config.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "run_id": run_dir.name,
-                        "project": "rf_multipole_ion_optics",
-                        "mode": "iob_observability_test",
-                        "project_root": str(REPO_ROOT),
-                        "inputs": {},
-                    }
-                ),
-                encoding="utf-8",
-            )
-            for name in IOB_EVIDENCE_NAMES:
-                (log_dir / name).write_text(f"evidence={name}\n", encoding="utf-8")
-
-            environment = os.environ.copy()
-            environment.update(
-                {
-                    "RF_ARTIFACT_SUPPORT": str(ARTIFACT_SUPPORT),
-                    "RF_TEST_PYTHON": sys.executable,
-                    "RF_TEST_REPO": str(REPO_ROOT),
-                    "RF_TEST_CONFIG": str(run_config),
-                    "RF_TEST_SUMMARY": str(summary),
-                }
-            )
-            command = (
-                ". $env:RF_ARTIFACT_SUPPORT; "
-                "Complete-FailedRun -Python $env:RF_TEST_PYTHON "
-                "-RepoRoot $env:RF_TEST_REPO -RunConfig $env:RF_TEST_CONFIG "
-                "-Summary $env:RF_TEST_SUMMARY -SummaryRole iob_observability_test "
-                "-Reason 'simulated IOB failure' -Software @('test')"
-            )
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
-                cwd=REPO_ROOT,
-                env=environment,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
-            output_names = {Path(item["path"]).name for item in manifest["outputs"]}
-            self.assertTrue(set(IOB_EVIDENCE_NAMES).issubset(output_names))
-            self.assertEqual(manifest["status"], "failed")
-            self.assertTrue(all(item["exists"] for item in manifest["outputs"]))
 
 
 if __name__ == "__main__":
