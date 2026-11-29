@@ -108,6 +108,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
         self.assertIn("claim_verified", source)
         self.assertIn("guarded_file_identity", source)
         self.assertIn("Protect-RfSimionFieldCheckpoint", worker)
+        self.assertNotIn("$config.inputs=@{", worker)
         self.assertIn("ExistingProtectedRuns", worker)
         self.assertNotIn("Enter-RunTerminalConsumptionGuard", worker)
         for scientific in ("pa_define(9,9,9", "surface=fractional", "pa_to_wb_coords(4,4,4)",

@@ -65,7 +65,8 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $identity=New-RfSimionFieldIdentity -GemPath $gem -SimionExe $SimionExe -Grid @(9,9,9) -CellMm @(1,1,1) -ResponseIds @(1,2) -Gem2PaArguments $argv.gem2pa -RefineArguments $argv.refine
   Write-RunJson -Path $identityPath -Value $identity -Depth 20
   $config=Get-Content (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
-  $config.inputs=@{simion_field_identity=$identityPath;simion_layout_template_iob=$template.iob;simion_layout_template_con=$template.con;toy_program=$program;toy_particles=$fly;builder=$builder;harness=(Join-Path $inputDir 'native_fixture.ps1')}
+  $config.inputs.simion_field_identity=$identityPath;$config.inputs.simion_layout_template_iob=$template.iob;$config.inputs.simion_layout_template_con=$template.con
+  $config.inputs.toy_program=$program;$config.inputs.toy_particles=$fly;$config.inputs.builder=$builder;$config.inputs.harness=(Join-Path $inputDir 'native_fixture.ps1')
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;native_grid=@(9,9,9);cell_mm=@(1,1,1);surface='fractional'}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $nativeSolver -NativeOperations $operations
@@ -96,7 +97,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
    if(-not$blocked){throw 'Producer PA remained writable during consumption.'}
   }
   $config=Get-Content (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
-  $config.inputs=@{simion_field_checkpoint=$plan.checkpoint_path;simion_field_producer_manifest=$plan.producer_manifest;simion_field_identity=$producerIdentity}
+  $config.inputs.simion_field_checkpoint=$plan.checkpoint_path;$config.inputs.simion_field_producer_manifest=$plan.producer_manifest;$config.inputs.simion_field_identity=$producerIdentity
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;source_run=$producer;refine_count=0}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $activeIob=Join-Path $solver 'quad_monolithic.iob'
