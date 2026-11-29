@@ -737,6 +737,10 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 `capacity_ledger.py`、`capacity_protection.py`、`run_capacity_lifecycle.py`和旧根startup/session
 暂供在途owner整合与历史解释，最终主线仍须统一收敛；Store不得接管或清理旧研究根。
 
+`513bff46`／主线 `1ca6b1fc` 的作者保留范围回归151项（48.604s）与Store accounting 5项（23.134s）均PASS，公共run-artifact-support与host-execution-lease脚本PASS；其旧基点完整Changed为6 PASS／4 FAIL／16 BLOCKED，实际2273项中19 FAIL、65 ERROR、15 SKIP（3091.107s），不能作为本主线通过证据，失败详情保留于 `C:/Users/Liao/mass_spectrometry/artifacts/batch-c-r2-capacity-retirement-20261129/`。主线合并保留4项独立capacity-protection只读测试与GUI source-run保护，不恢复已删除的writer测试。
+
+随后从 `run_artifact_support.ps1` 删除已无生产调用者的 `Invoke-RunCapacityCommand`／`Invoke-ArtifactCapacityGate` 及其startup/maintenance mock测试；旧backfill错误提示不再指向已删除PowerShell入口。主线公共脚本PASS，GUI／protection 6/6 PASS（0.337s），Ruff、PowerShell parse与diff PASS，日志 `run-artifact-support-main-1ca6b1fc.log`。CLOC 2.10 `1ca6b1fc→WORKTREE` total／production／tests code -126／-105／-21，unclassified=0，见 `run-capacity-adapter-retirement-cloc.log`。首次相对Python路径预检拒绝不是功能回归，绝对解释器重跑通过；无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：

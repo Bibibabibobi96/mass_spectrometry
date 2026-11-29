@@ -1351,10 +1351,7 @@ def main() -> None:
     if args.apply and not os.environ.get(
         "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID"
     ):
-        parser.error(
-            "--apply requires the shared HostExecutionLease; use "
-            "Invoke-ArtifactCapacityGate from PowerShell 7"
-        )
+        parser.error("--apply requires the shared HostExecutionLease")
     try:
         baseline = _load_baseline_measurement(
             args.capacity_baseline_receipt, args.capacity_baseline_receipt_sha256

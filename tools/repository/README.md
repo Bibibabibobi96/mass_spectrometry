@@ -507,8 +507,7 @@ current GUI 收据的显式来源保护，但该投影不授权删除，也不�
 旧PowerShell `New-RunPackage`、`CapacityLedgerLifecycleEnabled`和
 `Enter/Update/Exit-ArtifactWorkflowCapacitySession`已删除，不再维护第二条run写账或压力维护状态机。
 公共缓存发布入口负责把唯一缓存代际登记为`published_cache/ready`，run只保存身份和轻量结果。
-直接`Invoke-ArtifactCapacityGate`与startup CLI仍只执行单次容量判断；来源保护、未知writer和
-容量错误继续由现存Python owner及公共host入口失败关闭。
+来源保护、未知writer和容量错误继续由现存Python owner及公共host入口失败关闭。
 
 新 Store 的 `reserve()` 在真实物理空间不足且合格 cache 回收后仍不足时失败关闭，不调用旧
 maintenance，也不降低水位。旧 capacity session 字段只用于冻结收据；新运行不创建这套
@@ -538,10 +537,9 @@ session/ledger writer，失败与释放事实由 Store reservation/claim 记录�
 调用方省略完整峰值预算：大型 family 必须采用同卷原子发布，GUI/solver 可写副本应延迟到旧代际退休后
 物化；若活动承诺后的预测空闲低于该配置底线，startup仍须失败关闭。不得把空闲底线设为零来绕过容量规划。
 
-PowerShell `Invoke-ArtifactCapacityGate`与当前Python ArtifactStore capacity owner均必须满足公共容量判据；
-startup失败关闭，不提供容量warning放行选项。startup本身不删除载荷，历史会话中的warning字段
-不能绕过重新准入。新 Store 不经过旧 PowerShell 入口，空间不足由 `reserve/collect` 的当前结果决定。
-CPU、内存和时间的运行策略由各自既有边界管理，不与容量准入混用。
+当前Python ArtifactStore capacity owner必须满足公共容量判据并失败关闭，不提供容量warning放行选项。
+历史会话中的warning字段不能绕过重新准入。新 Store 不经过旧 PowerShell 容量入口，空间不足由
+`reserve/collect` 的当前结果决定。CPU、内存和时间的运行策略由各自既有边界管理，不与容量准入混用。
 
 公共 JSON 原子落盘在 Windows 替换遇到错误 5/32/33 时，复用已刷盘临时文件最多尝试五次，累计
 等待不超过 0.75 秒；持续失败仍抛出原异常，保留旧目标并清理此次临时文件，不修改权限。

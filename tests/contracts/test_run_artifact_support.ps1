@@ -103,28 +103,6 @@ try {
       throw 'Manifest writer failure must retain exit status and bounded native diagnostics.'
     }
   }
-  & {
-    # Exercise the real wrapper under StrictMode without any capacity mutation.
-    function Enter-HostExecutionLease { return [pscustomobject]@{} }
-    function Exit-HostExecutionLease { param($Lease) }
-    $maintenanceSatisfied=$false
-    function Invoke-RunToolRootContext {
-      return (@{satisfied_after_apply=$maintenanceSatisfied;execution_mode='maintenance';
-        resident_bytes=700;free_bytes=200;capacity_gap_bytes=100;target_bytes=600;
-        removed=@{object_count=1;bytes=28}}|ConvertTo-Json)
-    }
-    $message=$null
-    try {
-      Invoke-ArtifactCapacityGate -Python $python -RepoRoot $repoRoot -ArtifactRoot $testRoot -ExecutionMode maintenance
-    } catch { $message=$_.Exception.Message }
-    Assert-Equal $message 'Artifact capacity gate blocked maintenance: CAPACITY_TARGET_NOT_MET; resident_bytes=700; free_bytes=200; capacity_gap_bytes=100; target_bytes=600; removed_bytes=28' `
-      'Maintenance must consume its compact CLI receipt, not missing detailed/startup fields.'
-    $maintenanceSatisfied=$true
-    $maintenanceReceipt=Invoke-ArtifactCapacityGate -Python $python -RepoRoot $repoRoot `
-      -ArtifactRoot $testRoot -ExecutionMode maintenance
-    Assert-Equal $maintenanceReceipt.satisfied_after_apply $true 'Satisfied compact maintenance receipt must pass.'
-    Assert-Equal $maintenanceReceipt.removed.bytes 28 'Maintenance must retain the aggregate removal count.'
-  }
   $originalLocation=(Get-Location).Path
   [Environment]::SetEnvironmentVariable('PYTHONPATH','run-artifact-test-pythonpath')
   [Environment]::SetEnvironmentVariable('PYTHONNOUSERSITE','run-artifact-test-nousersite')
