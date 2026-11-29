@@ -670,6 +670,8 @@ machine03其余完整模块在主线 **41/41 PASS、1328.573s**（`machine03-rem
 
 用户指出“Formal资格”措辞与现行活动命名仍未退出后，Agent 196 只读复核确认之前C4/CA11/CA15/CA19不能签收：`oatof_verify.ps1` 仍公开 `-Level Candidate/Formal`；OA活动profile、science/numerics、SIMION builder／runtime、诊断workflow、MATLAB晋升授权与现行规范仍有总等级或不必要旧名；`write_formal_asset_manifest.py` 已无生产消费者，可连CLI／专属测试／活动写命令删除。普通candidate数学／结构研究保留；`formal_validation.json`、`formal_assets.json`、历史run ID及 `guard_formal_v1` 等精确只读reader属于冻结证据例外，不改字节、不用于新写入。Agent 197 与198分别以独立worktree整改writer／现行权威规则及OA活动链，主Agent统一审查整合，完成后须在新候选SHA重跑验收；上述765绿灯不抵消残项。
 
+Agent 197 主题已整合并普通push为 `3d3b93e2`：实际删除无生产消费者的 `write_formal_asset_manifest.py`、CLI、专属测试、timing和活动写命令；campaign统一按科学目的、唯一参数权威、声明变化轴和因果不变量治理，具体科学声明可独立预登记阈值／证据但无Candidate/Formal特殊参数等级。LIFECYCLE中的既有 `formal/` 只作历史只读身份，新生产由Store及具名发布／保留合同负责；未改历史manifest或资产。主线六模块 **99/99 PASS（22.943s）**，覆盖通用文件身份、开发标准、历史manifest、release evidence、跨求解记录和布局只读核验；作者另验旧writer不可导入、历史guard及文档结构。`765bc2d0→76db603f` CLOC 2.10 PASS：total code -224、production -152、tests -72，unclassified=0。Agent 198 的OA活动链仍在独立worktree，未把本主题当作CA19全部闭合。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
