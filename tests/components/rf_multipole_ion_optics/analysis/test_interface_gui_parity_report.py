@@ -125,22 +125,22 @@ if(-not$caught){throw 'missing actual observation accepted'}
                            host_release=dict(inherited=False, token='TEST_ONLY_fixture'))
             (root / 'logs/gui_completion.json').write_text(json.dumps(receipt), encoding='utf-8')
             command = READER + r"""
-# Public source admission/owner validation is covered by its existing matrix.
-# These two explicit boundary doubles only assert this consumer forwards the
-# same actual receipt and does not try another native/Compute invocation.
-function Add-RunArtifactResourceRelease {param($ResourceReleases,$ReleaseId,$Receipt);if($ReleaseId-cne'saved-gui'-or$Receipt.run_id-cne'fixture'){throw 'GUI release binding differs'};$script:releaseCalled=$true}
-function Assert-WorkflowWriterCompletion {param($Value,[switch]$PowerShellOwner);if(-not$PowerShellOwner-or$Value.operations.Count-ne1-or$Value.operations[0].observation.returncode-ne2){throw 'GUI failed native completion was erased'};$script:writerCalled=$true}
+. (Join-Path REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
+# Select the actual saved-GUI consumer without executing a finalizer or native task.
 function Invoke-InterfaceComsolTask {throw 'AnalyzeOnly must not invoke native'}
 $source=[IO.File]::ReadAllText(ENTRY)
 $start=$source.IndexOf("        `$guiEvidence=Join-Path")
-$end=$source.IndexOf('        Complete-InterfaceOwner -Status success -Summary $result',$start)
+$end=$source.IndexOf('        Write-InterfaceCompletion -Status success -Summary $result',$start)
 if($start-lt0-or$end-lt$start){throw 'actual AnalyzeOnly GUI re-read block is missing'}
 $parentRoot=PARENT;$raw=@{source_ids=@(9,41)};$config=@{run_id='fixture'};$result=@{gui_verified=$false;new_solve_calls=0}
 . ([scriptblock]::Create($source.Substring($start,$end-$start)))
-if(-not$script:releaseCalled-or-not$script:writerCalled-or$result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
+if($guiWriter.operations.Count-ne1-or$guiWriter.operations[0].observation.returncode-ne2-or-not$guiWriter.operations[0].observation.exit_confirmed){throw 'GUI failed native completion was erased'}
+if($guiWriter.resource_releases.Count-ne1-or$guiWriter.resource_releases[0].release_id-cne'saved-gui'-or$guiWriter.resource_releases[0].completion_receipt.run_id-cne'fixture'){throw 'GUI release binding differs'}
+if($result.gui_verified-or$result.gui_verification.status-cne'FAIL'-or$result.gui_verification.numerical_equivalence_status-cne'NOT_EVALUATED'-or$result.new_solve_calls-ne0){throw 'AnalyzeOnly changed old failed acceptance or invoked Compute'}
 $caught=$false;try{$null=Read-InterfaceGuiParityReport -Path 'unused' -ExpectedParticleIds @(9,41) -ObservationRoot (Join-Path $parentRoot 'results') -ExpectedHits 1}catch{if($_.Exception.Message-notlike'*original count/hit acceptance failed*'){throw};$caught=$true}
 if(-not$caught){throw 'normal acceptance failure was hidden'}
 """
             command = command.replace('ENTRY', literal(CLI)).replace('PARENT', literal(root))
+            command = command.replace('REPO', literal(PROJECT.parents[3]))
             result = run_command(command)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

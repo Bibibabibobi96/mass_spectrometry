@@ -151,7 +151,7 @@ class ComsolCampaignRequestTests(unittest.TestCase):
     def test_direct_finite_campaign_requires_store_worker(self):
         target = self.wrapper()
         execution = subprocess.run(
-            ["pwsh", "-NoProfile", "-File", str(target), "-CampaignPath", "request.json",
+            ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(target), "-CampaignPath", "request.json",
              "-ExperimentId", "example"], env=os.environ.copy(), cwd=self.root,
             capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
         self.assertNotEqual(execution.returncode, 0)

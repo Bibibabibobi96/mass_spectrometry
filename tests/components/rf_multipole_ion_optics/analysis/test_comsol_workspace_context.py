@@ -24,40 +24,41 @@ class ComsolWorkspaceContextTests(unittest.TestCase):
                 script = root / "boundary.ps1"
                 body = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$repoRoot=@@REPO@@;$python=@@PYTHON@@;$runner=@@RUNNER@@;$testRoot=@@ROOT@@;$ProjectId='rf_multipole_ion_optics';$ArtifactRootPath=''
+$repoRoot=@@REPO@@;$python=@@PYTHON@@;$runner=@@RUNNER@@;$testRoot=@@ROOT@@
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
+. (Join-Path $repoRoot 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 $env:MASS_SPECTROMETRY_ARTIFACT_ROOT=Join-Path $testRoot 'managed_data'
 $env:MASS_SPECTROMETRY_EXECUTION_ROOT=Join-Path $testRoot 'execution'
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $testRoot 'shared.sqlite3'
 $tokens=$null;$errors=$null;$ast=[System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'runner parse failed'}
-foreach($name in @('workspacePaths','projectArtifactRoot')){
- $node=@($ast.FindAll({param($n)$n-is[System.Management.Automation.Language.AssignmentStatementAst]-and$n.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$n.Left.VariablePath.UserPath-eq$name},$true))[0]
- Invoke-Expression $node.Extent.Text
-}
+$runRoot=Join-Path $env:MASS_SPECTROMETRY_ARTIFACT_ROOT 'components/rf_multipole_ion_optics/runs/20261030_000000__test__repo__root-context'
+$pathContext=@{source_root=$repoRoot;artifact_root=$env:MASS_SPECTROMETRY_ARTIFACT_ROOT;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT;host_resource_state_path=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH}
+$package=@{artifact_run_dir=$runRoot;run_dir=$runRoot;run_directory=$runRoot;input_dir=(Join-Path $runRoot 'inputs');result_dir=(Join-Path $runRoot 'results');log_dir=(Join-Path $runRoot 'logs');run_config=(Join-Path $runRoot 'run_config.json');summary=(Join-Path $runRoot 'summary.json');result_path=(Join-Path $testRoot 'result.json');request_path=(Join-Path $runRoot 'request.json');execution_request=(Join-Path $runRoot 'execution_request.json');path_context=$pathContext}
+$request=@{schema_version=1;role='rf_store_worker_request';run_id='20261030_000000__test__repo__root-context';project='rf_multipole_ion_optics';mode='transport';result_path=$package.result_path;package=$package}
+$StoreWorkerRequest=Join-Path $testRoot 'store-request.json'
+$request|ConvertTo-Json -Depth 12|Set-Content -LiteralPath $StoreWorkerRequest -Encoding UTF8
+$storeRequest=Read-RfStoreWorkerRequest -Path $StoreWorkerRequest
+$pathContext=$storeRequest.package.path_context
+$node=@($ast.FindAll({param($n)$n-is[System.Management.Automation.Language.AssignmentStatementAst]-and$n.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$n.Left.VariablePath.UserPath-eq'workspacePaths'},$true))
+if($node.Count-ne1){throw 'Actual frozen workspace assignment is ambiguous'}
+Invoke-Expression $node[0].Extent.Text
 $expectedRoot=$env:MASS_SPECTROMETRY_ARTIFACT_ROOT;$expectedHost=$env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH
 $env:MASS_SPECTROMETRY_ARTIFACT_ROOT=Join-Path $testRoot 'unwanted_fallback'
 $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=Join-Path $testRoot 'unwanted.sqlite3'
-$script:ledgerTouched=$false
-function New-RunPackage {
- param($Python,$RepoRoot,$ArtifactRoot,$RunId,$Project,$Mode,[switch]$RetentionContractEnabled,[switch]$CapacityLedgerLifecycleEnabled,$RetentionClass,$RetentionReason,$Software,[switch]$UseShortExecutionPath,$ExpectedExecutionRelativePaths,$PathContext)
- # The public owner validates FrozenContext before any capacity/ledger operation.
- $actual=Resolve-WorkspacePaths -SourceRoot $RepoRoot -Python $Python -FrozenContext $PathContext
+$script:packageBoundaryReached=$false
+if(@@MISSING@@){$workspacePaths=$workspacePaths.Clone();$workspacePaths.Remove('artifact_root')}
+$commands=@($ast.EndBlock.Statements|Where-Object{$_-isnot[System.Management.Automation.Language.FunctionDefinitionAst]}|ForEach-Object{$_.FindAll({param($n)$n-is[System.Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'New-RfStoreWorkerPackage'},$true)})
+if($commands.Count-ne1){throw 'Actual Store package boundary is ambiguous'}
+try {
+ $actual=Resolve-WorkspacePaths -SourceRoot $repoRoot -Python $python -FrozenContext $workspacePaths
  if($actual.artifact_root-ne$expectedRoot-or$actual.host_resource_state_path-ne$expectedHost){throw 'Root drifted from frozen context'}
- if($ArtifactRoot-ne(Join-Path $expectedRoot ('components/'+$Project))){throw 'Wrong project artifact root'}
- $script:ledgerTouched=$true
- return [pscustomobject]@{artifact_run_dir=(Join-Path $ArtifactRoot ('runs/'+$RunId))}
+ if(@@MISSING@@){throw 'Incomplete context unexpectedly accepted'}
+ $package=& ([scriptblock]::Create($commands[0].Extent.Text));$script:packageBoundaryReached=$true
 }
-$RunId='20261030_000000__test__repo__root-context';$RetentionClass='compact';$RetentionReason='fixture';$executionCapacityPaths=@()
-if(@@MISSING@@){$broken=$workspacePaths|ConvertTo-Json|ConvertFrom-Json -AsHashtable;$broken.Remove('artifact_root');$workspacePaths=$broken}
-$bootstrap=@($ast.EndBlock.Statements|Where-Object{$_-is[Management.Automation.Language.TryStatementAst]-and@($_.Body.FindAll({param($node)$node-is[Management.Automation.Language.CommandAst]-and$node.GetCommandName()-eq'Enter-ArtifactWorkflowCapacitySession'},$true)).Count})
-if($bootstrap.Count-ne1){throw 'Actual normal owner bootstrap is ambiguous'}
-$commands=@($bootstrap[0].Body.FindAll({param($n)$n-is[System.Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'New-RunPackage'},$true))
-if($commands.Count-ne1){throw 'Actual normal package boundary is ambiguous'}
-$command=$commands[0]
-try { $package=& ([scriptblock]::Create($command.Extent.Text));if(@@MISSING@@){throw 'Incomplete context unexpectedly accepted'} }
-catch {if(@@MISSING@@-and-not$script:ledgerTouched-and$_.Exception.Message.Contains('frozen workspace context requires exactly four root fields')){Write-Output 'EXPECTED_INCOMPLETE_FROZEN_CONTEXT';exit 0};throw}
-if(-not$script:ledgerTouched){throw 'Valid boundary not reached'}
+catch {if(@@MISSING@@-and-not$script:packageBoundaryReached-and$_.Exception.Message.Contains('frozen workspace context requires exactly four root fields')){Write-Output 'EXPECTED_INCOMPLETE_FROZEN_CONTEXT';exit 0};throw}
+if(-not$script:packageBoundaryReached-or-not(Test-Path -LiteralPath $package.input_dir -PathType Container)){throw 'Real Store package boundary not reached'}
+if($package.path_context.artifact_root-ne$expectedRoot-or$package.path_context.host_resource_state_path-ne$expectedHost){throw 'Store request context changed'}
 if(Test-Path -LiteralPath (Join-Path $testRoot 'unwanted_fallback')){throw 'Fallback artifact root accessed'}
 Write-Output 'ACTUAL_ROOT_BOUNDARY_PASS'
 """
@@ -71,12 +72,13 @@ Write-Output 'ACTUAL_ROOT_BOUNDARY_PASS'
                     body = body.replace("@@" + key + "@@", value)
                 script.write_text(body, encoding="utf-8", newline="\n")
                 execution = subprocess.run(
-                    ["pwsh", "-NoProfile", "-File", str(script)],
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)],
                     cwd=root,
                     env=os.environ.copy(),
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
+                    errors="replace",
                     timeout=30,
                 )
                 self.assertEqual(

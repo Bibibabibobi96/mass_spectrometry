@@ -754,7 +754,7 @@ Remove-Item Env:RF_INERT_COLD_LAUNCHER_FAIL
 $projector=Join-Path $run 'inputs/code/src/msplatform/backends/comsol/rf_finite_extraction.py'
 $projectorHash=(Get-FileHash -LiteralPath $projector -Algorithm SHA256).Hash
 $originCheck='import sys;from pathlib import Path;import msplatform.backends.comsol.rf_finite_extraction as m;assert Path(m.__file__).resolve()==Path(sys.argv[1]).resolve()'
-Invoke-RunToolRootContext -RepoRoot (Join-Path $run 'inputs/code') -Operation {
+Invoke-RunToolRootContext -RepoRoot (Join-Path $package.run_dir 'inputs/code') -Operation {
  & $Python -B -c $originCheck $projector
  if($LASTEXITCODE-ne0){throw 'SELECTED_PROJECTOR_ORIGIN_LOST'}
 }
@@ -766,7 +766,7 @@ try {
  if($null-eq$missingCaught-or$missingCaught.Exception.Message-notlike'*Saved extraction context cannot be projected from original frozen authority.*'){throw 'MISSING_SELECTED_PROJECTOR_ACCEPTED'}
 } finally {Move-Item -LiteralPath $missingProjector -Destination $projector}
 if((Get-FileHash -LiteralPath $projector -Algorithm SHA256).Hash-cne$projectorHash){throw 'SELECTED_PROJECTOR_BYTES_CHANGED'}
-Remove-RunPackageExecutionAlias -Package $package
+Remove-ManagedExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir
 @{completion=$completion;state=$state;result=$result;negative_observation=$negativeState.wrapper_observation;removed_alias=$alias;alias_exists=(Test-Path -LiteralPath $alias)}|ConvertTo-Json -Depth 30 -Compress
 """, encoding='utf-8')
             script_text = script.read_text(encoding='utf-8')
@@ -884,8 +884,8 @@ function Invoke-ResourceBudgetedProcess {
                 "Write-ColdFixtureEvent 'negative.begin'\n$caught=$null;try{Invoke-FiniteComsolSavedExtraction", 1)
             script_text = script_text.replace("Remove-Item Env:RF_INERT_COLD_LAUNCHER_FAIL",
                 "Write-ColdFixtureEvent 'negative.end'\nRemove-Item Env:RF_INERT_COLD_LAUNCHER_FAIL", 1)
-            script_text = script_text.replace("Remove-RunPackageExecutionAlias -Package $package",
-                "Write-ColdFixtureEvent 'alias.cleanup.begin'\nRemove-RunPackageExecutionAlias -Package $package\n"
+            script_text = script_text.replace("Remove-ManagedExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir",
+                "Write-ColdFixtureEvent 'alias.cleanup.begin'\nRemove-ManagedExecutionAlias -ExecutionAlias $package.execution_alias -TargetDirectory $package.artifact_run_dir\n"
                 "Write-ColdFixtureEvent 'alias.cleanup.end'", 1)
             script.write_text(script_text, encoding='utf-8')
             environment = private_host_environment()
