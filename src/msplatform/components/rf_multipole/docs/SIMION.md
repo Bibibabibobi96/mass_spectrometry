@@ -62,6 +62,13 @@ Store 发布中断后以 `resume --asset-id <资产ID> -RunId <原runID>` 及同
 `simion_execution.ps1` 不再保留旧容量会话版本或转发入口。
 真实 SIMION 求解资格不因 Store 接线或恢复测试而改变；未知 writer/release 继续失败关闭，不能推定成功。
 
+长期 N1 checkpoint smoke 已迁移到 `msplatform.workflows.rf_field_checkpoint_smoke`：Python Store 独占 producer/
+consumer package、预留、manifest、发布与恢复，内部 `rf_field_checkpoint_smoke.ps1` 只执行原科学操作。consumer
+持 Store claim、精确模板/Program/config 句柄和 checkpoint PA guard，并建立自己的布局及原生坐标源；不重 Refine、
+不改父 manifest。普通软件测试仅运行明确 inert 的 Store/恢复 fixture；真实 SIMION 仍需 Windows 显式
+`MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT=1` 与 `SIMION_EXE`，输出进入新的 Store/scratch 根。
+这保持 N=1 探索覆盖，不授予资格。
+
 | 科学问题 | 入口 |
 |---|---|
 | 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-simion` |

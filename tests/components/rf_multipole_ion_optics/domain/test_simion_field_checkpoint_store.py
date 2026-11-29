@@ -1,0 +1,236 @@
+"""Store contract and opt-in SIMION N1 exploration; never qualification."""
+from __future__ import annotations
+
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+from msplatform.backends.simion.source import render_standard_beams
+from msplatform.contracts.particle_count import validate_positive_particle_count
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.resources import resource_path
+from msplatform.execution.run_session import RunSession
+from msplatform.storage import ArtifactStore
+from msplatform.workflows import rf_field_checkpoint_smoke as checkpoint
+
+REPO = Path(__file__).resolve().parents[4]
+PROJECT = "rf_multipole_ion_optics"
+OPT_IN = "MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT"
+LEGACY_OWNERS = (
+    "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession", "Update-ArtifactWorkflowCapacitySession",
+    "Exit-ArtifactWorkflowCapacitySession", "Write-VerifiedRunManifest", "Complete-FailedRun",
+    "seal-stopped-payload", "Remove-RunPackageExecutionAlias", "Enter-HostResourceStage",
+)
+
+
+def _context(root: Path) -> ExecutionContext:
+    limits = {"wall_clock_seconds": 120, "transient_run_directory_bytes": 100_000_000,
+        "process_tree_working_set_bytes": 2_000_000_000,
+        "minimum_system_available_memory_bytes": 100_000_000,
+        "compact_final_retained_bytes": 100_000_000, "automatic_retry_count": 0}
+    policy = root / "stages.json"
+    policy.write_text(json.dumps({"schema_version": 1, "role": "execution_stage_policy",
+        "stages": {checkpoint.POLICY_ACTION: {"limits": limits,
+            "artifact_retention": {"policy_version": 1, "class": "solver_review",
+                "reason": "Retain the small producer-owned fractional family and native N1 review evidence."}}}}),
+        encoding="utf-8")
+    return ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+        powershell_executable=Path(shutil.which("pwsh") or sys.executable), tools={},
+        host_state_path=root / "host.sqlite", policy_path=resource_path("host_resource_policy.json"),
+        execution_root=root / "aliases", stage_policy_path=policy)
+
+
+def _run_id(stamp: str, suffix: str) -> str:
+    return stamp + "__test__simion__rf-field-store-" + suffix
+
+
+class CheckpointStoreSoftwareTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="rf-checkpoint-store-")
+        self.root = Path(self.temporary.name)
+        self.store = ArtifactStore(self.root / "store")
+        self.context = _context(self.root)
+        self.simion = self.root / "inert-simion.exe"
+        self.simion.write_bytes(b"explicit inert executable identity; never launched")
+        self.evidence = self.root / "evidence"
+        self.evidence.mkdir()
+        self.worker = self.root / "inert_worker.ps1"
+        self.worker.write_text(r'''
+param([string]$RequestPath)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$request=Get-Content -LiteralPath $RequestPath -Raw|ConvertFrom-Json -AsHashtable
+$run=[string]$request.run_directory
+New-Item -ItemType Directory -Force -Path (Join-Path $run 'simion'),(Join-Path $run 'results'),(Join-Path $run 'logs')|Out-Null
+[IO.File]::WriteAllText((Join-Path $run 'results/native_operations.json'),'[]',[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $run 'simion/inert.pa0'),'INERT SOFTWARE PAYLOAD',[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $run 'logs/fly.log'),'INERT SOFTWARE FIXTURE: NO NATIVE FLY',[Text.Encoding]::ASCII)
+$program=Join-Path $run 'inputs/inert_program.lua';$templateIob=Join-Path $run 'inputs/inert_template.iob';$templateCon=Join-Path $run 'inputs/inert_template.con'
+[IO.File]::WriteAllText($program,'INERT PROGRAM',[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText($templateIob,'INERT TEMPLATE IOB',[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText($templateCon,'INERT TEMPLATE CON',[Text.Encoding]::ASCII)
+$config=Get-Content -LiteralPath (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
+$config.inputs.toy_program=$program;$config.inputs.simion_layout_template_iob=$templateIob;$config.inputs.simion_layout_template_con=$templateCon
+[IO.File]::WriteAllText((Join-Path $run 'run_config.json'),($config|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+$summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage=($request.role+'_complete');refine_count=$(if($request.role-eq'producer'){1}else{0});producer_refine_count=1;particle_count=1;exploration=$true;scientific_qualification=$false;native_fly_executed=$false;native_evidence='inert_software_fixture';parent_manifest_bytes_unchanged=$true}
+[IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
+''', encoding="utf-8")
+        self.real_resource = checkpoint.native_resource_path
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def select_worker(self, name):
+        return self.worker if name == "rf_field_checkpoint_smoke.ps1" else self.real_resource(name)
+
+    def run_smoke(self, stem="contract"):
+        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker):
+            return checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+                producer_run_id=_run_id("20261129_160000", stem + "-producer"),
+                consumer_run_id=_run_id("20261129_160001", stem + "-consumer"),
+                simion_executable=self.simion, evidence=self.evidence)
+
+    def test_store_only_contract_and_explicit_native_opt_in(self):
+        source = (REPO / "src/msplatform/workflows/rf_field_checkpoint_smoke.py").read_text(encoding="utf-8")
+        worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
+        for owner in LEGACY_OWNERS:
+            self.assertNotIn(owner, source)
+            self.assertNotIn(owner, worker)
+        self.assertIn("standalone_native_store", source)
+        self.assertIn("run_managed_stage", source)
+        self.assertIn("claim_verified", source)
+        self.assertIn("guarded_file_identity", source)
+        self.assertIn("Protect-RfSimionFieldCheckpoint", worker)
+        self.assertIn("ExistingProtectedRuns", worker)
+        self.assertNotIn("Enter-RunTerminalConsumptionGuard", worker)
+        for scientific in ("pa_define(9,9,9", "surface=fractional", "pa_to_wb_coords(4,4,4)",
+                           "ion_time_step=math.min(ion_time_step,0.01)", "CHECKPOINT_PARTICLE_STARTED",
+                           "CHECKPOINT_PARTICLE_TERMINAL", "build_runtime_iob", "inspect_runtime_iob"):
+            self.assertIn(scientific, worker)
+        test_source = Path(__file__).read_text(encoding="utf-8")
+        self.assertIn('os.environ.get(OPT_IN) == "1"', test_source)
+        self.assertIn('os.environ.get("SIMION_EXE"', test_source)
+        self.assertFalse((REPO / "tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_native.py").exists())
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
+    def test_inert_producer_consumer_publish_without_native_claim(self):
+        observed = []
+        original = RunSession.run_process
+        def observe(session, operation, **kwargs):
+            observed.append(operation)
+            return original(session, operation, **kwargs)
+        with patch.object(RunSession, "run_process", observe):
+            result = self.run_smoke()
+        self.assertEqual(observed, ["producer_checkpoint", "consumer_checkpoint"])
+        self.assertEqual(result["status"], "INERT_SOFTWARE_PASS")
+        self.assertFalse(result["native_fly_executed"])
+        for role in ("producer", "consumer"):
+            run = Path(result[role]["run_directory"])
+            summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
+            self.assertEqual(summary["native_evidence"], "inert_software_fixture")
+            self.assertFalse(summary["native_fly_executed"])
+            self.assertEqual(self.store.asset_status(result[role]["asset_id"])["state"], "ready")
+            completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8"))
+            self.assertTrue(completion["writer_completion"]["resource_releases"])
+        parent = Path(result["producer_manifest"])
+        self.assertEqual(parent.read_bytes(), Path(result["producer_manifest"]).read_bytes())
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
+    def test_missing_and_tampered_parent_fail_before_consumer_process(self):
+        result = self.run_smoke("guard")
+        parent = Path(result["producer"]["run_directory"])
+        target = parent / "simion/inert.pa0"
+        for damage in ("missing", "tampered"):
+            original = target.read_bytes()
+            target.unlink() if damage == "missing" else target.write_bytes(b"tampered")
+            try:
+                observed = []
+                original_process = RunSession.run_process
+                def observe(session, operation, **kwargs):
+                    observed.append(operation)
+                    return original_process(session, operation, **kwargs)
+                with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
+                        patch.object(RunSession, "run_process", observe), self.assertRaises(Exception):
+                    checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+                        producer_run_id=_run_id("20261129_160100", damage + "-producer"),
+                        consumer_run_id=_run_id("20261129_160101", damage + "-consumer"),
+                        simion_executable=self.simion, evidence=self.evidence,
+                        producer_manifest=Path(result["producer_manifest"]))
+                self.assertEqual(observed, [])
+            finally:
+                target.write_bytes(original)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
+    def test_publication_interruption_recovers_with_zero_worker_replay(self):
+        observed = []
+        original_process = RunSession.run_process
+        def observe(session, operation, **kwargs):
+            observed.append(operation)
+            return original_process(session, operation, **kwargs)
+        original_replace = os.replace
+        def interrupted(source, destination):
+            if Path(source).is_relative_to(self.store.root / "work") and Path(destination).is_relative_to(self.store.root / "runs"):
+                raise OSError("RF_CHECKPOINT_STORE_SEAL_SENTINEL")
+            return original_replace(source, destination)
+        with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
+                patch.object(RunSession, "run_process", observe), \
+                patch("msplatform.storage.store.os.replace", side_effect=interrupted), \
+                self.assertRaisesRegex(OSError, "RF_CHECKPOINT_STORE_SEAL_SENTINEL"):
+            checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+                producer_run_id=_run_id("20261129_160200", "recovery-producer"),
+                consumer_run_id=_run_id("20261129_160201", "recovery-consumer"),
+                simion_executable=self.simion, evidence=self.evidence)
+        with self.store._db() as db:
+            row = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                (_run_id("20261129_160200", "recovery-producer"),)).fetchone()
+            store_run_id = db.execute("SELECT id FROM run_execution").fetchone()[0]
+        recovered = checkpoint.recover_checkpoint_finalization(self.context, artifact_store=self.store,
+            stage_asset_id=row[0], store_run_id=store_run_id)
+        repeated = checkpoint.recover_checkpoint_finalization(self.context, artifact_store=self.store,
+            stage_asset_id=row[0], store_run_id=store_run_id)
+        self.assertFalse(recovered["stage_replayed"])
+        self.assertTrue(recovered["run_recovered"])
+        self.assertEqual(observed, ["producer_checkpoint"])
+        self.assertEqual(self.store.run_status(store_run_id)["publication_status"], "ready")
+        self.assertFalse(repeated["run_recovered"])
+
+
+@unittest.skipUnless(os.name == "nt" and os.environ.get(OPT_IN) == "1",
+                     "opt-in Windows SIMION N1 exploration; excluded from ordinary software tests")
+class NativeFieldCheckpointStoreTests(unittest.TestCase):
+    def test_fractional_checkpoint_store_reuse_and_native_position_fly(self):
+        validate_positive_particle_count(1)
+        pwsh = shutil.which("pwsh")
+        self.assertIsNotNone(pwsh, "PowerShell 7 is required")
+        simion = Path(os.environ.get("SIMION_EXE", r"C:\Program Files\SIMION-2020\simion.exe"))
+        self.assertTrue(simion.is_file(), "SIMION 2020 is required for this explicit native test")
+        self.assertFalse(os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN"),
+                         "Native checkpoint fixture requires its own standalone host owner")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        tag = uuid.uuid4().hex[:8]
+        evidence = REPO.parent / "artifacts/components" / PROJECT / "scratch/native_field_checkpoint_store" / (stamp + "_" + tag)
+        evidence.mkdir(parents=True)
+        (evidence / "toy_particles.fly2").write_text(render_standard_beams([
+            dict(tob=0, mass=100, charge=1, x=4, y=-4, z=4, direction=(1, 0, 0), ke=.1, cwf=1, color=1),
+        ]), encoding="ascii", newline="\n")
+        context = _context(evidence)
+        source = os.environ.get("MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_SOURCE")
+        result = checkpoint.run_checkpoint_smoke(context, artifact_store=ArtifactStore(evidence / "store"),
+            producer_run_id=_run_id(stamp, "producer-" + tag), consumer_run_id=_run_id(stamp, "consumer-" + tag),
+            simion_executable=simion, evidence=evidence, producer_manifest=Path(source) if source else None)
+        self.assertEqual((result["status"], result["refine_initial"], result["refine_reuse"]), ("PASS", 1, 0))
+        self.assertTrue(result["native_fly_executed"])
+        self.assertTrue(result["parent_manifest_bytes_unchanged"])
+        self.assertFalse(result["scientific_qualification"])
+        print("RF_NATIVE_CHECKPOINT_STORE_EVIDENCE=" + str(evidence), flush=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

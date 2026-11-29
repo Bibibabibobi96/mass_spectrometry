@@ -43,7 +43,7 @@ NATIVE_RESOURCES = frozenset({
     "build_component_focus_pa.lua", "verify_component_focus_pa.lua",
     "compare_static_fields_at_samples.lua", "ip_prism_lens_contact.lua", "build_component_basis.lua",
     "build_component_pa.lua", "remap_pa_electrode_ids.lua", "run_native_corridor_qualification.ps1",
-    "run_native_corridor_response_bank.ps1", "run_native_analyzer_coarse_raw.ps1",
+    "run_native_corridor_response_bank.ps1", "run_native_analyzer_coarse_raw.ps1", "rf_field_checkpoint_smoke.ps1",
 })
 
 

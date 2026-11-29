@@ -62,6 +62,17 @@ Python `capacity_session.py`／`run_capacity_lifecycle.py` 与历史 GC/maintena
 受影响通用执行与容量合同 40 项通过，通用 `test_run_artifact_support.ps1` 通过。生产 PowerShell AST
 确认旧命令调用为 0，Ruff、开发标准、文档 StructureOnly 与规范 CLOC 2.10 通过。
 
+批次 C-r2 的 N1 fractional-field checkpoint 长期验证现由 `rf_field_checkpoint_smoke` 组合显式
+`ExecutionContext`、`ArtifactStore`、`standalone_native_store` 与 `run_managed_stage`。producer 和 consumer
+分别拥有 Store package、reservation、终态 manifest、实际进程/host release 与发布恢复；consumer 以 Store claim、
+精确小文件句柄和原 checkpoint PA guards 只读消费父资产，不再建立旧 capacity ledger/session 或第二 GC。
+科学 worker 仍为原 9×9×9、1 mm、fractional GEM，producer 恰好一次 gem2pa/refine，小 IOB build/native reopen，
+consumer 使用自己的布局、原生坐标源、附加诊断 Program 和 0.01 µs 上限，不重 Refine；N1 Fly 开始/终止日志、
+父 manifest 字节不变及 initial=1/reuse=0 均为实际 native 判据。证据根为显式新 Store/scratch 根，环境开关仍是
+`MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT`，N1 只作探索。软件 fixture 明确写 `INERT_SOFTWARE_PASS`
+及 `native_fly_executed=false`，覆盖旧 owner 清零、双 Store run、缺件/篡改准入和发布中断零 worker 重放；
+本轮未启动商业 SIMION，因此不新增真实 Fly、数值或资格结论。
+
 The project verifier now loads the installed execution lease resource with an explicit HostContext. Callers must select Python through `-PythonExe` or `SIMULATION_PYTHON_EXE`; the verifier no longer assumes a checkout `.venv`. Its preflight, test selection and scientific behavior are unchanged.
 
 SelectedTestModules now validates the current `tests.components.rf_multipole_ion_optics` root rather than the retired `tests.projects` namespace. The isolated verifier fixture carries the actual execution package, and the field-solve fixture supplies the workspace host-state context used by the real branch. Nine affected verifier/field-solve tests passed in 121.030 seconds, including valid changed modules, duplicate/foreign-module refusal and failure propagation. This is software-selection evidence only; no native run or qualification is added.
