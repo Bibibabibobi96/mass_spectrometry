@@ -58,7 +58,7 @@ class NativeCandidateChainRunnerTests(unittest.TestCase):
 
         source = RUNNER.read_text(encoding="utf-8-sig")
         start = source.index("$executionResources=Join-Path $packageRoot 'execution/resources'")
-        block = source[start:source.index("\n$screeningRunner=", start)]
+        block = source[start:source.index("\n$staticFieldMode=", start)]
         with TemporaryDirectory() as directory:
             root = Path(directory)
             workspace = root / "repo"
@@ -702,7 +702,7 @@ if((Get-FileHash -LiteralPath (Join-Path $Run 'run_manifest.json') -Algorithm SH
         self.assertIn("[string]$FinalScreeningRunPath=''", source)
         self.assertIn("Read-ScreeningEvidence -RunPath $ReclosedRootScreeningRunPath -Scope envelope", source)
         self.assertIn("Read-ScreeningEvidence -RunPath $FinalScreeningRunPath -Scope formal", source)
-        self.assertIn("& $screeningRunner @arguments|Out-Host", source)
+        self.assertIn("Invoke-CandidateScientificChild -Kind 'screening'", source)
         self.assertIn("--run-dir $flightRun --output $result", source)
         self.assertIn("$childId+'__source_z_energy_timing_diagnostic.json'", source)
         self.assertNotIn("$diagnosticRunner", source)
@@ -1343,6 +1343,12 @@ $config|ConvertTo-Json -Compress
                 + "function New-StageRunId {param($Activity,$Scope,$Subject) return $Subject}\n"
                 + "function Read-ScreeningEvidence {param($RunPath,$Scope,$ExpectedWorkpointRun,$ExpectedSourceReceipt,$ExpectedNativeBankRun,$ExpectedVariation,$ExpectedFieldBindingPath) return @{} }\n"
                 + "function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}\n"
+                + "function Invoke-CandidateScientificChild {param($Kind,$Arguments,$Operation)\n"
+                + "$childRun=Join-Path $fixture ('runs/'+[string]$Arguments.RunId)\n"
+                + "if($Operation-eq'field'){$invoke=@{};foreach($entry in $Arguments.GetEnumerator()){$invoke[$entry.Key]=$entry.Value};$null=$invoke.Remove('RunId');$invoke.RunDirectory=$childRun;& $fieldProviderRunner @invoke;"
+                + "$summary=Get-Content (Join-Path $childRun 'summary.json') -Raw|ConvertFrom-Json;"
+                + "if($summary.status-ne'success'){throw 'Candidate field scientific action failed'}}else{& $screeningRunner @Arguments}\n"
+                + "return @{status='success';run_id=[string]$Arguments.RunId;run_directory=$childRun}}\n"
                 + "function Assert-NativeStaticFieldBinding {param($BindingPath,$Voltages,$Variation,$ContractPath)}\n"
                 + "function Invoke-ProjectPython {param($Arguments) if([string]$Arguments[2]-like'*candidate_authority*'){"
                 + ("'true'" if reuse_full else "'false'") + ";return};"
@@ -1402,7 +1408,7 @@ $config|ConvertTo-Json -Compress
 
     def test_failed_native_offset_does_not_enter_cache_consumer_protection(self):
         result = self._run_field_dispatch(native=True, basis=True, fail_provider=True)
-        self.assertIn('did not publish', result['caught'])
+        self.assertIn('scientific action failed', result['caught'])
         self.assertEqual(result['protected'], [])
         self.assertEqual(result['flights'], 0)
 
@@ -1427,7 +1433,7 @@ $config|ConvertTo-Json -Compress
     def test_static_provider_failure_blocks_all_flights(self):
         result = self._run_field_dispatch(fail_provider=True)
         self.assertEqual((result["provider"], result["flights"]), (1, 0))
-        self.assertIn("flight blocked", result["caught"])
+        self.assertIn("scientific action failed", result["caught"])
 
     def test_static_same_mirror_reuses_actual_center_field_without_solve(self):
         result = self._run_field_dispatch(same_mirror=True)
@@ -1532,14 +1538,14 @@ $config|ConvertTo-Json -Compress
     def test_native_provider_failure_never_flies(self):
         result = self._run_field_dispatch(native=True, fail_provider=True)
         self.assertEqual((result["provider"], result["flights"]), (1, 0))
-        self.assertIn("flight blocked", result["caught"])
+        self.assertIn("scientific action failed", result["caught"])
 
     def test_native_provider_rejects_tampered_host_context_before_flight(self):
         result = self._run_field_dispatch(native=True, tamper_context=True)
         self.assertEqual((result["provider"], result["flights"]), (0, 0))
         self.assertIn("native host context changed", result["caught"])
 
-    def test_static_provider_role_selects_only_the_existing_runner(self):
+    def test_static_provider_role_selects_numerical_mode_and_broker_kind(self):
         shell = shutil.which("pwsh")
         if shell is None:
             self.skipTest("PowerShell 7 required")
@@ -1550,10 +1556,10 @@ $config|ConvertTo-Json -Compress
                                ("mrtof_same_mesh_field_provider_request", "comsol_static_scalar_v"),
                                ("unknown", None)):
             script = ("Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';"
-                      "$staticFieldRepresentation='comsol_static_scalar_v';$fieldProviderRunner='comsol';"
+                      "$staticFieldRepresentation='comsol_static_scalar_v';"
                       f"$fieldProviderRequest=@{{role='{role}'}};$packageRoot=(Get-Location).Path;$caught='';try{{\n"
                       + source[start:end] + "}catch{$caught=$_.Exception.Message};"
-                      "@{mode=$staticFieldRepresentation;runner=$fieldProviderRunner;caught=$caught}|ConvertTo-Json -Compress")
+                      "@{mode=$staticFieldRepresentation;caught=$caught}|ConvertTo-Json -Compress")
             result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
                                     cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
                                     timeout=30, check=False)
@@ -1564,8 +1570,8 @@ $config|ConvertTo-Json -Compress
             else:
                 self.assertEqual(value["mode"], expected)
                 self.assertEqual(value["caught"], "")
-                if expected == "native_static_pa":
-                    self.assertIn("run_native_static_field_provider.ps1", value["runner"])
+        self.assertIn("$providerKind='field_simion'", source)
+        self.assertIn("$providerKind='field_comsol'", source)
 
     def _native_evidence_authority(self, mutation=None, *, rebased=False, strict_numerics=False):
         from msplatform.backends.comsol import static_field_binding as fields

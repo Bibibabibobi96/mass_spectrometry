@@ -77,7 +77,6 @@ $recoveryPolicySource=if($LocalModelRecoveryPolicyPath){(Resolve-Path -LiteralPa
 if($PrismControllerPolicyPath){$PrismControllerPolicyPath=(Resolve-Path -LiteralPath $PrismControllerPolicyPath).Path}
 $trialRunner = 'Invoke-OaMrStoreTrial'
 $fixedGridAuditRunner = 'Invoke-WorkpointFixedGridAudit'
-$bunchScreeningRunner = Join-Path $packageRoot 'workflows/resources/run_native_corridor_bunch_screening.ps1'
 $artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind component -OwnerId $project -Python $python
 $trialArtifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind assembly -OwnerId instrument_assembly -Python $python
 
@@ -86,7 +85,6 @@ if (-not $RunId) { $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__sim__simio
 $staticFieldMode=-not[string]::IsNullOrWhiteSpace($FieldProviderRequestPath)
 if($CompletedFieldProviderManifest-and-not$staticFieldMode){throw 'Completed field provider requires static field iteration.'}
 if($CompletedFieldProviderManifest){$CompletedFieldProviderManifest=(Resolve-Path -LiteralPath $CompletedFieldProviderManifest).Path}
-$fieldProviderRunner=Join-Path $packageRoot 'backends/comsol/launcher/run_corridor_field_provider.ps1'
 $fieldProviderRequest=$null;$staticBinding=$null
 $staticBindingMode='comsol_static_scalar_v'
 $responseBinding=$null;$responseDeclaration=$null
@@ -108,7 +106,6 @@ if($staticFieldMode){
   if($fieldProviderRequest.schema_version-ne1-or$fieldProviderRequest.role-notin@('mrtof_same_mesh_field_provider_request','mrtof_native_static_field_provider_request')){throw 'Invalid static field provider request.'}
   if($fieldProviderRequest.role-eq'mrtof_native_static_field_provider_request'){
     $staticBindingMode='native_static_pa'
-    $fieldProviderRunner=Join-Path $packageRoot 'backends/simion/resources/run_native_static_field_provider.ps1'
     if($ResponseFieldBindingPath){throw 'Native static field production does not consume COMSOL response fields.'}
     if($CompletedFieldProviderManifest){throw 'Native static provider replay is not yet supported; unchanged voltages reuse the source binding.'}
   }
@@ -516,12 +513,16 @@ print(json.dumps(str(p)))
       $providerRun=$null
       Write-Host ('MRTOF_FIELD_REPRESENTATION=exploratory_affine_ps_responses G='+$resolved.response_weight_l1_norm)
     }else{
-      $providerRun=Join-Path $artifactRoot "runs/$providerId"
+      $providerArguments=[ordered]@{RequestPath=$requestPath;RunId=$providerId;Approved=$true;PythonExe=$python}
       if($request.role-eq'mrtof_native_static_field_provider_request'){
-        & $fieldProviderRunner -RequestPath $requestPath -RunDirectory $providerRun -Approved -PythonExe $python -HostContextJson ($hostContext|ConvertTo-Json -Compress) | Out-Host
+        $providerArguments.HostContextJson=$hostContext|ConvertTo-Json -Compress
+        $providerKind='field_simion'
       }else{
-        & $fieldProviderRunner -RequestPath $requestPath -RunDirectory $providerRun -Approved -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -PythonExe $python | Out-Host
+        $providerArguments.WorkspaceRoot=$workspaceRoot;$providerArguments.ArtifactRoot=$artifactWorkspaceRoot
+        $providerKind='field_comsol'
       }
+      $providerResult=Invoke-WorkpointScientificChild -Kind $providerKind -Operation 'field' -Arguments $providerArguments
+      $providerRun=[string]$providerResult.run_directory
     }
     if($providerRun){
       if(-not$completedBinding){
@@ -536,6 +537,26 @@ print(json.dumps(str(p)))
     }
     }
   }
+function Invoke-WorkpointScientificChild {
+  param([Parameter(Mandatory)][string]$Kind,[Parameter(Mandatory)][Collections.IDictionary]$Arguments,
+        [Parameter(Mandatory)][string]$Operation)
+  $childId=[string]$Arguments.RunId
+  $requestPath=Join-Path $package.input_dir ($childId+'_'+$Operation+'_arguments.json')
+  $resultPath=Join-Path $package.result_dir ($childId+'_'+$Operation+'_store_result.json')
+  Write-RunJson -Path $requestPath -Depth 100 -Value $Arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw "Workpoint $Operation lacks its parent scientific-action broker."}
+  $brokerRequest=Join-Path $brokerDirectory ($childId+'.'+$Operation+'.request.json')
+  $pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw "Workpoint $Operation scientific action failed: $childId"}
+  if([string]$result.run_id-ne$childId){throw "Workpoint $Operation Store result identity differs."}
+  return $result
+}
+
 function Invoke-OaMrStoreTrial {
   param([Parameter(Mandatory)][Collections.IDictionary]$Arguments)
   $optionMap=[ordered]@{
@@ -821,11 +842,9 @@ function New-StagedComposeProviderReference {
   $operation=[string]$cfg.parameters.operation
   if($operation-ne'compose'){return}
   if(-not$ChildRunId.StartsWith($ParentRunId+'-stage-',[StringComparison]::Ordinal)){return}
-  $expected=Join-Path $artifactRoot ('runs/'+$ChildRunId+'-field')
   $parentInputs=if($ParentRunId-eq$RunId){$package.input_dir}else{Join-Path $artifactRoot ('runs/'+$ParentRunId+'/inputs')}
   $expectedRequest=Join-Path $parentInputs ($ChildRunId+'-field_request.json')
-  if([IO.Path]::GetFullPath($ProviderRun)-ne[IO.Path]::GetFullPath($expected)-or
-     [IO.Path]::GetFullPath($RequestPath)-ne[IO.Path]::GetFullPath($expectedRequest)){throw 'Staged compose ownership paths differ.'}
+  if([IO.Path]::GetFullPath($RequestPath)-ne[IO.Path]::GetFullPath($expectedRequest)){throw 'Staged compose ownership paths differ.'}
   $manifest=Join-Path $ProviderRun 'run_manifest.json'
   $doc=Get-Content -LiteralPath $manifest -Raw|ConvertFrom-Json -AsHashtable
   $requestSha=(Get-FileHash -LiteralPath $RequestPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -851,7 +870,6 @@ function Assert-StagedComposeProviderReference {
   $allowed=$owner.operation-eq'compose'
   if($owner.child_run_id-ne$ChildRunId-or-not$allowed-or
      -not$ChildRunId.StartsWith($RunId+'-stage-',[StringComparison]::Ordinal)-or
-     [IO.Path]::GetFullPath($owner.provider_run)-ne[IO.Path]::GetFullPath((Join-Path $artifactRoot ('runs/'+$ChildRunId+'-field')))-or
      (Get-FileHash -LiteralPath $owner.provider_manifest -Algorithm SHA256).Hash.ToLowerInvariant()-ne$owner.provider_manifest_sha256-or
      (Get-FileHash -LiteralPath $owner.request_path -Algorithm SHA256).Hash.ToLowerInvariant()-ne$owner.request_sha256){throw 'Staged compose provider reference differs.'}
   return $owner
@@ -2433,8 +2451,11 @@ try {
         ArtifactRoot=$artifactWorkspaceRoot
         PythonExe=$python
       }
+      $screeningArguments.AllowCheckpointWorkpoint=$true
       if($SimionExe){$screeningArguments.SimionExe=$SimionExe}
-      & $bunchScreeningRunner @screeningArguments
+      $screeningResult=Invoke-WorkpointScientificChild -Kind 'screening' -Operation 'screening' -Arguments $screeningArguments
+      $screeningManifest=Join-Path ([string]$screeningResult.run_directory) 'run_manifest.json'
+      if([IO.Path]::GetFullPath($screeningManifest)-ne[IO.Path]::GetFullPath([string]$screeningResult.manifest.path)){throw 'Workpoint screening Store manifest identity differs.'}
     }
     $hostOutcome='success'
     return

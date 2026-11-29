@@ -5,19 +5,16 @@ import argparse
 import json
 import math
 import shutil
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from msplatform.execution.artifact_retention import validate_retention
-from msplatform.execution.capacity_ledger import record_capacity_object
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.execution.run_capacity_lifecycle import register_writing, register_writing_range
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.execution.inputs import freeze_file
 
 from .resources import native_resource_path, native_resource_text
-from msplatform.execution.retention import apply_retention, build_run_manifest
+from msplatform.execution.retention import build_run_manifest
 from msplatform.backends.comsol.candidate_authority import (
     derive_candidate_authority,
     named_record as _named_record,
@@ -204,9 +201,17 @@ def prepare(
 ) -> dict[str, Any]:
     """Freeze one explicit request, project runner and installed native closure."""
     plan = compile_request(read(request_path))
-    if run.exists() or run.parent.name != "runs" or run.parent.parent.name != "multi_reflection_tof":
-        raise ValueError("prepare requires a new MR project run identity")
-    root = run.parents[3]
+    managed = run.is_dir() and (run / "run_config.json").is_file()
+    if run.exists() and not managed:
+        raise ValueError("prepare requires a new run or its active managed Store package")
+    if not managed and (run.parent.name != "runs" or run.parent.parent.name != "multi_reflection_tof"):
+        raise ValueError("standalone preparation requires an MR project run identity")
+    if managed:
+        owner = read(run / "run_config.json")
+        if (owner.get("run_id") != run.name or owner.get("project") != "multi_reflection_tof"
+                or owner.get("mode") != "same_mesh_ps_field_provider"
+                or (run / "run_manifest.json").exists()):
+            raise ValueError("managed provider package identity differs")
     repository_root = repository_root.resolve(strict=True)
     plan.update(
         run_id=run.name,
@@ -229,10 +234,10 @@ def prepare(
         "classify_corridor_conductor_voltage.m",
     ):
         sources[name] = native_resource_path(name)
-    run.mkdir()
-    register_writing_range(root, run)
+    if not managed:
+        run.mkdir()
     inputs = run / "inputs"
-    inputs.mkdir()
+    inputs.mkdir(exist_ok=managed)
     code_root = inputs / "code"
     plan.update(matlab_resource_directory=str(inputs.resolve()),
                 python_code_root=str(code_root.resolve()))
@@ -270,19 +275,22 @@ def prepare(
                           read(Path(window["export_manifest"])))
         # Nested export receipts share the parent run identity and lifecycle owner.
         write_json_atomic(receipt / "run_config.json", dict(schema_version=2,
-            run_id=run.name, project=run.parent.parent.name, mode="same_mesh_ps_field_provider",
+            run_id=run.name, project="multi_reflection_tof", mode="same_mesh_ps_field_provider",
             artifact_retention=plan["artifact_retention"],
             parameters=local_plan, inputs={p.name:str(p) for p in local.iterdir() if p.is_file()}))
     write_json_atomic(inputs / "plan.json", plan)
-    config = dict(schema_version=2,run_id=run.name,project=run.parent.parent.name,
-                  mode="same_mesh_ps_field_provider",
-                  artifact_retention=plan["artifact_retention"],parameters=plan,
-                  capacity_ledger_lifecycle=dict(schema_version=1,enabled=True,artifact_root=str(root),
-                                               light_evidence_budget_bytes=plan["artifact_budget_bytes"]),
-                  inputs={p.relative_to(inputs).as_posix():str(p)
-                          for p in inputs.rglob("*") if p.is_file()})
+    config = read(run / "run_config.json") if managed else dict(inputs={}, parameters={})
+    config.update(schema_version=2, run_id=run.name, project="multi_reflection_tof",
+                  mode="same_mesh_ps_field_provider", artifact_retention=plan["artifact_retention"])
+    config["parameters"] = dict(config.get("parameters", {}), **plan)
+    lifecycle = dict(config.get("capacity_ledger_lifecycle", {}), enabled=False,
+                     light_evidence_budget_bytes=plan["artifact_budget_bytes"])
+    lifecycle.setdefault("schema_version", 1)
+    lifecycle.setdefault("artifact_root", str(repository_root / "artifacts"))
+    config["capacity_ledger_lifecycle"] = lifecycle
+    config["inputs"] = dict(config.get("inputs", {}), **{
+        p.relative_to(inputs).as_posix(): str(p) for p in inputs.rglob("*") if p.is_file()})
     write_json_atomic(run / "run_config.json", config)
-    register_writing(root, run / "run_config.json")
     return {"run_directory": str(run), "status": "prepared_not_executed"}
 
 
@@ -308,7 +316,7 @@ def _window_completed(local: Path, window: dict[str, Any], plan: dict[str, Any],
 
 
 def finalize(run: Path) -> dict[str, Any]:
-    """Seal native outputs using the caller's existing retention/manifest policies."""
+    """Write the provider summary and seal each nested scalar-window receipt."""
     inputs = run / "inputs"
     plan = read(inputs / "plan.json")
     usage = read(inputs / "provider_usage.json")
@@ -336,10 +344,7 @@ def finalize(run: Path) -> dict[str, Any]:
                    field_binding=str(inputs / "field_binding.json") if success else None,
                    source_mph=plan["source_mph"],source_mph_not_copied_or_rehashed=True,
                    limitations=["Same-grid voltage synchronization, not field convergence or trajectory qualification."])
-    config = run / "run_config.json"
     write_json_atomic(run / "summary.json", summary)
-    retention = apply_retention(config)
-    receipt_outputs = []
     for window in windows:
         receipt = run / window["receipt_directory"]
         local = receipt / "inputs"
@@ -354,20 +359,8 @@ def finalize(run: Path) -> dict[str, Any]:
             output_paths=[receipt / "summary.json", *[p for p in local.iterdir() if p.is_file()]],
             virtual_documents={receipt / "summary.json":local_summary})
         publish_terminal_state(receipt, local_summary, local_manifest)
-        # Parent retention scans every nested payload. The child seals each PA once;
-        # the parent freezes its receipt, not a second full read/hash of the same PA.
-        receipt_outputs.extend([receipt / "run_config.json", receipt / "summary.json",
-                                receipt / "run_manifest.json"])
-    outputs = [run / "summary.json", retention, *[p for p in inputs.iterdir() if p.is_file()]]
-    outputs.extend(receipt_outputs)
-    manifest = build_run_manifest(config,status,software=["COMSOL=6.4","MATLAB=R2025b"],
-                                  output_paths=outputs,virtual_documents={run / "summary.json":summary})
-    publish_terminal_state(run,summary,manifest)
-    record_capacity_object(run.parents[3],path=run,object_class="rebuildable_payload" if success else "light_evidence",
-        bytes_count=sum(p.stat().st_size for p in run.rglob("*") if p.is_file()),status="ready",pin=success,
-        pin_reason="Candidate scalar field consumers" if success else None,owner="mrtof-same-mesh-field-provider",
-        retention_reason="solver_review while referenced",review_deadline=(datetime.now()+timedelta(days=7)).date().isoformat(),
-        retirement_route="Governed retirement after consumers release")
+        # The scientific window receipt is sealed before the parent Store includes
+        # that exact receipt and its payload in the outer native-stage manifest.
     return summary
 
 

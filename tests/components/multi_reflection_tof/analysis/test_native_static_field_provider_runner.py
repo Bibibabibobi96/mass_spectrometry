@@ -26,6 +26,14 @@ class NativeProviderRunnerTest(unittest.TestCase):
         self.assertLess(source.index("$packageRoot=(Resolve-Path"), source.index("$executionResources="))
         self.assertIn("host_execution_lease.ps1') -HostContext $hostContext", source)
         self.assertIn("resource_process_support.ps1", source)
+        self.assertIn("[string]$PackagePath=''", source)
+        self.assertIn("foreach($key in $providerParameters.Keys){$cfg.parameters[$key]=$providerParameters[$key]}", source)
+        self.assertNotIn("$cfg.parameters=@{workflow='native_static_field_provider'", source)
+        self.assertLess(source.index("if(-not$Approved){$compiled;return}"),
+                        source.index("Approved native field production requires its parent Store package."))
+        for retired in ("New-RunPackage", "ArtifactWorkflowCapacitySession", "Apply-RunArtifactRetention",
+                        "Write-RunManifest", "seal-stopped-payload"):
+            self.assertNotIn(retired, source)
         self.assertIn("executor=(Join-Path $executionResources 'resource_process_support.ps1')", source)
         self.assertNotIn("common/host_execution_lease.ps1", source)
         self.assertNotIn("common/resource_budget_support.ps1", source)

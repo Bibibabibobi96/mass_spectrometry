@@ -39,12 +39,14 @@ class CandidateAuthorityTest(unittest.TestCase):
     def test_runner_uses_explicit_installed_execution_context(self) -> None:
         repo = Path(__file__).resolve().parents[4]
         runner = (repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
-        for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
+        for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe", "PackagePath"):
             self.assertIn(f"[Parameter(Mandatory=$true)][string]${parameter}", runner)
         self.assertIn("& $python -I -B -m msplatform.backends.comsol.corridor_field", runner)
         self.assertIn("-WorkspaceRoot \"'+$repo+'\"", runner)
         self.assertIn("-ArtifactRoot \"'+$artifactWorkspaceRoot+'\"", runner)
         self.assertIn("-PythonExe \"'+$python+'\"", runner)
+        self.assertIn("-Child -PackagePath \"'+$PackagePath+'\"", runner)
+        self.assertNotIn("ArtifactWorkflowCapacitySession", runner)
         self.assertIn("Resolve-WorkspacePaths -SourceRoot $repo -ArtifactRoot $artifactWorkspaceRoot", runner)
         self.assertIn("host_state_path=[string]$pathContext.host_resource_state_path", runner)
         for retired in ("SIMULATION_PYTHON_EXE", "PYTHONPATH", "Invoke-RunToolRootContext"):
@@ -422,21 +424,19 @@ class SealedSourceCompileTest(unittest.TestCase):
 
     def test_public_manifest_finalize_to_consumer_binding(self) -> None:
         # Lifecycle/consumer integration only: tiny byte fixtures, never a claimed solved field.
-        module = "msplatform.backends.comsol.corridor_field"
         with tempfile.TemporaryDirectory(prefix="mrtof-provider-test-") as temporary:
             base = Path(temporary)
-            run = base / "artifacts/projects/parallel_mirror_dual_stripe_mr_tof/runs/20261006_000000__test__python__provider-binding-fixture"
+            run = base / "artifacts/components/multi_reflection_tof/runs/20261006_000000__test__python__provider-binding-fixture"
             run.parent.mkdir(parents=True)
             request = base / "request.json"
             request.write_text(json.dumps(self.source_request()),encoding="utf-8")
-            with patch(module+".register_writing_range"), patch(module+".register_writing"):
-                repo = Path(__file__).resolve().parents[4]
-                prepared = prepare(
-                    request,
-                    run,
-                    repository_root=repo,
-                    runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1",
-                )
+            repo = Path(__file__).resolve().parents[4]
+            prepared = prepare(
+                request,
+                run,
+                repository_root=repo,
+                runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1",
+            )
             self.assertEqual(prepared["status"],"prepared_not_executed")
             inputs = run / "inputs"
             (inputs / "provider_usage.json").write_text(json.dumps({"outcome":"success","test_fixture":True}),encoding="utf-8")
@@ -451,8 +451,12 @@ class SealedSourceCompileTest(unittest.TestCase):
                     status="success", field_units="V", active_mesh_tag=plan["active_mesh_tag"]))
                 for name in ("field_v.pa", "field_valid.pa"):
                     (local / name).write_bytes(b"fake")
-            with patch(module+".record_capacity_object"):
-                summary = finalize(run)
+            summary = finalize(run)
+            manifest = build_run_manifest(run / "run_config.json", "success",
+                software=["COMSOL=6.4", "MATLAB=R2025b"],
+                output_paths=[p for p in run.rglob("*") if p.is_file() and p != run / "run_manifest.json"],
+                virtual_documents={run / "summary.json": summary})
+            publish_terminal_state(run, summary, manifest)
             binding = load_binding(inputs / "field_binding.json")
             self.assertEqual(summary["status"],"success")
             self.assertEqual(binding["authority"]["analyzer_electrode_voltages_v"][10],-27.07)
@@ -556,18 +560,16 @@ class RefinementWindowProviderTest(unittest.TestCase):
             {"inputs/field_v.pa":b"fake", "inputs/field_valid.pa":b"fake", "inputs/simion_pa_save.m":b"% fixture"})
 
     def candidate(self, number=10):
-        module = "msplatform.backends.comsol.corridor_field"
         request_path = self.root / f"request{number}.json"
         self.write(request_path, self.request)
         run = self.runs / f"20261007_0000{number}__test__python__provider-fixture"
-        with patch(module+".register_writing_range"), patch(module+".register_writing"):
-            repo = Path(__file__).resolve().parents[4]
-            prepare(
-                request_path,
-                run,
-                repository_root=repo,
-                runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1",
-            )
+        repo = Path(__file__).resolve().parents[4]
+        prepare(
+            request_path,
+            run,
+            repository_root=repo,
+            runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1",
+        )
         plan = json.loads((run / "inputs/plan.json").read_text())
         self.write(run / "inputs/provider_usage.json", dict(outcome="success", test_fixture=True))
         for local, grid in [(run / "inputs", plan["export_grid"]), *[
@@ -577,10 +579,38 @@ class RefinementWindowProviderTest(unittest.TestCase):
                 (local / name).write_bytes(b"fake")
         return run, plan
 
+    def test_managed_store_prepare_merges_owner_metadata_and_disables_legacy_capacity(self):
+        request_path = self.root / "managed-request.json"
+        self.write(request_path, self.request)
+        run = self.root / "store/native-stage/runs/20261007_000020__test__python__managed-provider"
+        (run / "inputs").mkdir(parents=True)
+        execution_request = run / "inputs/execution_request.json"
+        self.write(execution_request, {"owner": "fixture"})
+        self.write(run / "run_config.json", dict(schema_version=2, run_id=run.name,
+            project="multi_reflection_tof", mode="same_mesh_ps_field_provider",
+            inputs={"execution_request": str(execution_request)}, parameters={"store_managed": True},
+            artifact_retention={"policy_version": 1, "class": "compact"},
+            capacity_ledger_lifecycle={"schema_version": 1, "enabled": True, "artifact_root": "owner-root"}))
+        repo = Path(__file__).resolve().parents[4]
+        prepare(request_path, run, repository_root=repo,
+            runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1")
+        config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["inputs"]["execution_request"], str(execution_request))
+        self.assertTrue(config["parameters"]["store_managed"])
+        self.assertFalse(config["capacity_ledger_lifecycle"]["enabled"])
+        self.assertEqual(config["capacity_ledger_lifecycle"]["artifact_root"], "owner-root")
+        self.assertEqual(config["artifact_retention"], self.retention)
+        window_config = json.loads((run / "windows/window-001/run_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(window_config["project"], "multi_reflection_tof")
+
     def publish(self, run):
-        module = "msplatform.backends.comsol.corridor_field"
-        with patch(module+".record_capacity_object"):
-            return finalize(run)
+        summary = finalize(run)
+        manifest = build_run_manifest(run / "run_config.json", summary["status"],
+            software=["COMSOL=6.4", "MATLAB=R2025b"],
+            output_paths=[p for p in run.rglob("*") if p.is_file() and p != run / "run_manifest.json"],
+            virtual_documents={run / "summary.json": summary})
+        publish_terminal_state(run, summary, manifest)
+        return summary
 
     def verify(self, manifest, status="success"):
         repo = Path(__file__).resolve().parents[4]
@@ -654,7 +684,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertIn("for k = 1:numel(p.refinement_windows)", TASK_SOURCE)
         self.assertIn("window.export_grid,string(window.output_directory)", TASK_SOURCE)
 
-    def test_local_pa_is_hashed_once_and_parent_retention_scans_nested_payload(self):
+    def test_local_pa_is_hashed_for_window_receipt_and_parent_store_manifest(self):
         from msplatform.io.file_identity import file_sha256
         run, plan = self.candidate()
         with patch("msplatform.io.manifest_records.file_sha256", wraps=file_sha256) as hashing:
@@ -662,7 +692,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
         paths = [Path(call.args[0]) for call in hashing.call_args_list]
         for window in plan["refinement_windows"]:
             for name in ("field_v.pa", "field_valid.pa"):
-                self.assertEqual(paths.count(Path(window["output_directory"]) / name), 1)
+                self.assertEqual(paths.count(Path(window["output_directory"]) / name), 2)
         config = json.loads((run / "run_config.json").read_text())
         config["artifact_retention"] = dict(policy_version=1, **{"class":"compact"})
         self.write(run / "run_config.json", config)
@@ -719,8 +749,6 @@ class RefinementWindowProviderTest(unittest.TestCase):
             "import runpy,sys;"
             "from pathlib import Path;"
             "root=Path(sys.argv[1]);sys.path.insert(0,str(root/'src'));"
-            "import msplatform.execution.capacity_ledger as ledger;"
-            "ledger.record_capacity_object=lambda *args,**kwargs:None;"
             "sys.argv=['corridor_field','--run-directory',sys.argv[2],'--finalize'];"
             "runpy.run_module('msplatform.backends.comsol.corridor_field',run_name='__main__')"
         )
@@ -806,7 +834,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
             config = run / "run_config.json"
             summary = json.loads((run / "summary.json").read_text())
             manifest = build_run_manifest(config, "success",
-                output_paths=[p for p in run.rglob("*") if p.is_file() and p.name != "run_manifest.json"],
+                output_paths=[p for p in run.rglob("*") if p.is_file() and p != run / "run_manifest.json"],
                 virtual_documents={run / "summary.json":summary})
             self.write(run / "run_manifest.json", manifest)
             with self.subTest(change=change), self.assertRaises(ValueError):

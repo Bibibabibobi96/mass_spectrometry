@@ -3482,7 +3482,9 @@ Write-Output 'BOOTSTRAP=PASS'
         self.assertNotIn("Exit-ArtifactWorkflowCapacitySession", source)
         self.assertIn("$capacitySession=$package.capacity_session", source)
         self.assertIn("BunchSourceReceiptPath=$BunchSourceReceiptPath", source)
-        self.assertIn("& $bunchScreeningRunner @screeningArguments", source)
+        self.assertIn("Invoke-WorkpointScientificChild -Kind 'screening'", source)
+        self.assertIn("$screeningArguments.AllowCheckpointWorkpoint=$true", source)
+        self.assertIn("$screeningResult.manifest.path", source)
 
 
     def test_controller_request_failure_keeps_actual_ps_error_boundary(self):

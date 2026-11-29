@@ -56,7 +56,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
     def test_public_entry_requires_explicit_execution_context_before_reading_scientific_inputs(self) -> None:
         arguments = [RUNNER, "-WorkpointRunPath", "absent", "-BunchSourceReceiptPath", "absent",
                      "-CompositionPlanPath", "absent", "-WorkspaceRoot", str(REPO_ROOT),
-                     "-ArtifactRoot", str(REPO_ROOT.parent / "artifacts")]
+                     "-ArtifactRoot", str(REPO_ROOT.parent / "artifacts"), "-PackagePath", "absent"]
         def invoke(label, *extra):
             try:
                 return subprocess.run([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-File", *map(str, arguments), *extra],
@@ -92,12 +92,17 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
             "one_checkpointed_native_fast_adjust_family__no_pa_copy_or_refine",
             "accelerator_field_mode='static'",
             "Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession",
+            "[Parameter(Mandatory)][string]$PackagePath",
+            "MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY",
         ):
             self.assertIn(token, source)
         self.assertNotIn("New-NativeCorridorRuntimeFamily", source)
         self.assertEqual(source.count("RetainGuiWorkbench=$true"), 1)
         self.assertNotIn("AcceleratorPulseSchedulePath", source)
         self.assertNotIn("run_freeze_bunch_pulse_schedule.ps1", source)
+        for retired in ("New-RunPackage", "ArtifactWorkflowCapacitySession", "Apply-RunArtifactRetention",
+                        "Write-VerifiedRunManifest", "Complete-FailedRun"):
+            self.assertNotIn(retired, source)
 
     def test_workpoint_mirror_variation_is_inherited_when_not_explicit(self) -> None:
         source = RUNNER.read_text(encoding="utf-8-sig")
@@ -178,7 +183,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
         self.assertIn("source_cohort.selection.parent_particle_states_sha256", source)
         self.assertIn("$cohortVoltages=@($cohortSummary.stripe_biases_v)+@($cohortSummary.prism_voltages_v)", source)
         self.assertIn("Cohort run does not bind the requested source, workpoint voltages, and static accelerator mode.", source)
-        self.assertLess(source.index("if($null-ne$initialCohortRun)"), source.index("& $python -I -B -m $trialRunner run"))
+        self.assertLess(source.index("if($null-ne$initialCohortRun)"), source.index("$brokerRequest=Join-Path $brokerDirectory"))
         self.assertNotIn("New-ShortPaCopy", source)
 
     def test_incomplete_cohort_can_use_common_batch_continuation(self) -> None:

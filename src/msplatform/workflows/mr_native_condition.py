@@ -72,6 +72,13 @@ def _context_sources(context_path: Path) -> list[Path]:
     return _unique_paths(paths)
 
 
+def _condition_store_budget(context_path: Path, default: int) -> int:
+    value = _read_json(context_path).get('native_store_budget_bytes', default)
+    if type(value) is not int or value < default:
+        raise ValueError('native_store_budget_bytes must be an integer no smaller than the stage-policy reservation')
+    return value
+
+
 def _receipt(store: ArtifactStore, scope: dict, run_id: str, result: dict | None) -> dict:
     value = dict(result or {}, run_id=run_id, store_run_id=scope['parent_run_id'],
         store_run_path=str(scope['published_path']) if scope['published_path'] else None)
@@ -108,16 +115,19 @@ def _append_arguments(argv: list[str], arguments: Mapping[str, Any]) -> None:
             argv.extend([option, str(value)])
 
 
-def _declare_action_files(session) -> list[Path]:
+def _declare_action_files(session, include_all: bool = False) -> list[Path]:
     for path in session.artifact_run_dir.rglob('*'):
-        if path.is_file() and path.name != 'run_manifest.json' and str(path) not in session.file_roles:
+        if path.is_file() and path != session.artifact_run_dir/'run_manifest.json' and str(path) not in session.file_roles:
             session.declare_file(path, classify_file(path))
+    if include_all:
+        return [path for path in session.artifact_run_dir.rglob('*')
+                if path.is_file() and path != session.artifact_run_dir/'run_manifest.json']
     return [path for path in (session.artifact_run_dir/'summary.json', *session.result_dir.rglob('*'),
             *session.log_dir.rglob('*')) if path.is_file()]
 
 
-def _action_result(session, summary: dict, status: str) -> dict:
-    outputs = _declare_action_files(session)
+def _action_result(session, summary: dict, status: str, include_all: bool = False) -> dict:
+    outputs = _declare_action_files(session, include_all=include_all)
     return dict(status=status, summary=summary, output_paths=outputs,
         required_output_paths=[session.artifact_run_dir/'summary.json'],
         retention_preserve_paths=[], manifest_extra_fields={})
@@ -146,17 +156,34 @@ def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactSto
                     if workpoint_options is None:
                         raise ValueError('Scientific child broker is not configured')
                     child_arguments = _read_json(source)
+                    child_options = workpoint_options
                     if child_kind == 'workpoint':
                         script_name, mode = 'run_downstream_workpoint_iteration.ps1', 'downstream_fixed_grid_workpoint_iteration'
                     elif child_kind == 'source_publication':
                         script_name, mode = 'run_publish_bunch_source.ps1', 'deterministic_bunch_source_materialization'
                     elif child_kind == 'fixed_grid':
                         script_name, mode = 'run_downstream_fixed_grid_workpoint.ps1', 'downstream_fixed_grid_workpoint'
+                    elif child_kind == 'screening':
+                        script_name, mode = 'run_native_corridor_bunch_screening.ps1', 'native_corridor_candidate_bunch_screening'
+                    elif child_kind in {'field_comsol', 'field_simion'}:
+                        if child_kind == 'field_comsol':
+                            from msplatform.backends.comsol.corridor_field import compile_request
+                            script_name, mode = 'backends/comsol/launcher/run_corridor_field_provider.ps1', 'same_mesh_ps_field_provider'
+                        else:
+                            from msplatform.backends.simion.native_static_field_provider import compile_request
+                            script_name, mode = 'backends/simion/resources/run_native_static_field_provider.ps1', 'native_static_field_provider'
+                        provider_plan = compile_request(_read_json(Path(child_arguments['RequestPath']).resolve(strict=True)))
+                        child_options = dict(workpoint_options,
+                            committed_new_bytes=int(provider_plan['committed_new_bytes' if child_kind == 'field_simion' else 'artifact_budget_bytes']),
+                            retention=(dict(provider_plan['artifact_retention']) if child_kind == 'field_comsol' else
+                                dict(policy_version=1, **{'class': 'solver_review'},
+                                     reason='Native static PA payloads retained for downstream consumers.')))
                     else:
                         raise ValueError('Unknown scientific child broker kind')
                     result = _run_store_child(context, artifact_store=artifact_store,
                         script_name=script_name, mode=mode, run_id=child_arguments['RunId'],
-                        arguments=child_arguments, **workpoint_options)
+                        arguments=child_arguments, **child_options)
+                    result = dict(result, run_id=child_arguments['RunId'])
             except BaseException as failure:
                 result = dict(status='failed', error=dict(type=type(failure).__name__,
                     message=str(failure), notes=list(getattr(failure, '__notes__', ()))))
@@ -224,7 +251,8 @@ def _powershell_action(session, *, operation_id: str, script: Path, arguments: M
     summary = _invoke_powershell(session, operation_id=operation_id, script=script,
         arguments=arguments, limits=limits, source_records=source_records, oa_mr_broker=oa_mr_broker,
         workpoint_broker=workpoint_broker)
-    return _action_result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success')
+    return _action_result(session, summary, 'failed' if summary.get('status') == 'failed' else 'success',
+        include_all=operation_id == 'field_action')
 
 
 def _child_records(arguments: Mapping[str, Any]) -> list[dict]:
@@ -250,16 +278,22 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
     scope = current_managed_native_store()
     if scope is None or scope['store'] is not artifact_store:
         raise ValueError('MR scientific children require the active condition Store scope')
-    script = _resource(script_name)
+    script = (Path(str(files('msplatform').joinpath(script_name))).resolve(strict=True)
+              if script_name.startswith('backends/') else _resource(script_name))
     records = _child_records(arguments)
     operation = ('candidate_action' if mode == 'native_candidate_end_to_end_chain'
                  else 'workpoint_action' if mode == 'downstream_fixed_grid_workpoint_iteration'
                  else 'source_action' if mode == 'deterministic_bunch_source_materialization'
                  else 'fixed_grid_action' if mode == 'downstream_fixed_grid_workpoint'
+                 else 'screening_action' if mode == 'native_corridor_candidate_bunch_screening'
+                 else 'field_action' if mode in {'same_mesh_ps_field_provider', 'native_static_field_provider'}
                  else 'coverage_action' if mode.endswith('coverage') else 'continuation_action')
     software = (['SIMION 2020', 'Python 3.11', 'NumPy'] if operation in {'candidate_action', 'workpoint_action'}
                 else ['Python 3.11', 'NumPy'] if operation == 'fixed_grid_action'
                 else ['Python 3.11'] if operation == 'source_action'
+                else ['SIMION 2020', 'Python 3.11'] if operation == 'screening_action'
+                else ['COMSOL=6.4', 'MATLAB=R2025b', 'Python 3.11'] if mode == 'same_mesh_ps_field_provider'
+                else ['SIMION 2020', 'Python 3.11'] if mode == 'native_static_field_provider'
                 else ['Python 3.11', 'SciPy'])
     return run_managed_stage(context, descriptor=dict(project=_PROJECT, mode=mode,
         software=software), run_id=run_id,
@@ -268,10 +302,10 @@ def _run_store_child(context: ExecutionContext, *, artifact_store: ArtifactStore
         expected_operation_ids=[operation], operation_dependencies={},
         action=partial(_powershell_action, operation_id=operation, script=script, arguments=arguments,
                        limits=limits, source_records=records,
-                       oa_mr_broker=(operation == 'workpoint_action'),
+                       oa_mr_broker=(operation in {'candidate_action', 'workpoint_action', 'screening_action'}),
                        workpoint_broker=(dict(policy=policy, retention=retention, limits=limits,
                            committed_new_bytes=committed_new_bytes)
-                           if operation in {'candidate_action', 'workpoint_action'} else None)),
+                           if operation in {'candidate_action', 'workpoint_action', 'screening_action'} else None)),
         action_record=file_record(Path(__file__).resolve(), 'required_evidence'),
         use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
         artifact_store=artifact_store)
@@ -441,7 +475,8 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
     reuse_paths = [Path(value) for value in reuse.values() if isinstance(value, (str, Path)) and value]
     protected = _unique_paths([*primary, *context_values, *reuse_paths])
     records = [file_record(path, 'required_evidence') for path in primary]
-    budget = stage['limits']['transient_run_directory_bytes']
+    budget = _condition_store_budget(Path(context_path).resolve(strict=True),
+        stage['limits']['transient_run_directory_bytes'])
     scope = None
     try:
         with ExitStack() as guards:

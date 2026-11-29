@@ -1,6 +1,6 @@
 param(
     [string]$RequestPath,
-    [Parameter(Mandatory=$true)][string]$RunDirectory,
+    [Parameter(Mandatory=$true)][string]$PackagePath,
     [Parameter(Mandatory=$true)][string]$WorkspaceRoot,
     [Parameter(Mandatory=$true)][string]$ArtifactRoot,
     [Parameter(Mandatory=$true)][string]$PythonExe,
@@ -9,7 +9,8 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$RunDirectory=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory)
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$RunDirectory=[string]$package.artifact_run_dir
 $repo=(Resolve-Path -LiteralPath $WorkspaceRoot).Path
 $artifactWorkspaceRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot)
 $python=[IO.Path]::GetFullPath($PythonExe)
@@ -57,8 +58,8 @@ $inputs=Join-Path $RunDirectory 'inputs'
 if((Test-Path (Join-Path $RunDirectory 'run_manifest.json')) -or (Test-Path (Join-Path $inputs 'provider.stdout.log'))){throw 'Existing attempt/terminal identity; no automatic retry.'}
 $plan=Get-Content (Join-Path $inputs 'plan.json') -Raw | ConvertFrom-Json
 . (Join-Path $executionResources 'resource_process_support.ps1')
-$capacity=$null
 $process=$null
+$sourceGuard=$null
 $outcome='failed'
 $failure=$null
 $watch=[Diagnostics.Stopwatch]::StartNew()
@@ -68,11 +69,8 @@ $ticks=@{}
 $rootTicks=@{}
 $warnings=@{wall=$false;memory=$false;artifact=$false}
 try{
-    $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repo `
-        -ArtifactRoot $artifactWorkspaceRoot -RunDirectory $RunDirectory `
-        -CommittedNewBytes ([int64]$plan.artifact_budget_bytes) `
-        -ProtectedPaths @([string]$plan.source_mph) -Owner 'mrtof-same-mesh-field-provider'
-    $arguments='-NoProfile -File "'+(Join-Path $inputs 'run_corridor_field_provider.ps1')+'" -Child -RunDirectory "'+$RunDirectory+'" -WorkspaceRoot "'+$repo+'" -ArtifactRoot "'+$artifactWorkspaceRoot+'" -PythonExe "'+$python+'"'
+    $sourceGuard=[IO.File]::Open([string]$plan.source_mph,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    $arguments='-NoProfile -File "'+(Join-Path $inputs 'run_corridor_field_provider.ps1')+'" -Child -PackagePath "'+$PackagePath+'" -WorkspaceRoot "'+$repo+'" -ArtifactRoot "'+$artifactWorkspaceRoot+'" -PythonExe "'+$python+'"'
     $process=Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList $arguments `
         -WorkingDirectory $inputs -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $inputs 'provider.stdout.log') `
@@ -106,7 +104,7 @@ try{
     $watch.Stop()
     @{outcome=$outcome;failure_message=$failure;wall_seconds=$watch.Elapsed.TotalSeconds;peak_managed_memory_bytes=$peak;resource_threshold_action='warn';resource_warnings=$warnings} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $inputs 'provider_usage.json') -Encoding utf8
-    if($capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repo -Session $capacity}
+    if($sourceGuard){$sourceGuard.Dispose();$sourceGuard=$null}
     & $python -I -B -m msplatform.backends.comsol.corridor_field --run-directory $RunDirectory --finalize
-    if($LASTEXITCODE -ne 0){throw 'Candidate provider terminal publication failed; retain original run for recovery.'}
+    if($LASTEXITCODE -ne 0){throw 'Candidate provider scientific finalization failed; retain original run for Store recovery.'}
 }

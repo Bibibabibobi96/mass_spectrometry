@@ -790,11 +790,14 @@ class NativeConditionStoreTests(unittest.TestCase):
                            fail_candidate: bool = False, fail_workpoint: bool = False,
                            exercise_broker: bool = False, exercise_candidate_workpoint: bool = False,
                            exercise_source: bool = False, exercise_fixed_grid: bool = False,
-                           fail_source: bool = False):
+                           exercise_screening: bool = False, exercise_field: str = '',
+                           fail_source: bool = False, fail_screening: bool = False,
+                           fail_field: bool = False):
         from msplatform.workflows.mr_native_condition import run_native_condition
 
         operations = []
         broker_calls = []
+        broker_results = {}
 
         def write_candidate_state(state_path):
             candidate_id = run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-candidate"
@@ -811,6 +814,26 @@ class NativeConditionStoreTests(unittest.TestCase):
             operations.append((session.run_id, operation_id))
             summary_path = session.artifact_run_dir / "summary.json"
             code = "import sys;sys.exit(0)"
+
+            def request_child(kind, operation, child_run_id, arguments=None):
+                directory = Path(kwargs["environment"]["MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY"])
+                source = session.declare_file(session.input_dir/("fixture_"+operation+"_arguments.json"), "required_evidence")
+                output = session.declare_file(session.result_dir/("fixture_"+operation+"_result.json"), "required_evidence")
+                source.write_text(json.dumps(arguments or {"RunId": child_run_id}), encoding="utf-8")
+                request = directory/("fixture-"+operation+".request.json")
+                envelope = {"request_path": str(source), "output_path": str(output)}
+                if kind is not None:
+                    envelope["kind"] = kind
+                request.write_text(json.dumps(envelope), encoding="utf-8")
+                deadline = time.monotonic()+60
+                while not output.is_file():
+                    if time.monotonic() > deadline:
+                        raise TimeoutError("inert "+operation+" broker request did not complete")
+                    time.sleep(.01)
+                value = json.loads(output.read_text(encoding="utf-8-sig"))
+                broker_results[operation] = value
+                return value
+
             if operation_id == "condition_prepare":
                 state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionStatePath") + 1])
                 safe_exit = self.root / "safe-exit-manifest.json"
@@ -884,10 +907,41 @@ class NativeConditionStoreTests(unittest.TestCase):
                         if time.monotonic() > deadline:
                             raise TimeoutError("inert OA–MR broker request did not complete")
                         time.sleep(.01)
-                failed = ((fail_continuation and operation_id == "continuation_action")
+                child_failed = False
+                if exercise_screening and operation_id == "screening_action":
+                    cohort = request_child(None, "cohort", "fixture-cohort", {})
+                    if cohort.get("status") != "success":
+                        raise RuntimeError("nested screening cohort failed")
+                if exercise_screening and operation_id == "workpoint_action" and not fail_workpoint:
+                    child_id = run_id.split("__", 1)[0] + "__sim__simion__fixture-screening"
+                    result = request_child("screening", "screening", child_id)
+                    child_failed = result.get("status") != "success"
+                    if not fail_screening:
+                        manifest = Path(result["manifest"]["path"])
+                        if result["run_directory"] != str(manifest.parent) or not manifest.is_file():
+                            raise RuntimeError("screening did not return its exact Store manifest")
+                if exercise_field and operation_id == "candidate_action" and not fail_candidate:
+                    child_id = run_id.split("__", 1)[0] + "__test__python__fixture-field"
+                    provider_request = session.declare_file(session.input_dir/"fixture_field_request.json", "required_evidence")
+                    provider_request.write_text("{}", encoding="utf-8")
+                    result = request_child("field_"+exercise_field, "field", child_id,
+                        {"RunId": child_id, "RequestPath": str(provider_request), "Approved": True})
+                    child_failed = result.get("status") != "success"
+                    if not fail_field:
+                        config = json.loads((Path(result["run_directory"])/"run_config.json").read_text(encoding="utf-8-sig"))
+                        request = json.loads((Path(result["run_directory"])/"inputs/execution_request.json").read_text(encoding="utf-8-sig"))
+                        if config["artifact_retention"]["class"] != "solver_review":
+                            raise RuntimeError("provider retention was compacted")
+                        expected_budget = 123456 if exercise_field == "simion" else 234567
+                        if request["capacity"]["committed_new_bytes"] != expected_budget:
+                            raise RuntimeError("provider declared budget differs")
+                failed = (child_failed
+                          or (fail_continuation and operation_id == "continuation_action")
                           or (fail_candidate and operation_id == "candidate_action")
                           or (fail_workpoint and operation_id == "workpoint_action")
-                          or (fail_source and operation_id == "source_action"))
+                          or (fail_source and operation_id == "source_action")
+                          or (fail_screening and operation_id == "screening_action")
+                          or (fail_field and operation_id == "field_action"))
                 role = {
                     "condition_finalize": "mrtof_native_candidate_single_condition_summary",
                     "coverage_action": "mrtof_two_prism_segmented_voltage_branch_coverage",
@@ -896,12 +950,24 @@ class NativeConditionStoreTests(unittest.TestCase):
                     "workpoint_action": "mrtof_downstream_workpoint_iteration_summary",
                     "source_action": "mrtof_deterministic_bunch_source_run_summary",
                     "fixed_grid_action": "mrtof_downstream_fixed_grid_workpoint_summary",
+                    "screening_action": "mrtof_native_corridor_bunch_screening_summary",
+                    "field_action": "mrtof_static_field_provider_summary",
                 }[operation_id]
                 summary = dict(schema_version=1, role=role,
                     status="failed" if failed else "continuation_complete"
                     if operation_id == "continuation_action" else "success")
                 if failed:
                     summary.update(failure_stage=operation_id, reason="INERT_"+operation_id.upper()+"_FAILURE")
+                if operation_id == "field_action":
+                    payload = session.artifact_run_dir/"simion/field.pa"
+                    payload.parent.mkdir(parents=True, exist_ok=True)
+                    payload.write_bytes(b"fixture-field")
+                    binding = session.artifact_run_dir/"inputs/field_binding.json"
+                    binding.write_text("{}", encoding="utf-8")
+                    window = session.artifact_run_dir/"windows/window-001"
+                    window.mkdir(parents=True, exist_ok=True)
+                    (window/"run_manifest.json").write_text('{"status":"success"}', encoding="utf-8")
+                    summary["field_binding"] = str(binding)
                 if operation_id in {"condition_finalize", "candidate_action"}:
                     summary.update(workflow_outcome="within_tolerance", K=25.5, accelerator_y_mm=-55.0)
                 code = ("import json,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(json.dumps("
@@ -923,11 +989,17 @@ class NativeConditionStoreTests(unittest.TestCase):
             MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
         with patch.dict(os.environ, environment), patch(
                 "msplatform.execution.run_session.RunSession.run_process", new=transport), patch(
-                "msplatform.workflows.oa_mr.store_workflow.run_oa_mr", new=fake_run_oa_mr):
+                "msplatform.workflows.oa_mr.store_workflow.run_oa_mr", new=fake_run_oa_mr), patch(
+                "msplatform.backends.comsol.corridor_field.compile_request", return_value={
+                    "artifact_budget_bytes": 234567,
+                    "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "fixture"}}), patch(
+                "msplatform.backends.simion.native_static_field_provider.compile_request", return_value={
+                    "committed_new_bytes": 123456}):
             result = run_native_condition(self.context, artifact_store=self.store,
                 condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
                 run_id=run_id, artifact_root=self.root/"legacy")
         self.broker_calls = broker_calls
+        self.broker_results = broker_results
         return result, operations
 
     def test_prism_children_share_condition_parent_and_reopen_idempotently(self) -> None:
@@ -1023,6 +1095,83 @@ class NativeConditionStoreTests(unittest.TestCase):
             "20261128_010011__test__python__store-audit-leaf", exercise_fixed_grid=True)
         self.assertEqual(audit_result["status"], "success")
         self.assertIn("fixed_grid_action", [name for _, name in audit_operations])
+
+    def test_screening_and_cohort_use_nested_store_manifests(self) -> None:
+        from msplatform.workflows.mr_native_condition import recover_native_condition_publication
+
+        result, operations = self.invoke_prism_chain(
+            "20261128_010012__test__python__store-screening", exercise_screening=True)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("screening_action", [name for _, name in operations])
+        self.assertEqual(self.broker_results["cohort"]["status"], "success")
+        screening = self.broker_results["screening"]
+        self.assertEqual(Path(screening["manifest"]["path"]).parent, Path(screening["run_directory"]))
+        with self.store._db() as db:
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010012__sim__simion__fixture-screening",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
+        recovered = recover_native_condition_publication(store=self.store,
+            store_run_id=result["store_run_id"], context=self.context, stage_asset_id=asset_id)
+        self.assertFalse(recovered["stage_recovered"])
+
+    def test_screening_failure_preserves_failed_child_and_recovery_evidence(self) -> None:
+        from msplatform.execution.owner import recover_managed_native_store_stage
+
+        result, _ = self.invoke_prism_chain(
+            "20261128_010013__test__python__store-screening-failure",
+            exercise_screening=True, fail_screening=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(self.broker_results["screening"]["status"], "failed")
+        with self.store._db() as db:
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010013__sim__simion__fixture-screening",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "failed")
+        recovered = recover_managed_native_store_stage(self.store, asset_id, context=self.context)
+        self.assertFalse(recovered)
+
+    def test_field_providers_keep_declared_budget_and_solver_review_retention(self) -> None:
+        for ordinal, kind in enumerate(("simion", "comsol"), start=14):
+            with self.subTest(kind=kind):
+                result, operations = self.invoke_prism_chain(
+                    f"20261128_0100{ordinal}__test__python__store-field-{kind}", exercise_field=kind)
+                self.assertEqual(result["status"], "success")
+                self.assertIn("field_action", [name for _, name in operations])
+                field = self.broker_results["field"]
+                manifest = json.loads(Path(field["manifest"]["path"]).read_text(encoding="utf-8-sig"))
+                self.assertEqual(manifest["mode"], "native_static_field_provider" if kind == "simion"
+                    else "same_mesh_ps_field_provider")
+                config = json.loads((Path(field["run_directory"])/"run_config.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual(config["artifact_retention"]["class"], "solver_review")
+                sealed = {Path(row["path"]) for row in manifest["outputs"]}
+                self.assertIn(Path(field["run_directory"])/"simion/field.pa", sealed)
+                self.assertIn(Path(field["run_directory"])/"windows/window-001/run_manifest.json", sealed)
+
+    def test_field_failure_preserves_failed_provider_stage(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010016__test__python__store-field-failure",
+            exercise_field="simion", fail_field=True)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("field_action", [name for _, name in operations])
+        self.assertEqual(self.broker_results["field"]["status"], "failed")
+        with self.store._db() as db:
+            asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
+                ("20261128_010016__test__python__fixture-field",)).fetchone()[0]
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "failed")
+
+    def test_condition_context_declares_total_native_store_reservation(self) -> None:
+        from msplatform.workflows.mr_native_condition import _condition_store_budget
+
+        default = 16*1024**2
+        self.assertEqual(_condition_store_budget(self.context_path, default), default)
+        document = json.loads(self.context_path.read_text(encoding="utf-8"))
+        document["native_store_budget_bytes"] = 3*default
+        self.context_path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(_condition_store_budget(self.context_path, default), 3*default)
+        for invalid in (default-1, float(default), "16777216"):
+            document["native_store_budget_bytes"] = invalid
+            self.context_path.write_text(json.dumps(document), encoding="utf-8")
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                _condition_store_budget(self.context_path, default)
 
     def test_python_cli_requires_legacy_root_before_store_registration(self) -> None:
         result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_native_condition", "condition",

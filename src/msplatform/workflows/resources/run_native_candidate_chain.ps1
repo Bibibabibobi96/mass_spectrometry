@@ -80,12 +80,10 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -Python $python
 $artifactWorkspaceRoot=[string]$pathContext.artifact_root
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-$screeningRunner=Join-Path $workflowResources 'run_native_corridor_bunch_screening.ps1'
 $analysisModule='msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic'
 $focusFallbackSources=@{}
 $staticFieldMode=-not[string]::IsNullOrWhiteSpace($FieldProviderRequestPath)
 $staticCandidateFields=@{}
-$fieldProviderRunner=Join-Path $packageRoot 'backends/comsol/launcher/run_corridor_field_provider.ps1'
 $staticFieldRepresentation='comsol_static_scalar_v'
 $mirrorReferenceTrialManifest=''
 if($staticFieldMode){
@@ -96,7 +94,6 @@ if($staticFieldMode){
     'mrtof_same_mesh_field_provider_request' {}
     'mrtof_native_static_field_provider_request' {
       $staticFieldRepresentation='native_static_pa'
-      $fieldProviderRunner=Join-Path $packageRoot 'backends/simion/resources/run_native_static_field_provider.ps1'
     }
     default {throw 'Unsupported static field provider request role.'}
   }
@@ -626,14 +623,16 @@ function Resolve-ScreeningFieldBinding {
   if($staticFieldRepresentation-eq'native_static_pa'){$request.numerical_contract_path=$numericalContractPath}
   $requestPath=Join-Path $package.input_dir ($ProviderRunId+'_request.json')
   Write-RunJson -Path $requestPath -Depth 100 -Value $request
-  $providerRun=Join-Path $artifactRoot "runs/$ProviderRunId"
+  $providerArguments=[ordered]@{RequestPath=$requestPath;RunId=$ProviderRunId;Approved=$true;PythonExe=$python}
   if($staticFieldRepresentation-eq'native_static_pa'){
-    & $fieldProviderRunner -RequestPath $requestPath -RunDirectory $providerRun -Approved `
-      -PythonExe $python -HostContextJson ($hostContext|ConvertTo-Json -Compress)|Out-Host
+    $providerArguments.HostContextJson=$hostContext|ConvertTo-Json -Compress
+    $providerKind='field_simion'
   }else{
-    & $fieldProviderRunner -RequestPath $requestPath -RunDirectory $providerRun -Approved `
-      -WorkspaceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -PythonExe $python|Out-Host
+    $providerArguments.WorkspaceRoot=$workspaceRoot;$providerArguments.ArtifactRoot=$artifactWorkspaceRoot
+    $providerKind='field_comsol'
   }
+  $providerResult=Invoke-CandidateScientificChild -Kind $providerKind -Operation 'field' -Arguments $providerArguments
+  $providerRun=[string]$providerResult.run_directory
   $summary=Get-Content -LiteralPath (Join-Path $providerRun 'summary.json') -Raw|ConvertFrom-Json -AsHashtable
   if($summary.status-ne'success'-or-not$summary.field_binding){throw 'TE1 field provider did not publish a usable field; flight blocked.'}
   Protect-MrtofCandidateSourceRun -RunPath $providerRun
@@ -678,8 +677,8 @@ function Invoke-Screening {
   if($Variation){$arguments.MirrorVoltageVariationPath=$Variation}
   if($ExistingCohortRun){$arguments.InitialCohortRunPath=$ExistingCohortRun}
   if($SimionExe){$arguments.SimionExe=$SimionExe}
-  & $screeningRunner @arguments|Out-Host
-  $childRun=Join-Path $artifactRoot "runs\$childId"
+  $screeningResult=Invoke-CandidateScientificChild -Kind 'screening' -Operation 'screening' -Arguments $arguments
+  $childRun=[string]$screeningResult.run_directory
   $scope=if($FocusDiagnosticOnly){'focus'}elseif($DiagnosticPurpose){'envelope'}else{'formal'}
   return Read-ScreeningEvidence -RunPath $childRun -Scope $scope -ExpectedWorkpointRun $WorkpointRun `
     -ExpectedSourceReceipt $SourceReceipt -ExpectedNativeBankRun $NativeCorridorBankRunPath `
@@ -923,6 +922,26 @@ function Publish-CandidateBunchSource {
   while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
   $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($result.status-ne'success'){throw "Candidate source publication failed: $SourceRunId"}
+  return $result
+}
+
+function Invoke-CandidateScientificChild {
+  param([Parameter(Mandatory)][string]$Kind,[Parameter(Mandatory)][Collections.IDictionary]$Arguments,
+        [Parameter(Mandatory)][string]$Operation)
+  $childId=[string]$Arguments.RunId
+  $requestPath=Join-Path $package.input_dir ($childId+'_'+$Operation+'_arguments.json')
+  $resultPath=Join-Path $package.result_dir ($childId+'_'+$Operation+'_store_result.json')
+  Write-RunJson -Path $requestPath -Depth 100 -Value $Arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw "Candidate $Operation lacks its parent scientific-action broker."}
+  $brokerRequest=Join-Path $brokerDirectory ($childId+'.'+$Operation+'.request.json')
+  $pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw "Candidate $Operation scientific action failed: $childId"}
+  if([string]$result.run_id-ne$childId){throw "Candidate $Operation Store result identity differs."}
   return $result
 }
 

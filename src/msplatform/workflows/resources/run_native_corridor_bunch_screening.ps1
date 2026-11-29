@@ -12,13 +12,15 @@ param(
   [string]$CohortBatchContinuationRunPath='',
   [ValidateSet(3,13,100,1000)][int]$CohortParticleCount=1000,
   [switch]$FocusDiagnosticOnly,
+  [switch]$AllowCheckpointWorkpoint,
   [ValidateSet('','focus_z','slow_energy','controlled_aberration')][string]$DiagnosticPurpose='',
   [Nullable[double]]$TrajectoryStepScaleOverride=$null,
   [string]$RunId='',
   [string]$SimionExe='',
   [Parameter(Mandatory)][string]$WorkspaceRoot,
   [Parameter(Mandatory)][string]$ArtifactRoot,
-  [Parameter(Mandatory)][string]$PythonExe
+  [Parameter(Mandatory)][string]$PythonExe,
+  [Parameter(Mandatory)][string]$PackagePath
 )
 
 # Candidate continuation only.  It runs one static cohort from the checkpointed
@@ -275,13 +277,22 @@ $workpointManifest=Join-Path $workpointRun 'run_manifest.json'
 $bankManifest=if($staticFieldMode){$null}else{Join-Path $bankRun 'run_manifest.json'}
 $sourceRun=Split-Path -Parent (Split-Path -Parent $sourceReceipt)
 $sourceManifest=Join-Path $sourceRun 'run_manifest.json'
-$trialRunner='msplatform.workflows.oa_mr.store_workflow'
-$artifactProjectRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind component -OwnerId $projectId -Python $python
-$package=New-RunPackage -Python $python -RepoRoot $repoRoot -ArtifactRoot $artifactProjectRoot `
-  -RunId $RunId -Project $projectId -Mode 'native_corridor_candidate_bunch_screening' `
-  -Software @('SIMION 2020','Python 3.11') -RetentionContractEnabled -RetentionClass compact `
-  -CapacityLedgerLifecycleEnabled
-$terminalized=$false;$failureStage='preflight';$capacitySession=$null;$nativeRuntimeSession=$null
+$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$terminalized=$false;$failureStage='preflight';$capacitySession=$package.capacity_session;$nativeRuntimeSession=$null
+$requiredWorkpointStatus=if($AllowCheckpointWorkpoint){'checkpoint'}else{'success'}
+$sourceGuards=[Collections.Generic.List[object]]::new()
+function Protect-ScreeningSourceRun {
+  param([Parameter(Mandatory)][string]$RunPath)
+  $ancestor=(Resolve-Path -LiteralPath $RunPath).Path
+  [void]$sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory $ancestor))
+  $manifestPath=Join-Path $ancestor 'run_manifest.json'
+  $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8|ConvertFrom-Json
+  $records=@($manifest.outputs)+@($manifest.inputs.PSObject.Properties|ForEach-Object{$_.Value})+@($manifest.run_config)
+  foreach($record in @($manifestPath)+@($records)){
+    $path=if($record-is[string]){$record}elseif([IO.Path]::IsPathRooted([string]$record.path)){[string]$record.path}else{Join-Path $ancestor ([string]$record.path)}
+    if(Test-Path -LiteralPath $path -PathType Leaf){[void]$sourceGuards.Add([IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+  }
+}
 try{
   $failureStage='verify_inputs'
   $handoff=Get-DeclaredManifestOutputPath -ManifestPath $workpointManifest -Name 'best_physical_workpoint_handoff.json'
@@ -290,10 +301,10 @@ try{
   # a same-directory copy exists.
   $checkpoint=$null
   if($staticFieldMode){
-    Assert-VerifiedManifest -ManifestPath $workpointManifest -Status success -Mode downstream_fixed_grid_workpoint_iteration
+    Assert-VerifiedManifest -ManifestPath $workpointManifest -Status $requiredWorkpointStatus -Mode downstream_fixed_grid_workpoint_iteration
   }else{
   $checkpoint=Get-DeclaredManifestOutputPath -ManifestPath $workpointManifest -Name 'native_corridor_runtime_checkpoint.json'
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $workpointManifest --require-status checkpoint --require-project $projectId --require-mode downstream_fixed_grid_workpoint_iteration `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $workpointManifest --require-status $requiredWorkpointStatus --require-project $projectId --require-mode downstream_fixed_grid_workpoint_iteration `
     --consumer-projection-id mrtof_native_bunch_workpoint_consumer_v1 --consumed-output $handoff --consumed-output $checkpoint|Out-Host
   if($LASTEXITCODE-ne0){throw 'Workpoint handoff/checkpoint projection failed verification.'}
   $bankPublication=Join-Path $bankRun 'results\pa_family_cache_publication.json'
@@ -383,7 +394,6 @@ try{
   $sourceReceiptBound=Get-VerifiedManifestOutput -ManifestPath $sourceManifest -Name 'bunch_source_receipt.json'
   if([IO.Path]::GetFullPath($sourceReceiptBound)-ne$sourceReceipt){throw 'Requested source receipt is not the source manifest receipt.'}
   $configuration=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
-  $configuration.inputs=[ordered]@{}
   $smallInputs=[ordered]@{workpoint_manifest=$workpointManifest;workpoint_handoff=$handoff;contract=$workpointContract;source_receipt=$sourceReceipt;accelerator_provider_receipt=$providerReceipt;workflow_source=(Join-Path $packageRoot 'workflows/resources/run_native_corridor_bunch_screening.ps1')}
   if($null-ne$oaComponentContract){$smallInputs.accelerator_component_contract=$oaComponentContract}
   if($mirrorVoltageVariation){$smallInputs.mirror_voltage_variation=$mirrorVoltageVariation}
@@ -403,12 +413,13 @@ try{
   $configuration.parameters.cohort_particle_count=$CohortParticleCount
   Write-RunJson -Path $package.run_config -Depth 30 -Value $configuration
 
-  $failureStage='capacity_startup'
-  $capacitySession=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $artifactWorkspaceRoot -RunDirectory $package.artifact_run_dir `
-    -CommittedNewBytes 52428800 -ProtectedPaths @(@($package.artifact_run_dir,$workpointRun,$bankRun,$sourceRun,$nativeSystemRuntimeBundlePath,$FieldBindingPath)|Where-Object{$_}) `
-    -Owner "mrtof-native-corridor-bunch-screening:$RunId"
-  $startup=Join-Path $package.result_dir 'artifact_capacity_gate_startup.json';Write-RunJson -Path $startup -Depth 20 -Value $capacitySession
+  $failureStage='source_guards'
+  foreach($run in @($workpointRun,$sourceRun,$bankRun)|Where-Object{$_}){Protect-ScreeningSourceRun -RunPath $run}
+  foreach($path in @($nativeSystemRuntimeBundlePath,$FieldBindingPath)|Where-Object{$_}){
+    $resolved=(Resolve-Path -LiteralPath $path).Path;[void]$sourceGuards.Add([IO.File]::Open($resolved,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))
+  }
+  $startup=Join-Path $package.result_dir 'artifact_capacity_gate_startup.json'
+  Write-RunJson -Path $startup -Depth 20 -Value @{session=$capacitySession;source_guard_count=$sourceGuards.Count;owner='parent_store'}
 
   $failureStage="cohort_n$CohortParticleCount"
   $cohortRunId=New-CohortRunId
@@ -478,13 +489,14 @@ try{
     $requestPath=Join-Path $package.input_dir ($cohortRunId+'_oa_mr_request.json')
     $transportPath=Join-Path $package.result_dir ($cohortRunId+'_oa_mr_store_result.json')
     Write-RunJson -Path $requestPath -Depth 100 -Value $request
-    $runtimeSimion=if($SimionExe){$SimionExe}else{Join-Path $env:ProgramFiles 'SIMION-2020/simion.exe'}
-    & $python -I -B -m $trialRunner run --request $requestPath --output $transportPath `
-      --workspace $workspaceRoot --python-exe $python --powershell-exe (Get-Command pwsh).Source --simion-exe $runtimeSimion `
-      --host-state-path $pathContext.host_resource_state_path --policy-path $hostPolicyPath --execution-root $pathContext.execution_root `
-      --artifact-root (Join-Path $artifactWorkspaceRoot 'store') | Out-Host
-    if($LASTEXITCODE-ne0){throw "OA-MR Store cohort failed: $cohortRunId"}
+    $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+    if(-not$brokerDirectory){throw 'Screening cohort lacks its parent scientific-action broker.'}
+    $brokerRequest=Join-Path $brokerDirectory ($cohortRunId+'.request.json');$pending=$brokerRequest+'.pending'
+    Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{request_path=$requestPath;output_path=$transportPath})
+    Move-Item -LiteralPath $pending -Destination $brokerRequest
+    while(-not(Test-Path -LiteralPath $transportPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
     $storeResult=Get-Content -LiteralPath $transportPath -Raw|ConvertFrom-Json -Depth 30
+    if($storeResult.status-eq'failed'){throw "OA-MR scientific cohort failed: $cohortRunId"}
     $cohortRun=[string]$storeResult.run_directory;$cohortManifest=[string]$storeResult.manifest.path
   }
   Assert-VerifiedManifest -ManifestPath $cohortManifest -Status 'success' -Mode 'oa_mr' -Owner instrument_assembly -ReadOnlyFlightEvidence:($null-ne$initialCohortRun)
@@ -516,17 +528,20 @@ try{
     next_action=$(if($diagnosticOnly){"analyze_controlled_${DiagnosticPurpose}_response_only"}elseif([bool]$cohortGateData.hard_stop){'stop_below_collection_hard_minimum'}else{"analyze_complete_n${CohortParticleCount}_candidate_resolution"})
   })
   Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{schema_version=1;role='mrtof_native_corridor_bunch_screening_summary';status='success';purpose=$(if($diagnosticOnly){$DiagnosticPurpose}else{'candidate_bunch_metrics'});cohort_collection_gate=$cohortGateData;accelerator_field_mode='static';pa_reuse=$paReuse})
-  $retention=Apply-RunArtifactRetention -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config
-  $terminal=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession -RemainingCommittedNewBytes 0
-  $capacitySession=$terminal.session;$terminalPath=Join-Path $package.result_dir 'artifact_capacity_gate_terminal.json';Write-RunJson -Path $terminalPath -Depth 14 -Value $terminal
-  $completeOutputs=@($package.summary,$result,$startup,$terminalPath,$retention)
-  Write-VerifiedRunManifest -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Status success -Software @('SIMION 2020','Python 3.11') -Outputs $completeOutputs
   $terminalized=$true;Write-Host "MRTOF_NATIVE_BUNCH_SCREENING=PASS RUN_ID=$RunId"
 }catch{
-  if(-not$terminalized){Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary -SummaryRole 'mrtof_native_corridor_bunch_screening_summary' -Reason $_.Exception.Message -Software @('SIMION 2020','Python 3.11') -Status failed -FailureStage $failureStage;$terminalized=$true}
+  if(-not$terminalized){
+    Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{schema_version=1
+      role='mrtof_native_corridor_bunch_screening_summary';status='failed';failure_stage=$failureStage;reason=$_.Exception.Message})
+    $terminalized=$true
+  }
   throw
 }finally{
   if($null-ne$nativeRuntimeSession){Suspend-NativeCorridorRuntimeSession -Session $nativeRuntimeSession}
-  if(-not$terminalized-and(Test-Path -LiteralPath $package.run_config)){Complete-FailedRun -Python $python -RepoRoot $repoRoot -RunConfig $package.run_config -Summary $package.summary -SummaryRole 'mrtof_native_corridor_bunch_screening_summary' -Reason 'Native corridor bunch screening stopped before terminal publication.' -Software @('SIMION 2020','Python 3.11') -Status interrupted -FailureStage $failureStage}
-  if($null-ne$capacitySession){$null=Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession}
+  if(-not$terminalized-and(Test-Path -LiteralPath $package.run_config)){
+    Write-RunJson -Path $package.summary -Depth 20 -Value ([ordered]@{schema_version=1
+      role='mrtof_native_corridor_bunch_screening_summary';status='interrupted';failure_stage=$failureStage
+      reason='Native corridor bunch screening stopped before terminal publication.'})
+  }
+  foreach($guard in $sourceGuards){$guard.Dispose()}
 }

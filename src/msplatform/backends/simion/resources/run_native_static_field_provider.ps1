@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$RequestPath,
-    [Parameter(Mandatory)][string]$RunDirectory,
+    [string]$RunDirectory='',
+    [string]$PackagePath='',
     [switch]$Approved,
     [string]$PythonExe='',
     [string]$HostContextJson=''
@@ -31,42 +32,41 @@ function Exit-NativeProviderHostStage {
     }
 }
 $RequestPath=(Resolve-Path -LiteralPath $RequestPath).Path
-$RunDirectory=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory)
 $compiled=& {
     & $python -I -B -m $module --request $RequestPath
     if($LASTEXITCODE-ne0){throw 'Native static request compilation failed.'}
 }
 $plan=($compiled-join"`n")|ConvertFrom-Json -AsHashtable
-if($null-ne$plan.run_id-and$plan.run_id-ne(Split-Path -Leaf $RunDirectory)){throw 'Request run_id differs from RunDirectory identity.'}
 # An unapproved call performs only a pure request check, no run/PA creation.
 if(-not$Approved){$compiled;return}
+if(-not$PackagePath){throw 'Approved native field production requires its parent Store package.'}
+$pkg=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
+$RunDirectory=[string]$pkg.artifact_run_dir
+if($null-ne$plan.run_id-and$plan.run_id-ne(Split-Path -Leaf $RunDirectory)){throw 'Request run_id differs from the Store run identity.'}
 if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Release caller host stage before static field production.'}
-if(Test-Path -LiteralPath $RunDirectory){throw 'New provider run identity required; no retry or overwrite.'}
-$runs=Split-Path -Parent $RunDirectory
-if((Split-Path -Leaf $runs)-ne'runs'){throw 'Provider RunDirectory must be a project runs child.'}
-$projectRoot=Split-Path -Parent $runs
-$artifacts=Split-Path (Split-Path $projectRoot -Parent) -Parent
 $runId=Split-Path -Leaf $RunDirectory
-$software=@('Python 3.11','SIMION 2020')
 $isComposition=$plan.operation-eq'compose'
 $isConsumerView=$plan.operation-eq'crop_view'
 $isCollisionOverlay=$plan.operation-eq'collision_overlay'
 $occupancyNames=@('collision','ip_collision','detector','analyzer_collision_patch')
 $isResponse=$plan.ContainsKey('response_basis')-and$null-ne$plan.response_basis
-$reason=if($isResponse){'Pure-axis native response retained for voltage composition; not authorized for direct trajectory consumption.'}else{'Production ordinary-static C0 parent/local fields retained for downstream native trajectory consumption.'}
-if($isCollisionOverlay){$reason='Same-CSG local collision-only numerical overlay; all sealed source fields, geometry and voltages retained.'}
 $newLevels=@($plan.execution_order|Where-Object{-not$plan.levels[$_].ContainsKey('reuse_source')})
 $directories=@($newLevels|ForEach-Object{'simion/'+$_})
-$surfacePaths=@($newLevels|ForEach-Object{'simion/'+$_+'/'+$(if($_-eq'parent'){'c0_static'}else{'c0_local'})+'.pa-surf'})
-foreach($occupancyName in $occupancyNames){if($plan.ContainsKey($occupancyName+'_build')){$directories+=@('simion/'+$occupancyName);$surfacePaths+=@('simion/'+$occupancyName+'/'+$occupancyName+'.pa-surf')}}
-$pkg=New-RunPackage -Python $python -RepoRoot $repo -ArtifactRoot $projectRoot -RunId $runId -Project $plan.project -Mode 'native_static_field_provider' -Software $software -RetentionContractEnabled -RetentionClass solver_review -RetentionReason $reason -CapacityLedgerLifecycleEnabled -AdditionalDirectories $directories -UseShortExecutionPath -ExpectedExecutionRelativePaths $surfacePaths
-$capacity=$null;$lease=$null;$parentGuard=$null
+foreach($occupancyName in $occupancyNames){if($plan.ContainsKey($occupancyName+'_build')){$directories+=@('simion/'+$occupancyName)}}
+foreach($directory in $directories){$null=New-Item -ItemType Directory -Force -Path (Join-Path $RunDirectory $directory)}
+$lease=$null;$parentGuard=$null
 $overlayGuards=[Collections.Generic.List[IDisposable]]::new()
-$status='failed';$stage='capacity_startup';$failure=$null;$failureRecord=$null;$parentDone=$false;$windowDone=$false
+$sourceGuards=[Collections.Generic.List[IDisposable]]::new()
+$status='failed';$stage='source_guards';$failure=$null;$failureRecord=$null;$parentDone=$false;$windowDone=$false
 $fieldBinding=$null;$responseBasis=$null;$watch=[Diagnostics.Stopwatch]::StartNew();$timings=[ordered]@{}
 $levelStatus=[ordered]@{}
 try{
-    $capacity=Enter-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repo -ArtifactRoot $artifacts -RunDirectory $RunDirectory -Owner $plan.project -CommittedNewBytes ([int64]$plan.committed_new_bytes) -ProtectedPaths @($plan.protected_paths)
+    foreach($path in @($plan.protected_paths|Select-Object -Unique)){
+        if(Test-Path -LiteralPath $path -PathType Container){
+            if(Test-Path -LiteralPath (Join-Path $path 'run_manifest.json') -PathType Leaf){$sourceGuards.Add((Enter-RunTerminalConsumptionGuard -RunDirectory $path))}
+            else{foreach($file in Get-ChildItem -LiteralPath $path -File -Recurse){$sourceGuards.Add([IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
+        }else{$sourceGuards.Add([IO.File]::Open((Resolve-Path -LiteralPath $path).Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
+    }
     $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'backends/simion/native_static_field_provider.py');geometry_emitter=(Join-Path $packageRoot 'backends/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'backends/simion/mr_geometry.py');candidate_authority=(Join-Path $packageRoot 'backends/comsol/candidate_authority.py');binding_loader=(Join-Path $packageRoot 'backends/comsol/static_field_binding.py');scalar_adapter=(Join-Path $packageRoot 'backends/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
     foreach($key in $plan.inputs.Keys){$copies[$key]=$plan.inputs[$key]}
     if($plan.ContainsKey('collision_build')){
@@ -130,8 +130,14 @@ try{
     }
     foreach($occupancyName in $occupancyNames){if($plan.ContainsKey($occupancyName+'_build')){$frozen[$occupancyName+'_plan']=Join-Path $RunDirectory ('inputs/'+$occupancyName+'_plan.json')}}
     $cfg=Get-Content -LiteralPath $pkg.run_config -Raw|ConvertFrom-Json -AsHashtable
-    $cfg.inputs=$frozen
-    $cfg.parameters=@{workflow='native_static_field_provider';operation=$plan.operation;refine_stopping=$plan.refine_stopping;automatic_retry_count=0;fly_performed=$false;qualification_passed=$false;collision_role1='new C0 parent; other three sealed collision roles unchanged';resource_limit_semantics='Resource measurements warning-only; public artifact capacity hard.'}
+    if($cfg.artifact_retention.class-ne'solver_review'){throw 'Native provider Store retention must preserve solver payloads.'}
+    $mergedInputs=[ordered]@{}
+    foreach($key in $cfg.inputs.Keys){$mergedInputs[$key]=$cfg.inputs[$key]}
+    foreach($key in $frozen.Keys){$mergedInputs[$key]=$frozen[$key]}
+    $cfg.inputs=$mergedInputs
+    $cfg.capacity_ledger_lifecycle.enabled=$false
+    $providerParameters=@{workflow='native_static_field_provider';operation=$plan.operation;refine_stopping=$plan.refine_stopping;automatic_retry_count=0;fly_performed=$false;qualification_passed=$false;collision_role1='new C0 parent; other three sealed collision roles unchanged';resource_limit_semantics='Resource measurements warning-only; public artifact capacity hard.'}
+    foreach($key in $providerParameters.Keys){$cfg.parameters[$key]=$providerParameters[$key]}
     if(-not$isCollisionOverlay-and$plan.levels.parent.ContainsKey('reuse_source')){
         $cfg.parameters.collision_role1='unchanged sealed C0 parent; all collision roles unchanged'
         $cfg.parameters.reused_source_levels=@($plan.execution_order|Where-Object{$plan.levels[$_].ContainsKey('reuse_source')})
@@ -291,7 +297,7 @@ try{
         }
     }
     if($writersStopped){
-    foreach($guard in @($overlayGuards)+@($parentGuard)){
+    foreach($guard in @($overlayGuards)+@($parentGuard)+@($sourceGuards)){
         if($null-eq$guard){continue}
         try{$guard.Dispose()}catch{
             if($null-eq$failureRecord){$failureRecord=$_}else{
@@ -301,28 +307,8 @@ try{
     }
     try{
         Write-RunJson -Path $pkg.summary -Value @{status=$status;failure_stage=$(if($status-eq'success'){$null}else{$stage});error=$failure;parent_refine_completed=$parentDone;local_refine_completed=$windowDone;levels=$levelStatus;execution_order=$plan.execution_order;field_binding=$(if($status-eq'success'){$fieldBinding}else{$null});field_binding_path=$(if($status-eq'success'){$fieldBinding}else{$null});response_basis_path=$(if($status-eq'success'){$responseBasis}else{$null});wall_seconds=$watch.Elapsed.TotalSeconds;stage_seconds=$timings;fly_performed=$false;qualification_passed=$false} -Depth 20
-        $null=Apply-RunArtifactRetention -Python $python -RepoRoot $repo -RunConfig $pkg.run_config
-        $outputs=@(Get-ChildItem -LiteralPath $RunDirectory -File -Recurse|Where-Object{$_.FullName-notin@((Join-Path $RunDirectory 'run_config.json'),(Join-Path $RunDirectory 'run_manifest.json'))}|ForEach-Object FullName)
-        Write-RunManifest -Python $python -RepoRoot $repo -RunConfig $pkg.run_config -Status $status -Software $software -Outputs $outputs
-        # The same producer just recorded all payloads and read back its atomic manifest.
-        $published=Get-Content -LiteralPath (Join-Path $RunDirectory 'run_manifest.json') -Raw|ConvertFrom-Json
-        if($published.status-cne$status){throw 'Native provider manifest status differs.'}
-        if($null-ne$capacity){Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repo -Session $capacity;$capacity=$null}
-        & {
-            & $python -m msplatform.execution.run_capacity_lifecycle --action seal-stopped-payload --artifact-root $artifacts --run-config $pkg.run_config --owner $plan.project --confirm-writing-stopped --retention-reason $reason
-            if($LASTEXITCODE-ne0){throw 'Native provider heavy payload sealing failed.'}
-        }
     }catch{
         if($null-eq$failureRecord){$failureRecord=$_}else{$failureRecord.Exception.Data['failure_closure_error']=$_.Exception.Message}
-    }finally{
-        if($null-ne$capacity){
-            try{Exit-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repo -Session $capacity}catch{
-                if($null-eq$failureRecord){$failureRecord=$_}else{$failureRecord.Exception.Data['capacity_release_error']=$_.Exception.Message}
-            }
-        }
-        try{Remove-RunPackageExecutionAlias -Package $pkg}catch{
-            if($null-eq$failureRecord){$failureRecord=$_}else{$failureRecord.Exception.Data['execution_alias_error']=$_.Exception.Message}
-        }
     }
     }else{$failureRecord.Exception.Data['writers_stopped']=$false}
     if($null-ne$failureRecord){throw $failureRecord}

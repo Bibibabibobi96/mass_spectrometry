@@ -1693,6 +1693,7 @@ $parentDone=$true;$windowDone=$true;$levelStatus=@{parent=@{completed=$true}}
 $fieldBinding=$null;$responseBasis=$null;$watch=[Diagnostics.Stopwatch]::StartNew();$timings=@{}
 $status='failed';$stage='parent_refine';$failure=$null;$failureRecord=$null
 $lease=@{inherited=$false;token='owned'};$capacity=@{fixture=$true};$parentGuard=$null
+$sourceGuards=@()
 $guard=[pscustomobject]@{}
 $guard|Add-Member ScriptMethod Dispose {
  $script:events.Add('guard')
@@ -1761,12 +1762,12 @@ $data=@{};if($null-ne$caught){foreach($key in $caught.Exception.Data.Keys){$data
                 self.assertEqual(result["type"], "System.IO.IOException")
                 self.assertIn("SECONDARY_", str(result["data"]))
                 if failure == "lease":
-                    self.assertNotIn("manifest", result["events"])
-                    self.assertNotIn("capacity_release", result["events"])
-                    self.assertNotIn("alias", result["events"])
+                    self.assertNotIn("summary", result["events"])
                 else:
-                    self.assertIn("capacity_release", result["events"])
-                    self.assertIn("alias", result["events"])
+                    self.assertIn("summary", result["events"])
+                self.assertNotIn("manifest", result["events"])
+                self.assertNotIn("capacity_release", result["events"])
+                self.assertNotIn("alias", result["events"])
 
     def test_retained_host_owner_does_not_publish_or_release_capacity(self) -> None:
         result = self.closeout_fixture("retained")
@@ -1790,7 +1791,7 @@ $data=@{};if($null-ne$caught){foreach($key in $caught.Exception.Data.Keys){$data
                         self.assertIsNone(result["error"])
                         self.assertEqual(result["events"].count("host_release"), 1)
                         self.assertIn("normal_release_completed", result["events"])
-                        self.assertIn("seal", result["events"])
+                        self.assertIn("summary", result["events"])
                         continue
                     self.assertIn("unconfirmed" if failure == "retained" else "SECONDARY_RELEASE", result["error"])
                     self.assertEqual(result["events"].count("host_release"), 2)
@@ -1798,108 +1799,15 @@ $data=@{};if($null-ne$caught){foreach($key in $caught.Exception.Data.Keys){$data
                                       "manifest", "seal", "capacity_release", "alias"):
                         self.assertNotIn(operation, result["events"])
 
-    def test_published_provider_seal_failure_uses_existing_cli_without_native_reentry(self) -> None:
-        """Compose the actual terminal boundary with public seal-only recovery."""
-        import shutil
-        import subprocess
-        import sys
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
-
-        powershell = shutil.which("pwsh")
-        if powershell is None:
-            self.skipTest("PowerShell 7 required")
-        repo = Path(__file__).resolve().parents[4]
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            artifact_root = root / "artifacts"
-            artifact_root.mkdir()
-            initialize_capacity_ledger(artifact_root, objects=[])
-            script = root / "terminal.ps1"
-            script.write_text(r"""
-param($repo,$python,$artifacts)
-Set-StrictMode -Version Latest
-$ErrorActionPreference='Stop'
-. (Join-Path $repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$runner=Join-Path $repo 'src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1'
-$tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile($runner,[ref]$tokens,[ref]$errors)
-$outer=@($ast.EndBlock.Statements|Where-Object {$_-is[Management.Automation.Language.TryStatementAst]})
-if($errors.Count-or$outer.Count-ne1){throw 'Invalid production terminal boundary'}
-$project='multi_reflection_tof'
-$runId='20261029_020000__test__python__provider-seal-fixture'
-$reason='Production ordinary-static C0 parent/local fields retained for downstream native trajectory consumption.'
-$software=@('Python 3.11','SIMION 2020')
-$pkg=New-RunPackage -Python $python -RepoRoot $repo -ArtifactRoot (Join-Path $artifacts ('components/'+$project)) `
- -RunId $runId -Project $project -Mode native_static_field_provider -Software $software `
- -RetentionContractEnabled -RetentionClass solver_review -RetentionReason $reason `
- -CapacityLedgerLifecycleEnabled -CapacityLedgerArtifactRoot $artifacts -AdditionalDirectories @('simion')
-$RunDirectory=$pkg.artifact_run_dir
-# Synthetic completed payload: this exercises publication, never a vendor or physical claim.
-[IO.File]::WriteAllText((Join-Path $RunDirectory 'simion/field.pa'),'completed software fixture')
-$plan=@{execution_order=@('parent');project=$project}
-$status='success';$stage='binding_publication';$failure=$null;$failureRecord=$null
-$parentDone=$true;$windowDone=$true;$levelStatus=@{parent=@{completed=$true}}
-$fieldBinding=$null;$responseBasis=$null;$watch=[Diagnostics.Stopwatch]::StartNew();$timings=@{}
-$lease=$null;$capacity=@{fixture=$true};$parentGuard=$null;$overlayGuards=@()
-$script:nativeCalls=0;$script:capacityReleases=0;$script:aliases=0
-function Invoke-ResourceBudgetedProcess {$script:nativeCalls++;throw 'Native reentry is forbidden'}
-function Exit-ArtifactWorkflowCapacitySession {$script:capacityReleases++}
-$originalAlias=${function:Remove-RunPackageExecutionAlias}
-function Remove-RunPackageExecutionAlias {param($Package);$script:aliases++;& $originalAlias -Package $Package}
-$script:realPython=$python
-function Invoke-FailingSealPython {
- throw 'TEST_ONLY seal unavailable after publication'
-}
-$python='Invoke-FailingSealPython'
-$caught=$null
-try{. ([scriptblock]::Create($outer[0].Finally.Extent.Text.Trim().TrimStart('{').TrimEnd('}')))}catch{$caught=$_}
-if($null-eq$caught-or$caught.Exception.Message-ne'TEST_ONLY seal unavailable after publication'){
- throw ('Unexpected closeout error: '+[string]$caught)
-}
-'RESULT='+(@{native_calls=$script:nativeCalls;capacity_releases=$script:capacityReleases;aliases=$script:aliases;
- run_directory=$RunDirectory;error=$caught.Exception.Message}|ConvertTo-Json -Compress)
-""", encoding="utf-8")
-            result = subprocess.run(
-                [powershell, "-NoProfile", "-File", str(script), str(repo), sys.executable, str(artifact_root)],
-                cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            outcome = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT=")))
-            self.assertEqual((outcome["native_calls"], outcome["capacity_releases"], outcome["aliases"]), (0, 1, 1))
-            run = Path(outcome["run_directory"])
-            self.assertEqual(load_capacity_ledger(artifact_root)["objects"][0]["status"], "writing")
-            published = subprocess.run(
-                [powershell, "-NoProfile", "-Command",
-                 f". '{repo / 'src/msplatform/execution/resources/run_artifact_support.ps1'}'; "
-                 f"$outputs=@(Get-ChildItem -LiteralPath '{run}' -Recurse -File|Where-Object {{$_.Name-notin@('run_config.json','run_manifest.json','.terminal-publication.lock')}}|ForEach-Object FullName); "
-                 f"Write-RunManifest -Python '{sys.executable}' -RepoRoot '{repo}' -RunConfig '{run / 'run_config.json'}' "
-                 "-Status success -Software @('Python 3.11','SIMION 2020') -Outputs $outputs"],
-                cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-            self.assertEqual(published.returncode, 0, published.stdout + published.stderr)
-            self.assertEqual(json.loads((run / "run_manifest.json").read_text(encoding="utf-8-sig"))["status"], "success")
-            config = json.loads((run / "run_config.json").read_text(encoding="utf-8-sig"))
-            before = {path.relative_to(run): path.read_bytes() for path in run.rglob("*") if path.is_file()}
-            command = [sys.executable, "-B", "-m", "msplatform.execution.run_capacity_lifecycle",
-                       "--action", "seal-stopped-payload", "--artifact-root", str(artifact_root),
-                       "--run-config", str(run / "run_config.json"), "--owner", config["project"],
-                       "--confirm-writing-stopped", "--retention-reason", config["artifact_retention"]["reason"]]
-            ledger = None
-            for _ in range(2):
-                sealed = subprocess.run(command, cwd=repo, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
-                self.assertEqual(sealed.returncode, 0, sealed.stdout + sealed.stderr)
-                receipt = json.loads(sealed.stdout)
-                self.assertEqual((receipt["action"], receipt["status"], receipt["run_status"]), ("seal_stopped_payload", "ready", "success"), result.stdout + sealed.stdout + (run / "summary.json").read_text() + (run / "run_manifest.json").read_text())
-                self.assertTrue(receipt["ledger_entry"]["pin"])
-                current = load_capacity_ledger(artifact_root)
-                if ledger is not None:
-                    self.assertEqual(current, ledger)
-                ledger = current
-                self.assertEqual(before, {path.relative_to(run): path.read_bytes() for path in run.rglob("*") if path.is_file()})
-            verified = subprocess.run(
-                [sys.executable, "-B", "-c", "from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", str(run / "run_manifest.json"), "--require-status", "success"],
-                cwd=repo, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
-            )
-            self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+    def test_closeout_leaves_terminal_publication_and_capacity_to_parent_store(self) -> None:
+        runner = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1"
+        source = runner.read_text(encoding="utf-8-sig")
+        closeout = source.split("}finally{", 1)[1]
+        self.assertIn("Write-RunJson -Path $pkg.summary", closeout)
+        for retired in ("New-RunPackage", "Apply-RunArtifactRetention", "Write-RunManifest",
+                        "ArtifactWorkflowCapacitySession", "seal-stopped-payload",
+                        "Remove-RunPackageExecutionAlias"):
+            self.assertNotIn(retired, source)
 
 
 if __name__ == "__main__":
