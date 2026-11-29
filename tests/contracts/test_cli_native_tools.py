@@ -48,9 +48,9 @@ class NativeToolsCliTests(unittest.TestCase):
         self.assertEqual(rejected.exception.code, 2)
         self.assertIn("required: --artifact-root", errors.getvalue())
         stage.assert_not_called()
-        for module in (rf_stationary, research):
-            self.assertFalse(hasattr(module, "main"))
-            self.assertFalse(hasattr(module, "_build_parser"))
+        self.assertFalse(hasattr(rf_stationary, "main"))
+        self.assertFalse(hasattr(rf_stationary, "_build_parser"))
+        self.assertTrue(callable(research.main))
 
     def test_tracking_controls_use_strict_json_and_reach_public_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,7 +80,7 @@ class NativeToolsCliTests(unittest.TestCase):
 
     def test_research_finalization_does_not_turn_original_failure_green(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = ["rf-filter-research", "--resume-finalization", "--run-id", "original",
+            args = ["--resume-finalization", "--run-id", "original",
                     "--asset-id", "asset", "--workspace", directory, "--artifact-root", directory,
                     "--execution-environment", "environment.json", "--engineering-profile", "small"]
             for state, expected in (("failed", 1), ("ready", 0)):
@@ -88,7 +88,18 @@ class NativeToolsCliTests(unittest.TestCase):
                      patch.object(research, "resume", return_value={
                          "status": state, "run_directory": str(Path(directory) / "original")}), \
                      redirect_stdout(io.StringIO()):
-                    self.assertEqual(main(args), expected)
+                    self.assertEqual(research.main(args), expected)
+
+    def test_research_module_executes_real_contract_and_aggregate_alias_is_absent(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(research.main(["--check-contract"]), 0)
+        self.assertIn("QUADRUPOLE_MASS_FILTER_L1_CONTRACT=PASS", output.getvalue())
+        errors = io.StringIO()
+        with redirect_stderr(errors), self.assertRaises(SystemExit) as rejected:
+            main(["rf-filter-research", "--check-contract"])
+        self.assertEqual(rejected.exception.code, 2)
+        self.assertIn("invalid choice", errors.getvalue())
 
 
 if __name__ == "__main__":
