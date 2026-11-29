@@ -23,7 +23,6 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import verify_record
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution import retention as artifact_retention
-from msplatform.execution import run_capacity_lifecycle
 from msplatform.execution import resource_profile
 from msplatform.backends.simion import particle_batching
 from msplatform.execution import simion_dispatch as resource_scheduler
@@ -744,7 +743,7 @@ def prepare(run: Path, contract_path: Path) -> dict:
     from msplatform.workflows.mr_design import ip_prism_local_field_diagnostics
     assert callable(ip_prism_local_diagnostics.analyze_study)
     assert callable(ip_prism_local_field_diagnostics.export_field_diagnostics)
-    assert artifact_retention and run_capacity_lifecycle
+    assert artifact_retention
     assert resource_profile.PROFILE_ROLE and resource_scheduler.RESOURCE_IDENTITY_KEYS and particle_batching
     contract=read_json(contract_path);validate_contract(contract)
     run=run.resolve();inputs=run/"inputs"

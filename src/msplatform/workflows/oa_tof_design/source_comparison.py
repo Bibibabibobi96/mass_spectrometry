@@ -628,7 +628,7 @@ def _run_comparison_cases(config: dict[str, Any], *, seed: int, run_dir: Path,
             for case in (c for c in plan if c["stage"] == stage):
                 stage = case["stage"]
                 current_case = case["case_id"]
-                _renew_selected_capacity(capacity)
+                _require_store_capacity(capacity)
                 record = _reuse_case(resume_from, case, identity, run_dir / "results",
                                      frozen_inputs=frozen_inputs, settings=settings)
                 if record is None:
@@ -676,16 +676,9 @@ def _numerical_identity(input_sha256: dict[str, str], *, seed: int) -> str:
                     "scipy": scipy.__version__})
 
 
-def _renew_selected_capacity(capacity: dict) -> None:
-    """Renew legacy TTL leases; Store reservations remain owned by their writer."""
-    if capacity.get("role") == "store_native_stage_capacity":
-        return
-    from msplatform.execution.capacity_session import renew_capacity_session
-    now = time.monotonic()
-    previous = capacity.get("_worker_last_renewal_monotonic")
-    if previous is None or now - previous >= capacity["lease_ttl_seconds"] / 2:
-        renew_capacity_session(capacity)
-        capacity["_worker_last_renewal_monotonic"] = now
+def _require_store_capacity(capacity: dict) -> None:
+    if capacity.get("role") != "store_native_stage_capacity" or capacity.get("status") != "active":
+        raise ValueError("OA scientific execution requires its active Store capacity")
 
 
 _WORKER_ORIGIN_REPORTED = False
@@ -719,15 +712,6 @@ def _verify_scientific_worker_origin() -> None:
         _WORKER_ORIGIN_REPORTED = True
 
 
-
-def _renew_worker_capacity() -> None:
-    """Renew a legacy owner lease; Store reservations require no TTL renewal."""
-    request = _BOUND_SCIENTIFIC_REQUEST
-    if request is not None and request["capacity_session"].get("role") != "store_native_stage_capacity":
-        from msplatform.execution.capacity_session import renew_capacity_session
-        renew_capacity_session(request["capacity_session"])
-
-
 def _scientific_worker(request_path: Path) -> None:
     """Consume bound run-local records and emit scientific completion, never owner files."""
     global _BOUND_SCIENTIFIC_REQUEST, _WORKER_ORIGIN_REPORTED
@@ -753,7 +737,7 @@ def _scientific_worker(request_path: Path) -> None:
         shared = dict(seed=request["seed"], run_dir=Path(request["run_directory"]),
                       identity=request["numerical_identity"], settings=settings)
         capacity = request["capacity_session"]
-        _renew_selected_capacity(capacity)
+        _require_store_capacity(capacity)
         if config["role"] == "ideal_source_comparison":
             result = _run_comparison_cases(config, **shared,
                 resume_from=None if request["resume_from"] is None else Path(request["resume_from"]),
@@ -767,7 +751,7 @@ def _scientific_worker(request_path: Path) -> None:
             result = _run_slope_cases(config, **shared)
         else:
             raise ValueError("unsupported frozen TOF scientific role")
-        _renew_selected_capacity(capacity)
+        _require_store_capacity(capacity)
         for name, record in frozen.items():
             verify_record("completed scientific input " + name, record)
         _write_json(Path(request["outputs"]["completion"]), dict(schema_version=1,

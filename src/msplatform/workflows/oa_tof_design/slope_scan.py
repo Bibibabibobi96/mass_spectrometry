@@ -177,8 +177,6 @@ def _run_slope_cases(config: dict[str, Any], *, seed: int, run_dir: Path,
     try:
         for slope in config["source_slopes_m_per_s_per_mm"]:
             for replicate in range(config["sampling"]["replicate_count"]):
-                from .source_comparison import _renew_worker_capacity
-                _renew_worker_capacity()
                 record = _record_case(config, float(slope), seed + replicate, run_dir / "results", settings=settings)
                 record["numerical_identity"] = identity
                 _write_json(run_dir / "results" / f"slope_{slope:g}__seed{seed + replicate}.json", record)

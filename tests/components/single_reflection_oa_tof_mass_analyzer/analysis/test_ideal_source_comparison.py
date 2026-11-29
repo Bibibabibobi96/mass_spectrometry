@@ -578,6 +578,18 @@ $r | ConvertTo-Json -Depth 20 -Compress
             self.assertTrue(provider.is_dir())
             self.assertTrue(request.is_file())
 
+    def test_scientific_capacity_requires_active_store_reservation(self):
+        for capacity, accepted in (
+                ({"role": "store_native_stage_capacity", "status": "active"}, True),
+                ({"role": "artifact_workflow_capacity_session", "status": "active"}, False),
+                ({"role": "store_native_stage_capacity", "status": "released"}, False)):
+            with self.subTest(capacity=capacity):
+                if accepted:
+                    self.assertIsNone(run_comparison._require_store_capacity(capacity))
+                else:
+                    with self.assertRaisesRegex(ValueError, "active Store capacity"):
+                        run_comparison._require_store_capacity(capacity)
+
     def test_worker_rejects_environment_or_numerical_role_mismatch_before_science(self):
         from msplatform.io.manifest_records import file_record
         for scenario in ("environment", "role_record"):
@@ -601,13 +613,13 @@ $r | ConvertTo-Json -Depth 20 -Compress
                                   return_value="explicit-other-worker-python" if scenario == "environment"
                                   else run_comparison.python_runtime_version()), \
                         patch.object(run_comparison, "_settings") as settings, \
-                        patch.object(run_comparison, "_renew_selected_capacity") as renew, \
+                        patch.object(run_comparison, "_require_store_capacity") as capacity, \
                         patch.object(run_comparison, "_run_comparison_cases") as science:
                     reason = "worker Python/NumPy/SciPy environment differs" if scenario == "environment" else "numerical input identity differs"
                     with self.assertRaisesRegex(ValueError, reason):
                         run_comparison._scientific_worker(request)
                     settings.assert_not_called()
-                    renew.assert_not_called()
+                    capacity.assert_not_called()
                     science.assert_not_called()
 
     def test_explicit_worker_context_restores_prior_binding_and_ignores_ambient_request(self):
@@ -646,11 +658,11 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     return {"summary": {"status": "success"}}
 
                 # Direct scientific dispatch: selected package metadata is real;
-                # only scientific work/renewal is isolated, not OS completion.
+                # only scientific work/capacity checks are isolated, not OS completion.
                 with patch.dict(os.environ, {"OA_TOF_SCIENTIFIC_REQUEST": str(ambient)}), \
                         patch.object(run_comparison, "_BOUND_SCIENTIFIC_REQUEST", prior), \
                         patch.object(run_comparison, "_WORKER_ORIGIN_REPORTED", True), \
-                        patch.object(run_comparison, "_renew_selected_capacity"), \
+                        patch.object(run_comparison, "_require_store_capacity"), \
                         patch.object(run_comparison, "_run_comparison_cases", side_effect=cases) as science:
                     if fail:
                         with self.assertRaises(RuntimeError) as caught:
@@ -851,9 +863,9 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     capacity_session={}, resume_from=None, max_workers=None,
                     outputs=dict(completion=str(run/'results/completion.json')))), encoding='utf-8')
                 # Direct scientific-dispatch unit boundary: no owner/process or
-                # OS completion is claimed by the capacity-renewal isolation.
+                # OS completion is claimed by the Store-capacity isolation.
                 with patch.object(run_comparison, '_settings', wraps=run_comparison._settings) as settings, \
-                     patch.object(run_comparison, '_renew_selected_capacity'), \
+                     patch.object(run_comparison, '_require_store_capacity'), \
                      patch.object(run_comparison, '_run_comparison_cases', return_value=dict(summary=dict(status='success'))) as cases, \
                      patch.object(run_comparison, '_run_case', side_effect=AssertionError('propagation must not start')) as propagation:
                     if scenario == 'active_drift':
@@ -959,7 +971,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     outputs=dict(completion=str(run/'results/completion.json')))), encoding='utf-8')
                 # These two original transport-purpose branches exercise actual
                 # scientific dispatch, not a fabricated managed owner or receipt.
-                stack.enter_context(patch.object(run_comparison, '_renew_selected_capacity'))
+                stack.enter_context(patch.object(run_comparison, '_require_store_capacity'))
                 settings = stack.enter_context(patch.object(run_comparison, '_settings', wraps=run_comparison._settings))
                 consumer = stack.enter_context(patch.object(module,
                     '_run_slope_cases' if mode=='slope' else '_run_theory_cases',

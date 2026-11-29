@@ -66,9 +66,8 @@ def _solve_control_chunk(config: dict[str, Any], baseline: dict[str, Any], refer
                          spec: NumericalSourceSpec,
                          controls_chunk: list[tuple[int, float, float, float, float | None]]) -> list[dict[str, Any]]:
     """Solve independent fixed-control roots; all output publication stays in parent."""
-    from .source_comparison import _verify_scientific_worker_origin, _renew_worker_capacity
+    from .source_comparison import _verify_scientific_worker_origin
     _verify_scientific_worker_origin()
-    _renew_worker_capacity()
     design, num = config["design"], config["numerics"]
     fixed_length = design.get("total_acceleration_length_mm")
     voltage_grid = [value*baseline["outer"]["nominal_energy_per_charge_v"]
@@ -345,9 +344,8 @@ def _confirm_width_task(config: dict[str, Any], spec: NumericalSourceSpec, refer
                         width: float, screened: list[dict[str, Any]], seed: int,
                         result_dir_text: str, settings: AnalysisSettings) -> dict[str, Any]:
     """Run one width's dependent density-selection and particle-confirmation chain."""
-    from .source_comparison import _verify_scientific_worker_origin, _renew_worker_capacity
+    from .source_comparison import _verify_scientific_worker_origin
     _verify_scientific_worker_origin()
-    _renew_worker_capacity()
     result_dir = Path(result_dir_text)
     reports: list[dict[str, Any]] = []
     original_supported = _is_original_width_supported(spec, reference_point, width)

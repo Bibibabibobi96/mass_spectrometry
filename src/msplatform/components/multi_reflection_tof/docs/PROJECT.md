@@ -367,11 +367,11 @@ IP交接、实测源及实测分析现直接调用`msplatform.analysis.particle_
 峰形、刚体变换与中立状态消费者均直接调用安装canonical实现；三份旧公共桥删除，门禁仍覆盖原消费者范围。
 
 IP/Prism 距离研究的 `freeze_code` 显式冻结规范核心与 schema，并保留实际仍调用的
-`resolve_assembly`、`release`；调度职责已由 `msplatform.execution.simion_dispatch` 承担，
-生命周期职责直接使用 `msplatform.execution.run_capacity_lifecycle`，相关旧桥均已退出。
-机器合同校验直接使用安装实现，仓库路径边界与科学校验保持分离。
+`resolve_assembly`、`release`；调度职责由 `msplatform.execution.simion_dispatch` 承担，
+run package、容量与终态发布由 `mr_study_store`／ArtifactStore 统一管理，科学模块不再导入旧
+`run_capacity_lifecycle`。机器合同校验直接使用安装实现，仓库路径边界与科学校验保持分离。
 runner 使用所选 Python 的 `-I` 安装实现；准备仍冻结并校验完整源码闭包作为证据，
-但运行时不以该快照或宿主 `PYTHONPATH` 替换所选安装。上述桥随具名调用迁移退出，最迟 P4 删除。
+但运行时不以该快照或宿主 `PYTHONPATH` 替换所选安装。
 MR 距离研究整模块 30 项及 IP 隔离 probe 1 项通过（17.414 秒），包括真实冻结源码、
 核心来源、缺文件拒绝及原 source/clock/velocity 断言；这是软件验收，没有重跑旧局部物理。
 
