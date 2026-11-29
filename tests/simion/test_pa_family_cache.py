@@ -4165,6 +4165,25 @@ class StoreTransactionTests(unittest.TestCase):
         self.assertEqual(repeated.generation_sha256, published.generation_sha256)
         self.assertEqual(repeated.generation_directory, published.generation_directory)
 
+    def test_store_transaction_replays_persisted_manifest_after_rename_interruption(self):
+        names = ("field.pa",)
+        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        (first.build_directory / "field.pa").write_bytes(b"field")
+        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        original = pa_family_cache.os.replace
+        def interrupt(source, destination):
+            if Path(destination).name == "generation":
+                raise OSError("injected rename interruption")
+            return original(source, destination)
+        with patch.object(pa_family_cache.os, "replace", side_effect=interrupt):
+            with self.assertRaisesRegex(OSError, "injected rename interruption"):
+                pa_family_cache.advance_store_pa_family_transaction(
+                    self.store, identity(), names, verification_evidence=self._evidence(sealed),
+                )
+        recovered = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        self.assertEqual(recovered.action_required, "complete")
+        self.assertEqual((recovered.generation_directory / "field.pa").read_bytes(), b"field")
+
     def test_store_transaction_recovers_after_generation_before_store_seal(self):
         names = ("field.pa",)
         first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
@@ -4180,6 +4199,41 @@ class StoreTransactionTests(unittest.TestCase):
         self.assertEqual(recovered.action_required, "complete")
         self.assertEqual((recovered.generation_directory / "field.pa").read_bytes(), b"field")
         self.assertEqual(recovered.missing_files, ())
+
+    def test_store_field_audit_uses_claimed_copied_native_evidence(self):
+        from msplatform.backends.simion.field_audit import audit_input_identity, reusable_audit
+        names = ("field.pa",)
+        first = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        (first.build_directory / "field.pa").write_bytes(b"field")
+        sealed = pa_family_cache.advance_store_pa_family_transaction(self.store, identity(), names)
+        verifier = self.root / "audit_verifier.lua"
+        verifier.write_text("-- audit fixture", encoding="utf-8")
+        plan = {
+            "domain_id": "fixture", "grid": {"shape": [1, 1, 1]}, "boundary_policy": "fixture",
+            "identity": {"gem": {"sha256": "A" * 64}}, "physical_electrode_ids": [1],
+            "physical_samples": [{"electrode_id": 1, "gu": [0, 0, 0]}],
+            "working_points": [{"kind": "carrier", "voltage_argument": "0"}],
+            "cache_key": sealed.cache_key,
+        }
+        report = {"status": "pass", "audit_input_sha256": audit_input_identity(plan),
+                  "audit_verifier_sha256": pa_family_cache.file_sha256(verifier)}
+        log = self.root / "audit.log"
+        log.write_text(json.dumps(report), encoding="utf-8")
+        evidence = {
+            "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
+            "cache_key": sealed.cache_key, "inventory_sha256": sealed.inventory_sha256,
+            "solver_release": "SIMION 2020", "verifier_path": str(verifier),
+            "verifier_sha256": pa_family_cache.file_sha256(verifier),
+            "verification_output_path": str(log), "verification_output_sha256": pa_family_cache.file_sha256(log),
+        }
+        published = pa_family_cache.advance_store_pa_family_transaction(
+            self.store, identity(), names, verification_evidence=evidence,
+        )
+        selected = reusable_audit(plan, published.generation_directory, verifier)
+        self.assertIsNotNone(selected)
+        self.assertEqual(Path(selected["path"]), published.generation_directory / "native_reopen.log")
+        plan["domain_id"] = "changed"
+        self.assertIsNone(reusable_audit(plan, published.generation_directory, verifier))
 
     def test_store_response_member_recovery_rebuilds_only_bound_mismatch(self):
         exporter = self.root / "export.lua"

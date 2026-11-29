@@ -23,6 +23,7 @@ from msplatform.backends.simion.pa_family_cache import (
     PAFamilyCacheError,
     canonical_pa_family_cache_key,
     validate_pa_family_cache_generation,
+    validate_store_pa_family_cache,
 )
 from msplatform.backends.simion.native_corridor_plan import (
     derive_native_corridor_plan,
@@ -71,9 +72,15 @@ def _trusted_generation(manifest_path: Path, label: str) -> dict[str, Any]:
     if manifest_path.name != "cache_manifest.json":
         raise CandidateContractError(f"{label} must be a PA cache_manifest.json")
     try:
-        manifest = validate_pa_family_cache_generation(
-            manifest_path.parent, verify_payload=False
-        )
+        candidate = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        if candidate.get("schema_version") == 3:
+            manifest = validate_store_pa_family_cache(
+                manifest_path.parent, identity=candidate["identity"], expected_filenames=candidate["filenames"], verify_payload=False,
+            )
+        else:
+            manifest = validate_pa_family_cache_generation(
+                manifest_path.parent, verify_payload=False
+            )
     except PAFamilyCacheError as exc:
         raise CandidateContractError(f"{label} is not a trusted PA generation") from exc
     records = {

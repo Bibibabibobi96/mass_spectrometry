@@ -100,6 +100,8 @@ and frozen-import tests (3), the real geometry `--check`, Ruff and development
 checks passed. No dependency installation, commercial native process, complete
 OA suite or full repository gate was run.
 
+Candidate PA construction now publishes cacheable component families and detached responses to the workspace-level `artifact_store/oa_candidate` ArtifactStore. `build_formal_delivery.ps1` uses Store probe/advance and pinned schema-3 assets; its existing candidate run/capacity owner, native build verification, producer handoff evidence, and private Fast Adjust assembly remain unchanged. Producer handoffs accept either the exact Store journal or the precise legacy transaction path, and prepared Store verification is rebound through the frozen predecessor manifest. Field audit and native response runtime consume copied Store evidence under exact asset validation; legacy generation readers remain versioned historical paths. Direct verification passed 145 PA-cache, eight managed Candidate PA, 58 radial campaign, and nine runtime/formal-layout tests. No commercial solver or scientific qualification follows. `field_worker.py` retains the only four legacy PA transaction writers for its provider owner's immediate follow-up.
+
 ## Installed component PA-plan owner
 
 `msplatform.backends.simion.simion_component_pa_plan` now owns the pure

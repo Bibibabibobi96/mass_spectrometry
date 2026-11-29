@@ -22,16 +22,33 @@ def reusable_audit(plan: dict, generation: Path, verifier: Path) -> dict | None:
             return None
         verify_record('source field audit', record)
     else:
-        transaction = load_pa_family_cache_transaction(generation.parent.parent.parent, plan['cache_key'])
-        evidence = transaction.get('verification')
-        if evidence is None:
-            return None
-        audit_path = Path(evidence['verification_output_path'])
-        if not audit_path.is_file():
-            return None
-        record = dict(path=str(audit_path), bytes=audit_path.stat().st_size,
-                      sha256=evidence['verification_output_sha256'])
-        verify_record('published field audit', record)
+        manifest_path = generation / 'cache_manifest.json'
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+        if manifest.get('schema_version') == 3:
+            from msplatform.storage import ArtifactStore
+            from .pa_family_cache import validate_store_pa_family_cache
+            transaction = json.loads((generation.parent / 'transaction.json').read_text(encoding='utf-8-sig'))
+            store_root = next(path for path in generation.parents if (path / '.msplatform-store').is_file())
+            store = ArtifactStore(store_root)
+            with store.claim_verified(transaction['owner']) as asset:
+                if asset.resolve() != generation.parent.resolve():
+                    raise ValueError('Store field audit asset differs')
+                manifest = validate_store_pa_family_cache(
+                    generation, identity=manifest['identity'], expected_filenames=manifest['filenames'], verify_payload=False,
+                )
+                record = dict(manifest['verification_log'], path=str(generation / 'native_reopen.log'))
+                verify_record('published Store field audit', record)
+        else:
+            transaction = load_pa_family_cache_transaction(generation.parent.parent.parent, plan['cache_key'])
+            evidence = transaction.get('verification')
+            if evidence is None:
+                return None
+            audit_path = Path(evidence['verification_output_path'])
+            if not audit_path.is_file():
+                return None
+            record = dict(path=str(audit_path), bytes=audit_path.stat().st_size,
+                          sha256=evidence['verification_output_sha256'])
+            verify_record('published field audit', record)
     report = json.loads(Path(record['path']).read_text(encoding='utf-8-sig'))
     if (report.get('status') != 'pass' or report.get('audit_input_sha256') != audit_input_identity(plan)
             or report.get('audit_verifier_sha256') != file_sha256(verifier)):

@@ -44,7 +44,9 @@ from pathlib import Path
 from msplatform.io.file_identity import file_sha256_unbuffered
 from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
 from msplatform.execution.resources.workspace_paths import resolve_platform_artifact_path
-from msplatform.backends.simion.pa_family_cache import validate_pa_family_cache_generation, load_pa_family_cache_transaction
+from msplatform.backends.simion.pa_family_cache import (validate_pa_family_cache_generation, load_pa_family_cache_transaction,
+    validate_store_pa_family_cache, read_store_pa_family_transaction_by_key)
+from msplatform.storage import ArtifactStore
 from msplatform.backends.simion.standalone_pa_response_set import validate_standalone_pa_response_set
 p=Path(sys.argv[1]); receipt=sys.argv[2]; raw_name=sys.argv[3]
 ids=tuple(int(value) for value in sys.argv[4].split(','))
@@ -52,11 +54,19 @@ transaction_record=None
 if sys.argv[7]=='Transaction':
     session=json.loads(Path(sys.argv[10]).read_text(encoding='utf-8-sig'))
     root=Path(session['artifact_root']).resolve(); cache=resolve_platform_artifact_path(root,'simion','pa_family_cache')
-    assert p.resolve()==cache/'.transactions'/sys.argv[5]/'transaction.json', 'transaction must be the governed cache owner record'
-    m=load_pa_family_cache_transaction(cache,sys.argv[5])
+    candidate=json.loads(p.read_text(encoding='utf-8-sig'))
     producer=Path(sys.argv[9]).resolve(); run=producer.parent
+    if 'store_key' in candidate:
+        store_root=next(path for path in p.parents if (path/'.msplatform-store').is_file())
+        selected,m=read_store_pa_family_transaction_by_key(ArtifactStore(store_root),sys.argv[5])
+        assert selected==p and m==candidate, 'Store transaction must be the exact current builder record'
+    else:
+        assert p.resolve()==cache/'.transactions'/sys.argv[5]/'transaction.json', 'transaction must be the governed cache owner record'
+        m=load_pa_family_cache_transaction(cache,sys.argv[5])
     assert session['role']=='artifact_workflow_capacity_session' and session['status']=='active', 'transaction session is inactive'
-    assert m['owner']==sys.argv[8] and Path(m['producer']['run_config_path']).resolve()==producer, 'transaction producer differs'
+    assert m['owner']==sys.argv[8], 'transaction producer differs'
+    if 'store_key' not in m:
+        assert Path(m['producer']['run_config_path']).resolve()==producer, 'legacy transaction producer differs'
     assert m['status'] in {'building','prepared'} and m['files'] and m['inventory_sha256']==sys.argv[6], 'transaction inventory differs'
     leases=load_capacity_protection_leases(root)['audit']
     lease=next((row for row in leases if row['status']=='active' and row['lease_id']==session['lease_id'] and row['owner']==session['owner']),None)
@@ -69,7 +79,7 @@ if sys.argv[7]=='Transaction':
     else:
         assert path_is_protected(run,[Path(value) for value in lease['protected_paths']]), 'transaction workflow protection differs'
     transaction_record={'path':str(p),'inventory_sha256':m['inventory_sha256'],
-        'owner':m['owner'],'producer':m['producer']}
+        'owner':m['owner'],'producer':m.get('producer',{'run_config_path':str(producer)})}
     p=p.parent/'payload'
     for record in m['files']:
         member=p/record['name']
@@ -77,8 +87,16 @@ if sys.argv[7]=='Transaction':
         assert not member.stat().st_mode & stat.S_IWRITE, 'transaction member is not sealed read-only'
 else:
     m=json.loads((p/'cache_manifest.json').read_text(encoding='utf-8'))
-    m=validate_pa_family_cache_generation(p,expected_cache_key=sys.argv[5],expected_filenames=[item['name'] for item in m['files']],verify_payload=False)
-    assert m['generation_sha256']==sys.argv[6], 'sealed generation identity differs'
+    if m.get('schema_version')==3:
+        transaction=json.loads((p.parent/'transaction.json').read_text(encoding='utf-8-sig'))
+        store_root=next(path for path in p.parents if (path/'.msplatform-store').is_file())
+        store=ArtifactStore(store_root)
+        with store.claim_verified(transaction['owner']) as asset:
+            assert asset.resolve()==p.parent.resolve(), 'Store response asset differs'
+            m=validate_store_pa_family_cache(p,identity=m['identity'],expected_filenames=m['filenames'],verify_payload=False)
+    else:
+        m=validate_pa_family_cache_generation(p,expected_cache_key=sys.argv[5],expected_filenames=[item['name'] for item in m['files']],verify_payload=False)
+    assert m['cache_key']==sys.argv[5] and m['generation_sha256']==sys.argv[6], 'sealed generation identity differs'
 receipt_record=next((item for item in m['files'] if item['name']==receipt),None)
 assert receipt_record is not None, 'standalone response receipt is absent from the sealed generation'
 receipt_path=p/receipt

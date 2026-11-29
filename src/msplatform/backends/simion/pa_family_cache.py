@@ -1871,7 +1871,7 @@ def _load_transaction(
         "generation_sha256", "published_pin_reason", "retirement", "last_error",
     }
     if (not isinstance(document, dict) or not required <= set(document)
-            or set(document) - required - {"producer", "member_recovery", "response_receipt", "retained_inventory_recovery", "publication_metadata_correction", "abandonment", "pin_release", "producer_handoff"}):
+            or set(document) - required - {"store_key", "producer", "member_recovery", "response_receipt", "retained_inventory_recovery", "publication_metadata_correction", "abandonment", "pin_release", "producer_handoff"}):
         raise PAFamilyCacheError("PA cache transaction fields differ")
     if (
             document["schema_version"] != 1
@@ -1893,6 +1893,8 @@ def _load_transaction(
         or (document["last_error"] is not None and not isinstance(document["last_error"], str))
     ):
         raise PAFamilyCacheError("PA cache transaction identity differs")
+    if "store_key" in document and document["store_key"] != pa_family_store_key(identity, filenames):
+        raise PAFamilyCacheError("Store PA transaction key differs")
     records = validate_direct_inventory(document["files"]) if document["files"] else []
     if records and [item["name"] for item in records] != list(_family_names(filenames)):
         raise PAFamilyCacheError("PA cache transaction inventory differs")
@@ -4593,7 +4595,7 @@ def _store_builder_slot(store, identity: Mapping[str, Any], filenames: Sequence[
             (directory / "payload").mkdir()
             (directory / "build-scratch").mkdir()
             document = {
-                "schema_version": 1, "role": TRANSACTION_ROLE,
+                "schema_version": 1, "role": TRANSACTION_ROLE, "store_key": store_key,
                 "cache_key": canonical_pa_family_cache_key(identity), "identity": _canonical_identity(identity),
                 "filenames": list(_family_names(filenames)), "status": "building", "owner": asset_id,
                 "files": [], "inventory_sha256": None, "verification": None,
@@ -4772,11 +4774,23 @@ def advance_store_pa_family_transaction(
             if not generation.exists():
                 source_evidence = directory / "native-reopen-source.json"
                 _write_json(source_evidence, evidence)
-                evidence_record = copy_verified_file(source_evidence, payload / STORE_VERIFICATION_NAME)
+                def copy_evidence(source: Path, destination: Path) -> dict[str, Any]:
+                    if destination.exists():
+                        if (source.stat().st_size != destination.stat().st_size
+                                or file_sha256(source) != file_sha256(destination)):
+                            raise PAFamilyCacheError("Store PA persisted verification evidence differs")
+                        return dict(pa_family_inventory(destination.parent, [destination.name])[0], name=destination.name)
+                    return dict(copy_verified_file(source, destination), name=destination.name)
+                evidence_record = copy_evidence(source_evidence, payload / STORE_VERIFICATION_NAME)
                 source_evidence.unlink()
-                log_record = copy_verified_file(Path(evidence["verification_output_path"]), payload / STORE_VERIFICATION_LOG_NAME)
+                log_record = copy_evidence(Path(evidence["verification_output_path"]), payload / STORE_VERIFICATION_LOG_NAME)
                 manifest = _store_document(identity, names, document["files"], evidence, evidence_record, log_record)
-                _write_json(payload / MANIFEST_NAME, manifest)
+                manifest_path = payload / MANIFEST_NAME
+                if manifest_path.exists():
+                    if json.loads(manifest_path.read_text(encoding="utf-8-sig")) != manifest:
+                        raise PAFamilyCacheError("Store PA persisted generation manifest differs")
+                else:
+                    _write_json(manifest_path, manifest)
                 for name in (STORE_VERIFICATION_NAME, STORE_VERIFICATION_LOG_NAME):
                     _set_file_read_only(payload / name)
                 _seal_generation_files(payload, manifest)
@@ -5131,6 +5145,7 @@ def _store_main(arguments: Sequence[str]) -> int:
             )
             document = {
                 "cache_key": result.cache_key, "status": result.status, "action_required": result.action_required,
+                "owner": json.loads((result.transaction_directory / TRANSACTION_NAME).read_text(encoding="utf-8-sig"))["owner"],
                 "transaction_directory": str(result.transaction_directory), "build_directory": str(result.build_directory),
                 "scratch_directory": str(result.scratch_directory), "inventory_sha256": result.inventory_sha256,
                 "generation_sha256": result.generation_sha256,

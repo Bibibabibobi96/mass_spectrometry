@@ -247,7 +247,8 @@ claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发�
 `advance_store_pa_family_transaction`另覆盖corridor qualification、response-bank及其coarse-basis bank的可恢复独立成员构建：
 payload、scratch、response recipe、inventory和精确member-recovery证据都在同一个publishing Store资产内，沿用既有恢复验证器；
 最终generation在资产内原子落位，再由Store seal。完成后的重复advance幂等返回同一资产；metadata correction创建不可变successor，
-不原位修改旧ready资产。下面的XOR／transaction文本只描述field/formal未迁caller及历史legacy机制，历史证据继续按原schema只读。
+不原位修改旧ready资产。OA Candidate builder亦使用workspace-level `artifact_store/oa_candidate`的 pinned Store资产；旧handoff仅作精确版本化来源读取。
+下面的XOR／transaction文本只描述field_worker未迁caller及历史legacy机制，历史证据继续按原schema只读。
 
 ### Legacy PA family transaction
 

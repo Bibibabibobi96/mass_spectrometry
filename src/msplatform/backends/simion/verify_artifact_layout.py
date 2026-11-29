@@ -99,7 +99,7 @@ def _verify_pa_family_recovery_tree(
 
 
 def verify_common_pa_family_cache(cache_root: Path, verify_hashes: bool = False) -> None:
-    """Validate the registered SIMION PA-family cache layout and identity."""
+    """Validate the legacy v1/v2 PA-family layout; Store assets use catalog claims."""
     if not cache_root.exists():
         return
     if not cache_root.is_dir():

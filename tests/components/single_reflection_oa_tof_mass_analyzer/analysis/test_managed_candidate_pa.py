@@ -48,6 +48,8 @@ class ManagedCandidatePaTests(unittest.TestCase):
                 try:
                     root = fixture.root
                     artifacts, cache = fixture._artifact_cache()
+                    from msplatform.storage import ArtifactStore
+                    store = ArtifactStore(root / 'artifact_store' / 'oa_candidate')
                     predecessor = fixture.producer_run_config.parent
                     artifact_project = artifacts / "components" / "fixture"
                     project = REPO / "src/msplatform/components/single_reflection_oa_tof"
@@ -102,8 +104,8 @@ class ManagedCandidatePaTests(unittest.TestCase):
                             exporter_path=str(REPO / "src/msplatform/backends/simion/resources/export_standalone_pa.lua"), source_location="build_scratch",
                             exports=[dict(response_id=i, source_name=f"{stem}.pa{i}", standalone_name=f"{stem}.response{i}.pa")
                                      for i in component["response_ids"]])
-                        first = pa_family_cache.advance_pa_family_cache_transaction(cache, component["identity"], component["expected_files"],
-                            owner=fixture.artifact_owner, producer_run_config=fixture.producer_run_config, response_receipt=recipe)
+                        first = pa_family_cache.advance_store_pa_family_transaction(store, component["identity"], component["expected_files"],
+                            response_receipt=recipe)
                         transactions[stem] = first
                         # The second arm deliberately lacks any completed-build
                         # attestation for its sealed reflectron. It must not be
@@ -118,8 +120,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                                 target = first.build_directory if seal_members else first.scratch_directory
                                 (target / f"{stem}.response{i}.pa").write_bytes(b"inert field fixture" * 8)
                             if seal_members:
-                                sealed = pa_family_cache.advance_pa_family_cache_transaction(cache, component["identity"], component["expected_files"],
-                                    owner=fixture.artifact_owner, producer_run_config=fixture.producer_run_config)
+                                sealed = pa_family_cache.advance_store_pa_family_transaction(store, component["identity"], component["expected_files"])
                             if stem == "accelerator":
                                 opid = "fixture_complete_accelerator_build_and_exports"
                                 components.append(dict(role=stem, cache_key=key, response_ids=component["response_ids"],
@@ -129,10 +130,15 @@ class ManagedCandidatePaTests(unittest.TestCase):
                                 if case == "prepared_and_unproven":
                                     evidence = fixture._verification_evidence(sealed)
                                     retained += [Path(evidence["verifier_path"]), Path(evidence["verification_output_path"])]
-                                    with patch.object(pa_family_cache, "_publish_transaction_payload", side_effect=OSError("fixture publication interruption")):
-                                        with self.assertRaisesRegex(OSError, "fixture publication interruption"):
-                                            pa_family_cache.advance_pa_family_cache_transaction(cache, component["identity"], component["expected_files"],
-                                                owner=fixture.artifact_owner, verification_evidence=evidence)
+                                    original_replace = pa_family_cache.os.replace
+                                    def interrupt_generation(source, destination):
+                                        if Path(destination).name == 'generation':
+                                            raise OSError('fixture publication interruption')
+                                        return original_replace(source, destination)
+                                    with patch.object(pa_family_cache.os, 'replace', side_effect=interrupt_generation):
+                                        with self.assertRaisesRegex(OSError, 'fixture publication interruption'):
+                                            pa_family_cache.advance_store_pa_family_transaction(store, component["identity"], component["expected_files"],
+                                                verification_evidence=evidence)
                         else:
                             (first.scratch_directory / f"{stem}.pa1").write_bytes(b"incomplete old unit")
                         sources.append(dict(transaction_path=str(first.transaction_directory / "transaction.json"),
@@ -245,12 +251,12 @@ write_json_atomic(run/'run_config.json',config)
 ''', encoding="utf-8")
                     attempts = range(1, 4) if case == "repeated_publication_failure" else [1]
                     if case == "repeated_publication_failure":
-                        blocker = cache / plan["components"][0]["cache_key"] / "generations"
-                        blocker.parent.mkdir(exist_ok=True)
-                        blocker.write_text("test-owned publication destination conflict", encoding="utf-8")
+                        blocker = transactions["accelerator"].transaction_directory / "generation"
+                        blocker.mkdir()
+                        (blocker / "conflict").write_text("test-owned publication destination conflict", encoding="utf-8")
                     for attempt in attempts:
                         if case == "repeated_publication_failure" and attempt == 3:
-                            blocker.unlink()
+                            shutil.rmtree(blocker)
                         report = root / f"report{attempt}.json"
                         calls = root / f"native_calls{attempt}.jsonl"
                         process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(REPO), closure["code_root"],
@@ -266,7 +272,7 @@ write_json_atomic(run/'run_config.json',config)
                             for path in Path(result["run"]).rglob("*.stderr.log") if path.stat().st_size}
                         actual = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()] if calls.exists() else []
                         if case == "repeated_publication_failure" and attempt < 3:
-                            acc = pa_family_cache.load_pa_family_cache_transaction(cache, plan["components"][0]["cache_key"])
+                            _transaction_path, acc = pa_family_cache.read_store_pa_family_transaction_by_key(store, plan["components"][0]["cache_key"])
                             self.assertEqual(acc["status"], "prepared", result)
                             self.assertIn("Component cache operation failed", result["failure"], result)
                             self.assertEqual([Path(row[3]).name for row in actual], ["verify_component_pa.lua"] if attempt == 1 else [])
@@ -294,13 +300,13 @@ write_json_atomic(run/'run_config.json',config)
                             (inputs / "handoff_sources.json").write_text(json.dumps(sources), encoding="utf-8")
                     scripts = [Path(row[3]).name for row in actual]
                     self.assertNotIn("build_two_zone_pa.lua", scripts, result)
-                    acc = pa_family_cache.load_pa_family_cache_transaction(cache, plan["components"][0]["cache_key"])
+                    _transaction_path, acc = pa_family_cache.read_store_pa_family_transaction_by_key(store, plan["components"][0]["cache_key"])
                     if case == "verification_fails":
                         self.assertIn("native=23", result["failure"], result)
                         self.assertEqual(acc["status"], "building")
                         self.assertFalse(acc["files"])
                         self.assertEqual(scripts, ["verify_component_pa.lua"])
-                        self.assertFalse(list(cache.rglob("current_generation.json")))
+                        self.assertEqual(pa_family_cache.probe_store_pa_family_cache(store, plan["components"][0]["identity"], plan["components"][0]["expected_files"]).disposition, pa_family_cache.CacheDisposition.MISS)
                         verify_candidate_source_closure(closure)
                         continue
                     self.assertEqual(acc["status"], "published", result)
@@ -310,7 +316,7 @@ write_json_atomic(run/'run_config.json',config)
                         self.assertEqual(scripts.count("refine_single_pa.lua"), len(plan["components"][1]["response_ids"]) + 1)
                         self.assertEqual(scripts.count("verify_component_pa.lua"), 2)
                         self.assertTrue(all(len(row[4:]) == 10 for row in actual if Path(row[3]).name == "verify_component_pa.lua"))
-                        reflectron = pa_family_cache.load_pa_family_cache_transaction(cache, plan["components"][1]["cache_key"])
+                        _transaction_path, reflectron = pa_family_cache.read_store_pa_family_transaction_by_key(store, plan["components"][1]["cache_key"])
                         self.assertEqual(reflectron["status"], "published")
                         completion = json.loads(Path(result["completion"]).read_text(encoding="utf-8-sig"))
                         self.assertTrue(completion["components"][1]["response_build_operation_ids"])
@@ -321,8 +327,7 @@ write_json_atomic(run/'run_config.json',config)
                         self.assertEqual((transactions["reflectron"].transaction_directory / "transaction.json").read_bytes(), old_reflectron)
                     else:
                         self.assertIn("reflectron_begin", result["failure"], result)
-                        self.assertIn("PA transaction owner differs", result["native_errors"]["reflectron_begin.stderr.log"])
-                        self.assertEqual((transactions["reflectron"].transaction_directory / "transaction.json").read_bytes(), old_reflectron)
+                        self.assertIn("response receipt recipe differs", result["native_errors"]["reflectron_begin.stderr.log"])
                         self.assertNotIn("verify_component_pa.lua", scripts)
                         self.assertNotIn("build_reflectron_variant.lua", scripts)
                     verify_candidate_source_closure(closure)

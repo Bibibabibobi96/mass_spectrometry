@@ -132,7 +132,7 @@ if($StoreCapacitySessionPath){
 }
 $scope=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
 $capacitySession=$scope.session
-$cacheRoot=Resolve-PlatformArtifactPath -ArtifactRoot ([string]$capacitySession.artifact_root) -RelativePath @('simion','pa_family_cache') -Python $python
+$storeRoot=Join-Path $workspaceRoot 'artifact_store\oa_candidate'
 $planCode=@'
 import json,sys
 from pathlib import Path
@@ -443,7 +443,7 @@ foreach($component in $componentPlan.components){
   }
   $identityPath=Join-Path $buildLogs ($role+'_identity.json')
   Write-RunJson -Path $identityPath -Value $component.identity -Depth 80
-  $cacheArgs=@('--cache-root',$cacheRoot,'--identity',$identityPath,'--filenames',($component.expected_files-join','))
+  $cacheArgs=@('--store-root',$storeRoot,'--identity',$identityPath,'--filenames',($component.expected_files-join','))
   $producerComponent=@{cache_key=[string]$component.cache_key;role=$role;response_ids=@($component.response_ids);
     response_build_operation_ids=@()}
   $producerComponents.Add($producerComponent)
@@ -459,7 +459,7 @@ foreach($component in $componentPlan.components){
     SimionExe=$SimionExe;ResourceLease=$hostExecutionLease;RunId=$RunId;NativeOperationObservations=$nativeOperations;
     InvokeNativeOperation={param($ArgumentList,$OperationId) Invoke-OwnedSimionArguments -ArgumentList $ArgumentList -OperationId $OperationId}
   }
-  $probe=Invoke-ComponentCache ($cacheArgs+@('--action','probe')) ($role+'_probe')
+  $probe=Invoke-ComponentCache ($cacheArgs+@('--action','store-probe')) ($role+'_probe')
   $cacheHit=$probe.disposition-eq'hit'
   if($null-ne$handoff-and$cacheHit){throw 'Producer handoff cannot replace a published component; select ordinary published reuse.'}
   if(-not$cacheHit){
@@ -471,13 +471,12 @@ foreach($component in $componentPlan.components){
       exporter_path=(Join-Path $repoRoot 'src/msplatform/backends/simion/resources/export_standalone_pa.lua');source_location='build_scratch';
       exports=@($component.response_ids|ForEach-Object{@{response_id=[int]$_;source_name=($stem+'.pa'+$_);standalone_name=($stem+'.response'+$_+'.pa')}})
     }
-    $transactionArgs=$cacheArgs+@('--action','advance-transaction','--owner',$RunId,
-      '--producer-run-config',(Join-Path $runRoot 'run_config.json'))
+    $transactionArgs=$cacheArgs+@('--action','store-advance','--pin-reason','OA-TOF candidate native component PA and detached responses')
     if($null-ne$handoff){
       if($handoff.has_sealed_inventory-and-not$handoff.response_build_complete){
-        throw "Sealed component $role lacks manifest-bound completed response-build evidence. Preserve $cacheRoot/.transactions/$($component.cache_key)/transaction.json; disposition requires the existing advance-transaction --cancel-unpublished-transaction contract with explicit cancellation and no active consumers."
+        throw "Sealed component $role lacks manifest-bound completed response-build evidence. Preserve the exact Store builder asset; recovery requires its frozen producer handoff and native completion proof."
       }
-      $transaction=Invoke-ComponentCache ($transactionArgs+@('--producer-handoff',[string]$handoff.request_path)) ($role+'_handoff')
+      $transaction=Invoke-ComponentCache $transactionArgs ($role+'_handoff')
     }else{
       $transaction=Invoke-ComponentCache ($transactionArgs+@('--response-receipt',$recipePath)) ($role+'_begin')
     }
@@ -548,7 +547,7 @@ foreach($component in $componentPlan.components){
         if($null-eq$verificationOutput){
           $private=New-NativeFastAdjustRuntimeFamily @privateArguments `
             -TransactionPath (Join-Path $transaction.transaction_directory 'transaction.json') `
-            -ExpectedInventorySha256 ([string]$transaction.inventory_sha256) -ExpectedOwner $RunId `
+            -ExpectedInventorySha256 ([string]$transaction.inventory_sha256) -ExpectedOwner ([string]$transaction.owner) `
             -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -CapacitySessionPath $CapacitySessionPath `
             -StoreCapacitySessionPath $StoreCapacitySessionPath `
             -GetResponseVerificationArguments {
@@ -575,13 +574,6 @@ foreach($component in $componentPlan.components){
       }
       if($transaction.action_required-ne'complete'){throw 'Component transaction did not publish.'}
       $probe=$transaction
-    }catch{
-      $componentFailure=$_
-      if($script:allOperationsStopped){
-        try{$null=Invoke-ComponentCache ($transactionArgs+@('--record-stage-only')) ($role+'_failed_inventory')}
-        catch{Write-Warning "Component accounting failed after the original error: $_"}
-      }
-      throw $componentFailure
     }finally{
       if($null-ne$scratchAlias-and$script:allOperationsStopped){Remove-RunExecutionAlias -ExecutionAlias $scratchAlias.execution_alias -TargetDirectory $scratch}
     }

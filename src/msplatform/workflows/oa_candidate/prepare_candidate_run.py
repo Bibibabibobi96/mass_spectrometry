@@ -21,27 +21,50 @@ from msplatform.workflows.oa_candidate.candidate_source_closure import (
 from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths, PROJECT_ID
 
 
+def _oa_candidate_store_root(artifact_root: Path) -> Path:
+    for path in (artifact_root, *artifact_root.parents):
+        if path.name == "artifacts":
+            return path.parent / "artifact_store" / "oa_candidate"
+    raise ValueError("OA candidate Store requires an explicit workspace artifact root")
+
+
+def _selected_pa_transaction(transaction_path: Path, artifact_root: Path) -> tuple[str, dict]:
+    from msplatform.backends.simion.pa_family_cache import load_pa_family_cache_transaction
+    document = load_json(transaction_path)
+    if "store_key" in document:
+        from msplatform.backends.simion.pa_family_cache import read_store_pa_family_transaction_by_key
+        from msplatform.storage import ArtifactStore
+        key = document.get("cache_key")
+        selected, transaction = read_store_pa_family_transaction_by_key(ArtifactStore(_oa_candidate_store_root(artifact_root)), key)
+        if selected != transaction_path or transaction != document:
+            raise ValueError("Store PA handoff is not the exact current builder journal")
+        return key, transaction
+    cache = resolve_platform_artifact_path(artifact_root, "simion", "pa_family_cache")
+    key = transaction_path.parent.name
+    if transaction_path != cache / ".transactions" / key / "transaction.json":
+        raise ValueError("legacy PA handoff transaction path differs")
+    return key, load_pa_family_cache_transaction(cache, key)
+
+
 def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_keys: set[str], artifact_root: Path) -> dict:
     """Read explicit small owner inputs before admission; never inspect a PA."""
     from msplatform.execution.retention import file_record
-    from msplatform.backends.simion.pa_family_cache import load_pa_family_cache_transaction
 
     artifact_root = artifact_root.resolve(strict=True)
-    cache = resolve_platform_artifact_path(artifact_root, "simion", "pa_family_cache")
     sources, records, protected = {}, {}, set()
     for transaction_path, result_path in pairs:
         transaction_path, result_path = transaction_path.resolve(strict=True), result_path.resolve(strict=True)
-        key = transaction_path.parent.name
-        if key not in expected_cache_keys or transaction_path != cache / ".transactions" / key / "transaction.json":
+        key, transaction = _selected_pa_transaction(transaction_path, artifact_root)
+        if key not in expected_cache_keys:
             raise ValueError("PA producer handoff key is absent from the compiled component plans")
         source = dict(transaction_path=str(transaction_path), owner_result_path=str(result_path))
         if key in sources:
             if sources[key] != source:
                 raise ValueError("PA producer handoff has conflicting inputs for the same cache key")
             continue
-        transaction = load_pa_family_cache_transaction(cache, key)
-        predecessor = Path(transaction["producer"]["run_config_path"]).resolve().parent
         result = load_json(result_path)
+        predecessor = (Path(transaction["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction
+                       else Path(result.get("run_directory", "")).resolve())
         if (transaction["status"] not in {"building", "prepared"}
                 or result.get("schema_version") != 1 or result.get("role") != "run_artifact_workflow_result"
                 or result.get("stage") != "complete" or not isinstance(result.get("stopped_payload_receipt"), dict)
@@ -100,8 +123,10 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                 raise ValueError("PA producer handoff evidence must remain in frozen inputs")
             verify_record(name, record)
             evidence[name] = load_json(Path(record["path"]))
-        predecessor = Path(evidence["transaction_record"]["producer"]["run_config_path"]).resolve().parent
         owner_result = load_json(Path(records["owner_result"]["path"]))
+        transaction_record = evidence["transaction_record"]
+        predecessor = (Path(transaction_record["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction_record
+                       else Path(owner_result.get("run_directory", "")).resolve())
         if (owner_result.get("schema_version") != 1 or owner_result.get("role") != "run_artifact_workflow_result"
                 or owner_result.get("stage") != "complete"
                 or any(owner_result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))
@@ -178,6 +203,18 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                         previous = load_json(Path(prior["path"]))
                         inherited_verification = (previous.get("status") == "prepared" and previous.get("cache_key") == key
                             and previous.get("identity") == transaction["identity"] and previous.get("verification") == verification)
+                if "store_key" in transaction:
+                    for record in manifest_records:
+                        candidate = Path(record["path"])
+                        if candidate.name != "transaction.json" or not candidate.is_file():
+                            continue
+                        previous = load_json(candidate)
+                        if (previous.get("status") == "prepared" and previous.get("store_key") == transaction["store_key"]
+                                and previous.get("identity") == transaction["identity"]
+                                and previous.get("verification") == verification):
+                            verify_record("prior prepared Store transaction", record)
+                            inherited_verification = True
+                            break
                 # A later owner may have retried only publication. Its already
                 # frozen prepared snapshot binds the unchanged original proof;
                 # the public handoff still revalidates the actual script/log SHA.
@@ -202,7 +239,6 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.retention import verify_record
     from msplatform.execution.retention import file_record
-    from msplatform.backends.simion.pa_family_cache import load_pa_family_cache_transaction
 
     run_root = run_root.resolve()
     if handoff_plan["declared_cache_keys"] != sorted(expected_cache_keys):
@@ -222,17 +258,17 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
     destination = run_root / "inputs/pa_producer_handoffs"
     destination.mkdir()
     entries, frozen_records = {}, []
-    cache = resolve_platform_artifact_path(capacity_session["artifact_root"], "simion", "pa_family_cache")
+    artifact_root = Path(capacity_session["artifact_root"]).resolve(strict=True)
     for source in sources:
         if set(source) != {"transaction_path", "owner_result_path"}:
             raise ValueError("PA handoff requires explicit transaction and public owner-result paths")
         transaction_path = Path(source["transaction_path"]).resolve(strict=True)
-        key = transaction_path.parent.name
-        if (key not in expected_cache_keys or key in entries
-                or transaction_path != cache / ".transactions" / key / "transaction.json"):
+        key, transaction = _selected_pa_transaction(transaction_path, artifact_root)
+        if key not in expected_cache_keys or key in entries:
             raise ValueError("PA handoff transaction is not a unique selected governed component")
-        transaction = load_pa_family_cache_transaction(cache, key)
-        predecessor = Path(transaction["producer"]["run_config_path"]).resolve().parent
+        owner_result_document = load_json(Path(source["owner_result_path"]))
+        predecessor = (Path(transaction["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction
+                       else Path(owner_result_document.get("run_directory", "")).resolve())
         folder = destination / key
         folder.mkdir()
         owner_result = freeze_file(Path(source["owner_result_path"]), folder / "owner_result.json")
