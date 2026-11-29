@@ -97,7 +97,11 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
    if(-not$blocked){throw 'Producer PA remained writable during consumption.'}
   }
   $config=Get-Content (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
-  $config.inputs.simion_field_checkpoint=$plan.checkpoint_path;$config.inputs.simion_field_producer_manifest=$plan.producer_manifest;$config.inputs.simion_field_identity=$producerIdentity
+  $checkpointInput=Join-Path $inputDir 'simion_field_checkpoint.json';$producerManifestInput=Join-Path $inputDir 'simion_field_producer_manifest.json';$identityInput=Join-Path $inputDir 'simion_field_identity.json'
+  Copy-VerifiedRunInput -Source $plan.checkpoint_path -Destination $checkpointInput|Out-Null
+  Copy-VerifiedRunInput -Source $plan.producer_manifest -Destination $producerManifestInput|Out-Null
+  Copy-VerifiedRunInput -Source $producerIdentity -Destination $identityInput|Out-Null
+  $config.inputs.simion_field_checkpoint=$checkpointInput;$config.inputs.simion_field_producer_manifest=$producerManifestInput;$config.inputs.simion_field_identity=$identityInput
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;source_run=$producer;refine_count=0}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $activeIob=Join-Path $solver 'quad_monolithic.iob'
