@@ -1,5 +1,6 @@
 """Actual public-example field action/owner with explicitly inert native transports."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+import copy
 from functools import partial
 from importlib.resources import files
 import inspect
@@ -26,10 +27,12 @@ from msplatform.execution.capacity_admission import _capacity_policy
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
+from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
+from msplatform.storage import ArtifactStore
 
 
 @contextmanager
@@ -90,10 +93,12 @@ class FieldActionTests(unittest.TestCase):
             policy = dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
             environment = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                 MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='', MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(context.host_state_path))
+            store = ArtifactStore(root/'store')
             base = dict(descriptor=dict(project='instrument_assembly', mode='inert_field_action', software=[]),
                 payload={}, committed_new_bytes=104857600, commitment_inputs=[file_record(budget, 'required_evidence')],
                 retention=dict(policy_version=1, **{'class':'solver_review'}, reason='inert software field action'),
                 action_record=file_record(Path(__file__), 'required_evidence'),
+                artifact_store=store,
                 completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
 
             def publish_model(session):
@@ -128,23 +133,44 @@ class FieldActionTests(unittest.TestCase):
                     required_output_paths=[row['path'] for row in records.values()], retention_preserve_paths=[],
                     manifest_extra_fields={'products':{'model':dict(schema_version=1, kind='prepared_model',status='complete',metadata=metadata,data=records)}})
 
-            fixture_root = root/'fixture-process-owner'
-            fixture_root.mkdir()
-            for name in ('process_owner.ps1', 'host_execution_lease.ps1', 'resource_process_support.ps1', 'payload_file_support.ps1'):
-                shutil.copyfile(resource_path(name), fixture_root/name)
-            snapshot_log = root/'fixture-host-snapshots.txt'
-            fixture_owner = fixture_root/'process_owner.ps1'
-            fixture_owner.write_text(fixture_owner.read_text(encoding='utf-8').replace(
-                ". (Join-Path $PSScriptRoot 'resource_process_support.ps1')",
-                "function Get-HostResourceSnapshot {\n"
-                "  if((Resolve-HostResourceStatePath)-cne'"+str(context.host_state_path).replace("'", "''")+"'){throw 'field fixture host ledger escaped isolation'}\n"
-                "  $owner=Get-Process -Id $PID\n"
-                "  Add-Content -LiteralPath '"+str(snapshot_log).replace("'", "''")+"' -Value $PID\n"
-                "  return @{complete=$true;logical_processors=4;cpu_percent=0;total_memory_bytes=32GB;\n"
-                "    available_memory_bytes=24GB;io_pressure=$false;\n"
-                "    processes=@(@{pid=$PID;parent_pid=0;started=$owner.StartTime.ToUniversalTime().Ticks.ToString('D19');\n"
-                "      memory_bytes=[long]$owner.WorkingSet64});unknown_process_ids=@();definitely_exited_process_ids=@()}\n"
-                "}\n. (Join-Path $PSScriptRoot 'resource_process_support.ps1')"), encoding='utf-8', newline='\n')
+            def publish_legacy_source(source_reference, source_artifact):
+                source_root = Path(source_reference['manifest']['path']).parent
+                def action(session):
+                    records = {}
+                    copied = {}
+                    for key, record in source_artifact.data_records.items():
+                        role = record.get('retention_role', 'required_evidence')
+                        relative = Path(record['path']).relative_to(source_root)
+                        identity = (record['bytes'], record['sha256'], role)
+                        if relative in copied:
+                            previous_identity, previous_record = copied[relative]
+                            if previous_identity != identity:
+                                raise ValueError('legacy field aliases have conflicting source identities')
+                            records[key] = previous_record
+                            continue
+                        target = session.declare_file(session.artifact_run_dir/relative, role)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        freeze_file(Path(record['path']), target, retention_role=role)
+                        records[key] = file_record(target, role)
+                        copied[relative] = (identity, records[key])
+                    metadata = copy.deepcopy(source_artifact.metadata)
+                    metadata.pop('reflectron_response_basis')
+                    outputs = list(dict.fromkeys(row['path'] for row in records.values()))
+                    return dict(status='success', summary=metadata, output_paths=outputs,
+                        required_output_paths=outputs, retention_preserve_paths=[],
+                        manifest_extra_fields={'products':{'fields':dict(schema_version=1, kind='field_bundle',
+                            status='complete', metadata=metadata, data=records)}})
+                required_assets = set()
+                with guard_native_source(source_reference, expected_kind='field_bundle',
+                        expected_artifact_root=context.workspace/'artifacts', artifact_store=store,
+                        asset_ids=required_assets):
+                    with owner.standalone_native_store(store, task_key='inert-legacy-field-source',
+                            budget=base['committed_new_bytes'], required_assets=tuple(sorted(required_assets))):
+                        return owner.run_managed_stage(context, **base,
+                            run_id='20261104_120000__test__python__field-legacy-source',
+                            expected_operation_ids=[], operation_dependencies={},
+                            source_references=[dict(manifest_record=source_reference['manifest'])], action=action)
+
             actual_process = RunSession.run_process
             def inert_transport(session, operation_id, **kwargs):
                 if operation_id.startswith('frontend_') or operation_id == 'downstream_fields':
@@ -176,9 +202,7 @@ class FieldActionTests(unittest.TestCase):
                         raise
             with patch.dict(os.environ, environment), patch(
                     'msplatform.execution.capacity_admission._capacity_policy', return_value=policy), patch.object(
-                    RunSession, 'run_process', new=inert_transport), patch(
-                    'msplatform.execution.processes.resource_path',
-                    side_effect=lambda name: fixture_owner if name == 'process_owner.ps1' else resource_path(name)):
+                    RunSession, 'run_process', new=inert_transport):
                 case = 'model'
                 with measured_boundary(case, "run_managed_stage") as timing:
                     published = owner.run_managed_stage(context, **base,
@@ -191,25 +215,33 @@ class FieldActionTests(unittest.TestCase):
                 for case in ('cold','reuse','legacy_reuse'):
                     reuse = field_refs[0] if field_refs else None
                     if case == 'legacy_reuse':
-                        import copy
-                        reuse = copy.copy(outcomes[0])
-                        legacy_metadata = copy.deepcopy(reuse.metadata)
-                        legacy_metadata.pop('reflectron_response_basis')
-                        object.__setattr__(reuse, '_metadata', legacy_metadata)
+                        legacy = publish_legacy_source(field_refs[0], outcomes[0])
+                        reuse = dict(manifest=legacy['manifest'], product_id='fields')
                     graph = plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse)
                     def action(session):
                         for name,path in scripts.items(): session.add_input('inert_'+name, file_record(path,'required_evidence'))
                         return execute_fields(session, model_reference=model_ref, numerics=numerics, limits=limits,
                             materialize_geometry=materializer, materializer_record=materializer_record,
                             reuse_fields_reference=reuse)
+                    reuse_reference = None if reuse is None else (reuse if isinstance(reuse, dict) else reuse.reference)
                     references = [dict(manifest_record=model_ref['manifest'])]
-                    if reuse: references.append(dict(manifest_record=reuse.reference['manifest'] if hasattr(reuse, 'reference') else reuse['manifest']))
-                    with measured_boundary(case, "run_managed_stage") as timing:
-                        result = owner.run_managed_stage(context, **base,
-                            run_id='20261104_120000__test__python__field-action-'+case.replace('_', '-'),
-                            expected_operation_ids=graph['expected_operation_ids'], operation_dependencies=graph['operation_dependencies'],
-                            source_references=references, action=action)
-                        timing["manifest_record"] = result['manifest']
+                    if reuse_reference is not None:
+                        references.append(dict(manifest_record=reuse_reference['manifest']))
+                    required_assets = set()
+                    with ExitStack() as source_guards:
+                        source_guards.enter_context(guard_native_source(model_ref, expected_kind='prepared_model',
+                            expected_artifact_root=context.workspace/'artifacts', artifact_store=store, asset_ids=required_assets))
+                        if reuse_reference is not None:
+                            source_guards.enter_context(guard_native_source(reuse_reference, expected_kind='field_bundle',
+                                expected_artifact_root=context.workspace/'artifacts', artifact_store=store, asset_ids=required_assets))
+                        with owner.standalone_native_store(store, task_key='inert-field-action:'+case,
+                                budget=base['committed_new_bytes'], required_assets=tuple(sorted(required_assets))):
+                            with measured_boundary(case, "run_managed_stage") as timing:
+                                result = owner.run_managed_stage(context, **base,
+                                    run_id='20261104_120000__test__python__field-action-'+case.replace('_', '-'),
+                                    expected_operation_ids=graph['expected_operation_ids'], operation_dependencies=graph['operation_dependencies'],
+                                    source_references=references, action=action)
+                                timing["manifest_record"] = result['manifest']
                     reference = dict(manifest=result['manifest'], product_id='fields')
                     artifact = open_artifact(reference, expected_kind='field_bundle')
                     print('INERT_FIELD_PHASE_COMPLETE='+json.dumps(dict(case=case,
@@ -231,6 +263,11 @@ class FieldActionTests(unittest.TestCase):
                     completion = json.loads((Path(result['run_directory'])/'results/execution_completion.json').read_text())
                     self.assertEqual(len(completion['writer_completion']['operations']), len(graph['expected_operation_ids']))
                     self.assertEqual(len(completion['writer_completion']['resource_releases']), len(graph['expected_operation_ids']))
+                    for operation in completion['writer_completion']['operations']:
+                        observation = operation['observation']
+                        self.assertTrue(observation['exit_confirmed'])
+                        self.assertGreater(observation['process_id'], 0)
+                        self.assertGreater(observation['process_started_at_utc_ticks'], 0)
                 self.assertEqual(outcomes[0].metadata['frontend_native_operations'], 9)
                 self.assertEqual(outcomes[0].metadata['downstream_native_operations'], 5 + len(outcomes[0].metadata['reflectron_response_basis']['responses']))
                 self.assertEqual(outcomes[1].metadata['frontend_native_operations'], 0)
@@ -259,4 +296,3 @@ class FieldActionTests(unittest.TestCase):
                     [list(range(1, len(response_sets[0])+1))]*2)
                 self.assertEqual([[row['sha256'] for row in rows] for rows in response_sets],
                     [[row['sha256'] for row in response_sets[0]]]*2)
-                self.assertGreater(len(snapshot_log.read_text(encoding='utf-8').splitlines()), 0)
