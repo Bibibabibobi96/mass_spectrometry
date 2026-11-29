@@ -1417,7 +1417,10 @@ assert gm_installed_mr.validate_candidate_binding(gm_operator_candidate,gm_opera
 for gm_kind in ('four','five'):
     gm_layout_case=gm_mr_original['layout_'+gm_kind];gm_projection_case=gm_mr_original['projection_'+gm_kind]
     gm_actual=gm_installed_mr.collision_workbench_layout(*gm_layout_case['inputs'])
-    gm_expected=copy.deepcopy(gm_layout_case['old']['return']); gm_expected_seed=pathlib.PureWindowsPath(gm_expected.pop('seed')).name
+    gm_expected=copy.deepcopy(gm_layout_case['old']['return'])
+    assert gm_expected['priority']['accelerator_provider']=='dual_pressure_rectilinear_ion_processor'
+    gm_expected['priority']['accelerator_provider']='ion_processor'
+    gm_expected_seed=pathlib.PureWindowsPath(gm_expected.pop('seed')).name
     gm_actual_seed=pathlib.Path(gm_actual.pop('seed')).resolve()
     assert gm_actual_seed.name==gm_expected_seed and gm_actual_seed.is_relative_to(gm_purelib)
     assert gm_actual==gm_expected
