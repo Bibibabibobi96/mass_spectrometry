@@ -31,9 +31,9 @@ function Inspect-FixtureIob([string]$Iob){
  $config=Get-Content (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
  $config.inputs.toy_iob_expected=$expected;$config.inputs.iob_inspector=$inspector
  Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
- $environment=@{MULTIPOLE_SIMION_RUN_CONFIG_LUA=$expected;RFQUAD_SIMION_REFERENCE_IOB=$Iob;
-  RFQUAD_SIMION_REFERENCE_REPORT=(Join-Path $resultDir 'iob_readback.txt')}
- Invoke-FixtureNative inspect_runtime_iob @('--nogui','--noprompt','lua',$inspector) $environment
+ $environment=@{MULTIPOLE_SIMION_RUN_CONFIG_LUA=(Join-Path $working 'inputs/toy_iob_expected.lua');RFQUAD_SIMION_REFERENCE_IOB=$Iob;
+  RFQUAD_SIMION_REFERENCE_REPORT=(Join-Path $working 'results/iob_readback.txt')}
+ Invoke-FixtureNative inspect_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/inspect_builtin_quad_reference.lua')) $environment
 }
 function Save-FixtureFacts{
  Write-RunJson -Path (Join-Path $resultDir 'native_operations.json') -Value @($operations|ForEach-Object{$_}) -Depth 30
