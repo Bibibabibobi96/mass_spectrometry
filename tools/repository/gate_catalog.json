@@ -2527,7 +2527,6 @@
           "test_verify_artifact_layout": 8.758266,
           "test_verify_changed": 958.143919,
           "test_verify_run_manifest": 37.841594,
-          "test_write_formal_asset_manifest": 0.015993,
           "test_batch_processes": 556.489702,
           "test_installed_scientific_core": 2479.791487,
           "test_simion_field_action": 231.165352,

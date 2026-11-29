@@ -7,8 +7,10 @@
 ### 新参考链 ArtifactStore
 
 2026-11-26 起，`reference_tracing` 的新公开链使用独立受管根，必须在 Git 工作树外，
-且不接管既有 owner 根。一个根只有 `msplatform.storage.ArtifactStore` 负责登记、发布、使用、
-保留、预留与删除。下文旧目录/资格合同只约束尚未迁移的旧消费者；原产物不改身份或路径。
+且不接管既有 owner 根。当前新生产统一由 `msplatform.storage.ArtifactStore` 及具名发布和保留合同负责；
+一个根只有 `msplatform.storage.ArtifactStore` 负责登记、发布、使用、保留、预留与删除。
+下文既有`formal/`目录、资产清单与旧资格字段仅解释历史只读身份；原产物不改身份或路径，
+不再接受新发布、追加写入或晋升操作。
 
 新根布局是 `runs/YYYY/MM/<run_id>/`、`assets/<kind>/<hash_prefix>/<asset_id>/`、
 `work/<task_id>/`、`cache/` 和 `catalog.sqlite`。run_id 是短独立身份；创建月固定，UTC 完整时间入 manifest。
@@ -17,7 +19,7 @@ resolved/manifest 为 JSON，作者 TOML，科学表 Parquet，采样轨迹 HDF5
 
 执行状态 `queued/running/succeeded/failed/cancelled`、数据完整性、科学结论、保留和基线各自表达；
 当前同步参考入口在准入前登记 queued、计算时 running，并发布后三种终态；无后台自动派发器。
-旧 Candidate/Formal 不进入新路径或合同。
+新路径或合同不设置跨科学声明的总资格等级；具体声明、发布状态和保留分别表达。
 必要输入与科学证据保留；仅明确登记为 `cache` 且无使用保护、pin、必要成果引用的资产可自动回收。
 普通 provenance 不永久 pin。软高/低水位只触发回收，不作为物理容量足够时的硬门；
 准入使用实际 free >= safety + 活动任务未落盘预留 + 新峰值，落盘后减少剩余预留。
@@ -53,7 +55,7 @@ Git 只管理可复现、可审阅的轻量源码与文档。MPH、PA/PA#、IOB�
 外部资料统一从[`docs/references/README.md`](references/README.md)发现。学术书籍与论文的本地原始PDF
 放在`docs/references/literature/`，供应商离线手册放在`docs/references/software/`；两类均只将书目、
 来源、版次、定位和必要的文件身份记录纳入Git，PDF由`.gitignore`排除。
-这是外部知识来源，不是run输出，不放入某个项目的运行证据或Formal资产。干净checkout没有这些PDF，
+这是外部知识来源，不是run输出，不放入某个项目的运行证据或历史正式资产。干净checkout没有这些PDF，
 阅读入口必须说明缺失时的合法获取方式，不能假定每台机器都有原用户路径。
 
 从外部引入资料时保留用户原件，核验副本字节与SHA-256；仓库内迁移核对原路径、新路径、字节数、
@@ -69,7 +71,7 @@ SHA-256与索引引用后，按已确认保留范围处置重复副本。不以�
 artifacts/components/<component_id>/
 ├─ 00_README.txt
 ├─ cache/                       # 可删除的、内容寻址且经机器校验的性能缓存
-├─ formal/
+├─ formal/                       # 既有历史只读发布；新生产不创建或写入
 │  ├─ comsol/
 │  ├─ simion/
 │  ├─ cad/
@@ -88,8 +90,9 @@ artifacts/components/<component_id>/
 └─ scratch/<task_id>/
 ```
 
-`formal`只在项目存在通过当前门禁的正式资产时创建；不得用空目录或未验收模型制造“已有正式模型”
-的错觉。运行的模型、结果和日志统一放在同一个`runs/<run_id>/`中；求解器无关分析、收敛比较和跨run
+既有`formal/`只表示历史上按当时合同发布的资产，当前不得创建、更新或用空目录制造“已有正式模型”
+的错觉；其原有目录、资产和manifest保持只读。当前新生产使用Store run、具名资产发布与保留状态。
+运行的模型、结果和日志统一放在同一个`runs/<run_id>/`中；求解器无关分析、收敛比较和跨run
 比较同样属于run，不得另建顶层`analysis/`或`comparisons/`。项目根也不再建立`models/`、`cad/`、
 `results/`或`logs/`，不按软件或工作类型拆第二棵运行树。`00_README.txt`只提供面向资源管理器的导航，
 不得成为项目状态或规则权威。各目录的状态、保留与清理条件由本节末尾统一定义。脚本必须通过项目
@@ -106,17 +109,17 @@ artifacts/components/<component_id>/
 | `cache/simion_pa_basis/<cache-key>/generations/<generation-sha256>/` | `simion_pa_family_cache`（multipole PA-basis 适配器） |
 | `cache/<registered-role>/<SHA-256>/` | 集成PA及已验证脉冲收据；目录名与允许角色的唯一对应表为[`verify_artifact_layout.py`](../src/msplatform/execution/verify_artifact_layout.py)的`INTEGRATION_CACHE_ROLES`，新增角色同步机器校验及测试，不在文档抄写第二份名单 |
 
-不得在`cache/`保存唯一输入、canonical结果、正式资产或未登记的任意文件。所有`formal/` PA无条件按
-正式资产合同保留，禁止作为cache清理；当前实验仍引用的cache PA和无法由冻结输入重建的唯一来源同样
+不得在`cache/`保存唯一输入、canonical结果、正式资产或未登记的任意文件。既有`formal/` PA按
+历史正式资产合同保留，禁止作为cache清理；当前实验仍引用的cache PA和无法由冻结输入重建的唯一来源同样
 保留。旧schema缓存只能用于只读追溯，不能被运行器直接接受为新输入；需要时按当前schema重建。
 历史保留盘点见[审计索引](AUDITS.md)，具体保留对象以运行与处置记录为准，不在规范里复制数量。
 SIMION IOB 可能嵌入 PA 的绝对路径，移动工作区后必须重新打开/保存或重建 IOB，并验证该合同声明的全部 PA
 实例；文件存在不等于迁移成功。SolidWorks 装配移动后必须检查外部引用。
 
-来源run三件套只回答“输入是什么、运行结论是什么、证据是否完整”；它们不代表已经转正。
-`formal/results/`保存从成功run选出的当前正式结果，Git内项目验证合同说明这些结果证明了什么，
-`formal/asset_manifest.json`则统一冻结来源run、验证合同以及模型、SIMION、CAD和结果清单的身份。
-三者必须分开并用相对路径和SHA-256关联，不复制大结果制造第二份权威数据。
+来源run三件套只回答“输入是什么、运行结论是什么、证据是否完整”；它们不自动授予科学声明或发布状态。
+既有`formal/results/`保存历史上从成功run选出的正式结果，原Git内项目验证合同说明这些结果当时证明了什么，
+既有`formal/asset_manifest.json`则冻结来源run、验证合同以及模型、SIMION、CAD和结果清单的身份。
+这些历史记录继续分开并用相对路径和SHA-256关联，不复制大结果制造第二份权威数据，也不接受追加或改写。
 
 ### 统一组装产物归属
 
@@ -133,15 +136,15 @@ SIMION IOB 可能嵌入 PA 的绝对路径，移动工作区后必须重新打�
 | 冻结装配、来源与执行计划 | 该组装run的`inputs/`及三件套；绑定recipe、workflow、实验行、组件实例、接口与实际依赖身份 |
 | PA、MPH、STEP、IOB、粒子表、图与日志 | 同一owner的run内部既有角色目录；保留类别仍由本页run合同决定，不能因组装用途扩大保留 |
 | 共享PA与其他已登记缓存 | 既有公共owner及内容身份，不因源码迁移复制、重命名或接管缓存 |
-| 既有run、Formal、GUI交付与历史证据 | 保持原owner、路径、manifest和资格，新的组装run通过已核验引用消费 |
+| 既有run、历史`formal/`、GUI交付与历史证据 | 保持原owner、路径、manifest和当时资格，新的组装run通过已核验引用消费；历史目录只读 |
 
 路径使用独立`artifacts/assemblies/`并不把integration变成硬件component。机器身份须区分集成owner、组件
 project和组件instance；配方ID用于选择，冻结内容身份用于判定实际装配，不能仅凭配方名复用结果。
 父组装run引用组件子run的manifest，不把子run复制成另一份发布权威；重型资产仍只有一个生命周期owner。
 
-多配方正式发布须先实现能区分配方、workflow和实际装配身份的asset manifest及路径校验，按下文多变体
-Formal规则验收；不得用固定同名模型覆盖另一配方，或把统一目录本身当成Formal发布。组件与仪器原有
-Formal继续归原项目，联合发布不自动授予或替换它们的资格。当前未实现该发布合同，不创建空formal。
+多配方具体发布须先实现能区分配方、workflow和实际装配身份的asset manifest及路径校验，按各自科学声明
+验收；不得用固定同名模型覆盖另一配方，或把统一目录本身当成发布完成。组件与仪器既有历史发布继续归原项目，
+联合发布不自动授予或替换它们的科学结论。当前未实现该发布合同，不创建空发布目录。
 
 迁移仅对完成切换后的新run生效。旧运行不改写`integration_id`、`project_id`、run ID或冻结SHA；
 来源路径映射用于追溯，不作为运行器搜索旧根的fallback。停止、恢复、保留和删除继续使用本页既有机制，
@@ -167,14 +170,15 @@ Formal继续归原项目，联合发布不自动授予或替换它们的资格�
 
 清晰命名主要由容器承担，容器内部采用固定角色名，避免路径过长和脚本漂移：
 
-- 项目ID使用稳定snake_case，正式主二进制采用`<project_id>__<role>.<ext>`，例如
-  `formal/comsol/<project_id>__model.mph`和`formal/cad/<project_id>__assembly.SLDASM`。这样文件脱离父目录后仍可
-  识别，但不把日期或`v2/final/new`写入文件名；版本、来源run和哈希写入`asset_manifest.json`。
+- 项目ID使用稳定snake_case。既有历史正式主二进制采用`<project_id>__<role>.<ext>`，例如
+  `formal/comsol/<project_id>__model.mph`和`formal/cad/<project_id>__assembly.SLDASM`。这些路径只用于
+  解释历史身份；这样文件脱离父目录后仍可识别，但不把日期或`v2/final/new`写入文件名；版本、来源run和哈希
+  已由原`asset_manifest.json`冻结，当前不得重写或新增到该目录。
   SIMION多文件包继续使用`accelerator.pa#`、`reflectron.pa#`等物理部件名，不机械添加项目名前缀。
 - `run_config.json`、`summary.json`、`run_manifest.json`、`stdout.log`、`particle_state.csv`等角色文件
   保持短而固定；图表使用`subject__view.png`等语义名，例如`mass-spectrum__peak-overlay.png`。
-- 候选资产不另造candidate ID，直接归属于生成它的`run_id`；晋升时复制或构建到稳定formal路径并
-  记录来源。源码函数使用既有语言规范的`verb_object`，禁止用`final/new/v2/retry`表达生命周期。
+- 候选资产不另造candidate ID，直接归属于生成它的`run_id`；当前具体发布通过Store的具名资产合同和保留
+  状态完成，不复制或构建到历史`formal/`路径。源码函数使用既有语言规范的`verb_object`，禁止用`final/new/v2/retry`表达生命周期。
 - archive容器必须可读，但其中受哈希、嵌入引用或第三方软件约束的原始文件通常保留原名；其原始
   路径、冻结原因、来源run和替代关系写入`archive_manifest.json`。
 
@@ -225,7 +229,7 @@ canonical粒子状态、事件、metrics和summary属于必需证据，不因超
 既有收据不得覆盖，部分失败不能当成完成。最终interrupted须走专用reconcile，只处理未被manifest记录的可弃载荷并复核容量保护。
 writer和verifier会扫描未列出的
 重型文件并失败关闭，因此不能靠遗漏`--output`绕过。资格或GUI复核若确实需要重型文件，必须显式选择
-非compact类别；从compact run晋升时应重跑冻结输入，不得事后补造缺失资产。
+非compact类别；具体发布若需要compact run未保留的资产，应重跑冻结输入并选择相称保留类别，不得事后补造缺失资产。
 普通及中间网格/时间步收敛点仍使用`compact`：先从完整轨迹生成冻结metrics，再保留canonical states、
 metrics、numerics、summary和manifest用于成对比较；只有少数最终参考点或确需GUI/网格复核的点升级保留类。
 
@@ -233,12 +237,12 @@ metrics、numerics、summary和manifest用于成对比较；只有少数最终�
 
 |状态|判定条件|允许的结论|
 |---|---|---|
-|`success`|运行完成预定流程并通过该入口声明的运行判据|可引用本次结果；只有额外正式门禁通过时才可转正|
+|`success`|运行完成预定流程并通过该入口声明的运行判据|可引用本次结果；具体科学声明仍按具名验收判据独立评价|
 |`failed`|运行正常返回失败判据、任务报错、启动失败或原生崩溃|可引用为负结果；summary必须写失败阶段及是否有资格进入物理/数值矩阵|
 |`interrupted`|被用户、Agent、掉电、超时外部终止或编排中断，未得到预定终态|只证明运行未完成，不得写成求解器或物理FAIL|
 |`superseded`|记录曾完整有效，但已被明确的新运行或新契约取代|保留追溯关系，不再作为当前结论来源|
 
-状态描述运行记录是否完整，不等于候选是否应转正。失败启动和Study Compute失败都可使用`failed`，
+状态描述运行记录是否完整，不授予科学声明或发布状态。失败启动和Study Compute失败都可使用`failed`，
 但必须由summary中的`failure_stage`、`threshold_result_eligible`等项目字段区分适用范围。
 
 ### 故障调查状态转换
@@ -321,8 +325,8 @@ Git内冻结历史不在普通软件提交或完整软件回归中逐文件重�
 
 ### 保留与清理策略
 
-保留策略面向可复现性：`formal`只保留当前门禁通过资产，候选及其结果留在来源`run_id`中，
-`archive`保留被正式引用的旧资产和冻结快照，`runs`保留被文档引用或用于失败根因的运行，`scratch`
+保留策略面向可复现性：既有`formal/`保留历史发布资产及其原始身份，当前只读；新生产资产留在Store的
+具体发布与来源`run_id`中，`archive`保留被正式引用的旧资产和冻结快照，`runs`保留被文档引用或用于失败根因的运行，`scratch`
 不作为引用来源。删除仍遵守`AGENTS.md`的删除授权规则；
 “已进入history”“已被superseded”或“manifest已生成”本身均不授权删除原始证据。
 run生成阶段的自动保留行为只按上文预注册的run产物保留合同执行；它不授权事后清理既有run。
@@ -349,7 +353,7 @@ run生成阶段的自动保留行为只按上文预注册的run产物保留合�
 磁盘检查读取真实空闲量；二者含义不同。
 
 容量台账只区分：必要轻量证据`light_evidence`、公共可复用重型资产`published_cache`、可重建载荷
-`rebuildable_payload`。Formal、唯一来源和其他必须保留的对象以具名pin表达；正在使用或已经安排消费者的对象
+`rebuildable_payload`。历史`formal/`资产、唯一来源和其他必须保留的对象以具名pin表达；正在使用或已经安排消费者的对象
 以公共TTL租约保护。run状态、科学资格和容量类别分别记录，不用保留类别与软件验证范围的组合标签决定删除。
 
 新根删除资格只由上文 ArtifactStore 合同判定。旧台账中的可重建标记、owner disposition 和
@@ -364,10 +368,11 @@ run生成阶段的自动保留行为只按上文预注册的run产物保留合�
 新任务使用ArtifactStore reservation/claim；阶段完成后递减remaining，启动读取真实磁盘、Store catalog
 与活动预留。任何旧容量锁、收据或账本都不能授权新 Store 删除历史研究资产。
 
-模型生成代码不能自动替代正式二进制：代码描述构建过程，`.mph`、SolidWorks装配体和SIMION交付包
-还承载已验收的节点、选择、网格、解或外部引用状态。每个项目只保留一套通过门禁的当前正式发布；
-若该发布包含多个结构变体，asset manifest必须分别绑定各变体的输入、资产、来源和资格，不得覆盖同名
-二进制或共享未经验证的资格。尚未具备变体级发布合同的项目不得发布多变体Formal。
+模型生成代码不能自动替代已验收二进制：代码描述构建过程，`.mph`、SolidWorks装配体和SIMION交付包
+还承载已验收的节点、选择、网格、解或外部引用状态。既有历史`formal/`发布保持原路径、manifest和当时
+资格，只读复核，不再接受新发布。当前新生产由Store具体发布合同管理；若发布包含多个结构变体，
+asset manifest必须分别绑定各变体的输入、资产、来源和具体科学声明，不得覆盖同名二进制或共享未经验证的结论。
+尚未具备变体级发布合同的项目不得发布多变体资产。
 运行中的模型副本仅在它是该次实验的必要输入、结果或根因证据时保留。已被正式资产取代且可由代码
 重建的重复二进制可从迁移快照清理，但必须保留数值结果、报告和清理manifest。
 

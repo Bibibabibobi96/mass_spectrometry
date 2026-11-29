@@ -14,7 +14,6 @@ from pathlib import Path
 
 from msplatform.io.file_identity import HASH_CHUNK_BYTES, canonical_json_sha256, file_sha256, file_sha256_unbuffered, files_have_same_identity, files_match_manifest_records
 from msplatform.io.file_identity import repository_text_sha256
-from msplatform.execution import write_formal_asset_manifest
 from msplatform.io import file_identity
 from msplatform.io import file_identity as execution_file_identity
 
@@ -294,20 +293,10 @@ class FileIdentityTest(unittest.TestCase):
                 "bytes": path.stat().st_size,
                 "sha256": digest,
             }
-            expected_relative = {
-                "path": "payload.bin",
-                "bytes": path.stat().st_size,
-                "sha256": digest,
-            }
             self.assertEqual(
                 json.dumps(_canonical_retention.file_record(path), separators=(",", ":")),
                 json.dumps(expected_absolute, separators=(",", ":")),
             )
-            for actual in (write_formal_asset_manifest.record(path, root),):
-                self.assertEqual(
-                    json.dumps(actual, separators=(",", ":")),
-                    json.dumps(expected_relative, separators=(",", ":")),
-                )
 
     def test_manifest_record_comparison_is_shared_byte_identity_primitive(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

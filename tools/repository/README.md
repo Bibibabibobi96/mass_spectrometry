@@ -84,7 +84,7 @@ consumers can therefore run concurrently with this negative case.
 | 复用已完成阶段 | [阶段复用](#阶段复用) |
 | 交接粒子、注册坐标或仪器时钟 | [粒子状态与坐标](#粒子状态与坐标)、[时钟与运行初始化](#运行初始化与输入冻结) |
 | 发现项目、把需求变为可执行计划 | [项目发现](#项目发现)、[需求规划](#从自然语言到计划)、[执行预览](#执行dry-run) |
-| 编译候选或发布正式资产 | [候选参数](#候选参数编译)、[正式发布](#正式结果与来源运行) |
+| 编译候选或核验历史正式发布 | [候选参数](#候选参数编译)、[历史正式发布](#历史正式发布与来源运行) |
 
 ## 运行身份与生命周期
 
@@ -777,25 +777,16 @@ MR `native_condition`与OA `component_focus`运输工作上下文、编译时Pyt
 
 项目runtime resolver可用现有`tools`字段返回本次已解析动作的工具集合，编译器只接受profile声明集合内的非空、唯一工具列表，并在preview显示实际选择。未解析或未提供该投影时，显示profile支持集合；支持多个后端不表示一次请求必启动全部后端。后端选择与依赖仍归实际项目入口，不由公共编译器猜测。
 
-## 正式结果与来源运行
+## 历史正式发布与来源运行
 
-每次运行的`run_config.json`、`summary.json`和`run_manifest.json`只描述来源run；通过正式门禁后，选出的
-模型、CAD和结果进入稳定`formal/`，但不改变来源三件套。`formal/asset_manifest.json`是当前正式发布
-的唯一资产清单，记录来源run三件套、Git内正式验证合同及各正式资产的相对路径、字节数和SHA-256：
+既有`formal/asset_manifest.json`是历史正式发布的只读资产清单，记录来源run三件套、验证合同及模型、SIMION、CAD和结果的相对路径、字节数与SHA-256。保留原run、`formal/`目录和manifest字节；当前新生产由ArtifactStore及具体发布合同负责，不提供向`formal/`写入或晋升的公共命令。
 
-```powershell
-python -m msplatform.execution.write_formal_asset_manifest `
-  --project-root <artifacts-project-root> --repository-root <repository-root> `
-  --project <project_id> --source-run-id <run_id> `
-  --validation-contract <formal-validation-json> `
-  --asset formal_results_manifest=results/SHA256SUMS.csv
-```
-
-结构门禁（包括公共PA缓存）默认只查元数据和大小，不声明载荷内容正确；正式发布或资产变更后再
-从仓库根运行`python -m msplatform.backends.simion.verify_artifact_layout <artifacts-projects-root> --verify-hashes`
-做完整哈希复核。`--cache-entry`窄消费验证始终核对载荷哈希；它不继承结构预览的浅检查范围。正式结果本体不复制回
-来源run；为便于独立交付，可在结果包保留三份小型来源JSON快照，但它们不能替代原始run或正式清单。
-只复核当前正式发布而不审计旧run命名时使用`--formal-only --repository-root <repository-root>`。
+结构门禁（包括公共PA缓存）默认只查元数据和大小，不声明载荷内容正确；需要完整复核历史发布或资产时，
+从仓库根运行`python -m msplatform.backends.simion.verify_artifact_layout <artifacts-projects-root> --verify-hashes`。
+`--cache-entry`窄消费验证始终核对载荷哈希；它不继承结构预览的浅检查范围。历史正式结果本体不复制回
+来源run；结果包中的三份小型来源JSON快照不能替代原始run或正式清单。
+只复核既有正式发布而不审计旧run命名时使用`--formal-only --repository-root <repository-root>`。
+这些入口只读核验，不创建、更新或晋升任何正式发布。
 
 优化变量的“项目能力声明”和“现有执行入口可消费”是两层事实。一个变量可以属于未来设计空间，但在
 候选参数编译器尚未把它单向派生到baseline/resolved和全部求解器/CAD前，dry-run必须报告
