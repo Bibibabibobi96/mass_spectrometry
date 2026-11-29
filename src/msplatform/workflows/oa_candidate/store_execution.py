@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import record_path, validate_file_record
 
 
 def execution_context_from_record(path: Path):
@@ -40,15 +41,37 @@ def store_manifest_asset(store: Any, manifest_path: Path) -> str | None:
 
 @contextmanager
 def guard_store_manifests(store: Any, records: Iterable[Mapping[str, Any]]):
-    """Hold selected ready or failed Store parents through outer publication."""
+    """Hold selected Store or historical parents through outer publication."""
     from msplatform.execution.native_source_guard import guard_stopped_store_evidence
-    unique = {Path(record["path"]).resolve(): record for record in records}
+    from msplatform.io.manifest_records import require_completed_terminal_publication
+    unique = {Path(record["path"]).resolve(): validate_file_record(record, "OA source manifest")
+              for record in records}
     required = set()
     with ExitStack() as guards:
         for record in unique.values():
-            manifest_path = Path(record["path"]).resolve(strict=True)
+            manifest_path = record_path(record).resolve(strict=True)
             asset_id = store_manifest_asset(store, manifest_path)
             if asset_id is None:
+                if manifest_path.name != "run_manifest.json":
+                    raise ValueError("OA external source requires a run manifest")
+                run_root = manifest_path.parent
+                require_completed_terminal_publication(manifest_path)
+                guards.enter_context(guarded_file_identity(manifest_path,
+                    expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+                manifest = load_json(manifest_path)
+                held = {manifest_path}
+                local_records = [manifest.get("run_config"), *manifest.get("inputs", {}).values(),
+                                 *manifest.get("outputs", [])]
+                for item in local_records:
+                    if not isinstance(item, Mapping) or not isinstance(item.get("path"), str):
+                        continue
+                    value = validate_file_record(item, "OA historical source file")
+                    path = record_path(value, base_dir=run_root).resolve(strict=True)
+                    if not path.is_relative_to(run_root) or path in held:
+                        continue
+                    guards.enter_context(guarded_file_identity(path,
+                        expected_bytes=value["bytes"], expected_sha256=value["sha256"]))
+                    held.add(path)
                 continue
             state = store.asset_status(asset_id)["state"]
             if state == "ready":
@@ -62,46 +85,6 @@ def guard_store_manifests(store: Any, records: Iterable[Mapping[str, Any]]):
             else:
                 raise ValueError("OA Store source stage is not terminal")
         yield tuple(sorted(required))
-
-
-@contextmanager
-def legacy_native_protection(session: Any, request: dict[str, Any], artifact_store: Any,
-                             *, owner_prefix: str):
-    """Protect old PA/source assets without owning the Store run lifecycle."""
-    from msplatform.execution.capacity_admission import capture_capacity_policy
-    from msplatform.execution.capacity_session import enter_capacity_session, exit_capacity_session
-    root = Path(request["legacy_artifact_root"])
-    references = [value for value in request["capacity"].get("source_references", [])
-                  if not Path(value["manifest_record"]["path"]).resolve().is_relative_to(artifact_store.root)]
-    protected_paths = []
-    for value in request["capacity"].get("protected_paths", []):
-        path = Path(value).resolve()
-        if not path.is_relative_to(artifact_store.root):
-            protected_paths.append(path)
-    protection_root = root / "scratch" / ("store-native-protection-" + session.run_id)
-    protection = enter_capacity_session(root, protection_root,
-        owner=owner_prefix + session.run_id, committed_new_bytes=0,
-        protected_paths=protected_paths,
-        protected_cache_keys=request["capacity"].get("protected_cache_keys", []),
-        source_references=references,
-        capacity_policy=capture_capacity_policy(session.context.capacity_policy_path))
-    path = session.log_dir / "legacy_capacity_session.json"
-    write_json_atomic(path, protection)
-    primary = None
-    try:
-        yield path, protection
-    except BaseException as failure:
-        primary = failure
-        raise
-    finally:
-        try:
-            exit_capacity_session(protection)
-            write_json_atomic(path, protection)
-        except BaseException as failure:
-            if primary is not None:
-                primary.add_note(f"Legacy native source protection release failed: {failure!r}")
-            else:
-                raise
 
 
 def declare_science_files(session: Any) -> None:

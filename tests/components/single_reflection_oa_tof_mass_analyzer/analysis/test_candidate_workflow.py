@@ -6,7 +6,6 @@ from msplatform.backends.simion.native_completion import retention_api as _manif
 import hashlib
 import json
 import os
-from contextlib import contextmanager
 import shutil
 import subprocess
 import sys
@@ -156,11 +155,9 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             request = candidate_workflow._prepare_execution_request(plan_path, sys.executable, None, None,
                 host_context=self.host_context(plan_path.parent))
             handoff_plan = {"sources": ["explicit fixture selection"]}
-            session_path = root / "session.json"
-            session_path.write_text('{"fixture": "selected session"}', encoding="utf-8")
             def freeze(run, selected, **kwargs):
                 self.assertEqual(selected, handoff_plan)
-                self.assertEqual(kwargs["capacity_session"], {"fixture": "selected session"})
+                self.assertEqual(kwargs["store_capacity"]["role"], "store_native_stage_capacity")
                 self.assertEqual(kwargs["expected_cache_keys"], set(request["capacity"]["protected_cache_keys"]))
                 folder = run / "inputs/pa_producer_handoffs"
                 folder.mkdir()
@@ -177,11 +174,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                     self.assertEqual(config["input_sha256"][name], sha256(Path(config["inputs"][name])))
                 raise RuntimeError("input registration checked before science")
             request["payload"]["pa_producer_handoffs"] = handoff_plan
-            @contextmanager
-            def protection(session, _request, _store, *, owner_prefix):
-                yield session_path, {}
             with mock.patch.object(candidate_workflow, "_prepare_execution_request", return_value=request), \
-                    mock.patch.object(candidate_workflow, "legacy_native_protection", side_effect=protection), \
                     mock.patch.object(candidate_workflow, "freeze_pa_producer_handoffs", side_effect=freeze) as shared:
                 with self.assertRaisesRegex(CandidateWorkflowError, "input registration checked") as caught:
                     run_candidate_workflow(plan_path, sys.executable, stop)
@@ -1942,7 +1935,7 @@ print('FROZEN_ION_CONSUMER_PASS')
              science_root=REPO_ROOT)
             run_root = start_candidate_run(Path(plan["planning_root"]) / "candidate_workflow_plan.json")
             runtime_plan = load_json(run_root / "candidate_workflow_plan.json")
-            runtime_plan.update(capacity_session_path=str(run_root / "logs/capacity_session.json"),
+            runtime_plan.update(store_capacity_session_path=str(run_root / "logs/capacity_session.json"),
                                 component_plan_path=str(run_root / "inputs/component_pa_plan.json"),
                                 producer_handoff_path=str(run_root / "inputs/pa_producer_handoffs/handoffs.json"),
                                 context_sha256="a" * 64)
@@ -1965,7 +1958,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             frozen_builder.relative_to(run_root / "inputs" / "code")
             root_argument = command.index("-ArtifactProjectRoot") + 1
             self.assertEqual(Path(command[root_argument]).resolve(), artifact_root.resolve())
-            for name, key in (("CapacitySessionPath", "capacity_session_path"),
+            for name, key in (("StoreCapacitySessionPath", "store_capacity_session_path"),
                               ("ComponentPlanPath", "component_plan_path"), ("ContextSha256", "context_sha256"),
                               ("ProducerHandoffPath", "producer_handoff_path")):
                 self.assertEqual(command[command.index("-" + name) + 1], runtime_plan[key])
@@ -1990,7 +1983,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 (shared + ["-ParticleSeed", "7"], "Candidate build requires an explicit frozen non-Formal TemplateIob", True),
                 (shared + ["-ParticleSeed", "7", "-TemplateIob", str(root_path / "formal_template.iob")], "Candidate TemplateIob must not reference a Formal path", True),
                 (shared + ["-ParticleSeed", "7", "-TemplateIob", str(nonformal_template)],
-                 "PA construction requires the managed Candidate workflow and its existing capacity session", False),
+                 "PA construction requires the managed Candidate workflow and its active Store stage", False),
             ]
             for ordinal, (arguments, expected, deferred) in enumerate(cases):
                 output = root_path / f"output_{ordinal}"
@@ -1999,7 +1992,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 completion = artifact_project / "runs" / run_id / "logs/build_completion.json"
                 completion.parent.mkdir(parents=True)
                 managed = ["-ArtifactProjectRoot", str(artifact_project), "-RunId", run_id,
-                    "-CapacitySessionPath", str(root_path / "absent_session.json"),
+                    "-StoreCapacitySessionPath", str(root_path / "absent_session.json"),
                     "-ComponentPlanPath", str(root_path / "absent_plan.json"),
                     "-CompletionPath", str(completion), "-ContextSha256", "a" * 64,
                     "-ParticleCount", "100"]

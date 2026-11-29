@@ -75,7 +75,7 @@ class CandidateFixtures:
             try:
                 with mock.patch.object(candidate_workflow_module, "_execute_candidate_stages", side_effect=injected), \
                         mock.patch.object(candidate_workflow_module, "__file__", str(frozen_module)):
-                    _execute_candidate_science_worker(*(Path(value) for value in process_kwargs["arguments"][-5:]))
+                    _execute_candidate_science_worker(*(Path(value) for value in process_kwargs["arguments"][-4:]))
             except BaseException:
                 if not Path(process_kwargs["arguments"][-1]).is_file():
                     raise

@@ -9,8 +9,7 @@ param(
   [string]$CandidateTextDir = '',
   [string]$ParticleSeed = '',
   [string]$SourceIonPath = '',
-  [Parameter(Mandatory)][string]$CapacitySessionPath,
-  [string]$StoreCapacitySessionPath,
+  [Parameter(Mandatory)][string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$ComponentPlanPath,
   [string]$ProducerHandoffPath = '',
   [Parameter(Mandatory)][string]$CompletionPath,
@@ -87,7 +86,7 @@ if (-not $candidateMode) { Assert-OaTofFormalAssetsReadable -ProjectRoot $projec
 if ($candidateMode -and [string]::IsNullOrWhiteSpace($TemplateIob)) { throw 'Candidate build requires an explicit frozen non-Formal TemplateIob.' }
 if ($candidateMode -and $TemplateIob -match '(?i)formal') { throw 'Candidate TemplateIob must not reference a Formal path.' }
 if (-not $candidateMode -or -not $DeferRunFinalization) {
-  throw 'PA construction requires the managed Candidate workflow and its existing capacity session.'
+  throw 'PA construction requires the managed Candidate workflow and its active Store stage.'
 }
 if ($ParticleSeed -notmatch '^-?\d+$') { throw 'ParticleSeed is required and must be an explicit integer run-instance input.' }
 $particleSeedValue = [int]$ParticleSeed
@@ -118,20 +117,12 @@ $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_p
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\native_fast_adjust_runtime_support.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
-$capacitySession=Get-Content -LiteralPath $CapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
 $runRoot=Join-Path $artifactRoot ('runs/'+$RunId)
-if($StoreCapacitySessionPath){
-  $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
-  if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
-    -not ([IO.Path]::GetFullPath($runRoot).StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase))){
-    throw 'PA construction requires the active Store stage protecting this exact run.'
-  }
-}elseif($capacitySession.role-ne'artifact_workflow_capacity_session'-or$capacitySession.status-ne'active'-or
-  [IO.Path]::GetFullPath($runRoot)-notin@($capacitySession.protected_paths)){
-  throw 'PA construction requires the active workflow session protecting this exact run.'
+$storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
+if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
+  -not ([IO.Path]::GetFullPath($runRoot).StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase))){
+  throw 'PA construction requires the active Store stage protecting this exact run.'
 }
-$scope=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
-$capacitySession=$scope.session
 $storeRoot=Join-Path $workspaceRoot 'artifact_store\oa_candidate'
 $planCode=@'
 import json,sys
@@ -146,9 +137,6 @@ Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
   if($LASTEXITCODE-ne0){throw 'Frozen component PA plan validation failed.'}
 }
 $componentPlan=Get-Content -LiteralPath $ComponentPlanPath -Raw|ConvertFrom-Json -Depth 80
-$scope=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession `
-  -ProtectedCacheKeys @($componentPlan.components|Where-Object cacheable|ForEach-Object{[string]$_.cache_key})
-$capacitySession=$scope.session
 $producerHandoffs=@{}
 if($ProducerHandoffPath){
   $handoffCode=@'
@@ -156,15 +144,15 @@ import json,sys
 from pathlib import Path
 from msplatform.execution.retention import verify_record
 from msplatform.workflows.oa_candidate.prepare_candidate_run import load_pa_producer_handoffs
-path,run,plan,session=map(Path,sys.argv[1:])
+path,run,plan,store_session=map(Path,sys.argv[1:])
 record=json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))['pa_producer_handoffs']
 assert Path(record['path']).resolve()==path.resolve(), 'PA handoff index differs from the run input'
 verify_record('PA producer handoff index',record)
 keys={row['cache_key'] for row in json.loads(plan.read_text(encoding='utf-8-sig'))['components'] if row['cacheable']}
-print(json.dumps(load_pa_producer_handoffs(path,run,expected_cache_keys=keys,capacity_session=json.loads(session.read_text(encoding='utf-8-sig')))))
+print(json.dumps(load_pa_producer_handoffs(path,run,expected_cache_keys=keys,store_capacity=json.loads(store_session.read_text(encoding='utf-8-sig')))))
 '@
   $handoffText=@(Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-    & $python -B -c $handoffCode $ProducerHandoffPath $runRoot $ComponentPlanPath $CapacitySessionPath
+    & $python -B -c $handoffCode $ProducerHandoffPath $runRoot $ComponentPlanPath $StoreCapacitySessionPath
     if($LASTEXITCODE-ne0){throw 'Frozen producer handoff inputs failed validation.'}
   })
   $producerHandoffs=($handoffText-join"`n")|ConvertFrom-Json -AsHashtable -Depth 80
@@ -195,7 +183,7 @@ else {
 }
 
 $outputAlias=New-RunExecutionAlias -TargetDirectory $outputFull `
-  -ExecutionRoot (Resolve-PlatformArtifactPath -ArtifactRoot ([string]$capacitySession.artifact_root) -RelativePath @('execution_aliases') -Python $python)
+  -ExecutionRoot (Resolve-PlatformArtifactPath -ArtifactRoot ([string]$storeSession.artifact_root) -RelativePath @('execution_aliases') -Python $python)
 $runtimeOutput=[string]$outputAlias.execution_alias
 $buildLogs=Join-Path $outputFull 'build_logs'
 New-Item -ItemType Directory -Path $buildLogs|Out-Null
@@ -520,7 +508,7 @@ foreach($component in $componentPlan.components){
           }
         }
         $scratchAlias=New-RunExecutionAlias -TargetDirectory $scratch `
-          -ExecutionRoot (Resolve-PlatformArtifactPath -ArtifactRoot ([string]$capacitySession.artifact_root) -RelativePath @('execution_aliases') -Python $python)
+          -ExecutionRoot (Resolve-PlatformArtifactPath -ArtifactRoot ([string]$storeSession.artifact_root) -RelativePath @('execution_aliases') -Python $python)
         $nativeScratch=[string]$scratchAlias.execution_alias
         if($rebuild){
           $responseOperationStart=$nativeOperations.Count
@@ -548,8 +536,7 @@ foreach($component in $componentPlan.components){
           $private=New-NativeFastAdjustRuntimeFamily @privateArguments `
             -TransactionPath (Join-Path $transaction.transaction_directory 'transaction.json') `
             -ExpectedInventorySha256 ([string]$transaction.inventory_sha256) -ExpectedOwner ([string]$transaction.owner) `
-            -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -CapacitySessionPath $CapacitySessionPath `
-            -StoreCapacitySessionPath $StoreCapacitySessionPath `
+            -ProducerRunConfig (Join-Path $runRoot 'run_config.json') -StoreCapacitySessionPath $StoreCapacitySessionPath `
             -GetResponseVerificationArguments {
               param($FamilyStem,$StandalonePath,$ResponseId)
               return @('--nogui','--noprompt','lua',$verifier,$FamilyStem,$runtimeOutput,[string]$component.response_ids.Count)+
@@ -599,8 +586,6 @@ foreach($component in $componentPlan.components){
   $private.receipt.controller_path=Join-Path $outputFull ($stem+'.pa0')
   $componentReceipts+=@{role=$role;source='published_standalone_responses';cache_hit=$cacheHit;
     controller_path=$private.receipt.controller_path;asset=$private.receipt;wall_seconds=$watch.Elapsed.TotalSeconds}
-  $scope=Update-ArtifactWorkflowCapacitySession -Python $python -RepoRoot $repoRoot -Session $capacitySession
-  $capacitySession=$scope.session
 }
 
 if(-not$SourceIonPath){

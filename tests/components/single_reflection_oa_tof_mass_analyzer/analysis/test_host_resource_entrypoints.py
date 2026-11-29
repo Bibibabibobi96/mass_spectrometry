@@ -57,16 +57,16 @@ class HostResourceEntrypointTests(unittest.TestCase):
             support.parent.mkdir(parents=True)
             support.write_text("function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 32|Set-Content -LiteralPath $Path -Encoding utf8}\n", encoding="utf-8")
             (workbench / "run_candidate_flight.ps1").write_text(r'''
-param($ExecutionRequestPath,$RuntimeReceiptPath,$CapacitySessionPath,$PythonExe,$RepositoryRoot)
+param($ExecutionRequestPath,$RuntimeReceiptPath,$StoreCapacitySessionPath,$PythonExe,$RepositoryRoot)
 $request=Get-Content -LiteralPath $ExecutionRequestPath -Raw|ConvertFrom-Json
-@{request=$request;runtime=$RuntimeReceiptPath;session=$CapacitySessionPath;python=$PythonExe;repo=$RepositoryRoot}|
+@{request=$request;runtime=$RuntimeReceiptPath;session=$StoreCapacitySessionPath;python=$PythonExe;repo=$RepositoryRoot}|
  ConvertTo-Json -Depth 32|Set-Content -LiteralPath $env:OA_TEST_CAPTURE -Encoding utf8
 throw 'deliberate guard boundary rejection'
 ''', encoding="utf-8")
             inputs = {}
             for key, suffix in (("IobPath", ".iob"), ("IonPath", ".ion"),
                                 ("AnalyzerScript", ".ps1"), ("ResolvedContractPath", ".json"),
-                                ("RuntimeReceiptPath", ".json"), ("CapacitySessionPath", ".json")):
+                                ("RuntimeReceiptPath", ".json"), ("StoreCapacitySessionPath", ".json")):
                 path = root / (key + suffix)
                 path.write_text("fixture", encoding="utf-8")
                 inputs[key] = str(path)
@@ -84,7 +84,7 @@ throw 'deliberate guard boundary rejection'
             self.assertIn("deliberate guard boundary rejection", result.stderr)
             record = json.loads(captured.read_text(encoding="utf-8-sig"))
             self.assertEqual(record["runtime"], inputs["RuntimeReceiptPath"])
-            self.assertEqual(record["session"], inputs["CapacitySessionPath"])
+            self.assertEqual(record["session"], inputs["StoreCapacitySessionPath"])
             self.assertEqual(record["python"], sys.executable)
             self.assertEqual(Path(record["repo"]), root / "inputs/code")
             request = record["request"]
@@ -354,7 +354,7 @@ foreach($nested in @($false,$true)) {
         flight = (PROJECT.parents[1] / "backends/simion/resources" / "run_candidate_flight.ps1").read_text(encoding="utf-8")
         self.assertLess(flight.index("Enter-HostExecutionLease -Role SIMION -Stage flight"),
                         flight.index("Invoke-RepositoryManagedPythonProcess"))
-        for name in ("RuntimeReceiptPath", "CapacitySessionPath", "PythonExe", "RepositoryRoot"):
+        for name in ("RuntimeReceiptPath", "StoreCapacitySessionPath", "PythonExe", "RepositoryRoot"):
             self.assertIn("-" + name, transport)
 
     def test_frozen_scheduler_closure_uses_bound_python_and_shared_inheritance(self) -> None:
@@ -401,7 +401,7 @@ try {
   $transport='./src/msplatform/backends/simion/resources/run_n100_transport.ps1'
   $arguments=@{SimionExe='absent';IobPath='absent';IonPath='absent';LogPath='absent';ErrorPath='absent';
     DiagnosticsPath='absent';ParticleCsv='absent';SummaryPath='absent';AnalyzerScript='absent';
-    ResolvedContractPath='absent';ExpectedParticleCount=99;RuntimeReceiptPath='absent';CapacitySessionPath='absent';
+    ResolvedContractPath='absent';ExpectedParticleCount=99;RuntimeReceiptPath='absent';StoreCapacitySessionPath='absent';
     CompletionPath='absent';ContextSha256='absent';RunId='absent';PythonExe='absent'}
   $expectedFailure=$false
   try { & $transport @arguments } catch { $expectedFailure=$_.Exception.Message -like '*fixed N=100*' }

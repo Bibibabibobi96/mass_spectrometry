@@ -32,7 +32,7 @@ from msplatform.backends.simion.simion_component_pa_plan import compile_componen
 
 from msplatform.workflows.oa_candidate.candidate_stage_execution import execute_candidate_stage
 from msplatform.workflows.oa_candidate.store_execution import (
-    declare_science_files, guard_store_manifests, legacy_native_protection, recover_store_stage,
+    declare_science_files, guard_store_manifests, recover_store_stage,
 )
 
 StageExecutor = Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]]
@@ -1029,8 +1029,7 @@ def _execute_candidate_stages(
         if handoff_plan := execution_context.get("pa_producer_handoffs"):
             bound = freeze_pa_producer_handoffs(run_root, handoff_plan,
                 expected_cache_keys={item["cache_key"] for item in execution_context["component_pa_plan"]["components"] if item["cacheable"]},
-                capacity_session=load_json(Path(execution_context["capacity_session_path"])),
-                store_capacity=execution_context.get("store_capacity"))
+                store_capacity=load_json(Path(execution_context["store_capacity_session_path"])))
             config["pa_producer_handoffs"] = {key: bound[key] for key in ("path", "exists", "bytes", "sha256")}
             runtime_plan["producer_handoff_path"] = bound["path"]
             for index, record in enumerate(bound["frozen_input_records"]):
@@ -1427,7 +1426,6 @@ def _prepare_execution_request(
         "schema_version": 1, "role": "run_artifact_workflow_request",
         "repository_root": str(code_root), "python_executable": closure["runtime"]["python_executable"],
         "host_context": host_context,
-        "legacy_artifact_root": str(run_root.parents[3]),
         "execution_run_directory": str(run_root),
         "package": {
             "project": "single_reflection_oa_tof_mass_analyzer", "run_id": plan["run_id"],
@@ -1493,67 +1491,64 @@ def _candidate_science_action(session: Any, *, request: dict[str, Any], stage_ex
     payload = request["payload"]
     for name in ("plan", "run_config_template", "simion_executable"):
         verify_record(name, payload[name])
-    with legacy_native_protection(session, request, artifact_store,
-            owner_prefix="oa-candidate-native-sources:") as (capacity_path, protection):
-        source_context = run_root / "inputs/native_source_context.json"
-        write_json_atomic(source_context, protection.get("source_execution_context"))
-        science_path = session.result_dir / "candidate_science.json"
-        if science_path.exists():
-            raise ValueError("Candidate science result must be new for this run")
-        closure = load_json(Path(payload["plan"]["path"]))["execution_source_closure"]
-        code_root = Path(closure["code_root"])
-        worker = (
-            "from pathlib import Path; import sys; "
-            "from msplatform.workflows.oa_candidate.run_candidate_workflow "
-            "import _execute_candidate_science_worker; "
-            "_execute_candidate_science_worker(*(Path(p) for p in sys.argv[1:]))"
-        )
-        receipt = None
-        worker_failure = None
-        try:
-            receipt = session.run_process("candidate_science", executable=Path(closure["runtime"]["python_executable"]),
-                arguments=["-B", "-c", worker, str(session.run_config), str(capacity_path),
-                           str(session.execution_request), str(source_context), str(science_path)],
-                role="COMSOL", stage="design_candidate", limits=None,
-                environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)),
-                             "PYTHONDONTWRITEBYTECODE": "1"},
-                immutable_input_records=[file_record(session.execution_request, "required_evidence")])
-        except ProcessExecutionError as error:
-            receipt = error.receipt
-            worker_failure = error
-        if not science_path.is_file():
-            if worker_failure is not None:
-                raise worker_failure
-            raise RuntimeError("Candidate worker returned no science result")
-        science = load_json(science_path)
-        if (science.get("role") != "oa_candidate_science_result" or science.get("run_id") != run_root.name
-                or science.get("project") != "single_reflection_oa_tof_mass_analyzer"):
-            raise ValueError("Candidate science identity differs")
-        if receipt["observation"]["exit_code"] and science.get("status") not in {"failed", "interrupted"}:
-            raise ValueError("Candidate success contradicts its actual worker exit")
-        try:
-            _validate_candidate_writer(science["writer_completion"])
-        except BaseException as validation_error:
-            if science.get("exception") is None:
-                raise
-            error = RuntimeError(str(science["exception"].get("message") or validation_error))
-            error.add_note(f"Candidate writer validation also failed: {validation_error}")
-            raise error from validation_error
-        summary = dict(science["summary"], run_id=run_root.name)
-        outputs = list(dict.fromkeys([*science["output_paths"], str(science_path)]))
-        required = [path for path in science["required_output_paths"] if Path(path).is_relative_to(run_root)]
-        config = load_json(session.run_config)
-        manifest_extra = {"lifecycle_state": "terminal",
-            "execution_source_closure": config.get("execution_source_closure", {})}
-        if config.get("campaign_binding") is not None:
-            manifest_extra["campaign_binding"] = config["campaign_binding"]
-        return dict(status=science["status"], summary=summary, output_paths=outputs,
-            required_output_paths=required, retention_preserve_paths=[],
-            manifest_extra_fields=manifest_extra)
+    capacity_path = run_root / "logs/capacity_session.json"
+    science_path = session.result_dir / "candidate_science.json"
+    if science_path.exists():
+        raise ValueError("Candidate science result must be new for this run")
+    closure = load_json(Path(payload["plan"]["path"]))["execution_source_closure"]
+    code_root = Path(closure["code_root"])
+    worker = (
+        "from pathlib import Path; import sys; "
+        "from msplatform.workflows.oa_candidate.run_candidate_workflow "
+        "import _execute_candidate_science_worker; "
+        "_execute_candidate_science_worker(*(Path(p) for p in sys.argv[1:]))"
+    )
+    receipt = None
+    worker_failure = None
+    try:
+        receipt = session.run_process("candidate_science", executable=Path(closure["runtime"]["python_executable"]),
+            arguments=["-B", "-c", worker, str(session.run_config), str(capacity_path),
+                       str(session.execution_request), str(science_path)],
+            role="COMSOL", stage="design_candidate", limits=None,
+            environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)),
+                         "PYTHONDONTWRITEBYTECODE": "1"},
+            immutable_input_records=[file_record(session.execution_request, "required_evidence")])
+    except ProcessExecutionError as error:
+        receipt = error.receipt
+        worker_failure = error
+    if not science_path.is_file():
+        if worker_failure is not None:
+            raise worker_failure
+        raise RuntimeError("Candidate worker returned no science result")
+    science = load_json(science_path)
+    if (science.get("role") != "oa_candidate_science_result" or science.get("run_id") != run_root.name
+            or science.get("project") != "single_reflection_oa_tof_mass_analyzer"):
+        raise ValueError("Candidate science identity differs")
+    if receipt["observation"]["exit_code"] and science.get("status") not in {"failed", "interrupted"}:
+        raise ValueError("Candidate success contradicts its actual worker exit")
+    try:
+        _validate_candidate_writer(science["writer_completion"])
+    except BaseException as validation_error:
+        if science.get("exception") is None:
+            raise
+        error = RuntimeError(str(science["exception"].get("message") or validation_error))
+        error.add_note(f"Candidate writer validation also failed: {validation_error}")
+        raise error from validation_error
+    summary = dict(science["summary"], run_id=run_root.name)
+    outputs = list(dict.fromkeys([*science["output_paths"], str(science_path)]))
+    required = [path for path in science["required_output_paths"] if Path(path).is_relative_to(run_root)]
+    config = load_json(session.run_config)
+    manifest_extra = {"lifecycle_state": "terminal",
+        "execution_source_closure": config.get("execution_source_closure", {})}
+    if config.get("campaign_binding") is not None:
+        manifest_extra["campaign_binding"] = config["campaign_binding"]
+    return dict(status=science["status"], summary=summary, output_paths=outputs,
+        required_output_paths=required, retention_preserve_paths=[],
+        manifest_extra_fields=manifest_extra)
 
 
 def _execute_candidate_science_worker(run_config_path: Path, capacity_session_path: Path,
-        execution_request_path: Path, source_context_path: Path, science_path: Path) -> None:
+        execution_request_path: Path, science_path: Path) -> None:
     """Write one frozen Candidate scientific result, never a second owner completion."""
     run_root = run_config_path.parent
     request = load_json(execution_request_path)
@@ -1571,9 +1566,9 @@ def _execute_candidate_science_worker(run_config_path: Path, capacity_session_pa
                 "pa_producer_handoffs": payload.get("pa_producer_handoffs"),
                 "reuse_stage_owners": payload.get("reuse_stage_owners"),
                 "comsol_disposition": payload.get("comsol_disposition"),
-                "source_execution_context": load_json(source_context_path),
-                "store_capacity_session_path": str(run_root / "logs/capacity_session.json"),
-                "store_capacity": load_json(run_root / "logs/capacity_session.json"),
+                "source_execution_context": None,
+                "store_capacity_session_path": str(capacity_session_path),
+                "store_capacity": load_json(capacity_session_path),
                 "host_context": payload["host_context"],
                 "execution_run_directory": os.environ.get("MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY", str(run_root)),
                 "context_sha256": sha256(execution_request_path).lower(),
@@ -1649,6 +1644,9 @@ def _guard_candidate_store_sources(store: Any, request: dict[str, Any]):
     records.extend(value["manifest_record"] for value in payload.get("reuse_stage_owners", {}).values())
     disposition = payload.get("comsol_disposition") or {}
     records.extend(value["manifest_record"] for value in disposition.get("origins", {}).values())
+    handoffs = payload.get("pa_producer_handoffs") or {}
+    records.extend(record for record in handoffs.get("source_records", [])
+                   if Path(record["path"]).name == "run_manifest.json")
     return guard_store_manifests(store, records)
 
 

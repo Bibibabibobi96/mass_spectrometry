@@ -191,38 +191,34 @@ else: raise AssertionError(name)
 param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Native,$Predecessor,$Report,$Attempt)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 . (Join-Path $LiveRepo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-function Invoke-ArtifactCapacityGate { return @{satisfied=$true;fixture_admission=$true} }
 $runId='20261029_01000'+$Attempt+'__test__simion__handoff-builder'
 $run=Join-Path $ArtifactProject ('runs/'+$runId)
 $artifactRoot=Split-Path (Split-Path $ArtifactProject -Parent) -Parent
 $plan=Get-Content (Join-Path $Inputs 'plan.json') -Raw|ConvertFrom-Json -Depth 80
-$session=Enter-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $LiveRepo -ArtifactRoot $artifactRoot `
- -RunDirectory $run -CommittedNewBytes 0 -Owner 'handoff-fixture' -ProtectedPaths @($Predecessor) `
- -ProtectedCacheKeys @($plan.components|Where-Object cacheable|ForEach-Object{$_.cache_key})
 try{
  $package=New-RunPackage -Python $Python -RepoRoot $LiveRepo -ArtifactRoot $ArtifactProject -RunId $runId -Project fixture `
   -Mode handoff_builder_fixture -Software @('inert Python native substitute') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
   -RetentionClass solver_review -RetentionReason 'inert retained-payload handoff fixture'
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value $session -Depth 32
+ Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$ArtifactProject} -Depth 32
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
  $freeze=@'
 import json,sys
 from pathlib import Path
 from msplatform.workflows.oa_candidate.prepare_candidate_run import freeze_pa_producer_handoffs,plan_pa_producer_handoffs
 from msplatform.execution.recorded_file_removal import write_json_atomic
-run,inputs,session=map(Path,sys.argv[1:]);plan=json.loads((inputs/'plan.json').read_text())
+run,inputs,session,artifactRoot=map(Path,sys.argv[1:]);plan=json.loads((inputs/'plan.json').read_text())
 keys={c['cache_key'] for c in plan['components'] if c['cacheable']};capacity=json.loads(session.read_text(encoding='utf-8-sig'))
 sources=json.loads((inputs/'handoff_sources.json').read_text())
 handoff=plan_pa_producer_handoffs([(Path(s['transaction_path']),Path(s['owner_result_path'])) for s in sources],
- expected_cache_keys=keys,artifact_root=Path(capacity['artifact_root']))
-bound=freeze_pa_producer_handoffs(run,handoff,expected_cache_keys=keys,capacity_session=capacity)
+ expected_cache_keys=keys,artifact_root=artifactRoot)
+bound=freeze_pa_producer_handoffs(run,handoff,expected_cache_keys=keys,store_capacity=capacity)
 config=json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))
 config['pa_producer_handoffs']={k:bound[k] for k in ('path','exists','bytes','sha256')}
 config['inputs'].update({f'pa_handoff_{i}':r['path'] for i,r in enumerate(bound['frozen_input_records'])})
 write_json_atomic(run/'run_config.json',config)
 '@
- & $Python -B -c $freeze $run $Inputs $sessionPath
+ & $Python -B -c $freeze $run $Inputs $sessionPath $artifactRoot
  if($LASTEXITCODE-ne0){throw 'Frozen handoff fixture failed'}
  function Enter-FixtureHost {param($Role,$Stage,$RunId);return [pscustomobject]@{inherited=$true;token='fixture';role=$Role;stage=$Stage}}
  function Update-FixtureHost {param($Lease,$Stage,$Budget,$RetainedMemoryBytes);return $Lease}
@@ -240,13 +236,12 @@ write_json_atomic(run/'run_config.json',config)
   & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $ArtifactProject -RunId $runId `
    -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
    -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
-   -CapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') -CompletionPath $completion `
+   -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') -CompletionPath $completion `
    -ProducerHandoffPath (Join-Path $run 'inputs/pa_producer_handoffs/handoffs.json') -ContextSha256 ('a'*64) -DeferRunFinalization
  }catch{$failure=$_.Exception.Message}
  @{failure=$failure;completion=$completion;run=$run}|ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8
 }finally{
  Remove-Item Alias:Enter-HostExecutionLease,Alias:Update-HostResourceStage,Alias:Exit-HostResourceStage,Alias:Invoke-OwnedSimionArguments -ErrorAction SilentlyContinue
- $null=Exit-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $LiveRepo -Session $session
 }
 ''', encoding="utf-8")
                     attempts = range(1, 4) if case == "repeated_publication_failure" else [1]
@@ -351,9 +346,7 @@ write_json_atomic(run/'run_config.json',config)
         owner_result.write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result", stage="complete",
             run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
             stopped_payload_receipt=stopped)), encoding="utf-8")
-        session = dict(role="artifact_workflow_capacity_session", status="active", artifact_root=str(artifacts),
-            lease_id=request["capacity_lease_id"], owner=request["capacity_lease_owner"],
-            protected_paths=[str(predecessor), str(successor.parent)])
+        session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
         pair = (first.transaction_directory / "transaction.json", owner_result)
         allowed = {first.cache_key, "B" * 64}
         handoff_plan = plan_pa_producer_handoffs([pair, pair], expected_cache_keys=allowed, artifact_root=artifacts)
@@ -368,15 +361,15 @@ write_json_atomic(run/'run_config.json',config)
             plan_pa_producer_handoffs([pair], expected_cache_keys={"B" * 64}, artifact_root=artifacts)
         with self.assertRaisesRegex(ValueError, "allowed keys differ"):
             freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-                expected_cache_keys={first.cache_key}, capacity_session=session)
+                expected_cache_keys={first.cache_key}, store_capacity=session)
         original_result = owner_result.read_bytes()
         owner_result.write_bytes(original_result + b"\n")
         with self.assertRaisesRegex(AssertionError, "byte count changed"):
-            freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, capacity_session=session)
+            freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, store_capacity=session)
         self.assertFalse((successor.parent / "inputs/pa_producer_handoffs").exists())
         owner_result.write_bytes(original_result)
         bound = freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-            expected_cache_keys=allowed, capacity_session=session)
+            expected_cache_keys=allowed, store_capacity=session)
         index = Path(bound["path"])
         mapping = json.loads(index.read_text(encoding="utf-8"))
         entry = mapping["entries"][first.cache_key]
@@ -384,14 +377,14 @@ write_json_atomic(run/'run_config.json',config)
         self.assertEqual({Path(row["path"]) for row in bound["frozen_input_records"]},
                          {path for path in index.parent.rglob("*") if path.is_file()})
         self.assertEqual(load_pa_producer_handoffs(index, successor.parent,
-            expected_cache_keys={"B" * 64}, capacity_session=session), {})
+            expected_cache_keys={"B" * 64}, store_capacity=session), {})
         self.assertEqual(Path(entry["owner_result"]["path"]).read_bytes(), owner_result.read_bytes())
-        selected = load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, capacity_session=session)
+        selected = load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
         self.assertFalse(selected[first.cache_key]["response_build_complete"])
         self.assertTrue(selected[first.cache_key]["has_sealed_inventory"])
-        with self.assertRaisesRegex(ValueError, "current workflow capacity session"):
+        with self.assertRaisesRegex(ValueError, "active Store stage"):
             load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key},
-                capacity_session={**session, "owner": "different-session"})
+                store_capacity={**session, "status": "stopped"})
         request_path = Path(entry["request"]["path"])
         frozen_request = json.loads(request_path.read_text(encoding="utf-8"))
         projection = Path(frozen_request["stopped_receipt"]["path"])
@@ -401,9 +394,9 @@ write_json_atomic(run/'run_config.json',config)
         entry["request"] = file_record(request_path)
         index.write_text(json.dumps(mapping), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "exact projection"):
-            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, capacity_session=session)
+            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
         with self.assertRaisesRegex(ValueError, "exact projection"):
-            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, capacity_session=session)
+            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, store_capacity=session)
 
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock
@@ -424,9 +417,7 @@ write_json_atomic(run/'run_config.json',config)
             stopped_payload_receipt=stopped)), encoding="utf-8")
         plan = plan_pa_producer_handoffs([(first.transaction_directory / "transaction.json", owner_result)],
             expected_cache_keys={first.cache_key}, artifact_root=artifacts)
-        session = dict(role="artifact_workflow_capacity_session", status="active", artifact_root=str(artifacts),
-            lease_id=request["capacity_lease_id"], owner=request["capacity_lease_owner"],
-            protected_paths=[str(predecessor), str(successor.parent)])
+        session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
         original = owner_result.read_bytes()
         def copy_after_source_changed(source, destination):
             if source == owner_result:
@@ -435,10 +426,10 @@ write_json_atomic(run/'run_config.json',config)
         with mock.patch("msplatform.execution.inputs.freeze_file", side_effect=copy_after_source_changed):
             with self.assertRaisesRegex(ValueError, "differs from its planned byte identity"):
                 freeze_pa_producer_handoffs(successor.parent, plan,
-                    expected_cache_keys={first.cache_key}, capacity_session=session)
+                    expected_cache_keys={first.cache_key}, store_capacity=session)
         self.assertFalse((successor.parent / "inputs/pa_producer_handoffs/handoffs.json").exists())
 
-    def test_detached_builder_reaches_first_native_with_real_capacity_and_cache(self):
+    def test_detached_builder_reaches_first_native_with_store_stage_and_cache(self):
         # Keep the frozen producer byte-identical. Only host admission is an
         # explicit software adapter; the outer test keeps its real GATE grant.
         # Python deliberately rejects SIMION's first argument, before any PA.
@@ -480,20 +471,17 @@ write_json_atomic(run/'run_config.json',config)
 param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Report)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 . (Join-Path $LiveRepo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-# A small, test-owned capacity ledger is real. Its admission decision is a
-# software fixture, independent of the developer machine's current free disk.
-function Invoke-ArtifactCapacityGate { return @{satisfied=$true;fixture_admission=$true} }
+# The test-owned Store stage authorizes this exact run. Native execution is an
+# explicit software adapter, independent of any legacy capacity ledger.
 $runId='20261029_010000__test__simion__detached-builder-boundary'
 $artifactRoot=Split-Path (Split-Path $ArtifactProject -Parent) -Parent
 $run=Join-Path $ArtifactProject ('runs/'+$runId)
-$session=Enter-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $LiveRepo `
- -ArtifactRoot $artifactRoot -RunDirectory $run -CommittedNewBytes 0 -Owner 'detached-builder-fixture'
 try{
  $package=New-RunPackage -Python $Python -RepoRoot $LiveRepo -ArtifactRoot $ArtifactProject `
   -RunId $runId -Project single_reflection_oa_tof_mass_analyzer -Mode detached_builder_fixture `
   -Software @('Python 3.11 software native substitute') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value $session -Depth 32
+ Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$ArtifactProject} -Depth 32
  # Aliases are scoped to this fixture process and survive the producer's
  # normal dot-sourcing without editing any frozen source file.
  function Enter-FixtureHost {param($Role,$Stage,$RunId)
@@ -512,13 +500,12 @@ try{
   & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $ArtifactProject `
    -RunId $runId -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
    -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
-   -CapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') `
+   -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') `
    -CompletionPath $completion -ContextSha256 ('a'*64) -DeferRunFinalization
  }catch{$failure=$_.Exception.Message}
  @{failure=$failure;completion=$completion;run=$run}|ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8
 }finally{
  Remove-Item Alias:Enter-HostExecutionLease,Alias:Update-HostResourceStage,Alias:Exit-HostResourceStage -ErrorAction SilentlyContinue
- $null=Exit-ArtifactWorkflowCapacitySession -Python $Python -RepoRoot $LiveRepo -Session $session
 }
 ''', encoding="utf-8")
             report = root / "report.json"
@@ -675,8 +662,8 @@ function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $R
                 runtime_receipt = run / "runtime.json"
                 runtime_receipt.write_text(json.dumps(receipt), encoding="utf-8")
                 session = run / "session.json"
-                session.write_text(json.dumps({"role": "artifact_workflow_capacity_session", "status": "active",
-                    "protected_paths": [str(run)]}), encoding="utf-8")
+                session.write_text(json.dumps({"role": "store_native_stage_capacity", "status": "active",
+                    "artifact_root": str(run.parents[1])}), encoding="utf-8")
                 marker = run / "native_started.txt"
                 code = ("from pathlib import Path\n" + f"Path({str(marker)!r}).write_text('started')\n"
                     + f"p=Path({str(pa)!r})\ntry:\n p.write_bytes(b'forbidden write')\n"
@@ -696,7 +683,7 @@ function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $R
 param($Repo,$Python,$Request,$Runtime,$Session,$Report)
 $ErrorActionPreference='Stop';$failure=$null
 try{& (Join-Path $Repo 'src/msplatform/backends/simion/resources/run_candidate_flight.ps1') `
- -ExecutionRequestPath $Request -RuntimeReceiptPath $Runtime -CapacitySessionPath $Session -PythonExe $Python -RepositoryRoot $Repo}
+ -ExecutionRequestPath $Request -RuntimeReceiptPath $Runtime -StoreCapacitySessionPath $Session -PythonExe $Python -RepositoryRoot $Repo}
 catch{$failure=$_.Exception.Message}
 @{error=$failure;guard_count=$global:MassSpectrometryImmutablePaSourceGuards.Count}|
  ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8

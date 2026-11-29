@@ -12,7 +12,7 @@ function New-NativeFastAdjustRuntimeFamily {
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedInventorySha256,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ExpectedOwner,
     [Parameter(Mandatory,ParameterSetName='Transaction')][string]$ProducerRunConfig,
-    [Parameter(Mandatory,ParameterSetName='Transaction')][string]$CapacitySessionPath,
+    [Parameter(ParameterSetName='Transaction')][string]$CapacitySessionPath,
     [Parameter(ParameterSetName='Transaction')][string]$StoreCapacitySessionPath,
     [Parameter(Mandatory)][string]$ReceiptName,
     [Parameter(Mandatory)][string]$RawName,
@@ -52,7 +52,9 @@ p=Path(sys.argv[1]); receipt=sys.argv[2]; raw_name=sys.argv[3]
 ids=tuple(int(value) for value in sys.argv[4].split(','))
 transaction_record=None
 if sys.argv[7]=='Transaction':
-    session=json.loads(Path(sys.argv[10]).read_text(encoding='utf-8-sig'))
+    session_path=sys.argv[11] or sys.argv[10]
+    session=json.loads(Path(session_path).read_text(encoding='utf-8-sig'))
+    store_session=bool(sys.argv[11])
     root=Path(session['artifact_root']).resolve(); cache=resolve_platform_artifact_path(root,'simion','pa_family_cache')
     candidate=json.loads(p.read_text(encoding='utf-8-sig'))
     producer=Path(sys.argv[9]).resolve(); run=producer.parent
@@ -61,22 +63,25 @@ if sys.argv[7]=='Transaction':
         selected,m=read_store_pa_family_transaction_by_key(ArtifactStore(store_root),sys.argv[5])
         assert selected==p and m==candidate, 'Store transaction must be the exact current builder record'
     else:
-        assert p.resolve()==cache/'.transactions'/sys.argv[5]/'transaction.json', 'transaction must be the governed cache owner record'
+        if store_session:
+            cache=p.parents[2]
+            assert cache.name=='pa_family_cache' and p.parent.name==sys.argv[5] and p.parent.parent.name=='.transactions', 'historical transaction path differs'
+        else:
+            assert p.resolve()==cache/'.transactions'/sys.argv[5]/'transaction.json', 'transaction must be the governed cache owner record'
         m=load_pa_family_cache_transaction(cache,sys.argv[5])
-    assert session['role']=='artifact_workflow_capacity_session' and session['status']=='active', 'transaction session is inactive'
+    if store_session:
+        assert session['role']=='store_native_stage_capacity' and session['status']=='active', 'Store transaction run protection is inactive'
+        assert run.is_relative_to(root), 'Store transaction run is outside its stage owner'
+    else:
+        assert session['role']=='artifact_workflow_capacity_session' and session['status']=='active', 'transaction session is inactive'
     assert m['owner']==sys.argv[8], 'transaction producer differs'
     if 'store_key' not in m:
         assert Path(m['producer']['run_config_path']).resolve()==producer, 'legacy transaction producer differs'
     assert m['status'] in {'building','prepared'} and m['files'] and m['inventory_sha256']==sys.argv[6], 'transaction inventory differs'
-    leases=load_capacity_protection_leases(root)['audit']
-    lease=next((row for row in leases if row['status']=='active' and row['lease_id']==session['lease_id'] and row['owner']==session['owner']),None)
-    assert lease and sys.argv[5].lower() in lease['protected_cache_keys'], 'transaction cache protection differs'
-    if sys.argv[11]:
-        store=json.loads(Path(sys.argv[11]).read_text(encoding='utf-8-sig'))
-        store_root=Path(store['artifact_root']).resolve()
-        assert store['role']=='store_native_stage_capacity' and store['status']=='active', 'Store transaction run protection is inactive'
-        assert run.is_relative_to(store_root), 'Store transaction run is outside its stage owner'
-    else:
+    if not store_session:
+        leases=load_capacity_protection_leases(root)['audit']
+        lease=next((row for row in leases if row['status']=='active' and row['lease_id']==session['lease_id'] and row['owner']==session['owner']),None)
+        assert lease and sys.argv[5].lower() in lease['protected_cache_keys'], 'transaction cache protection differs'
         assert path_is_protected(run,[Path(value) for value in lease['protected_paths']]), 'transaction workflow protection differs'
     transaction_record={'path':str(p),'inventory_sha256':m['inventory_sha256'],
         'owner':m['owner'],'producer':m.get('producer',{'run_config_path':str(producer)})}

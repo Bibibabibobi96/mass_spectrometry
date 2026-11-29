@@ -1,8 +1,7 @@
 param(
   [Parameter(Mandatory)][string]$ExecutionRequestPath,
   [Parameter(Mandatory)][string]$RuntimeReceiptPath,
-  [Parameter(Mandatory)][string]$CapacitySessionPath,
-  [string]$StoreCapacitySessionPath,
+  [Parameter(Mandatory)][string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$PythonExe,
   [Parameter(Mandatory)][string]$RepositoryRoot
 )
@@ -18,7 +17,6 @@ $hostContext = @{workspace=(Split-Path -Parent $RepositoryRoot);python_executabl
 . (Join-Path $RepositoryRoot 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
 $request=Get-Content -LiteralPath $ExecutionRequestPath -Raw|ConvertFrom-Json -Depth 50
 $runtime=Get-Content -LiteralPath $RuntimeReceiptPath -Raw|ConvertFrom-Json -Depth 80
-$session=Get-Content -LiteralPath $CapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
 if($request.schema_version-ne1-or$request.role-ne'oatof_candidate_flight_request'-or
   $runtime.schema_version-ne1-or$runtime.role-ne'oatof_simion_private_runtime'-or$runtime.status-ne'verified'-or
   $request.run_id-ne$runtime.run_id-or$request.context_sha256-ne$runtime.context_sha256-or
@@ -31,22 +29,11 @@ if([IO.Path]::GetFullPath([string]$request.cwd)-ne$runtimeDirectory-or
   @($request.argv|Where-Object{[string]$_-eq[string]$runtime.iob.path}).Count-ne1){
   throw 'Flight command must consume its exact verified workbench in its own directory.'
 }
-if($StoreCapacitySessionPath){
-  $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
-  $runRoot=[IO.Path]::GetFullPath((Split-Path -Parent -Path ([string]$runtime.output_directory)))
-  if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
-    -not $runRoot.StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
-    throw 'Flight requires the active Store stage protecting its exact run.'
-  }
-}else{
-  $protectedRuns=@($session.protected_paths|Where-Object{
-    [IO.Path]::GetFileName([string]$_)-eq[string]$request.run_id-and
-    $runtimeDirectory.StartsWith(([IO.Path]::GetFullPath([string]$_)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)
-  })
-  if($session.role-ne'artifact_workflow_capacity_session'-or$session.status-ne'active'-or$protectedRuns.Count-ne1){
-    throw 'Flight requires the existing capacity session protecting its exact run.'
-  }
-  $runRoot=[IO.Path]::GetFullPath([string]$protectedRuns[0])
+$storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
+$runRoot=[IO.Path]::GetFullPath((Split-Path -Parent -Path ([string]$runtime.output_directory)))
+if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
+  -not $runRoot.StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
+  throw 'Flight requires the active Store stage protecting its exact run.'
 }
 foreach($name in @('stdout','stderr','result_receipt')){
   $path=[IO.Path]::GetFullPath([string]$request.$name)
@@ -57,7 +44,6 @@ if(-not[string]::Equals((Get-FileHash -LiteralPath ([string]$request.executable)
   [string]$runtime.simion_executable_sha256,[StringComparison]::OrdinalIgnoreCase)){
   throw 'Flight executable differs from the frozen build identity.'
 }
-$null=Update-ArtifactWorkflowCapacitySession -Python $PythonExe -RepoRoot $RepositoryRoot -Session $session
 $lease=$null;$workerCompletion=$null;$hostRelease=$null;$failure=$null
 $guards=[Collections.Generic.List[string]]::new()
 $operationsStopped=$true

@@ -87,10 +87,11 @@ def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_
                 raise ValueError("PA producer handoff requires its predecessor manifest")
         sources[key] = source
     return dict(sources=list(sources.values()), source_records=list(records.values()),
-                protected_paths=[str(path) for path in sorted(protected)], declared_cache_keys=sorted(expected_cache_keys))
+                protected_paths=[str(path) for path in sorted(protected)], declared_cache_keys=sorted(expected_cache_keys),
+                artifact_root=str(artifact_root))
 
 
-def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys: set[str], capacity_session: dict) -> dict:
+def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys: set[str], store_capacity: dict) -> dict:
     """Validate frozen owner results and their exact public-receipt projections."""
     from msplatform.execution.retention import verify_record
 
@@ -113,9 +114,9 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                 raise ValueError("PA producer handoff evidence must remain in frozen inputs")
             verify_record(label, record)
         request = load_json(Path(records["request"]["path"]))
-        if (request.get("capacity_lease_id") != capacity_session["lease_id"]
-                or request.get("capacity_lease_owner") != capacity_session["owner"]):
-            raise ValueError("PA producer handoff must use the current workflow capacity session")
+        if (store_capacity.get("role") != "store_native_stage_capacity" or store_capacity.get("status") != "active"
+                or not run_root.is_relative_to(Path(store_capacity.get("artifact_root", "")).resolve())):
+            raise ValueError("PA producer handoff must use the active Store stage protecting this run")
         evidence = {}
         for name in ("transaction_record", "predecessor_manifest", "stopped_receipt"):
             record = request[name]
@@ -134,8 +135,6 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                 or owner_result.get("stopped_payload_receipt") != evidence["stopped_receipt"]
                 or evidence["transaction_record"]["cache_key"] != key):
             raise ValueError("PA stopped receipt is not the exact projection of the frozen public owner result")
-        if str(predecessor) not in capacity_session["protected_paths"]:
-            raise ValueError("PA predecessor must be protected by the current workflow session")
         build_complete = False
         original_completion = None
         if proof := entry.get("build_completion"):
@@ -233,7 +232,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
 
 
 def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_cache_keys: set[str],
-                                capacity_session: dict, store_capacity: dict | None = None) -> dict:
+                                store_capacity: dict) -> dict:
     """Freeze explicit transaction/result pairs; retain raw Result provenance."""
     from msplatform.execution.inputs import freeze_file
     from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -246,19 +245,13 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
     for record in handoff_plan["source_records"]:
         verify_record("planned PA producer handoff input", record)
     sources = handoff_plan["sources"]
-    if (capacity_session.get("role") != "artifact_workflow_capacity_session" or capacity_session.get("status") != "active"
-            or not sources):
-        raise ValueError("PA handoff freezing requires the admitted native source session")
-    if store_capacity is None:
-        if str(run_root) not in capacity_session["protected_paths"]:
-            raise ValueError("PA handoff freezing requires run protection by the current capacity session")
-    elif (store_capacity.get("role") != "store_native_stage_capacity" or store_capacity.get("status") != "active"
-          or not run_root.is_relative_to(Path(store_capacity["artifact_root"]).resolve())):
+    if (store_capacity.get("role") != "store_native_stage_capacity" or store_capacity.get("status") != "active"
+            or not sources or not run_root.is_relative_to(Path(store_capacity["artifact_root"]).resolve())):
         raise ValueError("PA handoff freezing requires the active Store stage protecting this exact run")
     destination = run_root / "inputs/pa_producer_handoffs"
     destination.mkdir()
     entries, frozen_records = {}, []
-    artifact_root = Path(capacity_session["artifact_root"]).resolve(strict=True)
+    artifact_root = Path(handoff_plan["artifact_root"]).resolve(strict=True)
     for source in sources:
         if set(source) != {"transaction_path", "owner_result_path"}:
             raise ValueError("PA handoff requires explicit transaction and public owner-result paths")
@@ -279,8 +272,7 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
         request = dict(schema_version=1,
             transaction_record=freeze_file(transaction_path, folder / "transaction.json"),
             predecessor_manifest=freeze_file(predecessor / "run_manifest.json", folder / "predecessor_manifest.json"),
-            stopped_receipt=file_record(stopped_path), capacity_lease_id=capacity_session["lease_id"],
-            capacity_lease_owner=capacity_session["owner"])
+            stopped_receipt=file_record(stopped_path))
         planned = {Path(record["path"]).resolve(): record for record in handoff_plan["source_records"]}
         for record in (owner_result, request["transaction_record"], request["predecessor_manifest"]):
             original = planned[Path(record["source_path"]).resolve()]
@@ -317,7 +309,7 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
     path = destination / "handoffs.json"
     write_json_atomic(path, dict(schema_version=1, role="oatof_pa_producer_handoffs", run_id=run_root.name,
                                 declared_cache_keys=sorted(expected_cache_keys), entries=entries))
-    load_pa_producer_handoffs(path, run_root, expected_cache_keys=expected_cache_keys, capacity_session=capacity_session)
+    load_pa_producer_handoffs(path, run_root, expected_cache_keys=expected_cache_keys, store_capacity=store_capacity)
     record = file_record(path)
     return {**record, "frozen_input_records": [*frozen_records, record]}
 

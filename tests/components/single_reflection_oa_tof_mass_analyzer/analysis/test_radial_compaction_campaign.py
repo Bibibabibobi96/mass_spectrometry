@@ -153,15 +153,6 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                     {"source_id": analysis_id, "source_sha256": analysis_digest, "sha256": analysis_digest,
                      "bytes": analysis_target.stat().st_size}]}
 
-        @contextmanager
-        def protection(session, request, store, *, owner_prefix):
-            path = session.log_dir / "legacy_capacity_session.json"
-            radial._write_json(path, {"schema_version": 1, "role": "artifact_workflow_capacity_session",
-                "status": "active", "lease_id": "software-fixture", "artifact_root": str(root),
-                "owner": "software-owner", "protected_paths": [str(session.artifact_run_dir),
-                    *request["capacity"]["protected_paths"]]})
-            yield path, {}
-
         def build(case, **kwargs):
             if case.get("build_complete"):
                 return
@@ -236,7 +227,6 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "_verify_authorities": {"return_value": (reference_summary, reference_particles)},
                 "freeze_candidate_source_closure": {"side_effect": freeze},
                 "_prepare_execution_request": {"side_effect": request},
-                "legacy_native_protection": {"side_effect": protection},
                 "_run_guarded_flight": {"side_effect": fly},
                 "prepare": {},
                 "_build_case": {"side_effect": build},
@@ -328,9 +318,9 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                     "protected_paths": [str(root / "prior"), str(root / "verification")], "declared_cache_keys": []}
             frozen_records = []
 
-            def freeze(run, actual_plan, *, expected_cache_keys, capacity_session, store_capacity=None):
+            def freeze(run, actual_plan, *, expected_cache_keys, store_capacity):
                 self.assertEqual(actual_plan, plan)
-                self.assertTrue(set(plan["protected_paths"]) <= set(capacity_session["protected_paths"]))
+                self.assertEqual(store_capacity["role"], "store_native_stage_capacity")
                 self.assertEqual(expected_cache_keys, set(control["owner_requests"][-1]["payload"]["protected_cache_keys"]))
                 # Explicit shared-helper seam: only its file records are consumed here.
                 frozen_records.clear()
@@ -527,7 +517,7 @@ def run(case_root, run_id, context, managed):
     before=str(radial.PYTHON)
     assert str(radial.PYTHON)==str(Path(sys.executable).resolve()), 'fixture did not start from the selected Python'
     case={'case_root':case_root,'simion_dir':case_root/'simion','case_id':case_root.name,
-          'run_id':run_id,'context_sha256':context,'capacity_session_path':case_root.parents[1]/'session.json',
+          'run_id':run_id,'context_sha256':context,'store_capacity_session_path':case_root.parents[1]/'session.json',
           '_resource_release_id':'software-pool'}
     captured=[]
     def observe(command, **kwargs):
@@ -1133,7 +1123,7 @@ def run(case_root, run_id, context, managed):
                 case_root = root / "cases/shield260"
                 case = {"case_root": case_root, "simion_dir": case_root / "simion",
                         "case_id": "shield260", "run_id": root.name, "context_sha256": "A" * 64,
-                        "capacity_session_path": root / "session.json", "_resource_release_id": "flight:0:actual"}
+                        "store_capacity_session_path": root / "session.json", "_resource_release_id": "flight:0:actual"}
                 radial._write_json(root / "closure.json", {})
                 radial._write_json(root / "run_config.json", {"inputs": {"execution_source_closure": str(root / "closure.json")}})
                 receipt = {"schema_version": 1, "role": "oatof_candidate_flight_process_result",
@@ -1392,7 +1382,7 @@ def run(case_root, run_id, context, managed):
             case = {"case_id": "case", "case_root": case_root, "simion_dir": simion,
                     "baseline_path": case_root / "baseline.json", "resolved_path": case_root / "resolved.json",
                     "text_dir": case_root / "text", "context_sha256": "A" * 64,
-                    "capacity_session_path": root / "session.json", "component_plan_path": root / "inputs/plan.json"}
+                    "store_capacity_session_path": root / "session.json", "component_plan_path": root / "inputs/plan.json"}
             build = {"schema_version": 1, "role": "oatof_component_build_completion",
                      "run_id": "20261028_120000__test__simion__radial-build", "context_sha256": "A" * 64,
                      "operations": [{"operation_id": "build", "observation": {"exit_confirmed": True, "returncode": 0},
@@ -1403,7 +1393,7 @@ def run(case_root, run_id, context, managed):
                                    seed=17, run_id="20261028_120000__test__simion__radial-build", particle_count=100)
                 command = run.call_args.args[0]
                 for option, value in (("-ComponentPlanPath", case["component_plan_path"]),
-                                      ("-CapacitySessionPath", case["capacity_session_path"]),
+                                      ("-StoreCapacitySessionPath", case["store_capacity_session_path"]),
                                       ("-ParticleCount", 100)):
                     self.assertEqual(command[command.index(option) + 1], str(value))
                 self.assertEqual(command[command.index("-File") + 1], str(root / "frozen" / source_id))

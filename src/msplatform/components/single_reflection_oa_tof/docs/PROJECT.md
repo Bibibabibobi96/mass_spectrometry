@@ -102,7 +102,7 @@ and frozen-import tests (3), the real geometry `--check`, Ruff and development
 checks passed. No dependency installation, commercial native process, complete
 OA suite or full repository gate was run.
 
-Candidate PA construction now publishes cacheable component families and detached responses to the workspace-level `artifact_store/oa_candidate` ArtifactStore. `build_formal_delivery.ps1` uses Store probe/advance and pinned schema-3 assets; its existing candidate run/capacity owner, native build verification, producer handoff evidence, and private Fast Adjust assembly remain unchanged. Producer handoffs accept either the exact Store journal or the precise legacy transaction path, and prepared Store verification is rebound through the frozen predecessor manifest. Field audit and native response runtime consume copied Store evidence under exact asset validation; legacy generation readers remain versioned historical paths. Direct verification passed 145 PA-cache, eight managed Candidate PA, 58 radial campaign, and nine runtime/formal-layout tests. No commercial solver or scientific qualification follows. `field_worker.py` retains the only four legacy PA transaction writers for its provider owner's immediate follow-up.
+Candidate PA construction now publishes cacheable component families and detached responses to the workspace-level `artifact_store/oa_candidate` ArtifactStore. `build_formal_delivery.ps1` uses Store probe/advance and pinned schema-3 assets; its active Store stage authorizes the exact candidate run, while native build verification, producer handoff evidence, and private Fast Adjust assembly remain unchanged. Producer handoffs accept either the exact Store journal or the precise legacy transaction path, and prepared Store verification is rebound through the frozen predecessor manifest. Field audit and native response runtime consume copied Store evidence under exact asset validation; legacy generation readers remain versioned historical paths. Direct verification passed 145 PA-cache, eight managed Candidate PA, 58 radial campaign, and nine runtime/formal-layout tests. No commercial solver or scientific qualification follows. `field_worker.py` retains the only four legacy PA transaction writers for its provider owner's immediate follow-up.
 
 ## Installed component PA-plan owner
 
@@ -1744,3 +1744,25 @@ detector 半径修改只进入下游作者。该纯投影不构造 Study，不�
 数值或求解器；旧 Candidate 全控制器尚未因此退役。对应 Study 物理检查只验证两份
 组件作者及每个电极的开启工作点；off、pulse、clock、release、numerics 均明确未验证，
 不能将该检查当作原完整实验等价。3 项组件、工作点及物理更改测试通过。
+
+## Candidate／radial 退出旧容量来源保护桥
+
+Candidate 与 radial 的新生产请求不再运输 `legacy_artifact_root`，也不再创建或释放
+`legacy_capacity_session.json`。Store ready 来源在整个科学消费和外层发布期间持有 verified claim，
+failed 来源沿用 stopped-writer evidence guard；历史外部 run 则由其终态 manifest 绑定 config、
+本地 inputs／outputs 的精确只读文件句柄，缺件或字节改变均失败关闭，原资产不复制、不改写，
+也不运行旧 GC。PA producer handoff 的冻结 request 不再伪造旧 lease 授权，而是核验当前 Store
+stage；Fast Adjust 的 Store 事务分支只改变这项准入，既有 PA 字节、原生验证、电压投影和
+receipt 保持不变。其他调用方的旧 Fast Adjust 事务校验未扩大为本工作流依赖。
+
+原有 Candidate／radial 容量预算、PA／MPH／IOB 科学输入、原生 argv、writer completion、失败恢复和
+父产物只读边界保持。本次验证使用明确软件／惰性原生夹具，未启动商业 SIMION、COMSOL 或
+SolidWorks，不授予真实 PA、Fly、CAD、整机或科学资格。
+
+独立 worktree 软件验证为 Candidate 82 项（2253.362 秒）、radial 56 项（445.919 秒）、
+managed Candidate PA 8 项（248.599 秒）、host resource／Fast Adjust 9 项（40.863 秒），
+共 155 个 parent tests；最新 detached-builder 单项另复验通过（22.293 秒）。四份修改的
+PowerShell AST 解析、定向 Ruff、`git diff --check` 和文档 StructureOnly（323 Markdown、0 错误）
+均通过。规范 CLOC 2.10 相对 `71df416f`：total 614591→614518（-73），production
+302681→302628（-53），tests 311910→311890（-20）；PowerShell -24、Python -49，
+其余语言均为 0。早期旧参数夹具错误及已取消的过期测试进程不计入通过证据。

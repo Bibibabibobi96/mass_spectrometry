@@ -10,7 +10,7 @@ param(
   [Parameter(Mandatory = $true)][string]$AnalyzerScript,
   [Parameter(Mandatory = $true)][string]$ResolvedContractPath,
   [Parameter(Mandatory)][string]$RuntimeReceiptPath,
-  [Parameter(Mandatory)][string]$CapacitySessionPath,
+  [Parameter(Mandatory)][string]$StoreCapacitySessionPath,
   [Parameter(Mandatory)][string]$CompletionPath,
   [Parameter(Mandatory)][string]$ContextSha256,
   [Parameter(Mandatory)][string]$RunId,
@@ -66,7 +66,7 @@ Write-RunJson -Path $flightRequestPath -Value @{
   warning_seconds=1800;context_sha256=$ContextSha256;run_id=$RunId;case_id='design_candidate';mode='native'
 }
 & (Join-Path $PSScriptRoot 'run_candidate_flight.ps1') -ExecutionRequestPath $flightRequestPath `
-  -RuntimeReceiptPath $RuntimeReceiptPath -CapacitySessionPath $CapacitySessionPath -PythonExe $PythonExe -RepositoryRoot $repoRoot
+  -RuntimeReceiptPath $RuntimeReceiptPath -StoreCapacitySessionPath $StoreCapacitySessionPath -PythonExe $PythonExe -RepositoryRoot $repoRoot
 
 $diagnostics = & $analyzer -Log $LogPath -IonFile $ion -Mode 'candidate_n100_transport' `
   -Distribution 'fixedN100' -DetectorRadiusMm $DetectorRadiusMm -ParticleCsv $ParticleCsv
