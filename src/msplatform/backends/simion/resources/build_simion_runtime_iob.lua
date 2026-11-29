@@ -8,6 +8,7 @@ local implicit_pa_path = iob_path:gsub('%.[iI][oO][bB]$', '.pa0')
 assert(implicit_pa_path ~= iob_path, 'runtime IOB must use the .iob extension')
 -- A reusable IOB must retain its producer-owned PA after a short run alias is removed.
 local pa_path = arg[4] or implicit_pa_path
+local pa_load_path = arg[5] or pa_path
 local program_output = iob_path:gsub('%.[iI][oO][bB]$', '.lua')
 local fly2_output = iob_path:gsub('%.[iI][oO][bB]$', '.fly2')
 
@@ -37,7 +38,8 @@ local transform = {
   instance.x, instance.y, instance.z,
   instance.az, instance.el, instance.rt, instance.scale,
 }
-instance.pa:load(pa_path)
+instance.pa:load(pa_load_path)
+instance.pa.filename=pa_path
 instance:_debug_update_size()
 instance.x, instance.y, instance.z = transform[1], transform[2], transform[3]
 instance.az, instance.el, instance.rt, instance.scale =

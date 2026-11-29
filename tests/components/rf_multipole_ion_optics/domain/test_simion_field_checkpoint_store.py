@@ -100,6 +100,9 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
     def test_store_only_contract_and_explicit_native_opt_in(self):
         source = (REPO / "src/msplatform/workflows/rf_field_checkpoint_smoke.py").read_text(encoding="utf-8")
         worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
+        runtime_builder = self.real_resource("build_simion_runtime_iob.lua").read_text(encoding="utf-8")
+        self.assertIn("pa_load_path = arg[5] or pa_path", runtime_builder)
+        self.assertIn("instance.pa.filename=pa_path", runtime_builder)
         for owner in LEGACY_OWNERS:
             self.assertNotIn(owner, source)
             self.assertNotIn(owner, worker)

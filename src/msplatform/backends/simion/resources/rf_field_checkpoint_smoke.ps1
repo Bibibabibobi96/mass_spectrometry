@@ -17,7 +17,7 @@ $solver=Join-Path $run 'simion';$nativeSolver=Join-Path $working 'simion';$input
 $resultDir=Join-Path $run 'results';$logDir=Join-Path $run 'logs'
 New-Item -ItemType Directory -Force -Path $solver,$inputDir,$resultDir,$logDir|Out-Null
 $operations=[Collections.Generic.List[object]]::new()
-$guard=$null
+$guard=$null;$sourceAlias=$null
 function Invoke-FixtureNative([string]$Name,[string[]]$Arguments,[hashtable]$Environment=@{}){
  $null=Invoke-RfSimionPreparationProcess -Name $Name -SimionExe $SimionExe -ArgumentList $Arguments `
   -CandidateDir $nativeSolver -RunDir $run -Stdout (Join-Path $logDir ($Name+'.log')) `
@@ -119,7 +119,9 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $config.inputs.producer_program=$buildProgram
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $seed=New-RfSimionLayoutSeedCompanion -IobPath $activeIob -SeedPaPath $layout.placeholder_pa0
-  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,(Join-Path $working 'inputs/producer_program.lua'),(Join-Path $working 'inputs/consumer_particles.fly2'),[string]$plan.controller_path)
+  $sourceAlias=New-RunExecutionAlias -TargetDirectory $producer -ExecutionRoot (Join-Path $Evidence 'source_aliases')
+  $nativeController=Join-Path $sourceAlias.execution_alias 'simion/quad_monolithic.pa0'
+  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,(Join-Path $working 'inputs/producer_program.lua'),(Join-Path $working 'inputs/consumer_particles.fly2'),$nativeController)
   $build=@($operations|Where-Object operation_id -eq build_runtime_iob)[-1]
   Remove-RfSimionLayoutSeedCompanion -Companion $seed -BuildObservation $build.observation
   Inspect-FixtureIob $nativeActiveIob
@@ -162,6 +164,8 @@ program:close()
   $flyLog=Join-Path $logDir 'fly.log'
   & $Python -c 'import re,sys;from pathlib import Path;from msplatform.analysis.native_completion import require_one_fly_completion;text=Path(sys.argv[1]).read_text(encoding="utf-8-sig");assert require_one_fly_completion(text.splitlines()).splats==1;hit=re.search(r"CHECKPOINT_PARTICLE_TERMINAL id=1 tof_us=([0-9.eE+-]+)",text);assert hit and float(hit.group(1))>0' $flyLog
   if($LASTEXITCODE-ne0-or(Get-Content $flyLog -Raw)-notmatch'CHECKPOINT_PARTICLE_STARTED id=1'){throw 'Native N1 Fly completion/Program evidence missing.'}
+  $persistProgram=[IO.Path]::ChangeExtension($nativeActiveIob,'.lua');$persistFly=[IO.Path]::ChangeExtension($nativeActiveIob,'.fly2')
+  Invoke-FixtureNative persist_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,$persistProgram,$persistFly,[string]$plan.controller_path,$nativeController)
   if(@($operations|Where-Object operation_id -eq refine).Count){throw 'Checkpoint reuse performed Refine.'}
   if([Convert]::ToBase64String($parentBytes)-cne[Convert]::ToBase64String([IO.File]::ReadAllBytes($parentManifest))){throw 'Consumption changed parent terminal manifest bytes.'}
   $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage='consumer_complete';refine_count=0;producer_refine_count=1;source_run=$producer;particle_count=1;exploration=$true;scientific_qualification=$false;parent_manifest_bytes_unchanged=$true;original_iob_reused=$false;child_layout_reason='different native-position source, diagnostic Program and 0.01 us timestep cap';pa_write_blocked=$true;native_fly_executed=$true;native_evidence='actual_simion_processes'}
@@ -172,5 +176,6 @@ program:close()
  Save-FixtureFacts
  throw
 }finally{
+ if($null-ne$sourceAlias){Remove-RunExecutionAlias -ExecutionAlias $sourceAlias.execution_alias -TargetDirectory $producer;$sourceAlias=$null}
  if($null-ne$guard){Close-RfSimionFieldCheckpointGuard -Context $guard}
 }
