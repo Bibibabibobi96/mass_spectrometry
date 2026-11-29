@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.execution import artifact_capacity_maintenance as capacity
 from msplatform.execution.gui_source_protection import current_gui_source_retention
 
 
@@ -44,30 +43,20 @@ with tempfile.TemporaryDirectory() as temporary:
             capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_new_gui_receipt_is_visible_to_each_owner_decision(self) -> None:
+    def test_current_gui_receipt_protects_explicit_source_run(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             run = root / "projects/p/runs/source"
             run.mkdir(parents=True)
             (run / "run_manifest.json").write_text('{"status":"checkpoint"}', encoding="utf-8")
-            ledger = {"objects": [{"path": "projects/p/runs/source", "status": "writing",
-                "bytes": 1, "owner": "p", "recovery_reason": "run_manifest_not_terminal"}]}
-            leases = {"protected_paths": set(), "protected_cache_keys": set()}
-
-            def classification() -> str:
-                return capacity._historical_closure_summary(root, ledger, leases)[0]["classification"]
-
             self.assertFalse(current_gui_source_retention(root, run))
-            self.assertEqual(classification(), "workflow_checkpoint_requires_owner_decision")
             review = root / "projects/p/reviews/current_gui"
             review.mkdir(parents=True)
             receipt = review / "inspection_receipt.json"
             receipt.write_text(json.dumps({"status": "ready", "source_run": "source"}), encoding="utf-8")
             self.assertTrue(current_gui_source_retention(root, run))
-            self.assertEqual(classification(), "normal_managed_retention")
             receipt.unlink()
             self.assertFalse(current_gui_source_retention(root, run))
-            self.assertEqual(classification(), "workflow_checkpoint_requires_owner_decision")
 
 
 if __name__ == "__main__":

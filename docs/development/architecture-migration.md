@@ -622,7 +622,9 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 `4dd3f9e8` 在旧 reconcile 测试文件退役前，先将仍适用于历史收据验证的4项 capacity-protection 只读合同独立保存：create/renew/delete 与 reader 的锁线性化、缺席根不创建锁、缺席读取与并发创建、损坏／未知文件失败关闭。新模块4/4 PASS（0.181s），Ruff／diff PASS；旧文件本检查点尚未删除，因此 CLOC 2.10 `2ce743e6→4dd3f9e8` 暂时 tests files +1、code +174，production不变，见 `capacity-protection-read-cloc.log`。后续 maintenance 删除旧文件即消除临时重复，不把旧writer测试保留冒充当前Store覆盖。
 
-`8634a332` 将 OA managed-candidate PA driver 夹具改为真实 `owner.run_managed_stage`／ArtifactStore runs，绑定 Store roots、capacity evidence、completion 与 generated-file retention，并以 Store-result receipt projection 保留 repeated-handoff 的原始build proof；不恢复旧run-package owner。PA历史只读与Store driver完整相邻回归96/96 PASS（371.876s；含OA PA 8项、MR corridor freeze/plan、PA cache/layout/operating cache及native runtime support），日志 `pa-history-store-drivers-main-8634a332.log`。这是软件fixture证据，不是SIMION native Fly。
+`8634a332` 将 OA managed-candidate PA driver 夹具改为真实 `owner.run_managed_stage`／ArtifactStore runs，绑定 Store roots、capacity evidence、completion 与 generated-file retention，并以 Store-result receipt projection 保留 repeated-handoff 的原始build proof；不恢复旧run-package owner。PA历史只读与Store driver完整相邻回归96/96 PASS（371.876s；含OA PA 8项、MR corridor freeze/plan、PA cache/layout/operating cache及native runtime support），日志 `pa-history-store-drivers-main-8634a332.log`。CLOC 2.10 `47c893f7→8634a332` total/tests code +52、production不变、unclassified=0，见 `oa-pa-store-driver-cloc.log`。这是软件fixture证据，不是SIMION native Fly。
+
+`3f46cac6` 后将仍被 solver-review 使用的 GUI receipt→显式source-run保护从旧 maintenance 分类测试中拆出；保留无回执拒绝、ready回执保护和删除回执后恢复拒绝，删除的仅是旧closure-classification断言。定向2/2 PASS（0.181s），Ruff／diff PASS；CLOC 2.10 `3f46cac6→WORKTREE` total/tests code -9、production不变、unclassified=0，见 `gui-source-protection-cloc.log`。后续删除旧 maintenance 不得连同这项有效只读保护覆盖一起删除。
 
 ### C7 最小 native 验收输入盘点（未执行）
 
