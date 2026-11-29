@@ -39,7 +39,9 @@ local transform = {
   instance.az, instance.el, instance.rt, instance.scale,
 }
 instance.pa:load(pa_load_path)
-instance.pa.filename=pa_path
+instance.pa.path=pa_path
+local function normalized_path(value) return tostring(value):gsub('\\','/'):lower() end
+assert(normalized_path(instance.pa.path)==normalized_path(pa_path),'runtime PA persistent path differs')
 instance:_debug_update_size()
 instance.x, instance.y, instance.z = transform[1], transform[2], transform[3]
 instance.az, instance.el, instance.rt, instance.scale =

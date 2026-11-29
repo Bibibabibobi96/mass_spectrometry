@@ -102,7 +102,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
         worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
         runtime_builder = self.real_resource("build_simion_runtime_iob.lua").read_text(encoding="utf-8")
         self.assertIn("pa_load_path = arg[5] or pa_path", runtime_builder)
-        self.assertIn("instance.pa.filename=pa_path", runtime_builder)
+        self.assertIn("instance.pa.path=pa_path", runtime_builder)
         for owner in LEGACY_OWNERS:
             self.assertNotIn(owner, source)
             self.assertNotIn(owner, worker)
