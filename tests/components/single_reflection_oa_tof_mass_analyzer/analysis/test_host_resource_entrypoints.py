@@ -139,12 +139,7 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
                 MASS_SPECTROMETRY_ARTIFACT_ROOT=str(root/"artifacts"),
                 MASS_SPECTROMETRY_EXECUTION_ROOT=str(root/"execution"),
                 MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root/"host.sqlite3"))
-            science = root / "science"
-            (science / "config").mkdir(parents=True)
-            if installed == "src/msplatform/backends/simion/resources/run_parameterized_geometry_smoke.ps1":
-                arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"),
-                             "-ScienceRoot", str(science), *arguments]
-            elif installed == "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1":
+            if installed == "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1":
                 arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"), *arguments]
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(target), *arguments],
@@ -175,16 +170,6 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
                 self.assertIn("oatof_lifecycle_preflight.ps1", output)
                 stage = "prepare"
                 self.assertIn(f"TEST_LEASE_STAGE={stage}", output)
-
-    def test_standalone_geometry_smoke_prepares_light_and_releases_on_failure(self) -> None:
-        output = self.run_failure(
-            "simion/workbench/run_parameterized_geometry_smoke.ps1",
-            ["-RunId", "20261119_000000__test__simion__fixture"],
-        )
-        self.assertIn("resolved_geometry.json", output)
-        self.assertIn("TEST_LEASE_STAGE=prepare", output)
-        self.assertEqual(output.count("TEST_LEASE_ENTER=SIMION"), 1, output)
-        self.assertEqual(output.count("TEST_LEASE_EXIT=SIMION"), 1, output)
 
     def test_deep_lua_transport_uses_frozen_root_and_preserves_unknown_writer(self) -> None:
         script = r"""
@@ -301,8 +286,7 @@ foreach($fail in @($false,$true)) {
 }
 'BUILDER_STAGES=PASS'
 """
-        for name, function in (("run_parameterized_geometry_smoke.ps1", "Invoke-Builder"),
-                               ("build_formal_delivery.ps1", "Invoke-SimionLua")):
+        for name, function in (("build_formal_delivery.ps1", "Invoke-SimionLua"),):
             with self.subTest(builder=name), tempfile.TemporaryDirectory() as directory:
                 environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / name),
                                    OA_TEST_FUNCTION=function, TEMP=directory)
@@ -352,13 +336,11 @@ foreach($nested in @($false,$true)) {
                 self.assertIn("HANDOFF=PASS", result.stdout)
 
     def test_direct_flights_have_stage_boundaries_and_builder_marks_real_refine(self) -> None:
-        for relative in ("simion/workbench/run_parameterized_geometry_smoke.ps1",):
-            with self.subTest(entry=relative):
-                source = (PROJECT.parents[3] / _entry_relative(relative)).read_text(encoding="utf-8")
-                flight = source.index("= Start-Process -FilePath $SimionExe")
-                self.assertLess(source.index("Update-HostResourceStage -Lease $hostExecutionLease -Stage flight"), flight)
-                self.assertGreater(source.index("Update-HostResourceStage -Lease $hostExecutionLease -Stage postprocess"), flight)
-                self.assertNotIn("Enter-HostExecutionLease -Role $hostRole -Stage pa_prepare", source)
+        smoke = (PROJECT.parents[3] / "src/msplatform/workflows/parameterized_geometry_smoke.py").read_text(encoding="utf-8")
+        self.assertIn('role="SIMION", stage="pa_refine"', smoke)
+        self.assertIn('role="SIMION", stage="flight"', smoke)
+        self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
+        self.assertNotIn("Start-Process", smoke)
         builder = (PROJECT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1").read_text(encoding="utf-8")
         for name in ("build_two_zone_pa.lua", "build_reflectron_variant.lua",
                      "build_flight_tube_variant.lua", "build_detector_variant.lua"):

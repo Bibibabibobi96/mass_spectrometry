@@ -9,7 +9,10 @@ param(
   [string]$CandidateModelPath,
   [string]$CandidateContractPath,
   [string]$CandidateCadAssemblyPath,
-  [string]$CandidateCadReportPath
+  [string]$CandidateCadReportPath,
+  [string]$StoreRoot = '',
+  [string]$HostContextPath = '',
+  [int64]$SmokeReserveBytes = 0
 )
 
 Set-StrictMode -Version Latest
@@ -98,15 +101,21 @@ if ($SelectedTestModules.Count) {
 
 if ($Level -eq 'Candidate') {
   if ($CandidateTarget -eq 'SIMION') {
+    if (-not $StoreRoot -or -not $HostContextPath -or $SmokeReserveBytes -le 0) {
+      throw 'Candidate SIMION geometry requires explicit StoreRoot, HostContextPath and positive SmokeReserveBytes.'
+    }
+    $storeRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StoreRoot)
+    $hostContextPath = (Resolve-Path -LiteralPath $HostContextPath).Path
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $runId = "${stamp}__gate__simion__native-ideal-grid__smoke"
-    $output = Join-Path $componentArtifactRoot "runs\$runId\simion"
     # Standalone orchestration yields to the child lifecycle; inherited grants stay owned by the parent.
     if ($null -ne $hostExecutionLease -and -not $hostExecutionLease.inherited) {
       Exit-HostExecutionLease -Lease $hostExecutionLease
       $hostExecutionLease = $null
     }
-    & (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/run_parameterized_geometry_smoke.ps1') -SimionExe $SimionExe -OutputDir $output -RunId $runId
+    & $python -I -B -m msplatform.workflows.parameterized_geometry_smoke `
+      --artifact-project-root $componentArtifactRoot --science-root $projectRoot --store-root $storeRoot `
+      --host-context $hostContextPath --run-id $runId --simion-exe $SimionExe --reserve-bytes $SmokeReserveBytes
     if ($LASTEXITCODE -ne 0) { throw 'Candidate SIMION geometry build failed.' }
     if ($null -eq $hostExecutionLease) {
       $hostExecutionLease = Enter-HostExecutionLease -Role $hostRole -Stage prepare

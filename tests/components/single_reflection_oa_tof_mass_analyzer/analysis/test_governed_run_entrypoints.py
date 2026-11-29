@@ -23,7 +23,6 @@ class GovernedRunEntrypointTests(unittest.TestCase):
         public_entries = (
             "workflows/cross_solver_diagnostics/run_cross_solver_diagnostics.ps1",
             "workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1",
-            "simion/workbench/run_parameterized_geometry_smoke.ps1",
             "simion/workbench/run_ideal_field_diagnostic.ps1",
         )
         for relative in public_entries:

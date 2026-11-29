@@ -52,6 +52,8 @@ installed-path探针直接验证`store_execution`和radial Store入口；已删�
 
 2026-11-29：区域Ez sweep不再保留旧legacy owner，也不强行投影到split-OA/TOF Recipe。`field_idealization_sweep`直接在Store中执行原selector、共享ION母群、逐case原生argv和detector-census分析；`historical_field_diagnostic`继续拥有成功封存来源的只读重分析。旧独立PowerShell package/capacity/finalization入口及无生产消费者的diagnostic staging API已删除，selector测试直接调用Python校验。软件fixture覆盖成功、原生失败、发布恢复、Formal/历史源保护及正常→历史闭环；未运行商业SIMION。
 
+2026-11-29：参数化OA几何与理想栅穿越smoke改由`msplatform.workflows.parameterized_geometry_smoke`经显式ArtifactStore和ExecutionContext执行。公开`oatof_verify`运输Store根、HostContext和预算；科学owner复用当前安装Lua/GEM与PA-family validator，保留两组件构建、两项family校验、raw审计、IOB构建、单粒子Fly的原argv、网格、receipt、TRACE计数及compact保留。旧`run_parameterized_geometry_smoke.ps1`及其手工三件套/容量/收尾已实际删除，无转发壳。Store恢复只重放stage和外层发布。4项Store行为测试及原入口/根8项测试通过，覆盖7操作、缺件、篡改、恢复、父字节不变和零原生重放；均为惰性原生软件夹具，未运行商业SIMION，不授予几何、原生或Formal资格。
+
 The Candidate source closure now names only the canonical host lease and process
 resources, replacing the two retired `common` PowerShell adapters. Its nine real
 host/freezer entrypoint regressions passed in 28.144 seconds, including bound

@@ -9,7 +9,8 @@
 
 - 文本入口：`../simion/workbench/formal/oatof_ideal_grounded.lua/.fly2`
 - 交付构建：`../simion/workbench/build_formal_delivery.ps1`
-- 参数化几何Candidate门禁：`../simion/workbench/run_parameterized_geometry_smoke.ps1`
+- 参数化几何Candidate门禁：公开`oatof_verify.ps1 -Level Candidate -CandidateTarget SIMION`，科学owner为
+  `msplatform.workflows.parameterized_geometry_smoke`（显式Store/HostContext/预算）
 - 径向压缩与环数补偿：`../workflows/radial_compaction/run_campaign.py`，合同为
   `../config/radial_compaction_campaign.json`
 - 反射器电压场补偿：`msplatform.workflows.reflectron_compensation.run_compensation_study`（公共Recipe与Store；原生全链待验证）
@@ -60,7 +61,7 @@ vacuum margins and across its overlap boundary still require applicable field va
 日常加速器网格为`xy=0.25 mm,z=0.05 mm`，`z=0.025 mm`只作轴向收敛参考。当前生成链把
 grid1、grid2、entgrid与midgrid统一声明为SIMION官方理想透明栅：**零grid-unit厚度的一行电极点**；
 目标语义是参与Refine的Dirichlet边界且由SIMION原生穿过，Program不得用固定距离搬运粒子或补偿TOF。
-Candidate SIMION门禁通过`run_parameterized_geometry_smoke.ps1`隔离构建正式加速器与反射器PA，使用官方
+Candidate SIMION门禁通过`msplatform.workflows.parameterized_geometry_smoke`隔离构建正式加速器与反射器PA，使用官方
 `simion.pas`/`pa:point()` API写出四栅raw-PA单行receipt，并要求冻结单粒子原生穿越计数为
 `grid1/grid2/entgrid/midgrid=1/1/2/2`后命中探测器；TRACE方向判定只服务该冻结正向发射单粒子smoke，
 不是通用轨迹事件定位器。该门禁直接读取正式numerics合同，固定加速器`0.25/0.25/0.05 mm`与反射器
@@ -70,6 +71,9 @@ Candidate SIMION门禁通过`run_parameterized_geometry_smoke.ps1`隔离构建�
 
 原生理想栅功能验收的有效结论与来源 run 见 [PROJECT 的兼容边界](PROJECT.md#已知兼容边界)。
 该专项单粒子检查不提供统计、真实丝网或 Formal 晋升资格。
+新运行由显式`ArtifactStore`和`ExecutionContext`经`standalone_native_store`／`run_managed_stage`拥有，依次登记两组件构建、
+两PA family校验、raw审计、IOB构建和单粒子Fly共7个操作。原argv、网格、receipt、穿越判据、compact保留和失败关闭保持；
+旧独立PowerShell package/capacity/finalization脚本已删除，无转发壳。恢复只重放Store stage和外层发布，不重跑科学操作。
 
 反射器为二维轴对称PA；网格只查`../config/formal_solver_numerics.json`，制造约束只查
 `../config/design_variables.json`。包含理想栅的加速器和反射器PA均使用SIMION官方ideal-grid示例采用的
