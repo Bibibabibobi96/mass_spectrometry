@@ -8034,6 +8034,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                 offline_stage=ip_mr_root/'offline_scalar_stage.json'
                 offline_stage.write_text(json.dumps(offline_policy),encoding='utf8',newline='\n')
                 ip_mr_installed_fixture=dict(reference={'manifest':published['manifest'],'product_id':'fields'},vendor_path=str(vendor),
+                    artifact_root=str(selected['artifact_store'].root),
                     raw_scalar_reference=selected['scalar_field_basis']['samples']['carrier'],
                     offline_stage_policy_path=str(offline_stage),
                     context={name:str(getattr(ctx,name)) for name in ('workspace','powershell_executable','host_state_path','capacity_policy_path','stage_policy_path')})

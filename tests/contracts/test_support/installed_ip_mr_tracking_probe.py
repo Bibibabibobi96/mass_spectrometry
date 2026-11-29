@@ -43,7 +43,9 @@ def run(fixture):
     propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),
         end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
     numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80,grouped=0)
-    options=dict(propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request)
+    from msplatform.storage import ArtifactStore
+    options=dict(propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,
+        artifact_store=ArtifactStore(Path(fixture['artifact_root'])))
     class ReachedOwner(Exception): pass
     def planned(*args,**kwargs):
         assert kwargs['payload']['fields']==reference
