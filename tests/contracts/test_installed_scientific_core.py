@@ -1848,7 +1848,7 @@ assert 'workbench_seed_path' not in compiled_ip['config'] and 'native_field' not
 ip_authorities = {}
 ip_input_root = root / ('explicit-ip-inputs-' + sys.argv[2])
 ip_input_root.mkdir()
-for key in ('baseline', 'numerics', 'source', 'acceptance', 'native_operating_point'):
+for key in ('baseline', 'numerics', 'source', 'acceptance', 'native_operating_point', 'gas_environment'):
     path = ip_input_root / (key + '.json')
     path.write_text(json.dumps(ip['preparation_config'][key]), encoding='utf-8')
     ip_authorities[key] = path
@@ -7880,13 +7880,13 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             from msplatform.backends.simion.ip_geometry import render_gem as render_ip_gem
             ip_config = REPO_ROOT / 'src/msplatform/components/ion_processor/config'
             ip = {name: json.loads((ip_config/(name+'.json')).read_text(encoding='utf-8'))
-                  for name in ('baseline', 'numerics', 'source', 'native_operating_point', 'acceptance')}
+                  for name in ('baseline', 'numerics', 'source', 'native_operating_point', 'acceptance', 'gas_environment')}
             from tests.components.ion_processor.test_electrode_contours import ElectrodeContourTests
             ip_contour_fixture = ElectrodeContourTests()
             ip_contour_fixture.setUp()
             ip['formed_contours'] = copy.deepcopy(ip_contour_fixture.c)
             from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-            ip['preparation_config'] = {name: ip[name] for name in ('baseline', 'numerics', 'source', 'native_operating_point', 'acceptance')}
+            ip['preparation_config'] = {name: ip[name] for name in ('baseline', 'numerics', 'source', 'native_operating_point', 'acceptance', 'gas_environment')}
             ip['preparation_config'].update(source_profile='functional', source_authority_file='source.json')
             selected_hs1 = environment.get('MASS_SPECTROMETRY_INSTALLED_IP_HS1_SOURCE')
             hs1_bytes = Path(selected_hs1).read_bytes() if selected_hs1 else HS1_SOURCE_FIXTURE.encode('utf-8')
@@ -7899,7 +7899,9 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ip['field_reference_model'] = field_model
             ip['gem_sha256'] = hashlib.sha256(render_ip_gem(native_projection(ip['baseline'], ip['numerics'])).encode()).hexdigest()
             ip['native_drive'] = (REPO_ROOT/'src/msplatform/backends/simion/resources/native_drive.lua').read_text(encoding='utf-8')
-            ip['model'] = dict(baseline=ip['baseline'], numerics=ip['numerics'], source=ip['source'],
+            from msplatform.components.ion_processor.gas_regions import project_ip_baseline
+            ip['model'] = dict(baseline=project_ip_baseline(ip['gas_environment'], ip['baseline']),
+                               numerics=ip['numerics'], source=ip['source'],
                                native_operating_point=ip['native_operating_point'])
             ip['identities'] = {name: dict(path='inputs/'+name, bytes=1, sha256='A'*64)
                                 for name in ('resolved_model', 'source_spec', 'release_csv')}
