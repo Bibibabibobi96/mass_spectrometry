@@ -19,6 +19,53 @@ REPO = Path(__file__).resolve().parents[4]
 BUILDER = REPO / "src/msplatform/backends/simion/resources/build_formal_delivery.ps1"
 
 
+def invoke_store_driver(*, root, store, run_id, mode, driver, driver_arguments, environment):
+    from types import SimpleNamespace
+    from msplatform.execution import owner
+    from msplatform.execution.context import ExecutionContext
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.execution.resources import resource_path
+    from msplatform.execution.retention import classify_file
+    from msplatform.io.manifest_records import file_record
+
+    context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+        powershell_executable=Path(shutil.which('pwsh')), tools={'simion':Path(sys.executable)},
+        host_state_path=root/'host.sqlite3', policy_path=resource_path('host_resource_policy.json'))
+    observed = {}
+    def action(session):
+        package = session.input_dir/'driver_package.json'
+        session.declare_file(package, 'required_evidence')
+        write_json_atomic(package, dict(run_dir=str(session.run_dir),
+            artifact_run_dir=str(session.artifact_run_dir), input_dir=str(session.input_dir),
+            result_dir=str(session.result_dir), log_dir=str(session.log_dir),
+            run_config=str(session.run_config), summary=str(session.artifact_run_dir/'summary.json'),
+            capacity_session=session.capacity_session))
+        try:
+            process = subprocess.run([shutil.which('pwsh'), '-NoProfile', '-File', str(driver),
+                *map(str, driver_arguments), '-PackagePath', str(package)], cwd=root,
+                env=environment, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                timeout=300, check=False)
+            observed.update(returncode=process.returncode, stdout=process.stdout, stderr=process.stderr)
+            if process.returncode != 0:
+                raise RuntimeError('Store driver fixture failed: '+process.stdout+process.stderr)
+            return dict(status='success', summary={}, output_paths=[], required_output_paths=[],
+                        retention_preserve_paths=[], manifest_extra_fields={})
+        finally:
+            for path in session.artifact_run_dir.rglob('*'):
+                if (path.is_file() and path != session.artifact_run_dir/'run_manifest.json'
+                        and str(path) not in session.file_roles):
+                    session.declare_file(path, classify_file(path))
+    result = owner.run_managed_stage(context, descriptor=dict(project='fixture', mode=mode,
+        software=['Python 3.11 software fixture']), run_id=run_id, payload={'fixture':mode},
+        committed_new_bytes=512*1024*1024, commitment_inputs=[file_record(driver, 'required_evidence')],
+        retention=dict(policy_version=1, **{'class':'solver_review'}, reason='inert Store driver fixture'),
+        expected_operation_ids=[], operation_dependencies={}, action=action,
+        action_record=file_record(Path(__file__), 'required_evidence'), artifact_store=store,
+        completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()),
+        use_short_execution_path=True)
+    return result, observed
+
+
 class ManagedCandidatePaTests(unittest.TestCase):
     def test_detached_handoff_reuses_completed_responses_and_rebuilds_only_incomplete_component(self):
         self._exercise_detached_handoff(("complete_and_partial", "verification_fails", "prepared_and_unproven"), small_reflectron=True)
@@ -208,19 +255,18 @@ else: raise AssertionError(name)
 ''', encoding="utf-8")
                     driver = root / "driver.ps1"
                     driver.write_text(r'''
-param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Native,$Predecessor,$Report,$Attempt)
+param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Native,$Predecessor,$Report,$Attempt,$PackagePath)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 . (Join-Path $LiveRepo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $runId='20261029_01000'+$Attempt+'__test__simion__handoff-builder'
-$run=Join-Path $ArtifactProject ('runs/'+$runId)
+$package=Get-Content -LiteralPath $PackagePath -Raw|ConvertFrom-Json -Depth 30
+$run=[string]$package.artifact_run_dir
+$builderArtifactRoot=Split-Path -Parent (Split-Path -Parent $run)
 $artifactRoot=Split-Path (Split-Path $ArtifactProject -Parent) -Parent
 $plan=Get-Content (Join-Path $Inputs 'plan.json') -Raw|ConvertFrom-Json -Depth 80
 try{
- $package=New-RunPackage -Python $Python -RepoRoot $LiveRepo -ArtifactRoot $ArtifactProject -RunId $runId -Project fixture `
-  -Mode handoff_builder_fixture -Software @('inert Python native substitute') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled `
-  -RetentionClass solver_review -RetentionReason 'inert retained-payload handoff fixture'
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$ArtifactProject} -Depth 32
+ Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$builderArtifactRoot} -Depth 32
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
  $freeze=@'
 import json,sys
@@ -251,9 +297,9 @@ write_json_atomic(run/'run_config.json',config)
  Set-Alias Update-HostResourceStage Update-FixtureHost
  Set-Alias Exit-HostResourceStage Exit-FixtureHost
  Set-Alias Invoke-OwnedSimionArguments Invoke-FixtureNative
- $completion=Join-Path $package.result_dir 'build_completion.json';$failure=$null
+ $completion=Join-Path $run 'build_completion.json';$failure=$null
  try{
-  & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $ArtifactProject -RunId $runId `
+  & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $builderArtifactRoot -RunId $runId `
    -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
    -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
    -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') -CompletionPath $completion `
@@ -274,14 +320,17 @@ write_json_atomic(run/'run_config.json',config)
                             shutil.rmtree(blocker)
                         report = root / f"report{attempt}.json"
                         calls = root / f"native_calls{attempt}.jsonl"
-                        process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(REPO), closure["code_root"],
-                            sys.executable, str(artifact_project), str(inputs), frozen_builder, str(native), str(predecessor), str(report), str(attempt)],
-                            cwd=root, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "SIMULATION_PYTHON_EXE": sys.executable,
-                                "FIXTURE_CALLS": str(calls), "FIXTURE_NATIVE": str(native),
-                                "FIXTURE_COUNTS": json.dumps({c["stem"]: len(c["response_ids"]) for c in plan["components"][:2]}),
-                                "FIXTURE_VERIFY_FAIL": "1" if case == "verification_fails" else "0"},
-                            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
-                        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+                        run_id = '20261029_01000'+str(attempt)+'__test__simion__handoff-builder'
+                        _store_result, process = invoke_store_driver(root=root, store=store, run_id=run_id,
+                            mode='handoff_builder_fixture', driver=driver,
+                            driver_arguments=[REPO, closure['code_root'], sys.executable, artifact_project,
+                                inputs, frozen_builder, native, predecessor, report, attempt],
+                            environment={**os.environ, 'PYTHONDONTWRITEBYTECODE':'1',
+                                'SIMULATION_PYTHON_EXE':sys.executable, 'FIXTURE_CALLS':str(calls),
+                                'FIXTURE_NATIVE':str(native),
+                                'FIXTURE_COUNTS':json.dumps({c['stem']:len(c['response_ids']) for c in plan['components'][:2]}),
+                                'FIXTURE_VERIFY_FAIL':'1' if case == 'verification_fails' else '0'})
+                        self.assertEqual(process['returncode'], 0, process['stdout']+process['stderr'])
                         result = json.loads(report.read_text(encoding="utf-8-sig"))
                         result["native_errors"] = {path.name: path.read_text(encoding="utf-8")
                             for path in Path(result["run"]).rglob("*.stderr.log") if path.stat().st_size}
@@ -305,12 +354,12 @@ write_json_atomic(run/'run_config.json',config)
                             retained_config.setdefault("inputs", {})["original_build_completion"] = component["response_build_completion"]["path"]
                             config_path.write_text(json.dumps(retained_config), encoding="utf-8")
                             (predecessor / "run_manifest.json").write_text(json.dumps(build_run_manifest(config_path, "checkpoint", output_paths=retained, retention_api=_manifest_retention_api)), encoding="utf-8")
-                            stopped = seal_checkpoint(artifacts, config_path, owner="fixture", writing_stopped=True,
-                                retain_payload=True, retention_reason="inert publication failure with confirmed closed writers")
+                            stopped = dict(schema_version=1, role='store_native_stage_stopped_fixture',
+                                store_run_id=_store_result['store_run_id'], run_directory=str(predecessor),
+                                writers_confirmed=_store_result['writers_confirmed'])
                             transport = root / f"owner_result{attempt}.json"
-                            transport.write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result", stage="complete",
-                                run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
-                                stopped_payload_receipt=stopped)), encoding="utf-8")
+                            transport.write_text(json.dumps(dict(_store_result, terminal_published=True,
+                                capacity_finalized=True, lease_released=True, stopped_payload_receipt=stopped)), encoding="utf-8")
                             sources[0]["owner_result_path"] = str(transport)
                             (inputs / "handoff_sources.json").write_text(json.dumps(sources), encoding="utf-8")
                     scripts = [Path(row[3]).name for row in actual]
@@ -500,6 +549,8 @@ write_json_atomic(run/'run_config.json',config)
             artifact_project = artifacts / "components" / "single_reflection_oa_tof_mass_analyzer"
             artifact_project.mkdir(parents=True)
             initialize_capacity_ledger(artifacts, objects=[])
+            from msplatform.storage import ArtifactStore
+            store = ArtifactStore(root/'artifact_store/oa_candidate')
             closure = freeze_candidate_source_closure(root / "code", artifact_project, science_root=REPO)
             frozen_builder = frozen_source_path(closure, BUILDER.relative_to(REPO).as_posix())
             inputs = root / "science"
@@ -519,20 +570,19 @@ write_json_atomic(run/'run_config.json',config)
             (inputs / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
             driver = root / "driver.ps1"
             driver.write_text(r'''
-param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Report)
+param($LiveRepo,$FrozenRepo,$Python,$ArtifactProject,$Inputs,$Builder,$Report,$PackagePath)
 $ErrorActionPreference='Stop';$PSNativeCommandUseErrorActionPreference=$false
 . (Join-Path $LiveRepo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 # The test-owned Store stage authorizes this exact run. Native execution is an
 # explicit software adapter, independent of any legacy capacity ledger.
 $runId='20261029_010000__test__simion__detached-builder-boundary'
 $artifactRoot=Split-Path (Split-Path $ArtifactProject -Parent) -Parent
-$run=Join-Path $ArtifactProject ('runs/'+$runId)
+$package=Get-Content -LiteralPath $PackagePath -Raw|ConvertFrom-Json -Depth 30
+$run=[string]$package.artifact_run_dir
+$builderArtifactRoot=Split-Path -Parent (Split-Path -Parent $run)
 try{
- $package=New-RunPackage -Python $Python -RepoRoot $LiveRepo -ArtifactRoot $ArtifactProject `
-  -RunId $runId -Project single_reflection_oa_tof_mass_analyzer -Mode detached_builder_fixture `
-  -Software @('Python 3.11 software native substitute') -RetentionContractEnabled -CapacityLedgerLifecycleEnabled
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$ArtifactProject} -Depth 32
+ Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$builderArtifactRoot} -Depth 32
  # Aliases are scoped to this fixture process and survive the producer's
  # normal dot-sourcing without editing any frozen source file.
  function Enter-FixtureHost {param($Role,$Stage,$RunId)
@@ -544,11 +594,11 @@ try{
  Set-Alias Enter-HostExecutionLease Enter-FixtureHost
  Set-Alias Update-HostResourceStage Update-FixtureHost
  Set-Alias Exit-HostResourceStage Exit-FixtureHost
- $completion=Join-Path $package.result_dir 'builder_completion.json'
+ $completion=Join-Path $run 'builder_completion.json'
  $failure=$null
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
  try{
-  & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $ArtifactProject `
+  & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $builderArtifactRoot `
    -RunId $runId -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
    -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
    -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') `
@@ -560,11 +610,14 @@ try{
 }
 ''', encoding="utf-8")
             report = root / "report.json"
-            process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(REPO), closure["code_root"],
-                sys.executable, str(artifact_project), str(inputs), frozen_builder, str(report)], cwd=root,
-                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "SIMULATION_PYTHON_EXE": sys.executable}, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", check=False, timeout=180)
-            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+            _store_result, process = invoke_store_driver(root=root, store=store,
+                run_id='20261029_010000__test__simion__detached-builder-boundary',
+                mode='detached_builder_fixture', driver=driver,
+                driver_arguments=[REPO, closure['code_root'], sys.executable, artifact_project,
+                    inputs, frozen_builder, report],
+                environment={**os.environ, 'PYTHONDONTWRITEBYTECODE':'1',
+                    'SIMULATION_PYTHON_EXE':sys.executable})
+            self.assertEqual(process['returncode'], 0, process['stdout']+process['stderr'])
             result = json.loads(report.read_text(encoding="utf-8-sig"))
             self.assertIn("worker=1, native=2", result["failure"], result)
             completion = json.loads(Path(result["completion"]).read_text(encoding="utf-8-sig"))
