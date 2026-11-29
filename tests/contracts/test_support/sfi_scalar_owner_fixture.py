@@ -87,7 +87,7 @@ def make_context(root: Path):
         python_executable=Path(sys.executable),
         powershell_executable=Path(shutil.which("pwsh")),
         tools={"simion": Path(sys.executable)},
-        host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
+        host_state_path=Path(os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", root / "host_resources.sqlite3")),
         policy_path=resource_path("host_resource_policy.json"),
         capacity_policy_path=policy,
         stage_policy_path=stage,
@@ -127,12 +127,8 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
             )
         for key, record in linked.items():
             session.add_input(key, record)
-            if key == "field_solution_manifest":
+            if key in {"field_solution_manifest", "prepared_manifest", "geometry_manifest"}:
                 records[key] = record
-            elif key in {"prepared_manifest", "geometry_manifest"}:
-                path = session.declare_file(session.result_dir / (key + ".json"), "required_evidence")
-                path.write_bytes(Path(record["path"]).read_bytes())
-                records[key] = file_record(session.canonical_path(path), "required_evidence")
         paths = [Path(record["path"]) for key, record in records.items() if key != "field_solution_manifest"]
         product_id = {"field_solution": "solution", "prepared_model": "model"}.get(kind, "product")
         return dict(

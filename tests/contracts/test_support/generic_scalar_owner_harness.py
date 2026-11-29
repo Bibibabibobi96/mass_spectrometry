@@ -118,20 +118,23 @@ def make_inert(self, compiled, original, calls, field_guards, tracking_guards, f
             raise AssertionError("unexpected operation " + operation_id)
         if operation_id == 'collision_build_01' and live_refs:
             import threading,time
-            from msplatform.execution.capacity_protection import load_capacity_protection_leases,path_is_protected
+            from msplatform.storage import ArtifactStore
             ready=Path(directory)/'fixture_child_ready';release=Path(directory)/'fixture_child_release'
             code = 'import time\nfrom pathlib import Path\n' + f'Path({str(ready)!r}).write_text("ready")\n' + f'while not Path({str(release)!r}).exists(): time.sleep(.05)\n' + code
             result=[];errors=[]
             def child():
                 try: result.append(original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records))
                 except BaseException as exc: errors.append(exc)
-            worker=threading.Thread(target=child);worker.start()
+            import contextvars
+            worker_context=contextvars.copy_context();worker=threading.Thread(target=lambda:worker_context.run(child));worker.start()
             try:
                 deadline=time.monotonic()+30
                 while not ready.exists() and worker.is_alive() and time.monotonic()<deadline:time.sleep(.05)
                 self.assertTrue(ready.exists(),'inert child did not reach pause')
-                view=load_capacity_protection_leases(context.workspace/'artifacts')
-                for ref in live_refs:self.assertTrue(path_is_protected(Path(ref['manifest']['path']),view['protected_paths']))
+                claim_store=ArtifactStore(Path(directory)/'store')
+                expected={Path(ref['manifest']['path']).resolve().relative_to(claim_store.root).parts[3] for ref in live_refs}
+                with claim_store._db() as db:actual={row[0] for row in db.execute('SELECT asset_id FROM claims')}
+                self.assertTrue(expected<=actual)
                 live_checks.append(len(live_refs))
             finally:
                 release.parent.mkdir(parents=True,exist_ok=True);release.write_text('release',encoding='utf8');worker.join(30)

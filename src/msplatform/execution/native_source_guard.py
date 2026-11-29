@@ -460,7 +460,8 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
                     raise ValueError('failed stage native operation has multiple bindings')
                 proven[name] = (item, proof)
         if {item['operation_id'] for item in operations} != set(proven):
-            raise ValueError('failed stage native binding proof differs')
+            raise ValueError('failed stage native binding proof differs: writer='
+                             + repr({item['operation_id'] for item in operations}) + ' bindings=' + repr(set(proven)))
         for operation in operations:
             proof_operation, proof = proven[operation['operation_id']]
             observation = operation['observation']
@@ -699,8 +700,10 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
             if geometry_reference is not None:
                 if expected_kind != 'prepared_model':
                     raise ValueError('geometry source is only valid for a prepared model')
-                stack.enter_context(guard_native_source(geometry_reference, expected_kind='geometry_artifact',
+                geometry = stack.enter_context(guard_native_source(geometry_reference, expected_kind='geometry_artifact',
                     expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                geometry_manifest = geometry.reference['manifest']
+                borrowed[geometry.manifest_location.resolve()] = (geometry_manifest['bytes'], str(geometry_manifest['sha256']).upper())
             if scalar_original is not None:
                 if (expected_kind != 'scalar_field_samples'
                         or product.get('metadata', {}).get('derivation') != 'offline_from_published_raw_samples'):
@@ -713,6 +716,8 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                     and product.get('metadata', {}).get('scope') == 'assembly_world_scalar_samples'):
                 field_record = product.get('data', {}).get('field_solution_manifest')
                 product_id = product.get('metadata', {}).get('field_solution_product_id')
+                if product_id is None:
+                    product_id = 'solution'
                 field = stack.enter_context(guard_native_source({'manifest': field_record, 'product_id': product_id},
                     expected_kind='field_solution', expected_artifact_root=expected_artifact_root,
                     artifact_store=store, asset_ids=collected, _retain=False))
@@ -727,6 +732,8 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 stationary_origin = stack.enter_context(guard_native_source(stationary_source['reference'],
                     expected_kind=stationary_source['kind'], expected_artifact_root=expected_artifact_root,
                     artifact_store=store, asset_ids=collected, _retain=False))
+                stationary_manifest = stationary_origin.reference['manifest']
+                borrowed[stationary_origin.manifest_location.resolve()] = (stationary_manifest['bytes'], str(stationary_manifest['sha256']).upper())
             if failed_source is not None:
                 if (expected_kind != 'field_solution' or not isinstance(failed_source, dict)
                         or set(failed_source) != {'manifest', 'selected_output'}):
@@ -766,7 +773,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 identity_record = (record["bytes"], str(record["sha256"]).upper())
                 if not actual.is_relative_to(asset_root):
                     if borrowed.get(actual) != identity_record:
-                        raise ValueError("native Store product contains an unprotected external payload")
+                        raise ValueError("native Store product contains an unprotected external payload: " + str(actual))
                     continue  # Exact origin guard already holds this file.
                 if actual in guarded:
                     if guarded[actual] != identity_record:

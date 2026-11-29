@@ -83,7 +83,7 @@ class HistoricalComsolManagedTests(unittest.TestCase):
                     "policy_version":1, "class":"solver_review", "reason":"inert software fixture"})})), encoding="utf-8")
             context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which("pwsh")), tools={"comsol_launcher":Path(sys.executable),
-                "matlab_root":Path(sys.executable).parent}, host_state_path=root / "host.sqlite",
+                "matlab_root":Path(sys.executable).parent}, host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH',root/'host_resources.sqlite3')),
                 policy_path=resource_path("host_resource_policy.json"), stage_policy_path=stage)
             store = ArtifactStore(root / "store", high_water_bytes=200_000_000, low_water_bytes=150_000_000, safety_bytes=0)
             original = RunSession.run_process

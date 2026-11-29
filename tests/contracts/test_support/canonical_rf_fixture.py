@@ -56,8 +56,8 @@ def sample_fixture(context, budget, retention, obj, members, groups):
     values={(i,g):groups[i][g]['polarity']*groups[i][g]['rf_amplitude_v'] for i,g in keys}
     request=validate_request(projection,dict(group_voltages=[dict(instance_id=i,electrode_group_id=g,voltage_v=values[(i,g)]) for i,g in keys],relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'}))
     grid=dict(frame_id='world',origin_mm=[-15.,-15.,-5.],pitch_mm=[1.,1.,1.],dimensions=[31,31,176],block_points=4096,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=31*31*176,maximum_mm=[15.,15.,170.],coordinate_sanity_mm=1e-6)
-    prepared=fixture.publish('canonical-prepared','prepared_model',{'geometry_manifest':geometry['manifest']},
-        {'backend':'comsol','scope':'assembly_electrostatic_unsolved','geometry_source_reference':geometry})
+    prepared=fixture.publish('canonical-prepared','prepared_model',{},
+        {'backend':'comsol','scope':'assembly_electrostatic_unsolved','geometry_source_reference':geometry},linked={'geometry_manifest':geometry['manifest']})
     data={'projection':projection,'request':request,'geometry_validation':{'position_mm':1e-6},'reopen_geometry':{'vacuum_domains':[1]},'reopen_solution':{'solution':SOLUTION},'model':b'inert model, never opened as MPH'}
     solution=fixture.publish('canonical-solution','field_solution',data,{'backend':'comsol','scope':'single_stationary_workpoint','field_status':'solved','native_reopen_verified':True,'solution':SOLUTION,'stationary_source':{'reference':prepared,'kind':'prepared_model'}},linked={'prepared_manifest':prepared['manifest']})
     source=open_artifact(solution,expected_kind='field_solution')

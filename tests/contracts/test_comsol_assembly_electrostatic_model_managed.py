@@ -18,7 +18,6 @@ from msplatform.execution.inputs import freeze_file
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
-from msplatform.storage.store import ArtifactStore
 
 PROJECTION = {'electrode_groups': [{'instance_id': 'rf', 'electrode_group_id': 'drive'}]}
 BASELINE = {'group_keys': ['rf/drive'], 'group_faces': [[2, 3]], 'vacuum_domains': [1], 'outer_faces': [4, 5]}
@@ -45,15 +44,15 @@ class ManagedSyntheticModelTests(unittest.TestCase):
                 helper = execution_fixture.NormalOwnerTests()
                 cap = root / 'capacity.json'
                 cap.write_text(json.dumps(helper._policy()), encoding='utf-8')
-                context = replace(helper._context(root), capacity_policy_path=cap, host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']), tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
+                context = replace(helper._context(root), capacity_policy_path=cap, host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', root / 'host_resources.sqlite3')), tools={'comsol_launcher': Path(sys.executable), 'matlab_root': root})
                 context.workspace.mkdir(parents=True)
-                store = ArtifactStore(root / 'model-store')
                 policy = root / 'stages.json'
                 limits = {'wall_clock_seconds': 120, 'transient_run_directory_bytes': 64 * 1024**2, 'process_tree_working_set_bytes': 1024**3, 'minimum_system_available_memory_bytes': 1, 'compact_final_retained_bytes': 64 * 1024**2, 'automatic_retry_count': 0}
                 retention = {'policy_version': 1, 'class': 'solver_review', 'reason': 'synthetic managed COMSOL transport test'}
                 policy.write_text(json.dumps({'schema_version': 1, 'role': 'execution_stage_policy', 'stages': {'prepare_assembly_electrostatic_model': {'limits': limits, 'artifact_retention': retention}}}), encoding='utf-8')
                 context = replace(context, stage_policy_path=policy)
                 args = helper._arguments(root, source_action)
+                store = args['artifact_store']
                 args.update(retention=retention, run_id='20261114_120000__build__python__synthetic-geometry', action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
                 source_result = run_managed_stage(context, **args)
                 geometry = open_artifact({'manifest': source_result['manifest'], 'product_id': 'geometry'}, expected_kind='geometry_artifact')

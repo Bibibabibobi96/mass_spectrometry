@@ -247,6 +247,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.backends.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
+        from msplatform.storage import ArtifactStore
         source=product();compiled=compile_geometry(source,numerics=declaration(source));observed=[];guards=[]
         provider_paths={str(p.resolve()) for p in multi_domain_source_paths(compiled).values()}
         with tempfile.TemporaryDirectory(prefix='multi-geometry-owner-') as directory, patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}):
@@ -267,7 +268,8 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
                     else:code+=f'Path({path!r}).write_bytes(b"INERT TEST BYTES")\n'
                 code+='print('+repr(op['success_marker'])+')\n'
                 return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()))
-            with patch.object(RunSession,'run_process',new=inert):result=build_geometry(compiled,context=context)
+            store=ArtifactStore(Path(directory)/'store')
+            with patch.object(RunSession,'run_process',new=inert):result=build_geometry(compiled,context=context,artifact_store=store)
             self.assertEqual(observed,['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])
             self.assertEqual(set(result.metadata['native_assets']),{'left','right'})
             self.assertEqual((result.metadata['refine_calls'],result.metadata['fly_calls']),(0,0))

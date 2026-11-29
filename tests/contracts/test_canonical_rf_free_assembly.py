@@ -81,7 +81,10 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
             for name in ('build_geometry','prepare_model','solve_fields'):policy['stages'][name]=copy.deepcopy(policy['stages']['track'])
             policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=16777216
             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
-            scalar_geometry,samples=sample_fixture(context,budget,retention,obj,members,groups)
+            from msplatform.execution.owner import standalone_native_store
+            with standalone_native_store(store,task_key='canonical-scalar-fixtures',budget=67108864) as fixture_scope:
+                scalar_geometry,samples=sample_fixture(context,budget,retention,obj,members,groups)
+                fixture_scope['reported_status']='success'
             drive=dict(groups=groups,clock=dict(phase_reference_instrument_time_us=0.),clock_authority=dict(example_resource='instrument_clock_authority_v1.json'))
             operator=dict(relative_permittivity=1.0,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
             calls=[];field_guards=[];tracking_guards=[];original=RunSession.run_process

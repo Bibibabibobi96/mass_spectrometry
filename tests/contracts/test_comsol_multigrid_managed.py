@@ -1,5 +1,6 @@
 """Managed multi-product publication through a real inert GATE Python child."""
 import json,os,struct,sys,tempfile,unittest
+from functools import partial
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -22,10 +23,12 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
  def test_public_products_real_child_and_second_grid_failure(self):
   with tempfile.TemporaryDirectory(prefix='scalar-multi-managed-') as directory:
    root=Path(directory);helper=runtime_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()),encoding='utf8')
-   context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),tools={'comsol_launcher':Path(sys.executable),'matlab_root':root});context.workspace.mkdir(parents=True)
+   context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH',root/'host_resources.sqlite3')),tools={'comsol_launcher':Path(sys.executable),'matlab_root':root});context.workspace.mkdir(parents=True)
    limits={'wall_clock_seconds':120,'transient_run_directory_bytes':64*1024**2,'process_tree_working_set_bytes':1024**3,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':64*1024**2,'automatic_retry_count':0};retention={'policy_version':1,'class':'solver_review','reason':'inert multi-grid managed test'}
    policy=root/'stage.json';policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'export_assembly_world_scalar':{'limits':limits,'artifact_retention':retention}}}),encoding='utf8');context=replace(context,stage_policy_path=policy)
-   kwargs=helper._arguments(root,base.source_action);kwargs.update(retention=retention,run_id='20261115_000201__test__python__synthetic-field',action_record=file_record(Path(base.__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+   kwargs=helper._arguments(root,base.prepared_action);store=kwargs['artifact_store'];kwargs.update(retention=retention,run_id='20261115_000200__test__python__synthetic-prepared',action_record=file_record(Path(base.__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+   prepared=run_managed_stage(context,**kwargs);prepared_ref={'manifest':prepared['manifest'],'product_id':'prepared'}
+   kwargs=helper._arguments(root,partial(base.source_action,prepared=prepared_ref));kwargs['artifact_store']=store;kwargs.update(retention=retention,run_id='20261115_000201__test__python__synthetic-field',action_record=file_record(Path(base.__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
    produced=run_managed_stage(context,**kwargs);source=open_artifact({'manifest':produced['manifest'],'product_id':'solution'},expected_kind='field_solution')
    before={name:source.data_path(name).read_bytes() for name in ('projection','request','model')}
    _,_,grid=fixture();grid.update(block_points=7,study_tag='std1',solution_tag='sol1',dataset_tag='dset1');grid.pop('point_count')
@@ -40,18 +43,18 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
     observed.append(operation_id)
     return actual(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B',str(leaf),str(control)],role='GATE',stage='inert_multigrid',limits=kw['limits'],immutable_input_records=[*kw['immutable_input_records'],leaf_record,control_record])
    with patch.object(RunSession,'run_process',new=transport):
-    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context)
+    products=subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
     self.assertEqual(set(products),set(grids));self.assertEqual(observed,['export_world_scalar'])
     for name,item in products.items():
      reopened=open_artifact(item.reference,expected_kind='scalar_field_samples');self.assertEqual(reopened.metadata['compute_calls_requested'],0)
      self.assertEqual(reopened.data_path('field_v').read_bytes(),header+potential[HEADER.size:]);self.assertEqual(reopened.data_path('field_valid').read_bytes(),header+mask[HEADER.size:])
      row=json.loads(reopened.data_path('report').read_text(encoding='utf8'));self.assertEqual(row['origin_mm'],grids[name]['origin_mm']);self.assertEqual(row['compute_calls'],0)
     mode['fail']=True
-    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context)
+    with self.assertRaises(ProcessExecutionError):subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
     mode['fail']=False
     with patch.object(subject,'declare_runtime_files',side_effect=ValueError('injected diagnostic cleanup failure')):
      with self.assertRaisesRegex(ValueError,'injected diagnostic cleanup failure'):
-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context)
+      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
     calls=[];actual_finalize=subject.finalize_scalar_pair
     def fail_second(*args,**kwargs):
      calls.append(True)
@@ -59,9 +62,9 @@ class ScalarMultiGridManagedTests(unittest.TestCase):
      return actual_finalize(*args,**kwargs)
     with patch.object(subject,'finalize_scalar_pair',side_effect=fail_second):
      with self.assertRaisesRegex(OSError,'injected second header finalization failure'):
-      subject.export_world_scalar_grids(source.reference,grids=grids,context=context)
+      subject.export_world_scalar_grids(source.reference,grids=grids,context=context,artifact_store=store)
     self.assertEqual(len(calls),2)
-   runs=list((context.workspace/'artifacts/assemblies/instrument_assembly/runs').glob('*assembly-scalar-*/run_manifest.json'));self.assertEqual(len(runs),4)
+   runs=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar-*/run_manifest.json'));self.assertEqual(len(runs),4)
    docs=[json.loads(p.read_text(encoding='utf-8-sig')) for p in runs];self.assertCountEqual([x['status'] for x in docs],['success','failed','failed','failed'])
    for path,doc in zip(runs,docs,strict=True):
     completion=json.loads((path.parent/'results/execution_completion.json').read_text(encoding='utf-8-sig'))['writer_completion'];self.assertEqual(len(completion['operations']),1);self.assertTrue(completion['operations'][0]['observation']['exit_confirmed']);self.assertEqual(completion['resource_releases'][0]['completion_receipt']['host_release']['result']['status'],'released')

@@ -74,25 +74,15 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                         records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                     for name,record in (linked or {}).items():
                         session.add_input(name,record)
-                        if name in {'geometry_manifest','prepared_manifest'}:
-                            target=session.declare_file(session.result_dir/(name+'.json'),'required_evidence')
-                            target.write_bytes(Path(record['path']).read_bytes())
-                            records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
-                        elif name == 'field_solution_manifest':
-                            records[name]=record
+                        if name in {'field_solution_manifest','prepared_manifest','geometry_manifest'}:records[name]=record
                     product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
                 args=helper._arguments(Path(directory),action)
-                args.update(artifact_store=store,run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
-                if sources:
-                    with standalone_native_store(
-                        store,
-                        task_key=f'generic-scalar-fixture-{counter[0]}',
-                        budget=args['committed_new_bytes'],
-                    ):
-                        result = run_managed_stage(context, **args)
-                else:
-                    result = run_managed_stage(context, **args)
+                args.update(run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
+                args['artifact_store']=store
+                with standalone_native_store(store,task_key='fixture:'+args['run_id'],budget=args['committed_new_bytes']) as source_scope:
+                    result=run_managed_stage(context,**args)
+                    source_scope['reported_status']=result['status']
                 return open_artifact({'manifest':result['manifest'],'product_id':{'field_solution':'solution','prepared_model':'model'}.get(kind,'product')},expected_kind=kind)
             geometry_sample=publish('geometry_artifact',{'projection':case.projection},dict(backend='comsol',scope='geometry_only',native_reopen_verified=True),payload={'action':'build_comsol_geometry','assembly':case.snapshot,'projection':case.projection})
             owned_samples={}

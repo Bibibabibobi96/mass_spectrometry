@@ -88,12 +88,24 @@ class ScalarMultiGridTests(unittest.TestCase):
         base={key:value for key,value in f.grid.items() if key not in ('point_count','coordinate_sanity_mm')}
         grids={name:dict(base,origin_mm=[-2+i,-1,-1]) for i,name in enumerate(('one','two','three','four'))}
         stage={'limits':{'transient_run_directory_bytes':1000000,'compact_final_retained_bytes':1000000},'artifact_retention':{}}
-        with patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
-            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context)
+        from contextlib import contextmanager
+        from msplatform.storage import ArtifactStore
+        store=ArtifactStore(f.root/'public-store')
+        guard_calls=[]
+        @contextmanager
+        def source_guard(reference,**kwargs):
+            guard_calls.append((reference,kwargs))
+            yield f.source
+        common=[patch('msplatform.execution.native_source_guard.guard_native_source',new=source_guard),
+                patch('msplatform.execution.owner.current_managed_native_store',return_value={'store':store})]
+        with common[0],common[1],patch.object(subject,'open_artifact',side_effect=[f.source,'one-product','two-product','three-product','four-product']),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
+            actual=subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
         self.assertEqual(actual,{'one':'one-product','two':'two-product','three':'three-product','four':'four-product'})
         self.assertEqual(owner.call_args.kwargs['expected_operation_ids'],('export_world_scalar',))
+        self.assertIs(guard_calls[0][1]['artifact_store'],store)
+        self.assertTrue(guard_calls)
         self.assertEqual(list(owner.call_args.kwargs['payload']['grids']),['one','two','three','four'])
         stage['limits']['transient_run_directory_bytes']=1
-        with patch.object(subject,'open_artifact',return_value=f.source),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'run_managed_stage') as owner:
-            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context)
+        with common[0],common[1],patch.object(subject,'open_artifact',return_value=f.source),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'run_managed_stage') as owner:
+            with self.assertRaisesRegex(ValueError,'minimum'):subject.export_world_scalar_grids({},grids=grids,context=f.context,artifact_store=store)
             owner.assert_not_called()

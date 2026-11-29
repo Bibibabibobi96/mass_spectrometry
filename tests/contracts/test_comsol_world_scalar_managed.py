@@ -47,7 +47,7 @@ class ManagedScalarOwnerTests(unittest.TestCase):
         for case in ('true','false','late_failure','tamper'):
             with self.subTest(case=case),tempfile.TemporaryDirectory(prefix='scalar-owner-managed-') as directory:
                 root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()),encoding='utf-8')
-                context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),tools={'comsol_launcher':Path(sys.executable),'matlab_root':root})
+                context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH',root/'host_resources.sqlite3')),tools={'comsol_launcher':Path(sys.executable),'matlab_root':root})
                 context.workspace.mkdir(parents=True)
                 limits={'wall_clock_seconds':120,'transient_run_directory_bytes':64*1024**2,'process_tree_working_set_bytes':1024**3,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':64*1024**2,'automatic_retry_count':0}
                 retention={'policy_version':1,'class':'solver_review','reason':'inert scalar managed owner test'}

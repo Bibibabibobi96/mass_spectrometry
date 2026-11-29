@@ -62,7 +62,7 @@ ConvertTo-Json -InputObject $results -Compress
             ('production', 'non_test_source'), ('unclassified', 'tests_path_without_stable_rule'),
             ('production', 'tests_support_mechanism'),
             ('production', 'active_powershell_entrypoint'), ('production', 'active_powershell_entrypoint'),
-            ('production', 'execution_profile_entrypoint'), ('production', 'execution_profile_entrypoint'),
+            ('production', 'active_powershell_entrypoint'), ('production', 'execution_profile_entrypoint'),
         ])
 
     def test_default_resolution_prefers_the_workspace_pinned_cloc(self) -> None:

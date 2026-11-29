@@ -14,7 +14,6 @@ from unittest.mock import patch
 from tests.contracts import test_generic_scalar_derived_tracking_managed as fixture
 from tests.contracts.test_support.grouped_tracking_fixture import grouped_inert_transport
 from msplatform.backends.simion import operations
-from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
@@ -48,7 +47,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                   "from tests.contracts.test_generic_scalar_tracking_recovery import cold_recovery_child;"
                   "cold_recovery_child(sys.argv[1],sys.argv[2])")
         process = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(transport), str(repo)],
-                                 cwd=directory, capture_output=True, text=True, encoding='utf8', timeout=600)
+                                 cwd=directory, capture_output=True, text=True, encoding='utf8', errors='replace', timeout=600)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         self.assertIn('COLD_REGISTERED_RECOVERY=PASS', process.stdout)
 
@@ -73,9 +72,10 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
         selected_source_paths = {}
         gate = {}
         def check(session, records):
-            view = load_capacity_protection_leases(context.workspace / 'artifacts')
-            for ref in refs:
-                self.assertTrue(path_is_protected(Path(ref['manifest']['path']), view['protected_paths']))
+            expected_claims={Path(ref['manifest']['path']).resolve().relative_to(store.root).parts[3] for ref in refs}
+            with store._db() as db:
+                actual_claims={row[0] for row in db.execute('SELECT asset_id FROM claims')}
+            self.assertTrue(expected_claims <= actual_claims)
             actual = {str(Path(row['path']).resolve()) for row in records}
             self.assertTrue(expected_paths <= actual)
             self.assertTrue(globals().get('COLD_PROVIDER_PATHS', set()) <= actual)
@@ -129,7 +129,9 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                     result.append(grouped(session, specs, immutable_input_records=immutable_input_records, **kwargs))
                 except BaseException as exc:
                     errors.append(exc)
-            thread = threading.Thread(target=worker)
+            import contextvars
+            worker_context = contextvars.copy_context()
+            thread = threading.Thread(target=lambda: worker_context.run(worker))
             thread.start()
             try:
                 deadline = time.monotonic() + 30
@@ -152,8 +154,9 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             value['limits'].update(maximum_concurrency=1, launch_stagger_seconds=1)
             return value
         real_resource = resource_path
-        run_root = context.workspace / 'artifacts/assemblies/instrument_assembly/runs'
-        before = set(run_root.iterdir())
+        def tracking_runs():
+            return {path for path in store.root.glob('assets/native_stage/*/*/runs/*__sim__simion__track-*') if path.is_dir()}
+        before = tracking_runs()
         def track(recovery=None):
             return operations.track(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
                                     numerics=numerics, context=context, unit_size=1, recovery_reference=recovery,
@@ -163,7 +166,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
              patch('msplatform.execution.processes.resource_path', side_effect=lambda name: copied/name if name == 'batch_process_owner.ps1' else real_resource(name)):
             with self.assertRaisesRegex(Exception, "batch wave failed"):
                 track()
-            created = set(run_root.iterdir()) - before
+            created = tracking_runs() - before
             self.assertEqual(len(created), 1)
             failed = created.pop()
             index = json.loads((failed / 'logs/tracking_units.json').read_text(encoding='utf8'))
@@ -210,13 +213,15 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
             self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
             self.assertTrue(checks and all(value == len(refs) for value in checks))
-        self.assertEqual(load_capacity_protection_leases(context.workspace / 'artifacts')['audit'], [])
+        with store._db() as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM claims').fetchone()[0],0)
 
 
 def cold_recovery_child(transport, repo):
     """Fresh interpreter: actual references and context cross only JSON wire."""
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.context import ExecutionContext
+    from msplatform.storage import ArtifactStore
     from msplatform.components.registry import project_descriptor
     import msplatform
     root = Path(repo).resolve()
@@ -233,7 +238,7 @@ def cold_recovery_child(transport, repo):
     try:
         operations.track(field, payload['packet'], propagation=payload['propagation'],
                          observations=dict(plane_observations=[]), numerics=payload['numerics'],
-                         context=context, unit_size=1)
+                         context=context, unit_size=1, artifact_store=ArtifactStore(Path(payload['directory'])/'store'))
     except ContractError as error:
         if str(error) not in {'unsupported component project: toy_registered',
                               'unsupported component project: toy_other'}:
