@@ -2876,7 +2876,7 @@ for admission_case in fixture['prepared_joint_admission']:
     original = {path: path.read_bytes() for path in source.rglob('*') if path.is_file()}
     arguments = dict(source_manifest=source / 'run_manifest.json', ancestor_manifests=(),
         analysis_contract=author_contract, artifact_store=admission_store, committed_new_bytes=100000000,
-        run_id='20261128_120000__analysis__python__' + admission_case['scenario'] + '-' + sys.argv[2],
+        run_id='20261128_120000__analysis__python__' + admission_case['scenario'].replace('_', '-') + '-' + sys.argv[2],
         retention=dict(policy_version=1, **{'class':'compact'}, reason=None))
     if admission_case['scenario'] in ('success', 'failed_analysis'):
         with admission_patch.object(admission_module, 'analyze_recorded_joint_flight',
