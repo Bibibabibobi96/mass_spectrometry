@@ -63,6 +63,70 @@ def _add_rf_stationary_parser(root_commands):
     return parser
 
 
+def _add_rf_mass_filter_parser(commands):
+    parser = commands.add_parser("rf-mass-filter-l1", help="run or recover the managed ideal-field L1 workflow")
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--resolved-design", type=Path)
+    parser.add_argument("--mode", type=Path)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--run-id")
+    parser.add_argument("--check-contract", action="store_true")
+    parser.add_argument("--resume-finalization", action="store_true")
+    parser.add_argument("--analyze-only", action="store_true")
+    parser.add_argument("--parent-manifest", type=Path)
+    parser.add_argument("--asset-id")
+    parser.add_argument("--workspace", type=Path)
+    parser.add_argument("--execution-environment", type=Path)
+    parser.add_argument("--engineering-profile")
+    parser.add_argument("--artifact-root", type=Path)
+    return parser
+
+
+def _run_rf_mass_filter_l1(args):
+    from msplatform.workflows.rf_mass_filter import research
+    parser = _build_parser()
+    if args.resume_finalization and args.analyze_only:
+        parser.error("--resume-finalization cannot be combined with --analyze-only")
+    if args.resume_finalization:
+        if not args.asset_id:
+            parser.error("--resume-finalization requires --asset-id")
+        if args.check_contract or args.parent_manifest is not None or any(value is not None for value in (args.baseline, args.resolved_design, args.mode, args.source)):
+            parser.error("--resume-finalization does not accept scientific inputs or --check-contract")
+    elif args.analyze_only:
+        if args.check_contract or args.asset_id is not None or args.parent_manifest is None or any(value is not None for value in (args.baseline, args.resolved_design, args.mode, args.source)):
+            parser.error("--analyze-only requires --parent-manifest and no scientific, contract or Result options")
+    else:
+        if args.asset_id is not None or args.parent_manifest is not None:
+            parser.error("--asset-id and --parent-manifest require their explicit recovery/analysis modes")
+        args.baseline = args.baseline or research.DEFAULT_BASELINE
+        args.resolved_design = args.resolved_design or research.DEFAULT_RESOLVED
+        args.mode = args.mode or research.DEFAULT_MODE
+        args.source = args.source or research.DEFAULT_SOURCE
+    if args.check_contract:
+        research.finite_length.validate_l1_contract(research.load_json(args.baseline), research.load_json(args.mode), research.load_json(args.source))
+        print("QUADRUPOLE_MASS_FILTER_L1_CONTRACT=PASS")
+        return 0
+    if not args.run_id or args.workspace is None or args.execution_environment is None or not args.engineering_profile or args.artifact_root is None:
+        parser.error("execution requires --run-id, --workspace, --artifact-root, --execution-environment and --engineering-profile")
+    from msplatform.execution.context import load_environment
+    from msplatform.storage.store import ArtifactStore
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.engineering_profile)
+    store = ArtifactStore(args.artifact_root)
+    if args.resume_finalization:
+        result = research.resume(args.run_id, args.asset_id, context=context, artifact_store=store)
+        print(f"QUADRUPOLE_MASS_FILTER_L1_FINALIZATION={result['status'].upper()} RUN={Path(result['run_directory']).name}")
+        if result["status"] not in {"ready", "failed"}:
+            raise ValueError("research recovery returned a nonterminal Store state")
+        return 0 if result["status"] == "ready" else 1
+    if args.analyze_only:
+        destination = research.analyze(args.parent_manifest, args.run_id, context=context, artifact_store=store)
+        print(f"QUADRUPOLE_MASS_FILTER_L1_ANALYSIS=PASS RUN={destination.name}")
+        return 0
+    destination = research.run(args.baseline, args.resolved_design, args.mode, args.source, args.run_id, context=context, artifact_store=store)
+    print(f"QUADRUPOLE_MASS_FILTER_L1=PASS RUN={destination.name}")
+    return 0
+
+
 def _report_native_stage_result(output):
     """Report the actual stage status without turning a failed producer green."""
     print(json.dumps(output, ensure_ascii=False, allow_nan=False, indent=2))
@@ -235,6 +299,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gc.add_argument("--artifact-root", required=True)
     gc.add_argument("--target-bytes", type=int, default=0)
     _add_rf_stationary_parser(commands)
+    _add_rf_mass_filter_parser(commands)
     return parser
 
 
@@ -249,6 +314,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_ion_processor_native(args)
         if args.command == "rf-stationary":
             return _run_rf_stationary(args)
+        if args.command == "rf-mass-filter-l1":
+            return _run_rf_mass_filter_l1(args)
         context = None
         if args.command in {"validate", "run"}:
             selected = (args.execution_environment, args.profile, args.workspace)

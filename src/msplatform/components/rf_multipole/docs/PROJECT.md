@@ -24,7 +24,9 @@ interface 正常 native 保留 `solver_review`，AnalyzeOnly 后继显式使用 
 workspace `src`、PYTHONPATH fallback 或兼容性目录；仓库级项目注册表不再是有限输运前置依赖。
 
 迁移不改变 N700、原生出生/时钟、原场复用、完整批次恢复、`authorized_run_id`、科学输入或判据。独立 stationary
-field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。真实 COMSOL／SIMION、GUI/CAD
+field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上述原生 SIMION／输运链。理想 L1 的统一公共命令为
+`msplatform rf-mass-filter-l1`；`rf_mass_filter.research` 只保留科学输入、run/analyze/resume 职责，不再提供独立
+`main/_build_parser`，`verify_project.ps1` 已切换到统一命令。真实 COMSOL／SIMION、GUI/CAD
 和科学资格不由本次软件接线迁移授予。
 同求解器及 cross-solver 比较若科学 decision 非 PASS，Store 终态为 failed，同时保留 `execution_status=success`、
 完整比较输出和原 `decision_status`；不再让“已写 success receipt 后非零退出”被误归类为缺少科学结果的执行错误。

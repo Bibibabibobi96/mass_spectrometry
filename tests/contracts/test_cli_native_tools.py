@@ -50,7 +50,8 @@ class NativeToolsCliTests(unittest.TestCase):
         stage.assert_not_called()
         self.assertFalse(hasattr(rf_stationary, "main"))
         self.assertFalse(hasattr(rf_stationary, "_build_parser"))
-        self.assertTrue(callable(research.main))
+        self.assertFalse(hasattr(research, "main"))
+        self.assertFalse(hasattr(research, "_build_parser"))
 
     def test_tracking_controls_use_strict_json_and_reach_public_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,7 +81,7 @@ class NativeToolsCliTests(unittest.TestCase):
 
     def test_research_finalization_does_not_turn_original_failure_green(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = ["--resume-finalization", "--run-id", "original",
+            args = ["rf-mass-filter-l1", "--resume-finalization", "--run-id", "original",
                     "--asset-id", "asset", "--workspace", directory, "--artifact-root", directory,
                     "--execution-environment", "environment.json", "--engineering-profile", "small"]
             for state, expected in (("failed", 1), ("ready", 0)):
@@ -88,12 +89,12 @@ class NativeToolsCliTests(unittest.TestCase):
                      patch.object(research, "resume", return_value={
                          "status": state, "run_directory": str(Path(directory) / "original")}), \
                      redirect_stdout(io.StringIO()):
-                    self.assertEqual(research.main(args), expected)
+                    self.assertEqual(main(args), expected)
 
-    def test_research_module_executes_real_contract_and_aggregate_alias_is_absent(self):
+    def test_unified_cli_executes_real_contract_and_old_alias_is_absent(self):
         output = io.StringIO()
         with redirect_stdout(output):
-            self.assertEqual(research.main(["--check-contract"]), 0)
+            self.assertEqual(main(["rf-mass-filter-l1", "--check-contract"]), 0)
         self.assertIn("QUADRUPOLE_MASS_FILTER_L1_CONTRACT=PASS", output.getvalue())
         errors = io.StringIO()
         with redirect_stderr(errors), self.assertRaises(SystemExit) as rejected:
