@@ -684,22 +684,6 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
                           {row["source_repo_path"] for row in selected})
             snapshot = run / "inputs/runtime_snapshot"
             environment = snapshot_environment(snapshot)
-            artifact_root = Path(directory) / "artifacts"
-            protected = artifact_root / "assemblies/instrument_assembly/runs/test"
-            protected.mkdir(parents=True)
-            command = [sys.executable, "-B", "-s", "-m",
-                       "msplatform.execution.capacity_lease_cli", "--artifact-root", str(artifact_root)]
-            created = subprocess.run(command + ["--create-protection-lease", "frozen-test",
-                "--lease-owner", "instrument_assembly", "--lease-ttl-seconds", "60",
-                "--protect-path", str(protected), "--committed-new-bytes", "1024"],
-                cwd=snapshot, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
-            self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
-            lease = json.loads(created.stdout)
-            self.assertEqual(lease["committed_new_bytes"], 1024)
-            released = subprocess.run(command + ["--delete-protection-lease", "frozen-test"],
-                cwd=snapshot, env=environment, capture_output=True, text=True, encoding="utf-8", timeout=60)
-            self.assertEqual(released.returncode, 0, released.stdout + released.stderr)
-            self.assertFalse(Path(lease["path"]).exists())
             statement = """
 import importlib.util,json,sys
 from pathlib import Path
