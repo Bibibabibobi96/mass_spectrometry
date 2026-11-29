@@ -114,9 +114,12 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $sourceFly=Join-Path $inputDir 'consumer_particles.fly2'
   Copy-VerifiedRunInput -Source (Join-Path $Evidence 'toy_particles.fly2') -Destination $sourceFly|Out-Null
   $config.inputs.consumer_particles=$sourceFly
+  $buildProgram=Join-Path $inputDir 'producer_program.lua'
+  Copy-VerifiedRunInput -Source $producerProgram -Destination $buildProgram|Out-Null
+  $config.inputs.producer_program=$buildProgram
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $seed=New-RfSimionLayoutSeedCompanion -IobPath $activeIob -SeedPaPath $layout.placeholder_pa0
-  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,$producerProgram,$sourceFly,[string]$plan.controller_path)
+  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,(Join-Path $working 'inputs/producer_program.lua'),(Join-Path $working 'inputs/consumer_particles.fly2'),[string]$plan.controller_path)
   $build=@($operations|Where-Object operation_id -eq build_runtime_iob)[-1]
   Remove-RfSimionLayoutSeedCompanion -Companion $seed -BuildObservation $build.observation
   Inspect-FixtureIob $nativeActiveIob
