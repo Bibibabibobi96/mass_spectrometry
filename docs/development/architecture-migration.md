@@ -590,6 +590,8 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 规范 CLOC 2.10 均 PASS、unclassified=0：`96a40560→b326969c` total／production／tests code +160／-23／+183，files +4／+1／+3；`b326969c→edc1f8bd` code +377／+60／+317，files不变；`edc1f8bd→646b3a21` code +440／+293／+147，files不变；`646b3a21→b92a1f04` code +30／-2／+32，files不变；`b92a1f04→c839f0f9` 全口径 code/files delta=0。逐语言、blank/comment 和过滤口径见 `oa-diagnostics-store-main-cloc.log`、`rf-standalone-main-cloc.log`、`pa-corridor-store-main-cloc.log`、`mr-light-leaves-main-cloc.log`、`rf-core-command-fix-cloc.log`。这些提交均无商业 native、完整门禁或双安装验收声明。
 
+后续 `9d17a678`／主线 `56b3d7d9` 将 OA Candidate component family 与 detached responses 切到固定 `artifact_store/oa_candidate` 的 schema-3 Store 资产；原生 component 验证、producer handoff、私有 Fast Adjust assembly 和部分／重复恢复保留，精确版本历史 v1/v2 只读分支不用于新写入。主线 PA cache、managed Candidate PA、radial、formal runtime、corridor freeze 及 Candidate 公共 PA handoff 共226/226 PASS（702.827s），Ruff、两份 PowerShell parse、文档 StructureOnly 323文件0错误与 diff 均 PASS；日志 `pa-oa-component-store-main-56b3d7d9.log`、`pa-oa-component-store-main-docs.log`。CLOC 2.10 `c839f0f9→56b3d7d9`：total／production／tests code +138／+81／+57，files不变，blank +6／+4／+2，comment不变，unclassified=0，逐语言见 `pa-oa-component-store-main-cloc.log`。`field_worker.py` 的旧 producer writer 与 MR providers／screening、OA geometry smoke 仍由在途负责人关闭；本项不是共享旧 GC 清零或商业 native 证据。
+
 ### C7 最小 native 验收输入盘点（未执行）
 
 只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
