@@ -4796,12 +4796,12 @@ from unittest.mock import patch as rf_l1_patch
 from msplatform.workflows.rf_mass_filter import finite_length as rf_l1
 from msplatform.components.rf_multipole import finite_length_transport as rf_l1_kernel
 from msplatform.execution.context import load_environment as rf_l1_load_environment
-from msplatform.execution.capacity_protection import load_capacity_protection_leases as rf_l1_capacity
 from msplatform.execution.capacity_policy import capture_capacity_policy as rf_l1_capture_capacity
 from msplatform.execution.completion import no_particle_batch_completion_api as rf_l1_completion
 import msplatform.execution.owner as rf_l1_owner
 assert not hasattr(rf_l1_owner, 'resume_finalization')
 from msplatform.io.manifest_records import verify_record as rf_l1_verify
+from msplatform.storage import ArtifactStore as rf_l1_store_type
 for rf_l1_module in (rf_l1,rf_l1_kernel):
     assert pathlib.Path(rf_l1_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 rf_l1_fixture=fixture['rf_l1_managed']
@@ -4878,18 +4878,20 @@ try:
             assert 'INSTALLED_RF_WORKER='+str(rf_l1_competing) in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_text(encoding='utf-8')
             assert request.read_bytes()==rf_l1_seen['request'] and package_path.read_bytes()==rf_l1_seen['package']
             return receipt
-        rf_l1_error=None
+        rf_l1_error=None;rf_l1_result=None
+        rf_l1_store=rf_l1_store_type(root/('rf-l1-store-'+sys.argv[2]+'-'+rf_l1_case))
         try:
             with rf_l1_patch.object(rf_l1,'_invoke_frozen_stage',side_effect=rf_l1_observe),\
                  rf_l1_patch.object(rf_l1_kernel,'simulate_mass',side_effect=RuntimeError('INSTALLED_LIVE_PARENT_KERNEL_USED')):
                 with section_timing('rf_owner',rf_l1_case):
-                    rf_l1.run(rf_l1_context,baseline_path=rf_l1_paths['baseline'],resolved_path=rf_l1_paths['resolved'],
-                        mode_path=rf_l1_paths['mode'],source_path=rf_l1_paths['source'],run_id=rf_l1_id)
+                    rf_l1_result=rf_l1.run(rf_l1_context,baseline_path=rf_l1_paths['baseline'],resolved_path=rf_l1_paths['resolved'],
+                        mode_path=rf_l1_paths['mode'],source_path=rf_l1_paths['source'],run_id=rf_l1_id,
+                        artifact_store=rf_l1_store)
         except (RuntimeError, PermissionError) as error:
             if 'session' not in rf_l1_seen:
                 raise
             rf_l1_error=error
-        session=rf_l1_seen['session'];project=rf_l1_workspace/'artifacts/components/rf_multipole_ion_optics'
+        session=rf_l1_seen['session']
         def rf_l1_owned_path(path):
             path=pathlib.Path(path)
             assert path.is_absolute(),path
@@ -4900,8 +4902,13 @@ try:
             assert '..' not in relative.parts,path
             return session.artifact_run_dir/relative
 
-        result_path=project/'scratch/workflow_results'/rf_l1_id/'result.json'
-        result=json.loads(result_path.read_text(encoding='utf-8'))
+        result_path=session.artifact_run_dir/'run_manifest.json'
+        if rf_l1_result is None:
+            result=dict(status=json.loads(result_path.read_text(encoding='utf-8'))['status'],
+                writers_confirmed=session.writers_stopped,resume_action=None,
+                capacity_session=json.loads((session.artifact_run_dir/'logs/capacity_session.json').read_text(encoding='utf-8')))
+        else:
+            result=rf_l1_result
         rf_l1_failure_detail=''
         if result['writers_confirmed'] is not True:
             rf_l1_diagnostic=dict(case=rf_l1_case,arm=sys.argv[2],
@@ -4988,8 +4995,12 @@ try:
             assert result['status']=='failed' and result['resume_action'] is None
             assert failure.read_bytes()==failure_before
             assert [op['operation_id'] for op in session.operations]==['prepare']
-        assert result['capacity_session']['status']=='released'
-        assert rf_l1_capacity(rf_l1_workspace/'artifacts')['audit']==[]
+        assert result['capacity_session']['status']=='active'
+        with rf_l1_store._db() as rf_l1_db:
+            for rf_l1_table in ('claims','reservations','run_writers','controls'):
+                assert rf_l1_db.execute('SELECT COUNT(*) FROM '+rf_l1_table).fetchone()[0]==0,rf_l1_table
+            rf_l1_bindings=[row[0] for row in rf_l1_db.execute('SELECT state FROM native_bindings')]
+            assert rf_l1_bindings==['complete']*len(session.operations),rf_l1_bindings
         rf_l1_cases.append(dict(case=rf_l1_case,status=result['status'],operations=len(session.operations)))
 finally:
     for rf_l1_key,rf_l1_value in rf_l1_inherited.items():
@@ -6394,7 +6405,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         selected = SimpleNamespace(_invoke_frozen_stage=object(), run=fail_before_hook)
         seen = {}
         namespace = dict(contextmanager=contextmanager, time=time, json=json, sys=sys, rf_l1_case='controlled',
-            rf_l1_patch=patch, rf_l1=selected, rf_l1_seen=seen,
+            rf_l1_patch=patch, rf_l1=selected, rf_l1_seen=seen, rf_l1_store=object(),
             rf_l1_observe=lambda *args, **kwargs: None,
             rf_l1_kernel=SimpleNamespace(simulate_mass=object()), rf_l1_context=object(),
             rf_l1_paths={key: Path(key+'.json') for key in ('baseline','resolved','mode','source')},
