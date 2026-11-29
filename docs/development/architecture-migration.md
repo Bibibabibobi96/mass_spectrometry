@@ -658,6 +658,8 @@ machine03其余完整模块在主线 **41/41 PASS、1328.573s**（`machine03-rem
 
 `89142207` 的下一完整轮 `installed-dual-no-env-89142207.log` 实跑571.791s后FAIL，已实际越过离线派生及通用几何段；首错为SFI探针把 `plan_solve_fields` 函数当模块读取 `__file__`，缺件负例也用同一路径。现同时导入规范 `native_plans` 模块与函数，规划调用不变，来源断言及缺件恢复都针对实际安装模块。保留普通wheel的独立新输出目录中，`release_spec`／`recorded_birth` 两配方、真实安装来源和缺 `native_plans` 拒绝均PASS，模块恢复事实另核；首次定向因复用上轮输出目录而拒绝覆盖，未删除旧证据，改用新目录后取得上述PASS。AST核对其余探针 `__file__` 的直接导入名均指模块，无第二处同型函数误用。`89142207→WORKTREE` CLOC 2.10 PASS：代码各口径不变，tests Python comment +1，unclassified=0；双臂仍未完成。
 
+`8e286c85` 的 `installed-dual-no-env-8e286c85.log` 实跑600.543s后FAIL，已通过SFI、收集／连续追踪、MR公开provider、16例interface与两例backend GEM字节钉；首错为MR中性解析器仍用C前旧组件ID参与“PRE-MOVE MR16物理输出”哈希。`ce2a8305→HEAD` 对照及实际计算证明：当前结果只将 `project_id` 从 `parallel_mirror_dual_stripe_mr_tof` 改为 `multi_reflection_tof`；仅在比较视图映回旧ID后，parallel/converging分别精确复现原 `9e697a…`／`58d199…`，其余物理字段和GEM哈希不变。探针现同时断言当前规范ID与原MR16物理哈希，不覆盖历史期望、不改生产几何。保留普通wheel的中性子进程两例、三项缺authority拒绝、禁止backend/execution导入及安装模块缺失负例均PASS。`8e286c85→WORKTREE` CLOC 2.10 PASS：total／tests code +2、production不变，unclassified=0；完整双臂仍待复验。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。

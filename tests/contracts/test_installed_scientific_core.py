@@ -3812,6 +3812,8 @@ for case in payload['cases']:
     oa=resolved.pop('accelerator_component_geometry')
     assert 'accelerator_component_layout' not in resolved
     assert oa['geometry_profile_id']==case['authority']['geometry_profile_id']
+    assert resolved['project_id']=='multi_reflection_tof'
+    resolved['project_id']='parallel_mirror_dual_stripe_mr_tof'
     digest=hashlib.sha256(json.dumps(resolved,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode('utf-8')).hexdigest()
     assert digest==case['expected_physical_sha256'],case['case']
     for key in ('accelerator_requirements','geometry_profile','geometry_profile_id'):
