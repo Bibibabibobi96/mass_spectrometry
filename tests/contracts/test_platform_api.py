@@ -1111,6 +1111,7 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_saved_environment_source_changes_fail_before_owner_creates_workspace(self):
         from msplatform.execution.owner import run_managed_stage
+        from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             path, _, stage = deployment_fixture(base)
@@ -1119,7 +1120,8 @@ class PlatformApiTests(unittest.TestCase):
             from msplatform.io.manifest_records import file_record
             record = file_record(base / "stages.json", "required_evidence")
             with self.assertRaisesRegex(AssertionError, "manifest owner authority 2 byte count changed"):
-                run_managed_stage(context, descriptor=dict(project="fixture", mode="test", software=[]),
+                run_managed_stage(context, artifact_store=ArtifactStore(base / "store"),
+                    descriptor=dict(project="fixture", mode="test", software=[]),
                     run_id="20261109_120001__build__python__changed-deployment",
                     payload={}, committed_new_bytes=1, commitment_inputs=[record], retention=stage["artifact_retention"],
                     expected_operation_ids=(), operation_dependencies={}, action=deployment_action,

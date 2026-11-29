@@ -198,9 +198,14 @@ class StaticOperatingGraphTests(unittest.TestCase):
         self.assertEqual(len(exports), 1)
         self.assertEqual(ast.unparse(exports[0].args[3]), "[records['static_workpoint'], records['exporter']]")
         protection = [call for call in calls if isinstance(call.func, ast.Name)
-                      and call.func.id == '_protected_source']
+                      and call.func.id == '_protect_field_source']
         self.assertTrue(protection)
-        self.assertIn("source.artifact.reference['manifest']", ast.unparse(protection[0]))
+        self.assertEqual(ast.unparse(protection[0].args[1]), 'source.artifact')
+        protected_paths = next(keyword.value for keyword in protection[0].keywords
+                               if keyword.arg == 'required_paths')
+        protected_text = ast.unparse(protected_paths)
+        for record_name in ("raw_record", "surface_records", "witness_record"):
+            self.assertIn(record_name, protected_text)
         audits = [call for call in calls if isinstance(call.func, ast.Name) and call.func.id == 'run'
                   and call.args and isinstance(call.args[0], ast.Constant) and call.args[0].value == 'audit_family']
         self.assertEqual(len(audits), 1)

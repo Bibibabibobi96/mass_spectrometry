@@ -30,95 +30,86 @@ REPO_ROOT = Path(__file__).parents[2]
 class ManifestOutputListTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_same_producer_publication_checks_metadata_without_second_payload_reader(self):
-        callers = (
-            ("src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1",
-             "Write-RunManifest", "if($null-ne$capacity)", "multi_reflection_tof", "native_fixture", ("success", "failed", "interrupted"), ()),
-        )
-        with tempfile.TemporaryDirectory(prefix="producer_manifest_boundary_") as directory:
+        from functools import partial
+        from msplatform.execution.completion import no_particle_batch_completion_api
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.owner import run_managed_stage
+        from msplatform.execution.resources import resource_path
+        from msplatform.execution.workflow_publication import publish_workflow_terminal
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+
+        caller = "src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1"
+        with self.subTest(caller=caller), tempfile.TemporaryDirectory(prefix="producer_manifest_boundary_") as directory:
             root = Path(directory)
-            script = root / "publication.ps1"
-            script.write_text(r'''param($RepoRoot,$RealPython,$Root,$CasePath)
-Set-StrictMode -Version Latest
-$ErrorActionPreference='Stop'
-. (Join-Path $RepoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$case=Get-Content -LiteralPath $CasePath -Raw|ConvertFrom-Json
-$tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile($case.runner,[ref]$tokens,[ref]$errors)
-if($errors.Count){throw ($errors|Out-String)}
-$starts=@($ast.FindAll({param($n)
- $n-is[Management.Automation.Language.PipelineAst]-and$n.Extent.Text.StartsWith($case.start)
-},$true))
-if($starts.Count-ne1){throw 'Expected one actual producer publication boundary'}
-$statements=@($starts[0].Parent.Statements)
-$selected=@();$collect=$false
-foreach($statement in $statements){
- if($statement-eq$starts[0]){$collect=$true}
- if($collect-and$case.end-and$statement.Extent.Text.StartsWith($case.end)){break}
- if($collect){$selected+=$statement.Extent.Text}
-}
-$publication=[scriptblock]::Create(($selected-join"`n"))
-$RunDirectory=$Root;$runDir=$Root;$repo=$RepoRoot
-$runConfig=Join-Path $Root 'run_config.json'
-$manifestPath=Join-Path $Root 'run_manifest.json'
-$pkg=@{run_dir=$Root;run_config=$runConfig};$package=$pkg
-$outputs=@(Join-Path $Root 'result.txt');$software=@('software fixture')
-[IO.File]::WriteAllText($outputs[0],'closed payload')
-function Invoke-PublicationFixturePython {
- if(($args-join' ')-match 'verify_run_manifest'){
-  $script:verifierCalls++;throw 'SECOND_PAYLOAD_READER'
- }
- $script:writerCalls++
- if($args-contains'--output-list-json'){@($input)|& $RealPython @args}else{& $RealPython @args}
- if($LASTEXITCODE-ne0){throw 'Public writer failed'}
- if($script:attempt.document-ne'none'){
-  $path=if($script:attempt.document-eq'manifest'){$manifestPath}else{$runConfig}
-  $document=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json -AsHashtable
-  $document[$script:attempt.field]=$script:attempt.value
-  Write-RunJson -Path $path -Value $document
- }
-}
-$Python='Invoke-PublicationFixturePython';$PythonExe=$Python
-$results=@()
-foreach($script:attempt in $case.attempts){
- $status=$script:attempt.status;$script:writerCalls=0;$script:verifierCalls=0
- Remove-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
- Write-RunJson -Path $runConfig -Value @{
-  schema_version=1;run_id='20261029_120000__test__python__producer-manifest'
-  project=$case.project;mode=$case.mode;inputs=@{}
- }
- $manifestArgs=@((Join-Path $RepoRoot 'src/msplatform/execution/manifest_publication.py'),
-  '--run-config',$runConfig,'--status',$status,'--output',$outputs[0])
- $caught=$null
- try{$null=. $publication}catch{$caught=$_.Exception.Message}
- $results+=@{accepted=($null-eq$caught);error=$caught;writer_calls=$script:writerCalls;verifier_calls=$script:verifierCalls}
-}
-ConvertTo-Json -InputObject @($results) -Depth 8 -Compress
-''', encoding="utf-8", newline="\n")
-            for relative, start, end, project, mode, statuses, identity_fields in callers:
-                with self.subTest(caller=relative):
-                    attempts = [dict(status=status, document="none", field="", value="") for status in statuses]
-                    for field in ("status", *identity_fields):
-                        for document in (("manifest",) if field == "status" else ("manifest", "config")):
-                            expected = statuses[0] if field == "status" else {"project": project, "mode": mode}[field]
-                            for value in ("wrong", expected.upper()):
-                                attempts.append(dict(status=statuses[0], document=document, field=field, value=value))
-                    case_path = root / "case.json"
-                    case_path.write_text(json.dumps(dict(
-                        runner=str(REPO_ROOT / relative), start=start, end=end,
-                        project=project, mode=mode, attempts=attempts,
-                    )), encoding="utf-8")
-                    result = subprocess.run(
-                        ["pwsh", "-NoProfile", "-File", str(script), str(REPO_ROOT), sys.executable, str(root), str(case_path)],
-                        cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=40,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    actual = json.loads(result.stdout)
-                    self.assertEqual(len(actual), len(attempts))
-                    for attempt, observed in zip(attempts, actual, strict=True):
-                        with self.subTest(attempt=attempt):
-                            self.assertEqual(observed["writer_calls"], 1, observed)
-                            self.assertEqual(observed["verifier_calls"], 0, observed)
-                            self.assertEqual(observed["accepted"], attempt["document"] == "none", observed)
+            store = ArtifactStore(root / "store")
+            authority = root / "authority.json"
+            authority.write_text("{}\n", encoding="utf-8")
+            context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which("pwsh") or sys.executable), tools={},
+                host_state_path=root / "host.sqlite", policy_path=resource_path("host_resource_policy.json"))
+
+            def action(session, status):
+                output = session.declare_file(session.result_dir / "result.txt", "required_evidence")
+                output.write_text("closed payload", encoding="utf-8")
+                return dict(status=status, summary={"role": "producer_manifest_boundary"},
+                    output_paths=[str(output)], required_output_paths=[str(output)],
+                    retention_preserve_paths=[], manifest_extra_fields={})
+
+            calls = {"writer": 0, "verifier": 0}
+            actual_writer = _canonical_manifest_publication.build_run_manifest
+            def counted_writer(*args, **kwargs):
+                calls["writer"] += 1
+                return actual_writer(*args, **kwargs)
+            def unexpected_verifier(*_args, **_kwargs):
+                calls["verifier"] += 1
+                raise AssertionError("SECOND_PAYLOAD_READER")
+
+            with patch("msplatform.execution.workflow_publication.build_run_manifest",
+                       side_effect=counted_writer), \
+                    patch.object(_canonical_manifest_verification, "verify_run_manifest",
+                                 side_effect=unexpected_verifier):
+                for status in ("success", "failed", "interrupted"):
+                    run_id = "20261129_120000__test__python__producer-manifest-" + status
+                    result = run_managed_stage(context, artifact_store=store,
+                        descriptor=dict(project="multi_reflection_tof", mode="native_fixture", software=["software fixture"]),
+                        run_id=run_id, payload={"action": "manifest_boundary"}, committed_new_bytes=1_000_000,
+                        commitment_inputs=[file_record(authority)],
+                        retention=dict(policy_version=1, **{"class": "solver_review"}, reason="manifest fixture"),
+                        expected_operation_ids=(), operation_dependencies={},
+                        action=partial(action, status=status), action_record=file_record(Path(__file__)),
+                        completion_api=no_particle_batch_completion_api)
+                    self.assertEqual(calls["writer"], 1)
+                    run = Path(result["run_directory"])
+                    completion = run / "results/execution_completion.json"
+                    session = run / "logs/capacity_session.json"
+                    manifest_path = run / "run_manifest.json"
+                    self.assertEqual(json.loads(manifest_path.read_text(encoding="utf-8-sig"))["status"], status)
+                    attempts = (("manifest", "status", "wrong", True),
+                                ("config", "project", "wrong", False),
+                                ("config", "mode", "wrong", False))
+                    for document, field, value, accepted in attempts:
+                        calls["writer"] = 0
+                        target = manifest_path if document == "manifest" else run / "run_config.json"
+                        changed = json.loads(target.read_text(encoding="utf-8-sig"))
+                        changed[field] = value
+                        target.write_text(json.dumps(changed, indent=2) + "\n", encoding="utf-8")
+                        caught = None
+                        try:
+                            replayed = publish_workflow_terminal(completion, session, None,
+                                                                 retention_api=_manifest_retention_api)
+                        except ValueError as error:
+                            caught = str(error)
+                        with self.subTest(status=status, document=document, field=field):
+                            self.assertEqual(calls["writer"], 1)
+                            self.assertEqual(calls["verifier"], 0)
+                            self.assertEqual(caught is None, accepted, caught)
+                            published = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+                            self.assertEqual((published["status"], published["project"], published["mode"]),
+                                             (status, "multi_reflection_tof", "native_fixture"))
+                            if caught is None:
+                                self.assertEqual(replayed["status"], status)
+                    calls["writer"] = 0
 
     def test_successful_reference_uses_one_exact_manifest_record(self):
         with tempfile.TemporaryDirectory() as directory:

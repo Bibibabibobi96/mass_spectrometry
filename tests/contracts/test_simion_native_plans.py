@@ -151,9 +151,27 @@ class NativePlanTests(unittest.TestCase):
                     exporter_resource=native_resource_path("export_standalone_pa.lua"),
                     verifier_resource=native_resource_path("audit_downstream_fields.lua"))
             actual=plan()
-            self.assertEqual([op["stage"] for op in actual.operations],["pa_refine","pa_refine","pa_refine","prepare","prepare"])
-            self.assertTrue(all(op["arguments"][-2]=="solve-only" for op in actual.operations[:3]))
-            self.assertEqual(len(actual.input_copies),5)
+            solve_operations = [op for op in actual.operations if op["operation_id"].startswith("solve_")]
+            self.assertEqual([op["operation_id"] for op in solve_operations],
+                             ["solve_flight_tube", "solve_detector", "solve_reflectron"])
+            self.assertTrue(all(op["stage"] == "pa_refine" and op["arguments"][-2] == "solve-only"
+                                for op in solve_operations))
+            response_spec = next(row for row in compiled.downstream_specs if row["role"] == "reflectron")
+            response_count = len(response_spec["template_variables"]["component"]["electrodes"])
+            response_operations = [op for op in actual.operations
+                                   if op["operation_id"].startswith("export_reflectron_response_")]
+            self.assertEqual([op["operation_id"] for op in response_operations],
+                             [f"export_reflectron_response_{index}" for index in range(1, response_count + 1)])
+            self.assertEqual(len({op["outputs"][0] for op in response_operations}), response_count)
+            self.assertTrue(all(op["stage"] == "prepare" for op in actual.operations
+                                if op not in solve_operations))
+            self.assertEqual(actual.operations[-1]["operation_id"], "audit_downstream")
+            self.assertEqual({copy["source_record"]["path"] for copy in actual.input_copies},
+                             {record["path"] for asset in assets.values()
+                              for record in [asset["raw_record"], *asset["surface_records"]]})
+            for spec in compiled.downstream_specs:
+                self.assertEqual(actual.materializations[str(root/"scratch"/(spec["role"]+".gem"))],
+                                 spec["template_text"])
             self.assertFalse(any("gem2pa" in op["arguments"] for op in actual.operations))
             for role in ("flight_tube","detector"):
                 changed=copy.deepcopy(assets);changed[role]["surface_records"]=[]
@@ -475,8 +493,10 @@ class IndependentRFPlanTests(unittest.TestCase):
         with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})), \
              patch('msplatform.execution.owner.run_managed_stage',return_value=dict(manifest={'identity':'managed-owner'})) as owner, \
              patch('msplatform.results.artifacts.open_artifact',return_value='OPENED') as opened:
-            self.assertEqual(simion.build_geometry(compiled,context=context),'OPENED')
+            store = object()
+            self.assertEqual(simion.build_geometry(compiled, context=context, artifact_store=store), 'OPENED')
         call=owner.call_args.kwargs
+        self.assertIs(call['artifact_store'],store)
         self.assertEqual(call['expected_operation_ids'],('geometry_first','geometry_second','build_geometry','verify_geometry'))
         self.assertEqual(call['action'].keywords['seed_record']['path'],str(structural_seed_path(2)))
         self.assertEqual(call['committed_new_bytes'],123456)
