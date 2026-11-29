@@ -117,10 +117,11 @@ class HistoricalJointPublicationTests(unittest.TestCase):
             def stage(action, project, mode, run_id):
                 args=helper._arguments(root,action)
                 args.update(descriptor=dict(project=project,mode=mode,software=[]),run_id=run_id,
+                    artifact_store=store,
                     expected_operation_ids=("fixture",),operation_dependencies={},
                     action_record=file_record(Path(__file__),"required_evidence"),
                     completion_api=no_particle_batch_completion_api,committed_new_bytes=100_000_000)
-                return run_managed_stage(context,artifact_store=store,**args)
+                return run_managed_stage(context,**args)
             component=stage(_component,"dual_pressure_rectilinear_ion_processor","native_electrode_functional",
                             "20261127_190000__test__python__component")
             from functools import partial

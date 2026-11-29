@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -117,7 +118,7 @@ exit 0
             simion.write_bytes(b'inert executable identity; never launched')
             context = ExecutionContext(workspace=root / 'workspace', python_executable=python,
                 powershell_executable=Path(shutil.which('pwsh')), tools={'simion': simion},
-                host_state_path=root / 'host.sqlite3', policy_path=resource_path('host_resource_policy.json'),
+                host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']), policy_path=resource_path('host_resource_policy.json'),
                 execution_root=root / 'aliases')
             store = ArtifactStore(root / 'store')
             run_id = '20261026_060001__test__python__paired-pulse-store'

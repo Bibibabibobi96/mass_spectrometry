@@ -11,7 +11,6 @@ from msplatform.execution.native_source_guard import guard_stopped_store_evidenc
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import file_record
-from msplatform.storage.store import ArtifactStore
 from tests.contracts import test_execution_runtime as owner_fixture
 
 
@@ -56,9 +55,9 @@ class StoppedStoreEvidenceTests(unittest.TestCase):
             args.update(run_id='20261127_150001__test__python__failed',expected_operation_ids=('unit',),
                 operation_dependencies={},action_record=file_record(Path(__file__),'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
-            store=ArtifactStore(root/'store')
+            store=args['artifact_store']
             with self.assertRaisesRegex(RuntimeError,'inert observed failure'):
-                run_managed_stage(context,artifact_store=store,**args)
+                run_managed_stage(context,**args)
             manifest_path=next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
             record=file_record(manifest_path,'required_evidence')
             manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -79,8 +78,8 @@ class StoppedStoreEvidenceTests(unittest.TestCase):
             args.update(run_id='20261127_150000__test__python__interrupted',
                 expected_operation_ids=('unit',),operation_dependencies={},
                 action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
-            store=ArtifactStore(root/'store')
-            result=run_managed_stage(context,artifact_store=store,**args)
+            store=args['artifact_store']
+            result=run_managed_stage(context,**args)
             record=result['manifest'];manifest_path=Path(record['path'])
             manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
             self.assertEqual(manifest['status'],'interrupted')

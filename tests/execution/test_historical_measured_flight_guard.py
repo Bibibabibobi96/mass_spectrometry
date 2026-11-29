@@ -11,7 +11,6 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_historical_measured_flight, guard_historical_joint_component
 from msplatform.execution.owner import run_managed_stage
 from msplatform.io.manifest_records import file_record
-from msplatform.storage.store import ArtifactStore
 from tests.contracts import test_execution_runtime
 
 
@@ -37,7 +36,7 @@ class HistoricalFlightGuardTests(unittest.TestCase):
                 run_id='20261127_170000__test__python__measured',expected_operation_ids=('fixture',),
                 operation_dependencies={},action_record=file_record(Path(__file__),'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
-            store=ArtifactStore(root/'store');result=run_managed_stage(context,artifact_store=store,**args)
+            result=run_managed_stage(context,**args)
             with guard_historical_measured_flight(result['manifest']) as source:
                 record=source.output('results/evidence.json')
                 with self.assertRaises(PermissionError): Path(record['path']).unlink()
@@ -59,7 +58,7 @@ class HistoricalFlightGuardTests(unittest.TestCase):
                 run_id='20261127_170001__test__python__component', expected_operation_ids=('fixture',),
                 operation_dependencies={}, action_record=file_record(Path(__file__), 'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
-            store = ArtifactStore(root/'store'); result = run_managed_stage(context, artifact_store=store, **args)
+            result = run_managed_stage(context, **args)
             with guard_historical_joint_component(result['manifest']) as source:
                 record = source.output('results/evidence.json')
                 with self.assertRaises(PermissionError): Path(record['path']).unlink()
