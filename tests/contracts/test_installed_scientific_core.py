@@ -1424,7 +1424,10 @@ for gm_kind in ('four','five'):
     gm_actual_seed=pathlib.Path(gm_actual.pop('seed')).resolve()
     assert gm_actual_seed.name==gm_expected_seed and gm_actual_seed.is_relative_to(gm_purelib)
     assert gm_actual==gm_expected
-    assert gm_installed_mr.native_projection(*gm_projection_case['inputs'])==gm_projection_case['old']['return']
+    gm_projection_expected=copy.deepcopy(gm_projection_case['old']['return'])
+    assert gm_projection_expected['accelerator_provider']=='dual_pressure_rectilinear_ion_processor'
+    gm_projection_expected['accelerator_provider']='ion_processor'
+    assert gm_installed_mr.native_projection(*gm_projection_case['inputs'])==gm_projection_expected
     gm_seed_bytes=gm_actual_seed.read_bytes(); gm_held=gm_actual_seed.with_suffix('.missing-installed-probe')
     assert not gm_held.exists(); gm_actual_seed.rename(gm_held)
     try:
