@@ -155,23 +155,24 @@ $projection=Join-Path $Root projection.json
 $env:INERT_PROTECTION_PROJECTION=$projection
 $fake=Join-Path $Root fake-python.ps1
 Set-Content $fake 'Get-Content -LiteralPath $env:INERT_PROTECTION_PROJECTION -Raw;exit 0'
-$script:calls=0
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths,$SourceReferences)
- if(@($ProtectedPaths).Count-ne0-or@($SourceReferences).Count-ne2){throw 'foreign paths entered the new root lease'}
- foreach($ref in $SourceReferences){
-  if($ref.manifest_record.sha256-ne('A'*64)-or$ref.manifest_record.bytes-le0-or@($ref.protected_paths).Count-ne3){throw 'explicit manifest identity or payload protection dropped'}
- }
- $script:calls++;return @{session=$Session}
+function Update-ArtifactWorkflowCapacitySession {
+ throw 'Legacy continuation capacity renewal must not be called'
 }
 $guards=[Collections.Generic.List[IDisposable]]::new()
 try{
- $null=Protect-MrtofContinuationEvidence -Parent $one -Session @{} -Python $fake -RepoRoot $Root -Guards $guards
- if($script:calls-ne1-or$guards.Count-ne4){throw 'source admission/guards not preserved'}
+ $session=[pscustomobject]@{claim_id='explicit-store-source'}
+ $returned=Protect-MrtofContinuationEvidence -Parent $one -Session $session -Python $fake -RepoRoot $Root -Guards $guards
+ if(-not[object]::ReferenceEquals($returned,$session)-or$guards.Count-ne4){throw 'Store source context or explicit evidence guards were not preserved'}
+ foreach($path in @($one,$two)|ForEach-Object{Join-Path $_ 'run_manifest.json'}){
+  $blocked=$false;try{$writer=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite);$writer.Dispose()}catch{$blocked=$true}
+  if(-not$blocked){throw 'Explicit manifest authority is writable during Store consumption'}
+ }
+ $guardCount=$guards.Count
  $bad=Get-Content $projection -Raw|ConvertFrom-Json -AsHashtable
  $bad.files+=Join-Path $Root orphan.csv;Set-Content $bad.files[-1] 'orphan'
  $bad|ConvertTo-Json -Depth 20|Set-Content $projection
  try{$null=Protect-MrtofContinuationEvidence -Parent $one -Session @{} -Python $fake -RepoRoot $Root -Guards $guards;throw 'unowned evidence accepted'}catch{if($_.Exception.Message-ne'Continuation evidence lacks an explicit manifest authority.'){throw}}
- if($script:calls-ne1){throw 'unowned source reached admission'}
+ if($guards.Count-ne$guardCount){throw 'Unowned source reached evidence guarding'}
 }finally{foreach($guard in $guards){$guard.Dispose()};Remove-Item Env:INERT_PROTECTION_PROJECTION}
 """
         with tempfile.TemporaryDirectory() as temporary:
