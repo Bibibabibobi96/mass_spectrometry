@@ -580,6 +580,16 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 主线 Store recovery 首轮118项为110 PASS、8个真实进程子例 FAIL，原因分别为裸跑无继承父租约及第一次公共父预算1核/384 MiB小于子合同2核/2 GiB；正常 GATE fixture 父预算下5个所属方法／全部子例 PASS（48.035s），未改生产或子预算。依赖／COMSOL／identity／retention／完整 Changed-selection 166/166 PASS（1113.146s）。日志 `finalizer-store-recovery-main-f821d326.log`、`finalizer-observed-public-gate*.log`、`finalizer-routes-main-f821d326.log`。CLOC 2.10 `7e1f62c3→f821d326`：total files -5、code -2460，production code -1098，tests files -4、code -1362，unclassified=0；详见 `finalizer-retirement-main-cloc.log`。旧 no-Store capacity／maintenance／GC 与 field-worker 等残余仍待后续消费者清零；无商业 native、完整门禁或双安装。
 
+### C3 OA/RF/MR/PA 残余消费者 Store 整合（主线候选）
+
+主线 `50eeb140`、`995fcdd0`、`2880c8ce`、`b326969c` 将 Candidate 后处理来源保护、Formal 跨求解诊断、24-case 理想场矩阵及区域 Ez sweep 接到 Store／精确历史只读 guard；删除旧 sweep owner 与孤立 `diagnostic_inputs.py`，不改科学数值或历史摘要。OA diagnostics/sweep 104/104 PASS（511.727s），PowerShell selector PASS；后处理／因果／历史冷读首轮29项有1个 `simion_candidate_source_121` 身份错误，单例及原组合分别重跑均 PASS（133.348s／852.423s），未改生产或校验，原失败保留且不作为稳定性证明。日志 `oa-diagnostics-store-main-b326969c.log`、`oa-field-selector-main.log`、`oa-postprocess-store-main-b326969c.log`、`oa-source-identity-diagnostic.log`、`oa-postprocess-store-main-rerun.log`。
+
+`edc1f8bd` 将 RF convergence、COMSOL mass-filter、response comparison 与冻结 package worker 接到 Store；安装/架构71/71 PASS（523.307s）。科学组合首轮62项有3个 Core 命令子例 FAIL，真实原因是 `verify_project.ps1` 仍从聚合 CLI 旧拼写调用研究入口；`c839f0f9` 改为规范 `msplatform.workflows.rf_mass_filter.research --check-contract`，定向1项 PASS（35.413s），原62项复验全 PASS（744.650s），未删除科学检查。日志 `rf-standalone-installed-main-edc1f8bd.log`、`rf-standalone-science-main-edc1f8bd.log`、`rf-core-command-fix-targeted.log`、`rf-standalone-science-main-rerun.log`。
+
+`646b3a21` 将 PA qualification/response-bank 接到 Store，PA cache／qualification／response-bank 174/174 PASS（369.896s），日志 `pa-corridor-store-main-646b3a21.log`。`b92a1f04` 将 MR fixed-grid 与 bunch-source 纳入嵌套 Store leaves；轻叶60/60 PASS（7.489s），candidate/workpoint 直接消费者172项为171 PASS、1个既有显式跳过（585.408s），日志 `mr-light-leaves-main-b92a1f04.log`、`mr-light-leaf-consumers-main-b92a1f04.log`。
+
+规范 CLOC 2.10 均 PASS、unclassified=0：`96a40560→b326969c` total／production／tests code +160／-23／+183，files +4／+1／+3；`b326969c→edc1f8bd` code +377／+60／+317，files不变；`edc1f8bd→646b3a21` code +440／+293／+147，files不变；`646b3a21→b92a1f04` code +30／-2／+32，files不变；`b92a1f04→c839f0f9` 全口径 code/files delta=0。逐语言、blank/comment 和过滤口径见 `oa-diagnostics-store-main-cloc.log`、`rf-standalone-main-cloc.log`、`pa-corridor-store-main-cloc.log`、`mr-light-leaves-main-cloc.log`、`rf-core-command-fix-cloc.log`。这些提交均无商业 native、完整门禁或双安装验收声明。
+
 ### C7 最小 native 验收输入盘点（未执行）
 
 只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
