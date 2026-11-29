@@ -1,9 +1,7 @@
 """Prepared-joint recorded analysis and lifecycle tests; no commercial solver."""
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
 from msplatform.backends.simion.mr_prepared_field import compile_memory_consumer_crops, validate_candidate_binding
 import json
-import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -170,55 +168,6 @@ class RecordedJointBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"halo"):
             compile_memory_consumer_crops(contract,reference,binding)
 
-
-    def test_public_manifest_and_stopped_payload_seal_above_light_budget(self):
-        from msplatform.backends.simion.native_completion import apply_retention
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
-        from msplatform.io.file_identity import file_sha256
-        from msplatform.execution.run_capacity_lifecycle import finalize_ready, register_writing, seal_checkpoint
-        from msplatform.execution.manifest_publication import build_run_manifest
-        for status in ("success", "failed"):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                initialize_capacity_ledger(root, objects=[])
-                run = root / "projects/p/runs/20261016_200001__sim__simion__payload-fixture"
-                run.mkdir(parents=True)
-                config = run / "run_config.json"
-                config.write_text(json.dumps(dict(schema_version=2,run_id=run.name,project="p",inputs={},
-                    artifact_retention=dict(policy_version=1,**{"class":"solver_review"},reason="fixture trajectories"),
-                    capacity_ledger_lifecycle=dict(schema_version=1,enabled=True,artifact_root=str(root),
-                                                  light_evidence_budget_bytes=26214400))))
-                summary = run / "summary.json"
-                summary.write_text(json.dumps(dict(status=status)))
-                register_writing(root,config)
-                payload = run / "trajectory_samples.csv"
-                with payload.open("wb") as handle:
-                    handle.truncate(26214401)
-                retained = apply_retention(config)
-                manifest = run / "run_manifest.json"
-                manifest.write_text(json.dumps(build_run_manifest(config,status,
-                    output_paths=[summary,payload,retained], retention_api=_manifest_retention_api)))
-                verify = subprocess.run([sys.executable,"-c", "from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)",str(manifest),
-                                         "--require-status",status],capture_output=True,text=True,
-                                        cwd=Path(__file__).resolve().parents[4],timeout=60,
-                                        encoding="utf-8",errors="replace",check=False)
-                self.assertEqual(verify.returncode,0,verify.stdout+verify.stderr)
-                identity = file_sha256(manifest)
-                with self.assertRaisesRegex(ValueError,"cannot become light_evidence"):
-                    finalize_ready(root,config)
-                with self.assertRaises(ValueError):
-                    seal_checkpoint(root,config,owner="wrong",writing_stopped=True,retain_payload=True,
-                                    retention_reason="fixture trajectories")
-                self.assertEqual(file_sha256(manifest),identity)
-                receipt = seal_checkpoint(root,config,owner="p",writing_stopped=True,retain_payload=True,
-                                          retention_reason="fixture trajectories")
-                self.assertEqual(receipt["status"],"ready")
-                entry = load_capacity_ledger(root)["objects"][0]
-                self.assertEqual(entry["class"],"rebuildable_payload")
-                self.assertEqual(entry["status"],"ready")
-                self.assertGreater(entry["bytes"],26214400)
-                self.assertEqual(file_sha256(manifest),identity)
-                self.assertEqual(json.loads(manifest.read_text())["status"],status)
 
     def test_merge_preserves_noncontiguous_original_ids_and_absolute_clock(self):
         from msplatform.execution.retention import file_record

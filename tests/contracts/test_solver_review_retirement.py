@@ -459,7 +459,7 @@ class SolverReviewRetirementTest(unittest.TestCase):
 
     def _real_failed_equivalence_fixture(self):
         source, keeper, proof, _ = self._failed_equivalence_fixture()
-        from msplatform.execution.run_capacity_lifecycle import register_writing, seal_checkpoint
+        from tests.test_support.historical_capacity_witness import register_writing, seal_checkpoint
 
         for run in (self.target, self.replacement):
             config_path = run / "run_config.json"
@@ -486,7 +486,7 @@ class SolverReviewRetirementTest(unittest.TestCase):
 
     def _closed_diagnostic_fixture(self, suffix: str, *, with_completion: bool):
         from msplatform.execution.capacity_protection import delete_capacity_protection_lease
-        from msplatform.execution.run_capacity_lifecycle import register_writing, seal_checkpoint
+        from tests.test_support.historical_capacity_witness import register_writing, seal_checkpoint
 
         run = self._run(
             "20260104_00000" + suffix + "__test__simion__diagnostic",

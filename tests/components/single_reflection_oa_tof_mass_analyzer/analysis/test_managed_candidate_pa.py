@@ -77,7 +77,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
         """Real PS/cache/lease; inert native bytes never claim a solved field."""
         from unittest.mock import patch
         from msplatform.execution.capacity_ledger import record_capacity_object
-        from msplatform.execution.run_capacity_lifecycle import seal_checkpoint
+        from tests.test_support.historical_capacity_witness import seal_checkpoint
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.backends.simion import pa_family_cache
         from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
@@ -401,7 +401,7 @@ write_json_atomic(run/'run_config.json',config)
     def _store_handoff_fixture(self):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger, record_capacity_object
         from msplatform.execution.manifest_publication import build_run_manifest
-        from msplatform.execution.run_capacity_lifecycle import seal_checkpoint
+        from tests.test_support.historical_capacity_witness import seal_checkpoint
         from msplatform.backends.simion import pa_family_cache
         from msplatform.storage import ArtifactStore
         from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests, identity

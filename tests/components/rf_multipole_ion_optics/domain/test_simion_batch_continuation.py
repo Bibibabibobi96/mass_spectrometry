@@ -15,7 +15,7 @@ from pathlib import Path
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger, record_capacity_object
-from msplatform.execution.run_capacity_lifecycle import register_writing
+from tests.test_support.historical_capacity_witness import register_writing
 from msplatform.workflows.rf_batch_continuation import prepare
 
 

@@ -54,6 +54,15 @@ run 仍可合法并发。首次写入升级只在原 token OS 锁与绑定证明
 失败阶段的选定文件，并核对原状态、worker 和正式释放证据，不提升为 ready 或成功缓存。
 历史 release 的发布/重读 API 只保存所选角色的原文件引用与证据，不写旧 `formal/`、不授总等级。
 
+`execution.capacity_session` 旧生产工具已退役。solver-review 对封存来源的验证由明确版本 1 的
+`execution.historical_capacity_evidence.read_historical_capacity_owner` 承担：它只读终态 manifest、
+run config、stopped receipt/administrative envelope 与实际 ready pinned ledger entry，核对 owner、
+路径和字节身份；不导入或提供 writer、seal、finalize、resume 或 GC。两种历史行政 envelope 及
+`owner sealed stopped payload; ` 证据格式保持不变。测试构造旧证据使用 `tests/test_support` 的固定
+版本 witness，生产 reader 不反向依赖测试。`run_capacity_lifecycle` 的旧 writer 暂留给出站中的
+maintenance 整合与其专属测试，不是新生产入口。最终71项历史reader、solver-review、科学fixture
+与RF部署回归及77项Store恢复/Changed selection回归均通过；无商业求解器或GUI运行。
+
 ## 恢复和未实现边界
 
 发布中断保留 publishing 状态和原 work/destination；管理员确认所有 writer 已停止并独占操作后

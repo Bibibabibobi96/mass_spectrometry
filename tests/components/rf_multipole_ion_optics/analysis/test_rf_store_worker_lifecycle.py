@@ -112,7 +112,7 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         run_id = "20261128_120007__analysis__python__interface"
         arguments = ["-RunId", run_id, "-LimitsPath", str(limits), "-ParentManifestPath", str(manifest),
                      "-StoppedReceiptPath", str(stopped)]
-        with (patch("msplatform.execution.run_capacity_lifecycle.resolve_consumed_run_capacity_owner",
+        with (patch("msplatform.execution.historical_capacity_evidence.read_historical_capacity_owner",
                     side_effect=AssertionError("retired lifecycle owner was called")),
               patch.object(transport, "guard_historical_run", side_effect=real_guard) as guard,
               patch.object(transport, "run_managed_stage", return_value={"status": "success"}) as owner):

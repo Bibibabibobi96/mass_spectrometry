@@ -247,7 +247,7 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
                                               minimum_system_available_memory_bytes=1073741824)), encoding="utf-8")
             command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$repo=REPO;$python=PYTHON;$artifact=ARTIFACT
+$repo=REPO;$testRepo=TEST_REPO;$python=PYTHON;$artifact=ARTIFACT
 foreach($key in @('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN','MASS_SPECTROMETRY_HOST_RESOURCE_LEASE_TOKEN','MASS_SPECTROMETRY_HOST_RESOURCE_PARENT_TOKEN')){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
 $env:SIMULATION_PYTHON_EXE=$python;$env:MASS_SPECTROMETRY_ARTIFACT_ROOT=$artifact
 $env:MASS_SPECTROMETRY_EXECUTION_ROOT=Join-Path $artifact 'execution'
@@ -311,10 +311,9 @@ $receipt=@{role='comsol_launcher_completion';run_id=$parentId;fixture='not_nativ
 Write-RunJson -Path (Join-Path $parent.log_dir 'native_completion.json') -Value $receipt -Depth 20
 $parentOutputs=@(Get-ChildItem -LiteralPath $parentRun -Recurse -File|Where-Object{$_.Name-ne'run_manifest.json'}|ForEach-Object FullName)
 Write-VerifiedRunManifest -Python $python -RepoRoot $repo -RunConfig $parent.run_config -Status checkpoint -Software @('Python software fixture') -Outputs $parentOutputs -DeferCapacityFinalization
-$null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repo -Action register-writing -ArtifactRoot $artifact -RunConfig $parent.run_config
 $stopped=Join-Path ROOT 'stopped.json'
-$seal="import json,sys;from pathlib import Path;from msplatform.execution.run_capacity_lifecycle import seal_checkpoint;print(json.dumps(seal_checkpoint(Path(sys.argv[1]),Path(sys.argv[2]),owner='rf_multipole_ion_optics',writing_stopped=True,retain_payload=True,retention_reason='explicit synthetic fixture source')))"
-Push-Location $repo;try{$json=& $python -B -c $seal $artifact $parent.run_config;if($LASTEXITCODE){throw 'fixture seal failed'};$json|Set-Content $stopped}finally{Pop-Location}
+$seal="import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[3]);from tests.test_support.historical_capacity_witness import seal_checkpoint;print(json.dumps(seal_checkpoint(Path(sys.argv[1]),Path(sys.argv[2]),owner='rf_multipole_ion_optics',writing_stopped=True,retain_payload=True,retention_reason='explicit synthetic fixture source')))"
+Push-Location $repo;try{$json=& $python -B -c $seal $artifact $parent.run_config $testRepo;if($LASTEXITCODE){throw 'fixture seal failed'};$json|Set-Content $stopped}finally{Pop-Location}
 $before=@{};foreach($file in @('run_config.json','run_manifest.json','summary.json','logs/native_completion.json','results/solver_raw_metadata.json','results/release_source_mapping.json','results/particle_state.csv','inputs/source.ion')){$before[$file]=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $parent.artifact_run_dir $file)))}
 $badStopped=Join-Path ROOT 'bad_stopped.json';'{}'|Set-Content $badStopped
 $badId='20261031_230050__analysis__python__invalid-source';$caught=$false
@@ -363,7 +362,7 @@ $origins=Get-Content (Join-Path $outRun 'results/analysis_module_origins.json') 
 foreach($property in $origins.PSObject.Properties){if(-not$property.Value.StartsWith((Join-Path $outRun 'inputs/code')+[IO.Path]::DirectorySeparatorChar)){throw 'active analysis source fallback'}}
 Write-Output ('ACTUAL_INTERFACE_CHILD='+$outRun)
 """
-            bindings = {"REPO": facade, "PYTHON": sys.executable, "ARTIFACT": artifact,
+            bindings = {"REPO": facade, "TEST_REPO": Path(__file__).resolve().parents[4], "PYTHON": sys.executable, "ARTIFACT": artifact,
                         "IONS": ions, "SOURCE_MAP": source_map, "STATE": state, "LIMITS": limits, "ROOT": root, "ENTRY": target}
             for key, value in bindings.items():
                 command = re.sub(r"\b" + key + r"\b", lambda _: literal(value), command)

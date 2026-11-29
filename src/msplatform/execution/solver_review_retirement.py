@@ -670,7 +670,7 @@ def _freeze_closed_diagnostic_consumers(
     target: Path, owner: str, *, _leases: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Bind explicitly abandoned, capacity-sealed diagnostic checkpoints."""
-    from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
+    from msplatform.execution.historical_capacity_evidence import read_historical_capacity_owner
 
     if not isinstance(authorities, dict):
         raise RetirementError("closed consumer authorities must be an explicit mapping")
@@ -697,7 +697,7 @@ def _freeze_closed_diagnostic_consumers(
         try:
             if record_path(authority["manifest"]) != run / "run_manifest.json":
                 raise ValueError("consumer manifest path differs")
-            resolved = resolve_consumed_run_capacity_owner(authority["manifest"],
+            resolved = read_historical_capacity_owner(authority["manifest"],
                 stopped_receipt_record=authority["closure"], consumer_artifact_root=artifact_root)
             if Path(resolved["run_directory"]) != run or Path(resolved["artifact_root"]) != artifact_root:
                 raise ValueError("consumer capacity owner differs")

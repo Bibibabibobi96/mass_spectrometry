@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 import numpy as np
 
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.particle_release.numpy_box_cone import sample_numpy_box_cone_phase_space
 from msplatform.workflows.rf_mass_filter import (
     research as RUNNER,
@@ -154,35 +153,6 @@ class MassFilterL1Tests(unittest.TestCase):
             policy_path=Path(host['policy_path']), capacity_policy_path=capacity, stage_policy_path=stage)
 
 
-
-    def test_test_deployment_capacity_policy_keeps_real_reserve_refusal(self) -> None:
-        from types import SimpleNamespace
-        from msplatform.execution.capacity_admission import capture_capacity_policy
-        from msplatform.execution import capacity_session
-        from msplatform.execution.resources import resource_path
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        canonical = resource_path('artifact_capacity_policy.json')
-        original = canonical.read_bytes()
-        with self._workspace() as temporary:
-            root = Path(temporary)
-            context = self._context(root / 'artifacts/components/rf_multipole_ion_optics')
-            self.assertEqual(context.capacity_policy_path, root / 'test-owned-capacity-policy.json')
-            selection = capture_capacity_policy(context.capacity_policy_path)
-            self.assertEqual(selection['snapshot']['target_gib'], 1)
-            self.assertEqual(selection['snapshot']['minimum_free_gib'], 64 / 1024)
-            self.assertEqual(Path(selection['source_record']['path']), context.capacity_policy_path)
-            (root / 'artifacts').mkdir()
-            initialize_capacity_ledger(root / 'artifacts', objects=[])
-            # Negative-only measured-input control: never force an admission to pass.
-            with patch('msplatform.execution.capacity_admission.shutil.disk_usage',
-                       return_value=SimpleNamespace(free=63 * 1024**2)):
-                with self.assertRaises(capacity_session.CapacityAdmissionError) as caught:
-                    capacity_session.enter_capacity_session(root / 'artifacts', root / 'artifacts/runs/blocked',
-                        owner='test-reserve', committed_new_bytes=1, capacity_policy=selection)
-            self.assertEqual(caught.exception.receipt['blocking_reason'], 'MINIMUM_FREE_CAPACITY_UNAVAILABLE')
-            self.assertEqual(caught.exception.capacity_lease_cleanup['status'], 'released')
-            self.assertEqual(load_capacity_protection_leases(root / 'artifacts')['audit'], [])
-        self.assertEqual(canonical.read_bytes(), original)
 
     @staticmethod
     def _controlled_provider(artifact_root: Path, *, passed: bool = True) -> Path:

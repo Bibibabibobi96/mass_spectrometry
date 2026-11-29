@@ -5,17 +5,14 @@ import tempfile
 import unittest
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
-
-
-REPO = Path(__file__).resolve().parents[2]
+from msplatform.execution.historical_capacity_evidence import read_historical_capacity_owner
+from tests.test_support.historical_capacity_witness import seal_checkpoint
 
 
 class StoppedSourceRecoveryTests(unittest.TestCase):
     def test_checkpoint_requires_stopped_receipt_and_ready_pinned_ledger_range(self):
-        from unittest.mock import patch
         from msplatform.backends.simion.native_completion import retention_api
-        from msplatform.execution import run_capacity_lifecycle as lifecycle
-        from msplatform.execution.capacity_ledger import load_capacity_ledger
+        from msplatform.execution.capacity_ledger import load_capacity_ledger, record_capacity_object
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.execution.retention import file_record
 
@@ -37,31 +34,27 @@ class StoppedSourceRecoveryTests(unittest.TestCase):
             write(run / "run_manifest.json", build_run_manifest(
                 config_path, "superseded", retention_api=retention_api))
             record = file_record(run / "run_manifest.json")
-            with patch.object(lifecycle, "_inventory", side_effect=AssertionError("read-only source must not inventory")):
-                self.assertEqual(lifecycle.resolve_consumed_run_capacity_owner(record)["run_directory"], str(run))
-            self.assertNotIn("superseded", lifecycle.TERMINAL_STATUSES)
-            lifecycle.capacity_ledger.record_capacity_object(
+            self.assertEqual(read_historical_capacity_owner(record)["run_directory"], str(run))
+            record_capacity_object(
                 root, path=run, object_class="rebuildable_payload", bytes_count=0,
                 status="writing", owner="fixture", retention_reason="fixture", review_deadline="2027-01-01",
                 retirement_route="owner_decision_required", recovery_reason="fixture")
             write(run / "run_manifest.json", build_run_manifest(
                 config_path, "checkpoint", retention_api=retention_api))
-            stopped = lifecycle.seal_checkpoint(
+            stopped = seal_checkpoint(
                 root, config_path, owner="fixture", writing_stopped=True,
                 retain_payload=True, retention_reason="fixture stopped source")
             stopped_path = base / "stopped.json"
             write(stopped_path, stopped)
             manifest_record = file_record(run / "run_manifest.json")
             stopped_record = file_record(stopped_path)
-            with patch.object(lifecycle, "_inventory", side_effect=AssertionError("no source re-inventory")):
-                with self.assertRaisesRegex(ValueError, "explicit stopped payload receipt"):
-                    lifecycle.resolve_consumed_run_capacity_owner(manifest_record)
-                self.assertEqual(lifecycle.resolve_consumed_run_capacity_owner(
-                    manifest_record, stopped_receipt_record=stopped_record)["run_directory"], str(run))
-                ledger = load_capacity_ledger(root)
-                ledger["objects"][0]["pin"] = False
-                ledger["objects"][0].pop("pin_reason", None)
-                write(root / "platform/capacity_ledger.json", ledger)
-                with self.assertRaisesRegex(ValueError, "actual ready pinned owner range"):
-                    lifecycle.resolve_consumed_run_capacity_owner(
-                        manifest_record, stopped_receipt_record=stopped_record)
+            with self.assertRaisesRegex(ValueError, "explicit stopped payload receipt"):
+                read_historical_capacity_owner(manifest_record)
+            self.assertEqual(read_historical_capacity_owner(
+                manifest_record, stopped_receipt_record=stopped_record)["run_directory"], str(run))
+            ledger = load_capacity_ledger(root)
+            ledger["objects"][0]["pin"] = False
+            ledger["objects"][0].pop("pin_reason", None)
+            write(root / "platform/capacity_ledger.json", ledger)
+            with self.assertRaisesRegex(ValueError, "actual ready pinned owner range"):
+                read_historical_capacity_owner(manifest_record, stopped_receipt_record=stopped_record)

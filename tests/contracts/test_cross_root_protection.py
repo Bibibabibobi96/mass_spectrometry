@@ -12,7 +12,7 @@ from unittest.mock import patch
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.retention import file_record
-from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
+from msplatform.execution.historical_capacity_evidence import read_historical_capacity_owner as resolve_consumed_run_capacity_owner
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,8 +40,7 @@ class CrossRootProtectionTests(unittest.TestCase):
             target.mkdir()
             manifest = run / "run_manifest.json"
             config_path = run / "run_config.json"
-            with patch.dict("os.environ", {"MASS_SPECTROMETRY_ARTIFACT_ROOT": str(target)}), \
-                    patch("msplatform.execution.run_capacity_lifecycle._inventory", side_effect=AssertionError("must not scan source payload")):
+            with patch.dict("os.environ", {"MASS_SPECTROMETRY_ARTIFACT_ROOT": str(target)}):
                 self.assertEqual(resolve_consumed_run_capacity_owner(reference["manifest_record"]),
                                  dict(artifact_root=str(source_root.resolve()), run_directory=str(run.resolve())))
             journal = run / ".run_terminal_publication.json"
