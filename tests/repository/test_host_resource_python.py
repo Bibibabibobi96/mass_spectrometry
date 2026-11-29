@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from msplatform.execution import host_resource_python as adapter
 from msplatform.execution.resources import resource_path
+from msplatform.storage import ArtifactStore
 
 
 def result(value=None, code=0, stderr=b""):
@@ -474,13 +475,15 @@ class HeavyConsumerEntryTests(unittest.TestCase):
             with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
                     "policy_path": str(resource_path("host_resource_policy.json"))})}):
                 context = make_context(root / "workspace")
+            store = ArtifactStore(root / "store")
             with patch("msplatform.execution.owner.run_managed_stage", side_effect=SystemExit(77)) as enter, \
                     patch.object(module, "_invoke_worker") as worker, \
                     patch.object(module, "_working_points") as compute:
                 with self.assertRaises(SystemExit) as raised:
                     module.execute(inputs / "config/experiments/ideal_source_comparison.json",
                                    input_root=inputs, context=context, seed=1,
-                                   run_id="20260914_180000__analysis__python__host-entry-admission")
+                                   run_id="20260914_180000__analysis__python__host-entry-admission",
+                                   artifact_store=store)
                 self.assertEqual(raised.exception.code, 77)
                 enter.assert_called_once()
                 self.assertIs(enter.call_args.args[0], context)
@@ -526,9 +529,10 @@ class HeavyConsumerEntryTests(unittest.TestCase):
             with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
                     "policy_path": str(resource_path("host_resource_policy.json"))})}):
                 context = make_context(root / "workspace")
+            store = ArtifactStore(root / "store")
             with owned_workflow_environment():
-                first = module.execute(config_path, input_root=inputs, context=context, seed=1,
-                    run_id="20260914_180000__analysis__python__host-entry-a")
+                first = Path(module.execute(config_path, input_root=inputs, context=context, seed=1,
+                    run_id="20260914_180000__analysis__python__host-entry-a", artifact_store=store)["run_directory"])
                 first_bytes = (first / "run_config.json").read_bytes()
                 first_config = json.loads(first_bytes)
                 policy = json.loads(context.stage_policy_path.read_text(encoding="utf-8"))
@@ -537,8 +541,9 @@ class HeavyConsumerEntryTests(unittest.TestCase):
                 selected_policy.write_text(json.dumps(policy), encoding="utf-8")
                 # Select new engineering authority; do not mutate the old run's bound policy.
                 second_context = replace(context, stage_policy_path=selected_policy)
-                second = module.execute(config_path, input_root=inputs, context=second_context, seed=1,
-                    run_id="20260914_180001__analysis__python__host-entry-b", resume_from=first)
+                second = Path(module.execute(config_path, input_root=inputs, context=second_context, seed=1,
+                    run_id="20260914_180001__analysis__python__host-entry-b", resume_from=first,
+                    artifact_store=store)["run_directory"])
             second_config = json.loads((second / "run_config.json").read_text(encoding="utf-8"))
             self.assertEqual(first_config["numerical_identity"], second_config["numerical_identity"])
             self.assertEqual(first_config["numerical_input_sha256"], second_config["numerical_input_sha256"])
