@@ -749,6 +749,8 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 
 `523b1ca7` 后删除 Store 路径从不生成的 `immutable_input_session` 旧容量租约凭据、`RunSession._holder_start_ticks`、进程请求/Python校验及PowerShell holder／capacity-lease分支。当前 `immutable_input_records` 仍逐文件验证并由父子进程实际持有OS防写句柄；活动Store reservation检查保持。RunSession input-binding 9/9 PASS（0.557s）；真实公共父GATE下immutable-input process 8/8 PASS（66.389s），含错误启动零子进程、大文件unbuffered hash、父子生命周期与故障drain；独立Store控制器死亡后源保护1/1 PASS（10.685s），见 `immutable-records-public-gate.log`、`immutable-records-controller-death.log`。Ruff、PS parse、diff PASS。CLOC 2.10 `523b1ca7→WORKTREE` total／production／tests code -101／-60／-41，unclassified=0，见 `immutable-session-retirement-cloc.log`。无商业native。
 
+`73521f10`／主线 `5a934b40` 删除无生产消费者的 `capacity_ledger.approve_published_cache_retirement` 及 `capacity_maintenance` 再导出；保留历史disposition/owner/pin/consumer/inventory只读解释、显式校准和当前Store回收。fresh-interpreter合同改用公共ledger查询。主线ledger／shared／protection／cross-root／historical reader／完整calibration／solver-review／PA共109/109 PASS（17.310s），见 `ledger-retirement-main-5a934b40.log`；作者文档StructureOnly、Ruff、diff PASS。CLOC 2.10 `733b3e9a→73521f10` total／production／tests code -118／-76／-42，unclassified=0。无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：
