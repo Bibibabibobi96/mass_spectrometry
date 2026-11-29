@@ -2320,7 +2320,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     rf_packet=dict(schema_version=1,role='canonical_release_realization',state_kind='source_birth',rows=[rf_state],
         clock={k:rf_model_drive['clock'][k] for k in ('clock_epoch_id','authority_sha256')},
         mother=dict(records={rf_state['particle_id']:dict(rf_state,source_component_entry_time_us=1.25)},
-                    fates=[dict(particle_id=rf_state['particle_id'],category='released')]),realization=dict(spec=dict(particle_count=1)))
+                    fates=[dict(particle_id=rf_state['particle_id'],category='released')]),realization=dict(spec=dict(particle_count=1,
+                        species=dict(species_kind='ion',mass_amu=rf_state['mass_amu'],charge_state=rf_state['charge_state']))))
     rf_tracking_args=dict(particles=rf_packet,clock_records={k:dict(path='C:/pure-fixture/'+k+'.json',exists=True,bytes=32,sha256='A'*64)
         for k in ('clock_authority','instrument_epoch')},propagation=dict(schema_version=1,scope='continuous_assembly',
         end_policy=dict(maximum_particle_age_us=2.),consumed_plane_events=[],stop=None,
