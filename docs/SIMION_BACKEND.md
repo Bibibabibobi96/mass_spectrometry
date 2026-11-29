@@ -270,9 +270,8 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 `ensure_pa_family_cache`、`repair_pa_family_cache_generation`、subset-with-repair和pin-release writer已删除；
 损坏历史资产只失败关闭，不生成successor或推进pointer，历史退役收据只能由既有只读verifier认证。
 
-当前唯一残余旧状态写入是`approve_pa_family_cache_retirement`：它仍被
-`msplatform.backends.simion.capacity_maintenance`的现行公共maintenance组合注入，超出本次PA freeze/handoff
-调用者调整范围。主线须先移除该旧callback或改为显式Store接口，再删除approve；不得重新批准／释放历史退役。
+`approve_pa_family_cache_retirement`及其专用lock、ledger/disposition helper已删除；历史reader不批准、释放或推进退役，
+也不提供替代writer。当前缓存回收只沿Store claim/pin和`ArtifactStore.collect`，历史退役收据继续保持只读。
 
 
 ### Standalone 工作点与响应合成 API

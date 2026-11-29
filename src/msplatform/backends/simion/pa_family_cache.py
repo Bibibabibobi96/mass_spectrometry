@@ -7,8 +7,6 @@ the identity and every recorded byte are intact.
 """
 from __future__ import annotations
 
-from msplatform.execution.file_lock import acquire_exclusive_byte_lock, release_exclusive_byte_lock
-
 import argparse
 import hashlib
 from contextlib import contextmanager
@@ -25,7 +23,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
 from typing import Any, Mapping, Sequence
 from uuid import uuid4
 
@@ -729,82 +726,6 @@ def _copy_payload(source: Path, destination: Path, filenames: Sequence[str]) -> 
 
 
 
-class _PAFamilyCacheKeyLock:
-    """A small crash-releasing OS file lock for one cache key publication."""
-
-    def __init__(self, cache_root: Path, cache_key: str, timeout_s: float) -> None:
-        if timeout_s < 0.0:
-            raise PAFamilyCacheError("PA cache publication lock timeout must be non-negative")
-        self.path = cache_root / LOCK_DIRECTORY / f"{cache_key}.lock"
-        self.timeout_s = timeout_s
-        self.handle: Any | None = None
-
-    @staticmethod
-    def _try_lock(handle: Any) -> bool:
-        handle.seek(0)
-        try:
-            acquire_exclusive_byte_lock(handle)
-            return True
-        except OSError:
-            return False
-
-    @staticmethod
-    def _unlock(handle: Any) -> None:
-        handle.seek(0)
-        release_exclusive_byte_lock(handle)
-
-    def __enter__(self) -> "_PAFamilyCacheKeyLock":
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + self.timeout_s
-        while True:
-            handle: Any | None = None
-            try:
-                try:
-                    handle = self.path.open("x+b", buffering=0)
-                    handle.write(b"\n")
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                except FileExistsError:
-                    handle = self.path.open("r+b", buffering=0)
-                    if self.path.stat().st_size == 0:
-                        handle.write(b"\n")
-                        handle.flush()
-                        os.fsync(handle.fileno())
-                break
-            except PermissionError:
-                if handle is not None:
-                    handle.close()
-                if time.monotonic() >= deadline:
-                    raise PAFamilyCacheError(f"PA cache publication lock is held: {self.path}")
-                time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
-        while True:
-            if self._try_lock(handle):
-                self.handle = handle
-                owner = json.dumps(
-                    {"cache_key": self.path.stem, "pid": os.getpid()},
-                    sort_keys=True,
-                ).encode("utf-8")
-                handle.seek(0)
-                handle.truncate()
-                handle.write(owner + b"\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-                return self
-            if time.monotonic() >= deadline:
-                handle.close()
-                raise PAFamilyCacheError(f"PA cache publication lock is held: {self.path}")
-            time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
-
-    def __exit__(self, exception_type: object, exception: object, traceback: object) -> None:
-        if self.handle is not None:
-            try:
-                self._unlock(self.handle)
-                self.handle.close()
-                self.handle = None
-            except OSError as exc:
-                raise PAFamilyCacheError(f"cannot release PA cache publication lock: {self.path}") from exc
-
-
 @dataclass(frozen=True)
 class _ArtifactLedgerBinding:
     artifact_root: Path
@@ -893,32 +814,6 @@ def _require_published_generation_pin(
             raise ValueError("PA capacity ledger pin binding differs")
     except (OSError, RuntimeError, ValueError) as exc:
         raise PAFamilyCacheError(f"managed PA publication pin binding is invalid: {exc}") from exc
-
-
-def _key_root_bytes(key_root: Path) -> int:
-    """Measure one governed key-root using metadata only, never payload hashes."""
-
-    if not key_root.exists():
-        return 0
-    if not key_root.is_dir() or key_root.is_symlink():
-        raise PAFamilyCacheError(f"PA cache key root is not a real directory: {key_root}")
-    total = 0
-    for directory, directories, filenames in os.walk(key_root):
-        root = Path(directory)
-        for name in directories:
-            child = root / name
-            if child.is_symlink():
-                raise PAFamilyCacheError(
-                    f"PA cache key root contains a directory symlink: {child}"
-                )
-        for name in filenames:
-            child = root / name
-            if child.is_symlink() or not child.is_file():
-                raise PAFamilyCacheError(
-                    f"PA cache key root contains a non-file payload: {child}"
-                )
-            total += child.stat().st_size
-    return total
 
 
 
@@ -1189,17 +1084,6 @@ def load_pa_family_cache_transaction(cache_root: str | Path, cache_key: str) -> 
     return _load_transaction_by_key(path, cache_key)
 
 
-def _transaction_ledger_binding(
-    cache_root: Path, cache_key: str, transaction_directory: Path
-) -> tuple[Path, Path, Path] | None:
-    artifact_root = _artifact_root_for_cache(cache_root)
-    if artifact_root is None:
-        return None
-    if capacity_ledger.load_capacity_ledger(artifact_root) is None:
-        raise PAFamilyCacheError("artifact PA transaction requires a calibrated capacity ledger")
-    return artifact_root, transaction_directory.resolve(strict=False), (cache_root / cache_key).resolve(strict=False)
-
-
 
 
 
@@ -1242,40 +1126,6 @@ def _validate_verification_evidence(
     return normalized
 
 
-def _transaction_progress(
-    document: Mapping[str, Any],
-    transaction_directory: Path,
-    build_directory: Path,
-    scratch_directory: Path,
-    *,
-    action_required: str,
-    missing_files: Sequence[str] = (),
-) -> TransactionAdvance:
-    generation = document.get("generation_sha256")
-    generation_directory = (
-        transaction_directory.parents[1] / str(document["cache_key"])
-        / "generations" / str(generation)
-        if generation is not None else None
-    )
-    return TransactionAdvance(
-        cache_key=str(document["cache_key"]),
-        status=str(document["status"]),
-        action_required=action_required,
-        transaction_directory=transaction_directory,
-        build_directory=build_directory,
-        scratch_directory=scratch_directory,
-        inventory_sha256=document.get("inventory_sha256"),
-        generation_sha256=generation,
-        generation_directory=generation_directory,
-        missing_files=tuple(missing_files),
-        publication_metadata_correction_receipt=(
-            transaction_directory.parents[1] / str(document["cache_key"])
-            / "metadata-correction" / "receipt.json"
-            if document.get("publication_metadata_correction", {}).get("complete") else None
-        ),
-    )
-
-
 def _validate_prepared_payload_metadata(
     payload: Path, records: Sequence[Mapping[str, Any]]
 ) -> None:
@@ -1312,109 +1162,6 @@ def _validate_prepared_payload_metadata(
 
 
 
-
-
-def _published_key_inventory(
-    key_root: Path, manifest: Mapping[str, Any]
-) -> list[dict[str, Any]]:
-    """Describe one sealed key root without rereading large payload bytes."""
-
-    pointer_path = key_root / POINTER_NAME
-    expected: dict[str, dict[str, Any]] = {}
-
-    def add(path: Path, *, bytes_count: int, sha256: str) -> None:
-        relative = path.relative_to(key_root).as_posix()
-        if relative in expected:
-            raise PAFamilyCacheError(f"duplicate PA retirement payload: {relative}")
-        expected[relative] = {
-            "path": relative,
-            "bytes": bytes_count,
-            "sha256": sha256,
-        }
-
-    add(
-        pointer_path,
-        bytes_count=pointer_path.stat().st_size,
-        sha256=file_sha256(pointer_path),
-    )
-    generations_root = key_root / "generations"
-    if not generations_root.is_dir() or generations_root.is_symlink():
-        raise PAFamilyCacheError("PA retirement generations root is invalid")
-    generation_directories = sorted(generations_root.iterdir(), key=lambda path: path.name)
-    if not generation_directories:
-        raise PAFamilyCacheError("PA retirement generations root is empty")
-    for generation_root in generation_directories:
-        if not generation_root.is_dir() or generation_root.is_symlink():
-            raise PAFamilyCacheError("PA retirement generation entry is indirect")
-        generation_manifest = _validate_sealed_generation_metadata(
-            generation_root,
-            expected_cache_key=str(manifest["cache_key"]),
-        )
-        generation = str(generation_manifest["generation_sha256"])
-        if generation_root.name != generation:
-            raise PAFamilyCacheError("PA retirement generation directory differs")
-        manifest_path = generation_root / MANIFEST_NAME
-        add(
-            manifest_path,
-            bytes_count=manifest_path.stat().st_size,
-            sha256=file_sha256(manifest_path),
-        )
-        for record in validate_direct_inventory(generation_manifest["files"]):
-            add(
-                generation_root / record["name"],
-                bytes_count=int(record["bytes"]),
-                sha256=str(record["sha256"]),
-            )
-        for group in generation_manifest["redundancy"]["groups"]:
-            bundle = key_root / RECOVERY_DIRECTORY / generation / group["bundle"]
-            parity_manifest_path = bundle / PARITY_MANIFEST_NAME
-            parity_manifest = json.loads(
-                parity_manifest_path.read_text(encoding="utf-8-sig")
-            )
-            parity = parity_manifest["parity"]
-            add(
-                parity_manifest_path,
-                bytes_count=parity_manifest_path.stat().st_size,
-                sha256=str(group["manifest_sha256"]),
-            )
-            add(
-                bundle / parity["name"],
-                bytes_count=int(parity["bytes"]),
-                sha256=str(group["parity_sha256"]),
-            )
-
-    correction_root = key_root / "metadata-correction"
-    if correction_root.exists():
-        transaction = _load_transaction_by_key(key_root.parent / TRANSACTION_DIRECTORY / key_root.name / TRANSACTION_NAME, key_root.name)
-        journal = transaction.get("publication_metadata_correction")
-        if not journal or not journal["complete"]:
-            raise PAFamilyCacheError("PA retirement metadata correction is not complete")
-        for name, content in (("original_manifest.json", journal["prior_manifest"]), ("receipt.json", _publication_correction_receipt(journal))):
-            path = correction_root / name
-            if path.is_symlink() or not path.is_file() or json.loads(path.read_text(encoding="utf-8-sig")) != content:
-                raise PAFamilyCacheError("PA retirement metadata correction evidence differs")
-            add(path, bytes_count=path.stat().st_size, sha256=file_sha256(path))
-
-    observed: dict[str, int] = {}
-    for directory, directories, filenames in os.walk(key_root):
-        root = Path(directory)
-        for name in directories:
-            child = root / name
-            if child.is_symlink():
-                raise PAFamilyCacheError(
-                    f"PA retirement payload contains a directory symlink: {child}"
-                )
-        for name in filenames:
-            child = root / name
-            if child.is_symlink() or not child.is_file():
-                raise PAFamilyCacheError(
-                    f"PA retirement payload contains an indirect file: {child}"
-                )
-            observed[child.relative_to(key_root).as_posix()] = child.stat().st_size
-    expected_sizes = {path: record["bytes"] for path, record in expected.items()}
-    if observed != expected_sizes:
-        raise PAFamilyCacheError("PA retirement payload inventory differs")
-    return [expected[path] for path in sorted(expected)]
 
 
 
@@ -1725,16 +1472,6 @@ def _validate_publication_correction_journal(document: Mapping[str, Any]) -> Non
 
 
 
-def _publication_correction_receipt(journal: Mapping[str, Any]) -> dict[str, Any]:
-    request = journal["request"]
-    return {"schema_version": 1, "role": "simion_pa_publication_metadata_correction", "status": "pass",
-            "no_solver_rerun": True, "pa_bytes_written": 0, "request": request,
-            "prior_verification": journal["prior_verification"], "prior_inventory_sha256": request["inventory_sha256"],
-            "corrected_inventory_sha256": canonical_json_sha256(journal["corrected_files"]),
-            "persisted_sha256": journal["persisted_sha256"], "generation_sha256": journal["successor_manifest"]["generation_sha256"],
-            "proof": "original retained identity matches current unbuffered bytes; original format verification preserved"}
-
-
 
 
 def _validate_producer_handoff_request(request: Mapping[str, Any]) -> None:
@@ -1781,125 +1518,6 @@ def _missing_transaction_members(
 
 
 
-
-
-def approve_pa_family_cache_retirement(
-    cache_root: str | Path,
-    cache_key: str,
-    expected_generation_sha256: str,
-    *,
-    lock_timeout_s: float = 30.0,
-) -> TransactionAdvance:
-    """Let capacity retire one exact unpinned generation through its PA owner."""
-
-    if not isinstance(cache_key, str) or SHA256.fullmatch(cache_key) is None:
-        raise PAFamilyCacheError("PA cache retirement key identity is invalid")
-    if (
-        not isinstance(expected_generation_sha256, str)
-        or SHA256.fullmatch(expected_generation_sha256) is None
-    ):
-        raise PAFamilyCacheError("PA cache retirement generation identity is invalid")
-    root = Path(cache_root)
-    transaction = root / TRANSACTION_DIRECTORY / cache_key
-    transaction_path = transaction / TRANSACTION_NAME
-    payload = transaction / "payload"
-    scratch = transaction / "build-scratch"
-    binding = _transaction_ledger_binding(root, cache_key, transaction)
-    if binding is None:
-        raise PAFamilyCacheError("PA cache retirement requires a governed artifact ledger")
-
-    with _PAFamilyCacheKeyLock(root, cache_key, lock_timeout_s):
-        document = _load_transaction_by_key(transaction_path, cache_key)
-        if document["generation_sha256"] != expected_generation_sha256:
-            raise PAFamilyCacheError("PA cache retirement generation differs")
-        if document["status"] not in {"published", "retired"}:
-            raise PAFamilyCacheError("only a published PA cache transaction can retire")
-        if document["published_pin_reason"] is not None:
-            raise PAFamilyCacheError("pinned PA cache transactions cannot retire automatically")
-
-        key_root = root / cache_key
-        if document["status"] == "published":
-            pointer_path = key_root / POINTER_NAME
-            try:
-                pointer = json.loads(pointer_path.read_text(encoding="utf-8-sig"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise PAFamilyCacheError("PA cache retirement pointer is unreadable") from exc
-            if pointer != {
-                "cache_key": cache_key,
-                "generation_sha256": expected_generation_sha256,
-            }:
-                raise PAFamilyCacheError("PA cache retirement target is not current")
-            generation = key_root / "generations" / expected_generation_sha256
-            names = _family_names(document["filenames"])
-            manifest = _validate_sealed_generation_metadata(
-                generation,
-                expected_cache_key=cache_key,
-                expected_filenames=names,
-            )
-            if manifest["files"] != validate_direct_inventory(document["files"]):
-                raise PAFamilyCacheError("PA cache retirement payload identity differs")
-            sealed_files = _published_key_inventory(key_root, manifest)
-            expected_bytes = sum(int(record["bytes"]) for record in sealed_files)
-            if expected_bytes != _key_root_bytes(key_root):
-                raise PAFamilyCacheError("PA cache retirement byte count differs")
-            manifest_relative = (
-                f"generations/{expected_generation_sha256}/{MANIFEST_NAME}"
-            )
-            manifest_sha256 = next(
-                record["sha256"]
-                for record in sealed_files
-                if record["path"] == manifest_relative
-            )
-            disposition_id = canonical_json_sha256(
-                {
-                    "cache_key": cache_key,
-                    "generation_sha256": expected_generation_sha256,
-                    "manifest_sha256": manifest_sha256,
-                    "files": sealed_files,
-                }
-            )
-            disposition = {
-                "id": disposition_id,
-                "generation": expected_generation_sha256,
-                "manifest_sha256": manifest_sha256,
-                "files": sealed_files,
-            }
-        else:
-            disposition = document["retirement"]
-            sealed_files = disposition["files"]
-            expected_bytes = sum(int(record["bytes"]) for record in sealed_files)
-            disposition_id = disposition["id"]
-            manifest_sha256 = disposition["manifest_sha256"]
-
-        def commit_owner_retirement(approved: dict[str, Any]) -> None:
-            if approved != disposition:
-                raise PAFamilyCacheError("capacity retirement disposition differs")
-            if document["status"] == "retired":
-                return
-            document["status"] = "retired"
-            document["retirement"] = approved
-            document["last_error"] = None
-            _write_transaction(transaction_path, document)
-
-        artifact_root, _, _ = binding
-        try:
-            capacity_ledger.approve_published_cache_retirement(
-                artifact_root,
-                path=key_root,
-                expected_identity=expected_generation_sha256,
-                expected_bytes=expected_bytes,
-                disposition_id=disposition_id,
-                manifest_sha256=manifest_sha256,
-                files=sealed_files,
-                commit_owner_retirement=commit_owner_retirement,
-            )
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise PAFamilyCacheError(
-                f"cannot approve PA cache retirement: {key_root}"
-            ) from exc
-        return _transaction_progress(
-            document, transaction, payload, scratch, action_required="complete"
-        )
 
 
 

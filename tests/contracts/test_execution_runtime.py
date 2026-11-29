@@ -359,9 +359,8 @@ class ExecutionRuntimeTests(unittest.TestCase):
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 _host_release({'host_release': {**release, field: value}})
 
-    def test_raw_byte_locks_preserve_os_errors_and_cache_seek_failure(self):
+    def test_raw_byte_locks_preserve_os_errors(self):
         from msplatform.execution import file_lock
-        from msplatform.backends.simion import pa_family_cache
         handle = Mock()
         for platform, module_name, error_type in (("nt", "msvcrt", OSError), ("posix", "fcntl", BlockingIOError)):
             module = Mock(LK_NBLCK=1, LK_UNLCK=2, LOCK_EX=1, LOCK_NB=2, LOCK_UN=4)
@@ -373,11 +372,6 @@ class ExecutionRuntimeTests(unittest.TestCase):
                     with self.assertRaises(error_type) as caught:
                         function(handle)
                     self.assertIs(caught.exception, error)
-        with patch.object(pa_family_cache, "acquire_exclusive_byte_lock", side_effect=OSError("busy")):
-            self.assertFalse(pa_family_cache._PAFamilyCacheKeyLock._try_lock(handle))
-        handle.seek.side_effect = OSError("seek primary")
-        with self.assertRaisesRegex(OSError, "seek primary"):
-            pa_family_cache._PAFamilyCacheKeyLock._try_lock(handle)
 
     def test_installed_host_requires_policy_before_any_state_write(self):
         with tempfile.TemporaryDirectory() as directory:

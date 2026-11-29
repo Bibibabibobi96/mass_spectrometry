@@ -262,7 +262,7 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
         generation = published.generation_directory
         key_root = cache/published.cache_key
         capacity_ledger.record_capacity_object(artifacts, path=key_root, object_class='published_cache',
-            bytes_count=pa_family_cache._key_root_bytes(key_root), status='ready',
+            bytes_count=sum(path.stat().st_size for path in key_root.rglob('*') if path.is_file()), status='ready',
             identity=published.generation_sha256, owner='historical-owner')
         capacity_protection.create_capacity_protection_lease(artifacts, lease_id='history-consumer',
             owner='history-consumer', ttl_seconds=300, protected_cache_keys=[published.cache_key])
