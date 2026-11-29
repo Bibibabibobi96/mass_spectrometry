@@ -170,7 +170,8 @@ program:close()
   if($LASTEXITCODE-ne0-or(Get-Content $flyLog -Raw)-notmatch'CHECKPOINT_PARTICLE_STARTED id=1'){throw 'Native N1 Fly completion/Program evidence missing.'}
   $persistProgram=[IO.Path]::ChangeExtension($nativeActiveIob,'.lua');$persistFly=[IO.Path]::ChangeExtension($nativeActiveIob,'.fly2')
   $persistentController=[IO.Path]::GetRelativePath($solver,[string]$plan.controller_path)
-  Invoke-FixtureNative persist_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,$persistProgram,$persistFly,$persistentController,$nativeController)
+  $persistentControllerAliasView=[IO.Path]::GetFullPath((Join-Path $nativeSolver $persistentController))
+  Invoke-FixtureNative persist_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,$persistProgram,$persistFly,$persistentControllerAliasView,$nativeController)
   if(@($operations|Where-Object operation_id -eq refine).Count){throw 'Checkpoint reuse performed Refine.'}
   if([Convert]::ToBase64String($parentBytes)-cne[Convert]::ToBase64String([IO.File]::ReadAllBytes($parentManifest))){throw 'Consumption changed parent terminal manifest bytes.'}
   $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage='consumer_complete';refine_count=0;producer_refine_count=1;source_run=$producer;particle_count=1;exploration=$true;scientific_qualification=$false;parent_manifest_bytes_unchanged=$true;original_iob_reused=$false;child_layout_reason='different native-position source, diagnostic Program and 0.01 us timestep cap';pa_write_blocked=$true;native_fly_executed=$true;native_evidence='actual_simion_processes'}
