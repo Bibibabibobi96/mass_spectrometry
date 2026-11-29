@@ -70,11 +70,12 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $nativeSolver -NativeOperations $operations
   $iob=Join-Path $solver 'quad_monolithic.iob'
+  $nativeIob=Join-Path $nativeSolver 'quad_monolithic.iob'
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
   Copy-VerifiedRunInput -Source $template.iob -Destination $iob|Out-Null
   Copy-VerifiedRunInput -Source $template.con -Destination (Join-Path $solver 'quad_monolithic.con')|Out-Null
-  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$iob,(Join-Path $working 'inputs/toy_program.lua'),(Join-Path $working 'inputs/toy_particles.fly2'),(Join-Path $solver 'quad_monolithic.pa0'))
-  Inspect-FixtureIob $iob
+  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeIob,(Join-Path $working 'inputs/toy_program.lua'),(Join-Path $working 'inputs/toy_particles.fly2'),(Join-Path $solver 'quad_monolithic.pa0'))
+  Inspect-FixtureIob $nativeIob
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
   if(@($operations|Where-Object operation_id -eq refine).Count-ne1){throw 'Producer did not perform exactly one Refine.'}
   $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage='producer_complete';refine_count=1;particle_count=1;exploration=$true;scientific_qualification=$false;native_fly_executed=$false;native_evidence='actual_simion_processes'}
@@ -99,6 +100,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;source_run=$producer;refine_count=0}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $activeIob=Join-Path $solver 'quad_monolithic.iob'
+  $nativeActiveIob=Join-Path $nativeSolver 'quad_monolithic.iob'
   $layout=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -TemplateDirectory (Join-Path $inputDir 'layout_template')
   if((Get-FileHash -LiteralPath $layout.iob -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_iob.sha256-or
      (Get-FileHash -LiteralPath $layout.con -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_con.sha256){throw 'Native fixture template differs from its declared producer.'}
@@ -113,10 +115,10 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $config.inputs.consumer_particles=$sourceFly
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $seed=New-RfSimionLayoutSeedCompanion -IobPath $activeIob -SeedPaPath $layout.placeholder_pa0
-  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$activeIob,$producerProgram,$sourceFly,[string]$plan.controller_path)
+  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$nativeActiveIob,$producerProgram,$sourceFly,[string]$plan.controller_path)
   $build=@($operations|Where-Object operation_id -eq build_runtime_iob)[-1]
   Remove-RfSimionLayoutSeedCompanion -Companion $seed -BuildObservation $build.observation
-  Inspect-FixtureIob $activeIob
+  Inspect-FixtureIob $nativeActiveIob
   $probe=Join-Path $inputDir 'probe_source.lua'
   $sourceReport=Join-Path $resultDir 'source_position.csv'
   [IO.File]::WriteAllText($probe,@'
@@ -146,13 +148,13 @@ program:close()
 '@,[Text.Encoding]::ASCII)
   $config.inputs.source_probe=$probe
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
-  Invoke-FixtureNative probe_source @('--nogui','--noprompt','lua',$probe) @{CHECKPOINT_IOB=$activeIob;CHECKPOINT_CHILD_IOB=$activeIob;CHECKPOINT_SOURCE_REPORT=$sourceReport}
+  Invoke-FixtureNative probe_source @('--nogui','--noprompt','lua',$probe) @{CHECKPOINT_IOB=$nativeActiveIob;CHECKPOINT_CHILD_IOB=$nativeActiveIob;CHECKPOINT_SOURCE_REPORT=$sourceReport}
   $sourceFly=Join-Path $inputDir 'native_position_particles.fly2'
   & $Python -c 'import sys;from pathlib import Path;from msplatform.backends.simion.source import render_standard_beams;x,y,z=map(float,Path(sys.argv[1]).read_text().strip().split(","));Path(sys.argv[2]).write_text(render_standard_beams([dict(tob=0,mass=100,charge=1,x=x,y=y,z=z,direction=(1,0,0),ke=.1,cwf=1,color=1)]),encoding="ascii")' $sourceReport $sourceFly
   if($LASTEXITCODE-ne0){throw 'Native source projection failed.'}
   $config.inputs.consumer_native_particles=$sourceFly
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
-  Invoke-FixtureNative fly @('--nogui','--noprompt','fly','--particles',$sourceFly,'--programs','1','--retain-trajectories','0',$activeIob)
+  Invoke-FixtureNative fly @('--nogui','--noprompt','fly','--particles',$sourceFly,'--programs','1','--retain-trajectories','0',$nativeActiveIob)
   $flyLog=Join-Path $logDir 'fly.log'
   & $Python -c 'import re,sys;from pathlib import Path;from msplatform.analysis.native_completion import require_one_fly_completion;text=Path(sys.argv[1]).read_text(encoding="utf-8-sig");assert require_one_fly_completion(text.splitlines()).splats==1;hit=re.search(r"CHECKPOINT_PARTICLE_TERMINAL id=1 tof_us=([0-9.eE+-]+)",text);assert hit and float(hit.group(1))>0' $flyLog
   if($LASTEXITCODE-ne0-or(Get-Content $flyLog -Raw)-notmatch'CHECKPOINT_PARTICLE_STARTED id=1'){throw 'Native N1 Fly completion/Program evidence missing.'}
