@@ -129,7 +129,7 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
             session.add_input(key, record)
             if key in {"field_solution_manifest", "prepared_manifest", "geometry_manifest"}:
                 records[key] = record
-        paths = [Path(record["path"]) for key, record in records.items() if key != "field_solution_manifest"]
+        paths = [Path(record["path"]) for key, record in records.items() if key not in linked]
         product_id = {"field_solution": "solution", "prepared_model": "model"}.get(kind, "product")
         return dict(
             status="success",
