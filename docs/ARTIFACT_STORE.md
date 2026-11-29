@@ -61,6 +61,9 @@ run config、stopped receipt/administrative envelope 与实际 ready pinned ledg
 `owner sealed stopped payload; ` 证据格式保持不变。测试构造旧证据使用 `tests/test_support` 的固定
 版本 witness，生产 reader 不反向依赖测试。`run_capacity_lifecycle` 的旧 writer 及其专属生产入口已删除；
 历史角色与封存字节只由上述 reader 和现有历史 guard 解释，不启动登记、收尾、恢复或GC。
+`execution.capacity_protection` 同样只读：保留历史lease parser、decision lock、legacy closure/commitment、
+路径与8.3语义；create/renew/refresh/delete及pending-disposal writer已删除。测试lease/deletion证据由
+`tests/test_support/capacity_protection_witness.py` 固定版本构造，不能回调生产writer。
 
 ## 恢复和未实现边界
 
