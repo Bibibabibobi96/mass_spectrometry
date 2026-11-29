@@ -21,8 +21,8 @@ from msplatform.storage import ArtifactStore
 from msplatform.workflows import rf_field_checkpoint_smoke as checkpoint
 
 REPO = Path(__file__).resolve().parents[4]
-PROJECT = "rf_multipole_ion_optics"
 OPT_IN = "MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT"
+EVIDENCE_ROOT = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_EVIDENCE_ROOT"
 LEGACY_OWNERS = (
     "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession", "Update-ArtifactWorkflowCapacitySession",
     "Exit-ArtifactWorkflowCapacitySession", "Write-VerifiedRunManifest", "Complete-FailedRun",
@@ -215,7 +215,9 @@ class NativeFieldCheckpointStoreTests(unittest.TestCase):
                          "Native checkpoint fixture requires its own standalone host owner")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         tag = uuid.uuid4().hex[:8]
-        evidence = REPO.parent / "artifacts/components" / PROJECT / "scratch/native_field_checkpoint_store" / (stamp + "_" + tag)
+        evidence_root = Path(os.environ.get(EVIDENCE_ROOT,
+            str(Path.home() / "msplatform-artifacts" / "rf-field-checkpoint-store")))
+        evidence = evidence_root / (stamp + "_" + tag)
         evidence.mkdir(parents=True)
         (evidence / "toy_particles.fly2").write_text(render_standard_beams([
             dict(tob=0, mass=100, charge=1, x=4, y=-4, z=4, direction=(1, 0, 0), ke=.1, cwf=1, color=1),
