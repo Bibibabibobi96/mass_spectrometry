@@ -644,9 +644,11 @@ RF真实N1在 `6455b370` 首次到达gem2pa，PID57740、returncode1；GEM存在
 
 `82384843` 已在现有双安装探针加入12个退役容量执行模块不可导入负例；两项探针合同测试PASS，真实两臂留最终候选。`3ccba302` 修RF–IP安装夹具：无父调度状态时创建隔离host-state，消费者显式继承所选路径而非再次读取环境。两个作者fixture均在无该环境变量时生成，普通direct-wheel实际消费探针PASS，篡改拒绝、安装包来源、原ID 7/91及INERT边界保持。各段CLOC 2.10均PASS、unclassified=0，日志分别为 `installed-retired-capacity-probe-cloc.log`、`rf-ip-installed-host-fix-cloc.log`。
 
-Agent 190 的共享Store fixture修复已整合为 `3489f8b3`；唯一冲突 `test_platform_api.py` 保留主线已有的单一显式Store实参。作者22项PASS、1个Lua环境skip及17样本安装前置不作为主线双安装通过。主线分组复验已确认前11项及multi-IP单例PASS（309.455s，`multi-ip-main-isolated.log`）；初次组合600s上限与额外renamed组合900s上限均只作成本诊断，不改写为PASS。`f7ef6e8c` 删除renamed与managed整合后重复的外层Store scope，真实Lua／owner／篡改单例PASS，实际195.397s（`generic-renamed-main-r2.log`）；该提交正文误写193.783s，在此明确更正，不改写Git历史。
+Agent 190 的共享Store fixture修复已整合为 `3489f8b3`；唯一冲突 `test_platform_api.py` 保留主线已有的单一显式Store实参。作者22项PASS、1个Lua环境skip及17样本安装前置不作为主线双安装通过。主线按真实成本分组后，24个唯一用例全部PASS：前11项、multi-IP 309.455s、后续11项、最后tracking producer 326.621s及renamed 195.397s；初次组合600s／900s／1200s上限只作成本诊断，不改写为PASS。`f7ef6e8c` 删除renamed与managed整合后重复的外层Store scope，保留真实Lua／owner／篡改断言。该提交正文误写193.783s，实际为195.397s（`generic-renamed-main-r2.log`），在此明确更正，不改写Git历史。
 
-`7be66862` 整合MR真实生产helper作用域修复：科学child helper在首次provider调用前定义，作者六模块115 tests／1既有skip通过。`859c82cb` 将RF无效预算拒绝提前到Store run创建前，主线resource-budget＋axial **81/81 PASS、218.071s**，日志 `rf-domain-main-859c82cb.log`；Dirichlet六项原生skip不授native资格。`897ac746` 整合IP五个Store／合同夹具修复，作者正式 `ip_verify.ps1` Static 404 tests／668 success records／0 failure，生产代码不变。上述各主题CLOC 2.10均PASS、unclassified=0；完整Repository与最终同SHA双安装／native仍未完成。
+`7be66862` 整合MR真实生产helper作用域修复：科学child helper在首次provider调用前定义，主线六模块 **115/115 PASS、429.946s**，日志 `mr-store-main-7be66862.log`。`859c82cb` 将RF无效预算拒绝提前到Store run创建前，主线resource-budget＋axial **81/81 PASS、218.071s**，日志 `rf-domain-main-859c82cb.log`；Dirichlet六项原生skip不授native资格。`897ac746` 整合IP五个Store／合同夹具修复，作者正式 `ip_verify.ps1` Static 404 tests／668 success records／0 failure，生产代码不变。
+
+`4bd8ffc1` 修安装测试的IP–MR显式受保护Store scope、OA来源闭包SHA、continuation负例输入及精确篡改错误断言。诊断direct-wheel已实际通过参考三类粒子／DOP853、mass scan、recorded birth、continuation、历史质量谱／场sweep、RF/IP分析与TOF谱；完整双臂仍未通过。`b84ceb12` 整合machine03生产source-guard修复：递归geometry／stationary父manifest进入精确borrowed闭包，COMSOL scalar使用规范`solution`产品ID，测试线程传播ContextVar；合并时保留真实dispatch、multi-domain与单一层Store scope，并将来源record与本run输出分开。主线冲突相关干净回归 **17/17 PASS**：guard＋world 10项62.010s、dispatch 4项131.200s、generic＋renamed 2项347.057s、multi-domain 1项177.976s。`b1a35ab3` 又整合RF quadrupole四个测试fixture，作者四模块25项与直接消费者56项通过，生产不变。上述各主题CLOC 2.10均PASS、unclassified=0；machine04、完整Repository与最终同SHA双安装／native仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
