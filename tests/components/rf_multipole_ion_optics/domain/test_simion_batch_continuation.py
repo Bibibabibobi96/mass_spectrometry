@@ -14,7 +14,8 @@ from pathlib import Path
 
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.manifest_publication import build_run_manifest
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger, record_capacity_object
+from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
+from tests.test_support.historical_capacity_witness import record_historical_object
 from tests.test_support.historical_capacity_witness import register_writing
 from msplatform.workflows.rf_batch_continuation import prepare
 
@@ -226,7 +227,7 @@ exit 0
                 manifest_path.write_text(json.dumps(terminal_manifest), encoding="utf-8")
                 current = next(row for row in load_capacity_ledger(artifact_root)["objects"]
                                if row["path"] == parent.relative_to(artifact_root).as_posix())
-                record_capacity_object(artifact_root, path=parent, object_class=current["class"],
+                record_historical_object(artifact_root, path=parent, object_class=current["class"],
                     bytes_count=sum(path.stat().st_size for path in parent.rglob("*") if path.is_file()),
                     status="ready", owner=current["owner"])
                 entry = next(row for row in load_capacity_ledger(artifact_root)["objects"]

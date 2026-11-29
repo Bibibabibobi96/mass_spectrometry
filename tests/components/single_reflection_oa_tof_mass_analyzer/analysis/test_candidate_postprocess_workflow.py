@@ -339,7 +339,7 @@ class CandidatePostprocessTests(unittest.TestCase):
 
 
     def test_flat_exporter_cannot_substitute_another_science_owner(self):
-        from msplatform.execution.capacity_ledger import record_capacity_object
+        from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.execution.retention import file_record
         from msplatform.execution.manifest_publication import publish_run_manifest
         from msplatform.workflows.oa_candidate.prepare_candidate_run import select_postprocess_parent
@@ -372,7 +372,7 @@ class CandidatePostprocessTests(unittest.TestCase):
                 "run_config":file_record(config),"writer_completion":{"operations":[],"resource_releases":[]},
                 "summary":{"source_identity_verified":True}}),encoding="utf-8")
             publish_run_manifest(config,"success",output_paths=[completion], retention_api=_manifest_retention_api)
-            record_capacity_object(artifact,path=parent,object_class="light_evidence",bytes_count=sum(
+            record_historical_object(artifact,path=parent,object_class="light_evidence",bytes_count=sum(
                 path.stat().st_size for path in parent.rglob("*") if path.is_file()),owner="single_reflection_oa_tof_mass_analyzer")
             before={str(path):path.read_bytes() for owner in (science,foreign,parent) for path in owner.rglob("*") if path.is_file()}
             with self.assertRaisesRegex(ValueError,"CSV exporter scientific source binding differs"):

@@ -2595,7 +2595,7 @@ print('FROZEN_ION_CONSUMER_PASS')
 def postprocess_source_fixture(directory, *, unknown=False, cold=False, comsol_bytes=None, retain_model=False, save_state="raw_complete", legacy_save_complete=False, solution_times=None, resolved_alias=False, request_record_transform=None):
     """Producer-shaped small records; no vendor process or model is fabricated."""
     import csv
-    from msplatform.execution.capacity_ledger import record_capacity_object
+    from tests.test_support.historical_capacity_witness import record_historical_object
     from msplatform.execution.manifest_publication import publish_run_manifest
     from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
     artifact = directory / "artifacts"
@@ -2684,7 +2684,7 @@ def postprocess_source_fixture(directory, *, unknown=False, cold=False, comsol_b
         outputs.append(report)
     publish_run_manifest(config_path,"failed",output_paths=outputs, retention_api=_manifest_retention_api)
     initialize_capacity_ledger(artifact,objects=[])
-    record_capacity_object(artifact,path=parent,object_class="light_evidence",bytes_count=sum(
+    record_historical_object(artifact,path=parent,object_class="light_evidence",bytes_count=sum(
         path.stat().st_size for path in parent.rglob("*") if path.is_file()),owner="single_reflection_oa_tof_mass_analyzer")
     return artifact,parent,config_path,outputs
 
@@ -2764,7 +2764,7 @@ def postprocess_public_entry(root, artifact):
 
 def cold_export_failed_child_fixture(directory, *, unknown=False, wrong_source=False, normal_phase=False, resolved_alias=False, science_alias_conflict=False):
     """Small stopped-cold-export producer fixture; this executes no solver."""
-    from msplatform.execution.capacity_ledger import record_capacity_object
+    from tests.test_support.historical_capacity_witness import record_historical_object
     from msplatform.execution.retention import file_record
     from msplatform.execution.manifest_publication import publish_run_manifest
     from msplatform.workflows.oa_candidate.prepare_candidate_run import select_postprocess_parent
@@ -2834,7 +2834,7 @@ def cold_export_failed_child_fixture(directory, *, unknown=False, wrong_source=F
         "summary":{"status":"failed","scope":"comsol_postprocessing_only","source_identity_verified":True},
         "exception":{"type":"RuntimeError","message":"ANALYSIS_FAILED_AFTER_EXPORT"}}),encoding="utf-8")
     publish_run_manifest(config_path,"failed",output_paths=[events,analysis,native,completion], retention_api=_manifest_retention_api)
-    record_capacity_object(artifact,path=child,object_class="light_evidence",bytes_count=sum(
+    record_historical_object(artifact,path=child,object_class="light_evidence",bytes_count=sum(
         path.stat().st_size for path in child.rglob("*") if path.is_file()),owner="single_reflection_oa_tof_mass_analyzer")
     return artifact,science,child,events
 

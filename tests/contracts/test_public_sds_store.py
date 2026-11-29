@@ -17,7 +17,8 @@ class PublicSdsStoreTests(unittest.TestCase):
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def test_real_store_four_owner_stages_and_canonical_si(self):
         from msplatform.backends.comsol.gas_flow import resolve_gas_flow_request
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger, record_capacity_object
+        from msplatform.execution.capacity_ledger import initialize_capacity_ledger
+        from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.recipes import load_recipe
         from msplatform.workflows.native_tracing import run_loaded_recipe
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
@@ -68,7 +69,7 @@ class PublicSdsStoreTests(unittest.TestCase):
                 status='success',run_config=file_record(config),inputs=inputs,outputs=[records['field_csv'],records['field_metadata']],
                 products={'gas_field':dict(schema_version=1,kind='gas_field',status='complete',metadata={'backend':'comsol',
                     'claim_scope':'inert_test_not_native'},data=records)},**identity)))
-            record_capacity_object(artifact_root,path=source,object_class='light_evidence',bytes_count=sum(p.stat().st_size for p in source.iterdir()),status='ready',owner='inert-gas')
+            record_historical_object(artifact_root,path=source,object_class='light_evidence',bytes_count=sum(p.stat().st_size for p in source.iterdir()),status='ready',owner='inert-gas')
             author=write_dual_cone_recipe_fixture(root/'author');request_path=author.parent/'sds_request.json'
             sds_request=json.loads(request_path.read_text());sds_request['gas_field_reference']=dict(
                 path=os.path.relpath(manifest,author.parent).replace('\\','/'),sha256=file_record(manifest)['sha256'],product_id='gas_field')

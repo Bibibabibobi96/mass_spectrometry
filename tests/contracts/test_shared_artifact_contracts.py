@@ -23,7 +23,7 @@ import sys,tempfile
 from pathlib import Path
 sys.modules['tools.repository.verify_artifact_layout']=None
 sys.modules['tools.repository.reconcile_artifact_capacity']=None
-from msplatform.execution import capacity_maintenance as capacity_ledger
+from msplatform.execution import capacity_ledger
 from tools.repository import legacy_capacity_calibration
 from msplatform.execution.solver_review_retirement import _assert_runtime_retirement_unprotected
 with tempfile.TemporaryDirectory() as temporary:

@@ -739,8 +739,8 @@ class NormalOwnerTests(unittest.TestCase):
             action_record=file_record(Path(__file__), "required_evidence"), artifact_store=ArtifactStore(root / "store"))
 
     def _policy(self):
-        from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
-        return dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
+        from msplatform.execution.capacity_policy import load_capacity_policy
+        return dict(load_capacity_policy(), target_gib=1, minimum_free_gib=0)
 
     @staticmethod
     def _action(session):

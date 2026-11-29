@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
@@ -49,7 +49,7 @@ class CandidateFixtures:
             initialize_capacity_ledger(artifacts, objects=[])
         policy_path = root / "test-capacity-policy.json"
         if not policy_path.exists():
-            policy_path.write_text(json.dumps(dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding="utf-8")
+            policy_path.write_text(json.dumps(dict(load_capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding="utf-8")
         return ExecutionContext(workspace=root / "workspace", python_executable=Path(sys.executable),
             powershell_executable=Path(shutil.which("pwsh")), tools={},
             host_state_path=root / "TEST_ONLY_HOST.sqlite3", policy_path=resource_path("host_resource_policy.json"),

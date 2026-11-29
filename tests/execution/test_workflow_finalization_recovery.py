@@ -6,13 +6,13 @@ import unittest
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.execution.historical_capacity_evidence import read_historical_capacity_owner
-from tests.test_support.historical_capacity_witness import seal_checkpoint
+from tests.test_support.historical_capacity_witness import register_writing, seal_checkpoint
 
 
 class StoppedSourceRecoveryTests(unittest.TestCase):
     def test_checkpoint_requires_stopped_receipt_and_ready_pinned_ledger_range(self):
         from msplatform.backends.simion.native_completion import retention_api
-        from msplatform.execution.capacity_ledger import load_capacity_ledger, record_capacity_object
+        from msplatform.execution.capacity_ledger import load_capacity_ledger
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.execution.retention import file_record
 
@@ -35,10 +35,7 @@ class StoppedSourceRecoveryTests(unittest.TestCase):
                 config_path, "superseded", retention_api=retention_api))
             record = file_record(run / "run_manifest.json")
             self.assertEqual(read_historical_capacity_owner(record)["run_directory"], str(run))
-            record_capacity_object(
-                root, path=run, object_class="rebuildable_payload", bytes_count=0,
-                status="writing", owner="fixture", retention_reason="fixture", review_deadline="2027-01-01",
-                retirement_route="owner_decision_required", recovery_reason="fixture")
+            register_writing(root, config_path)
             write(run / "run_manifest.json", build_run_manifest(
                 config_path, "checkpoint", retention_api=retention_api))
             stopped = seal_checkpoint(

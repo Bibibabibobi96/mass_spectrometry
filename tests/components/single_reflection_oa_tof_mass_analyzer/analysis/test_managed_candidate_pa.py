@@ -76,7 +76,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
     def _exercise_detached_handoff(self, cases, *, small_reflectron=False):
         """Real PS/cache/lease; inert native bytes never claim a solved field."""
         from unittest.mock import patch
-        from msplatform.execution.capacity_ledger import record_capacity_object
+        from tests.test_support.historical_capacity_witness import record_historical_object
         from tests.test_support.historical_capacity_witness import seal_checkpoint
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.backends.simion import pa_family_cache
@@ -154,7 +154,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                     config["artifact_retention"] = {"policy_version": 1, "class": "solver_review", "reason": "software handoff fixture"}
                     config["inputs"] = {"plan": str(inputs / "plan.json")}
                     producer_run_config.write_text(json.dumps(config), encoding="utf-8")
-                    record_capacity_object(artifacts, path=predecessor, object_class="rebuildable_payload",
+                    record_historical_object(artifacts, path=predecessor, object_class="rebuildable_payload",
                         bytes_count=producer_run_config.stat().st_size, status="writing", owner="fixture",
                         recovery_reason="inert fixture is active", review_deadline="2026-10-01")
                     manifest_path = predecessor / "run_manifest.json"
@@ -399,7 +399,8 @@ write_json_atomic(run/'run_config.json',config)
                     fixture.tearDown()
 
     def _store_handoff_fixture(self):
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger, record_capacity_object
+        from msplatform.execution.capacity_ledger import initialize_capacity_ledger
+        from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.execution.manifest_publication import build_run_manifest
         from tests.test_support.historical_capacity_witness import seal_checkpoint
         from msplatform.backends.simion import pa_family_cache
@@ -421,7 +422,7 @@ write_json_atomic(run/'run_config.json',config)
             capacity_ledger_lifecycle=dict(schema_version=1, enabled=True, light_evidence_budget_bytes=10485760,
                 artifact_root=str(artifacts)))),
             encoding='utf-8')
-        record_capacity_object(artifacts, path=predecessor, object_class='rebuildable_payload',
+        record_historical_object(artifacts, path=predecessor, object_class='rebuildable_payload',
             bytes_count=producer_run_config.stat().st_size, status='writing', owner='fixture',
             recovery_reason='fixture active', review_deadline='2026-10-01')
         (predecessor/'run_manifest.json').write_text(json.dumps(build_run_manifest(

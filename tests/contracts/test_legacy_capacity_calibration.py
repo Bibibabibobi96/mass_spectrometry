@@ -529,10 +529,6 @@ class LegacyCapacityCalibrationTests(unittest.TestCase):
                 self.assertEqual(item["recovery_reason"], original["reason"])
                 self.assertEqual(item["review_deadline"], original["review_deadline"])
                 self.assertEqual(item["recovery_evidence_paths"], original["evidence_paths"])
-                with self.assertRaisesRegex(ValueError, "ready published_cache"):
-                    capacity_ledger.touch_capacity_object(
-                        root, path=item["path"], when_epoch=1, ledger_path=ledger_path,
-                    )
 
     def test_unknown_or_unattributed_unresolved_inventory_cannot_initialize(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

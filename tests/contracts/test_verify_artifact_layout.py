@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.execution import capacity_ledger
+from tests.test_support.historical_capacity_witness import record_historical_object
 from msplatform.execution.capacity_protection import create_capacity_protection_lease
 from msplatform.execution.verify_artifact_layout import (
     legacy_identity,
@@ -86,7 +87,7 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             },
         })
         capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
-        capacity_ledger.record_capacity_object(
+        record_historical_object(
             artifacts, path=producer, object_class="light_evidence",
             bytes_count=config.stat().st_size, owner="layout-test",
         )

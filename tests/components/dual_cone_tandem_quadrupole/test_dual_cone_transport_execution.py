@@ -394,7 +394,8 @@ class ManagedTransportTests(unittest.TestCase):
                 simion = root / "simion.exe"
                 simion.write_bytes(b"INERT_NOT_EXECUTABLE")
                 context = replace(helper._context(root), capacity_policy_path=policy, tools={"simion": simion})
-                from msplatform.execution.capacity_ledger import initialize_capacity_ledger, record_capacity_object
+                from msplatform.execution.capacity_ledger import initialize_capacity_ledger
+                from tests.test_support.historical_capacity_witness import record_historical_object
 
                 artifact_root = context.workspace / "artifacts"
                 artifact_root.mkdir(parents=True)
@@ -411,7 +412,7 @@ class ManagedTransportTests(unittest.TestCase):
                     mass_balance_relative_error=1.0 if scenario == "bad_gas_quality" else None,
                     artifact_root=artifact_root,
                 )
-                record_capacity_object(
+                record_historical_object(
                     artifact_root,
                     path=source,
                     object_class="light_evidence",

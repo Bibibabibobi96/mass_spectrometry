@@ -11,6 +11,7 @@ import unittest
 
 from msplatform.io.file_identity import file_sha256
 from tests.simion.test_pa_family_cache import identity, write_historical_family
+from tests.test_support.historical_capacity_witness import record_historical_object
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -34,7 +35,7 @@ class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
         run.mkdir(parents=True)
         producer = run/'run_config.json'
         producer.write_text(json.dumps(dict(run_id='fixture', project='fixture')), encoding='utf-8')
-        capacity_ledger.record_capacity_object(artifacts, path=run, object_class='light_evidence',
+        record_historical_object(artifacts, path=run, object_class='light_evidence',
             bytes_count=producer.stat().st_size, owner='runtime-fixture')
         (fixture.source/'field.response1.pa').write_bytes(b'inert PA bytes')
         (fixture.source/'field.pa1').write_bytes(b'inert PA bytes')

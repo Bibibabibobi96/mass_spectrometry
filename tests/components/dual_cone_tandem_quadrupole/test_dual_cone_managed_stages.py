@@ -434,14 +434,14 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     fresh_stages=full_plan["stages"], mother_count=100)))
 
     def _gas_source(self, context):
-        from msplatform.execution.capacity_ledger import record_capacity_object
+        from tests.test_support.historical_capacity_witness import record_historical_object
         from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
 
         source = context.workspace / "artifacts/components/dual_cone_tandem_quadrupole/runs/inert-gas"
         fixture = write_published_gas_fixture(
             source, cover_transport_domain=True, artifact_root=context.workspace / "artifacts"
         )
-        record_capacity_object(
+        record_historical_object(
             context.workspace / "artifacts",
             path=source,
             object_class="light_evidence",

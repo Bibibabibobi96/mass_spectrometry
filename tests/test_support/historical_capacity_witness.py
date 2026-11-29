@@ -1,11 +1,14 @@
-"""Construct fixed version-1 historical capacity witnesses for tests only."""
+"""Construct fixed historical capacity witnesses for tests only."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
-from msplatform.execution.capacity_ledger import load_capacity_ledger, resolve_ledger_path
+from msplatform.execution.capacity_ledger import (
+    PA_CACHE_MANAGER, PA_CACHE_RELATIVE_PREFIXES, capacity_object_path,
+    load_capacity_ledger, resolve_ledger_path,
+)
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.manifest_records import file_record
 
@@ -26,6 +29,57 @@ def _entry(root: Path, run_config: Path) -> tuple[dict[str, Any], dict[str, Any]
 
 def _write(root: Path, ledger: dict[str, Any]) -> None:
     write_json_atomic(resolve_ledger_path(root), ledger)
+
+
+def record_historical_object(
+    artifact_root: Path, *, path: Path | str, object_class: str, bytes_count: int,
+    status: str = "ready", identity: str | None = None, pin: bool = False,
+    pin_reason: str | None = None, owner: str | None = None,
+    retention_reason: str | None = None, review_deadline: str | None = None,
+    retirement_route: str | None = None, recovery_reason: str | None = None,
+    recovery_task: str | None = None,
+    recovery_evidence_paths: Iterable[Path | str] = (),
+    consumers: Iterable[Path | str] = (), ledger_path: Path | None = None,
+) -> dict[str, Any]:
+    """Insert one explicit v3 fixture entry without invoking a production writer."""
+    root = artifact_root.resolve(strict=True)
+    destination = resolve_ledger_path(root, ledger_path)
+    ledger = load_capacity_ledger(root, destination)
+    if ledger is None:
+        raise ValueError("historical capacity witness requires an initialized ledger")
+    _, relative = capacity_object_path(root, path)
+    canonical_consumers = sorted({capacity_object_path(root, value)[1] for value in consumers})
+    canonical_recovery = sorted({capacity_object_path(root, value)[1] for value in recovery_evidence_paths})
+    entry = {"path": relative, "class": object_class, "bytes": bytes_count,
+             "status": status, "pin": bool(pin), "owner": str(owner).strip()}
+    if identity is not None:
+        entry["identity"] = str(identity)
+    if object_class == "published_cache" and relative.startswith(PA_CACHE_RELATIVE_PREFIXES):
+        entry["manager"] = PA_CACHE_MANAGER
+    if pin:
+        entry["pin_reason"] = str(pin_reason).strip()
+    if status == "writing":
+        entry["review_deadline"] = str(review_deadline)
+        entry["recovery_reason"] = str(recovery_reason).strip()
+        if recovery_task is not None:
+            entry["recovery_task"] = recovery_task.strip()
+        if canonical_recovery:
+            entry["recovery_evidence_paths"] = canonical_recovery
+        if canonical_consumers:
+            entry["consumers"] = canonical_consumers
+    objects = ledger["objects"]
+    existing = next((item for item in objects if item.get("path") == relative), None)
+    previous = int(existing.get("bytes", 0)) if existing and existing.get("status") != "retired" else 0
+    if existing is None:
+        objects.append(entry)
+    else:
+        existing.clear()
+        existing.update(entry)
+    ledger["resident_bytes"] += bytes_count - previous
+    write_json_atomic(destination, ledger)
+    if load_capacity_ledger(root, destination) is None:
+        raise ValueError("historical capacity witness is not a valid v3 ledger")
+    return entry
 
 
 def register_writing(artifact_root: Path, run_config: Path) -> dict[str, Any]:
