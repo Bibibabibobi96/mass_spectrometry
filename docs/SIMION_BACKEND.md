@@ -19,6 +19,9 @@ Repository 与相关 Changed 选择保留相同六项，普通软件组不重复
 `oatof_fixture_diagnostics/dirichlet-*`，供同轮失败工件保全。原生产 builder 不增加诊断分支。
 超时仍只处理本次直接子进程，清理和保存次错不能覆盖主异常；退出未知时保留现场和 owner 等待。
 此修复不更改 Refine 公式、默认精度或把历史偶发超时宣称为已证明根因。
+2026-11-30：测试的 GEM2PA 入口改绑现存安装资源 `msplatform/backends/simion/resources/run_gem2pa.ps1`，
+PowerShell／SIMION 子进程文本统一显式 UTF-8 解码并保留替换诊断；donor 电压、mirror edges、显式停止和
+无效输入断言均未删除。本次仅做源码／路径迁移检查，没有启动商业 SIMION，六项原生行为不据此宣称复验通过。
 本机经上述公共重型许可执行原六项后，两项成功、四项在原120秒截止超时：
 一项最后到达首次 `target:save`，另三项最后到达 `target:open`，不能统称Refine超时。
 四个子进程均确认退出并保留小现场；该轮负结果保留，资源接线修复不抵消它。

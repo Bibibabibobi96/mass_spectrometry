@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SIMION = Path(os.environ.get("SIMION_EXE", r"C:\Program Files\SIMION-2020\simion.exe"))
 FIXTURE = Path(__file__).with_name("test_dirichlet_patch_basis_fixture.lua")
 BUILDER = ROOT / "src/msplatform/backends/simion/resources/build_dirichlet_patch_basis.lua"
-GEM2PA = Path(__file__).with_name("run_gem2pa.ps1")
+GEM2PA = ROOT / "src/msplatform/backends/simion/resources/run_gem2pa.ps1"
 
 
 
@@ -257,7 +257,7 @@ class DirichletPatchBasisTest(unittest.TestCase):
                 ["pwsh", "-NoProfile", "-File", str(GEM2PA),
                  "-SimionExe", str(SIMION), "-GemPath", str(Path(directory) / "target.gem"),
                  "-OutputPaPath", str(Path(directory) / "target.pa")],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             self.assertIn("SIMION_GEM2PA=PASS", compile_result.stdout)
             output = self.run_simion(
@@ -277,7 +277,7 @@ class DirichletPatchBasisTest(unittest.TestCase):
                 ["pwsh", "-NoProfile", "-File", str(GEM2PA),
                  "-SimionExe", str(SIMION), "-GemPath", str(Path(directory) / "target.gem"),
                  "-OutputPaPath", str(Path(directory) / "target.pa")],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             self.run_simion(
                 BUILDER,
@@ -294,7 +294,7 @@ class DirichletPatchBasisTest(unittest.TestCase):
                 ["pwsh", "-NoProfile", "-File", str(GEM2PA),
                  "-SimionExe", str(SIMION), "-GemPath", str(Path(directory) / "target_mirror.gem"),
                  "-OutputPaPath", str(Path(directory) / "target_mirror.pa")],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             output = self.run_simion(
                 BUILDER, Path(directory) / "target_mirror.pa", Path(directory) / "donor.pa",
@@ -310,7 +310,7 @@ class DirichletPatchBasisTest(unittest.TestCase):
                 ["pwsh", "-NoProfile", "-File", str(GEM2PA),
                  "-SimionExe", str(SIMION), "-GemPath", str(Path(directory) / "target_mirror.gem"),
                  "-OutputPaPath", str(Path(directory) / "target_mirror.pa")],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             output = self.run_simion(
                 BUILDER, Path(directory) / "target_mirror.pa", Path(directory) / "donor.pa",
@@ -336,11 +336,11 @@ class DirichletPatchBasisTest(unittest.TestCase):
                 ["pwsh", "-NoProfile", "-File", str(GEM2PA),
                  "-SimionExe", str(SIMION), "-GemPath", str(Path(directory) / "target.gem"),
                  "-OutputPaPath", str(target)],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             result = subprocess.run(
                 [str(SIMION), "--nogui", "--noprompt", "refine", "--convergence=1e-5", str(target)],
-                cwd=ROOT, check=True, capture_output=True, text=True, timeout=120,
+                cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             self.assertIn("Refine completed", result.stdout)
 

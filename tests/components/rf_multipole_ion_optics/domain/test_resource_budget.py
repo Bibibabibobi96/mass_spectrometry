@@ -49,7 +49,7 @@ def _watchdog_observation_copy(root: Path) -> Path:
         raise AssertionError('Parsed observer must identify exact unique source bytes')
     anchors = (
         b'  $observation=New-RepositoryProcessObservation -Limits $Limits -RunDir $RunDir -UsagePath $UsagePath',
-        b'  $process=Start-Process @startArguments',
+        b'$process=Start-Process @startArguments -ErrorAction Stop',
         b'      $sample=Get-ManagedSolverProcessSample -RootProcessIds @([int]$process.Id) `\n        -TrackedProcessIds $trackedProcessIds -RootProcessStartedAtUtcTicks @{\n          ([string]$process.Id)=$rootProcessStartedAtUtcTicks\n        } -TrackedProcessStartedAtUtcTicks $trackedProcessStartedAtUtcTicks',
         b'      $observed=Update-RepositoryProcessObservation -Observation $observation -Sample $sample',
         b'    $process.WaitForExit();$rootExitConfirmed=$process.HasExited',
@@ -144,6 +144,49 @@ def dispatch_limits(**overrides: int | float) -> dict[str, int | float]:
         "minimum_process_cpu_percent": 6.25,
         **overrides,
     }
+
+
+def _run_finite_store_preflight(root: Path, workflow: str, solver: str,
+                                runtime: dict, *extra: str) -> tuple[subprocess.CompletedProcess, Path]:
+    environment_path = root / "environment.json"
+    environment_path.write_text(json.dumps(dict(
+        schema_version=1, role="execution_environment",
+        tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
+        policy=dict(host_state_path=str(root / "host_resources.sqlite3")),
+        profiles=dict(test=dict(stage_policy_path=str(root / "stages.json"))),
+    )), encoding="utf-8")
+    (root / "stages.json").write_text(json.dumps(dict(
+        schema_version=1, role="execution_stage_policy", stages={},
+    )), encoding="utf-8")
+    resolved = root / f"{workflow}-runtime.json"
+    resolved.write_text(json.dumps(runtime), encoding="utf-8")
+    store_root = root / f"{workflow}-store"
+    run_id = f"20261129_120000__sim__{solver}__rf-invalid-budget"
+    environment = dict(
+        os.environ, PYTHONPATH=str(REPO_ROOT / "src"), PYTHONIOENCODING="utf-8",
+        MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="",
+        MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="",
+        MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="",
+    )
+    result = subprocess.run([
+        sys.executable, "-m", "msplatform.workflows.rf_native_transport", workflow,
+        "--workspace", str(root / "workspace"),
+        "--execution-environment", str(environment_path),
+        "--environment-profile", "test", "--artifact-root", str(store_root),
+        "-ResolvedRuntimeProfilePath", str(resolved), "-RunId", run_id, *extra,
+    ], cwd=REPO_ROOT, env=environment, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=30, check=False)
+    return result, store_root
+
+
+def _assert_empty_store(store_root: Path) -> None:
+    from msplatform.storage import ArtifactStore
+    store = ArtifactStore(store_root)
+    with store._db() as db:
+        if db.execute("SELECT count(*) FROM runs").fetchone()[0] != 0:
+            raise AssertionError("Rejected preflight created a Store run")
+        if db.execute("SELECT count(*) FROM assets").fetchone()[0] != 0:
+            raise AssertionError("Rejected preflight created a Store asset")
 
 
 def _admission_pause_barrier(root: Path, reason: str, *, memory_pressure: bool = False) -> str:
@@ -767,7 +810,7 @@ $script:HostResourceExecutionContext=@{workspace='@@CODE@@';python_executable='@
 $RunId='fixture';$resolvedBudget=@{limits=[pscustomobject]@{wall_clock_seconds=30}};$runDir='.';$resourceUsage='unused';$pwsh='unused';$codeRoot='@@CODE@@';$task='unused';$report='unused';$workspacePaths=@{host_resource_state_path='unused'}
 foreach($scenario in @('success','child_failure','postprocess_denied','receipt_unknown','receipt_unknown_native_failure','inherited_light','inherited_heavy')){
  $script:events=@()
- $ownerState=@{host_lease=@{inherited=($scenario-like'inherited_*');heavy=($scenario-eq'inherited_heavy');token='prepare';role='COMSOL';stage='prepare';environment_set=$false;completed_work_processes=@();state_path='unused'};native_attempted=$false;wrapper_observation=$null;launcher_receipt='unused';writer_unknown=$false}
+ $workerState=@{host_lease=@{inherited=($scenario-like'inherited_*');heavy=($scenario-eq'inherited_heavy');token='prepare';role='COMSOL';stage='prepare';environment_set=$false;completed_work_processes=@();state_path='unused'};native_attempted=$false;wrapper_observation=$null;launcher_receipt='unused';writer_unknown=$false}
  $caught='';$failure=$null;try{& $dispatch}catch{$failure=$_;$caught=$_.Exception.Message}
  $sequence=$script:events-join','
  switch($scenario){
@@ -802,6 +845,7 @@ foreach($scenario in @('success','child_failure','postprocess_denied','receipt_u
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 timeout=30,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
@@ -2128,30 +2172,19 @@ foreach($fail in @($false,$true)){
     def test_high_cost_runners_validate_before_creating_run_package(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            budget, source = root / "invalid_budget.json", root / "source.ion"
-            budget.write_text('{"role":"multipole_engineering_budget_contract"}', encoding="utf-8")
-            source.write_text("fixture input: budget must reject before source preparation", encoding="utf-8")
-            for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
-                with self.subTest(runner=name):
-                    entry = REPO_ROOT / "src/msplatform/workflows/resources" / name
-                    metadata = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command",
-                        f"$entry=Get-Command '{entry}';$sets=@($entry.ParameterSets|Where-Object {{$_.Name-in@('Run','IsotropicCell','AnisotropicCell')}});foreach($set in $sets){{foreach($name in @('RuntimeProfileId','EngineeringBudgetPath')){{$p=@($set.Parameters|Where-Object Name -eq $name);if($p.Count-ne1-or-not$p[0].IsMandatory){{throw ('Required run binding missing: '+$name)}}}}}};$entry.Parameters.GetEnumerator()|Where-Object {{$_.Key-in@('RuntimeProfileId','EngineeringBudgetPath')}}|ForEach-Object {{$_.Key}}"],
-                        cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
-                    self.assertEqual(metadata.returncode, 0, metadata.stdout + metadata.stderr)
-                    self.assertEqual(set(metadata.stdout.split()), {"RuntimeProfileId", "EngineeringBudgetPath"})
-                    artifacts = root / name.replace(".ps1", "_artifacts")
-                    environment = dict(__import__("os").environ,
-                                       MASS_SPECTROMETRY_ARTIFACT_ROOT=str(artifacts))
-                    result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-File", str(entry),
-                        "-PythonExe", sys.executable, "-ProjectId", PROJECT_ID,
-                        "-RuntimeProfileId", "fixture-must-not-resolve", "-DesignProfileId", "fixture",
-                        "-ParticleSourcePath", str(source), "-EngineeringBudgetPath", str(budget),
-                        *(["-CellMm", "0.4"] if "simion" in name else ["-WorkingRegionMaximumElementSizeMm", "0.4"])],
-                        cwd=REPO_ROOT, env=environment, capture_output=True, text=True, encoding="utf-8",
-                        errors="replace", timeout=30)
+            for workflow, solver in (("finite-comsol", "comsol"), ("finite-simion", "simion")):
+                with self.subTest(workflow=workflow):
+                    runtime = resolve_runtime_profile(
+                        REPO_ROOT, PROJECT_ID, "octupole_no_acceleration_full_length",
+                    )
+                    runtime["engineering_budget"]["inline_contract"]["pilot_authorization"]["limits"] = {}
+                    result, store_root = _run_finite_store_preflight(root, workflow, solver, runtime)
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn("resource-budget preflight failed", result.stdout + result.stderr)
-                    self.assertFalse(artifacts.exists(), "Invalid budget created a run package before rejection")
+                    self.assertIn(
+                        "RF runtime does not contain its resolved engineering budget",
+                        result.stdout + result.stderr,
+                    )
+                    _assert_empty_store(store_root)
 
     def test_comsol_runner_fails_closed_on_stop_stage_disagreement(self) -> None:
         runner = (REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
@@ -3269,80 +3302,31 @@ if(-not(Update-RepositoryProcessObservation -Observation $metrics -Sample $sampl
             self.assertEqual(measured["warning_names"], ["transient_run_directory_bytes"])
 
     def test_common_runners_reject_free_numerics_before_run_package(self) -> None:
-        project = REPO_ROOT / "src/msplatform/components/rf_multipole"
-        source = REPO_ROOT / ("src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1_100.csv")
-        budget = project / "variants/quadrupole/config/bare_transport_budget.json"
         cases = (
-            (
-                "run_finite_3d_transport.ps1",
-                [
-                    "-WorkingRegionMaximumElementSizeMm",
-                    "0.4",
-                    "-MeshAutoLevel",
-                    "6",
-                    "-RfStepsPerPeriod",
-                    "80",
-                    "-MaximumTimeUs",
-                    "80",
-                ],
-            ),
-            (
-                "run_simion_finite_3d_transport.ps1",
-                [
-                    "-CellMm",
-                    "0.15",
-                    "-TrajectoryQuality",
-                    "10",
-                    "-RfStepsPerPeriod",
-                    "40",
-                    "-MaximumTimeUs",
-                    "80",
-                    "-SimionExe",
-                    str(Path(shutil.which("pwsh") or "pwsh.exe").resolve()),
-                ],
-            ),
+            ("finite-comsol", "comsol", [
+                "-WorkingRegionMaximumElementSizeMm", "0.4", "-MeshAutoLevel", "6",
+                "-RfStepsPerPeriod", "80", "-MaximumTimeUs", "80",
+            ]),
+            ("finite-simion", "simion", [
+                "-CellMm", "0.15", "-TrajectoryQuality", "10", "-RfStepsPerPeriod", "40",
+                "-MaximumTimeUs", "80", "-SimionExe",
+                str(Path(shutil.which("pwsh") or "pwsh.exe").resolve()),
+            ]),
         )
-        for index, (name, extra) in enumerate(cases, start=1):
-            run_id = f"20260728_23590{index}__test__cross__budget-reject__n100"
-            command = [
-                "pwsh",
-                "-NoProfile",
-                "-NonInteractive",
-                "-File",
-                str(REPO_ROOT / "src/msplatform/workflows/resources" / name),
-                "-ProjectId",
-                PROJECT_ID,
-                "-RuntimeProfileId",
-                "quadrupole_no_acceleration_full_length_n100_temporal_refined",
-                "-DesignProfileId",
-                "quadrupole_no_acceleration_full_length",
-                "-ParticleSourcePath",
-                str(source),
-                "-EngineeringBudgetPath",
-                str(budget),
-                "-RunId",
-                run_id,
-                "-PythonExe",
-                sys.executable,
-                *extra,
-            ]
-            completed = subprocess.run(
-                command,
-                cwd=REPO_ROOT,
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=20,
-            )
-            self.assertNotEqual(completed.returncode, 0)
-            self.assertIn(
-                "not authorized",
-                completed.stdout + completed.stderr,
-            )
-            run_dir = REPO_ROOT.parent / "artifacts/components" / PROJECT_ID / "runs" / run_id
-            self.assertFalse(run_dir.exists(), "rejected numerics created a run package")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for workflow, solver, extra in cases:
+                with self.subTest(workflow=workflow):
+                    runtime = resolve_runtime_profile(
+                        REPO_ROOT, PROJECT_ID,
+                        "quadrupole_no_acceleration_full_length_n100_temporal_refined",
+                    )
+                    completed, store_root = _run_finite_store_preflight(
+                        root, workflow, solver, runtime, *extra,
+                    )
+                    self.assertNotEqual(completed.returncode, 0)
+                    self.assertIn("not authorized", completed.stdout + completed.stderr)
+                    _assert_empty_store(store_root)
 
 
 if __name__ == "__main__":

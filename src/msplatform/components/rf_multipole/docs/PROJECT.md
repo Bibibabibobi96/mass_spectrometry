@@ -30,6 +30,12 @@ field-only 和理想 L1 保持各自公开模块及恢复合同，不冒充上�
 完整比较输出和原 `decision_status`；不再让“已写 success receipt 后非零退出”被误归类为缺少科学结果的执行错误。
 
 本轮 campaign/runtime/family 87 项及执行编译、架构、SIMION runner 来源与 Store 生命周期 121 项分组测试通过。
+2026-11-30：finite COMSOL／SIMION 的 Python Store transport 对完整 `multipole_resolved_runtime_profile`
+在 managed run 创建前复用现有 `validate_pilot_budget`；无效冻结预算及未授权科学输入保持零 Store run／asset，
+内部 PowerShell worker 的原预算与自由数值检查不删除。通用 Store worker 的惰性传输夹具继续覆盖正常执行、
+科学失败、源码防写与 seal 恢复。相关 wrapper 的治理绑定检查改用当前 `rf_store_worker.ps1`／`StoreWorkerRequest`，
+不再要求已退役的 `project_transport_launcher_support.ps1`；这不授予商业 native 或科学资格。
+最终 resource-budget 68 项、axial acceleration 13 项及真实 Store worker 生命周期 8 项均通过。
 后续定向回归覆盖 normal prepare 两个分支、owner/Store 成功与科学失败、worker 失败、seal 恢复幂等、源防写、
 manifest 独立复核、resume 篡改拒绝、interface 后继分析、COMSOL 分析恢复和冷提取、SIMION 批恢复及首错停派。
 interface 全链最终 90.371 秒通过；COMSOL 分析成功/resume 107.844 秒、科学负结果 102.064 秒、源不匹配与绘图失败

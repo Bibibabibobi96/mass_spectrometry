@@ -259,7 +259,9 @@ class AxialAccelerationTest(unittest.TestCase):
         entry = root / "src/msplatform/workflows/resources"
         for name in ("run_finite_3d_transport.ps1", "run_simion_finite_3d_transport.ps1"):
             source = (entry / name).read_text(encoding="utf-8-sig")
-            self.assertIn("project_transport_launcher_support.ps1", source)
+            self.assertIn("rf_store_worker.ps1", source)
+            self.assertIn("StoreWorkerRequest", source)
+            self.assertNotIn("project_transport_launcher_support.ps1", source)
             self.assertRegex(source, r"ParameterSetName=['\"]Profile['\"]")
             self.assertIn("RuntimeProfileId", source)
             for legacy in ("AxialAccelerationContractPath", "FieldScreenRunId"):

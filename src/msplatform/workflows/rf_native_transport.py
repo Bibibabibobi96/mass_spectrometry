@@ -127,6 +127,28 @@ def _limits_from_runtime(arguments: Sequence[str], solver: str) -> tuple[dict[st
     return limits, retention
 
 
+def _validate_finite_budget(arguments: Sequence[str], solver: str, run_id: str) -> None:
+    from msplatform.workflows.rf_resource_budget import validate_pilot_budget
+
+    runtime = _json(Path(_option(arguments, "-ResolvedRuntimeProfilePath") or ""))
+    if runtime.get("role") != "multipole_resolved_runtime_profile":
+        return
+    particle = runtime["particle_source"]
+    source = _option(arguments, "-ParticleSourcePath") or particle.get("path")
+    retention = (_option(arguments, "-RetentionClass") or runtime.get("retention_class")
+                 or ("compact" if solver == "comsol" else "solver_review"))
+    validate_pilot_budget(
+        repo_root=Path(__file__).resolve().parents[2],
+        budget_path=Path(runtime["engineering_budget"]["path"]),
+        project_id=runtime["project_id"], solver=solver,
+        runtime_profile_id=runtime["runtime_profile_id"],
+        design_profile_id=runtime["design_profile_id"],
+        particle_source_path=Path(source) if source else None,
+        retention_class=retention, run_id=run_id if solver == "simion" else None,
+        resolved_runtime=runtime,
+    )
+
+
 def _limits_from_budget(arguments: Sequence[str], solver: str) -> dict[str, Any]:
     path = _option(arguments, "-EngineeringBudgetPath")
     if path is None:
@@ -455,6 +477,8 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
                   "convergence-comparison": "rf_same_solver_convergence", "response-comparison": "rf_mass_response_comparison",
                   "cross-solver": "rf_cross_solver_analysis",
                   "campaign-analysis": "rf_campaign_analysis"}[workflow])[0]["limits"])
+    if workflow.startswith("finite-") and _option(arguments, "-ParentManifestPath") is None:
+        _validate_finite_budget(arguments, workflow.rsplit("-", 1)[1], run_id)
     retention, commitments = _retention(workflow, arguments, context)
     paths = _worker_paths(arguments)
     for option, manifest_option in {
