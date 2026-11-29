@@ -53,11 +53,11 @@ class ManagedScalarOwnerTests(unittest.TestCase):
                 retention={'policy_version':1,'class':'solver_review','reason':'inert scalar managed owner test'}
                 policy=root/'stages.json';policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'export_assembly_world_scalar':{'limits':limits,'artifact_retention':retention}}}),encoding='utf-8');context=replace(context,stage_policy_path=policy)
                 store=ArtifactStore(root/'store')
-                args=helper._arguments(root,prepared_action);args.update(retention=retention,run_id='20261114_120000__build__python__synthetic-prepared',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
-                prepared=run_managed_stage(context,artifact_store=store,**args)
+                args=helper._arguments(root,prepared_action);args.update(artifact_store=store,retention=retention,run_id='20261114_120000__build__python__synthetic-prepared',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+                prepared=run_managed_stage(context,**args)
                 prepared_ref={'manifest':prepared['manifest'],'product_id':'prepared'}
-                args=helper._arguments(root,partial(source_action,prepared=prepared_ref));args.update(retention=retention,run_id='20261114_120000__build__python__synthetic-field',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
-                source_result=run_managed_stage(context,artifact_store=store,**args);source=open_artifact({'manifest':source_result['manifest'],'product_id':'solution'},expected_kind='field_solution')
+                args=helper._arguments(root,partial(source_action,prepared=prepared_ref));args.update(artifact_store=store,retention=retention,run_id='20261114_120000__build__python__synthetic-field',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+                source_result=run_managed_stage(context,**args);source=open_artifact({'manifest':source_result['manifest'],'product_id':'solution'},expected_kind='field_solution')
                 original={n:source.data_path(n).read_bytes() for n in ('model','request','projection')}
                 _,_,grid=fixture();grid.update(block_points=7,study_tag='std1',solution_tag='sol1',dataset_tag='dset1');grid.pop('point_count')
                 if case=='true':

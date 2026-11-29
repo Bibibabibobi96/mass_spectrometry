@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
+from msplatform.recipes.native import native_species_registry
 from msplatform.workflows.comsol_tracing import compile_comsol_inputs, run_comsol_stages
 
 
@@ -25,7 +26,9 @@ class ComsolWorkflowTests(unittest.TestCase):
         study['numerics']['geometry'] = {'outer_box_mm': {'min': [-400, -400, -100], 'max': [400, 400, 920]}, 'geometry_validation': {'position_mm': 1e-6, 'normal_abs': 1e-6}}
         study['numerics']['fields'] = {'relative_permittivity': 1.0, 'exterior': {'kind': 'potential', 'voltage_v': 0.0}, 'mesh': {'global_automatic_level': 5, 'electrode_hmax_mm': 5.0}}
         study['numerics']['tracing'] = {'end_policy': {'maximum_particle_age_us': 100.0}, 'comsol': {'maximum_step_us': 0.01, 'relative_tolerance': 1e-4, 'absolute_tolerance': 1e-6}, 'birth_validation': {'position_atol_m': 1e-10, 'velocity_atol_m_s': 1e-5}}
-        return {'field_source': {'kind': 'comsol_native'}, 'study': {'document': study}, 'recording': {'observation_times_us': [0.0, 80.0513730009902, 90.0, 100.0]}}
+        return {'field_source': {'kind': 'comsol_native'}, 'study': {'document': study},
+                'species': native_species_registry(study),
+                'recording': {'observation_times_us': [0.0, 80.0513730009902, 90.0, 100.0]}}
 
     def test_original_voltage_groups_and_source_frame(self):
         result = compile_comsol_inputs(self.recipe(), self.instrument, self.particles)

@@ -59,7 +59,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
             policy["stages"]["solve_fields"]["limits"]["reserved_run_payload_bytes"] = 1048576
             context.stage_policy_path.write_text(json.dumps(policy), encoding="utf8")
             from tests.contracts import test_execution_runtime as owner_fixture
-            from msplatform.execution.owner import run_managed_stage
+            from msplatform.execution.owner import run_managed_stage, standalone_native_store
             from msplatform.execution.completion import no_particle_batch_completion_api
             from msplatform.results.artifacts import open_artifact
             helper=owner_fixture.NormalOwnerTests()
@@ -74,12 +74,25 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                         records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
                     for name,record in (linked or {}).items():
                         session.add_input(name,record)
-                        if name in {'field_solution_manifest','prepared_manifest'}:records[name]=record
+                        if name in {'geometry_manifest','prepared_manifest'}:
+                            target=session.declare_file(session.result_dir/(name+'.json'),'required_evidence')
+                            target.write_bytes(Path(record['path']).read_bytes())
+                            records[name]=file_record(session.canonical_path(target),'required_evidence');outputs.append(str(target))
+                        elif name == 'field_solution_manifest':
+                            records[name]=record
                     product_id={'field_solution':'solution','prepared_model':'model'}.get(kind,'product')
                     return dict(status='success',summary={'fixture':'INERT_ONLY'},output_paths=outputs,required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={'products':{product_id:dict(schema_version=1,kind=kind,status='complete',metadata=metadata,data=records)}})
                 args=helper._arguments(Path(directory),action)
-                args.update(run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
-                result=run_managed_stage(context,**args)
+                args.update(artifact_store=store,run_id=f'20261115_1300{counter[0]:02d}__analysis__python__fixture',payload=payload,action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,source_references=[{'manifest_record':ref['manifest']} for ref in sources])
+                if sources:
+                    with standalone_native_store(
+                        store,
+                        task_key=f'generic-scalar-fixture-{counter[0]}',
+                        budget=args['committed_new_bytes'],
+                    ):
+                        result = run_managed_stage(context, **args)
+                else:
+                    result = run_managed_stage(context, **args)
                 return open_artifact({'manifest':result['manifest'],'product_id':{'field_solution':'solution','prepared_model':'model'}.get(kind,'product')},expected_kind=kind)
             geometry_sample=publish('geometry_artifact',{'projection':case.projection},dict(backend='comsol',scope='geometry_only',native_reopen_verified=True),payload={'action':'build_comsol_geometry','assembly':case.snapshot,'projection':case.projection})
             owned_samples={}
@@ -87,11 +100,11 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                 selected=open_artifact(row['reference'],expected_kind='scalar_field_samples')
                 old_source=open_artifact({'manifest':selected.data_records['field_solution_manifest'],'product_id':'solution'},expected_kind='field_solution')
                 source_data={key:(old_source.data_path(key).read_bytes() if key=='model' else json.loads(old_source.data_path(key).read_text(encoding='utf8'))) for key in old_source.data_records}
-                prepared=publish('prepared_model',{'geometry_manifest':geometry_sample.reference['manifest']},
-                    dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=geometry_sample.reference),payload={'action':'fixture_model'})
+                prepared=publish('prepared_model',{},
+                    dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=geometry_sample.reference),payload={'action':'fixture_model'},linked={'geometry_manifest':geometry_sample.reference['manifest']},sources=(geometry_sample.reference,))
                 solution=publish('field_solution',source_data,dict(old_source.metadata,
                     stationary_source={'reference':prepared.reference,'kind':'prepared_model'}),payload={'action':'fixture_stationary'},
-                    linked={'prepared_manifest':prepared.reference['manifest']})
+                    linked={'prepared_manifest':prepared.reference['manifest']},sources=(prepared.reference,))
                 sample_data={}
                 for key in selected.data_records:
                     if key=='field_solution_manifest':continue
@@ -105,7 +118,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                     sample_data['field_v']=header+struct.pack('<125d',*([0.]*125))
                     sample_data['field_valid']=header+struct.pack('<125d',0.,*([1.]*124))
                     sample_data['report'].update(grid,invalid_count=1,fem_valid=124)
-                sample=publish('scalar_field_samples',sample_data,dict(selected.metadata),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
+                sample=publish('scalar_field_samples',sample_data,dict(selected.metadata,field_solution_product_id='solution'),payload={'action':'fixture_scalar'},linked={'field_solution_manifest':solution.reference['manifest'],'field_solution_model':solution.data_records['model']},sources=(solution.reference,))
                 owned_samples[name]=dict(reference=sample.reference,request=row['request'],weights=row['weights'])
             case.geometry=geometry_sample.reference
             case.samples=owned_samples
