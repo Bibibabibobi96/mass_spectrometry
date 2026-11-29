@@ -745,6 +745,8 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 
 `4bdff4e1` 后删除 `run_capacity_lifecycle.py`、其专属writer测试、`Invoke-RunCapacityLifecycleAdapter`、`Write-VerifiedRunManifest` 的register/assert/finalize分支及 `-DeferCapacityFinalization`；manifest输入／输出／终态校验保持，历史receipt角色字符串只在版本化reader／guard中保留。RF接口fixture改用公共ledger初始化与test-support witness，OA–MR closeout不再用旧adapter mock遮盖生产缺失。组合52项首轮51 PASS、1个fixture重复初始化FAIL，原用例修后PASS（117.002s），故52个唯一用例闭合；公共run-artifact-support PASS，Ruff、PS parse、catalog JSON、旧模块absence及diff PASS。日志 `run-capacity-lifecycle-retirement.log`、`run-capacity-lifecycle-retirement-r2.log`、`run-support-lifecycle-retirement.log`。CLOC 2.10 `4bdff4e1→WORKTREE` total files -2、code -2127，production files -1、code -1019，tests files -1、code -1108，unclassified=0，见 `run-capacity-lifecycle-retirement-cloc.log`。无商业native。
 
+`55cc8add`／主线 `733b3e9a` 删除 PA cache 的 `_PAFamilyCacheKeyLock`、`_key_root_bytes`、旧transaction ledger/progress、published-key inventory、correction receipt与 `approve_pa_family_cache_retirement` 闭合旧写入依赖；历史v1/v2读取、受管物化、schema-3 Store、claim/pin、原生重开、合法GC及Store共用事务helper不变。作者PA 17项、公共锁＋Store GC 6项、OA detached Store smoke 1项通过；主线合并后PA＋公共锁＋OA smoke 19/19 PASS（26.452s），见 `pa-retirement-main-733b3e9a.log`。CLOC 2.10 `4bdff4e1→55cc8add` total／production／tests code -353／-347／-6，unclassified=0；无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：
