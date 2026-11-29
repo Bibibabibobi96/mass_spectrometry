@@ -100,15 +100,19 @@ def _verify_flight_child_source(
 
 
 def _store_response_bank_record(
-    generation: Path, cache_key: str, generation_sha256: str, electrode_count: int, asset_id: str,
+    store_root: Path, generation: Path, cache_key: str, generation_sha256: str, electrode_count: int, asset_id: str,
+    manifest_record: dict[str, Any],
 ) -> tuple[dict[str, Any], Path]:
-    """Read the legacy response view while holding its exact Store asset."""
+    """Read response metadata while holding its exact Store asset."""
     from msplatform.storage import ArtifactStore
-    store = ArtifactStore(generation.parents[3])
-    with store.claim_verified(asset_id) as claimed:
+    store = ArtifactStore(store_root)
+    with store.claim(asset_id) as claimed:
         if claimed != generation:
             raise MrRuntimeReceiptError('provider Store response-bank path differs')
         manifest_path = generation/'focus_manifest.json'
+        if (_record_path(manifest_record, generation) != manifest_path
+                or not _record_matches(manifest_path, manifest_record)):
+            raise MrRuntimeReceiptError('provider Store response-bank manifest is incomplete or modified')
         cache = _load_json(manifest_path, 'provider Store response-bank manifest')
         if (cache.get('role') != 'oa_focus_store_response_bank' or cache.get('cache_key') != cache_key
                 or cache.get('generation_sha256') != generation_sha256
@@ -314,10 +318,14 @@ def project(*, workflow_receipt_path: Path, pa_result_path: Path,
         raise MrRuntimeReceiptError("provider campaign voltage count differs from its profile layout")
     store_asset_id = result.get('store_asset_id')
     if store_asset_id is not None:
-        if not isinstance(store_asset_id, str) or not store_asset_id:
-            raise MrRuntimeReceiptError('provider Store asset identity is invalid')
+        store_root = result.get('store_root')
+        store_manifest = result.get('store_response_bank_manifest')
+        if (not isinstance(store_asset_id, str) or not store_asset_id
+                or not isinstance(store_root, str) or not Path(store_root).is_absolute()
+                or not isinstance(store_manifest, dict)):
+            raise MrRuntimeReceiptError('provider Store asset identity, root or manifest record is invalid')
         response_bank, cache_manifest = _store_response_bank_record(
-            generation, cache_key, generation_sha256, electrode_count, store_asset_id)
+            Path(store_root), generation, cache_key, generation_sha256, electrode_count, store_asset_id, store_manifest)
     else:
         response_bank, cache_manifest = _response_bank_record(generation, cache_key, electrode_count)
     private_runtime = _private_runtime_record(result, cache_key, generation_sha256, electrode_count)

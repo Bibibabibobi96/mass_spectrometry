@@ -33,6 +33,14 @@ cover source use and resource release; interrupted work uses `recover_managed_na
 legacy runtime materialization, parent success, Fast-Adjust exhaustion, Store-source tampering and manifest-bound
 MR projection. No SIMION commercial process, new native result or GUI/scientific qualification was run.
 
+The Store PA handoff now records its explicit Store root and the small response-bank manifest identity.
+The MR receipt consumer claims the exact asset at that root, checks the claimed path and frozen manifest
+record, and no longer infers a Store root from directory depth or rehashes published PA payloads. The
+installed fixture retains the real Store catalog and asset while placing the Store outside its observed
+read-only fixture root. The focused 24 source tests and the isolated wheel OA/MR probe passed, including
+wrong-Store refusal, manifest tampering, missing-module refusal and PA-read denial. No commercial native
+execution or new scientific qualification follows.
+
 # 正交脉冲加速器项目状态
 
 ## 旧项目退役边界

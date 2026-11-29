@@ -102,6 +102,9 @@ class StoreFocusControllerTests(unittest.TestCase):
             pa_result = json.loads((legacy_run/'results/component_focus_pa_result.json').read_text(encoding='utf8'))
             self.assertEqual(pa_result['disposition'],'hit')
             self.assertEqual(pa_result['store_asset_id'],summary['asset_id'])
+            self.assertEqual(pa_result['store_root'],str(store.root))
+            self.assertEqual(pa_result['store_response_bank_manifest']['path'],
+                             str(Path(summary['asset_directory'])/'focus_manifest.json'))
             checkpoint = json.loads((legacy_run/'results/accelerator_runtime_checkpoint.json').read_text(encoding='utf8'))
             self.assertEqual(checkpoint['cache_key'],pa_result['cache_key'])
             self.assertEqual(len(checkpoint['members']),5)

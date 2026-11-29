@@ -450,7 +450,8 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
             asset = store.asset_status(asset_id)["path"]
             stored_result = json.loads(result.read_text(encoding="utf-8"))
             stored_result.update(generation_directory=str(asset), generation_sha256=bank["generation_sha256"],
-                                 cache_key=bank["cache_key"], store_asset_id=asset_id)
+                                 cache_key=bank["cache_key"], store_asset_id=asset_id, store_root=str(store.root),
+                                 store_response_bank_manifest=self._record(asset / "focus_manifest.json"))
             result.write_text(json.dumps(stored_result), encoding="utf-8")
             runtime_checkpoint.write_text(json.dumps({**json.loads(runtime_checkpoint.read_text(encoding="utf-8")),
                 "cache_key": bank["cache_key"], "generation_sha256": bank["generation_sha256"]}), encoding="utf-8")
@@ -467,6 +468,17 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
                             campaign_path=campaign, plan_path=plan)
             finally:
                 (asset / "focus_manifest.json").write_bytes(original_manifest)
+            result_bytes, manifest_bytes = result.read_bytes(), manifest.read_bytes()
+            wrong_store = ArtifactStore(root / "other-store")
+            result.write_text(json.dumps(dict(stored_result, store_root=str(wrong_store.root))), encoding="utf-8")
+            manifest = self._write_pa_child_manifest(root, result)
+            try:
+                with self.assertRaises(KeyError):
+                    project(workflow_receipt_path=workflow, pa_result_path=result, pa_manifest_path=manifest,
+                            campaign_path=campaign, plan_path=plan)
+            finally:
+                result.write_bytes(result_bytes)
+                manifest.write_bytes(manifest_bytes)
         self.assertEqual(receipt["status"], "published_standalone_response_bank")
         self.assertEqual(receipt["mrtof_projection"]["endpoint_voltages_v"], [
             float(value) for value in self.campaign["operating_point"]["electrode_voltages_v"][1:4]

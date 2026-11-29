@@ -50,11 +50,13 @@ def _legacy_pa_result(session, *, result: dict, plan: dict, plan_bytes: bytes,
         controller = Path(saved['directory']).resolve(strict=True)/'orthogonal_accelerator_focus.pa0'
     plan_output = session.declare_file(session.result_dir/'component_focus_pa_plan.json', 'required_evidence')
     plan_output.write_bytes(plan_bytes)
+    store_manifest = file_record(Path(result['asset_directory'])/'focus_manifest.json', 'required_evidence')
     pa_result = _write_json(session, session.result_dir/'component_focus_pa_result.json', dict(
         schema_version=1, role='orthogonal_accelerator_component_focus_pa_result', status='published',
         action_required='complete', disposition=result['cache_disposition'], cache_key=result['legacy_cache_key'],
         generation_sha256=result['generation_sha256'], generation_directory=result['asset_directory'],
-        store_asset_id=result['asset_id'], runtime_checkpoint_path=str(checkpoint),
+        store_asset_id=result['asset_id'], store_root=str(session.artifact_root),
+        store_response_bank_manifest=store_manifest, runtime_checkpoint_path=str(checkpoint),
         runtime_controller_path=str(controller)))
     return [plan_output, pa_result, checkpoint]
 
@@ -88,7 +90,7 @@ def _focus_action(session, *, plan, plan_bytes, campaign_bytes, contract_bytes, 
         summary = dict(schema_version=1, role='orthogonal_accelerator_component_focus_pa', status='success',
             qualification='native_controller_plus_standalone_responses__focus_flight_pending',
             cache_key=result['legacy_cache_key'], generation_sha256=result['generation_sha256'],
-            generation_directory=result['asset_directory'], store_asset_id=result['asset_id'],
+            generation_directory=result['asset_directory'], store_asset_id=result['asset_id'], store_root=str(session.artifact_root),
             runtime_checkpoint_path=str(session.artifact_run_dir/'results/accelerator_runtime_checkpoint.json'),
             cache_policy='store_claimed_native_family__private_runtime_from_manifest_bound_standalone_responses')
     return dict(status='success', summary=summary, output_paths=outputs,

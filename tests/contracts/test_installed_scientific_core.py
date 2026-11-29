@@ -7330,8 +7330,6 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     def oa_mr_runtime_receipt_probe_fixture(self, work):
         from unittest import mock
         from tests.components.orthogonal_accelerator.analysis import test_component_focus_workflow as fixtures
-        from msplatform.backends.simion import pa_family_cache as cache
-        from msplatform.backends.simion import pa_identity
         work.mkdir(parents=True, exist_ok=False)
         base = work / 'fixture'
         base.mkdir()
@@ -7359,29 +7357,21 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             captured['output'] = str(case._write_active_owner(owner))
         finally:
             case.doCleanups()
-        generation = base / 'generation'
-        (generation / 'export_standalone_pa.lua').unlink()
-        old = json.loads((generation / 'cache_manifest.json').read_text(encoding='utf-8'))
-        records = sorted(old['files'], key=lambda entry: entry['name'])
-        identity = {name: 'synthetic-software-fixture' for name in pa_identity.CACHE_KEY_FIELDS}
-        key = pa_identity.canonical_pa_family_cache_key(identity)
-        manifest = cache._manifest(key, identity, records)
-        (generation / 'cache_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
-        generation = generation.rename(base / manifest['generation_sha256'])
-        checkpoint = base / 'accelerator_runtime_checkpoint.json'
-        doc = json.loads(checkpoint.read_text(encoding='utf-8'))
-        doc.update(cache_key=key, generation_sha256=manifest['generation_sha256'])
-        checkpoint.write_text(json.dumps(doc), encoding='utf-8')
         result = Path(captured['pa_result_path'])
-        doc = json.loads(result.read_text(encoding='utf-8'))
-        doc.update(cache_key=key, generation_sha256=manifest['generation_sha256'], generation_directory=str(generation))
-        result.write_text(json.dumps(doc), encoding='utf-8')
+        document = json.loads(result.read_text(encoding='utf-8'))
+        previous_store = Path(document['store_root'])
+        store_root = work / 'store'
+        previous_store.rename(store_root)
+        generation = store_root / Path(document['generation_directory']).relative_to(previous_store)
+        document.update(store_root=str(store_root), generation_directory=str(generation))
+        document['store_response_bank_manifest']['path'] = str(generation / 'focus_manifest.json')
+        result.write_text(json.dumps(document), encoding='utf-8')
         pa_manifest = Path(captured['pa_manifest_path'])
-        doc = json.loads(pa_manifest.read_text(encoding='utf-8'))
-        doc['outputs'] = [{'path': str(result.resolve()), 'bytes': result.stat().st_size,
-                          'sha256': hashlib.sha256(result.read_bytes()).hexdigest().upper()}]
-        pa_manifest.write_text(json.dumps(doc), encoding='utf-8')
-        cache.validate_pa_family_cache_generation(generation, expected_cache_key=key, verify_payload=False)
+        manifest_document = json.loads(pa_manifest.read_text(encoding='utf-8'))
+        manifest_document['outputs'] = [{'path': str(result.resolve()), 'bytes': result.stat().st_size,
+                                        'sha256': hashlib.sha256(result.read_bytes()).hexdigest().upper()}]
+        pa_manifest.write_text(json.dumps(manifest_document), encoding='utf-8')
+        assert document['store_asset_id'] and store_root.is_absolute()
         admitted = fixtures.project(**{key: Path(captured[key]) for key in ('workflow_receipt_path', 'pa_result_path', 'pa_manifest_path', 'campaign_path', 'plan_path')})
         assert admitted['status'] == 'published_standalone_response_bank'
         captured['expected'] = admitted
