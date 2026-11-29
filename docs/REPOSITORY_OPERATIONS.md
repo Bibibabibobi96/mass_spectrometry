@@ -20,9 +20,9 @@
 | 维护STEP导入、SolidWorks生成和引用检查 | [SolidWorks桥接](../docs/SOLIDWORKS.md) |
 | 定位源码、产物、执行表示与主机库 | [路径机制](../docs/PATHS.md#公共运行根与原生执行表示)；身份使用持久位置，原生参数使用本次执行表示 |
 
-正常 startup 容量准入唯一执行入口为 `msplatform.execution.reconcile_artifact_capacity`；
-仓库维护由 `msplatform.execution.artifact_capacity_maintenance` 承担，与 daily startup 保留各自边界。保护租约读取直接使用
-`msplatform.execution.capacity_protection`，workspace 解释器只接受显式参数或 `SIMULATION_PYTHON_EXE`。
+新参考链的容量预留、保留与回收唯一执行入口为 `ArtifactStore.reserve/collect` 和 `msplatform gc`。
+`msplatform.execution.capacity_protection` 与历史校准工具只服务尚未收敛的旧根及历史证据；
+旧 maintenance、owner-disposition writer 和 source-scratch GC 已退役。workspace 解释器只接受显式参数或 `SIMULATION_PYTHON_EXE`。
 
 只进入本次涉及的实现边界。文档结构与链接由`verify_documentation.ps1`和`documentation_links.py`检查；
 跨语言实现规则由`verify_development_standards.py`检查；受管文本字节由`verify_repository_text_bytes.py`检查。
@@ -813,7 +813,7 @@ Owner别名回归核对实际unittest模块与catalog所属发现集合（包括
 原37方法累计耗时反增5.59%，收益来自局部并行与长尾改善；这是单次配对，不能外推CI或Repository达标。
 MR、集成、单反射及RF四极的模块权重取自Repository CI 41260704508的实际逐测试计时，分别覆盖91、60、74、40模块，
 按owner及实际文件身份对齐，保留原完整集合和默认新模块权重。这些值只用于排队，不缓存PASS或跳过检查。
-公共合同的237个当前模块使用 Changed CI 45495639603 的同轮逐测试计时重排；计划前后模块multiset相同且每项恰好一次。
+公共合同模块沿用 Changed CI 45495639603 的既有逐测试计时权重；未测模块使用目录声明的默认值，计划前后模块multiset相同且每项恰好一次。
 四个新分片的登记工作量分别为4163.621580、4163.621531、4163.621512、4163.621604秒；这是排程预测，不是整轮实测或15分钟达标证据。
 RF四极复用已有分片参数：前置执行原Static的合同与科学软件检查一次，子片仅消费明确选定模块；
 原ChangedTestModules仍追加，和SelectedTestModules替换式参数混用会拒绝。分片消费父计划已解析的owner集合，

@@ -78,7 +78,7 @@ consumers can therefore run concurrently with this negative case.
 | 任务 | 入口 |
 |---|---|
 | 创建 run、冻结输入、发布或消费 manifest | [初始化与冻结](#运行初始化与输入冻结)、[文件身份](#文件身份与读取)、[manifest](#manifest发布与消费) |
-| 配置终态保留、申请容量或维护台账 | [终态保留](#运行终态保留)、[容量准入与维护](#容量准入与维护)、[登记与租约](#容量登记租约与退休) |
+| 配置终态保留、申请容量或维护台账 | [终态保留](#运行终态保留)、[容量准入与历史边界](#容量准入与历史边界)、[登记与租约](#容量登记租约与退休) |
 | 恢复精确旧载荷、账本或停止的 run | [精确恢复](#精确恢复与旧载荷处置)、[停止载荷收尾](#异常账本与停止载荷收尾)、[中断与旧身份](#中断与旧身份) |
 | 核验历史 solver_review 退役收据 | [只读验证及适用范围](#solver_review-历史退役收据核验) |
 | 复用已完成阶段 | [阶段复用](#阶段复用) |
@@ -383,27 +383,13 @@ pending、损坏、断链或范围不一致的历史收据失败关闭，不能�
 选择待删对象。容量、run retention和solver-review退休各自决定准入并先发布pending；迭代器每删除一项
 返回该记录，由调用方保存原有进度和终态语义。目录收尾、缺失容忍和退休续做仍在各自生命周期边界。
 
-容量账本出现唯一对象的`path`或`class`键损坏时，可显式调用公共入口
-`reconcile_artifact_capacity --restore-ledger-object-key-receipt <completed-recovery-receipt>`，并提供
-`--expected-ledger-sha256`、`--expected-receipt-sha256`。`path`仅允许退役、未pin、0字节且载荷未重现的对象，
-`class`仅允许ready对象。对象须恰缺这两个受支持键之一、恰有一个未知替代键；纠正后的全部字段必须
-与已完成恢复收据认证的原始raw中唯一记录完全相同，不猜测字段名、类别或容量。
-恢复只替换唯一原始键token，其余raw字节、resident/status/pin/bytes均保持，并完整校验候选账本。
-默认dry-run，`--apply`仍要求HostExecutionLease；复用原raw备份和pending journal，原子发布后可严格重放。
-历史完成恢复收据仍可认证原raw。其他损坏或完整账本拒绝，不重新校准、不扫描载荷。
-
-历史误传导致的`projects/<owner>/runs/runs/<run-id>`轻证据包，可显式用
-`python -m msplatform.execution.legacy_owner_disposition --action retire-misplaced-light-run --artifact-root <root> --run-config <original-config> --backup-manifest <backup-manifest> --owner <project>`预检。
-备份须为同项目规范run、模式`misplaced_light_run_backup`，其完整manifest绑定
-`results/misplaced_run_backup_receipt.json`及`inputs/misplaced_run_snapshot/`下全部原始文件副本。
-原包必须为无租约／消费者的ready light证据，且保留原错误账本owner=`runs`；不改身份或分类。
-增加`--apply`须持有HostExecutionLease，沿精确清单journal和原删除器支持中断重放，扣除实际字节；
-这不是一般light证据自动清理入口。
+容量账本既有`path`或`class`键恢复记录由 `capacity_ledger` 的历史恢复API只读认证；当前不再
+提供公共恢复CLI或apply入口。完成恢复收据仍可用于解释原raw，不重新校准、不扫描或删除载荷。
 
 `capacity_ledger.approve_published_cache_retirement`亦接收显式`expected_project_owner`：只允许
 `projects/<actual-owner>/cache/<registered-integration-role>/<SHA256-key>`下未设置manager、未pin且无消费者的
 完整ready缓存。owner必须在同一锁内回调核对库存并先封存实际匹配的重建输入；默认PA-manager路径不变。
-批准仍由公共维护执行已封存disposition，owner入口本身不删除，也不将旧项目缓存冒充公共PA-family缓存。
+该历史批准记录不再由第二维护执行器消费；当前 Store 只处理自身catalog中的回收决定。
 `simion_pa_basis`项目基场缓存沿同一入口执行相同的owner、pin、消费者和库存检查，不另设退役协议。
 
 ### 运行终态保留
@@ -424,13 +410,14 @@ writer/verifier同时扫描未列出的重型文件，防止通过漏报output�
 独立writer/verifier的直接文件入口仍受支持，所需SIMION适配器只从同一源码树加载，冻结闭包必须包含该文件，
 缺失时不搜索活动仓库补齐。
 
-### 容量准入与维护
+### 容量准入与历史边界
 
-`reconcile_artifact_capacity.py`与[`artifact_capacity_policy.json`](../../src/msplatform/execution/resources/artifact_capacity_policy.json)实现日常容量治理，只有三项职责：
-启动检查、生命周期登记和维护清理。唯一权威状态是[`capacity_ledger.py`](../../src/msplatform/execution/capacity_ledger.py)维护的
-`capacity_ledger.json`及[`capacity_protection.py`](../../src/msplatform/execution/capacity_protection.py)维护的公共租约，不存在第二套项目级门禁。
-artifact布局检查接受该精确台账文件并复用台账校验器；租约目录的既有decision lock由公共租约读取器识别，
-它是内核互斥所用的保留文件，不是JSON证据。其他未登记common文件仍拒绝。
+新参考链只由 `ArtifactStore.reserve/reservation_written/collect` 和 `msplatform gc` 管理预留、
+真实物理空闲、软水位与回收。`capacity_ledger.py`、`capacity_protection.py`及
+`reconcile_artifact_capacity.py`暂只服务尚未收敛的旧根，不为新 Store 建立第二套权威；
+旧 maintenance/apply、owner disposition 激活和 source-scratch GC 已删除。
+artifact布局检查接受既有精确台账文件并复用台账校验器；租约目录的decision lock是内核互斥所用的
+保留文件，不是JSON证据。其他未登记common文件仍拒绝。
 Workflow capacity sessions refresh active own/source leases under the same decision
 lock with `max(existing expiry, observed UTC now + TTL)`. Immediate or backward-clock
 refresh can retain the granted expiry while applying validated scope/commitment updates;
@@ -451,34 +438,11 @@ build-scratch或未知文件仍不能作为干净缓存布局通过，不调用�
 拒绝多余内容与reparse。默认不读取PA或大parity载荷，显式deep对当前代执行一次完整校验；
 其他恢复代只验证owner元数据，不重复扫描旧PA。
 
-维护的容量判据与startup一致：`resident_bytes + committed_new_bytes <= target_bytes`，并满足
-`free_bytes >= minimum_free_bytes + committed_new_bytes`。apply结束时重新读取承诺，不能以规划时的旧租约
-宣布成功。未带`--apply`的维护只读；带`--apply`时先检查HostExecutionLease，再执行登记、续做和删除。
-默认报告按owner、类别、状态汇总全部受管占用，并单列缺少已注册退休manager的缓存；不得把它们报告成
-“容量需要时即可删除”。可重建范围的删除仅核对批准范围、路径、类型和字节数，不为待丢弃载荷新增全文哈希。
-
-相同代际在不同缓存根可产生相同 disposition ID。若该 ID 的既有处置收据身份匹配、已经 complete、但
-对应另一个绝对目标，维护仅为新目标使用带规范路径摘要的独立收据名；旧收据不变，普通无冲突命名不变。
-pending、损坏收据和目标专属收据的身份/目标冲突仍失败关闭；摘要只编码路径，不读取 PA 载荷。
-
-容量达标与生命周期闭合是不同判据。`satisfied=true`只表示本次容量判据通过，不表示所有历史`writing`
-已恢复、所有缓存已有退休入口或工作区外部范围均已实时计量。历史对象的闭合须由既有run/PA/review
-owner根据真实证据产生可重放的收尾决定，再由同一maintenance消费；缺少owner或停写证据时保留占用，
-不将其报告为已闭合。文字`recovery_task`不是可执行规则。
-新增重型产物必须在写入前绑定owner、已注册的收尾能力及有限恢复期限，并在发布前复核，不得靠文档承诺。
-历史checkpoint不自动改写为失败；活动消费者与已封存证据仍须保护。验收须覆盖中断重放、缺owner或处置能力
-拒绝新建、未知路径拒绝准入、单对象失败后继续独立对象，以及保留期到期后的实际处置；仅缩减台账占用
-或输出行动清单不能视为这一闭环完成。不新增第二份台账、通用任务调度器或平行删除入口。
+历史checkpoint不自动改写为失败；活动消费者、合法claim/pin与已封存证据继续受保护。
+历史容量达标不等于生命周期闭合，也不授权 Store 清理旧根。新增重型产物必须使用当前 Store
+owner 的预留、发布、引用与回收合同，不恢复旧台账删除器或平行维护入口。
 
 ### 异常账本与停止载荷收尾
-
-若账本仅有一个已退休对象的处置文件路径损坏，可显式沿同一CLI使用
-`--restore-retired-disposition-receipt <原complete处置收据>`、`--expected-ledger-sha256 <坏账本SHA>`及
-`--expected-receipt-sha256 <原收据SHA>`预览恢复；增加`--apply`须持有原HostExecutionLease。
-它只从同目标、owner、代际和逐文件字节数均匹配的原完成收据恢复一条已损坏路径；合法路径、其他字段、
-活动对象和有效账本覆盖均拒绝。原容量锁内先保全坏字节与pending收据，核对原SHA后原子发布并完整复验；
-同一pending可按原／候选SHA续做。全部对象、pin、owner、外部范围、租约和resident保持，
-不扫描载荷、不重新校准、不删除文件，也不将该动作计作释放容量。
 
 已停止写入且只剩轻量证据的 checkpoint 可由 owner 显式调用
 `python -m msplatform.execution.run_capacity_lifecycle --action seal-checkpoint --artifact-root <root> --run-config <run_config.json> --owner <project> --confirm-writing-stopped`。
@@ -523,27 +487,15 @@ manifest-bound failed completion/request证明原writer停止和所有权，目�
 要求其路径及身份与已验证manifest的input或output记录一致；来源说明不作为第二个消费文件。
 普通输入集合仍逐路径严格检查，不改写原封存配置或manifest，也不因这项解析额外扫描PA。
 
-maintenance 以固定顺序调用 owner continuation；某一历史 owner 的 JSON 或处置失败只记录该 action 的
-错误，仍继续其他彼此独立的 run、PA、scratch 与别名续做。终态历史 run 若已经逐项登记、总量在轻量
-证据预算内且不含重型角色，可从真实 terminal manifest 收敛为一个 `ready` light-evidence range；有完整
-compact retention receipt 时使用该 receipt，没有旧 retention 合同时也只允许这一无删除的轻量收敛。
-有效 ledger 旁、超过原子发布重试窗口的截断 ledger 临时文件由 capacity owner 以 pending receipt 续做退休；
-它只核对精确路径、字节数和租约，不读取或哈希该临时内容。
-PA cache 的锁、build-lock 与 staging 目录则是可复用 runtime state：PA owner 将其登记为 ready 的轻量范围，
-不把锁文件错误当成待恢复 PA payload，也不会删除它们。
-
-维护摘要将历史`writing`分为三类：有**当前租约明确覆盖**的消费者、唯一`current_*`已收据的 GUI
-检查包，或被该 GUI 收据直接引用的 source run 是正常受管保留，并给出租约关闭或 owner 处置的退出路径；已有 sealed owner disposition 的已放弃
-范围进入既有自动退休队列；其余 checkpoint、历史引用、失效合同和缺少 producer 证据的范围列为 owner
-决策或恢复对象。历史配置中的路径引用本身不是活动消费者，不能无限期保护载荷；当前 GUI 收据也不表示
-检查已经完成。该投影只读取小型 JSON 和租约，不打开或全文哈希 PA payload。
+历史 terminal manifest、compact retention receipt、PA runtime state 与原子账本临时文件只用于校准和
+证据解释；当前没有 owner continuation 或自动退休队列。`gui_source_protection.py` 可只读投影
+current GUI 收据的显式来源保护，但该投影不授权删除，也不表示 GUI 验收已完成。
 
 ### 容量登记、租约与退休
 
 已登记cache目录与role的唯一数据合同为[`msplatform.execution.artifact_cache_contract`](../../src/msplatform/execution/artifact_cache_contract.py)，
 布局检查、历史校准和容量owner共同消费；底层账本不导入布局检查CLI。
-[`gui_source_protection.py`](gui_source_protection.py)统一从current GUI收据投影显式来源保护，
-维护摘要只在单次调用中复用投影，退役决定重新读取当前收据，不保留跨调用缓存。
+[`gui_source_protection.py`](gui_source_protection.py)统一从current GUI收据投影显式来源保护。
 该投影不新增保留类别，也不把收据存在解释为GUI验收已完成。
 
 台账只使用三类对象：`light_evidence`保留必要证据，`published_cache`保存公共可复用重型资产，
@@ -555,55 +507,24 @@ PA cache 的锁、build-lock 与 staging 目录则是可复用 runtime state：P
 旧PowerShell `New-RunPackage`、`CapacityLedgerLifecycleEnabled`和
 `Enter/Update/Exit-ArtifactWorkflowCapacitySession`已删除，不再维护第二条run写账或压力维护状态机。
 公共缓存发布入口负责把唯一缓存代际登记为`published_cache/ready`，run只保存身份和轻量结果。
-直接`Invoke-ArtifactCapacityGate`与startup CLI仍只执行单次容量判断；维护、来源保护、未知writer和
-容量错误继续由现存Python owner及公共host入口失败关闭，不因旧PowerShell会话退出而绕过。
+直接`Invoke-ArtifactCapacityGate`与startup CLI仍只执行单次容量判断；来源保护、未知writer和
+容量错误继续由现存Python owner及公共host入口失败关闭。
 
-startup只查询磁盘空闲并读取台账、当前租约和全部活动承诺；不遍历artifact、run或缓存，不哈希PA，
-不做历史清理。缺失/损坏台账、当前租约scope不完整、未知承诺、影响当前输入或使容量不可判定的writing复核逾期、
-以及空间不足都明确失败关闭；无关逾期writing只报告warning。
-startup与maintenance均报告总耗时和分段耗时；正常目标为5秒，超过5秒或60秒只发性能warning，不改变安全结论。历史发现只由显式一次性`legacy_capacity_calibration.py --workspace-root <simulation_repo>`
-执行，不能从日常路径隐式触发。它同时登记artifact根、仓库`scratch/`、`generated/`和工作区`scratch/`三个外部
-受管范围；前两项只在校准时计量，工作区`scratch/`若尚未登记则由maintenance做一次范围计量，之后启动仅使用冻结的台账数值。`legacy_capacity_backfill.py`
-只承担历史发现与恢复，其Python API和CLI均拒绝日常startup/maintenance，日常收据只能由
-`reconcile_artifact_capacity`执行。旧日常planner、apply分支和账本转发别名已移除；
-对应回归直接验证当前owner，历史发现与收据恢复仍由原入口负责。
+新 Store 的 `reserve()` 在真实物理空间不足且合格 cache 回收后仍不足时失败关闭，不调用旧
+maintenance，也不降低水位。旧 capacity session 字段只用于冻结收据；新运行不创建这套
+session/ledger writer，失败与释放事实由 Store reservation/claim 记录。
 
-CLI的`timing.total_seconds`从入口计时，包含maintenance的全部owner continuation；
-`owner_actions`按动作名完整记录结果，包括`partial_run_retirement`，对应耗时归入`owner.<动作名>`阶段。
-原planner的磁盘、台账及租约等分段以`plan.<阶段名>`保留，它们嵌套于`plan`，不能与总时间相加。
-未执行owner动作的只读预览和startup返回空`owner_actions`，不伪造检查数。单动作失败继续报告
-`owner_action_failures`，容量达标仍不代表生命周期闭合。同一`startup --apply`调用只执行一次最终准入；
-独立调用`plan`后再调用`apply`仍重新读取台账与租约，不能把旧预览当成准入凭证。
-partial-retirement在原容量锁内一次建立run与路径索引，索引引用同一批账本记录；
-每次实际移除前继续检查最新租约、消费者和原批准身份，pending收据重放与删除授权保持原边界。
+旧根 startup 只查询磁盘空闲并读取台账、当前租约和活动承诺，不遍历artifact、run或缓存，不哈希PA、
+不做历史清理。历史发现只能显式调用一次性
+`legacy_capacity_calibration.py --workspace-root <simulation_repo>`；`legacy_capacity_backfill.py`
+继续只承担历史发现与恢复，两者均不能作为新 Store 的准入或回收入口。
 
-缺少现行事务而已被明确放弃的历史范围，只能由其目标项目 owner 在
-`artifacts/platform/capacity_calibration/owner_dispositions/`提供一次性、代际绑定的范围处置记录。显式校准只复核
-该记录所列完整路径和字节数及已封存的代际/manifest 路径，不重新读取或哈希 PA payload；仅在该元数据不一致
-时才升级为受影响成员的身份诊断。随后复用既有 sealed disposition、处置收据和重放路径；日常启动与维护不扫描
-这些范围，也不会为它们推断 owner、终态或删除资格。
+历史 owner disposition 只由显式校准器读取：复核授权身份、精确路径、字节数及代际/manifest绑定，
+不激活 disposition、不删除授权文档、不续做处置。历史 source `scratch/` 的收据同样只读；
+当前不再接受 retirement target，日常启动与 Store 均不扫描或清理这些旧范围。
 
-maintenance激活授权时，文档读取、校验、归档或对象激活失败记录到原owner结果的
-`failed_count/failures`，彼此独立的对象继续。重复或重叠授权整组拒绝；原账本consumer连接的目标
-作为同一原子组验证，失败组不贡献任何批准路径，也不留下部分内存修改。
-已完成授权归档复用同一文档身份校验，并核对账本及收据中的完整disposition和owner；
-错误文档与原收据保留不动。账本无效或最终发布失败仍使整个owner动作失败，容量达标不代表授权已全部闭环。
-
-历史仓库 source `scratch/` 的删除只能使用`historical_source_scratch_retirement.py`：它要求
-校准外部范围、owner批准证据及其SHA-256，并在证据中逐项列出规范化的`retirement_targets`直接子范围（文件或目录）。入口拒绝
-重叠目标、符号链接、活动消费者和受保护路径；先冻结这些目标的路径/字节清单及可续做收据，随后才可用`--apply`。
-它只哈希小型授权证据，不为可重建大 payload 进行删除前或删除时的内容扫描。
-它绝不删除未列出的兄弟目录；所有记录子范围完成后，才可移除已为空的`scratch/`根。台账保留外部范围记录并只扣除已处置字节。
-将这类已批准证据放入`platform/capacity_calibration/scratch_dispositions/`后，日常maintenance会复用同一入口完成处置并删除已消费的授权文件；没有批准证据的范围只在维护报告中保留，不会被推断删除。
-
-maintenance先处理`ready`、未pin且无租约保护的`rebuildable_payload`。`published_cache`不会进入通用删除队列；
-已开始的退休优先续做；同类可重建载荷按字节数降序选择，达到容量目标即停止，避免为很小的空间缺口
-逐项重写上千次全量账本。published cache 仍沿用最近使用时间顺序，所有身份与保护检查保持不变。
-维护仅向其固定owner manager请求精确代际退休，manager在同一决策锁内提交owner终态和sealed disposition后，
-删除器才按该唯一清单执行。`light_evidence`不参与自动删除。删除与消费仅在短决策锁内复核身份、租约和退休状态，
-大型删除在锁外执行并增量更新固定处置记录；中断只重放同一记录，不重新扫描或重复哈希整棵对象树。
-已发布代际禁止原位修改；Refine、Fast Adjust和其他写操作只能
-使用独立工作副本。日常维护不依赖旧`compact/solver_review/L1-L3`分类，这些旧语义只留在迁移工具中。
+已发布代际禁止原位修改；Refine、Fast Adjust和其他写操作只能使用独立工作副本。
+新 Store 只回收自身登记且合格的 cache，不读取上述旧 disposition 作为删除授权。
 
 失败PA事务若已无任何payload或scratch文件，可由其唯一[PA owner](../../src/msplatform/backends/simion/pa_family_cache.py)通过
 `advance-transaction --abandon-empty-transaction <request.json>`显式收尾：绑定owner、原事务SHA、inventory及
@@ -617,19 +538,10 @@ maintenance先处理`ready`、未pin且无租约保护的`rebuildable_payload`�
 调用方省略完整峰值预算：大型 family 必须采用同卷原子发布，GUI/solver 可写副本应延迟到旧代际退休后
 物化；若活动承诺后的预测空闲低于该配置底线，startup仍须失败关闭。不得把空闲底线设为零来绕过容量规划。
 
-用户明确要求较低清理目标时，可在同一维护入口使用
-`reconcile_artifact_capacity.py --execution-mode maintenance --maintenance-target-gib 600`。
-该目标只作用于本次维护，必须为有限正数且不高于公共policy目标；不得与租约操作或startup并用。
-项目生产调用仍不得覆盖全局准入水位，物理空闲底线和policy文件保持不变。
-
 PowerShell `Invoke-ArtifactCapacityGate`与当前Python ArtifactStore capacity owner均必须满足公共容量判据；
-startup与maintenance失败关闭，不提供容量warning放行选项。startup本身不删除载荷，历史会话中的warning字段
-不能绕过重新准入。容量耗时的性能warning不改变该硬判据，CPU、内存和时间的运行策略由各自既有边界管理，
-不与容量准入混用。
-
-maintenance 默认只返回聚合 receipt：`resident_bytes`、`free_bytes`、`capacity_gap_bytes`及
-`removed.bytes/object_count`；PowerShell 适配器直接消费这些字段。逐项处置清单仍由 owner 收据保存，
-只有显式审计才使用 `--detailed-output`，不为启动或失败报告展开全部删除记录。
+startup失败关闭，不提供容量warning放行选项。startup本身不删除载荷，历史会话中的warning字段
+不能绕过重新准入。新 Store 不经过旧 PowerShell 入口，空间不足由 `reserve/collect` 的当前结果决定。
+CPU、内存和时间的运行策略由各自既有边界管理，不与容量准入混用。
 
 公共 JSON 原子落盘在 Windows 替换遇到错误 5/32/33 时，复用已刷盘临时文件最多尝试五次，累计
 等待不超过 0.75 秒；持续失败仍抛出原异常，保留旧目标并清理此次临时文件，不修改权限。
@@ -640,7 +552,7 @@ maintenance 默认只返回聚合 receipt：`resident_bytes`、`free_bytes`、`c
 
 增量台账由本入口及既有发布/删除/终态收尾入口维护，而不是新建第二套治理工具。台账最小记录为：
 `artifact_root`身份、对象路径/角色、字节数、不可变代际身份、状态、最后一次成功发布/删除收据、活动峰值承诺
-和待核对标记；台账缺失、版本不符或存在待核对标记时，startup只能阻塞并请求maintenance校准。台账不能用
+和待核对标记；旧根台账缺失或版本不符时只能显式校准，不自动启动维护。台账不能用
 文件大小或时间戳冒充内容验证，也不能在发布、删除或运行收尾之外自行推断外部写入；首次建立或发现不一致时
 才做一次完整扫描，之后按收据增量更新。
 
@@ -807,7 +719,7 @@ Euler顺序或器件参数反写到公共刚体语义。供应商局部坐标映
 容量生命周期所需`artifact_capacity_policy.json`同样从安装包读取并在任何目录、别名或台账写入前校验；
 公开维护／测试调用可用`CapacityPolicyPath`显式选择另一份机器策略。命名、容量与manifest子进程默认使用
 当前普通安装；只有显式`FrozenPythonPackage`经既有完整库存、路径和SHA核验后才选择冻结实现，不把workspace或其
-`src`加入导入路径。压力维护由`msplatform.backends.simion.capacity_maintenance`组合通用调度和PA退休／审计接口。
+`src`加入导入路径。原生 PA 的发布、保护与回收由其当前 Store/owner 承担，不再组合第二套容量维护 CLI。
 其他项目、`instrument_assembly`及未声明退休的既有调用边界保持不变。历史读取与验证继续允许，
 发现旧描述符字节、路径或只读策略不符时失败关闭，不重写manifest或晋级原结果。
 

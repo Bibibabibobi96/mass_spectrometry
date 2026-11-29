@@ -187,11 +187,10 @@ Get-HostResourceStatus
 ### artifact结构门禁
 
 清理时核对生成资产未误入Git，再按[生命周期](LIFECYCLE.md#保留与清理策略)盘点产物、
-活动引用和相关系统临时目录。`reconcile_artifact_capacity.py --artifact-root ..\artifacts`只执行
-ledger-only日常startup/maintenance。首次校准或台账失准时，必须显式调用
-`legacy_capacity_calibration.py --workspace-root <simulation_repo>`；它一次性统计artifact根、
-仓库`scratch/`和`generated/`，而日常启动绝不遍历这些目录。`legacy_capacity_backfill.py`
-只保留历史发现／恢复，不能作为日常准入或覆盖容量水位。
+新参考链的预留、保留和回收只使用 `msplatform gc`／`ArtifactStore.reserve/collect`，不调用旧容量
+maintenance 或第二 GC。既有旧根不被 Store 接管；其历史发现仍由显式
+`legacy_capacity_calibration.py --workspace-root <simulation_repo>` 处理，历史处置收据只读复核，
+不再提供日常 maintenance、owner-disposition 激活或 source-scratch 删除入口。
 未核对候选不得追加`--apply`。清理收据统一放在
 `artifacts/platform/capacity_disposal_receipts/`，不留在工作区顶层。主机资源许可不替代容量保护租约，
 调用与保护参数见[公共容量合同](../tools/repository/README.md#运行身份与生命周期)。

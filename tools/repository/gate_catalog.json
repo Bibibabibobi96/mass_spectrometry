@@ -2491,8 +2491,6 @@
           "test_canonical_clock_authority": 0.019393,
           "test_capacity_ledger_handoff": 0.108963,
           "test_capacity_ledger_v3": 1.318984,
-          "test_capacity_maintenance_orchestration": 2.396747,
-          "test_capacity_reconcile_runtime": 89.894079,
           "test_changed_test_selection": 945.498658,
           "test_component_particle_state": 1.442128,
           "test_cross_root_protection": 13.529385,
@@ -2505,9 +2503,7 @@
           "test_formal_asset_manifest": 0.02494,
           "test_frozen_inputs": 2.684207,
           "test_gate_unittest": 1.514529,
-          "test_historical_source_scratch_retirement": 0.144069,
           "test_legacy_capacity_calibration": 1.105498,
-          "test_legacy_owner_disposition": 9.300078,
           "test_machine_contracts_paths": 0.065246,
           "test_multipole_project_variants": 11.067008,
           "test_native_execution_paths": 8.57097,
@@ -2518,7 +2514,6 @@
           "test_project_gate_prevalidation": 31.510927,
           "test_project_registry": 0.949738,
           "test_python_dependency_contract": 0.005071,
-          "test_reconcile_artifact_capacity": 3.070986,
           "test_reconcile_interrupted_compact_runs": 0.607902,
           "test_recorded_file_removal": 0.041908,
           "test_report_cloc_delta": 10.873041,
@@ -3809,7 +3804,6 @@
             ],
             "dependency_profile": "locked"
           },
-
           {
             "matches": [
               {

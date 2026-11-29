@@ -186,53 +186,6 @@ try {
     Assert-Equal $rejected $true 'Changed frozen Python evidence must fail closed.'
   }
 
-  $capacityRoot=Join-Path $testRoot 'capacity_artifacts'
-  New-Item -ItemType Directory -Path $capacityRoot -Force|Out-Null
-  New-Item -ItemType Directory -Path (Join-Path $capacityRoot 'projects') -Force|Out-Null
-  New-Item -ItemType Directory -Path (Join-Path $capacityRoot 'common') -Force|Out-Null
-  Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-    & $python -c "from pathlib import Path; from msplatform.execution import capacity_ledger; import sys; capacity_ledger.initialize_capacity_ledger(Path(sys.argv[1]), objects=[])" $capacityRoot
-    if($LASTEXITCODE-ne0){throw 'Capacity ledger fixture initialization failed.'}
-  } | Out-Null
-  Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-    & $python -m msplatform.execution.artifact_capacity_maintenance `
-      --artifact-root $capacityRoot --create-protection-lease test-capacity `
-      --lease-owner run-artifact-support --lease-ttl-seconds 3600 --protect-path projects
-    if($LASTEXITCODE-ne 0){throw 'Capacity protection lease fixture creation failed.'}
-  } | Out-Null
-  # Read the actual CLI decision even when this host has less free space than
-  # policy requires, then prove the production wrapper enforces that decision.
-  $capacityTestLease=Enter-HostExecutionLease -Role GATE
-  try{
-    $capacityOutput=@(Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
-      & $python -m msplatform.execution.artifact_capacity_maintenance --artifact-root $capacityRoot `
-        --execution-mode startup --capacity-protection-lease-id test-capacity --apply
-      if($LASTEXITCODE-ne0){throw 'Capacity CLI fixture failed.'}
-    })
-  }finally{Exit-HostExecutionLease -Lease $capacityTestLease}
-  $capacityReceipt=($capacityOutput-join"`n")|ConvertFrom-Json
-  Assert-Equal $capacityReceipt.role 'artifact_capacity_gate' 'Capacity gate role changed.'
-  # Temporary empty ledger does not imply the real volume has enough free space.
-  $expectedSatisfied=($capacityReceipt.free_bytes_before-ge$capacityReceipt.required_free_bytes-and
-    $capacityReceipt.projected_bytes-le$capacityReceipt.target_bytes)
-  Assert-Equal $capacityReceipt.satisfied_after_apply $expectedSatisfied `
-    'Capacity gate must report the actual volume decision, not assume fixture free space.'
-  $policy=Get-Content -LiteralPath (Join-Path $repoRoot 'src/msplatform/execution/resources/artifact_capacity_policy.json') -Raw |
-    ConvertFrom-Json
-  Assert-Equal $capacityReceipt.target_bytes ([int64]$policy.target_gib * 1GB) `
-    'Omitted target must use the shared capacity policy.'
-  Assert-Equal $capacityReceipt.minimum_free_bytes ([int64]$policy.minimum_free_gib * 1GB) `
-    'Minimum-free watermark must come from the shared capacity policy.'
-  Assert-Equal $capacityReceipt.measurement_mode 'STARTUP_LEDGER' `
-    'Capacity gate startup did not use the ledger path.'
-  $capacityRejected=$false
-  try{Invoke-ArtifactCapacityGate -Python $python -RepoRoot $repoRoot `
-    -ArtifactRoot $capacityRoot -CapacityProtectionLeaseId test-capacity|Out-Null}catch{
-    if($_.Exception.Message-notlike 'Artifact capacity gate blocked startup:*'){throw}
-    $capacityRejected=$true
-  }
-  Assert-Equal $capacityRejected (-not$expectedSatisfied) 'Wrapper must block the real unsatisfied CLI capacity decision.'
-
   $successDir = Join-Path $testRoot '20260723_170002__test__cross__lifecycle-success__n100'
   New-Item -ItemType Directory -Path $successDir -Force | Out-Null
   $successConfig = Join-Path $successDir 'run_config.json'

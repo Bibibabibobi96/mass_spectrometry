@@ -440,33 +440,6 @@ while (-not (Test-Path -LiteralPath '$quotedFixtureExitSignal') -and `$deadline.
   $lease = $null
   Assert-True (@((Get-HostResourceStatus -StatePath $statePath).records).Count -eq 0) 'Normal release leaked a reservation.'
 
-  # Run the real postprocess -> artifact-capacity entry chain against an empty
-  # temporary artifact root and this private ledger, never production storage.
-  $capacityRoot = Join-Path $testRoot 'artifacts'
-  New-Item -ItemType Directory -Path $capacityRoot | Out-Null
-  Invoke-RunToolRootContext -RepoRoot (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) -Operation {
-    & $PythonExe -c "from pathlib import Path; from msplatform.execution import capacity_ledger; import sys; capacity_ledger.initialize_capacity_ledger(Path(sys.argv[1]), objects=[])" $capacityRoot
-    if ($LASTEXITCODE -ne 0) { throw 'Host lease capacity ledger fixture initialization failed.' }
-    & $PythonExe -m msplatform.execution.artifact_capacity_maintenance `
-      --artifact-root $capacityRoot --create-protection-lease host-lease-capacity `
-      --lease-owner host-lease-test --lease-ttl-seconds 3600 --protect-path projects
-    if ($LASTEXITCODE -ne 0) { throw 'Host lease capacity protection fixture creation failed.' }
-  } | Out-Null
-  $lease = Enter-HostExecutionLease -Role SIMION -Stage mrtof_postprocess
-  try {
-    try {
-      $capacity = Invoke-ArtifactCapacityGate -Python $PythonExe -RepoRoot (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) `
-        -ArtifactRoot $capacityRoot -CapacityProtectionLeaseId host-lease-capacity
-      Assert-True ($capacity.satisfied_after_apply-eq$true) 'Capacity wrapper returned an unsatisfied decision.'
-    } catch {
-      # The isolated empty ledger still shares the host volume's free space.
-      if($_.Exception.Message-notlike 'Artifact capacity gate blocked startup: MINIMUM_FREE_CAPACITY_UNAVAILABLE;*'){throw}
-    }
-    $records = @((Get-HostResourceStatus -StatePath $statePath).records)
-    Assert-True ($records.Count -eq 1 -and $records[0].token -eq $lease.token) 'Capacity child changed its parent grant.'
-  } finally { Exit-HostExecutionLease -Lease $lease; $lease = $null }
-  Assert-True (@((Get-HostResourceStatus -StatePath $statePath).records).Count -eq 0) 'Postprocess capacity chain leaked a grant.'
-
   # A hidden Windows console owns a real conhost child for its entire life.
   # Process identities and image paths are real; CIM is forced unavailable and
   # only host pressure is fixed to exercise the native snapshot release path.

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -20,7 +21,6 @@ from typing import Any, Callable, Iterable
 
 from msplatform.execution import capacity_ledger, capacity_maintenance, capacity_protection
 from msplatform.execution.execution_aliases import execution_alias_root_is_valid
-from msplatform.execution.legacy_owner_disposition import load_legacy_owner_disposition
 from msplatform.execution.retention import classify_file
 from msplatform.execution.artifact_retention import validate_retention
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -77,6 +77,168 @@ SCRATCH_LIGHT_ROLE_SUFFIXES = (
     "_metrics",
     "_root_cause",
 )
+OWNER_DISPOSITION_ROLE = "artifact_capacity_owner_retirement_disposition"
+
+
+def _owner_disposition_relative(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError("owner disposition path is invalid")
+    path = Path(value)
+    if path.is_absolute() or path.drive or any(part in {"", ".", ".."} for part in path.parts):
+        raise ValueError("owner disposition path is not canonical relative")
+    result = path.as_posix()
+    if result != value:
+        raise ValueError("owner disposition path is not canonical relative")
+    return result
+
+
+def _owner_disposition_link_or_reparse(path: Path) -> bool:
+    try:
+        attributes = path.lstat().st_file_attributes
+    except AttributeError:
+        attributes = 0
+    return path.is_symlink() or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _owner_disposition_expected_owner(target_relative: str) -> str:
+    parts = Path(target_relative).parts
+    if len(parts) >= 2 and parts[0] == "projects" and parts[1]:
+        return parts[1]
+    if len(parts) >= 4 and parts[:3] in {
+        ("platform", "simion", "pa_family_cache"),
+        ("common", "simion", "pa_family_cache"),
+    }:
+        return "common.simion.pa_family_cache"
+    raise ValueError("owner disposition target has no approved owner namespace")
+
+
+def _owner_disposition_run_target(target_relative: str) -> None:
+    parts = Path(target_relative).parts
+    if len(parts) != 4 or parts[0] != "projects" or parts[2] != "runs":
+        raise ValueError("owner disposition partial target is not one exact project run")
+    if not parts[1] or not parts[3]:
+        raise ValueError("owner disposition partial target is invalid")
+
+
+def _owner_disposition_regular_file(target: Path, relative: str) -> Path:
+    candidate = target
+    for part in Path(relative).parts:
+        candidate = candidate / part
+        if _owner_disposition_link_or_reparse(candidate):
+            raise ValueError("owner disposition target path traverses a symbolic link")
+    if not candidate.is_file():
+        raise ValueError("owner disposition partial inventory differs from target")
+    return candidate
+
+
+def _load_owner_disposition_metadata(document_path: Path) -> dict[str, Any]:
+    """Read a sealed historical authorization without activating its disposition."""
+    try:
+        document = json.loads(document_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("owner disposition document is unreadable") from exc
+    version = document.get("schema_version") if isinstance(document, dict) else None
+    expected_fields = {
+        "schema_version", "role", "status", "owner", "target_path",
+        "authority_evidence", "disposition",
+    }
+    scope = document.get("scope") if isinstance(document, dict) else None
+    partial_run = scope == "partial_run_heavy_files"
+    if version == 3:
+        expected_fields.add("decision")
+    if partial_run:
+        expected_fields.add("scope")
+    if not isinstance(document, dict) or set(document) != expected_fields:
+        raise ValueError("owner disposition document schema differs")
+    if version not in {2, 3} or document.get("role") != OWNER_DISPOSITION_ROLE or document.get("status") != "retire_approved":
+        raise ValueError("owner disposition document role or status differs")
+    decision = document.get("decision")
+    if version == 3 and decision != "explicit_user_authorized_abandonment":
+        raise ValueError("owner disposition decision differs")
+    owner = document.get("owner")
+    if not isinstance(owner, str) or not owner.strip():
+        raise ValueError("owner disposition owner is invalid")
+    target_relative = _owner_disposition_relative(document["target_path"])
+    if owner.strip() != _owner_disposition_expected_owner(target_relative):
+        raise ValueError("owner disposition owner differs from target namespace")
+    if partial_run:
+        _owner_disposition_run_target(target_relative)
+    evidence = document.get("authority_evidence")
+    disposition = document.get("disposition")
+    if not isinstance(evidence, dict) or set(evidence) != {"path"}:
+        raise ValueError("owner disposition evidence schema differs")
+    evidence_path = _owner_disposition_relative(evidence.get("path"))
+    if not isinstance(disposition, dict) or set(disposition) != {"id", "generation", "manifest_path", "files"}:
+        raise ValueError("owner disposition sealed inventory schema differs")
+    if any(not isinstance(disposition.get(key), str) or SHA256.fullmatch(disposition[key]) is None for key in ("id", "generation")):
+        raise ValueError("owner disposition identity is invalid")
+    manifest_path = _owner_disposition_relative(disposition.get("manifest_path"))
+    files = disposition.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("owner disposition inventory is empty")
+    records: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for record in files:
+        if not isinstance(record, dict) or set(record) != {"path", "bytes"}:
+            raise ValueError("owner disposition inventory record schema differs")
+        relative = _owner_disposition_relative(record.get("path"))
+        if relative in seen or isinstance(record.get("bytes"), bool) or not isinstance(record.get("bytes"), int) or record["bytes"] < 0:
+            raise ValueError("owner disposition inventory record is invalid")
+        seen.add(relative)
+        records.append({"path": relative, "bytes": record["bytes"]})
+    if manifest_path != evidence_path or (not partial_run and evidence_path not in seen):
+        raise ValueError("owner disposition evidence is not bound to inventory")
+    identity_seed = {
+        "owner": owner.strip(), "target_path": target_relative,
+        "authority_evidence": {"path": evidence_path},
+        "generation": disposition["generation"].upper(),
+        "manifest_path": manifest_path, "files": records,
+    }
+    if version == 3:
+        identity_seed["decision"] = decision
+    if partial_run:
+        identity_seed["scope"] = scope
+    canonical = json.dumps(identity_seed, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    expected_id = hashlib.sha256(canonical.encode("utf-8")).hexdigest().upper()
+    if disposition["id"].upper() != expected_id or document_path.name != f"{expected_id}.json":
+        raise ValueError("owner disposition id or filename differs")
+    return {
+        "path": target_relative, "class": "rebuildable_payload",
+        "bytes": sum(item["bytes"] for item in records), "status": "ready",
+        "pin": False, "owner_hint": owner.strip(),
+        "explicit_user_abandonment": version == 3, "partial_run": partial_run,
+        "disposition": {
+            "id": expected_id, "generation": disposition["generation"].upper(),
+            "manifest_path": manifest_path, "files": records,
+        },
+    }
+
+
+def load_legacy_owner_disposition(root: Path, document_path: Path) -> dict[str, Any]:
+    """Validate historical disposition metadata and its exact current inventory."""
+    candidate = _load_owner_disposition_metadata(document_path)
+    target = root.resolve(strict=False)
+    for part in Path(candidate["path"]).parts:
+        target = target / part
+        if _owner_disposition_link_or_reparse(target):
+            raise ValueError("owner disposition target path traverses a symbolic link")
+    if not target.is_dir():
+        raise ValueError("owner disposition target is not a regular directory")
+    declared = {item["path"]: item["bytes"] for item in candidate["disposition"]["files"]}
+    if candidate["partial_run"]:
+        for relative, bytes_count in declared.items():
+            if _owner_disposition_regular_file(target, relative).stat().st_size != bytes_count:
+                raise ValueError("owner disposition partial inventory differs from target")
+    else:
+        actual: dict[str, int] = {}
+        for item in target.rglob("*"):
+            if item.is_symlink():
+                raise ValueError("owner disposition target contains a symbolic link")
+            if item.is_file():
+                actual[item.relative_to(target).as_posix()] = item.stat().st_size
+        if actual != declared:
+            raise ValueError("owner disposition inventory differs from target")
+    return candidate
 
 
 class CalibrationError(ValueError):

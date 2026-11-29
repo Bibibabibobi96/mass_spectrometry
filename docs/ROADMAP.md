@@ -829,8 +829,6 @@ run/archive/task ID、时间格式与manifest身份不变。
 原始字节、导入根、来源SHA和缺资源拒绝不变，历史快照不重写。
 `common/contracts/run_capacity_lifecycle.py`旧适配器已删除；各生命周期CLI、封存、恢复和测试直接使用安装实现，
 writer、容量、容量lease与manifest保护不变。锁内退休核验复用同一lease快照，owner保留原分类器回调。
-Repository-specific misplaced-run recovery remains with `common.contracts.legacy_owner_disposition`,
-where its full repository manifest verifier is available; installed lifecycle code does not import that owner.
 The duplicate repository solver-review retirement implementation is retired. The existing PowerShell
 resource wrapper and repository reconciliation call the canonical execution owner; receipts, leases,
 writer proofs and retirement identities remain unchanged. Its original common and IP/MR regression

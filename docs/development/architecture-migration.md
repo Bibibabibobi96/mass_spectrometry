@@ -724,17 +724,30 @@ Agent 15 的 `a7cc17196f6f03b9de1ef2cd6ba626317835c53a`／主线 `b99ed6f5` 将 
 
 主线 CLOC 2.10 `b95417ea→b99ed6f5` PASS：total files +2、code +581，production code +357、tests +224，unclassified=0；详见 `oa-mr-store-b99ed6f5-cloc.log`。与 MR condition 整合时 `SIMION.md` 和 `test_execution_compiler.py` 发生冲突，已按两个现行 Python owner 合并并消除旧 registry 读取，执行编译器45/45、文档门禁通过；未以覆盖一方代替整合。
 
+### C-r2 旧容量运维／第二 GC 退役
+
+`execution.artifact_capacity_maintenance`、`execution.legacy_owner_disposition`、
+`execution.historical_source_scratch_retirement` 与 `backends.simion.capacity_maintenance` 已删除，
+不再提供旧 maintenance/apply、owner disposition author/activate、misplaced-run retire、
+source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必要的 disposition 元数据与库存只读校验，
+不激活授权、不写处置收据或删除载荷；冻结历史记录保持原字节。
+
+新根只由 `ArtifactStore.reserve/claims/pins/retention/collect` 与 `msplatform gc` 管理容量和回收。
+物理准入、软水位、合法回收、claim/pin/必要证据保护、C0未启动失败及remaining语义不变。
+`capacity_ledger.py`、`capacity_protection.py`、`run_capacity_lifecycle.py`和旧根startup/session
+暂供在途owner整合与历史解释，最终主线仍须统一收敛；Store不得接管或清理旧研究根。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：
 
 | 优先级 | 当前活路径 | 实际替代与当前责任 |
 |---|---|---|
-| P0 | `execution.owner.run_managed_stage` 仍允许无 Store 并初始化旧 ledger；`artifact_capacity_maintenance`、`run_artifact_support.ps1` 仍调用旧维护／恢复；RF profiles 仍有旧 package writer；Wehnelt／standalone IP／MR condition／OA focus 已接 Store，主线复验分别在上述单元记录 | 现有 `standalone_native_store`、Store 分支、`ArtifactStore.collect/recover_run_publication`；需逐调用迁移后删除旧写入／GC／恢复分支，不新建第二生命周期 |
+| P0 | `execution.owner.run_managed_stage` 仍允许无 Store 并初始化旧 ledger；`run_artifact_support.ps1` 仍有待退役的旧容量调用；旧 maintenance/disposition/第二 GC 执行体已在本批删除。RF profiles 仍有旧 package writer；Wehnelt／standalone IP／MR condition／OA focus 已接 Store，主线复验分别在上述单元记录 | 现有 `standalone_native_store`、Store 分支、`ArtifactStore.collect/recover_run_publication`；需逐调用迁移后删除旧写入／恢复分支，不新建第二生命周期 |
 | P1 | 非 OA 总等级 writer／guard 已在 `23a54dbf` 删除；OA 对应字段已在 `a4ee07a8` 删除，主线193个唯一用例已闭合 | 保留旧 manifest 的精确只读验证，不改写历史；完整门禁仍未闭合 |
 | P1 | 旧 registry `oa_mr_flight` 项及 `accelerator_interface.ps1` 中央 consumer 已删除；内部 OA→MR 科学 controller 已接 Store | 科学归 Assembly／MR owner，执行归公共 Store；连续飞行只能走公共原出生 tracing，prepare-only 不冒充飞行 |
 
-Agent 7 沿实际消费者复核的旧缺口正在逐链关闭：OA source comparison、COMSOL gas/tracing、SIMION split/grounded/dual-cone/operations 已在 `93e2ba0b`／`d7fd425d` 迁移，整合回归首错仍由 Agent 11 修复；standalone IP 已有主线160项 PASS。MR native-condition／OA focus 与 OA→MR 已接 Store，RF profiles 仍有真实科学职责或在途迁移，公共 `msplatform run` 尚未覆盖这些组合，不能标历史或整链删除。退役顺序固定为：仅测试引用的三类专用恢复体（已删除）→Wehnelt 既有 Store API（已接管）→公开 Python 无 Store 消费者→特殊 PowerShell 科学链→公共旧回落／通用恢复→旧日常维护／GC。新 `ArtifactStore.collect` 只管理自己的新根，不借迁移清理既有旧研究根。
+Agent 7 沿实际消费者复核的旧缺口正在逐链关闭：OA source comparison、COMSOL gas/tracing、SIMION split/grounded/dual-cone/operations 已在 `93e2ba0b`／`d7fd425d` 迁移，整合回归首错仍由 Agent 11 修复；standalone IP 已有主线160项 PASS。MR native-condition／OA focus 与 OA→MR 已接 Store，RF profiles 仍有真实科学职责或在途迁移，公共 `msplatform run` 尚未覆盖这些组合，不能标历史或整链删除。退役顺序固定为：仅测试引用的三类专用恢复体（已删除）→Wehnelt 既有 Store API（已接管）→公开 Python 无 Store 消费者→特殊 PowerShell 科学链→公共旧回落／通用恢复→旧日常维护／GC（本批已删除）。新 `ArtifactStore.collect` 只管理自己的新根，不借迁移清理既有旧研究根。
 
 上述未完成项直接阻止 CA07／CA12／CA13／CA14／CA19 与最终同 SHA 验收。当前分支仍只是中间候选；未运行完整 Repository、双发行或适用真实 native。
 
