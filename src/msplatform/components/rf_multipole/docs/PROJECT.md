@@ -592,11 +592,12 @@ COMSOL的canonical state逐质量统计现也纳入同一`analysis_runtime`包�
 结果。冻结后改动临时活动源码不改变结果，删除冻结模块即失败；该fixture的插值宽为1.75 Th，
 只验证分析接线，不代表真实COMSOL飞行或质量分辨能力。旧冻结run、receipt与已有资格不回写。
 
-L1在冻结输入前通过公共`New-RunPackage`建立checkpoint三件套，并保留公共retention／capacity合同。
-输入冻结、分析准备、计算或分析执行失败时由`Complete-FailedRun`记录阶段、原异常和部分冻结输入；请求源路径
-与实际冻结输入分别登记，不复用原run ID。成功发布和物理FAIL保留原功能口径；收尾自身失败不吞原异常，
-已发布终态不被异常收尾覆盖。完整`run()`回归保留配置的N=100／29质量点，以合成响应验证实际冻结分析、
-PNG与三件套发布，未改变积分器、源采样或科学输入。
+L1 现由 `rf_mass_filter.finite_length`／`research` 在显式 `ExecutionContext` 与 `ArtifactStore` 下通过
+`run_managed_stage` 冻结输入、登记 prepare→simulation→analysis 并发布三件套；不再建立旧
+`New-RunPackage`／capacity owner，也不由 `Complete-FailedRun` 收尾。分析后继以受保护的父 manifest 建立独立
+compact Store stage，恢复只重放 Store stage／父发布，不重跑科学动作。输入、分析准备、计算或分析失败保留原异常、
+阶段和部分冻结证据；成功发布与物理 FAIL 保持原功能口径，已发布终态不被异常收尾覆盖。完整 `run()` 回归保留
+N=100／29质量点，以合成响应验证实际冻结分析、PNG 与三件套发布，未改变积分器、源采样或科学输入。
 
 此前47项求解器无关回归覆盖手算曲线、平台／多峰、截断／全零、输入域、+1源边界与三个真实分析入口，
 并验证冻结模块来源及篡改／缺失拒绝。原合同每质量N=100、29点的完整L1临时运行功能PASS：采样带
