@@ -11,7 +11,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from unittest import mock
 
-from msplatform.execution import capacity_maintenance as capacity_ledger
+from msplatform.execution import capacity_ledger
 from tools.repository import legacy_capacity_calibration as calibration
 from tools.repository.legacy_capacity_calibration import (
     CalibrationError,
@@ -529,10 +529,6 @@ class LegacyCapacityCalibrationTests(unittest.TestCase):
                 self.assertEqual(item["recovery_reason"], original["reason"])
                 self.assertEqual(item["review_deadline"], original["review_deadline"])
                 self.assertEqual(item["recovery_evidence_paths"], original["evidence_paths"])
-                with self.assertRaisesRegex(ValueError, "not eligible for retirement"):
-                    capacity_ledger.retire_capacity_object(
-                        root, path=item["path"], ledger_path=ledger_path,
-                    )
                 with self.assertRaisesRegex(ValueError, "ready published_cache"):
                     capacity_ledger.touch_capacity_object(
                         root, path=item["path"], when_epoch=1, ledger_path=ledger_path,

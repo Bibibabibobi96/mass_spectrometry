@@ -19,7 +19,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from msplatform.execution import capacity_ledger, capacity_maintenance, capacity_protection
+from msplatform.execution import capacity_ledger, capacity_protection
 from msplatform.execution.execution_aliases import execution_alias_root_is_valid
 from msplatform.execution.retention import classify_file
 from msplatform.execution.artifact_retention import validate_retention
@@ -1863,6 +1863,53 @@ def _v2_to_v3_migration_receipt(
     }
 
 
+def migrate_v2_ledger_document(
+    root: Path, document: object, *, lifecycle_by_path: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Return a range-managed v3 ledger from an explicit owner assignment.
+
+    ``lifecycle_by_path`` keeps its public name for the narrow historical
+    migration API. Ready ranges provide only ``{"owner": "..."}``; a writing
+    range additionally carries its bounded recovery evidence. The helper never
+    infers ownership from a path or writes the migrated document.
+    """
+    root = root.resolve(strict=False)
+    if not isinstance(document, dict) or document.get("schema_version") != 2:
+        raise ValueError("v2 capacity ledger migration requires a valid v2 document")
+    if not capacity_ledger._is_valid_capacity_ledger(root, document):
+        raise ValueError("v2 capacity ledger migration source is invalid")
+    if not isinstance(lifecycle_by_path, dict):
+        raise ValueError("v2 capacity ledger lifecycle assignments must be a mapping")
+    resident_paths = {
+        item["path"] for item in document["objects"] if item["status"] != "retired"
+    }
+    if set(lifecycle_by_path) != resident_paths:
+        raise ValueError("v2 capacity ledger migration duties must cover exactly every resident object")
+    migrated = json.loads(json.dumps(document))
+    migrated["schema_version"] = 3
+    for item in migrated["objects"]:
+        if item["status"] == "retired":
+            continue
+        duties = lifecycle_by_path[item["path"]]
+        expected = {"owner"}
+        allowed = set(expected)
+        if item["status"] == "writing":
+            expected |= {"recovery_reason", "review_deadline"}
+            allowed |= {"recovery_reason", "review_deadline", "recovery_task", "recovery_evidence_paths"}
+        if not isinstance(duties, dict) or not expected.issubset(duties) or set(duties) - allowed:
+            raise ValueError("v2 capacity ledger migration requires complete range management")
+        owner = duties["owner"]
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("v2 capacity ledger range owner must be nonempty")
+        item.update(duties)
+        item["owner"] = owner.strip()
+        if item["class"] == "published_cache":
+            item["manager"] = capacity_ledger.PA_CACHE_MANAGER
+    if not capacity_ledger._is_valid_capacity_ledger(root, migrated):
+        raise ValueError("v2 capacity ledger migration result is invalid")
+    return migrated
+
+
 def migrate_canonical_v2_ledger_to_v3(
     root: Path, *, review_deadline: str,
 ) -> dict[str, Any]:
@@ -1890,7 +1937,7 @@ def migrate_canonical_v2_ledger_to_v3(
                 existing, review_deadline=review_deadline,
                 pending_receipt_path=pending_relative,
             )
-            target = capacity_maintenance.migrate_v2_ledger_document(
+            target = migrate_v2_ledger_document(
                 root, existing, lifecycle_by_path=duties,
             )
             target_sha256 = _canonical_json_sha256(target)

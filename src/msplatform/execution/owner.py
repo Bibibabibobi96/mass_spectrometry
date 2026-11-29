@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from msplatform.execution import artifact_retention as retention_policy
 from msplatform.execution.artifact_naming import validate_run_id
-from msplatform.execution.capacity_admission import capture_capacity_policy
+from msplatform.execution.capacity_policy import capture_capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.io.manifest_records import file_record, verify_record
