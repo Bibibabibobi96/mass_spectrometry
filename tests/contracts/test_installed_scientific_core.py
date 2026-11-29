@@ -2858,7 +2858,7 @@ admission_policy = admission_root / 'capacity.json'
 admission_root.mkdir()
 admission_policy.write_text(json.dumps(dict(admission_capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding='utf-8')
 admission_context = AdmissionContext(workspace=admission_root / 'study with spaces',
-    python_executable=pathlib.Path(sys.executable), powershell_executable=pathlib.Path(shutil.which('pwsh')),
+    python_executable=pathlib.Path(sys.executable), powershell_executable=pathlib.Path(fixture['native_path_powershell']),
     tools={}, host_state_path=admission_root / 'host_resources.sqlite3',
     policy_path=admission_resource('host_resource_policy.json'), execution_root=admission_root / 'aliases',
     capacity_policy_path=admission_policy)
