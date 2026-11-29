@@ -2489,7 +2489,6 @@
           "test_artifact_retention": 14.880202,
           "test_artifact_retention_safety": 0.044028,
           "test_canonical_clock_authority": 0.019393,
-          "test_capacity_ledger_handoff": 0.108963,
           "test_capacity_ledger_v3": 1.318984,
           "test_changed_test_selection": 945.498658,
           "test_component_particle_state": 1.442128,
