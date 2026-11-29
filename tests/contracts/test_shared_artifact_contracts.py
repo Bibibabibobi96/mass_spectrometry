@@ -29,15 +29,10 @@ from msplatform.execution.solver_review_retirement import _assert_runtime_retire
 with tempfile.TemporaryDirectory() as temporary:
     root=Path(temporary)
     _assert_runtime_retirement_unprotected(root,root/'projects/p/runs/source')
-    try:
-        capacity_ledger.approve_published_cache_retirement(root,path=root/'unregistered',
-            expected_identity='a'*64,expected_bytes=1,disposition_id='b'*64,
-            manifest_sha256='c'*64,files=[dict(path='payload.pa',bytes=1,sha256='d'*64)],
-            expected_project_owner='p')
-    except ValueError as error:
-        assert 'registered exact owner namespace' in str(error),str(error)
-    else:
-        raise AssertionError('unregistered cache accepted')
+    assert capacity_ledger.load_capacity_ledger(root) is None
+    target,relative=capacity_ledger.capacity_object_path(root,root/'projects/p/cache/unregistered')
+    assert target == root/'projects/p/cache/unregistered'
+    assert relative == 'projects/p/cache/unregistered'
 '''
         result = subprocess.run([sys.executable, "-B", "-c", code], cwd=ROOT,
             capture_output=True, text=True, encoding="utf-8", timeout=30)

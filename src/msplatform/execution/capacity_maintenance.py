@@ -54,7 +54,6 @@ from msplatform.execution.capacity_ledger import (
     _assert_abandoned_pa_transaction_allowed as _assert_abandoned_pa_transaction_allowed,
     _assert_unleased as _assert_unleased,
     _utc_now as _utc_now,
-    approve_published_cache_retirement as approve_published_cache_retirement,
     assert_abandoned_pa_transaction_allowed as assert_abandoned_pa_transaction_allowed,
     handoff_prepared_cache_stage as handoff_prepared_cache_stage,
     reconcile_abandoned_pa_transaction as reconcile_abandoned_pa_transaction,

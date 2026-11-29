@@ -385,11 +385,9 @@ pending、损坏、断链或范围不一致的历史收据失败关闭，不能�
 容量账本既有`path`或`class`键恢复记录由 `capacity_ledger` 的历史恢复API只读认证；当前不再
 提供公共恢复CLI或apply入口。完成恢复收据仍可用于解释原raw，不重新校准、不扫描或删除载荷。
 
-`capacity_ledger.approve_published_cache_retirement`亦接收显式`expected_project_owner`：只允许
-`projects/<actual-owner>/cache/<registered-integration-role>/<SHA256-key>`下未设置manager、未pin且无消费者的
-完整ready缓存。owner必须在同一锁内回调核对库存并先封存实际匹配的重建输入；默认PA-manager路径不变。
-该历史批准记录不再由第二维护执行器消费；当前 Store 只处理自身catalog中的回收决定。
-`simion_pa_basis`项目基场缓存沿同一入口执行相同的owner、pin、消费者和库存检查，不另设退役协议。
+`capacity_ledger.approve_published_cache_retirement`及其`capacity_maintenance`再导出已删除。历史project/PA cache的
+disposition、owner、pin、consumer和inventory字段只由账本校验、校准及只读恢复证据解释；不再批准新的project cache或
+`simion_pa_basis`退役。当前Store只处理自身catalog中的合法回收，历史批准记录不授权新的删除。
 
 ### 运行终态保留
 

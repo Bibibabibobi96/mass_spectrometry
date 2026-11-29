@@ -517,49 +517,5 @@ class CapacityLedgerV3Test(unittest.TestCase):
             self.assertEqual(migrated["objects"][0]["manager"], capacity_ledger.PA_CACHE_MANAGER)
 
 
-class ProjectCacheApprovalTest(unittest.TestCase):
-    def test_exact_owner_approval_preserves_bytes_and_rechecks_consumers(self):
-        from msplatform.execution import capacity_protection
-        from unittest.mock import Mock
-        owner = "rf_multipole_ion_optics_to_single_reflection_oa_tof_mass_analyzer"
-        relative = "projects/"+owner+"/cache/simion_single_flight_accelerator_main/"+"a"*64
-        for scenario in ("valid", "basis_valid", "basis_owner", "owner", "consumer", "ancestor", "namespace", "pin"):
-            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                target_relative = relative.replace("simion_single_flight_accelerator_main", "simion_pa_basis") if scenario.startswith("basis_") else relative
-                target = root / target_relative
-                target.mkdir(parents=True)
-                entry = dict(path=target_relative, **{"class":"published_cache"}, bytes=7,
-                             status="ready", pin=scenario=="pin", identity="b"*64,
-                             owner="other" if scenario=="basis_owner" else owner)
-                if scenario=="pin":
-                    entry["pin_reason"]="retained"
-                entries=[entry]
-                if scenario=="consumer":
-                    entries.append(dict(path="projects/"+owner+"/runs/live", **{"class":"rebuildable_payload"},
-                        bytes=0,status="writing",pin=False,**WRITING_RANGE,consumers=[relative]))
-                capacity_ledger.initialize_capacity_ledger(root, objects=entries)
-                if scenario=="ancestor":
-                    capacity_protection.create_capacity_protection_lease(root,lease_id="test",owner=owner,
-                        ttl_seconds=60,protected_paths=[target.parent])
-                callback=Mock()
-                arguments=dict(path=target,expected_identity="b"*64,expected_bytes=7,
-                    disposition_id="c"*64,manifest_sha256="d"*64,
-                    files=[dict(path="payload.pa",bytes=7,sha256="e"*64)],
-                    expected_project_owner=owner if scenario!="owner" else "other",commit_owner_retirement=callback)
-                if scenario=="namespace":
-                    arguments["path"]=root/"unregistered"
-                if scenario not in {"valid", "basis_valid"}:
-                    with self.assertRaises(ValueError):
-                        capacity_ledger.approve_published_cache_retirement(root,**arguments)
-                    callback.assert_not_called()
-                else:
-                    approved=capacity_ledger.approve_published_cache_retirement(root,**arguments)
-                    self.assertEqual(approved["class"],"rebuildable_payload")
-                    self.assertEqual(capacity_ledger.load_capacity_ledger(root)["resident_bytes"],7)
-                    self.assertEqual(capacity_ledger.approve_published_cache_retirement(root,**arguments),approved)
-                    self.assertEqual(callback.call_count,2)
-
-
 if __name__ == "__main__":
     unittest.main()
