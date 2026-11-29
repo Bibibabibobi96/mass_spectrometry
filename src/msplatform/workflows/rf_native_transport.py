@@ -6,10 +6,8 @@ from contextlib import ExitStack
 from datetime import datetime
 from functools import partial
 import json
-import os
 from pathlib import Path
 import sys
-import subprocess
 import tempfile
 from typing import Any, Mapping, Sequence
 
@@ -23,6 +21,7 @@ from msplatform.execution.owner import (
     validate_writer_completion,
 )
 from msplatform.execution.native_source_guard import guard_historical_run
+from msplatform.execution.process_observation import run_observed_process
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
@@ -421,10 +420,18 @@ def _execute_worker(session: RunSession, *, script: Path, arguments: Sequence[st
             for record in records:
                 sources.enter_context(guarded_file_identity(Path(record["path"]),
                     expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
-            completed_process = subprocess.run([str(session.context.powershell_executable),
-                "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
-                "-StoreWorkerRequest", str(request)], cwd=session.run_dir,
-                env=os.environ | session.environment, check=False, timeout=None)
+            with tempfile.TemporaryDirectory(prefix="rf-store-worker-") as directory:
+                completed_process, _ = run_observed_process([str(session.context.powershell_executable),
+                    "-NoProfile", "-NonInteractive", "-File", str(script), *arguments,
+                    "-StoreWorkerRequest", str(request)], cwd=session.run_dir,
+                    stdout=Path(directory) / "stdout.log", stderr=Path(directory) / "stderr.log",
+                    environment_overrides=session.environment)
+                stdout = (Path(directory) / "stdout.log").read_text(encoding="utf-8", errors="replace")
+                stderr = (Path(directory) / "stderr.log").read_text(encoding="utf-8", errors="replace")
+            if stdout:
+                sys.stdout.write(stdout)
+            if stderr:
+                sys.stderr.write(stderr)
             if completed_process.returncode:
                 raise RuntimeError(f"RF worker failed with exit {completed_process.returncode}")
     except RuntimeError as error:
@@ -565,9 +572,16 @@ def _run_campaign(arguments: Sequence[str], *, context: ExecutionContext,
     with tempfile.TemporaryDirectory(prefix="rf-store-campaign-") as directory:
         path = Path(directory) / "request.json"
         write_json_atomic(path, request)
-        completed = subprocess.run([str(context.powershell_executable), "-NoProfile", "-NonInteractive",
+        completed, _ = run_observed_process([str(context.powershell_executable), "-NoProfile", "-NonInteractive",
             "-File", str(script), *projected, "-StoreWorkerRequest", str(path)],
-            cwd=request["source_root"], check=False, timeout=None)
+            cwd=Path(request["source_root"]), stdout=Path(directory) / "stdout.log",
+            stderr=Path(directory) / "stderr.log")
+        stdout = (Path(directory) / "stdout.log").read_text(encoding="utf-8", errors="replace")
+        stderr = (Path(directory) / "stderr.log").read_text(encoding="utf-8", errors="replace")
+    if stdout:
+        sys.stdout.write(stdout)
+    if stderr:
+        sys.stderr.write(stderr)
     if completed.returncode:
         raise RuntimeError(f"RF campaign stopped with exit {completed.returncode}")
     return dict(status="success", workflow="campaign")

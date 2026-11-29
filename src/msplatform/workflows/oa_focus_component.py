@@ -6,7 +6,6 @@ from contextlib import ExitStack, nullcontext
 from functools import partial
 from importlib.resources import files
 import json
-import os
 from pathlib import Path
 import sys
 from typing import Any, Iterable, Mapping
@@ -22,7 +21,7 @@ from msplatform.execution.owner import (
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.resources import resource_path
 from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.execution.context import ExecutionContext
+from msplatform.execution.context import ExecutionContext, default_simion_executable
 from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.manifest_records import file_record
 from msplatform.storage import ArtifactStore
@@ -320,7 +319,7 @@ def _context(arguments) -> ExecutionContext:
     if policy is None:
         policy = Path(str(files('msplatform.components.orthogonal_accelerator')
                         .joinpath('config/component_focus_store_policy.json')))
-    simion = Path(arguments.simion_exe).absolute() if arguments.simion_exe else Path(os.environ.get('ProgramFiles', 'C:/Program Files'))/'SIMION-2020/simion.exe'
+    simion = Path(arguments.simion_exe).absolute() if arguments.simion_exe else default_simion_executable()
     workspace = Path(arguments.workspace_root).absolute()
     return ExecutionContext(workspace=workspace, python_executable=Path(sys.executable).resolve(),
         powershell_executable=Path(powershell).resolve(), tools={'simion': simion.absolute()},

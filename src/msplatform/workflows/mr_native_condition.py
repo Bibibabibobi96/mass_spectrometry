@@ -7,14 +7,13 @@ from contextvars import copy_context
 from functools import partial
 from importlib.resources import files
 import json
-import os
 from pathlib import Path
 import sys
 from threading import Event, Thread
 from typing import Any, Iterable, Mapping
 
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.context import ExecutionContext
+from msplatform.execution.context import ExecutionContext, default_simion_executable
 from msplatform.execution.owner import (
     current_managed_native_store,
     recover_managed_native_store_stage,
@@ -651,7 +650,7 @@ def _context(arguments) -> ExecutionContext:
     if policy is None:
         policy = Path(str(files('msplatform.components.multi_reflection_tof')
                         .joinpath('config/native_candidate_store_policy.json')))
-    simion = Path(arguments.simion_exe).absolute() if arguments.simion_exe else Path(os.environ.get('ProgramFiles', 'C:/Program Files'))/'SIMION-2020/simion.exe'
+    simion = Path(arguments.simion_exe).absolute() if arguments.simion_exe else default_simion_executable()
     workspace = Path(arguments.workspace_root).absolute()
     return ExecutionContext(workspace=workspace, python_executable=Path(sys.executable).resolve(),
         powershell_executable=Path(powershell).resolve(), tools={'simion': simion.absolute()},

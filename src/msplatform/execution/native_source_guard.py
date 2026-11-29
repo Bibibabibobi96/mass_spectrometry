@@ -610,12 +610,10 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
             borrowed = {}
             if (family_reference is not None
                     and product.get('metadata', {}).get('field_representation') == 'producer_owned_dual_cone_fractional_family'):
-                from msplatform.backends.simion.dual_cone_stages import require_fields_product
                 family = stack.enter_context(guard_native_source(family_reference, expected_kind='field_bundle',
                     expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
-                _, producer = require_fields_product(reference)
-                for name, record in producer.data_records.items():
-                    borrowed[Path(producer.data_locations[name]).resolve()] = (
+                for name, record in family.data_records.items():
+                    borrowed[Path(family.data_locations[name]).resolve()] = (
                         record['bytes'], str(record['sha256']).upper())
             if family_reference is not None and expected_kind == 'trajectory_result':
                 family = stack.enter_context(guard_native_source(family_reference, expected_kind='field_bundle',
@@ -674,22 +672,15 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                             or row['observation']['process_started_at_utc_ticks'] <= 0 for row in receipts)):
                     raise ValueError('RF original family lacks successful Refine receipts')
             if operating_reference is not None:
-                from msplatform.backends.simion.rf_field_execution import require_static_world_reuse
-                document = json.loads(Path(product['data']['compiled_model']['path']).read_text(encoding='utf-8-sig'))
-                _, producer, _ = require_static_world_reuse(reference,
-                    identity=product.get('metadata', {}).get('spatial_identity'), geometry=document['geometry']['frontend_geometry'])
-                stack.enter_context(guard_native_source(operating_reference, expected_kind='field_bundle',
+                producer = stack.enter_context(guard_native_source(operating_reference, expected_kind='field_bundle',
                     expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
                 borrowed.update({Path(producer.data_locations[name]).resolve(): (record['bytes'], str(record['sha256']).upper())
                                  for name, record in producer.data_records.items()})
             if collision_reference is not None:
                 if expected_kind != 'field_bundle':
                     raise ValueError('collision producer is only valid for a field bundle')
-                from msplatform.backends.simion.ip_mr_tracking_admission import _verify_original_collision_producer
                 producer = stack.enter_context(guard_native_source(collision_reference, expected_kind='field_bundle',
                     expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
-                reused = open_artifact(reference, expected_kind=expected_kind)
-                _verify_original_collision_producer(reused, producer.reference)
                 borrowed.update({Path(producer.data_locations[name]).resolve(): (record['bytes'], str(record['sha256']).upper())
                                  for name, record in producer.data_records.items()})
             if origin_reference is not None:

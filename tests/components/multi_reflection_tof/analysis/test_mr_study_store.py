@@ -417,8 +417,11 @@ if($failed){exit 7}
         arguments = dict(self._cad_sources(), CheckOnly=True)
         run_id = "20261129_040003__build__cad__check-only"
         self.request.write_text(json.dumps({"run_id": run_id, "arguments": arguments}), encoding="utf-8")
-        with patch("msplatform.workflows.mr_study_store.subprocess.run",
-                   return_value=SimpleNamespace(stdout="MRTOF_CAD_CHECK_ONLY=PASS\n", stderr="", returncode=0)) as call:
+        def check_only(_command, **kwargs):
+            Path(kwargs["stdout"]).write_text("MRTOF_CAD_CHECK_ONLY=PASS\n", encoding="utf-8")
+            Path(kwargs["stderr"]).write_text("", encoding="utf-8")
+            return SimpleNamespace(returncode=0), None
+        with patch("msplatform.workflows.mr_study_store.run_observed_process", side_effect=check_only) as call:
             result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
                 study="resolved_cad_export", request_path=self.request)
         self.assertTrue(result["store_run_created"] is False)

@@ -4,9 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import copy
 import json
+import os
 import platform
 from pathlib import Path
-from msplatform.contracts.machine_contracts import ContractError
+import shutil
+from msplatform.contracts.machine_contracts import ContractError, load_json
 from types import MappingProxyType
 from typing import Mapping
 
@@ -14,6 +16,33 @@ from typing import Mapping
 def python_runtime_version() -> str:
     """Return the actual current Python version for execution metadata/identity."""
     return platform.python_version()
+
+
+def default_simion_executable() -> Path:
+    """Resolve the legacy SIMION 2020 installation default at the host boundary."""
+    return Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/simion.exe"
+
+
+def default_host_state_path(workspace: str | Path) -> Path:
+    """Resolve the shared host ledger override or the workspace deployment default."""
+    configured = os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH")
+    return Path(configured).absolute() if configured else Path(workspace).absolute() / "artifacts/platform/host_resources.sqlite3"
+
+
+def execution_context_from_record(path: Path) -> ExecutionContext:
+    """Construct the explicit managed context transported by a workflow CLI."""
+    document = load_json(path)
+    powershell = document.get("powershell_executable") or shutil.which("pwsh")
+    if not powershell:
+        raise ValueError("OA execution requires PowerShell 7")
+    return ExecutionContext(workspace=Path(document["workspace"]),
+        python_executable=Path(document["python_executable"]),
+        powershell_executable=Path(powershell),
+        tools={name: Path(value) for name, value in document.get("tools", {}).items()},
+        host_state_path=Path(document["host_state_path"]), policy_path=Path(document["policy_path"]),
+        execution_root=Path(document["execution_root"]) if document.get("execution_root") else None,
+        capacity_policy_path=Path(document["capacity_policy_path"]) if document.get("capacity_policy_path") else None,
+        stage_policy_path=Path(document["stage_policy_path"]) if document.get("stage_policy_path") else None)
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -391,6 +391,7 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                     "simion_identity": {"release": "2020"}, "refine_policy": {}, "builder_identity": {},
                 }), encoding="utf-8")
                 gem_path.write_text("INERT-GEM\n", encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0), None
 
             common = dict(
                 store=store, workspace=root, python_executable=python,
@@ -402,7 +403,7 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                 accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
                 store_root=root / "store", artifact_root=root / "payload", contract=contract,
             )
-            with patch("msplatform.backends.simion.pa_family_cache.subprocess.run", side_effect=prepare), \
+            with patch("msplatform.backends.simion.pa_family_cache.run_observed_process", side_effect=prepare), \
                  patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}):
                 first = run_store_coarse_raw(
                     run_id="20261129_000000__build__simion__coarse-store-first", **common,

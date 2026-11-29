@@ -20,7 +20,6 @@ from pathlib import Path
 import re
 import shutil
 import stat
-import subprocess
 import sys
 import tempfile
 from typing import Any, Mapping, Sequence
@@ -40,6 +39,7 @@ from msplatform.execution.immutable_pa_parity import (
     ALGORITHM as PARITY_ALGORITHM,
     MANIFEST_FILENAME as PARITY_MANIFEST_NAME,
 )
+from msplatform.execution.process_observation import run_observed_process
 from msplatform.backends.simion.standalone_pa_response_set import (
     ResponseExport, _normalize_exports, write_standalone_pa_response_set,
 )
@@ -2152,12 +2152,18 @@ def run_store_coarse_raw(
         prepared = Path(temporary)
         identity = prepared / "coarse_raw_identity.json"
         gem = prepared / "mrtof_analyzer.gem"
-        subprocess.run([
+        completed, _ = run_observed_process([
             str(python_executable), "-I", "-B", "-m", "msplatform.backends.simion.native_analyzer_coarse_raw",
             "--accelerator-component-contract", str(accelerator_contract), "--accelerator-geometry-profile-id", accelerator_profile_id,
             "--contract", str(contract), "--simion-executable", str(simion), "--simion-release", "SIMION 2020",
             "--identity-output", str(identity), "--gem-output", str(gem),
-        ], cwd=workspace, check=True, timeout=60)
+        ], cwd=workspace, stdout=prepared / "prepare.stdout.log", stderr=prepared / "prepare.stderr.log",
+            hard_deadline_seconds=60, hard_deadline_action="terminate_process_tree")
+        if completed.returncode:
+            stdout = (prepared / "prepare.stdout.log").read_text(encoding="utf-8", errors="replace")
+            stderr = (prepared / "prepare.stderr.log").read_text(encoding="utf-8", errors="replace")
+            detail = (stderr + stdout).strip()
+            raise RuntimeError(f"Coarse-raw preparation failed with exit {completed.returncode}" + (f": {detail}" if detail else ""))
         plan = json.loads(identity.read_text(encoding="utf-8-sig"))
         estimated = 8
         for dimension in plan["geometry"]["grid_shape"]:

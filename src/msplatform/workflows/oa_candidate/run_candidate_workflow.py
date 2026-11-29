@@ -1508,7 +1508,7 @@ def _candidate_science_action(session: Any, *, request: dict[str, Any], stage_ex
     try:
         receipt = session.run_process("candidate_science", executable=Path(closure["runtime"]["python_executable"]),
             arguments=["-B", "-c", worker, str(session.run_config), str(capacity_path),
-                       str(session.execution_request), str(science_path)],
+                       str(session.execution_request), str(science_path), str(session.run_dir)],
             role="COMSOL", stage="design_candidate", limits=None,
             environment={"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)),
                          "PYTHONDONTWRITEBYTECODE": "1"},
@@ -1548,7 +1548,7 @@ def _candidate_science_action(session: Any, *, request: dict[str, Any], stage_ex
 
 
 def _execute_candidate_science_worker(run_config_path: Path, capacity_session_path: Path,
-        execution_request_path: Path, science_path: Path) -> None:
+        execution_request_path: Path, science_path: Path, execution_run_directory: Path) -> None:
     """Write one frozen Candidate scientific result, never a second owner completion."""
     run_root = run_config_path.parent
     request = load_json(execution_request_path)
@@ -1570,7 +1570,7 @@ def _execute_candidate_science_worker(run_config_path: Path, capacity_session_pa
                 "store_capacity_session_path": str(capacity_session_path),
                 "store_capacity": load_json(capacity_session_path),
                 "host_context": payload["host_context"],
-                "execution_run_directory": os.environ.get("MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY", str(run_root)),
+                "execution_run_directory": str(execution_run_directory),
                 "context_sha256": sha256(execution_request_path).lower(),
                 "writer_completion": writer},
         )

@@ -6,26 +6,9 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from msplatform.contracts.machine_contracts import load_json
+from msplatform.execution.context import execution_context_from_record as execution_context_from_record
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import record_path, validate_file_record
-
-
-def execution_context_from_record(path: Path):
-    """Construct the explicit managed context transported by an OA CLI."""
-    import shutil
-    from msplatform.execution.context import ExecutionContext
-    document = load_json(path)
-    powershell = document.get("powershell_executable") or shutil.which("pwsh")
-    if not powershell:
-        raise ValueError("OA execution requires PowerShell 7")
-    return ExecutionContext(workspace=Path(document["workspace"]),
-        python_executable=Path(document["python_executable"]),
-        powershell_executable=Path(powershell),
-        tools={name: Path(value) for name, value in document.get("tools", {}).items()},
-        host_state_path=Path(document["host_state_path"]), policy_path=Path(document["policy_path"]),
-        execution_root=Path(document["execution_root"]) if document.get("execution_root") else None,
-        capacity_policy_path=Path(document["capacity_policy_path"]) if document.get("capacity_policy_path") else None,
-        stage_policy_path=Path(document["stage_policy_path"]) if document.get("stage_policy_path") else None)
 
 
 def store_manifest_asset(store: Any, manifest_path: Path) -> str | None:

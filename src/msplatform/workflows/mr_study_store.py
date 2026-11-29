@@ -9,16 +9,16 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
 from typing import Any, Iterable, Mapping, Sequence
 
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.context import ExecutionContext
+from msplatform.execution.context import ExecutionContext, default_host_state_path, default_simion_executable
 from msplatform.execution.owner import (
     recover_managed_native_store_stage,
     run_managed_stage,
     standalone_native_store,
 )
+from msplatform.execution.process_observation import run_observed_process
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.stage_policy import read_stage_policy
@@ -523,14 +523,16 @@ def _check_cad(context: ExecutionContext, *, artifact_store: ArtifactStore, scri
             result_dir=str(root / "results"), log_dir=str(root / "logs"),
             run_config=str(root / "run_config.json"), summary=str(root / "summary.json"),
             arguments=_action_arguments("resolved_cad_export", arguments)))
-        completed = subprocess.run([str(context.powershell_executable), "-NoLogo", "-NoProfile",
+        completed, _ = run_observed_process([str(context.powershell_executable), "-NoLogo", "-NoProfile",
             "-NonInteractive", "-File", str(script), "-PackagePath", str(package)],
-            cwd=context.workspace, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=300, check=False)
-    if completed.stdout:
-        print(completed.stdout, end="")
-    if completed.stderr:
-        print(completed.stderr, end="")
+            cwd=context.workspace, stdout=root / "stdout.log", stderr=root / "stderr.log",
+            hard_deadline_seconds=300, hard_deadline_action="terminate_process_tree")
+        stdout = (root / "stdout.log").read_text(encoding="utf-8", errors="replace")
+        stderr = (root / "stderr.log").read_text(encoding="utf-8", errors="replace")
+    if stdout:
+        print(stdout, end="")
+    if stderr:
+        print(stderr, end="")
     if completed.returncode != 0:
         raise RuntimeError("CAD physical input preflight failed; see its captured stdout/stderr")
     return dict(status="success", role="mr_cad_check_only", run_id=run_id,
@@ -723,12 +725,10 @@ def _default_stage_policy() -> Path:
 def _context(args: argparse.Namespace) -> ExecutionContext:
     from msplatform.execution.resources import resource_path
     workspace = Path(args.workspace).absolute()
-    simion = Path(args.simion_exe).absolute() if args.simion_exe else Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/simion.exe"
+    simion = Path(args.simion_exe).absolute() if args.simion_exe else default_simion_executable()
     return ExecutionContext(workspace=workspace, python_executable=Path(args.python_exe).absolute(),
         powershell_executable=Path(args.powershell_exe).absolute(), tools={"simion": simion},
-        host_state_path=Path(args.host_state_path).absolute() if args.host_state_path else
-        (Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]).absolute()
-         if os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH") else workspace / "artifacts/platform/host_resources.sqlite3"),
+        host_state_path=Path(args.host_state_path).absolute() if args.host_state_path else default_host_state_path(workspace),
         policy_path=resource_path("host_resource_policy.json"),
         stage_policy_path=Path(args.stage_policy).absolute() if args.stage_policy else _default_stage_policy())
 
