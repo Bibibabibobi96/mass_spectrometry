@@ -741,6 +741,10 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 
 随后从 `run_artifact_support.ps1` 删除已无生产调用者的 `Invoke-RunCapacityCommand`／`Invoke-ArtifactCapacityGate` 及其startup/maintenance mock测试；旧backfill错误提示不再指向已删除PowerShell入口。主线公共脚本PASS，GUI／protection 6/6 PASS（0.337s），Ruff、PowerShell parse与diff PASS，日志 `run-artifact-support-main-1ca6b1fc.log`。CLOC 2.10 `1ca6b1fc→WORKTREE` total／production／tests code -126／-105／-21，unclassified=0，见 `run-capacity-adapter-retirement-cloc.log`。首次相对Python路径预检拒绝不是功能回归，绝对解释器重跑通过；无商业native。
 
+`e7267576`／主线 `4bdff4e1` 删除 `execution.capacity_session`，将solver-review所需历史owner/stopped-receipt验证独立为版本1 `execution.historical_capacity_evidence`；ready pinned ledger、run config、owner／路径和两种行政envelope校验不变，生产reader不依赖测试，历史fixture writer归 `tests/test_support`。作者148项通过；主线历史reader／科学fixture含OA全模块74/74 PASS（675.702s），Store恢复／失败输出／Changed selection 77/77 PASS（633.712s），见 `historical-capacity-main-4bdff4e1.log`、`store-recovery-selection-main-4bdff4e1.log`。
+
+`4bdff4e1` 后删除 `run_capacity_lifecycle.py`、其专属writer测试、`Invoke-RunCapacityLifecycleAdapter`、`Write-VerifiedRunManifest` 的register/assert/finalize分支及 `-DeferCapacityFinalization`；manifest输入／输出／终态校验保持，历史receipt角色字符串只在版本化reader／guard中保留。RF接口fixture改用公共ledger初始化与test-support witness，OA–MR closeout不再用旧adapter mock遮盖生产缺失。组合52项首轮51 PASS、1个fixture重复初始化FAIL，原用例修后PASS（117.002s），故52个唯一用例闭合；公共run-artifact-support PASS，Ruff、PS parse、catalog JSON、旧模块absence及diff PASS。日志 `run-capacity-lifecycle-retirement.log`、`run-capacity-lifecycle-retirement-r2.log`、`run-support-lifecycle-retirement.log`。CLOC 2.10 `4bdff4e1→WORKTREE` total files -2、code -2127，production files -1、code -1019，tests files -1、code -1108，unclassified=0，见 `run-capacity-lifecycle-retirement-cloc.log`。无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：

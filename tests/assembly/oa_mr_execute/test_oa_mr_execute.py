@@ -1569,7 +1569,6 @@ function Invoke-Fixture {
   }else{$script:events.Add('light')}
   return @{status=$Status;stage='complete';terminal_published=$true;capacity_finalized=$Owned;recovery_action=$null}
  }
- function Invoke-RunCapacityLifecycleAdapter {param($Python,$RepoRoot,$Action,$ArtifactRoot,$RunConfig) $script:events.Add('light')}
  function Suspend-NativeCorridorRuntimeSession {param($Session)
   $script:events.Add('runtime');if($script:fault-eq'runtime'){throw 'runtime failed'}
  }

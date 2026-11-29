@@ -57,7 +57,8 @@ terminal/failure writer 和仅供其使用的 source-context/package helpers；�
 `Copy-VerifiedRunInput`、terminal/source guards、manifest verification、通用 retention 与路径资源保持。
 continuation 身份、完整单元 replay、field checkpoint/reuse、IOB 重绑及来源防写测试均迁移到真实 Store 函数；
 只验证旧 PowerShell owner 的测试随实现删除。本项是软件退役，不运行商业 SIMION，也不改变科学资格。
-Python `capacity_session.py`／`run_capacity_lifecycle.py` 与历史 GC/maintenance 残余由主线另行处理。
+Python `capacity_session.py`／`run_capacity_lifecycle.py` 与历史 GC/maintenance 生产入口均已由主线删除；
+封存收据只经版本化历史 reader 解释，测试 witness 不承担当前生产写入。
 最终 RF continuation/prepared-field/architecture/Store worker/runner/接口 Store 回归 151 项在 515.645 秒通过；
 受影响通用执行与容量合同 40 项通过，通用 `test_run_artifact_support.ps1` 通过。生产 PowerShell AST
 确认旧命令调用为 0，Ruff、开发标准、文档 StructureOnly 与规范 CLOC 2.10 通过。

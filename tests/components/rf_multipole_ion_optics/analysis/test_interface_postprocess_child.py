@@ -282,8 +282,11 @@ $parentId='20261031_230000__test__python__interface-parent'
 $parentRun=Join-Path $artifact ('components/rf_multipole_ion_optics/runs/'+$parentId)
 $parent=[pscustomobject]@{run_dir=$parentRun;artifact_run_dir=$parentRun;input_dir=(Join-Path $parentRun 'inputs');result_dir=(Join-Path $parentRun 'results');log_dir=(Join-Path $parentRun 'logs');run_config=(Join-Path $parentRun 'run_config.json');summary=(Join-Path $parentRun 'summary.json')}
 New-Item -ItemType Directory -Force -Path $parent.input_dir,$parent.result_dir,$parent.log_dir,(Join-Path $parentRun 'comsol')|Out-Null
-$null=Invoke-RunCapacityLifecycleAdapter -Python $python -RepoRoot $repo -Action register-writing-range -ArtifactRoot $artifact -RunDirectory $parentRun
+$initialize="import sys;from pathlib import Path;from msplatform.execution.capacity_ledger import initialize_capacity_ledger,load_capacity_ledger;root=Path(sys.argv[1]);initialize_capacity_ledger(root,objects=[]) if load_capacity_ledger(root) is None else None"
+& $python -B -c $initialize $artifact;if($LASTEXITCODE){throw 'fixture ledger initialization failed'}
 Write-RunJson -Path $parent.run_config -Depth 64 -Value @{schema_version=2;run_id=$parentId;project='rf_multipole_ion_optics';mode='transport_interface_readiness';project_root=$repo;inputs=@{};parameters=@{lifecycle_stage='fixture_initialized'};paths=$paths;artifact_retention=@{policy_version=1;class='solver_review';reason='synthetic completed stage test'};capacity_ledger_lifecycle=@{schema_version=1;enabled=$true;artifact_root=$artifact;light_evidence_budget_bytes=1048576}}
+$register="import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[3]);from tests.test_support.historical_capacity_witness import register_writing;print(json.dumps(register_writing(Path(sys.argv[1]),Path(sys.argv[2]))))"
+Push-Location $repo;try{$json=& $python -B -c $register $artifact $parent.run_config $testRepo;if($LASTEXITCODE){throw 'fixture registration failed'}}finally{Pop-Location}
 Write-RunJson -Path $parent.summary -Value @{schema_version=1;role='fixture_parent_summary';status='checkpoint'}
 $config=Get-Content $parent.run_config -Raw|ConvertFrom-Json -AsHashtable
 $config.parameters=@{execution_stage='full_particle_transport'}
@@ -310,7 +313,7 @@ if($lease.inherited-or$released.status-cne'released'-or$released.token-cne$lease
 $receipt=@{role='comsol_launcher_completion';run_id=$parentId;fixture='not_native_comsol';host_release=@{inherited=[bool]$lease.inherited;token=[string]$lease.token;result=$released;error=$null};operations=@(@{operation_id='synthetic-completed-task';observation=@{exit_confirmed=$true;returncode=[int]$seen.exit_code;process_id=[int]$seen.root_process_id;process_started_at_utc_ticks=[long]$seen.root_process_started_at_utc_ticks}})}
 Write-RunJson -Path (Join-Path $parent.log_dir 'native_completion.json') -Value $receipt -Depth 20
 $parentOutputs=@(Get-ChildItem -LiteralPath $parentRun -Recurse -File|Where-Object{$_.Name-ne'run_manifest.json'}|ForEach-Object FullName)
-Write-VerifiedRunManifest -Python $python -RepoRoot $repo -RunConfig $parent.run_config -Status checkpoint -Software @('Python software fixture') -Outputs $parentOutputs -DeferCapacityFinalization
+Write-VerifiedRunManifest -Python $python -RepoRoot $repo -RunConfig $parent.run_config -Status checkpoint -Software @('Python software fixture') -Outputs $parentOutputs
 $stopped=Join-Path ROOT 'stopped.json'
 $seal="import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[3]);from tests.test_support.historical_capacity_witness import seal_checkpoint;print(json.dumps(seal_checkpoint(Path(sys.argv[1]),Path(sys.argv[2]),owner='rf_multipole_ion_optics',writing_stopped=True,retain_payload=True,retention_reason='explicit synthetic fixture source')))"
 Push-Location $repo;try{$json=& $python -B -c $seal $artifact $parent.run_config $testRepo;if($LASTEXITCODE){throw 'fixture seal failed'};$json|Set-Content $stopped}finally{Pop-Location}

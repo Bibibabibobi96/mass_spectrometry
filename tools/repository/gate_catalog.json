@@ -2519,7 +2519,6 @@
           "test_report_cloc_delta": 10.873041,
           "test_repository_text_bytes": 0.405307,
           "test_rigid_transform": 0.007719,
-          "test_run_capacity_lifecycle": 7.464017,
           "test_run_terminal_publication": 0.039793,
           "test_shared_artifact_contracts": 0.224465,
           "test_simion_refine_policy": 0.088739,

@@ -369,35 +369,6 @@ function Assert-VerifiedRunRecordHash {
   }
 }
 
-function Invoke-RunCapacityLifecycleAdapter {
-  [CmdletBinding()]
-  param(
-    [Parameter(Mandatory)][string]$Python,
-    [Parameter(Mandatory)][string]$RepoRoot,
-    [Parameter(Mandatory)][ValidateSet('register-writing-range','register-writing','assert-retention','finalize-ready')][string]$Action,
-    [Parameter(Mandatory)][string]$ArtifactRoot,
-    [string]$RunConfig='',
-    [string]$RunDirectory='',
-    $FrozenPythonPackage=$null
-  )
-  if($Action-eq'register-writing-range'){
-    if([string]::IsNullOrWhiteSpace($RunDirectory)-or-not[string]::IsNullOrWhiteSpace($RunConfig)){
-      throw 'register-writing-range requires RunDirectory only.'
-    }
-    $runArgument=@('--run-directory',$RunDirectory)
-  }else{
-    if([string]::IsNullOrWhiteSpace($RunConfig)-or-not[string]::IsNullOrWhiteSpace($RunDirectory)){
-      throw "$Action requires RunConfig only."
-    }
-    $runArgument=@('--run-config',$RunConfig)
-  }
-  $bootstrap=Get-RunPythonBootstrap -RepoRoot $RepoRoot -FrozenPythonPackage $FrozenPythonPackage
-  $output=@(& $Python -I -B -c ($bootstrap+'from msplatform.execution.run_capacity_lifecycle import main;raise SystemExit(main())') `
-    --action $Action --artifact-root $ArtifactRoot @runArgument)
-  if($LASTEXITCODE-ne 0){throw "Run capacity lifecycle $Action failed: $($output -join [Environment]::NewLine)"}
-  return ((@($output)-join "`n")|ConvertFrom-Json)
-}
-
 function Write-RunJson {
   [CmdletBinding()]
   param([Parameter(Mandatory)][AllowEmptyCollection()][object]$Value,[Parameter(Mandatory)][string]$Path,[int]$Depth=8,
@@ -454,7 +425,7 @@ function Write-RunManifest {
     $writerOutput=@($captured|Where-Object{$_-isnot[Management.Automation.ErrorRecord]})
     $stderr=@($captured|Where-Object{$_-is[Management.Automation.ErrorRecord]})
     if($exitCode-ne0){
-      # Same bounded native-stream diagnostic contract as capacity admission.
+      # Preserve native exit status and bounded stdout/stderr diagnostics.
       $details=@{stdout=($writerOutput-join"`n");stderr=($stderr-join"`n")}
       foreach($stream in @('stdout','stderr')){
         if($details[$stream].Length-gt4096){$details[$stream]='[truncated tail] '+$details[$stream].Substring($details[$stream].Length-4096)}
@@ -476,45 +447,16 @@ function Write-VerifiedRunManifest {
     [string[]]$Software=@(),
     [string]$Manifest='',
     [string[]]$Outputs=@(),
-    [switch]$DeferCapacityFinalization,
     $FrozenPythonPackage=$null
   )
   if([string]::IsNullOrWhiteSpace($Manifest)){
     $Manifest=Join-Path (Split-Path -Parent $RunConfig) 'run_manifest.json'
   }
-  $capacityLifecycle=$null
-  $terminalCapacityLifecycle=$Status-in@('success','failed','interrupted')
-  if($terminalCapacityLifecycle){
-    $runConfiguration=Get-Content -LiteralPath $RunConfig -Raw -Encoding UTF8|ConvertFrom-Json
-    if($null-ne$runConfiguration.PSObject.Properties['capacity_ledger_lifecycle']-and
-       [bool]$runConfiguration.capacity_ledger_lifecycle.enabled){
-      $capacityLifecycle=$runConfiguration.capacity_ledger_lifecycle
-      $null=Invoke-RunCapacityLifecycleAdapter -Python $Python -RepoRoot $RepoRoot `
-        -Action assert-retention -ArtifactRoot ([string]$capacityLifecycle.artifact_root) `
-        -RunConfig $RunConfig -FrozenPythonPackage $FrozenPythonPackage
-    }
-  }
-  $manifestPublished=$false
   try{
     Write-RunManifest -Python $Python -RepoRoot $RepoRoot -RunConfig $RunConfig `
       -Status $Status -Software $Software -Manifest $Manifest -Outputs $Outputs -PassThru `
       -FrozenPythonPackage $FrozenPythonPackage
-    $manifestPublished=$true
-    if($null-ne$capacityLifecycle-and-not$DeferCapacityFinalization){
-      $capacityFinal=Invoke-RunCapacityLifecycleAdapter -Python $Python -RepoRoot $RepoRoot `
-        -Action finalize-ready -ArtifactRoot ([string]$capacityLifecycle.artifact_root) `
-        -RunConfig $RunConfig -FrozenPythonPackage $FrozenPythonPackage
-      if([bool]$capacityFinal.light_evidence_budget_exceeded){
-        $largest=@($capacityFinal.largest_files|ForEach-Object{"$($_.path)=$($_.bytes)B"})-join', '
-        Write-Warning ("RUN_LIGHT_EVIDENCE_BUDGET_EXCEEDED RUN={0} BYTES={1} BUDGET={2} LARGEST=[{3}]"-f `
-          $capacityFinal.run_directory,$capacityFinal.bytes,$capacityFinal.light_evidence_budget_bytes,$largest) `
-          -WarningAction Continue
-      }
-    }
   }catch{
-    if($manifestPublished-and$null-ne$capacityLifecycle){
-      throw "Verified $Status run manifest was published, but capacity ledger finalization failed; the run remains writing for recovery: $($_.Exception.Message)"
-    }
     throw "Could not publish verified $Status run manifest: $($_.Exception.Message)"
   }
 }

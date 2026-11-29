@@ -79,7 +79,7 @@ consumers can therefore run concurrently with this negative case.
 |---|---|
 | 创建 run、冻结输入、发布或消费 manifest | [初始化与冻结](#运行初始化与输入冻结)、[文件身份](#文件身份与读取)、[manifest](#manifest发布与消费) |
 | 配置终态保留、申请容量或维护台账 | [终态保留](#运行终态保留)、[容量准入与历史边界](#容量准入与历史边界)、[登记与租约](#容量登记租约与退休) |
-| 恢复精确旧载荷、账本或停止的 run | [精确恢复](#精确恢复与旧载荷处置)、[停止载荷收尾](#异常账本与停止载荷收尾)、[中断与旧身份](#中断与旧身份) |
+| 恢复精确旧载荷、账本或停止的 run | [精确恢复](#精确恢复与旧载荷处置)、[停止载荷历史证据](#异常账本与停止载荷历史证据)、[中断与旧身份](#中断与旧身份) |
 | 核验历史 solver_review 退役收据 | [只读验证及适用范围](#solver_review-历史退役收据核验) |
 | 复用已完成阶段 | [阶段复用](#阶段复用) |
 | 交接粒子、注册坐标或仪器时钟 | [粒子状态与坐标](#粒子状态与坐标)、[时钟与运行初始化](#运行初始化与输入冻结) |
@@ -131,9 +131,8 @@ and the protected six-scenario parent are preserved.
 避免大量文件路径超过Windows进程命令行长度；列表严格为字符串数组，不再落盘临时运输文件。
 原Python入口的重复`--output`仍可使用，两种输入共同进入同一manifest校验和身份计算。
 该CLI的状态输出与错误诊断也显式使用UTF-8，不因非UTF-8系统locale丢失中文发布路径。
-保留原生载荷的owner可对`Write-VerifiedRunManifest`显式使用`-DeferCapacityFinalization`：仍验证保留合同并原子发布manifest，
-随后由owner释放其保护租约、调用公共`seal-stopped-payload`完成容量交接。此选项只延后容量收尾，不跳过输入、输出或终态验证；
-普通小证据入口继续默认`finalize-ready`。封存后出现的容量错误不得重写已经发布的科学终态。
+`Write-VerifiedRunManifest`只执行当前输入、输出和终态验证并原子发布manifest；不再提供
+`-DeferCapacityFinalization`，也不调用旧容量register/assert/finalize/seal writer。
 旧`New-RunPackage`、`Write-TerminalRunRecord`和`Complete-FailedRun`已删除，不提供转发入口。
 
 `Enter-RunTerminalConsumptionGuard`在原终态锁协议中取得共享读保护，多个run可同时消费同一父结果；
@@ -442,40 +441,20 @@ build-scratch或未知文件仍不能作为干净缓存布局通过，不调用�
 历史容量达标不等于生命周期闭合，也不授权 Store 清理旧根。新增重型产物必须使用当前 Store
 owner 的预留、发布、引用与回收合同，不恢复旧台账删除器或平行维护入口。
 
-### 异常账本与停止载荷收尾
+### 异常账本与停止载荷历史证据
 
-已停止写入且只剩轻量证据的 checkpoint 可由 owner 显式调用
-`python -m msplatform.execution.run_capacity_lifecycle --action seal-checkpoint --artifact-root <root> --run-config <run_config.json> --owner <project> --confirm-writing-stopped`。
-owner 必须先确认本次写入进程及子进程已结束，并承诺续算使用新 run；本动作不自动探测未登记进程。
-它沿用 run 的轻量预算及文件角色判据，在容量决策锁内检查保护租约并登记实际字节为 `light_evidence/ready`，
-不改 manifest 的 checkpoint 状态，不写删 run 文件，不改变 pin 或外部 PA 引用。`ready` 仅表示固定 resident，
-不表示科学任务完成；重复调用可重放，原 run 不得重新 register-writing。
-租约没有读写区别，任何重叠均暂缓；非空 consumers 因现有 ready 合同不能保留该字段而明确拒绝，不静默移除引用。
-含 PA 等重型角色、超预算、无精确登记或不属于该 owner 的范围不接受封存，仍交原 owner 处理。
+旧 `run_capacity_lifecycle` 生产模块及其 `seal-checkpoint`、`seal-stopped-payload`、reseal、
+register/assert/finalize CLI 已删除。当前运行由 ArtifactStore 管理 reservation、claim、retention 和恢复；
+历史 checkpoint 的 `run_capacity_lifecycle_receipt` 角色及原 `ready/pinned` 账本事实只作为版本化证据读取，
+不能启动新登记、封存、退休或容量修正。
 
-已停止写入但仍须保留 PA/MPH 等重载荷的已登记 run，可由同一 owner 显式调用同一入口的
-`--action seal-stopped-payload --artifact-root <root> --run-config <run_config.json> --owner <project> --confirm-writing-stopped --retention-reason "<保留用途>"`。
-它复用原锁、精确 owner、consumer/租约检查和实际文件大小 inventory，只将容量对象登记为
-`rebuildable_payload/ready` 并 pin；不修改 manifest、run 状态、任何文件字节或既有内容身份，不重哈希重载荷。
-只接受原 `success/failed/interrupted/checkpoint` 状态及一致的 config/manifest/run 目录身份；
-非空 consumers、活动租约、未确认 writer/子进程停止或不同 owner 均拒绝。`ready` 仅固定已保留占用，
-不代表科学成功，也不授权删除；后续消费可沿既有保护机制登记，原 run 不得重新 register-writing。
-相同 owner 决定可幂等重放；已有 ready 范围的 resident 大小变化必须由 owner 排查，不静默重计。
-若同一 owner 的完整 `solver_review` 退役收据已通过原验证器（具名 owner completion 或未飞行 prepared GUI supersession），
-且原库存恰好分成互斥的已删除与保留两组、删除字节数精确一致，
-现库存恰为保留文件加退役收据自身，则可沿同一
-`seal-stopped-payload` 动作重新登记剩余占用，调用时须沿用原保留理由。它保留原 `ready/pinned`、owner、保留理由和复核期限；
-锁内按实际剩余总量减原登记字节更新 resident，计入收据新增字节，不直接扣 removed_bytes。
-若旧登记总量偏离退役前完整库存，首次修正的CLI收据额外报告 `accounting_reconciliation`：
-`old_registered_bytes`、`original_inventory_bytes` 和 `accounting_drift_bytes`（旧登记减原库存，可正可负）。
-这只纠正已完整核验范围的会计漂移，不设置容差；重入不再返回该修正字段，也不再次扣减，普通无漂移路径返回不变。
-不受 light-evidence 预算约束，也不将剩余 CSV
-改称轻量证据。未完成、身份不符或不能精确解释差额的收据仍拒绝；不重做删除、不改原科学三件套。
+`execution.historical_capacity_evidence` 与现有历史 guard 核对 manifest、run config、stopped receipt、
+owner、路径、字节和实际 ready pinned entry；缺失、篡改、writer未知或身份变化均失败关闭。
+测试需要这类旧证据时由 `tests/test_support` 构造固定版本 witness，生产 reader 不依赖测试。
 
 历史completed-experiment收据可用`selected_heavy_paths`记录原封存manifest中的非空、唯一重载荷子集；
 缺省该字段表示原owner退役全部重载荷。只读验证器重新核对同一选择、完整保留库存及多批链，不接受空、重复、
-非规范、未封存或已超出原owner范围的路径。原容量reseal仍按上述`seal-stopped-payload`合同读取既有历史决定，
-不接受新保留理由；即使总字节未变化，也完整核对退役收据和保留库存。该收尾不重做删除。
+非规范、未封存或已超出原owner范围的路径，也不重做删除或重新登记容量。
 
 带有`failed_payload_equivalence`的历史收据同样只读验证：每个目标成员绑定已发布成功geometry artifact及其keeper成员，
 manifest-bound failed completion/request证明原writer停止和所有权，目标与keeper原字节身份必须一致。

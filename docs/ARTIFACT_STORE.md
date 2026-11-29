@@ -59,9 +59,8 @@ run 仍可合法并发。首次写入升级只在原 token OS 锁与绑定证明
 run config、stopped receipt/administrative envelope 与实际 ready pinned ledger entry，核对 owner、
 路径和字节身份；不导入或提供 writer、seal、finalize、resume 或 GC。两种历史行政 envelope 及
 `owner sealed stopped payload; ` 证据格式保持不变。测试构造旧证据使用 `tests/test_support` 的固定
-版本 witness，生产 reader 不反向依赖测试。`run_capacity_lifecycle` 的旧 writer 暂留给出站中的
-maintenance 整合与其专属测试，不是新生产入口。最终71项历史reader、solver-review、科学fixture
-与RF部署回归及77项Store恢复/Changed selection回归均通过；无商业求解器或GUI运行。
+版本 witness，生产 reader 不反向依赖测试。`run_capacity_lifecycle` 的旧 writer 及其专属生产入口已删除；
+历史角色与封存字节只由上述 reader 和现有历史 guard 解释，不启动登记、收尾、恢复或GC。
 
 ## 恢复和未实现边界
 
