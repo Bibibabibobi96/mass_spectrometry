@@ -26,6 +26,15 @@ Final scoped migration checks passed the registry, Ruff, PowerShell parsing, doc
 
 Current OA run configs, summaries and manifests do not write or read total-grade eligibility or promotion-authorization fields. Actual execution status, lifecycle state, structural/scientific outcomes and source identities remain independent; existing historical bytes and explicitly versioned readers are unchanged.
 
+2026-11-29：OA Static 软件前置不再读取项目v1的`lifecycle_status`，也不向当前v2描述补造该字段。
+resolved几何、生成文本同步和`verify_geometry_contract -SkipRuntime`现在无条件执行并失败关闭；
+Formal资产身份及明确结果状态仍由现有`asset_references`／`formal_assets.json`／`formal_validation.json`
+合同和相应运行验收入口拥有，不由Static软件门禁重新推断。真实`-PreflightOnly`及带直接入口测试的
+SelectedTestModules运行通过，直接模块3项（11条含subtest记录）通过；公共Changed中的OA Static阶段也通过。
+完整无SelectedTestModules尝试越过原故障后，因既有Candidate fixture的继承host-state归属错误未通过，
+随后外层任务超时；该轮不记为完整Static PASS。公共Changed整体另因未改动的`oa_focus` fixture、
+缺少standalone Lua及既有科学核心边界清单失败，上述定向通过不替代完整Changed／Repository或商业native验收。
+
 2026-11-28：新Candidate与radial compaction运行由独立ArtifactStore和公共`run_managed_stage`拥有。
 旧Candidate run-package、provisional manifest/checkpoint、PowerShell公开owner、通用`resume_finalization`及scratch Result已退役；
 科学prepare、场/飞行、分析、campaign、run ID、时钟、seed和失败分类保持。Candidate与radial冻结worker均由真实

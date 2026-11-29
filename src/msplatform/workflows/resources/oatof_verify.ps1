@@ -58,14 +58,11 @@ $hostExecutionLease = Enter-HostExecutionLease -Role $hostRole -Stage $hostStage
 $gateTimer = [Diagnostics.Stopwatch]::StartNew()
 if (-not $PreflightValidated) {
 . (Join-Path $repoRoot 'src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1')
-$projectContract = Get-Content -LiteralPath (Join-Path $projectRoot 'config\project.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
 & $python -m msplatform.workflows.oa_tof_design.resolve_geometry --check
 if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
-if ($projectContract.lifecycle_status -ne 'formal_revalidation_pending') {
-  & $python -m msplatform.workflows.oa_candidate.sync_geometry_contract --check
-  if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
-}
+& $python -m msplatform.workflows.oa_candidate.sync_geometry_contract --check
+if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }
 & $python -m msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver --self-test
@@ -78,10 +75,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory contract gate failed.' }
 & $python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling `
   (Join-Path $projectRoot 'config\candidates\oatof_longitudinal_coupled_reference.json') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Coupled longitudinal theory contract gate failed.' }
-if ($projectContract.lifecycle_status -ne 'formal_revalidation_pending') {
-  & (Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_geometry_contract.ps1') -SkipRuntime -SimionExe $SimionExe -PythonExe $python
-  if ($LASTEXITCODE -ne 0) { throw 'Static cross-solver geometry gate failed.' }
-}
+& (Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_geometry_contract.ps1') -SkipRuntime -SimionExe $SimionExe -PythonExe $python
+if ($LASTEXITCODE -ne 0) { throw 'Static cross-solver geometry gate failed.' }
 }
 if ($PreflightOnly) {
   'SFI_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'

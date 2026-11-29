@@ -25,8 +25,18 @@ class StaticPartitionEntryTests(unittest.TestCase):
             PROJECT.parents[1] / "workflows/resources/oatof_verify.ps1",
             self.workflow_resources / "oatof_verify.ps1",
         )
-        (self.project / "config/project.json").write_text(json.dumps({"lifecycle_status": "formal_revalidation_pending"}))
+        (self.project / "config/project.json").write_text(json.dumps({
+            "schema_version": 2,
+            "project_id": "single_reflection_oa_tof_mass_analyzer",
+            "asset_references": {"identity_contract": "config/formal_assets.json"},
+        }))
         (self.workflow_resources / "oatof_lifecycle_preflight.ps1").write_text("# Original preflight's domain fixture boundary.\n")
+        (self.workflow_resources / "verify_geometry_contract.ps1").write_text(r"""
+param($SimionExe,$PythonExe,[switch]$SkipRuntime)
+Add-Content -LiteralPath $env:SFI_CALLS -Value 'verify_geometry_contract -SkipRuntime'
+$global:LASTEXITCODE=0
+if ($env:SFI_FAIL -eq 'geometry') { $global:LASTEXITCODE=19 }
+""")
         resources = self.root / "src/msplatform/execution/resources"
         resources.mkdir(parents=True)
         (resources / "workspace_paths.ps1").write_text(
@@ -44,6 +54,7 @@ class StaticPartitionEntryTests(unittest.TestCase):
 Add-Content -LiteralPath $env:SFI_CALLS -Value ($args -join ' ')
 $global:LASTEXITCODE=0
 if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.resolve_geometry') -or
+    ($env:SFI_FAIL -eq 'sync' -and ($args -join ' ') -match 'oa_candidate.sync_geometry_contract') -or
     ($env:SFI_FAIL -eq 'tests' -and ($args -join ' ') -match 'tools.repository.gate_unittest')) {
  $global:LASTEXITCODE=19
 }
@@ -68,6 +79,8 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.
         direct, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')")
         self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
         self.assertEqual(sum('oa_tof_design.resolve_geometry' in x for x in calls), 1)
+        self.assertEqual(sum('oa_candidate.sync_geometry_contract' in x for x in calls), 1)
+        self.assertEqual(sum('verify_geometry_contract -SkipRuntime' in x for x in calls), 1)
         self.assertEqual(sum('tools.repository.gate_unittest' in x for x in calls), 1)
         self.assertIn(MODULE, calls[-1])
         self.assertIn('FULL_PROJECT_GATE=False', direct.stdout)
@@ -83,6 +96,15 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.
         result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='preflight')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Resolved-geometry gate failed', result.stderr)
+        self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
+        result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='sync')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Generated-input freshness gate failed', result.stderr)
+        self.assertFalse(any('verify_geometry_contract' in x for x in calls))
+        self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
+        result, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')", fail='geometry')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Static cross-solver geometry gate failed', result.stderr)
         self.assertFalse(any('tools.repository.gate_unittest' in x for x in calls))
         result, calls = self.invoke(f"-PreflightValidated -SelectedTestModules @('{MODULE}')", fail='tests')
         self.assertNotEqual(result.returncode, 0)
