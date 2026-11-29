@@ -1555,7 +1555,7 @@ try:
     dual_cone_transport.prepare_transport(rejected_c0,mode='c0_gem_smoke',
         resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
         science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-        gas_science_path=cone_input/'gas_flow_science.json',source_spec_path=cone_input/'source_spec.json',
+        gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
         placement=placed_transform,source_to_device=registration)
 except ValueError as error:
     assert 'fixed device-local C0 smoke source' in str(error)
@@ -1565,7 +1565,7 @@ placed_c0=root/('cone-placed-c0-'+sys.argv[2])
 dual_cone_transport.prepare_transport(placed_c0,mode='c0_gem_smoke',
     resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
     science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',source_spec_path=cone_input/'source_spec.json',placement=placed_transform)
+    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',placement=placed_transform)
 assert json.loads((placed_c0/'input/placement.json').read_text())==placed_transform.to_contract()
 assert 'device_placement=' in (placed_c0/'solver/simion/run_config.lua').read_text()
 
@@ -1594,7 +1594,7 @@ dual_source_only=root/('cone-source-only-'+sys.argv[2])
 dual_source_receipt=dual_cone_transport.prepare_transport(dual_source_only,mode='gas_assisted_transport',
     resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
     science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',source_spec_path=cone_input/'source_spec.json',
+    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
     gas_field_manifest=root/'uniform-manifest.json',collision_sds_dir=dual_sds,
     materialize_geometry=False,model_projection=dual_stage_model['projection'])
 assert 'gem' not in dual_source_receipt['inputs']
@@ -1613,7 +1613,7 @@ placed_source_only=root/('cone-placed-source-only-'+sys.argv[2])
 placed_receipt=dual_cone_transport.prepare_transport(placed_source_only,mode='gas_assisted_transport',
     resolved_path=cone_input/'resolved.json',numerics_path=cone_input/'numerics.json',
     science_path=cone_input/'ion_transport_science.json',interface_path=cone_input/'gas_field_interface.json',
-    gas_science_path=cone_input/'gas_flow_science.json',source_spec_path=cone_input/'source_spec.json',
+    gas_science_path=cone_input/'gas_flow_science.json',environment_path=cone_input/'gas_environment.json',source_spec_path=cone_input/'source_spec.json',
     gas_field_manifest=root/'uniform-manifest.json',collision_sds_dir=dual_sds,
     materialize_geometry=False,model_projection=placed_model,source_to_device=registration.to_contract())
 assert (placed_source_only/'input/cylindrical_particle_source.csv').read_bytes()==(dual_source_only/'input/cylindrical_particle_source.csv').read_bytes()
