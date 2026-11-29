@@ -664,6 +664,14 @@ machine03其余完整模块在主线 **41/41 PASS、1328.573s**（`machine03-rem
 
 `e57f91d6` 的 `installed-dual-no-env-e57f91d6.log` 实跑1006.965s后FAIL，已实际通过RF L1、MR L0 domain workflow、scalar adapter transport、MR prism／stripe、完整TOF design及资源缺失子进程；首错前进到独立 `installed_observation_probe.py`，其内存FieldBundle路由未处于Store父作用域。该用例只验证观测合同转发，现按真实直接单测模式建立 `ArtifactStore`＋`managed_native_store`，补显式workspace，并只对惰性来源guard使用nullcontext；公开track、Store父传播、payload/action及后续真实资源缺失检查不变。普通wheel离仓探针完整输出 `INSTALLED_PUBLIC_OBSERVATION=PASS valid=1 default=1 invalid=4 eligible_units=1 missing_module=1 collection=1 missing_parser=1 static_render=1 static_collection=1`；直接 `PublicObservationTests` 5/5 PASS（6.139s）。`e57f91d6→WORKTREE` CLOC 2.10 PASS：total／tests code +3、production不变，unclassified=0；两臂完整通过仍待复验。
 
+### C7 双安装／真实 native 基线与总等级残项复查
+
+`765bc2d0` 的标准 `test_wheel_and_sdist_install_and_compute_outside_worktree` 已完整 **PASS，1 test／1752.626s／0 skip**，日志 `installed-dual-no-env-765bc2d0.log`。直接wheel与sdist重建wheel分别普通安装，在两个离仓`-I`环境执行主探针和observation探针，最终 `OK`；不是单臂或分段拼接。相同SHA真实SIMION N1亦 **PASS，42.974s**：证据 `native-rf-store-final-765bc2d0/20261130_071438_fbecd381`，producer Refine=1、consumer Refine=0、真实Fly=1、父manifest字节不变、writers stopped，日志 `native-rf-store-final-765bc2d0.log`。该9³／1 mm探索小例只证明运行／复用机制，不证明科学精度、统计性能或仪器验证结论。
+
+用户指出“Formal资格”措辞与现行活动命名仍未退出后，Agent 196 只读复核确认之前C4/CA11/CA15/CA19不能签收：`oatof_verify.ps1` 仍公开 `-Level Candidate/Formal`；OA活动profile、science/numerics、SIMION builder／runtime、诊断workflow、MATLAB晋升授权与现行规范仍有总等级或不必要旧名；`write_formal_asset_manifest.py` 已无生产消费者，可连CLI／专属测试／活动写命令删除。普通candidate数学／结构研究保留；`formal_validation.json`、`formal_assets.json`、历史run ID及 `guard_formal_v1` 等精确只读reader属于冻结证据例外，不改字节、不用于新写入。Agent 197 与198分别以独立worktree整改writer／现行权威规则及OA活动链，主Agent统一审查整合，完成后须在新候选SHA重跑验收；上述765绿灯不抵消残项。
+
+`90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
