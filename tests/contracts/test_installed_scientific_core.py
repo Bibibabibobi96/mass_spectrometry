@@ -2923,6 +2923,7 @@ with section_timing('offline_scalar_support',sys.argv[2]):
     from msplatform.execution.resources import resource_path as offline_resource
     from msplatform.execution.run_session import RunSession as OfflineSession
     from msplatform.results.artifacts import open_artifact as offline_open
+    from msplatform.storage import ArtifactStore as OfflineStore
     from unittest.mock import patch as offline_patch
     for offline_module in (offline_export,offline_fill):
         assert pathlib.Path(offline_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_paths()['purelib']).resolve())
@@ -2931,7 +2932,13 @@ with section_timing('offline_scalar_support',sys.argv[2]):
     def reject_mph(event,args):
         if no_mph[0] and event=='open' and args and isinstance(args[0],(str,bytes)):
             if pathlib.Path(os.fsdecode(args[0])).suffix.lower()=='.mph':
-                raise AssertionError('offline derivation opened an MPH')
+                frame=sys._getframe(1)
+                while frame is not None:
+                    reader=(frame.f_globals.get('__name__'),frame.f_code.co_name)
+                    if reader in {('msplatform.storage.store','_records'),('msplatform.io.file_identity','file_sha256')}:
+                        return
+                    frame=frame.f_back
+                raise AssertionError('offline derivation opened an MPH outside immutable-source hashing')
     sys.addaudithook(reject_mph)
     source=offline_open(entry['raw_scalar_reference'],expected_kind='scalar_field_samples')
     raw_names=('field_v','field_valid')
@@ -2942,10 +2949,11 @@ with section_timing('offline_scalar_support',sys.argv[2]):
         policy_path=offline_resource('host_resource_policy.json'),
         capacity_policy_path=pathlib.Path(settings['capacity_policy_path']),
         stage_policy_path=pathlib.Path(entry['offline_stage_policy_path']))
+    offline_store=OfflineStore(pathlib.Path(entry['artifact_root']))
     try:
         with offline_patch.object(OfflineSession,'run_process',side_effect=AssertionError('native process forbidden')):
-            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,publish_prepared_support=True)
-            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,prepared_support=first.reference)
+            first=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,publish_prepared_support=True,artifact_store=offline_store)
+            second=offline_export.derive_world_scalar_support(entry['raw_scalar_reference'],context=offline_context,prepared_support=first.reference,artifact_store=offline_store)
         first=offline_open(first.reference,expected_kind='scalar_field_samples')
         second=offline_open(second.reference,expected_kind='scalar_field_samples')
         assert first.data_path('prepared_support_labels').is_file()
