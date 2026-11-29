@@ -754,6 +754,10 @@ Store不得接管或清理旧研究根。
 
 `2189666d`／主线 `2af4e977` 新建纯 `capacity_policy` 承接load/validate/capture，owner显式消费；旧 `capacity_admission`、`reconcile_artifact_capacity`、`capacity_maintenance` 删除，一次性v2→v3纯转换归显式calibration。`c898987b`／主线 `72e2332f` 将backfill收敛为PA-key snapshot、checkpoint终态审计和小型历史receipt读取，删除plan/apply、cache/run/compact删除、pending resume、租约mutation、旧lease CLI/maintenance及无调用者alias writer。作者分别91项与51项通过。主线联合227项首轮224 PASS、3个旧路由FAIL；删除不存在的run-artifact-workflow路由期待并改验当前Store消费者后，2个所属方法／3个子例PASS（29.706s），227个唯一用例闭合，见 `policy-backfill-integration-72e2332f.log`、`changed-route-fixture-repair.log`。策略消费36项首轮有3个旧无Store夹具失败及1个既有skip；普通worker与alias分别复验PASS（含alias 155.783s），tracking控制协议修复另记，不提前宣称该组全绿。CLOC 2.10：A段total/production/tests code -851/-872/+21，B段-1891/-1630/-261；主线消费者整合 `72e2332f→e95426e1` total/tests code +7、production不变、unclassified=0，见 `policy-backfill-consumers-e95426e1-cloc.log`。完整execution runtime裸跑8项因无继承父GATE失败，真实公共父GATE下39/39 PASS（104.153s）；均无商业native。
 
+tracking 最终单测PASS（258.158s）：失败父完成态 `[True,False,True,False]`、Fly顺序3/2/1、100粒子完整母群、resumed 6 calls、all-reused 0 calls、fresh 12 calls及selected executable identity／篡改拒绝全部保持。修复只显式控制3/2/1/4派发与部分失败2的既有5秒延迟，生产native group握手／Store封存未改；上述36个唯一用例至此闭合，仍有1个既有显式skip。CLOC 2.10 `717479ed→WORKTREE` total/tests code +9、production不变，见 `tracking-store-fixture-cloc.log`。
+
+`eb9f7c6d`／主线 `717479ed` 删除ledger record/touch/prepared-stage handoff与PA reconcile writers及writer-only常量，保留显式校准initialize、严格v2/v3读取、pending查询、路径校验和只读abandonment保护；历史fixtures归固定v3 test witness，writer-only handoff套件删除。作者202项直接回归通过；主线ledger／calibration／PA／historical reader／protection／solver-review／Store核心129/129 PASS（34.884s），见 `ledger-writer-main-core.log`。科学消费组另跑，未把作者结果冒充整合终态。CLOC 2.10 `72e2332f→eb9f7c6d` total files -1、code -963，production code -350，tests files -1、code -613，unclassified=0；无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：

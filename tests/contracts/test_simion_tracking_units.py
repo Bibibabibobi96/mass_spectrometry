@@ -18,11 +18,12 @@ from tests.contracts import test_simion_tracking_execution as base_fixture
 from msplatform.backends.simion.tracking_execution import plan_tracking_execution,execute_tracking
 from msplatform.backends.simion.tracking_units import partition_tracking_units,slice_tracking_plan,inspect_tracking_recovery,require_tracking_executable_identity
 from msplatform.execution import owner
-from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
+from msplatform.storage import ArtifactStore
 
 
 from tests.contracts.test_support.terminal_evidence_fixture import inert_wire_source
@@ -241,7 +242,7 @@ class TrackingUnitOwnerTests(unittest.TestCase):
                 value={'kind':'fly' if name.startswith('track_fly') else ('build' if name.startswith('build_') else 'verify')}
                 if value['kind']=='fly':
                     value.update(native_run=key,rows=json.loads((session.input_dir/'canonical_source_states.json').read_text())[low:high],
-                        partial=partial_log,delay=5 if index==1 and partial_log is False and 'failed' in session.run_id else .2)
+                        partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
                 else:value['iob']=str(session.run_dir/'units'/key/'simion/tracking/instrument.iob')
                 target=session.declare_file(session.input_dir/(name+'.inert.json'),'required_evidence')
                 target.write_text(json.dumps(value),encoding='utf-8')
@@ -253,7 +254,8 @@ class TrackingUnitOwnerTests(unittest.TestCase):
                 kwargs.update(arguments=payload(session,name,kwargs['arguments']),executable=Path(sys.executable),role='GATE',stage='unclassified')
                 return actual_single(session,name,**kwargs)
             from tests.contracts.test_support.grouped_tracking_fixture import grouped_inert_transport
-            group=grouped_inert_transport(actual_group,payload,calls)
+            group=grouped_inert_transport(actual_group,payload,calls,
+                sort_failed=lambda row:{3:0,2:1,1:2,4:3}[row['scheduler_batch']['index']])
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
                 value['estimation']=dict(kind='exact_resource_profile',per_process_memory_budget_bytes=1024**2,
@@ -263,6 +265,12 @@ class TrackingUnitOwnerTests(unittest.TestCase):
             def fail_after_reuse(session,execute_action):
                 execute_action(session)
                 raise RuntimeError('INERT_FAIL_AFTER_REUSE')
+            store=ArtifactStore(root/'store')
+            def failed_run(label):
+                run_id='20261104_120000__test__python__tracking-'+label
+                with store._db() as db:
+                    asset_id=db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?',(run_id,)).fetchone()[0]
+                return Path(store.asset_status(asset_id)['path'])/'runs'/run_id
             def run(label,recovery=None,after_error=False,selected_tool=None):
                 graph=case.plan(unit_size=25,field_manifest_record=artifact.reference['manifest'])
                 if recovery is not None:
@@ -275,7 +283,8 @@ class TrackingUnitOwnerTests(unittest.TestCase):
                 from dataclasses import replace
                 active_context=replace(context,tools={}) if label=='all-reused' or after_error else context
                 if selected_tool is not None:active_context=replace(active_context,tools={'simion':selected_tool})
-                return owner.run_managed_stage(active_context,descriptor=dict(project='instrument_assembly',mode='inert_tracking',software=[]),
+                return owner.run_managed_stage(active_context,artifact_store=store,
+                    descriptor=dict(project='instrument_assembly',mode='inert_tracking',software=[]),
                     run_id=run_id,payload={},committed_new_bytes=67108864,commitment_inputs=[file_record(budget,'required_evidence')],
                     retention=dict(policy_version=1,**{'class':'solver_review'},reason='explicit inert Python not native'),
                     expected_operation_ids=graph['expected_operation_ids'],operation_dependencies=graph['operation_dependencies'],
@@ -287,13 +296,13 @@ class TrackingUnitOwnerTests(unittest.TestCase):
             # Inert Python is not SIMION: this explicit fixture label is not vendor evidence.
             with patch('msplatform.backends.simion.tracking_execution.windows_binary_version',
                     return_value='inert_fixture_not_simion') as version_lookup,patch.dict(os.environ,private),patch(
-                    'msplatform.execution.capacity_admission._capacity_policy',return_value=policy),patch(
+                    'msplatform.execution.capacity_policy.load_capacity_policy',return_value=policy),patch(
                     'msplatform.backends.simion.model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
                     RunSession,'run_process_group',new=group),patch('msplatform.backends.simion.tracking_execution.plan_tracking_execution',wraps=plan_tracking_execution),patch(
                     'msplatform.execution.simion_dispatch.plan_simion_dispatch',side_effect=dispatch),patch(
                     'msplatform.execution.processes.resource_path',side_effect=lambda name:copied/name if name=='batch_process_owner.ps1' else real_resource(name)):
                 with self.assertRaisesRegex(Exception,'batch wave failed'):run('failed')
-                predecessor=context.workspace/'artifacts/assemblies/instrument_assembly/runs/20261104_120000__test__python__tracking-failed'
+                predecessor=failed_run('failed')
                 reference=file_record(predecessor/'run_manifest.json','required_evidence')
                 index=json.loads((predecessor/'logs/tracking_units.json').read_text())
                 self.assertEqual([row['complete'] for row in index['units']],[True,False,True,False])
@@ -361,7 +370,7 @@ class TrackingUnitOwnerTests(unittest.TestCase):
                 # replay plan must remain bound by this FAILED direct parent.
                 with self.assertRaisesRegex(RuntimeError,'INERT_FAIL_AFTER_REUSE'):
                     run('failed-after-reuse',file_record(child/'run_manifest.json','required_evidence'),after_error=True)
-                failed_child=context.workspace/'artifacts/assemblies/instrument_assembly/runs/20261104_120000__test__python__tracking-failed-after-reuse'
+                failed_child=failed_run('failed-after-reuse')
                 failed_manifest=file_record(failed_child/'run_manifest.json','required_evidence')
                 self.assertEqual(inspect_tracking_recovery(graph,failed_manifest)['reused_unit_keys'],
                     ['unit_0001','unit_0002','unit_0003','unit_0004'])
