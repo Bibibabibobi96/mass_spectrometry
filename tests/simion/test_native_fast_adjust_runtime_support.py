@@ -10,7 +10,6 @@ import tempfile
 import unittest
 
 from msplatform.io.file_identity import file_sha256
-import msplatform.backends.simion.pa_family_cache as pa_family_cache
 from tests.simion.test_pa_family_cache import identity, write_historical_family
 
 
@@ -47,9 +46,6 @@ class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
         sealed = write_historical_family(cache, identity(), fixture.source, names,
             owner='runtime-fixture', producer_run_config=producer, response_receipt=recipe,
             scratch_sources={'field.pa1':fixture.source/'field.pa1'}, publish=False)
-        binding = pa_family_cache._artifact_ledger_binding(cache, sealed.cache_key, required=True)
-        pa_family_cache._record_artifact_cache_state(binding, sealed.cache_key,
-            'writing', owner='runtime-fixture')
         # No source native family is available. Only the actual sealed owner
         # inventory, raw array and detached response may supply the copy.
         (sealed.scratch_directory/'field.pa1').chmod(stat.S_IWRITE)

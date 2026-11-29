@@ -384,7 +384,6 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
 
     def test_recovery_projection_validates_noncurrent_generations_only_by_metadata(self) -> None:
         from msplatform.backends.simion.verify_artifact_layout import _verify_pa_family_recovery_tree
-        from msplatform.backends.simion.pa_family_cache import repair_pa_family_cache_generation
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -393,10 +392,12 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             (source / "family.pa0").write_bytes(b"PA family\n")
             old = write_historical_family(root/'cache', self._common_pa_family_identity(), source,
                 ('family.pa0',), recovery_policy='xor').generation_directory
+            (source/'family.pa0').write_bytes(b'PA successor\n')
+            current = write_historical_family(root/'cache', self._common_pa_family_identity(), source,
+                ('family.pa0',), recovery_policy='xor').generation_directory
             damaged = old / "family.pa0"
             damaged.chmod(damaged.stat().st_mode | 0o200)
             damaged.write_bytes(b"bad")
-            current = repair_pa_family_cache_generation(old).generation_directory
             with patch("msplatform.backends.simion.verify_artifact_layout.validate_pa_family_cache_generation",
                        wraps=validate_pa_family_cache_generation) as verify:
                 manifest = _verify_pa_family_recovery_tree(

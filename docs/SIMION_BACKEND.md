@@ -264,12 +264,15 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 历史v1/v2布局仍按完整科学身份、精确成员清单、generation和parity证据校验。保留的公共边界为：
 `validate_pa_family_cache_generation/subset`执行只读校验；`probe_pa_family_cache`只分类现有generation，
 不更新旧ledger、LRU或GC状态；`load_pa_family_cache_transaction`只读核验历史owner事务；
-`materialize_pa_family_cache`在精确身份、缺件／篡改拒绝、目标不覆盖和受管consumer binding下复制既有成员。
-受控复制的显式LRU touch不等于新生产写入。`ensure_pa_family_cache`和`repair_pa_family_cache_generation`
-仅修复既有受损generation为不可变successor，不为缺失family构建新载荷。
+`audit_pa_transaction_maintenance`只分类transaction，不再reconcile runtime或登记aggregate ledger；
+`materialize_pa_family_cache`在精确身份、缺件／篡改拒绝、目标不覆盖和受管consumer binding下复制既有成员，
+不自动repair、不touch LRU。受管复制前后的ledger、lease、transaction、pointer及源cache bytes必须保持不变。
+`ensure_pa_family_cache`、`repair_pa_family_cache_generation`、subset-with-repair和pin-release writer已删除；
+损坏历史资产只失败关闭，不生成successor或推进pointer，历史退役收据只能由既有只读verifier认证。
 
-历史transaction、pin release、approved retirement和maintenance audit仍用于旧证据与共享owner/GC收尾；
-这些残余不是新PA writer，需由主线独立退役，不在本模块另建生产回退。
+当前唯一残余旧状态写入是`approve_pa_family_cache_retirement`：它仍被
+`msplatform.backends.simion.capacity_maintenance`的现行公共maintenance组合注入，超出本次PA freeze/handoff
+调用者调整范围。主线须先移除该旧callback或改为显式Store接口，再删除approve；不得重新批准／释放历史退役。
 
 
 ### Standalone 工作点与响应合成 API

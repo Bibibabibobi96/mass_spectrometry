@@ -14,16 +14,15 @@ from unittest.mock import patch
 
 import msplatform.backends.simion.pa_family_cache as pa_family_cache
 from msplatform.execution import capacity_ledger
+from msplatform.execution.immutable_pa_parity import create_xor_parity_bundle
 from msplatform.backends.simion.pa_family_cache import (
     CacheDisposition,
     PAFamilyCacheError,
     canonical_pa_family_cache_key,
-    ensure_pa_family_cache,
     main,
     materialize_pa_family_cache,
     pa_family_inventory,
     probe_pa_family_cache,
-    repair_pa_family_cache_generation,
     validate_pa_family_cache_generation,
     validate_pa_family_cache_subset,
 )
@@ -97,15 +96,22 @@ def write_historical_family(cache_root, identity_document, source_directory, fil
     generation = None
     generation_sha256 = None
     if publish:
-        staging_root = cache_root/pa_family_cache.STAGING_DIRECTORY
+        staging_root = cache_root/'.staging'
         staging_root.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix='historical-fixture-', dir=staging_root))
         try:
             generation_stage = staging/'generation'
             recovery_stage = staging/'recovery'
             pa_family_cache._copy_payload(payload, generation_stage, names)
-            redundancy = (pa_family_cache._create_redundancy(generation_stage, recovery_stage, records)
-                          if recovery_policy == 'xor' else None)
+            redundancy = None
+            if recovery_policy == 'xor':
+                groups = []
+                for plan in pa_family_cache._redundancy_groups(records):
+                    bundle = recovery_stage/plan['bundle']
+                    parity = create_xor_parity_bundle(generation_stage, list(plan['members']), bundle)
+                    groups.append(dict(plan, manifest_sha256=pa_family_cache.file_sha256(
+                        bundle/pa_family_cache.PARITY_MANIFEST_NAME), parity_sha256=parity['parity']['sha256']))
+                redundancy = dict(algorithm=pa_family_cache.PARITY_ALGORITHM, groups=groups)
             if redundancy is not None:
                 for path in recovery_stage.rglob('*'):
                     if path.is_file():
@@ -122,7 +128,8 @@ def write_historical_family(cache_root, identity_document, source_directory, fil
                 recovery = key_root/pa_family_cache.RECOVERY_DIRECTORY/generation_sha256
                 recovery.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(recovery_stage, recovery)
-            pa_family_cache._publish_pointer(key_root, key, generation_sha256)
+            pa_family_cache._write_json(key_root/pa_family_cache.POINTER_NAME,
+                dict(cache_key=key, generation_sha256=generation_sha256))
             document.update(status='published', generation_sha256=generation_sha256)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
@@ -193,24 +200,26 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
             validate_pa_family_cache_generation(tampered)
         with self.assertRaisesRegex(PAFamilyCacheError, 'subset is absent'):
             validate_pa_family_cache_subset(tampered, ['outside.pa'])
-        self.assertEqual(ensure_pa_family_cache(self.root/'empty', identity()).disposition,
+        self.assertEqual(probe_pa_family_cache(self.root/'empty', identity()).disposition,
                          CacheDisposition.MISS)
 
-    def test_history_parity_repair_preserves_predecessor_and_validates_successor(self):
-        cache = self.root/'repair'
+    def test_damaged_history_fails_without_repair_or_cache_state_writes(self):
+        cache = self.root/'damaged-read-only'
         original = write_historical_family(cache, identity(), self.source, self.names,
                                            recovery_policy='xor').generation_directory
         member = original/'field.pa1'
         member.chmod(0o666)
         member.write_bytes(b'XXX')
-        repaired = repair_pa_family_cache_generation(original)
-        self.assertEqual(repaired.predecessor_directory, original.resolve())
-        self.assertNotEqual(repaired.generation_directory, original.resolve())
-        self.assertTrue(repaired.receipt_path.is_file())
-        validate_pa_family_cache_generation(repaired.generation_directory)
-        validate_pa_family_cache_subset(repaired.generation_directory, ['field.pa1'])
-        self.assertEqual(probe_pa_family_cache(cache, identity()).generation_directory,
-                         repaired.generation_directory)
+        def snapshot():
+            return {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
+                    for path in cache.rglob('*') if path.is_file()}
+        before = snapshot()
+        with self.assertRaises(PAFamilyCacheError):
+            materialize_pa_family_cache(original, self.root/'refused-damaged',
+                                        expected_filenames=self.names)
+        self.assertEqual(probe_pa_family_cache(cache, identity()).disposition, CacheDisposition.CORRUPT)
+        self.assertEqual(snapshot(), before)
+        self.assertFalse((self.root/'refused-damaged').exists())
 
     def test_probe_and_transaction_load_do_not_update_legacy_ledger(self):
         artifacts = self.root/'artifacts'
@@ -225,6 +234,11 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
         self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
         pa_family_cache.load_pa_family_cache_transaction(cache, published.cache_key)
         self.assertEqual(transaction.read_bytes(), transaction_before)
+        audit = pa_family_cache.audit_pa_transaction_maintenance(cache)
+        self.assertEqual(audit['checked_count'], 1)
+        self.assertNotIn('runtime_ready_count', audit)
+        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
+        self.assertEqual(transaction.read_bytes(), transaction_before)
         identity_path = self.root/'identity.json'
         identity_path.write_text(json.dumps(identity()), encoding='utf-8')
         common = ['--cache-root', str(cache), '--identity', str(identity_path),
@@ -237,6 +251,40 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             main(['--action', 'advance-transaction', *common])
         self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), before)
+
+    def test_managed_materialization_preserves_ledger_lease_and_source_state(self):
+        from msplatform.execution import capacity_protection
+        artifacts = self.root/'managed-artifacts'
+        artifacts.mkdir()
+        cache = artifacts/'platform/simion/pa_family_cache'
+        capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
+        published = write_historical_family(cache, identity(), self.source, self.names)
+        generation = published.generation_directory
+        key_root = cache/published.cache_key
+        capacity_ledger.record_capacity_object(artifacts, path=key_root, object_class='published_cache',
+            bytes_count=pa_family_cache._key_root_bytes(key_root), status='ready',
+            identity=published.generation_sha256, owner='historical-owner')
+        capacity_protection.create_capacity_protection_lease(artifacts, lease_id='history-consumer',
+            owner='history-consumer', ttl_seconds=300, protected_cache_keys=[published.cache_key])
+        ledger_before = capacity_ledger.load_capacity_ledger(artifacts)
+        leases_before = capacity_protection.load_capacity_protection_leases(artifacts)
+        transaction = published.transaction_directory/pa_family_cache.TRANSACTION_NAME
+        transaction_before = transaction.read_bytes()
+        pointer_before = (key_root/pa_family_cache.POINTER_NAME).read_bytes()
+        source_before = {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
+                         for path in cache.rglob('*') if path.is_file()}
+        output = materialize_pa_family_cache(generation, self.root/'managed-consumer',
+            expected_filenames=self.names, capacity_lease_id='history-consumer',
+            capacity_lease_owner='history-consumer')
+        self.assertEqual(pa_family_inventory(output.destination_directory, self.names),
+                         pa_family_inventory(self.source, self.names))
+        self.assertEqual(capacity_ledger.load_capacity_ledger(artifacts), ledger_before)
+        self.assertEqual(capacity_protection.load_capacity_protection_leases(artifacts), leases_before)
+        self.assertEqual(transaction.read_bytes(), transaction_before)
+        self.assertEqual((key_root/pa_family_cache.POINTER_NAME).read_bytes(), pointer_before)
+        source_after = {str(path.relative_to(cache)):pa_family_cache.file_sha256(path)
+                        for path in cache.rglob('*') if path.is_file()}
+        self.assertEqual(source_after, source_before)
 
     def test_cli_materializes_exact_history_without_overwrite(self):
         cache = self.root/'cli-cache'

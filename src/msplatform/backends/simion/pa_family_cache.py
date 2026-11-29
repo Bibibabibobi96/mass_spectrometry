@@ -14,7 +14,6 @@ import hashlib
 from contextlib import contextmanager
 import copy
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from enum import Enum
 from functools import partial
 import json
@@ -34,7 +33,6 @@ from msplatform.execution import capacity_ledger, capacity_protection
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.cache_generation import (
-    PAYLOAD_VERIFICATION_RETRY_DELAY_S,
     _flush_writable_source,
     _remove_tree_writable,
     materialize_direct_inventory, inventory_named_files, copy_verified_file,
@@ -44,8 +42,6 @@ from msplatform.execution.cache_generation import (
 from msplatform.execution.immutable_pa_parity import (
     ALGORITHM as PARITY_ALGORITHM,
     MANIFEST_FILENAME as PARITY_MANIFEST_NAME,
-    create_xor_parity_bundle,
-    verify_and_recover_xor_parity,
 )
 from msplatform.backends.simion.standalone_pa_response_set import (
     ResponseExport, _normalize_exports, write_standalone_pa_response_set,
@@ -57,12 +53,10 @@ LEGACY_SCHEMA_VERSION = 1
 ROLE = "simion_pa_family_cache"
 MANIFEST_NAME = "cache_manifest.json"
 POINTER_NAME = "current_generation.json"
-STAGING_DIRECTORY = ".staging"
 TRANSACTION_DIRECTORY = ".transactions"
 TRANSACTION_NAME = "transaction.json"
 LOCK_DIRECTORY = ".locks"
 RECOVERY_DIRECTORY = "recovery"
-PUBLICATION_ERROR_NAME = "publication_error.json"
 TRANSACTION_ROLE = "simion_pa_family_cache_transaction"
 VERIFICATION_EVIDENCE_ROLE = "simion_pa_family_verification"
 TRANSACTION_STATES = {"building", "prepared", "published", "retired"}
@@ -72,7 +66,6 @@ from .pa_identity import (
     PAFamilyCacheError, _canonical_identity, canonical_pa_family_cache_key,
 )
 SHA256 = re.compile(r"^[0-9A-F]{64}$")
-REDUNDANCY_CREATION_MAX_ATTEMPTS = 3
 NO_REDUNDANCY_ALGORITHM = "none_reconstructible"
 
 
@@ -117,23 +110,8 @@ class MaterializedFamily:
     repair_receipt_path: Path | None = None
 
 
-@dataclass(frozen=True)
-class CacheRepair:
-    cache_key: str
-    generation_sha256: str
-    repaired_member: str
-    generation_directory: Path
-    predecessor_directory: Path
-    receipt_path: Path
-    current_pointer_advanced: bool
 
 
-@dataclass(frozen=True)
-class ValidatedFamilySubset:
-    manifest: dict[str, Any]
-    generation_directory: Path
-    predecessor_generation_directory: Path | None = None
-    repair_receipt_path: Path | None = None
 
 
 def _set_file_read_only(path: Path) -> None:
@@ -422,46 +400,6 @@ def _redundancy_groups(records: Sequence[Mapping[str, Any]]) -> list[dict[str, A
     ]
 
 
-def _create_redundancy(
-    generation_stage: Path,
-    recovery_stage: Path,
-    records: Sequence[Mapping[str, Any]],
-) -> dict[str, Any]:
-    records_by_name = {str(record["name"]): dict(record) for record in records}
-    groups: list[dict[str, Any]] = []
-    for plan in _redundancy_groups(records):
-        bundle = recovery_stage / str(plan["bundle"])
-        expected_members = [records_by_name[name] for name in plan["members"]]
-        parity_manifest: dict[str, Any] | None = None
-        observed_members: list[object] = []
-        for attempt in range(1, REDUNDANCY_CREATION_MAX_ATTEMPTS + 1):
-            if bundle.exists():
-                _remove_tree_writable(bundle)
-            candidate = create_xor_parity_bundle(
-                generation_stage, list(plan["members"]), bundle
-            )
-            observed_members.append(candidate["members"])
-            if candidate["members"] == expected_members:
-                parity_manifest = candidate
-                break
-            if attempt < REDUNDANCY_CREATION_MAX_ATTEMPTS:
-                time.sleep(PAYLOAD_VERIFICATION_RETRY_DELAY_S)
-        if parity_manifest is None:
-            if bundle.exists():
-                _remove_tree_writable(bundle)
-            raise PAFamilyCacheError(
-                "PA redundancy read differs from the just-published payload identity "
-                f"after {REDUNDANCY_CREATION_MAX_ATTEMPTS} attempts: "
-                f"members={plan['members']} observations={observed_members}"
-            )
-        groups.append(
-            {
-                **plan,
-                "manifest_sha256": file_sha256(bundle / PARITY_MANIFEST_NAME),
-                "parity_sha256": parity_manifest["parity"]["sha256"],
-            }
-        )
-    return {"algorithm": PARITY_ALGORITHM, "groups": groups}
 
 
 def _validate_redundancy_metadata(
@@ -698,55 +636,6 @@ def validate_pa_family_cache_subset(
     return manifest
 
 
-def validate_pa_family_cache_subset_with_repair(
-    generation_directory: str | Path,
-    filenames: Sequence[str],
-    *,
-    expected_cache_key: str | None = None,
-    lock_timeout_s: float = 30.0,
-) -> ValidatedFamilySubset:
-    """Validate an exact subset, recovering its pinned generation if possible."""
-
-    source = Path(generation_directory)
-    try:
-        manifest = validate_pa_family_cache_subset(
-            source,
-            filenames,
-            expected_cache_key=expected_cache_key,
-        )
-        return ValidatedFamilySubset(manifest, source.resolve())
-    except PAFamilyCacheError as original_error:
-        try:
-            repair = repair_pa_family_cache_generation(
-                source, lock_timeout_s=lock_timeout_s
-            )
-        except PAFamilyCacheError as repair_error:
-            # The repair scan re-verifies every payload.  A transient Windows
-            # large-file view can therefore make the first subset check fail
-            # while the immediately following repair scan observes no damaged
-            # member.  Re-run the requested subset once before preserving the
-            # original failure; this accepts only a complete manifest-backed
-            # verification and never publishes a repair for intact bytes.
-            try:
-                manifest = validate_pa_family_cache_subset(
-                    source,
-                    filenames,
-                    expected_cache_key=expected_cache_key,
-                )
-            except PAFamilyCacheError:
-                raise original_error from repair_error
-            return ValidatedFamilySubset(manifest, source.resolve())
-        manifest = validate_pa_family_cache_subset(
-            repair.generation_directory,
-            filenames,
-            expected_cache_key=expected_cache_key,
-        )
-        return ValidatedFamilySubset(
-            manifest,
-            repair.generation_directory,
-            repair.predecessor_directory,
-            repair.receipt_path,
-        )
 
 
 def probe_pa_family_cache(
@@ -811,237 +700,8 @@ def probe_pa_family_cache(
     return CacheProbe(CacheDisposition.HIT, key, directory)
 
 
-def ensure_pa_family_cache(
-    cache_root: str | Path,
-    identity: Mapping[str, Any],
-    *,
-    expected_filenames: Sequence[str] | None = None,
-    lock_timeout_s: float = 30.0,
-) -> CacheProbe:
-    """Return a usable hit or miss, repairing one damaged v2 payload once.
-
-    This is the production-consumer counterpart to the read-only ``probe``.
-    It never builds a missing family.  A recoverable current generation is
-    replaced by a fully validated immutable successor; every other corruption
-    remains fail-closed.
-    """
-
-    result = probe_pa_family_cache(
-        cache_root, identity, expected_filenames=expected_filenames
-    )
-    if (
-        result.disposition is CacheDisposition.CORRUPT
-        and result.generation_directory is not None
-    ):
-        repair_pa_family_cache_generation(
-            result.generation_directory, lock_timeout_s=lock_timeout_s
-        )
-        result = probe_pa_family_cache(
-            cache_root, identity, expected_filenames=expected_filenames
-        )
-    if result.disposition is CacheDisposition.CORRUPT:
-        raise PAFamilyCacheError(
-            f"cannot ensure PA cache {result.cache_key}: {result.detail}"
-        )
-    return result
 
 
-def repair_pa_family_cache_generation(
-    generation_directory: str | Path,
-    *,
-    lock_timeout_s: float = 30.0,
-) -> CacheRepair:
-    """Recover one damaged payload into a new immutable successor generation.
-
-    If ``generation_directory`` is still current, the pointer advances with a
-    compare-under-lock update.  A frozen older generation can also be repaired;
-    its successor is returned without regressing a newer current pointer.
-    """
-
-    source = Path(generation_directory).resolve()
-    if source.parent.name != "generations" or not source.is_dir():
-        raise PAFamilyCacheError("PA cache repair requires one published generation")
-    key_root = source.parents[1]
-    cache_key = key_root.name
-    if not SHA256.fullmatch(cache_key) or not SHA256.fullmatch(source.name):
-        raise PAFamilyCacheError("PA cache repair path identity is invalid")
-    try:
-        manifest = json.loads((source / MANIFEST_NAME).read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise PAFamilyCacheError("PA cache repair manifest is unreadable") from exc
-    if (
-        not isinstance(manifest, dict)
-        or manifest.get("schema_version") != SCHEMA_VERSION
-        or manifest.get("role") != ROLE
-        or manifest.get("cache_key") != cache_key
-        or manifest.get("generation_sha256") != source.name
-        or not isinstance(manifest.get("files"), list)
-    ):
-        raise PAFamilyCacheError("PA cache repair requires a v2 redundancy manifest")
-    records = manifest["files"]
-    if manifest["generation_sha256"] != _generation_sha256(
-        cache_key,
-        records,
-        manifest["redundancy"],
-        manifest.get("predecessor_generation_sha256"),
-    ):
-        raise PAFamilyCacheError("PA cache repair generation identity differs")
-    _validate_redundancy_metadata(source, manifest)
-    damaged: list[Mapping[str, Any]] = []
-    for record in records:
-        try:
-            _verify_payload_record(source, record)
-        except PAFamilyCacheError:
-            damaged.append(record)
-    if len(damaged) != 1:
-        raise PAFamilyCacheError(
-            f"PA cache parity repair requires exactly one damaged payload; observed={len(damaged)}"
-        )
-    damaged_record = damaged[0]
-    group = next(
-        (
-            item for item in manifest["redundancy"]["groups"]
-            if damaged_record["name"] in item["members"]
-        ),
-        None,
-    )
-    if group is None:
-        raise PAFamilyCacheError("damaged PA payload has no recovery group")
-
-    cache_root = key_root.parent
-    with _protected_key_lock(cache_root, cache_key, lock_timeout_s):
-        try:
-            pointer = json.loads((key_root / POINTER_NAME).read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise PAFamilyCacheError("PA cache repair pointer is unreadable") from exc
-        if (
-            not isinstance(pointer, dict)
-            or set(pointer) != {"cache_key", "generation_sha256"}
-            or pointer.get("cache_key") != cache_key
-            or not isinstance(pointer.get("generation_sha256"), str)
-            or not SHA256.fullmatch(pointer["generation_sha256"])
-        ):
-            raise PAFamilyCacheError("PA cache repair pointer is invalid")
-        source_is_current = pointer["generation_sha256"] == source.name
-        stage_parent = cache_root / STAGING_DIRECTORY
-        stage_parent.mkdir(exist_ok=True)
-        stage = Path(tempfile.mkdtemp(prefix="pa-repair-", dir=stage_parent))
-        recovered_stage = stage / "recovered"
-        replacement = stage / "generation"
-        published_generation: Path | None = None
-        published_recovery: Path | None = None
-        publication_committed = False
-        pointer_advanced = False
-        try:
-            result = verify_and_recover_xor_parity(
-                source,
-                key_root / RECOVERY_DIRECTORY / source.name / group["bundle"],
-                recovered_stage,
-            )
-            if result.status != "recovered" or result.damaged_name != damaged_record["name"]:
-                raise PAFamilyCacheError("PA cache parity did not recover the expected member")
-            replacement.mkdir()
-            copied: list[dict[str, Any]] = []
-            for record in records:
-                origin = (
-                    result.recovered_path
-                    if record["name"] == damaged_record["name"]
-                    else source / record["name"]
-                )
-                copied_record = (
-                    copy_verified_file(origin, replacement / record["name"])
-                    if record["name"] == damaged_record["name"]
-                    else snapshot_immutable_file(
-                        origin, replacement / record["name"], record
-                    )
-                )
-                if copied_record != record:
-                    raise PAFamilyCacheError(
-                        f"PA cache repair copy differs from manifest: {record['name']}"
-                    )
-                copied.append(copied_record)
-            recovery_stage = stage / "successor-recovery"
-            redundancy = _create_redundancy(replacement, recovery_stage, copied)
-            successor_manifest = _manifest(
-                cache_key,
-                manifest["identity"],
-                copied,
-                redundancy,
-                predecessor_generation_sha256=source.name,
-            )
-            _write_json(replacement / MANIFEST_NAME, successor_manifest)
-            _seal_generation_files(replacement, successor_manifest)
-            successor = key_root / "generations" / successor_manifest["generation_sha256"]
-            recovery_destination = (
-                key_root / RECOVERY_DIRECTORY / successor_manifest["generation_sha256"]
-            )
-            if successor.exists() != recovery_destination.exists():
-                raise PAFamilyCacheError(
-                    "PA cache repair successor is only partially published"
-                )
-            if successor.exists():
-                incumbent = validate_pa_family_cache_generation(
-                    successor,
-                    expected_cache_key=cache_key,
-                    expected_filenames=[record["name"] for record in records],
-                )
-                if incumbent != successor_manifest:
-                    raise PAFamilyCacheError(
-                        "existing PA cache repair successor identity differs"
-                    )
-            else:
-                recovery_destination.parent.mkdir(parents=True, exist_ok=True)
-                for bundle in recovery_stage.iterdir():
-                    for item in bundle.iterdir():
-                        _set_file_read_only(item)
-                os.replace(recovery_stage, recovery_destination)
-                published_recovery = recovery_destination
-                os.replace(replacement, successor)
-                published_generation = successor
-                validate_pa_family_cache_generation(
-                    successor,
-                    expected_cache_key=cache_key,
-                    expected_filenames=[record["name"] for record in records],
-                )
-            publication_committed = True
-            if source_is_current:
-                _publish_pointer(
-                    key_root, cache_key, successor_manifest["generation_sha256"]
-                )
-                pointer_advanced = True
-            receipt_directory = key_root / "repair_receipts"
-            receipt_directory.mkdir(exist_ok=True)
-            receipt = receipt_directory / f"{time.time_ns()}-{uuid4().hex}.json"
-            _write_json(
-                receipt,
-                {
-                    "schema_version": 1,
-                    "role": "simion_pa_family_cache_single_member_repair",
-                    "cache_key": cache_key,
-                    "generation_sha256": successor.name,
-                    "predecessor_generation_sha256": source.name,
-                    "repaired_member": damaged_record["name"],
-                    "current_pointer_advanced": pointer_advanced,
-                    "files": copied,
-                },
-            )
-            return CacheRepair(
-                cache_key,
-                successor.name,
-                damaged_record["name"],
-                successor,
-                source,
-                receipt,
-                pointer_advanced,
-            )
-        finally:
-            if not publication_committed:
-                if published_generation is not None and published_generation.exists():
-                    _remove_tree_writable(published_generation)
-                if published_recovery is not None and published_recovery.exists():
-                    _remove_tree_writable(published_recovery)
-            if stage.exists():
-                _remove_tree_writable(stage)
 
 
 def _copy_payload(source: Path, destination: Path, filenames: Sequence[str]) -> list[dict[str, Any]]:
@@ -1067,18 +727,6 @@ def _copy_payload(source: Path, destination: Path, filenames: Sequence[str]) -> 
     return stable_inventory_direct_files(destination, passes=2)
 
 
-def _publish_pointer(key_root: Path, cache_key: str, generation_sha256: str) -> None:
-    pointer = {"cache_key": cache_key, "generation_sha256": generation_sha256}
-    destination = key_root / POINTER_NAME
-    if destination.is_file() and not destination.is_symlink():
-        try:
-            if json.loads(destination.read_text(encoding="utf-8-sig")) == pointer:
-                return
-        except (OSError, json.JSONDecodeError):
-            pass  # A damaged pointer still follows the existing replacement path.
-    temporary = key_root / f".{POINTER_NAME}.{uuid4().hex}.tmp"
-    _write_json(temporary, pointer)
-    os.replace(temporary, destination)
 
 
 class _PAFamilyCacheKeyLock:
@@ -1273,146 +921,12 @@ def _key_root_bytes(key_root: Path) -> int:
     return total
 
 
-def _record_artifact_cache_state(
-    binding: _ArtifactLedgerBinding | None,
-    generation_sha256: str,
-    status: str,
-    *, published_pin_reason: str | None = None, owner: str | None = None,
-) -> None:
-    if binding is None:
-        return
-    try:
-        ledger = capacity_ledger.load_capacity_ledger(binding.artifact_root)
-        _, key_relative = capacity_ledger.capacity_object_path(
-            binding.artifact_root, binding.key_root
-        )
-        existing = (
-            next(
-                (item for item in ledger["objects"] if item.get("path") == key_relative),
-                None,
-            )
-            if ledger is not None else None
-        )
-        registered_owner = existing.get("owner") if isinstance(existing, dict) else None
-        if owner is None:
-            owner = registered_owner
-        elif existing is not None and existing.get("status") != "retired" and (
-            registered_owner != owner or existing.get("identity") != generation_sha256
-            or existing.get("pin") is not (published_pin_reason is not None)
-            or existing.get("pin_reason") != published_pin_reason
-        ):
-            raise ValueError("PA cache range identity, owner or pin differs from its transaction")
-        if not isinstance(owner, str) or not owner.strip():
-            raise ValueError("PA cache range has no managed owner")
-        recovery = {}
-        if status == "writing":
-            transaction = (
-                binding.key_root.parent / TRANSACTION_DIRECTORY
-                / binding.key_root.name / TRANSACTION_NAME
-            )
-            recovery = {
-                "recovery_reason": "pa_cache_publication_incomplete",
-                "review_deadline": (
-                    datetime.now(timezone.utc).date() + timedelta(days=7)
-                ).isoformat(),
-                "recovery_task": "resume or retire the exact PA owner transaction",
-                "recovery_evidence_paths": (transaction,),
-            }
-        capacity_ledger.record_capacity_object(
-            binding.artifact_root,
-            path=binding.key_root,
-            object_class="published_cache",
-            bytes_count=_key_root_bytes(binding.key_root),
-            status=status,
-            identity=generation_sha256,
-            pin=published_pin_reason is not None,
-            pin_reason=published_pin_reason,
-            owner=owner,
-            **recovery,
-        )
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise PAFamilyCacheError(
-            f"cannot record PA cache {status} lifecycle state: {binding.key_root}"
-        ) from exc
-
-
-def _touch_artifact_cache(
-    binding: _ArtifactLedgerBinding | None, generation_sha256: str
-) -> None:
-    if binding is None:
-        return
-    error_receipt = binding.key_root / PUBLICATION_ERROR_NAME
-    error_receipt.unlink(missing_ok=True)
-    _record_artifact_cache_state(binding, generation_sha256, "ready")
-    try:
-        capacity_ledger.touch_capacity_object(
-            binding.artifact_root,
-            path=binding.key_root,
-            when_epoch=time.time(),
-        )
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise PAFamilyCacheError(
-            f"cannot update PA cache last-used time: {binding.key_root}"
-        ) from exc
 
 
 
 
-def _record_cache_hit(cache_root: Path, cache_key: str, generation_sha256: str) -> None:
-    binding = _artifact_ledger_binding(cache_root, cache_key, required=False)
-    if binding is None:
-        return
-    try:
-        ledger = capacity_ledger.load_capacity_ledger(binding.artifact_root)
-        if ledger is None:
-            # ``_artifact_ledger_binding`` already observed a valid ledger.  A
-            # disappearance or invalidation between those reads is a capacity
-            # state race, not permission to continue with an ungoverned hit.
-            raise ValueError("capacity ledger changed while recording cache use")
-        _, relative = capacity_ledger.capacity_object_path(
-            binding.artifact_root, binding.key_root
-        )
-        entry = next(
-            (item for item in ledger["objects"] if item.get("path") == relative),
-            None,
-        )
-        if entry is None:
-            raise ValueError("calibrated capacity ledger omits the cache key root")
-        if entry.get("class") != "published_cache":
-            raise ValueError("cache key root has the wrong capacity object class")
-        if entry.get("status") == "writing":
-            # A pointer can be durably published before the final ledger touch
-            # fails.  Only the matching failure receipt proves that this exact
-            # current generation, rather than an in-flight successor, owns the
-            # writing state.  A normal probe may then finish the interrupted
-            # bookkeeping without rebuilding or weakening payload validation.
-            error_path = binding.key_root / PUBLICATION_ERROR_NAME
-            try:
-                error = json.loads(error_path.read_text(encoding="utf-8-sig"))
-            except (OSError, json.JSONDecodeError):
-                return
-            if (
-                not isinstance(error, dict)
-                or error.get("role") != "simion_pa_family_cache_publication_error"
-                or error.get("status") != "writing"
-                or error.get("generation_sha256") != generation_sha256
-            ):
-                return
-            _touch_artifact_cache(binding, generation_sha256)
-            return
-        if entry.get("status") != "ready":
-            raise ValueError("cache key root is not available for consumption")
-        if entry.get("identity") != generation_sha256:
-            raise ValueError("cache generation differs from its capacity identity")
-        capacity_ledger.touch_capacity_object(
-            binding.artifact_root,
-            path=binding.key_root,
-            when_epoch=time.time(),
-        )
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise PAFamilyCacheError(
-            f"cannot update PA cache last-used time: {binding.key_root}"
-        ) from exc
+
+
 
 
 def _require_managed_pa_consumer_binding(
@@ -1485,39 +999,8 @@ def _require_managed_pa_consumer_binding(
 
 
 
-@contextmanager
-def _capacity_protected_key(cache_root: Path, cache_key: str):
-    """Protect one cache key from governed cleanup for a bounded operation."""
-    artifact_root = next(
-        (path for path in (cache_root, *cache_root.parents) if path.name.lower() == "artifacts"),
-        None,
-    )
-    lease_id: str | None = None
-    if artifact_root is not None and artifact_root.is_dir():
-        lease_id = f"pa-family-{os.getpid()}-{uuid4().hex}"
-        capacity_protection.create_capacity_protection_lease(
-            artifact_root,
-            lease_id=lease_id,
-            owner=f"common.simion.pa_family_cache pid={os.getpid()}",
-            ttl_seconds=6 * 60 * 60,
-            protected_cache_keys=[cache_key],
-        )
-    try:
-        yield lease_id
-    finally:
-        if lease_id is not None:
-            capacity_protection.delete_capacity_protection_lease(
-                artifact_root, lease_id=lease_id
-            )
 
 
-@contextmanager
-def _protected_key_lock(cache_root: Path, cache_key: str, timeout_s: float):
-    """Hold both the publisher lock and cleanup-visible capacity protection."""
-
-    with _capacity_protected_key(cache_root, cache_key) as lease_id:
-        with _PAFamilyCacheKeyLock(cache_root, cache_key, timeout_s):
-            yield lease_id
 
 
 
@@ -2298,81 +1781,6 @@ def _missing_transaction_members(
 
 
 
-def release_pa_family_cache_retirement_pin(
-    cache_root: str | Path, cache_key: str, expected_generation_sha256: str, *,
-    owner: str, retirement_intent: Mapping[str, Any], replacement_evidence: Mapping[str, Any],
-    lock_timeout_s: float = 30.0,
-) -> TransactionAdvance:
-    """Release one PA publication pin after its owner supplies replacement evidence.
-
-    This changes no payload and never authorizes deletion.  Capacity can only
-    proceed through the ordinary exact-generation retirement approval later.
-    """
-    if (not isinstance(cache_key, str) or SHA256.fullmatch(cache_key) is None
-            or not isinstance(expected_generation_sha256, str)
-            or SHA256.fullmatch(expected_generation_sha256) is None
-            or not isinstance(owner, str) or not owner.strip()):
-        raise PAFamilyCacheError("PA pin release identity is invalid")
-    root = Path(cache_root)
-    artifact_root = _artifact_root_for_cache(root)
-    if artifact_root is None:
-        raise PAFamilyCacheError("PA pin release requires an artifact-root cache")
-    evidence_required = {"schema_version", "role", "status", "cache_key", "generation_sha256", "source_path", "source_sha256"}
-    intent_required = {"schema_version", "role", "status", "cache_key", "generation_sha256", "owner", "replacement_generation_sha256", "replacement_evidence_sha256"}
-    if (not isinstance(replacement_evidence, Mapping) or set(replacement_evidence) != evidence_required
-            or replacement_evidence.get("schema_version") != 1
-            or replacement_evidence.get("role") != "simion_pa_family_cache_replacement_evidence"
-            or replacement_evidence.get("status") != "verified"
-            or replacement_evidence.get("cache_key") != cache_key
-            or not isinstance(replacement_evidence.get("source_path"), str) or not replacement_evidence["source_path"]
-            or any(SHA256.fullmatch(str(replacement_evidence.get(key, ""))) is None for key in ("generation_sha256", "source_sha256"))):
-        raise PAFamilyCacheError("PA pin release replacement evidence differs")
-    evidence_relative = Path(str(replacement_evidence["source_path"]))
-    if evidence_relative.is_absolute() or evidence_relative.drive or any(part in {"", ".", ".."} for part in evidence_relative.parts):
-        raise PAFamilyCacheError("PA pin release replacement evidence path differs")
-    evidence_path = artifact_root
-    for part in evidence_relative.parts:
-        evidence_path /= part
-        if evidence_path.is_symlink():
-            raise PAFamilyCacheError("PA pin release replacement evidence is indirect")
-    if not evidence_path.is_file() or file_sha256(evidence_path).upper() != replacement_evidence["source_sha256"].upper():
-        raise PAFamilyCacheError("PA pin release replacement evidence identity differs")
-    evidence_sha = canonical_json_sha256(dict(replacement_evidence))
-    if (not isinstance(retirement_intent, Mapping) or set(retirement_intent) != intent_required
-            or retirement_intent.get("schema_version") != 1
-            or retirement_intent.get("role") != "simion_pa_family_cache_retirement_intent"
-            or retirement_intent.get("status") != "approved"
-            or retirement_intent.get("cache_key") != cache_key
-            or retirement_intent.get("generation_sha256") != expected_generation_sha256
-            or retirement_intent.get("owner") != owner
-            or retirement_intent.get("replacement_generation_sha256") != replacement_evidence["generation_sha256"]
-            or retirement_intent.get("replacement_evidence_sha256") != evidence_sha
-            or SHA256.fullmatch(str(retirement_intent.get("replacement_generation_sha256", ""))) is None
-            or retirement_intent["replacement_generation_sha256"] == expected_generation_sha256):
-        raise PAFamilyCacheError("PA pin release retirement intent differs")
-    transaction = root / TRANSACTION_DIRECTORY / cache_key
-    binding = _transaction_ledger_binding(root, cache_key, transaction)
-    if binding is None:
-        raise PAFamilyCacheError("PA pin release requires a governed artifact ledger")
-    with _PAFamilyCacheKeyLock(root, cache_key, lock_timeout_s):
-        document = _load_transaction_by_key(transaction / TRANSACTION_NAME, cache_key)
-        if (document["status"] != "published" or document["generation_sha256"] != expected_generation_sha256
-                or document["owner"] != owner):
-            raise PAFamilyCacheError("PA pin release transaction differs")
-        intent_sha = canonical_json_sha256(dict(retirement_intent))
-        release = {"retirement_intent_sha256": intent_sha, "replacement_evidence_sha256": evidence_sha}
-        if document["published_pin_reason"] is None:
-            if document.get("pin_release") != release:
-                raise PAFamilyCacheError("PA pin release is not the recorded owner release")
-        else:
-            document["published_pin_reason"] = None
-            document["pin_release"] = release
-            _write_transaction(transaction / TRANSACTION_NAME, document)
-        _record_artifact_cache_state(
-            _ArtifactLedgerBinding(artifact_root=binding[0], key_root=binding[2]),
-            expected_generation_sha256, "ready",
-        )
-        return _transaction_progress(document, transaction, transaction / "payload", transaction / "build-scratch", action_required="retire_or_consume")
 
 
 def approve_pa_family_cache_retirement(
@@ -2506,7 +1914,7 @@ def materialize_pa_family_cache(
     capacity_lease_id: str | None = None,
     capacity_lease_owner: str | None = None,
 ) -> MaterializedFamily:
-    """Copy a validated family into a run-local directory without overwriting it.
+    """Copy a validated family without overwriting or changing old owner state.
 
     A run's SIMION directory commonly already contains frozen GEM, Lua and
     Fly2 inputs.  Those sidecars are not cache payload and may remain in the
@@ -2515,20 +1923,9 @@ def materialize_pa_family_cache(
     """
 
     source = Path(generation_directory)
-    repair: CacheRepair | None = None
-    try:
-        manifest = _validate_sealed_generation_metadata(
-            source, expected_filenames=expected_filenames
-        )
-    except PAFamilyCacheError as original_error:
-        try:
-            repair = repair_pa_family_cache_generation(source)
-        except PAFamilyCacheError as repair_error:
-            raise original_error from repair_error
-        source = repair.generation_directory
-        manifest = validate_pa_family_cache_generation(
-            source, expected_filenames=expected_filenames
-        )
+    manifest = _validate_sealed_generation_metadata(
+        source, expected_filenames=expected_filenames
+    )
     _require_managed_pa_consumer_binding(
         source.parents[2],
         manifest,
@@ -2568,19 +1965,7 @@ def materialize_pa_family_cache(
                     shutil.rmtree(temporary)
     except ValueError as exc:
         raise PAFamilyCacheError(str(exc)) from exc
-    # Consumption updates only the governed LRU timestamp.  The caller must
-    # hold an explicit workflow lease if retirement must remain excluded while
-    # the private materialization is in use.
-    _record_cache_hit(
-        source.parents[2], manifest["cache_key"], manifest["generation_sha256"]
-    )
-    return MaterializedFamily(
-        destination.resolve(),
-        tuple(copied),
-        source.resolve(),
-        repair.predecessor_directory if repair is not None else None,
-        repair.receipt_path if repair is not None else None,
-    )
+    return MaterializedFamily(destination.resolve(), tuple(copied), source.resolve())
 
 
 def _cli_identity(path: Path) -> dict[str, Any]:
@@ -2598,45 +1983,26 @@ def _cli_filenames(value: str) -> tuple[str, ...]:
 
 
 def audit_pa_transaction_maintenance(cache_root: str | Path) -> dict[str, int]:
-    """Classify recoverable PA transactions without opening their payloads.
-
-    The owner deliberately does not turn a ``build`` result into a solver run.
-    A building transaction with members but no verified inventory needs its
-    original failed-producer evidence before any retirement path exists.
-    """
+    """Classify historical transactions without payload or old-state writes."""
 
     root = Path(cache_root)
     directory = root / TRANSACTION_DIRECTORY
     result = {"checked_count": 0, "replayable_count": 0, "awaiting_verification_count": 0,
-              "missing_failure_evidence_count": 0, "invalid_count": 0,
-              "runtime_ready_count": 0, "runtime_ready_bytes": 0}
-    artifact_root = _artifact_root_for_cache(root)
-    if artifact_root is not None:
-        runtime = capacity_ledger.reconcile_pa_runtime_state(artifact_root)
-        result["runtime_ready_count"] = runtime["ready_count"]
-        result["runtime_ready_bytes"] = runtime["ready_bytes"]
-        result["invalid_count"] += runtime["invalid_count"]
+              "missing_failure_evidence_count": 0, "invalid_count": 0}
     if not directory.exists():
         return result
     if not directory.is_dir() or directory.is_symlink():
         raise PAFamilyCacheError("PA transaction directory is not a regular directory")
-    closed_transactions = True
-    transaction_count = 0
     for transaction in sorted(directory.iterdir()):
         if not transaction.is_dir() or transaction.is_symlink() or SHA256.fullmatch(transaction.name) is None:
             result["invalid_count"] += 1
-            closed_transactions = False
             continue
-        transaction_count += 1
         result["checked_count"] += 1
         try:
             document = _load_transaction_by_key(transaction / TRANSACTION_NAME, transaction.name)
         except PAFamilyCacheError:
             result["invalid_count"] += 1
-            closed_transactions = False
             continue
-        if document["status"] not in {"published", "retired"}:
-            closed_transactions = False
         if document["status"] in {"prepared", "published", "retired"}:
             result["replayable_count"] += 1
         elif document["files"]:
@@ -2649,21 +2015,6 @@ def audit_pa_transaction_maintenance(cache_root: str | Path) -> dict[str, int]:
                 result["missing_failure_evidence_count"] += 1
             else:
                 result["replayable_count"] += 1
-    if artifact_root is not None and transaction_count and closed_transactions:
-        # A former aggregate transaction range may predate per-transaction
-        # closure.  Once all constituent records are valid and closed, retain
-        # the small evidence container as ready without opening PA members.
-        ledger = capacity_ledger.load_capacity_ledger(artifact_root)
-        _, relative = capacity_ledger.capacity_object_path(artifact_root, directory)
-        aggregate = next(
-            (item for item in ledger["objects"] if item["path"] == relative), None
-        )
-        if aggregate is not None and aggregate["status"] != "retired":
-            capacity_ledger.record_capacity_object(
-                artifact_root, path=directory, object_class="light_evidence",
-                bytes_count=_key_root_bytes(directory), status="ready",
-                owner=capacity_ledger.PA_CACHE_MANAGER,
-            )
     return result
 
 
@@ -3485,7 +2836,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--destination-directory", type=Path)
     parser.add_argument("--capacity-lease-id")
     parser.add_argument("--capacity-lease-owner")
-    parser.add_argument("--lock-timeout-s", type=float, default=30.0)
     args = parser.parse_args(arguments)
     identity = _cli_identity(args.identity)
     filenames = _cli_filenames(args.filenames)
@@ -3507,9 +2857,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     else:
         if args.destination_directory is None:
             parser.error("materialize requires a destination")
-        probe = ensure_pa_family_cache(
-            args.cache_root, identity, expected_filenames=filenames, lock_timeout_s=args.lock_timeout_s,
-        )
+        probe = probe_pa_family_cache(args.cache_root, identity, expected_filenames=filenames)
         if probe.disposition is not CacheDisposition.HIT or probe.generation_directory is None:
             raise PAFamilyCacheError(
                 f"cannot materialize PA cache {probe.cache_key}: {probe.disposition.value}: {probe.detail}"

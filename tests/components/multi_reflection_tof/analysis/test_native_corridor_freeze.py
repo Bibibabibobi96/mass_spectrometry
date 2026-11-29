@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.pa_family_cache import publish_pa_family_cache
+from tests.simion.test_pa_family_cache import write_historical_family
 from msplatform.backends.simion.native_corridor_plan import (
     derive_native_corridor_plan,
 )
@@ -66,7 +66,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         self.coarse_payload.mkdir()
         self.coarse_raw = self.coarse_payload / "mrtof_analyzer.pa#"
         self.coarse_raw.write_bytes(b"coarse-raw-fixture")
-        coarse_publication = publish_pa_family_cache(
+        coarse_publication = write_historical_family(
             self.root / "coarse_cache",
             _identity("coarse"),
             self.coarse_payload,
@@ -241,7 +241,7 @@ class NativeCorridorFreezeTest(unittest.TestCase):
         payload.mkdir()
         for name in names:
             (payload / name).write_bytes(name.encode("ascii"))
-        publication = publish_pa_family_cache(
+        publication = write_historical_family(
             self.root / (payload.name + "_cache"),
             _identity(payload.name),
             payload,

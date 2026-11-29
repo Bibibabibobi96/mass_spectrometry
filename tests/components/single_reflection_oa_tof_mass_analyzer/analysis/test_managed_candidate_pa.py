@@ -33,7 +33,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
         from msplatform.execution.run_capacity_lifecycle import seal_checkpoint
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.backends.simion import pa_family_cache
-        from tests.simion.test_pa_family_cache import PAFamilyCacheTest
+        from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
         from msplatform.workflows.oa_candidate.candidate_source_closure import (
             freeze_candidate_source_closure, frozen_source_path, verify_candidate_source_closure,
         )
@@ -43,14 +43,34 @@ class ManagedCandidatePaTests(unittest.TestCase):
 
         for case in cases:
             with self.subTest(case=case):
-                fixture = PAFamilyCacheTest()
+                fixture = HistoricalPAFamilyCacheTests()
                 fixture.setUp()
                 try:
                     root = fixture.root
-                    artifacts, cache = fixture._artifact_cache()
+                    artifacts = root/'artifacts'
+                    artifacts.mkdir()
+                    from msplatform.execution.capacity_ledger import initialize_capacity_ledger
+                    initialize_capacity_ledger(artifacts, objects=[])
                     from msplatform.storage import ArtifactStore
                     store = ArtifactStore(root / 'artifact_store' / 'oa_candidate')
-                    predecessor = fixture.producer_run_config.parent
+                    predecessor = artifacts/'projects/fixture/runs'/(
+                        '20261129_000000__test__python__fixture-'+case.replace('_','-'))
+                    predecessor.mkdir(parents=True)
+                    producer_run_config = predecessor/'run_config.json'
+                    producer_run_config.write_text(json.dumps(dict(run_id=predecessor.name, project='fixture',
+                        capacity_ledger_lifecycle=dict(schema_version=1, enabled=True, light_evidence_budget_bytes=10485760,
+                artifact_root=str(artifacts)))),
+                        encoding='utf-8')
+                    def verification_evidence(state):
+                        verifier = root/f'verifier-{case}.lua'
+                        verifier.write_text('-- inert verification fixture', encoding='utf-8')
+                        log = root/f'verification-{case}.log'
+                        log.write_text('INERT_VERIFICATION=PASS', encoding='utf-8')
+                        return dict(schema_version=1, role='simion_pa_family_verification', status='pass',
+                            cache_key=state.cache_key, inventory_sha256=state.inventory_sha256,
+                            solver_release='SIMION 2020', verifier_path=str(verifier),
+                            verifier_sha256=file_sha256(verifier), verification_output_path=str(log),
+                            verification_output_sha256=file_sha256(log))
                     artifact_project = artifacts / "components" / "fixture"
                     project = REPO / "src/msplatform/components/single_reflection_oa_tof"
                     closure = freeze_candidate_source_closure(root / "code", artifact_project, science_root=REPO)
@@ -83,15 +103,15 @@ class ManagedCandidatePaTests(unittest.TestCase):
                         self.assertEqual([item["role"] for item in plan["components"]], ["accelerator", "reflectron", "flight_tube", "detector"])
                         self.assertEqual(plan["components"][1]["response_ids"], list(range(1, 4 + 2 + 3 + 1)))
                     (inputs / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
-                    config = json.loads(fixture.producer_run_config.read_text(encoding="utf-8"))
+                    config = json.loads(producer_run_config.read_text(encoding="utf-8"))
                     config["artifact_retention"] = {"policy_version": 1, "class": "solver_review", "reason": "software handoff fixture"}
                     config["inputs"] = {"plan": str(inputs / "plan.json")}
-                    fixture.producer_run_config.write_text(json.dumps(config), encoding="utf-8")
+                    producer_run_config.write_text(json.dumps(config), encoding="utf-8")
                     record_capacity_object(artifacts, path=predecessor, object_class="rebuildable_payload",
-                        bytes_count=fixture.producer_run_config.stat().st_size, status="writing", owner="fixture",
+                        bytes_count=producer_run_config.stat().st_size, status="writing", owner="fixture",
                         recovery_reason="inert fixture is active", review_deadline="2026-10-01")
                     manifest_path = predecessor / "run_manifest.json"
-                    manifest_path.write_text(json.dumps(build_run_manifest(fixture.producer_run_config, "checkpoint", retention_api=_manifest_retention_api)), encoding="utf-8")
+                    manifest_path.write_text(json.dumps(build_run_manifest(producer_run_config, "checkpoint", retention_api=_manifest_retention_api)), encoding="utf-8")
                     sources, components, operations, retained = [], [], [], []
                     transactions = {}
                     worker = dict(schema_version=1, role="repository_managed_python_completion", worker_process_id=10,
@@ -128,7 +148,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                                 operations.append(dict(operation_id=opid, observation=dict(exit_confirmed=True, returncode=0),
                                     managed_process_completion=worker))
                                 if case == "prepared_and_unproven":
-                                    evidence = fixture._verification_evidence(sealed)
+                                    evidence = verification_evidence(sealed)
                                     retained += [Path(evidence["verifier_path"]), Path(evidence["verification_output_path"])]
                                     original_replace = pa_family_cache.os.replace
                                     def interrupt_generation(source, destination):
@@ -146,9 +166,9 @@ class ManagedCandidatePaTests(unittest.TestCase):
                     completion_path = predecessor / "build_completion.json"
                     completion_path.write_text(json.dumps(dict(schema_version=1, role="oatof_component_build_completion",
                         run_id=predecessor.name, components=components, operations=operations)), encoding="utf-8")
-                    manifest_path.write_text(json.dumps(build_run_manifest(fixture.producer_run_config, "checkpoint",
+                    manifest_path.write_text(json.dumps(build_run_manifest(producer_run_config, "checkpoint",
                         output_paths=[completion_path, *retained], retention_api=_manifest_retention_api)), encoding="utf-8")
-                    stopped = seal_checkpoint(artifacts, fixture.producer_run_config, owner="fixture", writing_stopped=True,
+                    stopped = seal_checkpoint(artifacts, producer_run_config, owner="fixture", writing_stopped=True,
                         retain_payload=True, retention_reason="inert fixture producer is stopped")
                     (root / "owner_result.json").write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result",
                         stage="complete", run_directory=str(predecessor), terminal_published=True, capacity_finalized=True,
@@ -276,7 +296,7 @@ write_json_atomic(run/'run_config.json',config)
                             component = current_completion["components"][0]
                             self.assertEqual(component["response_build_operation_ids"], [])
                             origin = json.loads(Path(component["response_build_completion"]["path"]).read_text(encoding="utf-8"))
-                            self.assertEqual(origin["run_id"], fixture.producer_run_config.parent.name)
+                            self.assertEqual(origin["run_id"], producer_run_config.parent.name)
                             self.assertNotIn("response_build_completion", origin["components"][0])
                             retained = [p for p in predecessor.rglob("*") if p.is_file() and p.name not in {"run_manifest.json", "run_config.json"}]
                             retained.append(Path(frozen_source_path(closure, "src/msplatform/backends/simion/resources/verify_component_pa.lua")))
@@ -329,19 +349,55 @@ write_json_atomic(run/'run_config.json',config)
                 finally:
                     fixture.tearDown()
 
+    def _store_handoff_fixture(self):
+        from msplatform.execution.capacity_ledger import initialize_capacity_ledger, record_capacity_object
+        from msplatform.execution.manifest_publication import build_run_manifest
+        from msplatform.execution.run_capacity_lifecycle import seal_checkpoint
+        from msplatform.backends.simion import pa_family_cache
+        from msplatform.storage import ArtifactStore
+        from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests, identity
+
+        fixture = HistoricalPAFamilyCacheTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        root = fixture.root
+        artifacts = root/'artifacts'
+        artifacts.mkdir()
+        initialize_capacity_ledger(artifacts, objects=[])
+        predecessor = artifacts/'projects/fixture/runs/20261129_000000__test__python__fixture-predecessor'
+        predecessor.mkdir(parents=True)
+        producer_run_config = predecessor/'run_config.json'
+        producer_run_config.write_text(json.dumps(dict(run_id=predecessor.name, project='fixture',
+            artifact_retention=dict(policy_version=1, **{'class':'solver_review'}, reason='handoff fixture'),
+            capacity_ledger_lifecycle=dict(schema_version=1, enabled=True, light_evidence_budget_bytes=10485760,
+                artifact_root=str(artifacts)))),
+            encoding='utf-8')
+        record_capacity_object(artifacts, path=predecessor, object_class='rebuildable_payload',
+            bytes_count=producer_run_config.stat().st_size, status='writing', owner='fixture',
+            recovery_reason='fixture active', review_deadline='2026-10-01')
+        (predecessor/'run_manifest.json').write_text(json.dumps(build_run_manifest(
+            producer_run_config, 'checkpoint', retention_api=_manifest_retention_api)), encoding='utf-8')
+        store = ArtifactStore(root/'artifact_store/oa_candidate')
+        names = fixture.names
+        first = pa_family_cache.advance_store_pa_family_transaction(store, identity(), names)
+        for name in names:
+            (first.build_directory/name).write_bytes((fixture.source/name).read_bytes())
+        first = pa_family_cache.advance_store_pa_family_transaction(store, identity(), names)
+        stopped = seal_checkpoint(artifacts, producer_run_config, owner='fixture', writing_stopped=True,
+            retain_payload=True, retention_reason='fixture producer stopped')
+        successor = root/'handoff-successor'
+        successor.mkdir()
+        (root/'inputs').mkdir()
+        return fixture, artifacts, first, successor, stopped, producer_run_config
+
     def test_handoff_freezing_preserves_raw_owner_result_and_binds_receipt_projection(self):
         from msplatform.execution.retention import file_record
-        from tests.simion.test_pa_family_cache import PAFamilyCacheTest
         from msplatform.workflows.oa_candidate.prepare_candidate_run import (
             freeze_pa_producer_handoffs, load_pa_producer_handoffs, plan_pa_producer_handoffs,
         )
 
-        fixture = PAFamilyCacheTest()
-        fixture.setUp()
-        self.addCleanup(fixture.tearDown)
-        artifacts, _, first, successor, request = fixture._producer_handoff_fixture(sealed=True)
-        predecessor = fixture.producer_run_config.parent
-        stopped = json.loads(Path(request["stopped_receipt"]["path"]).read_text(encoding="utf-8"))
+        fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
+        predecessor = producer_run_config.parent
         owner_result = fixture.root / "owner_result.json"
         owner_result.write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result", stage="complete",
             run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
@@ -401,16 +457,11 @@ write_json_atomic(run/'run_config.json',config)
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock
         from msplatform.execution.inputs import freeze_file
-        from tests.simion.test_pa_family_cache import PAFamilyCacheTest
         from msplatform.workflows.oa_candidate.prepare_candidate_run import (
             freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
         )
-        fixture = PAFamilyCacheTest()
-        fixture.setUp()
-        self.addCleanup(fixture.tearDown)
-        artifacts, _, first, successor, request = fixture._producer_handoff_fixture(sealed=True)
-        predecessor = fixture.producer_run_config.parent
-        stopped = json.loads(Path(request["stopped_receipt"]["path"]).read_text(encoding="utf-8"))
+        fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
+        predecessor = producer_run_config.parent
         owner_result = fixture.root / "owner_result.json"
         owner_result.write_text(json.dumps(dict(schema_version=1, role="run_artifact_workflow_result", stage="complete",
             run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
@@ -534,7 +585,6 @@ try{
         with tempfile.TemporaryDirectory(prefix="candidate-cache-worker-") as directory:
             root = Path(directory)
             (root / "identity.json").write_text(json.dumps(identity()), encoding="utf-8")
-            (root / "run_config.json").write_text(json.dumps({"run_id": "fixture-pa-producer", "project": "fixture"}), encoding="utf-8")
             driver = root / "driver.ps1"
             driver.write_text(r'''
 param($Repo,$Python,$Root,$Builder)
@@ -560,13 +610,14 @@ function Invoke-RepositoryManagedPythonProcess {
 }
 $repoRoot=$Repo;$python=$Python;$buildLogs=Join-Path $Root 'logs';New-Item -ItemType Directory $buildLogs|Out-Null
 $nativeOperations=[Collections.Generic.List[object]]::new()
-$arguments=@('--cache-root',(Join-Path $Root 'cache'),'--identity',(Join-Path $Root 'identity.json'),
+$probeArguments=@('--cache-root',(Join-Path $Root 'cache'),'--identity',(Join-Path $Root 'identity.json'),
  '--filenames','field.pa#,field.pa0,field.pa1')
-$probe=Invoke-ComponentCache ($arguments+@('--action','probe')) 'probe'
-$transaction=Invoke-ComponentCache ($arguments+@('--action','advance-transaction','--owner','fixture',
- '--producer-run-config',(Join-Path $Root 'run_config.json'))) 'begin'
+$probe=Invoke-ComponentCache ($probeArguments+@('--action','probe')) 'probe'
+$storeArguments=@('--store-root',(Join-Path $Root 'store'),'--identity',(Join-Path $Root 'identity.json'),
+ '--filenames','field.pa#,field.pa0,field.pa1')
+$transaction=Invoke-ComponentCache ($storeArguments+@('--action','store-advance')) 'begin'
 $failure=$null
-try{$null=Invoke-ComponentCache ($arguments+@('--action','not-an-action')) 'bad-action'}catch{$failure=$_.Exception.Message}
+try{$null=Invoke-ComponentCache ($storeArguments+@('--action','not-an-action')) 'bad-action'}catch{$failure=$_.Exception.Message}
 @{probe=$probe;transaction=$transaction;operations=$nativeOperations.ToArray();error=$failure;stopped=$script:allOperationsStopped}|
  ConvertTo-Json -Depth 64|Set-Content -LiteralPath (Join-Path $Root 'report.json') -Encoding utf8
 ''', encoding="utf-8")
