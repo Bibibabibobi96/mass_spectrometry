@@ -27,6 +27,9 @@ from msplatform.backends.simion.resources import native_resource_path
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import OpenedArtifact
+from msplatform.execution.owner import managed_native_store
+from msplatform.storage import ArtifactStore
+from contextlib import ExitStack,nullcontext
 
 purelib=Path(__import__('sysconfig').get_path('purelib')).resolve()
 import msplatform.backends.simion.tracking_execution as te
@@ -39,13 +42,13 @@ with tempfile.TemporaryDirectory() as directory:
  root=Path(directory); model_path=root/'model.json';model_path.write_text(json.dumps(f['model']),encoding='utf-8')
  records={'compiled_model':file_record(model_path,'required_evidence'),**clocks}; meta={'backend':'simion','field_status':'available','source_status':'not_requested','model_identity_sha256':f['model']['model_identity_sha256'],'clock':f['model']['drive']['clock']}
  artifact=OpenedArtifact(kind='field_bundle',product_id='fields',reference={'manifest':{'path':str(root/'inert-manifest.json'),'bytes':123,'sha256':'D'*64}},metadata=meta,records=records,paths={k:Path(v['path']) for k,v in records.items()},producer={})
- context=SimpleNamespace(tools={'simion':Path(sys.executable)})
+ context=SimpleNamespace(tools={'simion':Path(sys.executable)},workspace=root)
  common=dict(particles=packet,clock_records=clocks,propagation=f['policy'],numerics=f['numerics'])
  plain_obs={'plane_observations':copy.deepcopy(obs['plane_observations'])}
  observed=plan_tracking_execution(model,observations=obs,unit_size=50,**common); plain=plan_tracking_execution(model,observations=plain_obs,unit_size=50,**common)
  assert observed['observations']==obs and tracking_applicability(observed)!=tracking_applicability(plain)
  before=copy.deepcopy((packet,obs))
- with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{}}) as owner,patch('msplatform.results.artifacts.open_artifact',return_value='published'):
+ with ExitStack() as lifetime, managed_native_store(ArtifactStore(root/'store'),task_key='installed-public-observation',lifetime=lifetime,account=lambda _:None),patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),patch('msplatform.execution.stage_policy.read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{}}) as owner,patch('msplatform.results.artifacts.open_artifact',return_value='published'):
   assert operations.track(artifact,packet,propagation=f['policy'],observations=obs,numerics=f['numerics'],context=context)=='published'
   assert owner.call_args.kwargs['payload']['observations']==obs and owner.call_args.kwargs['action'].keywords['observations']==obs
   operations.track(artifact,packet,propagation=f['policy'],observations=plain_obs,numerics=f['numerics'],context=context)
