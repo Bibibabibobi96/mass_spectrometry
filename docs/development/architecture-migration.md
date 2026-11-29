@@ -620,6 +620,8 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 `63519424`／主线 `75d60ad4` 删除 `run_managed_stage` 的无Store workspace/artifacts、capacity ledger/session、writing registry、旧capacity finalization/accounting hold与pressure maintenance；公开执行只接受显式ArtifactStore或匹配受管Store scope，自动standalone与嵌套同Store保持，action freeze/writer/retention/manifest/恢复不变。仅旧accounting-hold测试文件及1个旧dynamic-cache-key lease测试随实现删除，有效科学／恢复断言迁Store。主线130项首轮122 PASS、8个裸跑无父租约FAIL；真实公共父GATE下5个所属方法／全部子例 PASS（53.699s），因此130个唯一用例全部闭合，无科学断言失败。日志 `owner-store-only-main-75d60ad4.log`、`owner-store-observed-public-gate.log`。Ruff、文档与 diff PASS。CLOC 2.10 `bb89332d→75d60ad4` total／production／tests code -178／-89／-89，total/tests files -1，unclassified=0，见 `owner-store-only-main-cloc.log`。通用容量核心／maintenance由后续提交收敛；无商业native。
 
+`4dd3f9e8` 在旧 reconcile 测试文件退役前，先将仍适用于历史收据验证的4项 capacity-protection 只读合同独立保存：create/renew/delete 与 reader 的锁线性化、缺席根不创建锁、缺席读取与并发创建、损坏／未知文件失败关闭。新模块4/4 PASS（0.181s），Ruff／diff PASS；旧文件本检查点尚未删除，因此 CLOC 2.10 `2ce743e6→4dd3f9e8` 暂时 tests files +1、code +174，production不变，见 `capacity-protection-read-cloc.log`。后续 maintenance 删除旧文件即消除临时重复，不把旧writer测试保留冒充当前Store覆盖。
+
 ### C7 最小 native 验收输入盘点（未执行）
 
 只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
