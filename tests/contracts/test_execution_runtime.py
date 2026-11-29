@@ -39,7 +39,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
         return file_record(path, "required_evidence")
 
     @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
-    def test_immutable_session_reuses_live_identity_and_releases_on_close_or_failure(self):
+    def test_immutable_records_reuse_live_identity_and_release_on_close_or_failure(self):
         from msplatform.execution import run_session
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -51,9 +51,8 @@ class RunSessionInputBindingTests(unittest.TestCase):
                 initial = session._immutable_input_credential("first-operation", [first])
                 repeated = session._immutable_input_credential("second-operation", [first])
             self.assertEqual(guard.call_count, 1)
-            self.assertEqual(initial["immutable_input_session"]["holder_pid"], os.getpid())
-            self.assertNotEqual(initial["immutable_input_session"]["operation_id"],
-                                repeated["immutable_input_session"]["operation_id"])
+            self.assertEqual(initial, {})
+            self.assertEqual(repeated, {})
             with self.assertRaisesRegex(ValueError, "identity"):
                 session._immutable_input_credential("wrong-identity", [dict(first, sha256="0" * 64)])
             session.close_immutable_inputs()
@@ -70,7 +69,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
                 session._immutable_input_credential("inactive-lease", [first])
 
     @unittest.skipUnless(os.name == "nt", "Windows immutable handles required")
-    def test_large_immutable_session_uses_unbuffered_identity_only_once(self):
+    def test_large_immutable_records_use_unbuffered_identity_only_once(self):
         from msplatform.execution import run_session
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

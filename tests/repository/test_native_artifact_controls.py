@@ -81,9 +81,6 @@ def _real_controller(root: str, asset: str, started, block_binding=None, block_w
         store.mark_running(run)
         protected = {}
         if guard_source:
-            from types import SimpleNamespace
-            from msplatform.execution.capacity_protection import create_capacity_protection_lease
-            from msplatform.execution.run_session import RunSession
             from msplatform.io.file_identity import guarded_file_identity
             from msplatform.io.manifest_records import file_record
             old_root = base / "old-owner"
@@ -91,14 +88,7 @@ def _real_controller(root: str, asset: str, started, block_binding=None, block_w
             source = old_root / "source.pa"
             source.write_bytes(b"immutable native field")
             sources.enter_context(guarded_file_identity(source))
-            create_capacity_protection_lease(old_root, lease_id="source", owner="fixture", ttl_seconds=3600,
-                                            protected_paths=[source])
-            holder = SimpleNamespace(_holder_started_at_utc_ticks=None)
-            protected = {"immutable_input_records": [file_record(source, "required_evidence")],
-                "immutable_input_session": {"schema_version": 1, "role": "run_immutable_input_session",
-                "run_id": "native-fixture", "operation_id": "worker", "lease_id": "source",
-                "artifact_root": str(old_root), "lease_owner": "fixture", "holder_pid": os.getpid(),
-                "holder_started_at_utc_ticks": RunSession._holder_start_ticks(holder)}}
+            protected = {"immutable_input_records": [file_record(source, "required_evidence")]}
         with store.claim_token(asset) as (claim, _), store.reserve(9) as reservation:
             with protect_native_controls(store, run_id=run, claim_ids=(claim,),
                                          reservation_ids=(reservation,), work_directory=work):
@@ -1410,7 +1400,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
                 controller.join(20)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
-    def test_process_owner_retains_session_source_guard_after_controller_death(self) -> None:
+    def test_process_owner_retains_immutable_source_guard_after_controller_death(self) -> None:
         context = get_context("spawn")
         started = context.Event()
         controller = context.Process(target=_real_controller, args=(str(self.root), self.asset, started, None, None, True))

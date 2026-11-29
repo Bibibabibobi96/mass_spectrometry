@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from contextlib import ExitStack
 import copy
 import json
-import os
 import sys
 from pathlib import Path
 from threading import RLock
@@ -172,25 +171,6 @@ class RunSession:
         except KeyError as error:
             raise ValueError(f"Run contains an undeclared file: {target}") from error
 
-    def _holder_start_ticks(self) -> int:
-        if self._holder_started_at_utc_ticks is None:
-            if os.name != "nt":
-                raise OSError("Run-session immutable input guards require Windows")
-            import ctypes
-            from ctypes import wintypes
-            api = ctypes.WinDLL("kernel32", use_last_error=True)
-            api.GetCurrentProcess.restype = wintypes.HANDLE
-            api.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
-            api.GetProcessTimes.restype = wintypes.BOOL
-            creation, exit, kernel, user = (wintypes.FILETIME() for _ in range(4))
-            if not api.GetProcessTimes(api.GetCurrentProcess(), *(ctypes.byref(value) for value in
-                    (creation, exit, kernel, user))):
-                raise ctypes.WinError(ctypes.get_last_error())
-            filetime = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
-            # Convert the Win32 1601 epoch to .NET DateTime year-one ticks.
-            self._holder_started_at_utc_ticks = filetime + 504911232000000000
-        return self._holder_started_at_utc_ticks
-
     def _immutable_input_credential(self, operation_id: str,
             records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Verify new inputs once, then bind later operations to their live handles."""
@@ -224,14 +204,9 @@ class RunSession:
                     raise
                 self._immutable_guard_stacks[path] = stack
                 self._immutable_guards[path] = guard
-            if getattr(self, "_store_managed", False):
-                # process_owner independently verifies and holds every supplied
-                # immutable_input_record; do not invent an old-owner lease.
-                return {}
-            return {"immutable_input_session": dict(schema_version=1, role="run_immutable_input_session",
-                run_id=self.run_id, operation_id=operation_id, lease_id=self.capacity_session["lease_id"],
-                artifact_root=str(self.artifact_root.resolve()), lease_owner=self.capacity_session["owner"],
-                holder_pid=os.getpid(), holder_started_at_utc_ticks=self._holder_start_ticks())}
+            # process_owner independently verifies and holds every supplied
+            # immutable_input_record under the current Store reservation.
+            return {}
 
     def close_immutable_inputs(self, *, run_owned_only: bool = False) -> None:
         """Release selected OS guards while retaining external source protection."""

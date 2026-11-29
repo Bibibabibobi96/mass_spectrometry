@@ -747,6 +747,8 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 
 `55cc8add`／主线 `733b3e9a` 删除 PA cache 的 `_PAFamilyCacheKeyLock`、`_key_root_bytes`、旧transaction ledger/progress、published-key inventory、correction receipt与 `approve_pa_family_cache_retirement` 闭合旧写入依赖；历史v1/v2读取、受管物化、schema-3 Store、claim/pin、原生重开、合法GC及Store共用事务helper不变。作者PA 17项、公共锁＋Store GC 6项、OA detached Store smoke 1项通过；主线合并后PA＋公共锁＋OA smoke 19/19 PASS（26.452s），见 `pa-retirement-main-733b3e9a.log`。CLOC 2.10 `4bdff4e1→55cc8add` total／production／tests code -353／-347／-6，unclassified=0；无商业native。
 
+`523b1ca7` 后删除 Store 路径从不生成的 `immutable_input_session` 旧容量租约凭据、`RunSession._holder_start_ticks`、进程请求/Python校验及PowerShell holder／capacity-lease分支。当前 `immutable_input_records` 仍逐文件验证并由父子进程实际持有OS防写句柄；活动Store reservation检查保持。RunSession input-binding 9/9 PASS（0.557s）；真实公共父GATE下immutable-input process 8/8 PASS（66.389s），含错误启动零子进程、大文件unbuffered hash、父子生命周期与故障drain；独立Store控制器死亡后源保护1/1 PASS（10.685s），见 `immutable-records-public-gate.log`、`immutable-records-controller-death.log`。Ruff、PS parse、diff PASS。CLOC 2.10 `523b1ca7→WORKTREE` total／production／tests code -101／-60／-41，unclassified=0，见 `immutable-session-retirement-cloc.log`。无商业native。
+
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 
 Agent 5 确认当前 Python 测试无 Prepared／SFI 活 import，runtime dependency 无缺失目标；旧名负例和历史 reader 均有效。上述10处 PS 断链已在本工作树修复并复验。其余实际阻塞按真实调用保留如下，不转为文档豁免：
