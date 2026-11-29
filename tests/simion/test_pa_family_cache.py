@@ -255,6 +255,7 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
 
     def test_managed_materialization_preserves_ledger_lease_and_source_state(self):
         from msplatform.execution import capacity_protection
+        from tests.test_support.capacity_protection_witness import write_lease
         artifacts = self.root/'managed-artifacts'
         artifacts.mkdir()
         cache = artifacts/'platform/simion/pa_family_cache'
@@ -265,8 +266,8 @@ class HistoricalPAFamilyCacheTests(unittest.TestCase):
         record_historical_object(artifacts, path=key_root, object_class='published_cache',
             bytes_count=sum(path.stat().st_size for path in key_root.rglob('*') if path.is_file()), status='ready',
             identity=published.generation_sha256, owner='historical-owner')
-        capacity_protection.create_capacity_protection_lease(artifacts, lease_id='history-consumer',
-            owner='history-consumer', ttl_seconds=300, protected_cache_keys=[published.cache_key])
+        write_lease(artifacts, lease_id='history-consumer',
+            owner='history-consumer', protected_cache_keys=[published.cache_key])
         ledger_before = capacity_ledger.load_capacity_ledger(artifacts)
         leases_before = capacity_protection.load_capacity_protection_leases(artifacts)
         transaction = published.transaction_directory/pa_family_cache.TRANSACTION_NAME

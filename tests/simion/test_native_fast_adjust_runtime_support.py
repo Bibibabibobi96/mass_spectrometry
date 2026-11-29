@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
     def test_governed_transaction_uses_guarded_private_copy_without_generation(self):
-        from msplatform.execution.capacity_protection import create_capacity_protection_lease
+        from tests.test_support.capacity_protection_witness import write_lease
         from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
         from msplatform.execution import capacity_ledger
 
@@ -51,7 +51,7 @@ class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
         # inventory, raw array and detached response may supply the copy.
         (sealed.scratch_directory/'field.pa1').chmod(stat.S_IWRITE)
         (sealed.scratch_directory/'field.pa1').unlink()
-        create_capacity_protection_lease(artifacts, lease_id="runtime-fixture", owner="runtime-fixture", ttl_seconds=300,
+        write_lease(artifacts, lease_id="runtime-fixture", owner="runtime-fixture",
             protected_cache_keys=[sealed.cache_key], protected_paths=[run])
         session = dict(role="artifact_workflow_capacity_session", status="active", artifact_root=str(artifacts),
             lease_id="runtime-fixture", owner="runtime-fixture", protected_paths=[str(run)])

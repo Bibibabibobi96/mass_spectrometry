@@ -1,6 +1,5 @@
 """Deployment policy identity and current Store admission/replay contracts."""
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -9,10 +8,9 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from msplatform.execution import capacity_policy, capacity_protection as protection
+from msplatform.execution import capacity_policy
 from msplatform.execution import owner
 from msplatform.execution.context import load_environment
-from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.io.manifest_records import file_record
 from tests.contracts import test_execution_runtime as runtime
 
@@ -92,24 +90,6 @@ class CapacityDeploymentTests(unittest.TestCase):
             before = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run_root.rglob("*") if p.is_file()}
             self.assertFalse(store.recover_run_publication(run))
             self.assertEqual(before, {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in run_root.rglob("*") if p.is_file()})
-
-    def test_refresh_preserves_strict_explicit_renewal_and_immutable_closure_deadline(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            initialize_capacity_ledger(root, objects=[])
-            started = datetime(2026, 1, 1, tzinfo=timezone.utc)
-            created = protection.create_capacity_protection_lease(root, lease_id="bounded", owner="clock", ttl_seconds=60,
-                protected_paths=[root / "protected"], closure_deadline_at_utc=(started + timedelta(seconds=60)).isoformat(), now=started)
-            before = Path(created["path"]).read_bytes()
-            with self.assertRaisesRegex(ValueError, "must extend its expiry"):
-                protection.renew_capacity_protection_lease(root, lease_id="bounded", owner="clock", ttl_seconds=60, now=started)
-            self.assertEqual(Path(created["path"]).read_bytes(), before)
-            refreshed = protection.refresh_capacity_protection_lease(root, lease_id="bounded", owner="clock", ttl_seconds=60, now=started)
-            self.assertEqual(refreshed["expires_at_utc"], created["expires_at_utc"])
-            self.assertEqual(refreshed["closure_deadline_at_utc"], created["closure_deadline_at_utc"])
-            with self.assertRaisesRegex(ValueError, "beyond its closure deadline"):
-                protection.refresh_capacity_protection_lease(root, lease_id="bounded", owner="clock", ttl_seconds=60, now=started + timedelta(seconds=1))
-            self.assertEqual(Path(created["path"]).read_bytes(), before)
 
     def test_owner_cold_import_excludes_retired_startup_and_maintenance(self):
         code = """

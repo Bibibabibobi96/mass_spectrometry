@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from msplatform.execution import capacity_ledger
 from tests.test_support.historical_capacity_witness import record_historical_object
-from msplatform.execution.capacity_protection import create_capacity_protection_lease
+from tests.test_support.capacity_protection_witness import write_lease
 from msplatform.execution.verify_artifact_layout import (
     legacy_identity,
     verify_cache,
@@ -521,8 +521,8 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             artifacts = Path(directory) / "artifacts"
             projects = artifacts / "projects"
             projects.mkdir(parents=True)
-            create_capacity_protection_lease(
-                artifacts, lease_id="layout", owner="test", ttl_seconds=60,
+            write_lease(
+                artifacts, lease_id="layout", owner="test",
                 protected_cache_keys=["a" * 64],
             )
 

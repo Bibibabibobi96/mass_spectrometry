@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
-from msplatform.execution.capacity_protection import create_capacity_protection_lease
+from tests.test_support.capacity_protection_witness import remove_lease, write_lease
 from msplatform.execution.retention import classify_file, file_record
 from msplatform.execution.solver_review_retirement import (
     LEGACY_INITIALIZATION_SUMMARY,
@@ -485,7 +485,6 @@ class SolverReviewRetirementTest(unittest.TestCase):
         return source, keeper, proof
 
     def _closed_diagnostic_fixture(self, suffix: str, *, with_completion: bool):
-        from msplatform.execution.capacity_protection import delete_capacity_protection_lease
         from tests.test_support.historical_capacity_witness import register_writing, seal_checkpoint
 
         run = self._run(
@@ -576,12 +575,12 @@ class SolverReviewRetirementTest(unittest.TestCase):
             "lease_id": lease_id,
             "source_protection_leases": [],
         }), encoding="utf-8")
-        create_capacity_protection_lease(
-            self.artifacts, lease_id=lease_id, ttl_seconds=600,
+        write_lease(
+            self.artifacts, lease_id=lease_id,
             owner="run-artifact-workflow:p:" + run.name,
             protected_paths=[run], committed_new_bytes=0,
         )
-        release_receipt = delete_capacity_protection_lease(self.artifacts, lease_id=lease_id)
+        release_receipt = remove_lease(self.artifacts, lease_id=lease_id)
         register_writing(self.artifacts, config_path)
         closure = seal_checkpoint(
             self.artifacts, config_path, owner="p", writing_stopped=True,
@@ -977,8 +976,8 @@ class SolverReviewRetirementTest(unittest.TestCase):
         with self.assertRaisesRegex(RetirementError, "evidence changed"):
             verify_retirement(self.target)
         manifest.write_bytes(original)
-        create_capacity_protection_lease(
-            self.artifacts, lease_id="stopped-consumer-reader", owner="test", ttl_seconds=3600,
+        write_lease(
+            self.artifacts, lease_id="stopped-consumer-reader", owner="test",
             protected_paths=[consumer],
         )
         with self.assertRaisesRegex(RetirementError, "active protection lease"):
@@ -1022,9 +1021,9 @@ class SolverReviewRetirementTest(unittest.TestCase):
         with self.assertRaisesRegex(RetirementError, "closed consumer evidence differs"):
             verify_retirement(self.target)
         usage_path.write_bytes(original_usage)
-        create_capacity_protection_lease(
+        write_lease(
             self.artifacts, lease_id="closed-diagnostic-reader", owner="test",
-            ttl_seconds=3600, protected_paths=[first],
+            protected_paths=[first],
         )
         with self.assertRaisesRegex(RetirementError, "active protection lease"):
             verify_retirement(self.target)
