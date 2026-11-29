@@ -429,7 +429,7 @@ with section_timing('historical_mass_analysis', sys.argv[2]):
     history_stage = root / 'installed_history_stage.json'
     history_ctx = history_context(workspace=history_workspace, python_executable=pathlib.Path(sys.executable),
         powershell_executable=pathlib.Path(history_fixture['powershell']), tools={},
-        host_state_path=pathlib.Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
+        host_state_path=pathlib.Path(history_fixture['host_state_path']),
         policy_path=history_resource('host_resource_policy.json'),
         execution_root=root / ('history-aliases-' + sys.argv[2]), stage_policy_path=history_stage)
     history_artifacts = history_store(root / ('history-store-' + sys.argv[2]))
@@ -6095,7 +6095,7 @@ print(json.dumps(dict(executable=sys.executable, cwd=str(root), distribution=dis
 
 
 class InstalledScientificCoreTests(unittest.TestCase):
-    def tof_workflow_probe_fixture(self) -> dict:
+    def tof_workflow_probe_fixture(self, root: Path) -> dict:
         """Explicit original scientific inputs and test-only deployment; no new oracle."""
         project = REPO_ROOT / "src/msplatform/components/single_reflection_oa_tof"
         experiments = project / "config/experiments"
@@ -6137,7 +6137,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
             analysis_hex=(project / "config/analysis_contract.json").read_bytes().hex(),
             receipt_hex=receipt.hex(), receipt_sha256=slope["historical_slope_receipt"]["sha256"].upper(), sources=sources,
             host_policy_hex=host_policy.hex(), host_policy_sha256=hashlib.sha256(host_policy).hexdigest(),
-            host_state_path=os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"], powershell=shutil.which("pwsh"))
+            host_state_path=os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", str(root / "tof-workflow-host.sqlite3")), powershell=shutil.which("pwsh"))
 
     @staticmethod
     def tof_acceptance_kernels_probe_fixture():
@@ -7088,7 +7088,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     expected_metrics=finite_length.evaluate_response(rows, derived, values["mode"]),
                     host_policy_hex=policy.hex(), host_policy_sha256=hashlib.sha256(policy).hexdigest(),
                     oracle_module_sha256=hashlib.sha256(Path(finite_length.__file__).read_bytes()).hexdigest(),
-                    host_state_path=os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"],
+                    host_state_path=os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", str(root / "rf-l1-host.sqlite3")),
                     powershell=shutil.which("pwsh"))
 
     def tof_budget_probe_fixture(self) -> dict:
@@ -7671,7 +7671,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             history_powershell = shutil.which('pwsh')
             self.assertIsNotNone(history_powershell, 'PowerShell 7 is required for the managed historical analysis')
             (root / 'installed_history_fixture.json').write_text(json.dumps(dict(
-                source=str(history_source), powershell=str(Path(history_powershell).resolve()))), encoding='utf-8')
+                source=str(history_source), powershell=str(Path(history_powershell).resolve()),
+                host_state_path=os.environ.get("MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH", str(root / "history-host.sqlite3")))), encoding='utf-8')
             history_limits = dict(wall_clock_seconds=120, transient_run_directory_bytes=268435456,
                 process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1,
                 compact_final_retained_bytes=67108864, automatic_retry_count=0)
@@ -8083,7 +8084,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                                               mr_stripe=self.stripe_probe_fixture(),
                                               mr_operating_pa=self.operating_pa_probe_fixture(),
                                               tof_acceptance_kernels=self.tof_acceptance_kernels_probe_fixture(),
-                                              tof_workflow=self.tof_workflow_probe_fixture(),
+                                              tof_workflow=self.tof_workflow_probe_fixture(root),
                                               native_path_powershell=shutil.which('pwsh'))), encoding='utf-8')
             probe_path = root / 'installed_scientific_probe.py'
             probe_path.write_text(INSTALLED_PROBE, encoding='utf-8')
