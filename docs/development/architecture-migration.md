@@ -632,6 +632,14 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 气体／公共接线可另选一个真实 saved-field RF–IP 或 IP–MR 小例覆盖 canonical N₂/HS1，不另跑独立 IP／RF–IP／IP–MR 全矩阵。双锥 SDS 因 N₂与0.364 nm绑定变化，应以显式非零压力小母群＋已有静电场做一次真实 Fly；目前只找到历史N100来源，没有现成小N作者，不能静默启动完整CFD+N100。最终顺序为固定SHA→双普通安装／Repository→真实小例→同版复用与逐粒子状态核对；C0五点残差已完成且不设新阈值，不优化收集率。当前未启动任何新 native，历史证据路径和完整边界见 Agent 27 只读回执。
 
+### C7 首轮完整 Repository 与在修候选
+
+`94dfd371` 首轮完整 Repository 实际运行5334.930s后FAIL；文档、文本字节、开发标准和Ruff等通过，失败覆盖machine-contracts四片、assembly合同／三分片、MR三分片、RF domain／quadrupole、host scheduler、static comparison、Dirichlet、IP与OA static。完整阶段状态、测试回执、skip和原日志索引见外部 `repository-final-94dfd371.json`（293619行，不能用局部绿灯改写此FAIL）。其中machine 01为425 tests、3 failures/11 errors，machine 02为606 tests、3 failures/10 errors，发现与回执对账一致；OA四个测试分片因static前置失败而BLOCKED，未冒充执行。
+
+额度中断只中断Agent，不改写上述测试终态；各worktree成果恢复后继续。主线已整合：`52e23e0e` scalar显式Store与detector原SHA／后续release迁移分解，`854df13f` OA static删除旧lifecycle_status并始终执行几何／同步检查，`bc5df4b9` OA–MR receipt显式Store root/asset claim和小清单身份、禁止PA payload重哈希，`c265d0b0` SIMION完整响应操作／manifest journal／当前源保护fixture，`3680b490` 装配独立host state与显式Store parent。主线复验：scalar+detector+OA static 16/16 PASS（21.863s），OA–MR 24/24 PASS（180.206s），SIMION plans+manifest+platform 86/86 PASS（36.196s）；装配19父测试／28记录在真实父GATE通过（94.717s）；`9cf29c91` 又闭合历史／ready guard五模块17父测试／27记录（179.676s），仅修重复Store关键字和父GATE接线。作者离仓wheel OA/MR探针覆盖CLI、wrong-Store、篡改、缺模块、PA禁读和目录不变。CLOC 2.10各提交均PASS，unclassified=0；上述合计tests code +193、production code +5（OA static -5与OA/MR +10），其他语言除OA static PowerShell外不变。最终同SHA Repository／双安装仍未通过或未完成。
+
+RF真实N1在 `6455b370` 首次到达gem2pa，PID57740、returncode1；GEM存在但canonical cwd约266字符，SIMION无法打开相对quad_monolithic.gem，Refine0/Fly false。证据根已迁Git外，生产cwd修复 `6dbb14f6` 复用公共执行alias、保持canonical IOB/manifest，软件4项通过；真实native复验和其余Repository失败仍在各owner线上，不宣称C7完成。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
