@@ -364,7 +364,7 @@ class RfFieldTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name=='nt' and shutil.which('pwsh'),'Windows process owner required')
     def test_real_owner_and_normal_reader_bind_original_inputs_through_second_reuse(self):
-        from msplatform.execution import owner,run_session,capacity_admission
+        from msplatform.execution import owner,run_session,capacity_policy
         from msplatform.storage import ArtifactStore
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path
@@ -373,7 +373,7 @@ class RfFieldTests(unittest.TestCase):
             root=Path(directory);store=ArtifactStore(root/'store')
             seeded=model_source(root/'seeded_inert_model')
             policy=root/'fixture_capacity.json'
-            policy.write_text(json.dumps(dict(capacity_admission._capacity_policy(),target_gib=1,minimum_free_gib=0)))
+            policy.write_text(json.dumps(dict(capacity_policy.load_capacity_policy(),target_gib=1,minimum_free_gib=0)))
             budget=root/'fixture_budget.json';budget.write_text('{"bytes":16777216}')
             retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert RF owner/reader external-input fixture; no native science')
             stage=root/'stages.json'

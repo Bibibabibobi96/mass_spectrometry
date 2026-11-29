@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

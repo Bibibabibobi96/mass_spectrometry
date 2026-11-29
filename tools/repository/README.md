@@ -410,24 +410,17 @@ writer/verifier同时扫描未列出的重型文件，防止通过漏报output�
 ### 容量准入与历史边界
 
 新参考链只由 `ArtifactStore.reserve/reservation_written/collect` 和 `msplatform gc` 管理预留、
-真实物理空闲、软水位与回收。`capacity_ledger.py`、`capacity_protection.py`及
-`reconcile_artifact_capacity.py`暂只服务尚未收敛的旧根，不为新 Store 建立第二套权威；
-旧 maintenance/apply、owner disposition 激活和 source-scratch GC 已删除。
+真实物理空闲、软水位与回收。`capacity_policy.py`只读取、校验并冻结部署策略；旧
+`capacity_admission.py`、`reconcile_artifact_capacity.py`、`capacity_maintenance.py`及第二套startup已删除。
+`capacity_ledger.py`、`capacity_protection.py`只承担历史证据与显式校准边界，不为新 Store 建立第二套权威。
+旧 maintenance/apply、owner disposition 激活、source-scratch GC、compact GC及backfill mutation均已删除。
 artifact布局检查接受既有精确台账文件并复用台账校验器；租约目录的decision lock是内核互斥所用的
 保留文件，不是JSON证据。其他未登记common文件仍拒绝。
-Workflow capacity sessions refresh active own/source leases under the same decision
-lock with `max(existing expiry, observed UTC now + TTL)`. Immediate or backward-clock
-refresh can retain the granted expiry while applying validated scope/commitment updates;
-it never revives an expired lease or changes its finite closure deadline. Owner,
-bootstrap/disposal and increase-admission checks remain mandatory. Explicit low-level
-`renew_capacity_protection_lease` still requires a strictly later expiry. Session refresh
-uses the separate lock-owning `refresh_capacity_protection_lease` entry into that same
-validated implementation; callers do not invent time or retry until the clock moves.
-Lease snapshot reads take the existing capacity decision lock across enumeration and
-validation, so they cannot observe an in-progress create, renewal, or deletion by
-the same protocol. Already-locked internal callers use the single unlocked parser;
-the lock is not reentrant. Malformed records still fail closed. A coherent snapshot
-alone does not make a later exclusivity check and transaction update atomic.
+历史 lease snapshot reads take the existing capacity decision lock across enumeration and
+validation, so they cannot observe an in-progress historical write by the same protocol.
+Already-locked internal callers use the single unlocked parser; the lock is not reentrant.
+Malformed records still fail closed. 当前新运行不创建、续期或删除这套旧容量租约，
+Store 使用自己的 reservation、claim 和 pin；历史快照不授权新的写入或删除。
 公共租约按解析后的路径身份比较保护范围，保留父／子覆盖和未创建子路径的保护；不改写已有租约路径表示或key保护。
 公共PA布局检查复用owner的只读事务校验入口，接受严格事务元数据及具名key锁；未完成的非空payload、
 build-scratch或未知文件仍不能作为干净缓存布局通过，不调用会修改台账的maintenance审计。
@@ -475,10 +468,9 @@ current GUI 收据的显式来源保护，但该投影不授权删除，也不�
 [`gui_source_protection.py`](gui_source_protection.py)统一从current GUI收据投影显式来源保护。
 该投影不新增保留类别，也不把收据存在解释为GUI验收已完成。
 
-台账只使用三类对象：`light_evidence`保留必要证据，`published_cache`保存公共可复用重型资产，
-`rebuildable_payload`保存可重建载荷。对象状态只使用`writing/ready/retirement_pending/retired`；pin必须说明理由，
-发布缓存必须绑定SHA-256代际。`writing`必须登记`owner/recovery_reason/review_deadline`，可列出消费者；到期后按下文startup规则判断：影响当前输入或使容量不可判定时失败关闭，无关对象保留占用并报告精确路径warning；
-不能自动删除，也不能无限期成为未知垃圾。完整台账不允许未分类对象。
+历史台账对象类别为`light_evidence`、`published_cache`和`rebuildable_payload`，状态为
+`writing/ready/retirement_pending/retired`；这些字段只用于严格读取既有证据和显式校准。
+`writing`的owner、recovery、review和consumer记录不得被解释为自动删除授权，当前Store不维护这套旧状态机。
 
 当前 ArtifactStore 在run／stage创建时登记容量与来源保护，终态retention完成后按实际保留文件和角色发布；
 旧PowerShell `New-RunPackage`、`CapacityLedgerLifecycleEnabled`和
@@ -490,24 +482,21 @@ current GUI 收据的显式来源保护，但该投影不授权删除，也不�
 maintenance，也不降低水位。旧 capacity session 字段只用于冻结收据；新运行不创建这套
 session/ledger writer，失败与释放事实由 Store reservation/claim 记录。
 
-旧根 startup 只查询磁盘空闲并读取台账、当前租约和活动承诺，不遍历artifact、run或缓存，不哈希PA、
-不做历史清理。历史发现只能显式调用一次性
+旧根 startup／maintenance 入口已删除。显式一次性历史校准仍使用
 `legacy_capacity_calibration.py --workspace-root <simulation_repo>`；`legacy_capacity_backfill.py`
-继续只承担历史发现与恢复，两者均不能作为新 Store 的准入或回收入口。
+只提供`--snapshot-published-pa-cache-keys`与`--audit-checkpoint-terminalization`两项只读操作，
+不接受plan/apply、pending resume、cache/run删除或租约mutation，也不能作为新Store的准入或回收入口。
 
 历史 owner disposition 只由显式校准器读取：复核授权身份、精确路径、字节数及代际/manifest绑定，
 不激活 disposition、不删除授权文档、不续做处置。历史 source `scratch/` 的收据同样只读；
-当前不再接受 retirement target，日常启动与 Store 均不扫描或清理这些旧范围。
+当前不再接受 retirement target，Store 不扫描或清理这些旧范围。
 
 已发布代际禁止原位修改；Refine、Fast Adjust和其他写操作只能使用独立工作副本。
 新 Store 只回收自身登记且合格的 cache，不读取上述旧 disposition 作为删除授权。
 
-失败PA事务若已无任何payload或scratch文件，可由其唯一[PA owner](../../src/msplatform/backends/simion/pa_family_cache.py)通过
-`advance-transaction --abandon-empty-transaction <request.json>`显式收尾：绑定owner、原事务SHA、inventory及
-失败producer证据，拒绝已有publication、实际pin、活动租约或消费者引用；任何残留载荷均保留并拒绝。
-事务真实转为`retired`，保留原事务全文、verification和失败原因；同路径容量对象按证据实际字节登记为
-`light_evidence/ready`。同请求可重放owner已落盘而台账未落盘的中断；`physical_bytes_removed=0`明确表示仅
-纠正失准占用，不能报告为物理释放，也不授权非空事务退休或删除。
+旧PA `advance-transaction`／`abandon-empty-transaction`写账入口已删除。历史事务、inventory、
+verification和失败证据按原字节只读认证；当前schema-3 PA family由Store `store-recover`／`store-collect`
+和公共claim/pin规则恢复或回收，不写旧容量台账。
 
 当前工作站的受管产物目标和物理空闲底线只由[`artifact_capacity_policy.json`](../../src/msplatform/execution/resources/artifact_capacity_policy.json)配置。前者允许原生 SIMION PA family 在
 旧代际完成等价验证前短期共存，后者仍为系统盘、求解器暂存和其他已登记工作流保留硬余量。该水位不授权
@@ -525,19 +514,15 @@ session/ledger writer，失败与释放事实由 Store reservation/claim 记录�
 
 `write_json_atomic(..., allow_nan=False)` lets scientific callers reject NaN and infinity through this same writer. Serialization failure preserves any existing destination and removes the temporary candidate; the existing default remains unchanged.
 
-增量台账由本入口及既有发布/删除/终态收尾入口维护，而不是新建第二套治理工具。台账最小记录为：
-`artifact_root`身份、对象路径/角色、字节数、不可变代际身份、状态、最后一次成功发布/删除收据、活动峰值承诺
-和待核对标记；旧根台账缺失或版本不符时只能显式校准，不自动启动维护。台账不能用
-文件大小或时间戳冒充内容验证，也不能在发布、删除或运行收尾之外自行推断外部写入；首次建立或发现不一致时
-才做一次完整扫描，之后按收据增量更新。
+历史台账的`artifact_root`、对象路径／角色、字节、代际、状态、收据与承诺字段只用于校准和
+证据解释；新Store运行不增量维护这套旧台账。显式校准必须核对完整库存，不能用文件大小或时间戳
+冒充内容身份，也不能从旧收据推断新的删除授权。
 
 ### 中断与旧身份
 
-`reconcile_interrupted_compact_runs.py --run-dir <exact-run>`提供单run plan/apply；只接受正规终态且
-manifest/summary一致的`failed`或`interrupted` compact run。apply必须持有共享`HostExecutionLease`；
-无关SIMION进程不再形成全机禁令。入口按规范化结构字段识别指向目标run内具体文件的活动消费者：被引用的
-重型文件逐项跳过并报告，指向保留轻量证据的引用不阻塞其他重载；只删除manifest未记录并由retention合同
-判为可重建的重型文件。checkpoint不能由该入口推断终态。
+旧`reconcile_interrupted_compact_runs.py`及其plan/apply、pending恢复和compact GC已删除。
+历史failed/interrupted run仍可由当前manifest／retention验证器只读核验；需要恢复时由所属Store workflow
+建立明确的当前恢复动作，不运行旧删除器，也不从checkpoint或终止标签推断可删文件。
 
 `artifact_identity_archive.py`只读解析已经完成的行政改名归档：它校验冻结的逐文件身份、归档包装、
 裁剪journal和唯一活动位置，并把旧manifest中的绝对路径按精确前缀映射到归档payload。仓库不再提供

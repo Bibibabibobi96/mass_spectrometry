@@ -739,7 +739,7 @@ class NormalOwnerTests(unittest.TestCase):
             action_record=file_record(Path(__file__), "required_evidence"), artifact_store=ArtifactStore(root / "store"))
 
     def _policy(self):
-        from msplatform.execution.capacity_admission import _capacity_policy
+        from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
         return dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
 
     @staticmethod
@@ -860,7 +860,7 @@ class NormalOwnerTests(unittest.TestCase):
                 arguments = self._arguments(root, action); arguments["expected_operation_ids"] = ["fixture"]
                 arguments["completion_api"] = lambda: native_completion
                 with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
-                     patch("msplatform.execution.capacity_admission._capacity_policy", return_value=self._policy()), \
+                     patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()), \
                      patch("msplatform.execution.run_session.run_observed_process") as launch:
                     with self.assertRaises(ValueError) as caught:
                         owner.run_managed_stage(context, **arguments)
@@ -886,7 +886,7 @@ class NormalOwnerTests(unittest.TestCase):
                     role="GATE", stage="software_tests", limits=None)
             arguments = self._arguments(root, action); arguments["expected_operation_ids"] = ["fixture"]
             with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
-                 patch("msplatform.execution.capacity_admission._capacity_policy", return_value=self._policy()), \
+                 patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()), \
                  patch("msplatform.execution.run_session.run_observed_process",
                        side_effect=ProcessExecutionError("AFTER_BRIDGE_UNKNOWN", receipt)):
                 with self.assertRaisesRegex(ProcessExecutionError, "AFTER_BRIDGE_UNKNOWN"):
@@ -910,7 +910,7 @@ class NormalOwnerTests(unittest.TestCase):
             arguments = self._arguments(root, unknown)
             policy = self._policy()
             with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
+                    "msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy):
                 with self.assertRaisesRegex(ValueError, "completion is unknown"):
                     owner.run_managed_stage(context, **arguments)
             with arguments['artifact_store']._db() as db:
@@ -970,7 +970,7 @@ class NormalOwnerTests(unittest.TestCase):
                     MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="",
                     MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(context.host_state_path))
                 with patch.dict(os.environ, private_environment), patch(
-                        "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
+                        "msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy):
                     if exit_code:
                         with self.assertRaisesRegex(ProcessExecutionError, "Observed process failed with exit 7"):
                             owner.run_managed_stage(context, **arguments)
@@ -1013,7 +1013,7 @@ class NormalOwnerTests(unittest.TestCase):
                     required_output_paths=[str(source)], retention_preserve_paths=[], manifest_extra_fields={})
             arguments = self._arguments(root, produce)
             arguments['retention'] = dict(policy_version=1, **{'class': 'solver_review'}, reason='source fixture')
-            with patch('msplatform.execution.capacity_admission._capacity_policy', return_value=self._policy()):
+            with patch('msplatform.execution.capacity_policy.load_capacity_policy', return_value=self._policy()):
                 producer = owner.run_managed_stage(context, **arguments)
                 producer_run = Path(producer['run_directory'])
                 source = file_record(producer_run/'results/source.csv', 'required_evidence')
@@ -1050,7 +1050,7 @@ class NormalOwnerTests(unittest.TestCase):
             arguments["use_short_execution_path"] = True
             policy = self._policy()
             with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
+                    "msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy):
                 producer = owner.run_managed_stage(context, **arguments)
                 producer_run = Path(producer["run_directory"])
                 payload = producer_run / "results/field.pa"
@@ -1094,7 +1094,7 @@ class NormalOwnerTests(unittest.TestCase):
             arguments["completion_api"] = lambda: SimpleNamespace(recoverable_batch_logs=lambda _root: set())
             policy = self._policy()
             with patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
+                    "msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy):
                 parent = owner.run_managed_stage(context, **arguments)
                 parent_root = Path(parent["run_directory"])
                 before = {path.name: path.read_bytes() for path in (parent_root / "results").glob("u*.json")}
@@ -1203,7 +1203,7 @@ class NormalOwnerTests(unittest.TestCase):
             arguments["completion_api"] = lambda: SimpleNamespace(recoverable_batch_logs=lambda _root: set())
             policy = self._policy()
             with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), patch(
-                    "msplatform.execution.capacity_admission._capacity_policy", return_value=policy), patch(
+                    "msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy), patch(
                     "msplatform.execution.run_session.run_observed_process",
                     side_effect=ProcessExecutionError("ORIGINAL_PROCESS_FAILURE", receipt)):
                 with self.assertRaisesRegex(ProcessExecutionError, "ORIGINAL_PROCESS_FAILURE"):

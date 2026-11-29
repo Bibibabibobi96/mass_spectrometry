@@ -17,7 +17,7 @@ from msplatform import cli
 from msplatform.backends.comsol import ei_model, model_execution, wehnelt_model
 from msplatform.backends.comsol.resources import native_resource_path
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
@@ -192,7 +192,7 @@ class EiModelTests(unittest.TestCase):
                         if failure:
                             raise ProcessExecutionError("inert native failure with actual exit seam", receipt)
                         return receipt
-                    with patch("msplatform.execution.capacity_admission._capacity_policy", return_value=owner_policy), \
+                    with patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=owner_policy), \
                          patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
                         if failure:
                             if registered_arguments is None:

@@ -675,7 +675,7 @@ ConvertTo-Json -Compress -InputObject $paths
         self.assertEqual(len(paths), len(set(paths)))
 
     def test_workspace_paths_owner_and_sources_keep_protocol_and_workflow_coverage(self):
-        module = "tests.contracts.test_run_artifact_workflow_sources"
+        module = "tests.contracts.test_execution_runtime"
         for path in ("src/msplatform/execution/resources/workspace_paths.py", "src/msplatform/execution/resources/workspace_paths.ps1"):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
@@ -2111,7 +2111,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
                     for parameter in ("SelectedTestModules", "ChangedTestModules")
                     for module in row["command"].get("parameters", {}).get(parameter, [])]
 
-        for filename in ("run_artifact_workflow.py", "__init__.py"):
+        for filename in ("__init__.py",):
             with self.subTest(fixture=filename):
                 request, _ = self.plan("-ChangedPath", "tests/contracts/test_support/" + filename)
                 for owner, modules in expected.items():

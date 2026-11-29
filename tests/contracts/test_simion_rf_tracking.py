@@ -206,7 +206,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
     def test_actual_owner_reader_original_family_guards_and_zero_survivor(self):
         from unittest.mock import patch
         from tests.contracts.test_simion_rf_fields import model_source,session_for,execute,store_scope
-        from msplatform.execution import owner,run_session,capacity_admission
+        from msplatform.execution import owner,run_session,capacity_policy
         from msplatform.execution.context import ExecutionContext
         from msplatform.backends.simion import track
         from msplatform.results.artifacts import open_artifact
@@ -217,7 +217,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             with store_scope(root):
                 field_result=execute(fields,seed,dict(refine_policy='vendor_default'))
             field_product=field_result['manifest_extra_fields']['products']['fields']
-            policy=root/'capacity.json';policy.write_text(json.dumps(dict(capacity_admission._capacity_policy(),target_gib=1,minimum_free_gib=0)))
+            policy=root/'capacity.json';policy.write_text(json.dumps(dict(capacity_policy.load_capacity_policy(),target_gib=1,minimum_free_gib=0)))
             budget=root/'budget.json';budget.write_text('{"bytes":16777216}')
             retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert RF tracking owner and reader regression; no native science')
             stage=root/'stage.json';stage.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=dict(track=dict(

@@ -19,7 +19,7 @@ def prepare_inert_field(root, model, compiled):
         _domain_labels,
         plan_rf_fields,
     )
-    from msplatform.execution import owner, capacity_admission
+    from msplatform.execution import owner, capacity_policy
     from msplatform.storage.store import ArtifactStore
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.resources import resource_path
@@ -117,7 +117,7 @@ def prepare_inert_field(root, model, compiled):
     policy.write_text(
         json.dumps(
             dict(
-                capacity_admission._capacity_policy(), target_gib=1, minimum_free_gib=0
+                capacity_policy.load_capacity_policy(), target_gib=1, minimum_free_gib=0
             )
         )
     )

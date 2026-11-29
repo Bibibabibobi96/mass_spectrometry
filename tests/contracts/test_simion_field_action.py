@@ -23,7 +23,7 @@ from msplatform.backends.simion.field_closure import load_field_model, load_refl
 from msplatform.backends.simion.resources import structural_seed_path
 from msplatform.execution import owner
 from msplatform.results.artifacts import open_artifact
-from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
@@ -201,7 +201,7 @@ class FieldActionTests(unittest.TestCase):
                             failure.add_note('INERT_STDERR='+path.read_text(encoding='utf-8'))
                         raise
             with patch.dict(os.environ, environment), patch(
-                    'msplatform.execution.capacity_admission._capacity_policy', return_value=policy), patch.object(
+                    'msplatform.execution.capacity_policy.load_capacity_policy', return_value=policy), patch.object(
                     RunSession, 'run_process', new=inert_transport):
                 case = 'model'
                 with measured_boundary(case, "run_managed_stage") as timing:

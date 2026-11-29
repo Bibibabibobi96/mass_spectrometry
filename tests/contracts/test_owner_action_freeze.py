@@ -39,7 +39,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.helper = fixture.NormalOwnerTests()
         self.context = self.helper._context(self.root)
-        self.policy = patch('msplatform.execution.capacity_admission._capacity_policy', return_value=self.helper._policy())
+        self.policy = patch('msplatform.execution.capacity_policy.load_capacity_policy', return_value=self.helper._policy())
         self.policy.start()
         self.addCleanup(self.policy.stop)
 

@@ -2828,7 +2828,7 @@ assert pathlib.Path(recording_module.__file__).resolve().is_relative_to(pathlib.
 from unittest.mock import patch as admission_patch
 from msplatform.execution.context import ExecutionContext as AdmissionContext
 from msplatform.execution.resources import resource_path as admission_resource
-from msplatform.execution.capacity_admission import _capacity_policy as admission_capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as admission_capacity_policy
 admission_root = root / ('historical-analysis-store-' + sys.argv[2])
 admission_policy = admission_root / 'capacity.json'
 admission_root.mkdir()
@@ -4762,7 +4762,7 @@ from msplatform.workflows.rf_mass_filter import finite_length as rf_l1
 from msplatform.components.rf_multipole import finite_length_transport as rf_l1_kernel
 from msplatform.execution.context import load_environment as rf_l1_load_environment
 from msplatform.execution.capacity_protection import load_capacity_protection_leases as rf_l1_capacity
-from msplatform.execution.capacity_admission import capture_capacity_policy as rf_l1_capture_capacity
+from msplatform.execution.capacity_policy import capture_capacity_policy as rf_l1_capture_capacity
 from msplatform.execution.completion import no_particle_batch_completion_api as rf_l1_completion
 import msplatform.execution.owner as rf_l1_owner
 assert not hasattr(rf_l1_owner, 'resume_finalization')

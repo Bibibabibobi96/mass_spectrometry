@@ -46,7 +46,7 @@ def retained_owner_directory():
 
 def make_context(root: Path):
     """Use the real owner and shared host admission for task-owned evidence."""
-    from msplatform.execution import capacity_admission
+    from msplatform.execution import capacity_policy
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
@@ -54,7 +54,7 @@ def make_context(root: Path):
     root.mkdir(parents=True, exist_ok=True)
     policy = root / "capacity.json"
     policy.write_text(
-        json.dumps(dict(capacity_admission._capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding="utf-8"
+        json.dumps(dict(capacity_policy.load_capacity_policy(), target_gib=1, minimum_free_gib=0)), encoding="utf-8"
     )
     budget = root / "budget.json"
     budget.write_text('{"bytes":16777216}', encoding="utf-8")

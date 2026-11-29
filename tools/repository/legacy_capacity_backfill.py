@@ -187,7 +187,7 @@ def audit_checkpoint_terminalization(root: Path) -> dict[str, Any]:
             continue
         findings.append({"run_path": str(run_dir), "summary_status": summary_status,
             "manifest_status": manifest_status, "status": "explicit_terminalization_required",
-            "terminalization_entrypoint": "Write-VerifiedRunManifest/Write-TerminalRunRecord",
+            "terminalization_entrypoint": "Write-VerifiedRunManifest",
             "reason": "terminal summary is diagnostic only; inspect the actual run, outputs, references, and provenance before verified manifest terminalization"})
     return {"schema_version": 1, "role": "artifact_checkpoint_terminalization_audit",
         "artifact_root": str(root), "finding_count": len(findings), "findings": findings}

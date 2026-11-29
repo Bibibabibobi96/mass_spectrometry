@@ -406,7 +406,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             imports = (
                 "from msplatform.workflows.oa_candidate import run_candidate_workflow; "
                 "from msplatform.backends.simion import simion_component_pa_plan; "
-                "from msplatform.execution import reconcile_artifact_capacity, verify_artifact_layout, capacity_ledger, solver_review_retirement; "
+                "from msplatform.execution import capacity_policy, verify_artifact_layout, capacity_ledger, solver_review_retirement; "
                 "solver_review_retirement._assert_runtime_retirement_unprotected(Path.cwd()/'empty-artifacts', Path.cwd()/'empty-artifacts/run'); "
                 "from msplatform.backends.simion import accelerator_renderer; "
                 "assert Path(accelerator_renderer.__file__).resolve()==source_root/'src/msplatform/backends/simion/accelerator_renderer.py'; "

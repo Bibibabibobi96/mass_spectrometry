@@ -1074,7 +1074,8 @@ class PlatformApiTests(unittest.TestCase):
         from msplatform.execution import owner
         from msplatform.execution.stage_policy import read_stage_policy
         from msplatform.io.manifest_records import file_record
-        from msplatform.execution.capacity_admission import _capacity_policy
+        from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
+        from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             path, document, _ = deployment_fixture(base)
@@ -1085,8 +1086,9 @@ class PlatformApiTests(unittest.TestCase):
                 overrides=dict(export_cad=dict(limits=dict(wall_clock_seconds=900))))
             stage, authority = read_stage_policy(context, "export_cad")
             policy = dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
-            with patch("msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
+            with patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=policy):
                 result = owner.run_managed_stage(context,
+                    artifact_store=ArtifactStore(base / "store"),
                     descriptor=dict(project="instrument_assembly", mode="geometry", software=[]),
                     run_id="20261109_120000__build__python__deployment", payload=dict(stage_policy=stage),
                     committed_new_bytes=1048576, commitment_inputs=[authority],

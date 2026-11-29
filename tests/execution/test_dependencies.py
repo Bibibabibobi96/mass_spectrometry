@@ -680,7 +680,7 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             self.assertEqual(frozen.returncode, 0, frozen.stdout + frozen.stderr)
             selected = load(run / "inputs/code_inventory.json")["dependencies"]
-            self.assertIn("src/msplatform/execution/reconcile_artifact_capacity.py",
+            self.assertIn("src/msplatform/execution/capacity_policy.py",
                           {row["source_repo_path"] for row in selected})
             snapshot = run / "inputs/runtime_snapshot"
             environment = snapshot_environment(snapshot)

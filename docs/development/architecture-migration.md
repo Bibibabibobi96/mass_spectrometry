@@ -734,8 +734,9 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 
 新根只由 `ArtifactStore.reserve/claims/pins/retention/collect` 与 `msplatform gc` 管理容量和回收。
 物理准入、软水位、合法回收、claim/pin/必要证据保护、C0未启动失败及remaining语义不变。
-`capacity_ledger.py`、`capacity_protection.py`、`run_capacity_lifecycle.py`和旧根startup/session
-暂供在途owner整合与历史解释，最终主线仍须统一收敛；Store不得接管或清理旧研究根。
+`run_capacity_lifecycle.py`、旧根startup/session、旧lease CLI／compact GC与backfill mutation随后已删除；
+`capacity_ledger.py`／`capacity_protection.py`仅在历史读取与显式校准所需范围内保留，剩余writer另行逐项收敛。
+Store不得接管或清理旧研究根。
 
 `513bff46`／主线 `1ca6b1fc` 的作者保留范围回归151项（48.604s）与Store accounting 5项（23.134s）均PASS，公共run-artifact-support与host-execution-lease脚本PASS；其旧基点完整Changed为6 PASS／4 FAIL／16 BLOCKED，实际2273项中19 FAIL、65 ERROR、15 SKIP（3091.107s），不能作为本主线通过证据，失败详情保留于 `C:/Users/Liao/mass_spectrometry/artifacts/batch-c-r2-capacity-retirement-20261129/`。主线合并保留4项独立capacity-protection只读测试与GUI source-run保护，不恢复已删除的writer测试。
 
@@ -750,6 +751,8 @@ source-scratch GC 或 SIMION 第二维护 CLI。历史校准器保留唯一必�
 `523b1ca7` 后删除 Store 路径从不生成的 `immutable_input_session` 旧容量租约凭据、`RunSession._holder_start_ticks`、进程请求/Python校验及PowerShell holder／capacity-lease分支。当前 `immutable_input_records` 仍逐文件验证并由父子进程实际持有OS防写句柄；活动Store reservation检查保持。RunSession input-binding 9/9 PASS（0.557s）；真实公共父GATE下immutable-input process 8/8 PASS（66.389s），含错误启动零子进程、大文件unbuffered hash、父子生命周期与故障drain；独立Store控制器死亡后源保护1/1 PASS（10.685s），见 `immutable-records-public-gate.log`、`immutable-records-controller-death.log`。Ruff、PS parse、diff PASS。CLOC 2.10 `523b1ca7→WORKTREE` total／production／tests code -101／-60／-41，unclassified=0，见 `immutable-session-retirement-cloc.log`。无商业native。
 
 `73521f10`／主线 `5a934b40` 删除无生产消费者的 `capacity_ledger.approve_published_cache_retirement` 及 `capacity_maintenance` 再导出；保留历史disposition/owner/pin/consumer/inventory只读解释、显式校准和当前Store回收。fresh-interpreter合同改用公共ledger查询。主线ledger／shared／protection／cross-root／historical reader／完整calibration／solver-review／PA共109/109 PASS（17.310s），见 `ledger-retirement-main-5a934b40.log`；作者文档StructureOnly、Ruff、diff PASS。CLOC 2.10 `733b3e9a→73521f10` total／production／tests code -118／-76／-42，unclassified=0。无商业native。
+
+`2189666d`／主线 `2af4e977` 新建纯 `capacity_policy` 承接load/validate/capture，owner显式消费；旧 `capacity_admission`、`reconcile_artifact_capacity`、`capacity_maintenance` 删除，一次性v2→v3纯转换归显式calibration。`c898987b`／主线 `72e2332f` 将backfill收敛为PA-key snapshot、checkpoint终态审计和小型历史receipt读取，删除plan/apply、cache/run/compact删除、pending resume、租约mutation、旧lease CLI/maintenance及无调用者alias writer。作者分别91项与51项通过。主线联合227项首轮224 PASS、3个旧路由FAIL；删除不存在的run-artifact-workflow路由期待并改验当前Store消费者后，2个所属方法／3个子例PASS（29.706s），227个唯一用例闭合，见 `policy-backfill-integration-72e2332f.log`、`changed-route-fixture-repair.log`。策略消费36项首轮有3个旧无Store夹具失败及1个既有skip；普通worker与alias分别复验PASS（含alias 155.783s），tracking控制协议修复另记，不提前宣称该组全绿。CLOC 2.10：A段total/production/tests code -851/-872/+21，B段-1891/-1630/-261，主线整合修正代码delta 0；均无商业native。
 
 ### C0 最终剩余 owner 独立审计（WORKTREE，未闭合）
 

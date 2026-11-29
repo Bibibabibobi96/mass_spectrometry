@@ -20,7 +20,7 @@ from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
 from msplatform.backends.simion.resources import native_resource_path
 from msplatform.execution import owner
-from msplatform.execution.capacity_admission import _capacity_policy
+from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads
@@ -28,6 +28,7 @@ from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.io.file_identity import file_sha256
+from msplatform.storage import ArtifactStore
 
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
 
@@ -281,6 +282,8 @@ class DownstreamWorkerTests(unittest.TestCase):
         actual_owner = owner.run_managed_stage
         observations = []
         def managed(*args, **options):
+            if getattr(options['action'], '_alias_observed', False):
+                return actual_owner(*args, **options)
             original_action = options['action']
             def action(session):
                 alias = session.run_dir
@@ -302,16 +305,17 @@ class DownstreamWorkerTests(unittest.TestCase):
                 report = json.loads(Path(parameters['receipt_path']).read_text(encoding='utf-8'))
                 self.assertEqual(report['request']['path'], str(request_path))
                 self.assertEqual(report['native_count'], 5 + len(next(row for row in report['assets'] if row['role'] == 'reflectron')['response_records']))
-                observations.append(dict(alias=str(alias), canonical=str(canonical),
+                observations.append(dict(run_id=session.run_id, alias=str(alias), canonical=str(canonical),
                     request_record=report['request'], working_directory=str(work),
                     worker_native_observations=report['native_operations']))
                 return result
+            action._alias_observed = True
             options.update(action=action, use_short_execution_path=True)
             return actual_owner(*args, **options)
         with patch.object(owner, 'run_managed_stage', side_effect=managed):
             # Reuse all original scientific/protocol/source-byte/release assertions.
             self.test_actual_worker_uses_owned_raw_surface_closure_and_one_outer_release()
-        self.assertEqual(len(observations), 1)
+        self.assertEqual(len(observations), 1, observations)
         self.assertFalse(Path(observations[0]['alias']).exists())
         print('INERT_DOWNSTREAM_ALIAS_PROOF='+json.dumps(observations, ensure_ascii=True), flush=True)
 
@@ -444,9 +448,10 @@ class DownstreamWorkerTests(unittest.TestCase):
                 MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='', MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(context.host_state_path))
             policy = dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
             with patch.dict(os.environ, private), patch(
-                    'msplatform.execution.capacity_admission._capacity_policy', return_value=policy), patch.object(
+                    'msplatform.execution.capacity_policy.load_capacity_policy', return_value=policy), patch.object(
                     RunSession, 'run_process', new=inert_transport):
                 result = owner.run_managed_stage(context,
+                    artifact_store=ArtifactStore(root/'store'),
                     descriptor=dict(project='instrument_assembly', mode='inert_downstream', software=[]),
                     run_id='20261104_120000__test__python__downstream-worker', payload={}, committed_new_bytes=10485760,
                     commitment_inputs=[file_record(budget, 'required_evidence')],
