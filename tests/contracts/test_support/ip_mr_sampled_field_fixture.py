@@ -22,7 +22,7 @@ from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.backends.simion.resources import structural_seed_path
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
 from msplatform.components.catalog import resolve_component
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import file_record
@@ -107,7 +107,11 @@ def sample(case,name,request):
     source_data=dict(projection=case.projection,request=request,geometry_validation={'position_mm':1e-6},
         reopen_geometry={'vacuum_domains':[1]},reopen_solution={'solution':sf.SOLUTION},model=b'INERT_NOT_MPH')
     meta=dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=sf.SOLUTION)
-    source=case.publish('solution-'+name,'field_solution',source_data,meta)
+    prepared=case.publish('prepared-'+name,'prepared_model',{},
+        dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=case.geometry),
+        linked={'geometry_manifest':case.geometry['manifest']})
+    meta['stationary_source']={'reference':prepared,'kind':'prepared_model'}
+    source=case.publish('solution-'+name,'field_solution',source_data,meta,linked={'prepared_manifest':prepared['manifest']})
     artifact=open_artifact(source,expected_kind='field_solution')
     grid=dict(frame_id=case.projection['assembly_frame_id'],origin_mm=[-400.]*3,pitch_mm=[500.]*3,dimensions=[3]*3,
               block_points=4,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=27,maximum_mm=[600.]*3,coordinate_sanity_mm=1e-6)
@@ -120,7 +124,7 @@ def sample(case,name,request):
         coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
     data=dict(projection=case.projection,grid=grid,request=request,reopen_solution={'solution':sf.SOLUTION},
         geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=pa,field_valid=valid)
-    return case.publish(name,'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=grid['frame_id']),
+    return case.publish(name,'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=grid['frame_id'],field_solution_product_id='solution'),
         linked={'field_solution_manifest':source['manifest'],'field_solution_model':artifact.data_records['model']})
 
 
@@ -193,19 +197,22 @@ def build_sampled_field_fixture(root):
     evidence=_priority_records(root,assembly,compiled)
     plan=plan_geometry_build(compiled,run_directory=root/'geometry-plan',seed_record=file_record(structural_seed_path(4)),native_path_resource=root/'native_run_path.lua')
     ids=tuple(op['operation_id'] for op in plan.operations)
-    result=run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='geometry_only',software=[]),run_id='20261114_000100__test__python__collision-geometry',payload={'action':'fixture_geometry'},committed_new_bytes=16777216,commitment_inputs=[budget],retention=retention,expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(geometry_action,compiled=compiled),action_record=file_record(pathlib.Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
-    geometry_ref={'manifest':result['manifest'],'product_id':'geometry'}
-    result=run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='prepared_model',software=[]),run_id='20261114_000101__test__python__collision-model',payload={'action':'prepare_model','geometry':geometry_ref},committed_new_bytes=16777216,commitment_inputs=[budget],retention=retention,expected_operation_ids=(),operation_dependencies={},action=partial(model_action,model=model,geometry_reference=geometry_ref),action_record=file_record(pathlib.Path(__file__),'required_evidence'),source_references=[{'manifest_record':geometry_ref['manifest']}],completion_api=no_particle_batch_completion_api)
-    model_ref={'manifest':result['manifest'],'product_id':'model'}
-    snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
-    projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
-    scalar=RegisteredScalar(methodName='runTest');scalar.context=context;scalar.budget=budget;scalar.retention=retention;scalar.snapshot=snapshot;scalar.projection=projection
-    comsol_geometry=scalar.make_geometry();operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
-    bases=project_ip_mr_scalar_basis(model,assembly=assembly,projection=projection,operator=operator)
-    vectors={'carrier':bases['carrier'],'rf_reference':bases['rf_reference']['request']};vectors.update({'ip_'+str(x['schedule_index']):x['request'] for x in bases['ip_unit_volt']})
-    samples={name:sample(scalar,name,request) for name,request in vectors.items()};selection=dict(geometry_artifact=comsol_geometry,operator=operator,samples=samples)
-    prepared=prepare_ip_mr_field_inputs(model_ref,scalar_field_basis=selection,priority_evidence=evidence,output_directory=root/'preflight')
-    yield dict(context=context,budget=budget,retention=retention,model_reference=model_ref,scalar_field_basis=selection,priority_evidence=evidence,expected_operation_ids=prepared['expected_operation_ids'],prepared=prepared,stage_policy_path=context.stage_policy_path)
+    from msplatform.storage import ArtifactStore
+    store=ArtifactStore(root/'store')
+    with standalone_native_store(store,task_key='ip-mr-sampled-fixture',budget=268435456):
+     result=run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='geometry_only',software=[]),run_id='20261114_000100__test__python__collision-geometry',payload={'action':'fixture_geometry'},committed_new_bytes=16777216,commitment_inputs=[budget],retention=retention,expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(geometry_action,compiled=compiled),action_record=file_record(pathlib.Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+     geometry_ref={'manifest':result['manifest'],'product_id':'geometry'}
+     result=run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='prepared_model',software=[]),run_id='20261114_000101__test__python__collision-model',payload={'action':'prepare_model','geometry':geometry_ref},committed_new_bytes=16777216,commitment_inputs=[budget],retention=retention,expected_operation_ids=(),operation_dependencies={},action=partial(model_action,model=model,geometry_reference=geometry_ref),action_record=file_record(pathlib.Path(__file__),'required_evidence'),source_references=[{'manifest_record':geometry_ref['manifest']}],completion_api=no_particle_batch_completion_api)
+     model_ref={'manifest':result['manifest'],'product_id':'model'}
+     snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
+     projection=project_assembly_geometry(snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
+     scalar=RegisteredScalar(methodName='runTest');scalar.context=context;scalar.budget=budget;scalar.retention=retention;scalar.snapshot=snapshot;scalar.projection=projection
+     comsol_geometry=scalar.make_geometry();scalar.geometry=comsol_geometry;operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
+     bases=project_ip_mr_scalar_basis(model,assembly=assembly,projection=projection,operator=operator)
+     vectors={'carrier':bases['carrier'],'rf_reference':bases['rf_reference']['request']};vectors.update({'ip_'+str(x['schedule_index']):x['request'] for x in bases['ip_unit_volt']})
+     samples={name:sample(scalar,name,request) for name,request in vectors.items()};selection=dict(geometry_artifact=comsol_geometry,operator=operator,samples=samples)
+     prepared=prepare_ip_mr_field_inputs(model_ref,scalar_field_basis=selection,priority_evidence=evidence,output_directory=root/'preflight')
+    yield dict(context=context,budget=budget,retention=retention,model_reference=model_ref,scalar_field_basis=selection,priority_evidence=evidence,expected_operation_ids=prepared['expected_operation_ids'],prepared=prepared,stage_policy_path=context.stage_policy_path,artifact_store=store)
 
 
 @contextmanager

@@ -58,41 +58,46 @@ class MultiIpPublicFieldTests(unittest.TestCase):
    for stage in ('build_geometry','prepare_model','solve_fields'):
     policy['stages'][stage]=copy.deepcopy(policy['stages']['track']);policy['stages'][stage]['limits']['transient_run_directory_bytes']=1073741824;policy['stages'][stage]['limits']['compact_final_retained_bytes']=1073741824
    policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=1073741824;context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
-   fixture=scalar_fixture.SfiScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
-   fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
-   geometry=fixture.make_geometry();samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
-   grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[10.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[28.,0.,15.],coordinate_sanity_mm=1e-6)
-   header=PaHeader(-2,1,10000.,5,5,5,1<<28,10.,100.,6.).pack();zero=header+bytes(1000);valid=header+struct.pack('<125d',*([1.]*125))
-   for index,key in enumerate(groups):
-    request=validate_request(projection,dict(group_voltages=[dict(instance_id=i,electrode_group_id=k,voltage_v=float((i,k)==key)) for i,k in groups],**operator))
-    data=dict(projection=projection,request=request,geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},reopen_solution={'solution':scalar_fixture.SOLUTION},model=b'inert fixture model')
-    solution=fixture.publish('multi-solution-'+str(index),'field_solution',data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=scalar_fixture.SOLUTION));source=open_artifact(solution,expected_kind='field_solution')
-    report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=125,invalid_count=0,solution_readback=scalar_fixture.SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
-    data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
-    ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
-    samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
-   original=RunSession.run_process;calls=[];field_guards=[];tracking_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
-   inert=make_inert(self,compiled,original,calls,field_guards,tracking_guards,fail_verify,live_refs,live_checks,directory,context)
-   with patch.object(RunSession,'run_process',new=inert):
-    built=operations.build_geometry(compiled,context=context)
-    wrong=copy.deepcopy(drive);wrong['ip_schedules']['renamed_second']['clock']['authority_sha256']='0'*64
-    with patch('msplatform.execution.owner.run_managed_stage') as blocked:
-     with self.assertRaises(ValueError):operations.prepare_model(built,drive=wrong,physics=RF_PHYSICS,context=context)
-     blocked.assert_not_called()
-    model=operations.prepare_model(built,drive=drive,physics=RF_PHYSICS,context=context)
-    manifest=json.loads(Path(model.reference['manifest']['path']).read_text(encoding='utf8'))
-    self.assertIn('model_source_native_drive.lua',manifest['inputs'])
-    specs=[v for k,v in manifest['inputs'].items() if k.startswith('model_spec_')]
-    self.assertTrue(any('native_drive' in Path(v['path']).read_text(encoding='utf8') for v in specs))
-    missing=dict(list(samples.items())[1:])
-    with patch('msplatform.execution.owner.run_managed_stage') as blocked:
-     with self.assertRaisesRegex(ValueError,'span'):operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=missing))
-     blocked.assert_not_called()
-    field=operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples))
-    admitted=admit_neutral_sampled_tracking_fields(field.reference)
-    self.assertEqual(set(admitted['basis']['bases']),set(samples));self.assertEqual(len(admitted['model'].document['native_drive_rows']),30)
-    self.assertEqual(set(admitted['model'].document['drive']['ip_schedules']),{'ion_processor','renamed_second'})
-    self.assertEqual(admitted['model'].document['drive']['ip_schedules']['renamed_second']['baseline']['schedule']['capture_end_us'],1510)
+   from msplatform.execution.owner import standalone_native_store
+   from msplatform.storage import ArtifactStore
+   store=ArtifactStore(Path(directory)/'store')
+   with standalone_native_store(store,task_key='neutral-multi-ip-fixture',budget=2*1024**3):
+    fixture=scalar_fixture.SfiScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
+    fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
+    geometry=fixture.make_geometry();samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
+    grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[10.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[28.,0.,15.],coordinate_sanity_mm=1e-6)
+    header=PaHeader(-2,1,10000.,5,5,5,1<<28,10.,100.,6.).pack();zero=header+bytes(1000);valid=header+struct.pack('<125d',*([1.]*125))
+    for index,key in enumerate(groups):
+     request=validate_request(projection,dict(group_voltages=[dict(instance_id=i,electrode_group_id=k,voltage_v=float((i,k)==key)) for i,k in groups],**operator))
+     data=dict(projection=projection,request=request,geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},reopen_solution={'solution':scalar_fixture.SOLUTION},model=b'inert fixture model')
+     prepared=fixture.publish('multi-prepared-'+str(index),'prepared_model',{},dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=geometry),linked={'geometry_manifest':geometry['manifest']})
+     solution=fixture.publish('multi-solution-'+str(index),'field_solution',data,dict(backend='comsol',scope='single_stationary_workpoint',field_status='solved',native_reopen_verified=True,solution=scalar_fixture.SOLUTION,stationary_source={'reference':prepared,'kind':'prepared_model'}),linked={'prepared_manifest':prepared['manifest']});source=open_artifact(solution,expected_kind='field_solution')
+     report=dict(status='success',scope='assembly_world_scalar_samples',field_qualification=False,compute_calls=0,filled_conductor_count=0,coordinate_mapping='world_identity',model_path=str(source.data_path('model')),vacuum_domains=[1],fem_valid=125,invalid_count=0,solution_readback=scalar_fixture.SOLUTION,coordinate_witness={'status':'insufficient','index':0,'requested_mm':[],'actual_mm':[],'geometry_length_unit':'mm'},**grid)
+     data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
+     ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
+     samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
+    original=RunSession.run_process;calls=[];field_guards=[];tracking_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
+    inert=make_inert(self,compiled,original,calls,field_guards,tracking_guards,fail_verify,live_refs,live_checks,directory,context)
+    with patch.object(RunSession,'run_process',new=inert):
+     built=operations.build_geometry(compiled,context=context)
+     wrong=copy.deepcopy(drive);wrong['ip_schedules']['renamed_second']['clock']['authority_sha256']='0'*64
+     with patch('msplatform.execution.owner.run_managed_stage') as blocked:
+      with self.assertRaises(ValueError):operations.prepare_model(built,drive=wrong,physics=RF_PHYSICS,context=context)
+      blocked.assert_not_called()
+     model=operations.prepare_model(built,drive=drive,physics=RF_PHYSICS,context=context)
+     manifest=json.loads(Path(model.reference['manifest']['path']).read_text(encoding='utf8'))
+     self.assertIn('model_source_native_drive.lua',manifest['inputs'])
+     specs=[v for k,v in manifest['inputs'].items() if k.startswith('model_spec_')]
+     self.assertTrue(any('native_drive' in Path(v['path']).read_text(encoding='utf8') for v in specs))
+     missing=dict(list(samples.items())[1:])
+     with patch('msplatform.execution.owner.run_managed_stage') as blocked:
+      with self.assertRaisesRegex(ValueError,'span'):operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=missing))
+      blocked.assert_not_called()
+     field=operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples))
+     admitted=admit_neutral_sampled_tracking_fields(field.reference)
+     self.assertEqual(set(admitted['basis']['bases']),set(samples));self.assertEqual(len(admitted['model'].document['native_drive_rows']),30)
+     self.assertEqual(set(admitted['model'].document['drive']['ip_schedules']),{'ion_processor','renamed_second'})
+     self.assertEqual(admitted['model'].document['drive']['ip_schedules']['renamed_second']['baseline']['schedule']['capture_end_us'],1510)
    self.assertEqual(len(field_guards),6)
    from msplatform.execution.capacity_protection import load_capacity_protection_leases
    self.assertEqual(load_capacity_protection_leases(context.workspace/'artifacts')['audit'],[])

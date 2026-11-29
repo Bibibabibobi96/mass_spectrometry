@@ -65,7 +65,9 @@ class PublicIpMrRecipeTests(unittest.TestCase):
             limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,
                 minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
             with fixture.inert_native_leaf(observed):
-                result=run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),
+                from msplatform.execution.owner import standalone_native_store
+                with standalone_native_store(selected['artifact_store'],task_key='public-ip-mr-fields',budget=16777216):
+                    result=run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),
                     run_id='20261114_000102__test__python__public-ip-mr-fields',
                     payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,
                     commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,
@@ -133,7 +135,7 @@ sha256 = "{hashlib.sha256(hbytes).hexdigest()}"
 '''
             (root/'recipe.toml').write_text(toml,encoding='utf8')
             recipe=load_recipe(root/'recipe.toml').to_dict()
-            result=preflight_native(recipe,context=selected['context'])
+            result=preflight_native(recipe,context=selected['context'],artifact_store=selected['artifact_store'])
             self.assertTrue(result['implemented']);self.assertFalse(result['native_verified'])
 
 

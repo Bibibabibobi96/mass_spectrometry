@@ -13,7 +13,7 @@ from tests.contracts import test_execution_runtime as execution_fixture
 from msplatform.backends.comsol import assembly_field_solution, native_execution
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record, verify_record
@@ -21,7 +21,7 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.storage.store import ArtifactStore
 
 
-def _prepared_source(helper, root, context, retention):
+def _prepared_source(helper, root, context, retention, store):
     """Publish an inert model bound to an actual supported Assembly projection."""
     from msplatform import assembly, components, examples
     from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
@@ -61,29 +61,34 @@ def _prepared_source(helper, root, context, retention):
                         schema_version=1, kind='geometry_artifact', status='complete',
                         metadata={'backend': 'comsol'}, data=records)}})
 
-    args = helper._arguments(root, geometry_action)
-    args.update(retention=retention, run_id='20261114_125900__build__python__geometry',
-                payload={'action': 'build_comsol_geometry', 'assembly': resolved['assembly'], 'projection': projection},
-                action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
-    geometry = run_managed_stage(context, **args)
+    with standalone_native_store(store, task_key="stationary-prepared-source", budget=128*1024**2):
+     args = helper._arguments(root, geometry_action)
+     args.update(artifact_store=store, retention=retention, run_id='20261114_125900__build__python__geometry',
+                 payload={'action': 'build_comsol_geometry', 'assembly': resolved['assembly'], 'projection': projection},
+                 action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
+     geometry = run_managed_stage(context, **args)
 
-    def prepared_action(session):
-        session.add_input('geometry_manifest', geometry['manifest'])
-        values = dict(model='inert prepared model', request=request, projection=projection, descriptor={},
-                      geometry_validation=resolved['validation'], reopen_geometry=baseline, build_model={}, reopen_model={})
-        records = write_records(session, values)
-        paths = [record['path'] for record in records.values()]
-        records['geometry_manifest'] = geometry['manifest']
-        return dict(status='success', summary={'synthetic': True}, output_paths=paths, required_output_paths=paths,
-                    retention_preserve_paths=[], manifest_extra_fields={'products': {'model': dict(
-                        schema_version=1, kind='prepared_model', status='complete',
-                        metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved',
-                                      field_status='not_solved', native_reopen_verified=True), data=records)}})
+     def prepared_action(session):
+         session.add_input('geometry_manifest', geometry['manifest'])
+         values = dict(model='inert prepared model', request=request, projection=projection, descriptor={},
+                       geometry_validation=resolved['validation'], reopen_geometry=baseline, build_model={}, reopen_model={})
+         records = write_records(session, values)
+         geometry_path = session.declare_file(session.result_dir / 'geometry_manifest.json', 'required_evidence')
+         freeze_file(Path(geometry['manifest']['path']), geometry_path)
+         records['geometry_manifest'] = file_record(geometry_path, 'required_evidence')
+         paths = [record['path'] for record in records.values()]
+         return dict(status='success', summary={'synthetic': True}, output_paths=paths, required_output_paths=paths,
+                     retention_preserve_paths=[], manifest_extra_fields={'products': {'model': dict(
+                         schema_version=1, kind='prepared_model', status='complete',
+                         metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved',
+                                       field_status='not_solved', native_reopen_verified=True,
+                                       geometry_source_reference={'manifest': geometry['manifest'], 'product_id': 'geometry'}), data=records)}})
 
-    args = helper._arguments(root, prepared_action)
-    args.update(retention=retention, run_id='20261114_130000__build__python__prepared-model',
-                action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
-    made = run_managed_stage(context, **args)
+     args = helper._arguments(root, prepared_action)
+     args.update(artifact_store=store, retention=retention, run_id='20261114_130000__build__python__prepared-model',
+                 source_references=[{'manifest_record': geometry['manifest']}],
+                 action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
+     made = run_managed_stage(context, **args)
     return open_artifact({'manifest': made['manifest'], 'product_id': 'model'}, expected_kind='prepared_model')
 
 
@@ -108,8 +113,8 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             policy.write_text(json.dumps({'schema_version': 1, 'role': 'execution_stage_policy',
                 'stages': {'solve_assembly_stationary': stage, 'recover_assembly_stationary': stage}}), encoding='utf-8')
             context = replace(context, stage_policy_path=policy)
-            source = _prepared_source(helper, root, context, retention)
             store = ArtifactStore(root / "stationary-store")
+            source = _prepared_source(helper, root, context, retention, store)
             source_bytes = {key: source.data_path(key).read_bytes() for key in source.data_records}
             control = context.workspace / 'inert-control.json'
             control.write_text(json.dumps({'case': 'reopen_failure'}), encoding='utf-8')
@@ -239,8 +244,8 @@ class StationaryRecoveryManagedTests(unittest.TestCase):
             policy.write_text(json.dumps({'schema_version': 1, 'role': 'execution_stage_policy',
                 'stages': {'solve_assembly_stationary': stage, 'recover_assembly_stationary': stage}}), encoding='utf-8')
             context = replace(context, stage_policy_path=policy)
-            source = _prepared_source(helper, root, context, retention)
             store = ArtifactStore(root / "stationary-store")
+            source = _prepared_source(helper, root, context, retention, store)
             source_bytes = {key: source.data_path(key).read_bytes() for key in source.data_records}
             control = context.workspace / 'inert-control.json'
             control.write_text(json.dumps({'case': 'parent_success'}), encoding='utf-8')

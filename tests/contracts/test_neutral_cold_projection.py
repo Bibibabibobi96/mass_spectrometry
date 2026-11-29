@@ -147,10 +147,12 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
                 policy['stages'][name] = copy.deepcopy(policy['stages']['track'])
             context.stage_policy_path.write_text(json.dumps(policy), encoding='utf-8')
             with patch.object(RunSession, 'run_process', new=_inert_simion_leaf):
-                geometry = operations.build_geometry(self.compiled, context=context)
+                from msplatform.storage import ArtifactStore
+                store = ArtifactStore(root / 'store')
+                geometry = operations.build_geometry(self.compiled, context=context, artifact_store=store)
             drive = dict(groups=self.case.drive['groups'], clock=dict(phase_reference_instrument_time_us=0),
                          clock_authority=dict(example_resource='instrument_clock_authority_v1.json'))
-            request = dict(geometry=geometry.reference, drive=drive, context=dict(
+            request = dict(geometry=geometry.reference, drive=drive, store=str(store.root), context=dict(
                 workspace=str(context.workspace), python=str(context.python_executable),
                 powershell=str(context.powershell_executable), simion=str(context.tools['simion']),
                 host_state=str(context.host_state_path), policy=str(context.policy_path),
@@ -239,6 +241,7 @@ def _cold_public_model(request_path):
     from msplatform.components.registry import project_descriptor
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.run_session import RunSession
+    from msplatform.storage import ArtifactStore
     request = json.loads(Path(request_path).read_text(encoding='utf-8'))
     try:
         project_descriptor('toy_registered')
@@ -257,7 +260,8 @@ def _cold_public_model(request_path):
                'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE':''}
     with patch.dict(os.environ, private), patch.object(RunSession, 'run_process', new=_inert_simion_leaf):
         result = operations.prepare_model(request['geometry'], drive=request['drive'],
-                                          physics=model.RF_PHYSICS, context=context)
+                                          physics=model.RF_PHYSICS, context=context,
+                                          artifact_store=ArtifactStore(Path(request['store'])))
     doc = json.loads(result.data_path('compiled_model').read_text(encoding='utf-8'))
     assert len(doc['native_drive_rows']) == 2
     print('PUBLIC_COLD_MODEL=PASS', flush=True)

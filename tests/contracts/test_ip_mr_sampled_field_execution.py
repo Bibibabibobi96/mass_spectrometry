@@ -33,6 +33,8 @@ class SampledFieldExecutionTests(unittest.TestCase):
     def test_owner_publication_failure_and_source_guards(self):
         limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
         with retained_on_failure() as tmp, fixture.build_sampled_field_fixture(tmp) as selected:
+            from msplatform.execution.owner import standalone_native_store
+            store=selected['artifact_store']
             ids=selected['expected_operation_ids'];prepared=selected['prepared'];observed=[]
             from msplatform.backends.simion.ip_mr_collision_lineage import collision_conversion_result
             plan=prepared['geometry_plan'];self.assertEqual(len(plan['tasks']),4);task=plan['tasks'][0]
@@ -47,7 +49,8 @@ class SampledFieldExecutionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'node counts differ'):lineage()
             output.unlink();surface.unlink()
             def launch(run_id):
-                return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'inert_sampled_fields'},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
+                with standalone_native_store(store,task_key='ip-mr-sampled:'+run_id,budget=16777216):
+                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'inert_sampled_fields'},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
             with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
             fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
@@ -60,24 +63,25 @@ class SampledFieldExecutionTests(unittest.TestCase):
             for record in prepared['immutable_input_records']:verify_record('preserved source',record)
             sample=open_artifact(selected['scalar_field_basis']['samples']['carrier'],expected_kind='scalar_field_samples')
             sample_path=sample.data_path('field_v');sample_record=sample.data_records['field_v'];original=sample_path.read_bytes()
-            runs=selected['context'].workspace/'artifacts/assemblies/instrument_assembly/runs'
+            def store_run(run_id):
+                return next(store.root.glob(f'assets/native_stage/*/*/runs/{run_id}/run_manifest.json')).parent
             observed.clear();locked='20261114_000104__test__python__collision-lock'
             with fixture.inert_native_leaf(observed,child_mutate=sample_path):
                 with self.assertRaises(ProcessExecutionError):launch(locked)
             self.assertEqual(observed,['collision_build_01']);self.assertEqual(sample_path.read_bytes(),original)
-            self.assertIn('PermissionError',(runs/locked/'logs/operation_0001.stderr.log').read_text(encoding='utf8'))
-            failed=json.loads((runs/locked/'run_manifest.json').read_text(encoding='utf8'));self.assertEqual(failed['status'],'failed');self.assertFalse(failed.get('products'))
+            self.assertIn('PermissionError',(store_run(locked)/'logs/operation_0001.stderr.log').read_text(encoding='utf8'))
+            failed=json.loads((store_run(locked)/'run_manifest.json').read_text(encoding='utf8'));self.assertEqual(failed['status'],'failed');self.assertFalse(failed.get('products'))
             observed.clear();between='20261114_000105__test__python__collision-between';safe=False
             def mutate(operation):
                 if operation=='collision_build_01':sample_path.write_bytes(original+b'X')
             try:
                 with fixture.inert_native_leaf(observed,after_operation=mutate):
                     with self.assertRaises(PermissionError):launch(between)
-                completion=runs/between/'results/execution_completion.json';self.assertTrue(completion.is_file())
+                completion=store_run(between)/'results/execution_completion.json';self.assertTrue(completion.is_file())
                 writer=json.loads(completion.read_text(encoding='utf8'))['writer_completion']
                 self.assertTrue(all(row['observation']['exit_confirmed'] for row in writer['operations']))
                 self.assertTrue(all(row['completion_receipt']['host_release']['result']['status']=='released' for row in writer['resource_releases']))
-                self.assertEqual(json.loads((runs/between/'run_manifest.json').read_text(encoding='utf8'))['status'],'failed');safe=True
+                self.assertEqual(json.loads((store_run(between)/'run_manifest.json').read_text(encoding='utf8'))['status'],'failed');safe=True
             finally:
                 if safe:sample_path.write_bytes(original)
             verify_record('restored synthetic sample',sample_record);self.assertEqual(len(observed),1)
@@ -101,8 +105,6 @@ class SampledFieldExecutionTests(unittest.TestCase):
             from msplatform.backends.simion.ip_mr_tracking_admission import admit_ip_mr_tracking_fields, protect_ip_mr_tracking_fields
             from msplatform.execution.capacity_protection import load_capacity_protection_leases
             context=selected['context'];policy=context.stage_policy_path
-            from msplatform.storage import ArtifactStore
-            store = ArtifactStore(Path(tmp)/'store')
             def assert_store_claim(manifest_path):
                 asset_id = Path(manifest_path).resolve().relative_to(store.root).parts[3]
                 with store._db() as db:
@@ -261,7 +263,6 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 assert_store_claim(derived.manifest_location);lease_checks.append('track')
                 return dict(status='success',summary={},output_paths=[],required_output_paths=[],retention_preserve_paths=[],manifest_extra_fields={})
             unique={str(Path(x['path']).resolve()):x for x in admission['source_manifests']}
-            from msplatform.execution.owner import standalone_native_store
             with standalone_native_store(store,task_key='derived-track-protection',budget=16777216):
                 run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='test',software=[]),
                     run_id='20261114_000109__test__python__derived-track-protection',payload={'action':'sampled_protection'},

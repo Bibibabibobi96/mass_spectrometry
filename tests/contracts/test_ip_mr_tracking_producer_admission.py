@@ -10,7 +10,7 @@ from functools import partial
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
 from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
@@ -27,14 +27,12 @@ def retained_on_failure():
         shutil.rmtree(root)
 
 
-def exercise_published_ip_mr_tracking(test, fields, context, tmp):
+def exercise_published_ip_mr_tracking(test, fields, context, tmp, store):
     """Actual public owner/action and generated Lua; native process leaf is inert."""
     import ast,json,os,sys
     from unittest.mock import patch
     from msplatform.backends.simion import operations
     from msplatform.backends.simion.ip_mr_tracking_admission import admit_ip_mr_tracking_fields
-    from msplatform.storage import ArtifactStore
-    store = ArtifactStore(Path(tmp) / 'tracking-store')
     from msplatform import examples as example_api, particle_release as particle_release_api
     from msplatform.contracts.gas import BoxDomain
     from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
@@ -121,7 +119,8 @@ class SampledTrackingProducerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'node counts differ'):lineage()
             output.unlink();surface.unlink()
             def launch(run_id):
-                return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
+                with standalone_native_store(selected['artifact_store'],task_key='ip-mr-tracking-producer:'+run_id,budget=16777216):
+                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
             with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
             fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
@@ -188,16 +187,18 @@ class SampledTrackingProducerTests(unittest.TestCase):
                 original = first.read_bytes()
                 try:
                     first.write_bytes(original+b" ")
-                    with self.assertRaises(AssertionError):
+                    with self.assertRaises((AssertionError, ValueError)):
                         protect_ip_mr_tracking_fields(session,admission)
                 finally:
                     first.write_bytes(original)
                 protect_ip_mr_tracking_fields(session,admission)
-                from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
-                view=load_capacity_protection_leases(session.artifact_root)
+                store = selected['artifact_store']
                 for item in admission['basis']['bases'].values():
                     for level in [item, *item.get('refinement_windows', [])]:
-                        self.assertTrue(path_is_protected(Path(level['field_solution_reference']['manifest']['path']),view['protected_paths']))
+                        manifest_path = Path(level['field_solution_reference']['manifest']['path']).resolve()
+                        asset_id = manifest_path.relative_to(store.root).parts[3]
+                        with store._db() as db:
+                            self.assertIsNotNone(db.execute('SELECT 1 FROM claims WHERE asset_id=?', (asset_id,)).fetchone())
                 protected['checked']=len(admission['immutable_input_records'])
                 return dict(status='success',summary={'protected':protected['checked']},output_paths=[],required_output_paths=[],retention_preserve_paths=[],manifest_extra_fields={})
             manifests={}
@@ -206,12 +207,13 @@ class SampledTrackingProducerTests(unittest.TestCase):
                 if key in manifests:
                     self.assertEqual((manifests[key]['bytes'],manifests[key]['sha256']), (item['bytes'],item['sha256']))
                 manifests[key]=item
-            run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='test',software=[]),
-                run_id='20261114_000107__test__python__sampled-protection',payload={'action':'sampled_protection'},
-                committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],
-                expected_operation_ids=(),operation_dependencies={},action=protect_action,
-                action_record=file_record(Path(__file__),'required_evidence'),
-                source_references=[dict(manifest_record=row) for row in manifests.values()],completion_api=no_particle_batch_completion_api)
+            with standalone_native_store(selected['artifact_store'],task_key='sampled-protection',budget=16777216):
+             run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='test',software=[]),
+                 run_id='20261114_000107__test__python__sampled-protection',payload={'action':'sampled_protection'},
+                 committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],
+                 expected_operation_ids=(),operation_dependencies={},action=protect_action,
+                 action_record=file_record(Path(__file__),'required_evidence'),
+                 source_references=[dict(manifest_record=row) for row in manifests.values()],completion_api=no_particle_batch_completion_api)
             self.assertGreater(protected['checked'],0)
             root=Path(tmp)/'tracking';root.mkdir()
             native=plan_ip_mr_tracking_workbench(model_geometry(admission['model']),admission=admission,
@@ -234,13 +236,9 @@ class SampledTrackingProducerTests(unittest.TestCase):
                     self.assertTrue(any(Path(row['destination']) == pa for row in native.input_copies))
                     self.assertIn('fractional_surface='+lua_value(str(companion)),spec)
             without_surfaces=copy.deepcopy(admission)
-            removed_surfaces = {}
             for key in list(without_surfaces['source'].data_records):
                 if key.endswith('_surface'):
-                    path = without_surfaces['source'].data_path(key)
-                    removed_surfaces[path] = path.read_bytes()
                     del without_surfaces['source']._records[key]
-                    path.unlink()
             absent=plan_ip_mr_tracking_workbench(model_geometry(without_surfaces['model']),admission=without_surfaces,
                 run_directory=root/'empty',program='-- inert Program',program_metadata={'collision_priority_applied':True},
                 native_source_rows=[dict(mass_amu='1',charge_state='1',position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0')],
@@ -248,8 +246,6 @@ class SampledTrackingProducerTests(unittest.TestCase):
             empty_spec=absent.materializations[str(root/'empty/inputs/tracking_iob.lua')]
             self.assertIn('fractional_surface='+lua_value(str(root/'empty/inputs/native_fields/multipole_collision.pa-surf')),empty_spec)
             self.assertNotIn('multipole_surface.pa-surf',empty_spec)
-            for path, content in removed_surfaces.items():
-                path.write_bytes(content)
             self.assertEqual(len(native.operations),2)
             basis_path=fields.data_path('sampled_basis');saved=basis_path.read_bytes()
             try:
@@ -258,7 +254,7 @@ class SampledTrackingProducerTests(unittest.TestCase):
                     admit_ip_mr_tracking_fields(fields.reference)
             finally:
                 basis_path.write_bytes(saved)
-            exercise_published_ip_mr_tracking(self,fields,selected['context'],tmp)
+            exercise_published_ip_mr_tracking(self,fields,selected['context'],tmp,selected['artifact_store'])
 
 
 class PurposeScopedSolutionManifestTests(unittest.TestCase):

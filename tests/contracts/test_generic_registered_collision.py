@@ -70,7 +70,9 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
                 code+='print('+repr(operation['success_marker'])+')\n'
                 return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_geometry',limits=kwargs['limits'],immutable_input_records=kwargs.get('immutable_input_records',()))
             with patch.object(RunSession,'run_process',new=inert):
-                result=build_geometry(compiled,context=context)
+                from msplatform.storage import ArtifactStore
+                result=build_geometry(compiled,context=context,
+                    artifact_store=ArtifactStore(Path(directory)/'store'))
             self.assertEqual(observed,['geometry_world','build_geometry','verify_geometry'])
             self.assertEqual(result.metadata['field_status'],'not_solved')
             for record in result.data_records.values():verify_record('inert geometry product',record)

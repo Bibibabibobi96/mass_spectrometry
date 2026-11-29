@@ -102,10 +102,14 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
 
     linked = linked or {}
     author_inputs = inputs or {}
-    source_refs = (
-        [{"manifest_record": linked["field_solution_manifest"]}] if "field_solution_manifest" in linked else []
-    )
+    source_refs = [
+        {"manifest_record": linked[key]}
+        for key in ("field_solution_manifest", "prepared_manifest", "geometry_manifest")
+        if key in linked
+    ]
     payload = author_inputs.get("execution_request", {}).get("payload", {"action": "test_inert_fixture"})
+    if kind == "scalar_field_samples":
+        metadata = dict(metadata, field_solution_product_id="solution")
 
     def action(session):
         records = {}
@@ -123,9 +127,13 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
             )
         for key, record in linked.items():
             session.add_input(key, record)
-            if key in {"field_solution_manifest", "prepared_manifest"}:
+            if key == "field_solution_manifest":
                 records[key] = record
-        paths = [Path(record["path"]) for key, record in records.items() if key not in linked]
+            elif key in {"prepared_manifest", "geometry_manifest"}:
+                path = session.declare_file(session.result_dir / (key + ".json"), "required_evidence")
+                path.write_bytes(Path(record["path"]).read_bytes())
+                records[key] = file_record(session.canonical_path(path), "required_evidence")
+        paths = [Path(record["path"]) for key, record in records.items() if key != "field_solution_manifest"]
         product_id = {"field_solution": "solution", "prepared_model": "model"}.get(kind, "product")
         return dict(
             status="success",
