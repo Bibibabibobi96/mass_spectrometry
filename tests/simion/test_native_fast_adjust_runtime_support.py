@@ -10,8 +10,8 @@ import tempfile
 import unittest
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.pa_family_cache import advance_pa_family_cache_transaction
-from tests.simion.test_pa_family_cache import identity
+import msplatform.backends.simion.pa_family_cache as pa_family_cache
+from tests.simion.test_pa_family_cache import identity, write_historical_family
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -20,35 +20,46 @@ REPO = Path(__file__).resolve().parents[2]
 class NativeFastAdjustRuntimeSupportTests(unittest.TestCase):
     def test_governed_transaction_uses_guarded_private_copy_without_generation(self):
         from msplatform.execution.capacity_protection import create_capacity_protection_lease
-        from tests.simion.test_pa_family_cache import PAFamilyCacheTest
+        from tests.simion.test_pa_family_cache import HistoricalPAFamilyCacheTests
+        from msplatform.execution import capacity_ledger
 
-        fixture = PAFamilyCacheTest()
+        fixture = HistoricalPAFamilyCacheTests()
         fixture.setUp()
         self.addCleanup(fixture.tearDown)
-        artifacts, cache = fixture._artifact_cache()
         root = fixture.root
+        artifacts = root/'artifacts'
+        artifacts.mkdir()
+        capacity_ledger.initialize_capacity_ledger(artifacts, objects=[])
+        cache = artifacts/'platform/simion/pa_family_cache'
+        run = artifacts/'projects/fixture/runs/fixture'
+        run.mkdir(parents=True)
+        producer = run/'run_config.json'
+        producer.write_text(json.dumps(dict(run_id='fixture', project='fixture')), encoding='utf-8')
+        capacity_ledger.record_capacity_object(artifacts, path=run, object_class='light_evidence',
+            bytes_count=producer.stat().st_size, owner='runtime-fixture')
+        (fixture.source/'field.response1.pa').write_bytes(b'inert PA bytes')
+        (fixture.source/'field.pa1').write_bytes(b'inert PA bytes')
         exporter = root / "export.lua"
         exporter.write_text("-- inert exporter identity", encoding="utf-8")
         names = ("field.pa#", "field.response1.pa", "responses.json")
         recipe = dict(schema_version=2, source_location="build_scratch", receipt_name="responses.json",
             exporter_path=str(exporter), exports=[dict(response_id=1, source_name="field.pa1", standalone_name="field.response1.pa")])
-        first = advance_pa_family_cache_transaction(cache, identity(), names, owner=fixture.artifact_owner,
-            producer_run_config=fixture.producer_run_config, response_receipt=recipe)
-        for name in names[:-1]:
-            (first.build_directory / name).write_bytes(b"inert PA bytes")
-        (first.scratch_directory / "field.pa1").write_bytes(b"inert PA bytes")
-        sealed = advance_pa_family_cache_transaction(cache, identity(), names, owner=fixture.artifact_owner)
+        sealed = write_historical_family(cache, identity(), fixture.source, names,
+            owner='runtime-fixture', producer_run_config=producer, response_receipt=recipe,
+            scratch_sources={'field.pa1':fixture.source/'field.pa1'}, publish=False)
+        binding = pa_family_cache._artifact_ledger_binding(cache, sealed.cache_key, required=True)
+        pa_family_cache._record_artifact_cache_state(binding, sealed.cache_key,
+            'writing', owner='runtime-fixture')
         # No source native family is available. Only the actual sealed owner
         # inventory, raw array and detached response may supply the copy.
-        (first.scratch_directory / "field.pa1").chmod(stat.S_IWRITE)
-        (first.scratch_directory / "field.pa1").unlink()
-        run = fixture.producer_run_config.parent
+        (sealed.scratch_directory/'field.pa1').chmod(stat.S_IWRITE)
+        (sealed.scratch_directory/'field.pa1').unlink()
         create_capacity_protection_lease(artifacts, lease_id="runtime-fixture", owner="runtime-fixture", ttl_seconds=300,
             protected_cache_keys=[sealed.cache_key], protected_paths=[run])
         session = dict(role="artifact_workflow_capacity_session", status="active", artifact_root=str(artifacts),
             lease_id="runtime-fixture", owner="runtime-fixture", protected_paths=[str(run)])
         (root / "session.json").write_text(json.dumps(session), encoding="utf-8")
-        before = {p.name: file_sha256(p) for p in first.build_directory.iterdir()}
+        before = {p.name: file_sha256(p) for p in sealed.build_directory.iterdir()}
         shim = root / "native.ps1"
         shim.write_text(r'''
 if($args[4]-eq'--fixture-verify'){
@@ -94,8 +105,8 @@ foreach($label in @('valid','wrong-owner','wrong-inventory','wrong-session')){
 $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
 ''', encoding="utf-8")
         process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(REPO), sys.executable,
-            str(root), str(first.transaction_directory / "transaction.json"), sealed.cache_key, sealed.inventory_sha256,
-            fixture.artifact_owner, str(fixture.producer_run_config), str(shim)], cwd=REPO,
+            str(root), str(sealed.transaction_directory / "transaction.json"), sealed.cache_key, sealed.inventory_sha256,
+            'runtime-fixture', str(producer), str(shim)], cwd=REPO,
             capture_output=True, text=True, encoding="utf-8", check=False, timeout=90)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         rows = json.loads((root / "report.json").read_text(encoding="utf-8-sig"))
@@ -108,7 +119,7 @@ $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
         for row in rows[1:]:
             self.assertEqual(row["status"], "rejected", row)
             self.assertEqual(row["operations"], [])
-        self.assertEqual(before, {p.name: file_sha256(p) for p in first.build_directory.iterdir()})
+        self.assertEqual(before, {p.name: file_sha256(p) for p in sealed.build_directory.iterdir()})
         self.assertFalse(list(cache.rglob("cache_manifest.json")))
 
     def test_private_namespaces_collisions_defaults_and_native_failure_receipts(self):
@@ -124,26 +135,15 @@ $rows|ConvertTo-Json -Depth 32|Set-Content (Join-Path $Root 'report.json')
             }
             names = ("field.pa#", "field.response1.pa", "responses.json")
             cache = root / "cache"
-            building = advance_pa_family_cache_transaction(cache, identity(), names,
-                owner="namespace-test", response_receipt=recipe)
-            for name in names[:-1]:
-                (building.build_directory / name).write_bytes(("fixture:" + name).encode())
-            (building.scratch_directory / "field.pa1").write_bytes(b"fixture native response")
-            sealed = advance_pa_family_cache_transaction(cache, identity(), names,
-                owner="namespace-test", response_receipt=recipe)
-            evidence_file = root / "verification.txt"
-            evidence_file.write_text("software publication fixture; no physics claim", encoding="utf-8")
-            evidence = {
-                "schema_version": 1, "role": "simion_pa_family_verification", "status": "pass",
-                "cache_key": sealed.cache_key, "inventory_sha256": sealed.inventory_sha256,
-                "solver_release": "SIMION 2020", "verifier_path": str(exporter),
-                "verifier_sha256": file_sha256(exporter),
-                "verification_output_path": str(evidence_file),
-                "verification_output_sha256": file_sha256(evidence_file),
-            }
-            published = advance_pa_family_cache_transaction(cache, identity(), names,
-                owner="namespace-test", response_receipt=recipe, verification_evidence=evidence,
-                recovery_policy="none")
+            source = root/'source'
+            source.mkdir()
+            (source/'field.pa#').write_bytes(b'fixture:field.pa#')
+            (source/'field.response1.pa').write_bytes(b'fixture:field.response1.pa')
+            native_source = root/'native.pa1'
+            native_source.write_bytes(b'fixture native response')
+            published = write_historical_family(cache, identity(), source, names,
+                owner='namespace-test', response_receipt=recipe,
+                scratch_sources={'field.pa1':native_source})
             generation = published.generation_directory
             before = {p.name: file_sha256(p) for p in generation.iterdir() if p.is_file()}
             shim = root / "native_fixture.ps1"

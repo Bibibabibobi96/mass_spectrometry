@@ -28,11 +28,8 @@ from tests.contracts.test_artifact_identity_archive import (
     LEGACY,
     retirement_fixture,
 )
-from msplatform.backends.simion.pa_family_cache import (
-    VERIFICATION_EVIDENCE_ROLE,
-    advance_pa_family_cache_transaction,
-    validate_pa_family_cache_generation,
-)
+from msplatform.backends.simion.pa_family_cache import validate_pa_family_cache_generation
+from tests.simion.test_pa_family_cache import write_historical_family
 
 
 RUN_ID = "20260721_120000__sim__cross__formal-validation__n100"
@@ -93,27 +90,13 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
             artifacts, path=producer, object_class="light_evidence",
             bytes_count=config.stat().st_size, owner="layout-test",
         )
-        arguments = (cache_root, self._common_pa_family_identity(), ("family.pa0",))
-        building = advance_pa_family_cache_transaction(
-            *arguments, owner="layout-test", producer_run_config=config, recovery_policy=recovery_policy,
+        source = producer/'source'
+        source.mkdir(parents=True)
+        (source/'family.pa0').write_text('PA family\n', encoding='utf-8')
+        publication = write_historical_family(
+            cache_root, self._common_pa_family_identity(), source, ('family.pa0',),
+            recovery_policy=recovery_policy, owner='layout-test', producer_run_config=config,
         )
-        (building.build_directory / "family.pa0").write_text("PA family\n", encoding="utf-8")
-        prepared = advance_pa_family_cache_transaction(*arguments, recovery_policy=recovery_policy)
-        verifier = producer / "verify_fixture.txt"
-        output = producer / "verification_output.txt"
-        verifier.write_text("layout fixture verifier", encoding="utf-8")
-        output.write_text("layout fixture verification passed", encoding="utf-8")
-        publication = advance_pa_family_cache_transaction(
-            *arguments, recovery_policy=recovery_policy, verification_evidence={
-                "schema_version": 1, "role": VERIFICATION_EVIDENCE_ROLE, "status": "pass",
-                "cache_key": prepared.cache_key, "inventory_sha256": prepared.inventory_sha256,
-                "solver_release": "SIMION 2020",
-                "verifier_path": str(verifier), "verifier_sha256": record(verifier, producer)["sha256"],
-                "verification_output_path": str(output),
-                "verification_output_sha256": record(output, producer)["sha256"],
-            },
-        )
-        self.assertEqual(publication.status, "published")
         return publication.generation_directory
 
     def write_reusable_cache(
@@ -401,14 +384,15 @@ class ArtifactLayoutIdentityTests(unittest.TestCase):
 
     def test_recovery_projection_validates_noncurrent_generations_only_by_metadata(self) -> None:
         from msplatform.backends.simion.verify_artifact_layout import _verify_pa_family_recovery_tree
-        from msplatform.backends.simion.pa_family_cache import publish_pa_family_cache, repair_pa_family_cache_generation
+        from msplatform.backends.simion.pa_family_cache import repair_pa_family_cache_generation
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source"
             source.mkdir()
             (source / "family.pa0").write_bytes(b"PA family\n")
-            old = publish_pa_family_cache(root / "cache", self._common_pa_family_identity(), source, ("family.pa0",)).generation_directory
+            old = write_historical_family(root/'cache', self._common_pa_family_identity(), source,
+                ('family.pa0',), recovery_policy='xor').generation_directory
             damaged = old / "family.pa0"
             damaged.chmod(damaged.stat().st_mode | 0o200)
             damaged.write_bytes(b"bad")

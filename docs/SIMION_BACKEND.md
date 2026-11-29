@@ -252,229 +252,25 @@ payload、scratch、response recipe、inventory和精确member-recovery证据都
 成员资产以`simion-pa-member-v2`键绑定完整成员身份和实际raw PA字节；parent/raw claims、HIT零原生子进程、
 实际进程观测、request-bound receipt、失败保留和Store恢复仍由现有worker及Store完成。旧no-Store producer、
 PA transaction advance/accounting、capacity lease请求和无transport CLI已退出，不提供别名或回退。
-下面的XOR／transaction文本不再描述field_worker活动路径，只描述`pa_family_cache`自身尚待主线独立退役的
-legacy writer／maintenance API、`advance-transaction` CLI及历史legacy机制；历史reader继续按原schema只读。
+下面的XOR／transaction文本只描述历史v1/v2 reader、受控复制和共享owner/GC收尾，不构成新生产写入路径。
 
-### Legacy PA family transaction
+### Legacy PA family v1/v2 历史读取
 
-独立求解单元的划分与审计证据边界见[统一复用规则](DEVELOPMENT_STANDARDS.md#昂贵阶段复用与中断恢复)。
-身份包含resolved geometry、GEM、xyz网格、网格相位、surface、SIMION可执行文件
-和构建器身份；响应基另声明basis namespace与Refine策略，实际工作场则声明完整工作点电压／收敛表和边界策略；
-仅实际包含RF工作场时声明RF参考幅值，无RF工作场身份省略该字段。两种身份各有精确字段集合，
-不混用或补假响应基；具体电极与物理含义仍由提供者／工作流校验。
-同一缓存机制核验声明的原生或standalone PA及必要小证据；新发布的
-generation payload和manifest同时设为文件系统只读。schema v2默认按每组等长payload发布流式XOR冗余；单文件
-组的XOR即完整副本，因此不可重建或高成本PA具备单成员恢复能力。调用方只有在payload可由完整内容身份确定性
-重建时，才可显式采用`none_reconstructible`策略：仍逐文件SHA-256、只读封装和原子发布，但不复制等体积XOR。
-同一身份命中时可原子复制到新的run-local目录，
-但完整 family 物化只服务字节审计、迁移或受控 build 边界，不授权供应商进程再次打开其中的 `.paN`；
-SIMION 运行必须消费构建 staging 导出的 standalone `.pa`。任一缺失、额外、哈希不同或损坏 generation
-均失败关闭。IOB、Fast Adjust
-工作点、程序和Fly2从不作为缓存几何真值：新工作台由本次冻结输入派生并在manifest中绑定；恢复运行可以通过
-[公共续算计划](#中断续算)绑定并只读复用前驱的完整批次及其已保存IOB，不为已完成批次重复装配、保存或Fly。
-该层不理解器件、坐标或电极含义，项目仍拥有其ID和几何合同。发布过程按cache key持有短生命周期目录锁；并发发布同一
-key只允许一个写者，并同时建立容量门禁可见的TTL保护租约；遗留锁失败关闭并需按artifact保留规则审计后处置，
-绝不由缓存代码猜测为可删除。v1迁移或v2单成员恢复均发布到新的successor generation，manifest将前一代SHA-256
-冻结为`predecessor_generation_sha256`，完整验证新payload和parity后最后切换pointer；旧generation不原位修改，
-也不因失去current身份就自动删除。生产消费者使用`ensure`：current generation单成员损坏时自动发布
-successor并原子推进pointer；显式冻结的旧generation在物化或subset验证时也可生成直接successor，但若
-current已指向别代则绝不回退pointer，返回值必须把predecessor与repair receipt写入本次运行证据。
-普通 current 命中先走封存 metadata 快路（manifest、精确文件名、大小、只读状态和 parity 结构）；发现长度、可写位、
-指针或结构异常时才回退到逐字节验证与修复，不把正常命中变成整套 PA 重读。
-完整 family 校验与 standalone response 选择共用 `cache_generation.verify_immutable_payload_record`：正常只读一次；
-异常读取沿既有连续匹配／Windows 持久快照核验收敛，持续字节不匹配仍拒绝，且不修改发布源。
-原生family只走确定的`<root>/.transactions/<cache-key>/transaction.json`事务；common同时拥有同目录内的
-`payload`和scratch。状态只有`building / prepared / published / retired`，错误只写`last_error`而不增加状态。
-位于仓库`artifacts/`下的 PA family 禁止调用旧的`publish_pa_family_cache`直发 helper：它只保留给非受管的
-临时／fixture cache；受管资产必须由`advance_pa_family_cache_transaction`取得唯一 owner、写入登记、验证证据
-和发布／ledger handoff，避免出现可见却无人能恢复或退役的 generation。
-历史校准若只能从 pointer／manifest 证明字节身份、却找不到该 owner transaction，则把该 key 登记为带 owner
-和期限的`writing`恢复对象，而非 ready published cache；它不能消费或退休，直到真实 owner 恢复事务或通过授权
-disposition 收尾，校准不会伪造 transaction。
-对于确已被不同已验证 generation 替代的已 pin PA，唯一 owner 可调用
-`release_pa_family_cache_retirement_pin`，以替代 generation 的受管证据及其 SHA-256 绑定一次 retirement
-intent；该操作只解除 transaction pin 并同步 ledger，随后仍须通过通常的 exact-generation retirement
-disposition 删除。它不提供通用 unpin，也不接受不可核验的路径或摘要。
-builder把每个成员先写到返回的确定性scratch，再以原子改名落入`payload`；common看到完整精确清单后建立连续稳定的
-持久化视图并封存，返回`verify`。调用方提交绑定cache key与inventory的SIMION验证证据后，common在同一事务内
-完成parity、generation原子发布、pointer和容量ledger交接。中断后重复`advance-transaction`从同一状态收敛，
-不重新Refine。生产`artifacts/`缺少可信容量ledger时在修改payload前失败关闭；首次事务还必须给出显式
-owner和`--producer-run-config`。common只对这个小型、冻结的运行配置记录路径和一次性SHA-256，随后续作和
-缓存命中不再读取它，更不会为此读取PA；因此每个新PA在产生重载荷前已有来源、责任人和恢复入口。fixture可在其外独立运行。
-发布向key范围迁入recovery或payload前，沿既有容量入口登记同generation的`published_cache/writing`范围。
-发布异常分别保留journal、重记transaction和已登记writing key的实际驻留字节；次级记账错误附在原异常上，
-不遮盖原错。generation及pointer完成后才转ready并沿原交接归属；相同current pointer重放不再改写。
-原生构建或审计在两次advance之间失败时，owner确认原生写者已返回后，在释放容量承诺前调用
-同一`advance-transaction --record-stage-only`（Python参数`record_stage_only=True`）。它只接受已存在、
-同owner与producer的building事务，在原锁内通过文件大小重记该事务及其payload／working容量；
-不创建事务、读PA或重算哈希，不封存或推进发布，保留原状态与科学失败。单反射owner若连该记账也
-失败，在原失败summary说明待收尾，保留现有公共保护租约与承诺，延后stopped-payload seal，不洗成发布成功。
+旧`advance_pa_family_cache_transaction`、direct/unmanaged `publish_pa_family_cache`、
+`rollback_pa_family_cache_publication`、`migrate_current_pa_family_cache`及CLI
+`--action advance-transaction`已删除，不以别名或另一入口恢复新PA生产。新构建、独立slot、response receipt、
+原生重开证据、claims/pins和发布恢复只沿上面的Store schema-3路径。
 
-尚未发布的`building / prepared`事务可在同一`advance-transaction`显式传`--producer-handoff <json>`
-（Python参数`producer_handoff`），交给新的受管producer继续构建或验证，不提供求解器checkpoint续算。
-请求为schema 1，含新run的`inputs/`下三份冻结record：`transaction_record`、`predecessor_manifest`、
-`stopped_receipt`，以及当前`capacity_lease_id/capacity_lease_owner`。三份record核验冻结字节和SHA-256，
-按JSON对象解析，不以文件大小限制合法manifest。stopped receipt必须来自公共
-`seal-stopped-payload`，与前驱manifest的run／状态及当前ready、pinned owner账本一致；前驱run必须已声明
-`solver_review`或`qualification`保留合同，`compact`不能事后借交接保留重载荷。owner负责在封存前
-实际确认writer及后代退出。已停止的`checkpoint`保持原科学状态，不改写为成功或失败。
-停止receipt以`run_config`记录封存时实际配置；handoff核对它与原transaction producer属于同一run路径，
-并验证当前配置字节。原producer SHA保留为开始构建时的来源记录；正常生命周期补齐依赖或收尾元数据
-不要求整个配置SHA永远不变。场identity和文件清单仍须完全一致。初始化checkpoint manifest保留原身份，
-停止时配置身份随冻结receipt保留，不改历史文件。
-调用同时以`--owner`和`--producer-run-config`声明新责任人；新run必须已登记，当前workflow租约须保护
-该run及cache，其他活跃key／事务／前驱路径保护仍拒绝。cache identity和文件清单保持完全相同。
-原owner／producer与冻结前驱记录保存在同一事务的`producer_handoff`审计记录，新owner／producer一次
-原子写入并登记容量；该次调用只交接，不封存或发布。缺成员返回`build`，成员齐全或已封存则返回`verify`，
-保留原inventory；`prepared`还须核验并保留原验证证据。完整文件存在不代表科学验证通过。
-已有同generation的writing key范围随这次已验证交接同步责任人；同步中断沿已提交journal续作，
-不接管外来owner或改写既有ready范围。
-新owner随后普通advance才进入封存／验证／发布：未验证资产须提交绑定inventory的原生审计；已有有效
-`prepared`证据可直接完成原发布步骤。中断后重放同一交接或普通advance收敛，不增加状态机。
-build-scratch在验证证据持久保存后才按原机制清理，使接续验证仍可使用原native basis；交接不读取或复制
-scratch，也不把它视为完整成员。已发布事务拒绝新交接，部分单元仍由调用方按原构建边界重做。
-已有member／retained-inventory／publication-metadata恢复journal的事务仍由各自既有恢复合同处理；
-普通producer handoff拒绝覆盖这些journal绑定的owner，不改写原恢复授权。
+历史v1/v2布局仍按完整科学身份、精确成员清单、generation和parity证据校验。保留的公共边界为：
+`validate_pa_family_cache_generation/subset`执行只读校验；`probe_pa_family_cache`只分类现有generation，
+不更新旧ledger、LRU或GC状态；`load_pa_family_cache_transaction`只读核验历史owner事务；
+`materialize_pa_family_cache`在精确身份、缺件／篡改拒绝、目标不覆盖和受管consumer binding下复制既有成员。
+受控复制的显式LRU touch不等于新生产写入。`ensure_pa_family_cache`和`repair_pa_family_cache_generation`
+仅修复既有受损generation为不可变successor，不为缺失family构建新载荷。
 
-尚未验证的封存成员与其轻量receipt身份不一致时，owner可在同一个`advance-transaction`调用中传入
-`--member-recovery <json>`（Python参数`member_recovery`）。请求固定为schema v1、role
-`simion_pa_family_member_recovery`，绑定`cache_key`、`owner`、旧`inventory_sha256`、`receipt`
-文件记录和非空`members`；每个成员提供`sealed`、`expected`两个`name/bytes/sha256`记录及
-`receipt_record_path`数组（JSON对象键或非负数组下标）。owner核对旧清单、receipt字节身份和实际引用，
-仅接受同名但身份不同的成员；不为该检查重读PA。只有`building`且没有verification或generation身份
-可以恢复，不能同时提交验证证据。事务内`member_recovery` journal原子记录请求和旧清单并清空活动inventory，
-随后只移除请求成员及被其失效的receipt，其余成员不动。中断后的普通advance重放该journal，完成后的相同
-请求不再删除已经重建的成员。此可选journal是既有冻结building事务的原子扩展，不新增生命周期状态；
-之后仍走正常缺失成员构建、重新生成receipt、封存、验证及发布，禁止项目直接改台账或整包重算。
-若这些保留成员的随后封存库存出现瞬态读取差异，可在同一入口传
-`--retained-inventory-recovery <json>`（Python 参数 `retained_inventory_recovery`）。请求只含
-`schema_version: 1`、`cache_key`、`owner`、当前 `inventory_sha256` 与明确的非空 `names`，不接受调用者提供
-替代哈希。owner 仅在 `building`、无验证／发布身份、原成员恢复已完成且清单完整时处理；名字必须是原
-`member_recovery.files` 中未删除／重建、但与当前库存不同的保留成员。锁内逐个以只读 `/J` 私有快照核对
-原库存身份，全部成功才原子更新选中记录、库存摘要与恢复证据；PA 和 receipt 字节、其余库存均不改变。
-任一快照失败均不部分更新。完成后的相同请求幂等返回正常 `verify` 阶段，不再复制或扫描 PA；随后仍须提交
-绑定新库存摘要的正常 SIMION 验证证据。此功能只修复已证明的库存读取差异，不接受损坏字节或跳过物理验证。
-生产`artifacts/`事务若使用`--published-pin-reason`，该pin与发布在ledger同一原子handoff中生效，不存在发布后
-再pin的窗口；这类长期资产不进入自动退休。唯一owner可在同一`advance-transaction`传入`--published-pin-generation-sha256 <exact-generation>`和
-非空`--published-pin-reason`，为已有的未pin published generation补长期保护。动作核对原owner、
-当前精确generation及ready ledger身份，不读PA，不改payload或科学身份；相同请求会补齐中断的ledger写入。
-持久保存IOB等消费者可在`validate_pa_family_cache_generation(..., require_publication_pin=True)`边界
-核验transaction与ledger的generation、owner和pin一致；普通运行期复用仍只需其现有精确租约与只读保护。
-未pin的generation也只能由固定PA manager入口
-`approve_pa_family_cache_retirement(cache_root, cache_key, generation)`退休：它在PA key锁内核对唯一transaction、
-current generation和sealed manifest，并复用manifest中的成员SHA/bytes生成完整文件清单，不重读大型PA。容量ledger
-在decision lock内核对manager、无pin和无租约后，先回调PA owner原子写`retired` transaction，再发布绑定generation
-及完整清单的唯一disposition。实际删除器只消费该disposition；批准或删除中断后沿同一记录幂等恢复，不重新Refine。
-物理删除完成前probe不再返回HIT；完成后同一identity自动开启新的`building`周期。
-发布后校验拒绝某一generation时，rollback也在同一key锁内先进入`writing`：恢复predecessor后以其SHA-256、
-key root实际字节和`ready/last_used_epoch`同步ledger。若首代被拒而没有predecessor，key root只剩回滚收据，
-则不虚构published identity或零字节retired状态，而把该可删除证据根登记为`rebuildable_payload/ready`；回滚中断
-则以实际残留字节保留`published_cache/writing`和错误收据，供显式恢复。
-非Python消费者只使用三个命令行action：`probe`、`advance-transaction`和`materialize`。
-已发布的 `none_reconstructible` generation 若只有一个封存哈希错误，可由原 owner 显式调用
-`advance-transaction --publication-metadata-correction <json>`。请求字段为 `schema_version: 1`、
-`cache_key`、`owner`、`generation_sha256`、`inventory_sha256`、`member_name`、`sealed_sha256`、
-`retained_sha256`；当前工作流可另传 `capacity_lease_id/capacity_lease_owner`，两者仅为本次授权上下文，
-不参与纠错身份。成员必须仍在已完成 member recovery 的原始保留清单中、从未删除重建；原清单 SHA 必须
-等于当前 Windows unbuffered SHA，且修正后所有保留成员均与原清单一致。除该成员外不重新读取 PA 字节。
-owner 在扫描前核对原 pointer 和其他活跃消费者，并核验旧真实格式验证报告及 verifier 的哈希。
-该入口不修改原 verification、不重跑 SIMION，不把 published 伪装为 building；pending journal 优先于
-普通 advance/probe，阻止重新发布错误身份。同 key-root 内撤回 pointer、同卷 rename 原只读载荷至 owner staging，
-将原 manifest 原样移存 `metadata-correction/original_manifest.json`，写入 successor manifest 后 rename 发布。
-PA 全程不写、不复制、不 hardlink，旧 generation 路径失效；这是有证据的错误发布撤回例外，绝非允许原位修改发布资产。
-独立 `metadata-correction/receipt.json` 明确 `no_solver_rerun: true`、原验证报告、原/新 inventory 与持久字节证明，
-CLI 返回 `publication_metadata_correction_receipt` 供运行器冻结。原生 `.paN` 即使移到 staging 仍禁止 SIMION 打开。
-每个 rename/pointer 边界可从同一 journal 续作；容量始终沿同一 key-root owner 对象 `writing→ready` 登记实际逻辑字节，
-保留原 pin，仅增加轻量证据，不走 stage handoff 或预留另一整包。完整纠错证据也纳入既有 owner retirement 清单。
-需要随 PA family 生成 standalone response receipt 时，同一 `advance-transaction` 可传
-`--response-receipt <json>`（Python 参数 `response_receipt`）。规范只含
-`schema_version: 2`、`receipt_name`（已声明的直接 JSON 成员）、`exporter_path`、
-`source_location`（`payload`或`build_scratch`）和
-`exports: [{response_id, source_name, standalone_name}, ...]`，不接受外部 PA 哈希。
-owner先登记规范，等待声明成员齐全，在原锁内取得实际来源与保留响应的字节身份；schema 2 receipt中的
-source是构建来源记录，不要求导出用的原生PA永久留在generation。standalone响应仍须属于发布manifest，
-并按其库存核验。若source同样被保留，其名称／大小／SHA须与manifest记录相等，选择器不因此读取源PA。
-writer复用该次inventory，计算小receipt身份并持久化事务库存；科学verification已通过并持久化为prepared后，
-才清理同owner的scratch，保证尚未完成验证的交接仍保留实际构建来源。
-相同规范或普通 advance 均可重放已登记事务；已经封存时只核对元数据，不再次扫描 PA。
-prepared发布在目录移动前失败时，重放复用逐值相同的既有只读manifest；不同内容、间接路径或非文件
-明确拒绝，不为重放解除只读或覆盖原manifest。该规则同时覆盖xor与无冗余发布策略。
-规范变化、已有未归属 receipt 或失败的写入均不能发布；未封存的中断写入由 owner 按原规范重建。
-新提交的recipe及新写receipt均为schema 2。reader另严格支持已有schema 1：recipe保留原四字段和版本，
-其source与standalone都必须是声明的payload成员；receipt的原生source必须逐值匹配manifest，默认读取还核验源字节。
-这对应原v1作者的payload语义，不推测缺失来源。v2来源可只作provenance的规则不变；未知版本、布尔版本或额外字段拒绝。
-已封存v1事务及generation只读不改写，原publication pin／owner／inventory证明仍必需；未封存v1事务由原owner普通advance继续，
-新生成receipt为v2，原recipe身份保留。缺generation或未完成库存不会因版本可读而升级为ready／published。
-前端仅保留独立响应与必要小记录；仍有真实原生消费者的OA／MR继续保留其声明的raw载荷，不按扩展名统一删除。
+历史transaction、pin release、approved retirement和maintenance audit仍用于旧证据与共享owner/GC收尾；
+这些残余不是新PA writer，需由主线独立退役，不在本模块另建生产回退。
 
-[`native_fast_adjust_runtime_support.ps1`](../src/msplatform/backends/simion/resources/native_fast_adjust_runtime_support.ps1)和
-[`assemble_native_fast_adjust_family.lua`](../src/msplatform/backends/simion/resources/assemble_native_fast_adjust_family.lua)把已发布 raw `.pa#` 与上述
-standalone 响应重组为一套受管、只读的私有原生 Fast Adjust family。控制器只执行一次`solutions={0}`；响应
-逐个从 standalone `.pa` 复制到全新`.paN`对象，不再次Refine，也不打开已发布generation中的原生`.paN`。
-首次构造核对generation身份及小型response receipt字节；PA载荷沿现有短副本记录核对，不额外扫描整库。
-同一helper的显式`Transaction`参数集也接受公共loader验证的受管未发布库存：调用方必须给出实际
-transaction路径、库存SHA、当前producer与活动容量session；真实lease须覆盖该run和cache key。
-它沿相同guarded copy逐个构造私有响应，不伪造generation。可选逐响应验证回调只在该响应的私有
-standalone副本仍受护时执行；全部响应验证完成后，调用方才向原公共事务提交verification并发布。
-是否已完成重场构建由项目的原manifest与实际构建记录证明，helper的roundtrip不能替代Refine完成证据。
-`InvokeNativeOperation` 保留 Python 受管进程完成合同，也接受直接 PowerShell owner 的
-`powershell_process_completion`：实际 PID、启动时刻和退出码须与原生 observation 一致，且进程退出、
-stdout／stderr 排空均已确认。OA→MR 经提供者透传该回调；未知完成保留原输入保护，不虚构 Python worker。
-同一场身份的后续K、电压、粒子源、TE1和GUI只复用producer-owned checkpoint，不按trial重复重组。
-该边界已由 OA provider `20261003_152000__sim__simion__mrtof-oa-private-runtime-provider-r04` 与 MRTOF
-safe-exit `20261003_153100__sim__simion__mrtof-oa-private-runtime-safe-exit-n100` 真实贯通：后者复用既有
-checkpoint、无 PA Refine 或全族复制，100/100 粒子到达声明的加速器几何出口。该证据只验证运行时复用与
-出口传输，不授予下游整机分辨率资格。
-未传入此选项且未登记规范的既有事务行为不变；单独 receipt writer 继续支持独立构建调用。
-`advance-transaction`返回`build / verify / complete`之一，以及确定的transaction、build与scratch路径；验证完成时
-追加`--verification-evidence <json>`，昂贵长期资产再追加`--published-pin-reason <reason>`。`materialize`使用
-`--destination-directory`。受管`artifacts/` generation 的`materialize`还必须给出活动 TTL lease 的 id 和
-owner；common在复制前只读事务、sealed manifest、ledger 和 lease 元数据，核对 manager、published generation
-及 cache-key 覆盖，任一 retired／缺绑定／过期状态即失败。它不建立隐式长租约，也不为健康命中重读 PA payload；
-工作流必须让该 lease 覆盖从命中到消费完成的删除竞争。Python层保留验证、修复和迁移原语；它们不再形成另一套
-原生family发布CLI或恢复状态机。
-
-当运行只消费同一 generation 中已经独立导出的 standalone 成员时，Python 调用方可使用
-`validate_pa_family_cache_subset(...)`：它仍验证 generation manifest、cache key、身份元数据和 generation
-record 摘要，但只打开调用方明确列出的文件并逐字节核验，避免为了读取 standalone 子集而重新打开未使用的
-原生 `.paN` 兄弟文件。返回值明确标记 `complete_native_generation_qualified=false`；该接口只证明所列子集可安全
-消费，不能替代完整 generation probe，也不能据此宣布整个原生 family 健康。
-
-局部Dirichlet PA使用
-[`build_dirichlet_patch_basis.lua`](../src/msplatform/backends/simion/resources/build_dirichlet_patch_basis.lua)从一个或多个已解父basis复制六面边界响应。
-父basis参数既可写成单一路径，也可写成 `PATH,COEFFICIENT|...` 的线性组合；系数由调用方已经冻结的
-工作电压提供，构建器只做同一点电势叠加，不推导电压或增加响应身份。
-构建器第五参数选择边界模式，第六参数可传有限正数的 Refine convergence（V）；省略时仍使用
-安装版本默认值。调用方负责从唯一数值配置派生、冻结并记录该值；公共实现不选择项目精度。
-第七参数可在已给convergence时传 `0`／`1`，显式转发官方 `pa:refine` 的 `skipped_point`；
-省略则不传该选项，保留安装默认。回归中的模拟PA只验证参数转发和默认行为，不证明原生求场收敛或提速。
-写入五面／六面后只调用一次官方 Refine，不改变电极电压、镜像面或源 PA。
-局部活动实体必须与父basis使用同一激励归一化；构建器从父PA的非零实体节点读取并交叉核对该值，不假定
-`1 V`或`10000 V`。[`measure_pa_basis_voltage.lua`](../src/msplatform/backends/simion/resources/measure_pa_basis_voltage.lua)则用raw PA的电极ID把真实
-几何实体与同样标为physical的Dirichlet边界节点区分开，供运行证据记录归一化。
-[`compare_pa_fields_at_samples.lua`](../src/msplatform/backends/simion/resources/compare_pa_fields_at_samples.lua)在调用方提供的项目坐标样点比较两个
-已解PA的电势和三分量场，并允许两个PA分别选择严格`z`反射；旧的仅B侧反射调用仍兼容。它不选择局部域、
-轨迹portal、实例优先级或接受阈值。
-[`field_comparison.py`](../src/msplatform/backends/simion/field_comparison.py)统一读取该比较CSV、拒绝缺列与非有限残差，并计算RMS和最大残差；
-样点分组、物理区域、身份绑定及接受阈值仍由消费项目定义。
-[`build_dirichlet_patch_operating_pa.lua`](../src/msplatform/backends/simion/resources/build_dirichlet_patch_operating_pa.lua)从一个已解父工作点 standalone
-`.pa` 或一次性 `.pa0` 直接采样
-六面Dirichlet边界，把调用方明确给出的局部电极电压写入同源raw局部几何并只Refine一个工作点。它用于局部
-响应文件不能由SIMION原生Fast Adjust电极计数安全表达的情况；不推导电压、区域、原点、网格或Workbench
-优先级，也不把父场与局部场相加。
-第七参数可显式指定有限正数的 Refine convergence（V）；省略时保留官方安装默认值，日志分别记录
-实际声明值或 `installed_default`。这是求场停止条件，不是局部场误差上限；比较前需确认安装默认值，
-不能仅凭指定了某个数值便称其更严格。
-第三参数也可显式为 `zero_dirichlet`，用于没有父场的完整计算域；此时不打开父PA，六面边界取0 V。
-求解后仅恢复raw PA#中原本非物理的外边界标志，保留求得电势和真实金属，避免将数值边界当作碰撞电极。
-这是项目对官方 `point`／`refine` API的边界组装，不是新的场求解算法；2026-10-22核对的SIMION 2020
-本机依据为 `examples/field_emission/refinelib.lua`、`fe_geom.lua` 与 `examples/misc/pa_move_electrode.lua`。
-计算域大小、零远边界适用性、透明理想网格和实际飞行验证仍由调用项目负责。
-[`voltageize_pa0.lua`](../src/msplatform/backends/simion/resources/voltageize_pa0.lua)使用SIMION原生PA-family Fast Adjust，把调用方明确给出的
-`ID=V`稀疏电压表另存为临时工作点PA0；它不Refine、不覆盖源family，也不拥有电极分组或电压选择。
-该入口只适用于新建、可写、一次性的 build staging family，禁止对已发布 cache 或其物化副本执行。
-它可避免构建期逐节点Lua叠加和重复建场；调用方仍须验证family identity、
-几何网格、实例位置和跨局部域接口。
 
 ### Standalone 工作点与响应合成 API
 
