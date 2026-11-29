@@ -6669,8 +6669,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         producer = root / "published-gas-field"
         producer.mkdir()
         csv_path, metadata = _write_fixture(producer)
-        inputs = {}
-        for name in ("gas_flow_science", "comsol_solver_numerics", "resolved_geometry"):
+        inputs = {"gas_flow_science": file_record(producer / "science_resolved.json")}
+        for name in ("comsol_solver_numerics", "resolved_geometry"):
             target = producer / (name + ".json")
             target.write_bytes((PROJECT_ROOT / "config" / target.name).read_bytes())
             inputs[name] = file_record(target)
