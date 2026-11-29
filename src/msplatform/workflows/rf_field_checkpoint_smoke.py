@@ -47,7 +47,7 @@ def _declare_tree(session, root: Path) -> list[Path]:
 def _action(session, *, request: dict[str, Any], operation: str, role: str,
             stage: str, limits: dict[str, Any], worker: Path) -> dict[str, Any]:
     request_path = session.declare_file(session.input_dir / "checkpoint_worker_request.json", "required_evidence")
-    request = dict(request, run_directory=str(session.artifact_run_dir))
+    request = dict(request, run_directory=str(session.artifact_run_dir), working_directory=str(session.run_dir))
     _write_json(request_path, request)
     native_receipt = session.declare_file(session.result_dir / "native_operations.json", "required_evidence")
     summary_path = session.declare_file(session.artifact_run_dir / "summary.json", "required_evidence")

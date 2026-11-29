@@ -12,14 +12,15 @@ $Evidence=[string]$request.evidence
 . (Join-Path $request.resource_root 'simion_execution.ps1')
 . (Join-Path $request.resource_root 'simion_layout_template_support.ps1')
 $run=[string]$request.run_directory
-$solver=Join-Path $run 'simion';$inputDir=Join-Path $run 'inputs'
+$working=[string]$request.working_directory
+$solver=Join-Path $run 'simion';$nativeSolver=Join-Path $working 'simion';$inputDir=Join-Path $run 'inputs'
 $resultDir=Join-Path $run 'results';$logDir=Join-Path $run 'logs'
 New-Item -ItemType Directory -Force -Path $solver,$inputDir,$resultDir,$logDir|Out-Null
 $operations=[Collections.Generic.List[object]]::new()
 $guard=$null
 function Invoke-FixtureNative([string]$Name,[string[]]$Arguments,[hashtable]$Environment=@{}){
  $null=Invoke-RfSimionPreparationProcess -Name $Name -SimionExe $SimionExe -ArgumentList $Arguments `
-  -CandidateDir $solver -RunDir $run -Stdout (Join-Path $logDir ($Name+'.log')) `
+  -CandidateDir $nativeSolver -RunDir $run -Stdout (Join-Path $logDir ($Name+'.log')) `
   -Stderr (Join-Path $logDir ($Name+'.stderr.log')) -NativeOperations $operations -Environment $Environment
 }
 function Inspect-FixtureIob([string]$Iob){
@@ -67,7 +68,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $config.inputs=@{simion_field_identity=$identityPath;simion_layout_template_iob=$template.iob;simion_layout_template_con=$template.con;toy_program=$program;toy_particles=$fly;builder=$builder;harness=(Join-Path $inputDir 'native_fixture.ps1')}
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;native_grid=@(9,9,9);cell_mm=@(1,1,1);surface='fractional'}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
-  Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $solver -NativeOperations $operations
+  Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $nativeSolver -NativeOperations $operations
   $iob=Join-Path $solver 'quad_monolithic.iob'
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
   Copy-VerifiedRunInput -Source $template.iob -Destination $iob|Out-Null

@@ -79,7 +79,7 @@ $program=Join-Path $run 'inputs/inert_program.lua';$templateIob=Join-Path $run '
 $config=Get-Content -LiteralPath (Join-Path $run 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
 $config.inputs.toy_program=$program;$config.inputs.simion_layout_template_iob=$templateIob;$config.inputs.simion_layout_template_con=$templateCon
 [IO.File]::WriteAllText((Join-Path $run 'run_config.json'),($config|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
-$summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage=($request.role+'_complete');refine_count=$(if($request.role-eq'producer'){1}else{0});producer_refine_count=1;particle_count=1;exploration=$true;scientific_qualification=$false;native_fly_executed=$false;native_evidence='inert_software_fixture';parent_manifest_bytes_unchanged=$true}
+$summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='success';stage=($request.role+'_complete');refine_count=$(if($request.role-eq'producer'){1}else{0});producer_refine_count=1;particle_count=1;exploration=$true;scientific_qualification=$false;native_fly_executed=$false;native_evidence='inert_software_fixture';parent_manifest_bytes_unchanged=$true;worker_cwd=(Get-Location).Path;request_run_directory=$run;native_working_directory=[string]$request.working_directory}
 [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10),[Text.UTF8Encoding]::new($false))
 ''', encoding="utf-8")
         self.real_resource = checkpoint.native_resource_path
@@ -136,6 +136,13 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(summary["native_evidence"], "inert_software_fixture")
             self.assertFalse(summary["native_fly_executed"])
+            native_cwd = Path(summary["native_working_directory"])
+            self.assertEqual(Path(summary["request_run_directory"]), run)
+            self.assertEqual(Path(summary["worker_cwd"]), native_cwd)
+            self.assertNotEqual(native_cwd, run)
+            self.assertTrue(native_cwd.is_relative_to(self.root / "aliases"))
+            manifest = json.loads(Path(result[role]["manifest_path"]).read_text(encoding="utf-8-sig"))
+            self.assertEqual(Path(manifest["run_config"]["path"]), run / "run_config.json")
             self.assertEqual(self.store.asset_status(result[role]["asset_id"])["state"], "ready")
             completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8"))
             self.assertTrue(completion["writer_completion"]["resource_releases"])
