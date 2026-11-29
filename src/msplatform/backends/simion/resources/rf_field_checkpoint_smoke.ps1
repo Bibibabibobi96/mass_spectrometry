@@ -73,7 +73,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
   Copy-VerifiedRunInput -Source $template.iob -Destination $iob|Out-Null
   Copy-VerifiedRunInput -Source $template.con -Destination (Join-Path $solver 'quad_monolithic.con')|Out-Null
-  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$iob,$program,$fly,(Join-Path $solver 'quad_monolithic.pa0'))
+  Invoke-FixtureNative build_runtime_iob @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/build_simion_runtime_iob.lua'),$iob,(Join-Path $working 'inputs/toy_program.lua'),(Join-Path $working 'inputs/toy_particles.fly2'),(Join-Path $solver 'quad_monolithic.pa0'))
   Inspect-FixtureIob $iob
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
   if(@($operations|Where-Object operation_id -eq refine).Count-ne1){throw 'Producer did not perform exactly one Refine.'}
