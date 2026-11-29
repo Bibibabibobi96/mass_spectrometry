@@ -9,8 +9,9 @@ assert(implicit_pa_path ~= iob_path, 'runtime IOB must use the .iob extension')
 -- A reusable IOB must retain its producer-owned PA after a short run alias is removed.
 local pa_path = arg[4] or implicit_pa_path
 local pa_load_path = arg[5] or pa_path
-local program_output = iob_path:gsub('%.[iI][oO][bB]$', '.lua')
-local fly2_output = iob_path:gsub('%.[iI][oO][bB]$', '.fly2')
+local output_iob_path = arg[6] or iob_path
+local program_output = output_iob_path:gsub('%.[iI][oO][bB]$', '.lua')
+local fly2_output = output_iob_path:gsub('%.[iI][oO][bB]$', '.fly2')
 
 local function read_file(path, label)
   local stream = assert(io.open(path, 'rb'), 'cannot open ' .. label .. ': ' .. path)
@@ -46,7 +47,7 @@ instance:_debug_update_size()
 instance.x, instance.y, instance.z = transform[1], transform[2], transform[3]
 instance.az, instance.el, instance.rt, instance.scale =
   transform[4], transform[5], transform[6], transform[7]
-wb:save(iob_path)
+wb:save(output_iob_path)
 
 -- wb:save may replace same-basename sidecars with minimal GUI stubs.
 write_file(program_output, program, 'runtime Program')
