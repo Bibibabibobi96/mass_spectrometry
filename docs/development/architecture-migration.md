@@ -612,6 +612,8 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 `9e0c2e31` 删除 OA source comparison／acceptance／slope 的 legacy TTL 续租分支及内层 worker 续租调用，科学 worker 边界只接受 active `store_native_stage_capacity`；IP/Prism 删除仅为旧 mock 保留的 `run_capacity_lifecycle` import／assert，文档改由 `mr_study_store`／ArtifactStore 表述当前生命周期。科学参数、case 顺序、来源和 Store reservation 不变。首轮78项暴露2个遗漏内层 import 和6个漏传字面 host context 的环境错误；修复后原78项全 PASS（233.089s），新增 active Store 接受及 legacy/released capacity 拒绝子例。日志 `store-capacity-small-consumers.log`、`store-capacity-small-consumers-r2.log`；Ruff、文档和 diff PASS。CLOC 2.10 `14d98956→9e0c2e31` total／production／tests code -5／-16／+11，files不变，unclassified=0，见 `store-capacity-small-consumers-cloc.log`。无商业 native。
 
+`ffeb297f` 删除 `RunSession` 的 legacy TTL renewal import／分支和 `defer_capacity_finalization` 写入面；容量接口只返回受管 Store reservation，无 Store 明确拒绝。Store immutable-input records、accountant 和进程观测不变。Store accounting／field worker 10/10 PASS（213.511s），覆盖 deferred writer 缺席、no-Store 拒绝、真实 alias、reservation、来源 claims 和篡改失败；日志 `run-session-store-only.log`。Ruff、diff 与 CLOC 2.10 PASS：`eb699ae7→ffeb297f` total／production／tests code -2／-14／+12，files不变，unclassified=0，见 `run-session-store-only-cloc.log`。无商业 native。
+
 ### C7 最小 native 验收输入盘点（未执行）
 
 只读复核确认 C 目前主要是软件／owner 迁移，B 的 SIMION→SIMION、COMSOL→COMSOL、COMSOL→SIMION 三格真实历史证据不因本轮生命周期变化失效，C-r2 也不要求无新风险地整组重跑。最终仍需以同一 C 安装候选补一个 RF recorded-birth→OA→TOF 的真实 SIMION 小例；现成 `rf_split_oatof_native_small_v1` 是 fresh-field 原出生，不是该冻结合同，B 的 OA-born N3 和临时 inert fixture 均不能替代。未找到可直接认证的 RF recorded cohort＋匹配 RF/OA/TOF FieldBundle，找不到时只能标 native unobserved。
