@@ -237,5 +237,15 @@ class OriginalSourceStatusTests(unittest.TestCase):
         with patch.object(owner,'open_artifact',return_value=failed):
             with self.assertRaisesRegex(ValueError,'source samples producer must be successful'):
                 owner._derive_world_scalar_guarded(failed,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None)
-            with self.assertRaisesRegex(ValueError,'prepared support producer must be successful'):
-                owner.export_world_scalar({},grid={},context=None,fill_conductor_interiors=True,prepared_support={})
+            from contextlib import nullcontext
+            from msplatform.storage import ArtifactStore
+            with tempfile.TemporaryDirectory() as tmp:
+                store=ArtifactStore(Path(tmp)/'store')
+                context=SimpleNamespace(workspace=Path(tmp))
+                with patch('msplatform.execution.native_source_guard.guard_native_source',
+                           side_effect=lambda reference,**kwargs:nullcontext(reference)), \
+                     patch.object(owner,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1}},{})), \
+                     patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()):
+                    with self.assertRaisesRegex(ValueError,'prepared support producer must be successful'):
+                        owner.export_world_scalar({},grid={},context=context,fill_conductor_interiors=True,
+                            prepared_support={},artifact_store=store)

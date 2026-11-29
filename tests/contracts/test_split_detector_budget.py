@@ -22,9 +22,17 @@ class SplitDetectorBudgetTests(unittest.TestCase):
             with self.subTest(stem=stem):
                 actual=(EXAMPLES/(stem+'.json')).read_bytes()
                 self.assertEqual(actual.count(b'"max_mib": 128.0'),1)
-                prior=actual.replace(b'"max_mib": 128.0',b'"max_mib": 64.0')
+                # The separately approved public particle-release migration is
+                # normalized exactly before checking the original limit-only bytes.
+                current_release=b'"schema_version": 2,\n      "role": "repository_particle_release"'
+                prior_release=b'"schema_version": 1,\n      "role": "repository_ion_release"'
+                self.assertEqual(actual.count(current_release),1)
+                self.assertEqual(actual.count(b',\n        "species_kind": "ion"'),1)
+                prior=actual.replace(current_release,prior_release).replace(b',\n        "species_kind": "ion"',b'')
+                prior=prior.replace(b'"max_mib": 128.0',b'"max_mib": 64.0')
                 self.assertEqual(hashlib.sha256(prior).hexdigest(),old_hash)
                 recipe=load_recipe(EXAMPLES/(stem+'.toml')).to_dict()
+                self.assertEqual(recipe['study']['snapshot']['sha256'].lower(),hashlib.sha256(actual).hexdigest())
                 self.assertEqual(recipe['study']['document']['numerics']['geometry']['geometry_build']['detector']['max_mib'],128.)
 
     def test_real_recipe_preflight_enforces_existing_lua_forecast(self):
