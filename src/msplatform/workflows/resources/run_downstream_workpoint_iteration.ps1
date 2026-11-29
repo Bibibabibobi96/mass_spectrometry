@@ -399,6 +399,26 @@ function Assert-ResponseFieldResumeDeclaration {
   }elseif($BindingPath){Write-Warning 'New parent explicitly enables exploratory response consumption; prior frozen run is unchanged.'}
 }
 
+function Invoke-WorkpointScientificChild {
+  param([Parameter(Mandatory)][string]$Kind,[Parameter(Mandatory)][Collections.IDictionary]$Arguments,
+        [Parameter(Mandatory)][string]$Operation)
+  $childId=[string]$Arguments.RunId
+  $requestPath=Join-Path $package.input_dir ($childId+'_'+$Operation+'_arguments.json')
+  $resultPath=Join-Path $package.result_dir ($childId+'_'+$Operation+'_store_result.json')
+  Write-RunJson -Path $requestPath -Depth 100 -Value $Arguments
+  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+  if(-not$brokerDirectory){throw "Workpoint $Operation lacks its parent scientific-action broker."}
+  $brokerRequest=Join-Path $brokerDirectory ($childId+'.'+$Operation+'.request.json')
+  $pending=$brokerRequest+'.pending'
+  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
+  Move-Item -LiteralPath $pending -Destination $brokerRequest
+  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($result.status-ne'success'){throw "Workpoint $Operation scientific action failed: $childId"}
+  if([string]$result.run_id-ne$childId){throw "Workpoint $Operation Store result identity differs."}
+  return $result
+}
+
 function Invoke-CenterTrial {
   param([Parameter(Mandatory)][Collections.IDictionary]$Arguments,$StagedPending,$Bootstrap,[string]$BootstrapPath='')
   $script:lastOaMrResult=$null
@@ -537,26 +557,6 @@ print(json.dumps(str(p)))
     }
     }
   }
-function Invoke-WorkpointScientificChild {
-  param([Parameter(Mandatory)][string]$Kind,[Parameter(Mandatory)][Collections.IDictionary]$Arguments,
-        [Parameter(Mandatory)][string]$Operation)
-  $childId=[string]$Arguments.RunId
-  $requestPath=Join-Path $package.input_dir ($childId+'_'+$Operation+'_arguments.json')
-  $resultPath=Join-Path $package.result_dir ($childId+'_'+$Operation+'_store_result.json')
-  Write-RunJson -Path $requestPath -Depth 100 -Value $Arguments
-  $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
-  if(-not$brokerDirectory){throw "Workpoint $Operation lacks its parent scientific-action broker."}
-  $brokerRequest=Join-Path $brokerDirectory ($childId+'.'+$Operation+'.request.json')
-  $pending=$brokerRequest+'.pending'
-  Write-RunJson -Path $pending -Depth 20 -Value ([ordered]@{kind=$Kind;request_path=$requestPath;output_path=$resultPath})
-  Move-Item -LiteralPath $pending -Destination $brokerRequest
-  while(-not(Test-Path -LiteralPath $resultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
-  $result=Get-Content -LiteralPath $resultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  if($result.status-ne'success'){throw "Workpoint $Operation scientific action failed: $childId"}
-  if([string]$result.run_id-ne$childId){throw "Workpoint $Operation Store result identity differs."}
-  return $result
-}
-
 function Invoke-OaMrStoreTrial {
   param([Parameter(Mandatory)][Collections.IDictionary]$Arguments)
   $optionMap=[ordered]@{

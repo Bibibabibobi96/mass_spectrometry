@@ -161,11 +161,10 @@ scientific_events:close();scientific_trajectory:close()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIsNone(json.loads(result.stdout))
         runner = (PROJECT.parents[3] / "src/msplatform/workflows/resources/oa_mr.ps1").read_text(encoding="utf-8")
-        self.assertIn("-RetentionClass $trajectoryRetentionClass -RetentionReason $trajectoryRetentionReason", runner)
+        self.assertIn("$config.parameters.trajectory_recording=$trajectoryRecording", runner)
         self.assertIn("$manifestOutputs+=@($trajectorySamples,$trajectorySampleReceipt)", runner)
         self.assertIn("'extract-trajectory','--log',$rawLog", runner)
-        self.assertIn("Complete-RunArtifactPowerShellOwner -Context $owner", runner)
-        self.assertIn("-OwnCapacitySession:$ownsCapacitySession", runner)
+        self.assertNotIn("Complete-RunArtifactPowerShellOwner", runner)
         self.assertNotIn("Apply-RunArtifactRetention", runner)
         self.assertIn("$committedNewBytes+=[int64]$trajectoryRecording.output_budget_bytes", runner)
 
@@ -186,7 +185,7 @@ $batchRuntimeRoot=$null;$temporarySolverDir=$null;$retainGuiWorkbenchFiles=$fals
 $failureRecord=$null;$closeoutErrors=[Collections.Generic.List[object]]::new();$python='fixture';$sourceRoot='root'
 $artifactRoot='root';$package=@{artifact_run_dir='run'};$projectId='mr';$trajectoryRetentionReason='review'
 $RunId='fixture';$observed=@{status='bunch_observed'};$hostOutcome='success'
-$owner=@{result_path='outside-result.json'};$ownerOutputs=@();$summary='inert-summary'
+$owner=@{result_path='outside-result.json'};$ownerOutputs=@();$summary='inert-summary';$artifactRun='fixture-asset'
 $nativeOperations=[Collections.Generic.List[object]]::new();$resourceReleases=[Collections.Generic.List[object]]::new()
 $runClock=[Diagnostics.Stopwatch]::StartNew();$nativePhaseTimings=[ordered]@{}
 $calls=[Collections.Generic.List[string]]::new()
@@ -197,40 +196,33 @@ function Exit-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session)
 function Invoke-HostExecutionCompletionNotification {param($Outcome,$RunId);$calls.Add('notify:'+ $Outcome)}
 function Remove-RunPackageExecutionAlias {param($Package);$calls.Add('alias_removed')}
 """
-                # Only the public lifecycle boundary is inert here. Its real
-                # retention/publication/repeat recovery is covered by the
-                # assembly CLI recovery and common owner behavior tests.
-                command += """function Complete-RunArtifactPowerShellOwner {
- param($Context,$Status,$Summary,$OutputPaths,$WritersStopped,$WriterCompletion,$OriginalFailure)
- if(-not$WritersStopped-or$WriterCompletion.operations.Count-or$WriterCompletion.resource_releases.Count){throw 'recording fixture must not fabricate native processes'}
- Exit-ArtifactWorkflowCapacitySession -Session $capacitySession
- $calls.Add('seal')
+                # Store sealing belongs to the outer Python owner. This action
+                # fixture ends at writer completion and science-summary closure.
+                command += """function Write-RunJson {
+ param($Path,$Depth,$Value)
+ $calls.Add('summary')
 """
-                command += "throw 'seal fixture failure'" if fail else "$calls.Add('complete');return @{status=$Status;stage='complete';terminal_published=$true;capacity_finalized=$true;recovery_action=$null}"
+                command += "throw 'summary fixture failure'" if fail else ""
                 command += "}\n$caught=$false;$message=$null;try{. ([scriptblock]::Create('try{}finally'+$ownerTry.Finally.Extent.Text))}"
                 command += "catch{$caught=$true;$message=$_.Exception.Message}\n"
                 command += "@{calls=@($calls);caught=$caught;outcome=$hostOutcome;message=$message}|ConvertTo-Json -Compress"
-                result = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", timeout=20)
+                result = subprocess.run(["pwsh", "-NoProfile", "-Command", command], cwd=PROJECT.parents[3], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 observed = json.loads(result.stdout)
                 calls = observed["calls"]
                 self.assertEqual(observed["caught"], fail)
-                self.assertEqual(observed["message"], "seal fixture failure" if fail else None)
+                self.assertEqual(observed["message"], "summary fixture failure" if fail else None)
                 self.assertEqual(observed["outcome"], "failed" if fail else "success")
                 notification = "notify:failed" if fail else "notify:success"
                 self.assertIn(notification, calls)
-                self.assertIn("alias_removed", calls)
                 reports = [call for call in calls if call.startswith("MRTOF_TWO_PRISM_TRIAL=")]
                 self.assertEqual(len(reports), 0 if fail else 1)
-                if fail:
-                    self.assertNotIn("complete", calls)
-                else:
-                    self.assertIn("TRIAL=PASS", reports[0])
-                    self.assertLess(calls.index("seal"), calls.index("complete"))
-                self.assertLess(calls.index("capacity"), calls.index("seal"))
-                self.assertLess(calls.index("seal"), calls.index(notification))
+                self.assertIn("summary", calls)
+                self.assertLess(calls.index("summary"), calls.index(notification))
                 if reports:
-                    self.assertLess(calls.index("complete"), calls.index(reports[0]))
+                    self.assertIn("TRIAL=PASS", reports[0])
+                    self.assertLess(calls.index("summary"), calls.index(reports[0]))
+                    self.assertLess(calls.index(notification), calls.index(reports[0]))
 
 
 if __name__ == "__main__":

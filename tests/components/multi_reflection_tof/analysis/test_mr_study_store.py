@@ -21,6 +21,7 @@ RUN_ID = "20261128_120000__analysis__python__mirror-l0-l1-family"
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
+@patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
 class MrStudyStoreTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory(prefix="mr-study-store-")

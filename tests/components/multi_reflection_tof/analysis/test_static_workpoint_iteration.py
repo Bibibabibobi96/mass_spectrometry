@@ -451,12 +451,20 @@ $ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$tokens,[re
 if($errors.Count){throw 'production parse failed'}
 $function=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-CenterTrial'},$true)
 Invoke-Expression $function.Extent.Text
+$protection=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Update-WorkpointSourceProtection'},$true)
+Invoke-Expression $protection.Extent.Text
 function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
-function Update-ArtifactWorkflowCapacitySession {param($Python,$RepoRoot,$Session,$ProtectedPaths)
-    @($ProtectedPaths)|ConvertTo-Json -AsArray|Set-Content (Join-Path $Root 'protected.json')
-    return @{session=$Session}
+$sourceGuards=[Collections.Generic.List[string]]::new()
+function Protect-WorkpointSourcePath {param($SourcePath)
+    $sourceGuards.Add([string]$SourcePath)
+    @($sourceGuards)|ConvertTo-Json -AsArray|Set-Content (Join-Path $Root 'protected.json')
 }
-function Invoke-RunToolRootContext {param($RepoRoot,$Operation) & $Operation}
+function Invoke-WorkpointScientificChild {param($Kind,$Arguments,$Operation)
+    if($Operation-ne'field'){throw 'unexpected scientific child'}
+    $runDirectory=Join-Path $Root ($Arguments.RunId+'-field')
+    & $fieldProviderRunner -RequestPath $Arguments.RequestPath -RunDirectory $runDirectory -Approved
+    return @{run_directory=$runDirectory}
+}
 function Invoke-FixturePython {
     $supplied=@($args)
     if($supplied[2]-eq'-m'){

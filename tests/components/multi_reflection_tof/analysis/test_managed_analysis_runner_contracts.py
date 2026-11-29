@@ -42,20 +42,22 @@ CASES = {
     },
     "publish_bunch_source": {
         "path": "src/msplatform/workflows/resources/run_publish_bunch_source.ps1",
-        "session": True,
+        "session": "store",
         "required": (
             "[Parameter(Mandatory)][string]$SourceDefinitionPath",
             "[Parameter(Mandatory)][string]$GeometryContractPath",
             "Copy-VerifiedRunInput -Source $sourceDefinition",
             "Copy-VerifiedRunInput -Source $geometryContract",
             "--geometry-contract $frozenGeometry",
-            "Apply-RunArtifactRetention",
+            "[Parameter(Mandatory)][string]$PackagePath",
+            "Write-RunJson -Path $summary",
             "bunch_source_states.csv",
             "bunch_source.fly2",
             "bunch_source_receipt.json",
             "solver_execution='none'",
         ),
-        "forbidden": ("simion.exe", "run_iob", "refine"),
+        "forbidden": ("simion.exe", "run_iob", "refine", "Apply-RunArtifactRetention",
+                      "Enter-ArtifactWorkflowCapacitySession", "Complete-RunArtifactPowerShellOwner"),
     },
     "single_center_timestep": {
         "path": "src/msplatform/workflows/resources/single_center_timestep_convergence_action.ps1",
@@ -250,7 +252,7 @@ class ManagedAnalysisRunnerContractTests(unittest.TestCase):
                 source = (PROJECT.parents[3] / case["path"]).read_text(encoding="utf-8-sig")
                 for token in case["required"]:
                     self.assertIn(token, source, token)
-                if case.get("session"):
+                if case.get("session") is True:
                     for token in (
                         "Enter-ArtifactWorkflowCapacitySession",
                         "Update-ArtifactWorkflowCapacitySession",

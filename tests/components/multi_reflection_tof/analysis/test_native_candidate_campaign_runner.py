@@ -952,7 +952,9 @@ if($status-eq'success'){
         self.assertIsNone(comparison["selection"]["best_qualified_condition"])
 
     def invoke_store_campaign(self, behavior: str) -> dict:
+        import os
         from dataclasses import replace
+        from unittest.mock import patch
         from msplatform.storage import ArtifactStore
         from msplatform.workflows.mr_native_condition import run_native_campaign
         from tests.contracts.test_execution_runtime import NormalOwnerTests
@@ -971,11 +973,12 @@ if($status-eq'success'){
         context = replace(context, capacity_policy_path=capacity, stage_policy_path=policy)
         context.workspace.mkdir(parents=True, exist_ok=True)
         scientific_context = self.write_context("store_context.json", behavior)
-        return run_native_campaign(context, artifact_store=ArtifactStore(self.root/"store"),
-            campaign_path=self.campaign, checkpoint_path=self.checkpoint,
-            condition_context_path=scientific_context, composition_plan_path=self.plan,
-            artifact_root=self.root/"store", condition_runner_path=self.fake_runner,
-            campaign_stamp="20260924_010000")
+        with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}):
+            return run_native_campaign(context, artifact_store=ArtifactStore(self.root/"store"),
+                campaign_path=self.campaign, checkpoint_path=self.checkpoint,
+                condition_context_path=scientific_context, composition_plan_path=self.plan,
+                artifact_root=self.root/"store", condition_runner_path=self.fake_runner,
+                campaign_stamp="20260924_010000")
 
     def test_store_campaign_publishes_ordered_success(self) -> None:
         from msplatform.storage import ArtifactStore
