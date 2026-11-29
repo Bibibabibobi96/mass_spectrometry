@@ -45,6 +45,99 @@ class StoreFieldWorkerTests(unittest.TestCase):
                     field_worker.main()
             self.assertEqual(outside.read_text(encoding='utf8'), '{"sentinel":true}')
 
+    def test_store_request_preflight_rejects_tool_and_builder_tampering(self):
+        from msplatform.backends.simion import field_worker
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            resources = {}
+            for name in ('operating_builder', 'exporter', 'verifier'):
+                path = root/(name+'.lua')
+                path.write_text('-- INERT NOT EXECUTED', encoding='utf-8')
+                resources[name] = path
+            base_tool = dict(simion_identity=dict(release='SIMION 2020',
+                executable_bytes=Path(sys.executable).stat().st_size,
+                executable_sha256=file_sha256(sys.executable)),
+                builder_identity={name:file_sha256(resources[name]) for name in ('operating_builder', 'exporter')})
+            for case in ('valid_tool_bad_builder', 'tool_sha', 'tool_bytes'):
+                with self.subTest(case=case):
+                    run = root/case
+                    (run/'inputs').mkdir(parents=True)
+                    (run/'results').mkdir()
+                    tool = copy.deepcopy(base_tool)
+                    if case == 'tool_sha':
+                        tool['simion_identity']['executable_sha256'] = 'F'*64
+                    elif case == 'tool_bytes':
+                        tool['simion_identity']['executable_bytes'] += 1
+                    else:
+                        tool['builder_identity']['operating_builder'] = 'F'*64
+                    context = ExecutionContext(workspace=root/'study', python_executable=Path(sys.executable),
+                        powershell_executable=Path(shutil.which('pwsh')), tools={'simion':Path(sys.executable)},
+                        host_state_path=root/'host.sqlite3', policy_path=resource_path('host_resource_policy.json'))
+                    context_document = {name:str(getattr(context, name)) for name in
+                        ('workspace', 'python_executable', 'powershell_executable', 'host_state_path',
+                         'policy_path', 'execution_root')}
+                    context_document['tools'] = {'simion':str(Path(sys.executable))}
+                    receipt = run/'results/member.json'
+                    request = run/'inputs/member.json'
+                    request.write_text(json.dumps(dict(schema_version=1, transport='store_member_v1',
+                        context=context_document, immutable_records=[], parameters=dict(
+                            run_directory=str(run), log_directory=str(run/'logs/member'),
+                            scratch_directory=str(run/'logs/member/scratch'), receipt_path=str(receipt),
+                            domain_id='parent', member_id='carrier_off', field_plan={}, identity={},
+                            disposition='hit', tool_identity=tool, raw_geometry_record={},
+                            resources={name:str(path) for name,path in resources.items()}, limits={}))),
+                        encoding='utf-8')
+                    with patch.object(field_worker, 'inherited_host_token', return_value='INERT'), patch.object(
+                            sys, 'argv', ['field_worker', str(request)]):
+                        with self.assertRaises((ValueError, AssertionError)):
+                            field_worker.main()
+                    report = json.loads(receipt.read_text(encoding='utf-8'))
+                    self.assertEqual(report['status'], 'failed')
+                    self.assertEqual(report['native_count'], 0)
+                    self.assertEqual(report['native_operations'], [])
+                    self.assertFalse(report['accounting_deferred'])
+                    self.assertEqual(report['request'], file_record(request, 'required_evidence'))
+                    self.assertNotIn('generation_directory', report)
+                    expected = ('builder source identity differs' if case == 'valid_tool_bad_builder'
+                                else 'SHA-256 changed' if case == 'tool_sha' else 'byte count changed')
+                    self.assertIn(expected, report['exception']['message'])
+
+    def test_store_member_metadata_and_audit_tampering_fail_closed(self):
+        from msplatform.backends.simion.field_worker import _store_cache_result, _store_member_key
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            filename = 'frontend.carrier_off.pa'
+            (root/filename).write_bytes(b'INERT_STORE_MEMBER')
+            verifier = root/'verifier.lua'
+            verifier.write_text('-- fixture', encoding='utf-8')
+            identity = dict(domain='parent', member='carrier_off')
+            raw_identity = dict(bytes=4, sha256='A'*64)
+            key = _store_member_key(identity, raw_identity)
+            audit_identity = 'B'*64
+            member = dict(schema_version=1, cache_key=key, identity=identity,
+                          filename=filename, raw_geometry=raw_identity)
+            audit = dict(status='pass', audit_input_sha256=audit_identity,
+                         audit_verifier_sha256=file_sha256(verifier))
+            (root/'member.json').write_text(json.dumps(member), encoding='utf-8')
+            (root/'audit.json').write_text(json.dumps(audit), encoding='utf-8')
+            arguments = dict(identity=identity, key=key, filename=filename, verifier=verifier,
+                             audit_identity=audit_identity, raw_identity=raw_identity)
+            self.assertIsNotNone(_store_cache_result(root, **arguments))
+            mutations = []
+            for field, value in (('cache_key', 'F'*64), ('identity', {'changed': True}),
+                                 ('filename', 'other.pa'), ('raw_geometry', {'changed': True})):
+                mutations.append(('member.json', member, field, value))
+            for field, value in (('status', 'failed'), ('audit_input_sha256', 'F'*64),
+                                 ('audit_verifier_sha256', 'F'*64)):
+                mutations.append(('audit.json', audit, field, value))
+            for name, original, field, value in mutations:
+                with self.subTest(name=name, field=field):
+                    changed = copy.deepcopy(original)
+                    changed[field] = value
+                    (root/name).write_text(json.dumps(changed), encoding='utf-8')
+                    self.assertIsNone(_store_cache_result(root, **arguments))
+                    (root/name).write_text(json.dumps(original), encoding='utf-8')
+
     def test_fine_member_uses_protected_same_parent_asset(self):
         with tempfile.TemporaryDirectory(prefix='store-pa-fine-') as directory:
             root = Path(directory)

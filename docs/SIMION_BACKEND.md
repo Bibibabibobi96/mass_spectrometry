@@ -248,7 +248,12 @@ claim内复制消费成员。pin与claim由`ArtifactStore`直接排除GC，发�
 payload、scratch、response recipe、inventory和精确member-recovery证据都在同一个publishing Store资产内，沿用既有恢复验证器；
 最终generation在资产内原子落位，再由Store seal。完成后的重复advance幂等返回同一资产；metadata correction创建不可变successor，
 不原位修改旧ready资产。OA Candidate builder亦使用workspace-level `artifact_store/oa_candidate`的 pinned Store资产；旧handoff仅作精确版本化来源读取。
-下面的XOR／transaction文本只描述field_worker未迁caller及历史legacy机制，历史证据继续按原schema只读。
+`field_worker.run_member`只接受受保护的`current_managed_native_store()`作用域，其子进程只接受`store_member_v1`请求。
+成员资产以`simion-pa-member-v2`键绑定完整成员身份和实际raw PA字节；parent/raw claims、HIT零原生子进程、
+实际进程观测、request-bound receipt、失败保留和Store恢复仍由现有worker及Store完成。旧no-Store producer、
+PA transaction advance/accounting、capacity lease请求和无transport CLI已退出，不提供别名或回退。
+下面的XOR／transaction文本不再描述field_worker活动路径，只描述`pa_family_cache`自身尚待主线独立退役的
+legacy writer／maintenance API、`advance-transaction` CLI及历史legacy机制；历史reader继续按原schema只读。
 
 ### Legacy PA family transaction
 
