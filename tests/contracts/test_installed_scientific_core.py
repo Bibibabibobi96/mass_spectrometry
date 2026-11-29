@@ -1354,24 +1354,19 @@ for project_id, documents in fixture['standalone_contracts'].items():
     origins[module_name] = str(origin)
 from msplatform.components.dual_cone_tandem_quadrupole.geometry import resolve_geometry
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
-    project_dual_cone_flow_science, project_dual_cone_transport_science,
-    resolve_dual_cone_conditions)
 from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
 from msplatform.contracts.gas import GasSpecies
 from msplatform.backends.simion.dual_cone_geometry import render_gem
 cone = fixture['dual_cone']
 assert resolve_geometry(cone['baseline']) == cone['resolved']
 assert render_gem(cone['resolved'], cone['numerics']) == cone['gem']
-cone_conditions = resolve_dual_cone_conditions(cone['gas_environment'], cone['resolved'])
-cone_flow = project_dual_cone_flow_science(cone['gas_flow_science'], cone_conditions)
-cone_transport = project_dual_cone_transport_science(cone['ion_transport_science'], cone_conditions)
 for name in ('uniform_rear_gas_field', 'gas_field_interface'):
     (root/(name+'.json')).write_text(json.dumps(cone[name]), encoding='utf-8')
 field, runtime_metadata = prepare_uniform_rear_gas_field(cone['uniform_rear_gas_field'],
     interface=cone['gas_field_interface'],
-    composition=(GasSpecies(cone_flow['physics']['gas_species']['species_id'],
-        cone_transport['gas']['collision_gas_mass_amu'],1.),),
+    environment_author=cone['gas_environment'], geometry=cone['resolved'],
+    environment_record=cone['uniform_source_records']['environment'],
+    geometry_record=cone['uniform_source_records']['geometry'],
     spec_record=cone['uniform_source_records']['spec'], interface_record=cone['uniform_source_records']['interface'])
 manifest = materialize_gas_runtime(field,root/'uniform.lua',root/'uniform-manifest.json',manifest_metadata=runtime_metadata)
 assert manifest['role'] == 'dual_cone_gas_field_export'
