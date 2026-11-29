@@ -1,5 +1,6 @@
 """Inert owner-boundary tests exercising actual private scalar PA fill."""
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import struct
 import tempfile
@@ -11,10 +12,12 @@ from tests.contracts.test_assembly_scalar_fill import fixture
 from msplatform.backends.comsol import assembly_field_export as subject
 from msplatform.backends.simion.standalone_pa_composition import HEADER
 from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.storage import ArtifactStore
 
 class ScalarOwnerFillTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.store=ArtifactStore(self.root/'store')
         for n in ('inputs','results','logs','original','native'): (self.root/n).mkdir()
         self.projection,self.request,self.grid=fixture()
         self.grid.update(block_points=10,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',coordinate_sanity_mm=1e-6)
@@ -96,8 +99,8 @@ class ScalarOwnerFillTests(unittest.TestCase):
         grid=dict(self.grid);grid.pop('point_count');grid.pop('coordinate_sanity_mm')
         stage={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}
         for enabled in (False,True):
-            with self.subTest(enabled=enabled),patch.object(subject,'open_artifact',side_effect=[self.source,'published']),patch.object(subject,'validate_solution_readback'),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
-                self.assertEqual(subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=enabled),'published')
+            with self.subTest(enabled=enabled),patch.object(subject,'open_artifact',side_effect=[self.source,'published']),patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),patch('msplatform.execution.owner.standalone_native_store',return_value=nullcontext()),patch.object(subject,'validate_solution_readback'),patch.object(subject,'read_stage_policy',return_value=(stage,{})),patch.object(subject,'resolve_model_source_manifests',return_value=({'path':'source'},None)),patch.object(subject,'run_managed_stage',return_value={'manifest':{}}) as owner:
+                self.assertEqual(subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=enabled,artifact_store=self.store),'published')
                 self.assertIs(owner.call_args.kwargs['payload']['fill_conductor_interiors'],enabled)
                 self.assertIs(owner.call_args.kwargs['action'].keywords['fill_conductor_interiors'],enabled)
     def test_public_bad_group_refuses_before_owner(self):
@@ -106,8 +109,18 @@ class ScalarOwnerFillTests(unittest.TestCase):
         self.request['group_voltages'].pop();self.source.data_locations['request'].write_text(json.dumps(self.request),encoding='utf-8')
         self.source.metadata={'backend':'comsol','scope':'single_stationary_workpoint','field_status':'solved','native_reopen_verified':True,'solution':self.solution}
         grid=dict(self.grid);grid.pop('point_count');grid.pop('coordinate_sanity_mm')
-        with patch.object(subject,'open_artifact',return_value=self.source),patch.object(subject,'validate_solution_readback'),patch.object(subject,'run_managed_stage') as owner:
-            with self.assertRaisesRegex(ValueError,'coverage'):subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=True)
+        stage={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}
+        with (patch.object(subject,'open_artifact',return_value=self.source),
+              patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),
+              patch.object(subject,'validate_solution_readback'),
+              patch.object(subject,'read_stage_policy',return_value=(stage,{})),
+              patch.object(subject,'run_managed_stage') as owner):
+            with self.assertRaisesRegex(ValueError,'coverage'):subject.export_world_scalar(None,grid=grid,context=self.context,fill_conductor_interiors=True,artifact_store=self.store)
         owner.assert_not_called()
     def test_boolean_policy_is_exact(self):
-        with self.assertRaisesRegex(ValueError,'boolean'):subject.export_world_scalar(None,grid={},context=None,fill_conductor_interiors=1)
+        stage={'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}}
+        with (patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(self.source)),
+              patch.object(subject,'read_stage_policy',return_value=(stage,{}))):
+            with self.assertRaisesRegex(ValueError,'boolean'):
+                subject.export_world_scalar(None,grid={},context=self.context,fill_conductor_interiors=1,
+                    artifact_store=self.store)

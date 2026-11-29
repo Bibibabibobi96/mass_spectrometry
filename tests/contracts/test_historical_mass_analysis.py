@@ -122,6 +122,11 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM runs').fetchone()[0], 0)
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM reservations').fetchone()[0], 0)
 
+    @patch.dict(os.environ, {
+        'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
+    })
     def test_store_reanalysis_deep_path_observes_real_process_and_reopens(self):
         with tempfile.TemporaryDirectory(prefix='mass-history-') as directory:
             root = Path(directory)

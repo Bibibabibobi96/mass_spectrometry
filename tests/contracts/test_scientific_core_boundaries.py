@@ -38,8 +38,8 @@ DOMAIN_IMPORTS = {
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
-    "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "execution", "results"},
-    "execution": SCIENTIFIC_DOMAINS | {"execution", "results"},
+    "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "execution", "results", "storage"},
+    "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
     "results": SCIENTIFIC_DOMAINS | {"results"},
     "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
@@ -57,6 +57,30 @@ SOLIDWORKS_HOST_ADAPTERS = {
     "msplatform.exporters.mr_resolved_cad",
     "msplatform.exporters.solidworks.import_step_to_solidworks",
     "msplatform.exporters.solidworks.installation",
+}
+STORE_WORKFLOW_COORDINATORS = {
+    "msplatform.workflows.parameterized_geometry_smoke",
+    "msplatform.workflows.rf_campaign_analysis",
+    "msplatform.workflows.ideal_field_diagnostic",
+    "msplatform.workflows.field_idealization_sweep",
+    "msplatform.workflows.historical_field_diagnostic",
+    "msplatform.workflows.oa_focus_component",
+    "msplatform.workflows.mr_study_store",
+    "msplatform.workflows.mr_native_condition",
+    "msplatform.workflows.oa_focus_mr_runtime_receipt",
+    "msplatform.workflows.rf_native_transport",
+    "msplatform.workflows.ion_processor.gui_replay",
+    "msplatform.workflows.oa_candidate.prepare_candidate_run",
+    "msplatform.workflows.oa_candidate.run_candidate",
+    "msplatform.workflows.oa_candidate.radial_compaction",
+    "msplatform.workflows.paired_accelerator_pulse.store_workflow",
+    "msplatform.workflows.rf_mass_filter.research",
+    "msplatform.workflows.oa_mr.store_workflow",
+    "msplatform.workflows.rf_field_checkpoint_smoke",
+    "msplatform.workflows.rf_campaign_status",
+    "msplatform.workflows.oa_formal_diagnostics",
+    "msplatform.workflows.oa_tof_design.run_campaign",
+    "msplatform.workflows.oa_tof_design.source_comparison",
 }
 
 
@@ -115,6 +139,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_module in STORE_WORKFLOW_COORDINATORS:
+            allowed = allowed | {"storage"}
         # This public study author/result coordinator consumes the recipe and
         # Store APIs. Its numerical implementation remains in pure analysis.
         if source_module == "msplatform.workflows.reflectron_compensation":

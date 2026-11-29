@@ -236,9 +236,16 @@ class SampledTrackingProducerTests(unittest.TestCase):
                     self.assertTrue(any(Path(row['destination']) == pa for row in native.input_copies))
                     self.assertIn('fractional_surface='+lua_value(str(companion)),spec)
             without_surfaces=copy.deepcopy(admission)
+            absent_root=root/'absent-source';absent_root.mkdir()
             for key in list(without_surfaces['source'].data_records):
                 if key.endswith('_surface'):
+                    role=key.removesuffix('_surface');raw_key=role+'_collision'
+                    raw_source=without_surfaces['source'].data_path(raw_key)
+                    raw_copy=absent_root/(role+'.pa');shutil.copyfile(raw_source,raw_copy)
+                    without_surfaces['source']._records[raw_key]=file_record(raw_copy,'solver_native_binary')
+                    without_surfaces['source']._paths[raw_key]=raw_copy
                     del without_surfaces['source']._records[key]
+                    without_surfaces['source']._paths.pop(key)
             absent=plan_ip_mr_tracking_workbench(model_geometry(without_surfaces['model']),admission=without_surfaces,
                 run_directory=root/'empty',program='-- inert Program',program_metadata={'collision_priority_applied':True},
                 native_source_rows=[dict(mass_amu='1',charge_state='1',position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0')],
@@ -250,10 +257,14 @@ class SampledTrackingProducerTests(unittest.TestCase):
             basis_path=fields.data_path('sampled_basis');saved=basis_path.read_bytes()
             try:
                 basis_path.write_bytes(saved+b' ')
-                with self.assertRaises((ValueError,AssertionError)):
-                    admit_ip_mr_tracking_fields(fields.reference)
-            finally:
-                basis_path.write_bytes(saved)
+            except PermissionError:
+                self.assertEqual(basis_path.read_bytes(),saved)
+            else:
+                try:
+                    with self.assertRaises((ValueError,AssertionError)):
+                        admit_ip_mr_tracking_fields(fields.reference)
+                finally:
+                    basis_path.write_bytes(saved)
             exercise_published_ip_mr_tracking(self,fields,selected['context'],tmp,selected['artifact_store'])
 
 

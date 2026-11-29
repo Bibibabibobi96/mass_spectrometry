@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,7 +21,7 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.artifacts import open_artifact
 
 
-def source_action(session):
+def source_action(session, *, geometry_reference):
     values = dict(model='inert prepared model', request=model_fixture.REQUEST,
                   projection=model_fixture.PROJECTION, descriptor={}, geometry_validation={},
                   reopen_geometry=model_fixture.BASELINE, build_model={}, reopen_model={})
@@ -30,10 +31,14 @@ def source_action(session):
         path = session.declare_file(session.result_dir / (name + ('.mph' if name == 'model' else '.json')), role)
         path.write_text(value if name == 'model' else json.dumps(value), encoding='utf-8')
         records[name] = file_record(path, role)
+    frozen_geometry = session.declare_file(session.result_dir / 'geometry_manifest.json', 'required_evidence')
+    freeze_file(Path(geometry_reference['manifest']['path']), frozen_geometry)
+    records['geometry_manifest'] = file_record(frozen_geometry, 'required_evidence')
     paths = [record['path'] for record in records.values()]
     product = dict(schema_version=1, kind='prepared_model', status='complete',
                    metadata=dict(backend='comsol', scope='assembly_electrostatic_unsolved',
-                                 field_status='not_solved', native_reopen_verified=True), data=records)
+                                 field_status='not_solved', native_reopen_verified=True,
+                                 geometry_source_reference=geometry_reference), data=records)
     return dict(status='success', summary={'synthetic': True}, output_paths=paths,
                 required_output_paths=paths, retention_preserve_paths=[],
                 manifest_extra_fields={'products': {'model': product}})
@@ -42,7 +47,11 @@ def source_action(session):
 class StationaryManagedFailureTests(unittest.TestCase):
     # This inert fixture isolates process transport; provenance is covered separately.
     @patch('msplatform.backends.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
-    @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''})
+    @patch.dict(os.environ, {
+        'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
+    })
     def test_failed_compute_and_cold_reopen_preserve_actual_outputs(self):
         for case in ('compute_failure', 'reopen_failure'):
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix='stationary-owner-') as directory:
@@ -62,9 +71,18 @@ class StationaryManagedFailureTests(unittest.TestCase):
                 policy.write_text(json.dumps({'schema_version': 1, 'role': 'execution_stage_policy',
                     'stages': {'solve_assembly_stationary': {'limits': limits, 'artifact_retention': retention}}}), encoding='utf-8')
                 context = replace(context, stage_policy_path=policy)
-                args = helper._arguments(root, source_action)
+                from msplatform.storage import ArtifactStore
+                store = ArtifactStore(root / 'store')
+                args = helper._arguments(root, model_fixture.source_action)
+                args.update(retention=retention, run_id='20261114_125959__build__python__geometry',
+                    action_record=file_record(Path(model_fixture.__file__), 'required_evidence'),
+                    completion_api=no_particle_batch_completion_api, artifact_store=store)
+                geometry_result = run_managed_stage(context, **args)
+                geometry_reference = {'manifest': geometry_result['manifest'], 'product_id': 'geometry'}
+                args = helper._arguments(root, partial(source_action, geometry_reference=geometry_reference))
                 args.update(retention=retention, run_id='20261114_130000__build__python__prepared-model',
-                    action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api)
+                    action_record=file_record(Path(__file__), 'required_evidence'), completion_api=no_particle_batch_completion_api,
+                    artifact_store=store)
                 made = run_managed_stage(context, **args)
                 source = open_artifact({'manifest': made['manifest'], 'product_id': 'model'}, expected_kind='prepared_model')
                 source_bytes = {key: source.data_path(key).read_bytes() for key in source.data_records}
@@ -86,9 +104,10 @@ class StationaryManagedFailureTests(unittest.TestCase):
                 with (patch.object(native_execution, 'freeze_native_sources', side_effect=sources),
                       patch.object(RunSession, 'run_process', new=inert_transport)):
                     with self.assertRaises(ProcessExecutionError) as caught:
-                        assembly_field_solution.solve_stationary(source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context)
+                        assembly_field_solution.solve_stationary(source, solver_numerics={'kind': 'comsol_stationary_default'}, context=context,
+                            artifact_store=store)
                 self.assertIn('23', str(caught.exception))
-                manifests = list((context.workspace / 'artifacts/assemblies/instrument_assembly/runs').glob('*assembly-field*/run_manifest.json'))
+                manifests = list(store.root.glob('assets/native_stage/*/*/runs/*assembly-field*/run_manifest.json'))
                 self.assertEqual(len(manifests), 1)
                 manifest = json.loads(manifests[0].read_text(encoding='utf-8-sig'))
                 self.assertEqual(manifest['status'], 'failed')

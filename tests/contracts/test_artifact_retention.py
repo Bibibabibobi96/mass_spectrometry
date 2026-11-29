@@ -601,34 +601,32 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("solver_native_binary", result.stderr)
 
-    def test_shared_run_lifecycle_exposes_opt_in_compact_v2(self) -> None:
-        support = (REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1").read_text(
-            encoding="utf-8-sig"
-        )
-        self.assertIn(
-            "[ValidateSet('compact','qualification','solver_review')]"
-            "[string]$RetentionClass='compact'",
-            support.replace("\n", "").replace("\r", "").replace(" ", ""),
-        )
-        self.assertIn("[switch]$RetentionContractEnabled", support)
-        self.assertIn("if($RetentionContractEnabled){2}else{1}", support)
-        self.assertIn("Apply-RunArtifactRetention", support)
+    def test_store_run_lifecycle_uses_compact_v2_retention(self) -> None:
+        import inspect
+        from msplatform.execution import owner as store_owner
+        from msplatform.storage import ArtifactStore
+        self.assertIn("artifact_store", inspect.signature(store_owner.run_managed_stage).parameters)
+        owner_source = inspect.getsource(store_owner)
+        self.assertIn("retention_policy.apply_retention", owner_source)
+        self.assertIn("publish_workflow_terminal", owner_source)
+        self.assertTrue(callable(ArtifactStore.publish_run))
 
-    def test_capacity_gate_has_no_retired_baseline_or_raw_budget_compatibility(self) -> None:
+    def test_store_capacity_has_no_retired_baseline_or_raw_budget_compatibility(self) -> None:
+        import inspect
+        from msplatform.storage import ArtifactStore
         support = (REPO_ROOT / "src/msplatform/execution/resources/run_artifact_support.ps1").read_text(
             encoding="utf-8-sig"
         )
         for retired in (
             "KnownMeasuredBytes", "MaximumNewArtifactBytes",
             "CapacityBaselineReceipt", "RequiredHeadroomBytes",
-            "legacy-gate-adapter", "BudgetMode",
+            "legacy-gate-adapter", "BudgetMode", "ExecutionMode",
         ):
             self.assertNotIn(retired, support)
-        self.assertIn(
-            "[ValidateSet('startup','maintenance')][string]$ExecutionMode='startup'",
-            support,
-        )
-        self.assertIn("'--execution-mode',$ExecutionMode", support)
+        parameters = inspect.signature(ArtifactStore.reserve).parameters
+        self.assertIn("peak_bytes", parameters)
+        self.assertNotIn("baseline", parameters)
+        self.assertNotIn("raw_budget", parameters)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_verified_input_copy_preserves_path_kinds_readonly_identity_and_retry(self) -> None:
@@ -709,7 +707,7 @@ Write-Output 'VERIFIED_COPY_BEHAVIOR=PASS'
         self.assertIn("[IO.FileOptions]::WriteThrough", support)
         self.assertIn("$writeStream.Flush($true)", support)
 
-    def test_every_production_new_run_package_caller_enables_capacity_lifecycle(self) -> None:
+    def test_retired_new_run_package_has_no_production_callers(self) -> None:
         callers: dict[str, str] = {}
         for root in ("src", "tools"):
             for path in (REPO_ROOT / root).rglob("*.ps1"):
@@ -720,11 +718,12 @@ Write-Output 'VERIFIED_COPY_BEHAVIOR=PASS'
                     and not path.name.startswith("test_")
                 ):
                     callers[path.relative_to(REPO_ROOT).as_posix()] = source
-        self.assertTrue(callers)
-        for relative, source in callers.items():
-            with self.subTest(caller=relative):
-                self.assertIn("-RetentionContractEnabled", source)
-                self.assertIn("-CapacityLedgerLifecycleEnabled", source)
+        self.assertFalse(callers)
+        import inspect
+        from msplatform.execution import owner as store_owner
+        source = inspect.getsource(store_owner.run_managed_stage)
+        self.assertIn("managed stage requires an explicit ArtifactStore", source)
+        self.assertIn("standalone_native_store", source)
 
 
 if __name__ == "__main__":

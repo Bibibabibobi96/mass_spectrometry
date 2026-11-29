@@ -170,12 +170,18 @@ class StoreFocusControllerTests(unittest.TestCase):
                 mesh_mm_per_gu=[1.,1.,1.],run_id='inert',committed_new_bytes=1)
         self.assertEqual(result['status'],'fixture')
 
+    @patch.dict(os.environ, {
+        'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',
+        'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE': '',
+    })
     def test_verified_store_controller_materializes_claimed_private_family(self):
         from types import SimpleNamespace
         from msplatform.backends.simion.oa_focus_controller_store import materialize_focus_runtime
         from msplatform.backends.simion.oa_focus_identity import expected_files, identity
         from msplatform.execution.native_artifact_controls import current_native_artifact_scope
         from msplatform.execution.owner import standalone_native_store
+        from msplatform.execution.completion import no_particle_batch_completion_api
         from msplatform.io.file_identity import canonical_json_sha256, file_sha256
         from msplatform.storage.store import ArtifactStore
         with tempfile.TemporaryDirectory(prefix='focus-runtime-store-') as directory:
@@ -232,7 +238,8 @@ class StoreFocusControllerTests(unittest.TestCase):
                     payload={},committed_new_bytes=1024*1024,commitment_inputs=[file_record(resources['builder'],'required_evidence')],
                     retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert focus runtime'),
                     expected_operation_ids=['consume_focus'],operation_dependencies={},action=consume,
-                    action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
+                    action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store,
+                    completion_api=no_particle_batch_completion_api)
                 self.assertEqual(result['status'],'success')
             with store._db() as db:
                 self.assertEqual(db.execute('SELECT required FROM refs WHERE run_id=? AND asset_id=?',

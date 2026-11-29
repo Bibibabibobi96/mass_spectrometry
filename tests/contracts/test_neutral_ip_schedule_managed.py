@@ -165,7 +165,9 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      for guard in tracking_guards[3:6]:self.assertTrue({str(path) for path in paths.values()} <= guard)
      from msplatform.execution.processes import ProcessExecutionError
      fail_fly[0]=True
-     with self.assertRaises(ProcessExecutionError):operations.track(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+     with standalone_native_store(store,task_key='neutral-ip-expected-failed-fly',budget=512*1024**2) as failed_scope:
+      with self.assertRaises(ProcessExecutionError):operations.track(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+      failed_scope['reported_status']='failed'
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
     self.assertEqual(calls[-2:],['build_tracking_iob','verify_tracking_iob'])

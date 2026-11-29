@@ -1,6 +1,7 @@
 import os,sys,json,struct,unittest,tempfile
 from pathlib import Path
 from dataclasses import replace
+from functools import partial
 from unittest.mock import patch
 from msplatform.backends.comsol import assembly_field_export as subject, native_execution
 from tests.contracts import test_comsol_world_scalar_managed as base
@@ -17,22 +18,26 @@ from msplatform.storage.store import ArtifactStore
 from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
 
 class SupportOwner(unittest.TestCase):
- @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
+ @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':'','MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID':'','MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE':''})
  def test_owner_publication_reuse_and_failure(self):
   with tempfile.TemporaryDirectory(prefix='support-owner-') as directory:
    root=Path(directory);helper=execution_fixture.NormalOwnerTests();cap=root/'capacity.json';cap.write_text(json.dumps(helper._policy()))
-   context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),tools={'comsol_launcher':Path(sys.executable),'matlab_root':root});context.workspace.mkdir(parents=True)
+   context=replace(helper._context(root),capacity_policy_path=cap,host_state_path=root/'host.sqlite3',tools={'comsol_launcher':Path(sys.executable),'matlab_root':root});context.workspace.mkdir(parents=True)
    limits={'wall_clock_seconds':120,'transient_run_directory_bytes':64*1024**2,'process_tree_working_set_bytes':1024**3,'minimum_system_available_memory_bytes':1,'compact_final_retained_bytes':64*1024**2,'automatic_retry_count':0};retention={'policy_version':1,'class':'solver_review','reason':'inert managed support lifecycle'}
    policy=root/'stages.json';policy.write_text(json.dumps({'schema_version':1,'role':'execution_stage_policy','stages':{'export_assembly_world_scalar':{'limits':limits,'artifact_retention':retention}}}));context=replace(context,stage_policy_path=policy)
-   def nested_source_action(session):
-    result=base.source_action(session)
+   store=ArtifactStore(root/'store')
+   args=helper._arguments(root,base.prepared_action);args.update(retention=retention,run_id='20261114_115959__build__python__synthetic-prepared',action_record=file_record(Path(base.__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,artifact_store=store)
+   prepared=run_managed_stage(context,**args)
+   prepared_ref={'manifest':prepared['manifest'],'product_id':'prepared'}
+   def nested_source_action(session, *, prepared):
+    result=base.source_action(session,prepared=prepared)
     records=result['manifest_extra_fields']['products']['solution']['data']
     path=Path(records['reopen_solution']['path'])
     path.write_text(json.dumps({'solution':base.SOLUTION}),encoding='utf-8')
     records['reopen_solution']=file_record(path,'required_evidence')
     return result
    def create_source(i):
-    args=helper._arguments(root,nested_source_action);args.update(retention=retention,run_id=f'20261114_12000{i}__build__python__synthetic-field',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
+    args=helper._arguments(root,partial(nested_source_action,prepared=prepared_ref));args.update(retention=retention,run_id=f'20261114_12000{i}__build__python__synthetic-field',action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api,artifact_store=store)
     if i==2:
      def changed():
       p,r,g=fixture();r['group_voltages'][1]['voltage_v']=-77;return p,r,g
@@ -57,11 +62,11 @@ class SupportOwner(unittest.TestCase):
      view=load_capacity_protection_leases(context.workspace/'artifacts');self.assertTrue(path_is_protected(first.manifest_location,view['protected_paths']));live_leases.append(view['audit'])
     kwargs.update(role='GATE',stage='assembly_scalar_inert_transport');return real(session,operation_id,**kwargs)
    with patch.object(subject,'freeze_native_sources',side_effect=sources),patch.object(RunSession,'run_process',new=transport):
-    control(source1);raw1=subject.export_world_scalar(source1,grid=grid,context=context,fill_conductor_interiors=False)
-    control(source2);raw2=subject.export_world_scalar(source2,grid=grid,context=context,fill_conductor_interiors=False)
-    control(source2,True);raw3=subject.export_world_scalar(source2,grid=grid,context=context,fill_conductor_interiors=False)
+    control(source1);raw1=subject.export_world_scalar(source1,grid=grid,context=context,fill_conductor_interiors=False,artifact_store=store)
+    control(source2);raw2=subject.export_world_scalar(source2,grid=grid,context=context,fill_conductor_interiors=False,artifact_store=store)
+    control(source2,True);raw3=subject.export_world_scalar(source2,grid=grid,context=context,fill_conductor_interiors=False,artifact_store=store)
    offline=replace(context,tools={})
-   store=ArtifactStore(root/'offline-store')
+   offline_store=store
    original={k:raw1.data_path(k).read_bytes() for k in ('field_v','field_valid','report')}
    actual_postprocess=subject._postprocess_scalar
    def traced_postprocess(session,**kwargs):
@@ -72,15 +77,15 @@ class SupportOwner(unittest.TestCase):
     live_leases.append(True)
     return actual_postprocess(session,**kwargs)
    with patch.object(RunSession,'run_process',side_effect=AssertionError('native forbidden')),patch.object(subject,'_postprocess_scalar',side_effect=traced_postprocess):
-    first=subject.derive_world_scalar_support(raw1,context=offline,publish_prepared_support=True,artifact_store=store)
-    chain=subject.derive_world_scalar_support(first,context=offline,artifact_store=store)
+    first=subject.derive_world_scalar_support(raw1,context=offline,publish_prepared_support=True,artifact_store=offline_store)
+    chain=subject.derive_world_scalar_support(first,context=offline,artifact_store=offline_store)
     self.assertEqual(chain.metadata['original_samples_reference'],raw1.reference)
-    second=subject.derive_world_scalar_support(raw2,context=offline,prepared_support=first.reference,artifact_store=store)
+    second=subject.derive_world_scalar_support(raw2,context=offline,prepared_support=first.reference,artifact_store=offline_store)
     self.assertEqual(struct.unpack_from('<d',second.data_path('field_v').read_bytes(),56+8*21)[0],-77)
     with self.assertRaisesRegex(ValueError,'identity differs'):
-     subject.derive_world_scalar_support(raw3,context=offline,prepared_support=first.reference,artifact_store=store)
+     subject.derive_world_scalar_support(raw3,context=offline,prepared_support=first.reference,artifact_store=offline_store)
    for k,v in original.items():self.assertEqual(raw1.data_path(k).read_bytes(),v)
-   manifests=list((context.workspace/'artifacts/assemblies/instrument_assembly/runs').glob('*assembly-scalar*/run_manifest.json'))+list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar*/run_manifest.json'));statuses=[json.loads(x.read_text(encoding='utf-8-sig'))['status'] for x in manifests];self.assertCountEqual(statuses,['success','success','success','success','success','success','failed'])
+   manifests=list(store.root.glob('assets/native_stage/*/*/runs/*assembly-scalar*/run_manifest.json'));statuses=[json.loads(x.read_text(encoding='utf-8-sig'))['status'] for x in manifests];self.assertCountEqual(statuses,['success','success','success','success','success','success','failed'])
    for m in manifests:
     d=json.loads(m.read_text(encoding='utf-8-sig'))
     if d['status']=='failed':self.assertNotIn('samples',d.get('products',{}))
@@ -90,6 +95,8 @@ class SupportOwner(unittest.TestCase):
     else:
      self.assertEqual(len(completion['operations']),1);self.assertTrue(completion['operations'][0]['observation']['exit_confirmed'])
      self.assertEqual(completion['resource_releases'][0]['completion_receipt']['host_release']['result']['status'],'released')
-   self.assertEqual(load_capacity_protection_leases(context.workspace/'artifacts')['audit'],[])
+   for selected_store in (store,offline_store):
+    with selected_store._db() as database:
+     self.assertEqual(database.execute("SELECT COUNT(*) FROM native_bindings WHERE state='active'").fetchone()[0],0)
    self.assertEqual(len(live_leases),4)
    print('MANAGED_SUPPORT_RECEIPTS='+json.dumps({'statuses':statuses,'producer_guarded':True,'source_unchanged':True,'live_source_protection_checks':len(live_leases),'lease_audit':[]}),flush=True)

@@ -208,7 +208,9 @@ class SourceProtectionTests(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         from unittest.mock import patch
+        from contextlib import nullcontext
         from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
         class OwnerReached(Exception):
             pass
         with tempfile.TemporaryDirectory() as temporary:
@@ -235,14 +237,18 @@ class SourceProtectionTests(unittest.TestCase):
                     data_records={'model':model_record},metadata={'backend':'comsol','scope':'single_stationary_workpoint',
                     'field_status':'solved','native_reopen_verified':True,'solution':solution},
                     data_path=lambda name: {'projection':projection_path,'reopen_geometry':baseline_path,'geometry_validation':validation_path}[name])
-            context=SimpleNamespace(tools={'comsol_launcher':Path(sys.executable),'matlab_root':root})
+            context=SimpleNamespace(workspace=root,tools={'comsol_launcher':Path(sys.executable),'matlab_root':root})
+            store=ArtifactStore(root/'store')
             captured=[]
             def owner(*args,**kwargs):
                 captured.append(kwargs);raise OwnerReached()
             def invoke(source):
-                with patch.object(subject,'open_artifact',return_value=source),patch.object(subject,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),patch.object(subject,'run_managed_stage',side_effect=owner):
+                with (patch.object(subject,'open_artifact',return_value=source),
+                      patch('msplatform.execution.native_source_guard.guard_native_source',return_value=nullcontext(source)),
+                      patch.object(subject,'read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),
+                      patch.object(subject,'run_managed_stage',side_effect=owner)):
                     with self.assertRaises(OwnerReached):
-                        subject.export_world_scalar({},grid=grid,context=context)
+                        subject.export_world_scalar({},grid=grid,context=context,artifact_store=store)
             owned=source_for({'inputs':{},'outputs':[model_record]})
             invoke(owned)
             self.assertEqual(len(captured[-1]['source_references']),1)
