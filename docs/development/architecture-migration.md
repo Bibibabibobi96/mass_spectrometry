@@ -640,6 +640,8 @@ Agent 26 的 `c9b3a84a`／主线 `f821d326` 删除无生产调用者的 `run_art
 
 RF真实N1在 `6455b370` 首次到达gem2pa，PID57740、returncode1；GEM存在但canonical cwd约266字符，SIMION无法打开相对quad_monolithic.gem，Refine0/Fly false。证据根已迁Git外，生产cwd修复 `6dbb14f6` 复用公共执行alias、保持canonical IOB/manifest，软件4项通过；真实native复验和其余Repository失败仍在各owner线上，不宣称C7完成。
 
+首轮后续已整合并普通push `4f195645` 与 `a4990ccd`：前者修 generic connected／managed scalar 的同Store来源scope与原始manifest字节、COMSOL managed重复Store实参及workflow物种注册表，后者修OA consumer显式Store和stationary无`__main__`空跑夹具，实际改用`python -m msplatform.cli rf-stationary`。主线在 `a4990ccd` 联合复验generic connected/managed、COMSOL world/workflow、static-field两模块与host-resource完整模块共 **52 tests PASS、0 skip、570.703s**；原数值身份、复用、篡改、CLI校验和父不变断言保留。日志 `main-shard1-host-static-a4990ccd.log`。Ruff、diff-check及CLOC 2.10 PASS，`79c90d21→a4990ccd` total/tests Python code +28、production不变、files不变、unclassified=0，完整语言表见 `shard1-host-static-a4990ccd-cloc.log`。首轮pytest命令因锁定环境未安装pytest而未启动测试，改用仓库unittest获得上述有效结果；没有把该命令失败算作科学或生产回归。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
