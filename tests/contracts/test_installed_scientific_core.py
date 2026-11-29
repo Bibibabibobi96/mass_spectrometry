@@ -1383,7 +1383,7 @@ from msplatform.backends.simion import dual_cone_transport
 assert pathlib.Path(dual_cone_transport.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 cone_input = root / ('cone-input-' + sys.argv[2])
 cone_input.mkdir()
-for name in ('resolved','numerics','ion_transport_science','gas_field_interface','gas_flow_science','source_spec'):
+for name in ('resolved','numerics','ion_transport_science','gas_field_interface','gas_flow_science','gas_environment','source_spec'):
     (cone_input/(name+'.json')).write_text(json.dumps(cone[name]), encoding='utf-8')
 # GAS_AND_MR_INSTALLED_CONSUMERS_BEGIN
 # Original pre-migration witness cases; source SHA is recorded below.
@@ -1481,7 +1481,8 @@ for interval in (1,2):
     receipt = dual_cone_transport.prepare_transport(cone_output, mode='c0_gem_smoke',
         resolved_path=cone_input/'resolved.json', numerics_path=numerical_path,
         science_path=cone_input/'ion_transport_science.json', interface_path=cone_input/'gas_field_interface.json',
-        gas_science_path=cone_input/'gas_flow_science.json', source_spec_path=cone_input/'source_spec.json')
+        gas_science_path=cone_input/'gas_flow_science.json', environment_path=cone_input/'gas_environment.json',
+        source_spec_path=cone_input/'source_spec.json')
     assert receipt['qualified_evidence'] is False and receipt['collision_model']=='none'
     assert not list(cone_output.rglob('*.pa*'))
     for name in ('rf_drive_kernel','simion_program'):
