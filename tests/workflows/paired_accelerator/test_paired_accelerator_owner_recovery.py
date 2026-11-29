@@ -65,7 +65,12 @@ if($env:INERT_FAILURE){exit 7}
             if failure:
                 environment["INERT_FAILURE"] = "1"
             return real_run(session, operation_id, **dict(kwargs, environment=environment))
-        patches = [patch.object(store_workflow, "_controller_path", return_value=self.script),
+        clear_inherited_host = {name: "" for name in (
+            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN",
+            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID",
+            "MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE")}
+        patches = [patch.dict(os.environ, clear_inherited_host),
+                   patch.object(store_workflow, "_controller_path", return_value=self.script),
                    patch.object(RunSession, "run_process", new=inert_process)]
         if interrupt_publication:
             real_replace = os.replace

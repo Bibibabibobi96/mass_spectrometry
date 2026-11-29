@@ -143,6 +143,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         from msplatform.backends.simion import operations
         from msplatform.backends.simion.native_plans import plan_geometry_build
         from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.storage import ArtifactStore
 
         compiled = check_variant("three")
         with tempfile.TemporaryDirectory() as directory:
@@ -162,14 +163,18 @@ class RfOaOwnerPlanTests(unittest.TestCase):
             self.assertIn("rf_oa_geometry_iob_build", plan.materializations[str(root / "inputs/geometry_iob.lua")])
             self.assertTrue(any(path.endswith("parent_surface.csv") for path in plan.declared_outputs))
             context = SimpleNamespace(tools={"simion": Path(__file__).resolve()}, execution_root=root)
+            store = ArtifactStore(root / "store")
             stage = dict(limits={"transient_run_directory_bytes": 1}, artifact_retention={})
             with (
                 patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})),
                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {}}) as owner,
                 patch("msplatform.results.artifacts.open_artifact", return_value="OPENED"),
             ):
-                self.assertEqual(operations.build_geometry(compiled, context=context), "OPENED")
+                self.assertEqual(
+                    operations.build_geometry(compiled, context=context, artifact_store=store), "OPENED"
+                )
             request = owner.call_args.kwargs
+            self.assertIs(request["artifact_store"], store)
             self.assertEqual(
                 request["expected_operation_ids"], ("geometry_parent", "build_geometry", "verify_geometry")
             )
