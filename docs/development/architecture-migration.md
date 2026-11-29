@@ -642,7 +642,11 @@ RF真实N1在 `6455b370` 首次到达gem2pa，PID57740、returncode1；GEM存在
 
 首轮后续已整合并普通push `4f195645` 与 `a4990ccd`：前者修 generic connected／managed scalar 的同Store来源scope与原始manifest字节、COMSOL managed重复Store实参及workflow物种注册表，后者修OA consumer显式Store和stationary无`__main__`空跑夹具，实际改用`python -m msplatform.cli rf-stationary`。主线在 `a4990ccd` 联合复验generic connected/managed、COMSOL world/workflow、static-field两模块与host-resource完整模块共 **52 tests PASS、0 skip、570.703s**；原数值身份、复用、篡改、CLI校验和父不变断言保留。日志 `main-shard1-host-static-a4990ccd.log`。Ruff、diff-check及CLOC 2.10 PASS，`79c90d21→a4990ccd` total/tests Python code +28、production不变、files不变、unclassified=0，完整语言表见 `shard1-host-static-a4990ccd-cloc.log`。首轮pytest命令因锁定环境未安装pytest而未启动测试，改用仓库unittest获得上述有效结果；没有把该命令失败算作科学或生产回归。
 
-`82384843` 已在现有双安装探针加入12个退役容量执行模块不可导入负例；两项探针合同测试PASS，真实两臂留最终候选。`3ccba302` 修RF–IP安装夹具：无父调度状态时创建隔离host-state，消费者显式继承所选路径而非再次读取环境。两个作者fixture均在无该环境变量时生成，普通direct-wheel实际消费探针PASS，篡改拒绝、安装包来源、原ID 7/91及INERT边界保持。完整双安装预检随后仍被Agent 190在修的IP–MR共享fixture阻断（缺显式Store），不将此局部probe写成两臂通过。各段CLOC 2.10均PASS、unclassified=0，日志分别为 `installed-retired-capacity-probe-cloc.log`、`rf-ip-installed-host-fix-cloc.log`。
+`82384843` 已在现有双安装探针加入12个退役容量执行模块不可导入负例；两项探针合同测试PASS，真实两臂留最终候选。`3ccba302` 修RF–IP安装夹具：无父调度状态时创建隔离host-state，消费者显式继承所选路径而非再次读取环境。两个作者fixture均在无该环境变量时生成，普通direct-wheel实际消费探针PASS，篡改拒绝、安装包来源、原ID 7/91及INERT边界保持。各段CLOC 2.10均PASS、unclassified=0，日志分别为 `installed-retired-capacity-probe-cloc.log`、`rf-ip-installed-host-fix-cloc.log`。
+
+Agent 190 的共享Store fixture修复已整合为 `3489f8b3`；唯一冲突 `test_platform_api.py` 保留主线已有的单一显式Store实参。作者22项PASS、1个Lua环境skip及17样本安装前置不作为主线双安装通过。主线分组复验已确认前11项及multi-IP单例PASS（309.455s，`multi-ip-main-isolated.log`）；初次组合600s上限与额外renamed组合900s上限均只作成本诊断，不改写为PASS。`f7ef6e8c` 删除renamed与managed整合后重复的外层Store scope，真实Lua／owner／篡改单例PASS，实际195.397s（`generic-renamed-main-r2.log`）；该提交正文误写193.783s，在此明确更正，不改写Git历史。
+
+`7be66862` 整合MR真实生产helper作用域修复：科学child helper在首次provider调用前定义，作者六模块115 tests／1既有skip通过。`859c82cb` 将RF无效预算拒绝提前到Store run创建前，主线resource-budget＋axial **81/81 PASS、218.071s**，日志 `rf-domain-main-859c82cb.log`；Dirichlet六项原生skip不授native资格。`897ac746` 整合IP五个Store／合同夹具修复，作者正式 `ip_verify.ps1` Static 404 tests／668 success records／0 failure，生产代码不变。上述各主题CLOC 2.10均PASS、unclassified=0；完整Repository与最终同SHA双安装／native仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
