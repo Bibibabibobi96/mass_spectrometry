@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import tempfile
@@ -17,8 +18,10 @@ from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.io.manifest_records import file_record
+from msplatform.execution.manifest_publication import build_run_manifest
+from msplatform.execution.owner import standalone_native_store
 from msplatform.execution.resources import resource_path
-from msplatform.execution.terminal_publication import publish_terminal_state
+from msplatform.storage import ArtifactStore
 
 
 class _InertModelSession:
@@ -28,10 +31,8 @@ class _InertModelSession:
         self.run_dir = self.artifact_run_dir = root
         self.input_dir, self.result_dir, self.log_dir = root/'inputs', root/'results', root/'logs'
         self.log_dir.mkdir(parents=True)
-        self.artifact_root = root.parent/'consumer_artifacts'
-        self.capacity_session = dict(status='active', protected_paths=[str(source)], source_protection_leases=[])
         self.expected_operation_ids = ('materialize_geometry', 'build_model', 'verify_model')
-        self.context = SimpleNamespace(tools={'simion': Path('C:/inert/simion.exe')})
+        self.context = SimpleNamespace(tools={'simion': Path('C:/inert/simion.exe')}, workspace=root.parent)
         self.operations, self.roles, self.inputs = [], {}, {}
 
     def canonical_path(self, path):
@@ -149,6 +150,43 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
     return model, assets, seed, plan
 
 
+def _publish_geometry(store, records, names, *, wrong_profile=False):
+    with store.inplace_asset('native_stage', 'geometry') as (_identity, asset, _, seal):
+        run = asset/'runs'/'20261129_120000__test__simion__geometry-source'
+        run.mkdir(parents=True)
+        (run/'.run_terminal_publication.lock').touch()
+        payload = run/'payload'
+        payload.mkdir(parents=True)
+        published = {}
+        for key, record in records.items():
+            target = payload/(key+Path(record['path']).suffix)
+            target.write_bytes(Path(record['path']).read_bytes())
+            published[key] = file_record(target)
+        config = run/'run_config.json'
+        config.write_text(json.dumps({'schema_version': 1, 'run_id': run.name,
+            'project': 'software_fixture', 'mode': 'inert_geometry_contract', 'inputs': {},
+            'capacity_ledger_lifecycle': {'schema_version': 1, 'enabled': False,
+                'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+        manifest = build_run_manifest(config, 'success', output_paths=list(payload.iterdir()), extra_fields={'products': {
+            'geometry': {'schema_version': 1, 'kind': 'geometry_artifact', 'status': 'complete',
+                'metadata': {'native_assets': names, 'backend': 'simion', 'geometry_materialized': True,
+                    'field_status': 'available' if wrong_profile else 'not_solved', 'source_status': 'not_requested'},
+                'data': published}}})
+        (run/'run_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        seal()
+    return {'manifest': file_record(run/'run_manifest.json'), 'product_id': 'geometry'}
+
+
+@contextmanager
+def _managed_store(store):
+    with standalone_native_store(store, task_key='model-action-test', budget=100000) as scope:
+        try:
+            yield scope
+        finally:
+            work = store.root/store.run_status(scope['parent_run_id'])['work_path']
+            (work/'result.json').write_text('{}', encoding='utf-8')
+
+
 class ModelExecutionTests(unittest.TestCase):
     def test_shared_preparation_accepts_only_exact_original_or_view_operation_graph(self):
         from msplatform.backends.simion.model_execution import _execute_model_preparation
@@ -220,14 +258,7 @@ class ModelExecutionTests(unittest.TestCase):
                 case = root/f'{noop}-{wrong_profile}-{bad_binding}'
                 case.mkdir()
                 model, assets, seed, _ = model_plan(case)
-                producer = case/'producer'
-                producer.mkdir()
-                for row in assets.values():
-                    for record in [row['raw_record'], *row['surface_records']]:
-                        target = producer/Path(record['path']).name
-                        target.write_bytes(Path(record['path']).read_bytes())
-                        record.update(file_record(target, 'solver_native_binary'))
-                compiled = producer/'compiled_geometry.json'
+                compiled = case/'compiled_geometry.json'
                 compiled.write_text(json.dumps(model.document['geometry']), encoding='utf-8')
                 records = {'compiled_geometry': file_record(compiled, 'required_evidence')}
                 names = {}
@@ -243,19 +274,12 @@ class ModelExecutionTests(unittest.TestCase):
                     names.pop('parent')
                 elif bad_binding == 'undeclared':
                     names['parent']['raw_geometry'] = 'not_a_declared_product_record'
-                manifest = dict(schema_version=2, role='simulation_run_manifest', run_id='inert-source',
-                    project='software_fixture', mode='inert_geometry_contract', status='success', inputs={},
-                    outputs=list(records.values()), products={'geometry':dict(schema_version=1,
-                        kind='geometry_artifact', status='complete', metadata=dict(native_assets=names, backend='simion',
-                            geometry_materialized=True, field_status='available' if wrong_profile else 'not_solved',
-                            source_status='not_requested'), data=records)})
-                publish_terminal_state(producer, {'status':'success'}, manifest)
-                reference = dict(manifest=file_record(producer/'run_manifest.json'), product_id='geometry')
-                session = _InertModelSession(case/'owned', producer)
+                store = ArtifactStore(case/'store')
+                reference = _publish_geometry(store, records, names, wrong_profile=wrong_profile)
+                session = _InertModelSession(case/'owned', None)
                 callback = _inert_noop_materialization if noop else _inert_small_materialization
-                with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',
-                           return_value=dict(run_directory=str(producer))), \
-                     patch('subprocess.Popen', side_effect=AssertionError('no process in this inert protocol fixture')):
+                with patch('subprocess.Popen', side_effect=AssertionError('no process in this inert protocol fixture')), \
+                        _managed_store(store):
                     if bad_binding:
                         with self.assertRaises(ValueError):
                             execute_model(session, model=model, geometry_reference=reference, seed_record=seed,
@@ -317,10 +341,8 @@ class ModelExecutionTests(unittest.TestCase):
                 self.assertEqual(Path(seed['path']), structural_seed_path(2))
                 self.assertEqual(model.document['geometry']['frontend_geometry']['role'],
                     'simion_independent_rf_geometry' if independent_rf else 'simion_independent_oa_geometry')
-                producer = root/'producer'
-                producer.mkdir()
                 records, names = {}, {}
-                compiled = producer/'compiled_geometry.json'
+                compiled = root/'compiled_geometry.json'
                 snapshot = model.document['geometry']
                 if invalid == 'geometry': snapshot['frontend_gems'][next(iter(assets))] += '#changed'
                 compiled.write_text(json.dumps(snapshot), encoding='utf-8')
@@ -334,19 +356,11 @@ class ModelExecutionTests(unittest.TestCase):
                         names[domain][label] = key
                 if invalid in {'surface', 'witness'}:
                     names[next(iter(names))].pop('fractional_surface' if invalid == 'surface' else 'surface_witnesses')
-                manifest = dict(schema_version=2, role='simulation_run_manifest', run_id='inert-oa-source',
-                    project='software_fixture', mode='inert_geometry_contract', status='success', inputs={},
-                    outputs=list(records.values()), products={'geometry': dict(schema_version=1,
-                        kind='geometry_artifact', status='complete', metadata=dict(native_assets=names, backend='simion',
-                            geometry_materialized=True, field_status='not_solved', source_status='not_requested'), data=records)})
-                publish_terminal_state(producer, {'status':'success'}, manifest)
-                reference = dict(manifest=file_record(producer/'run_manifest.json'), product_id='geometry')
-                session = _InertModelSession(root/'owned', producer)
-                # Explicit tiny inert records; no native PA format is claimed.
-                session.capacity_session['protected_paths'].append(str(root/'source'))
+                store = ArtifactStore(root/'store')
+                reference = _publish_geometry(store, records, names)
+                session = _InertModelSession(root/'owned', None)
                 callback = _inert_noop_materialization if invalid == 'noop' else _inert_small_materialization
-                with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',
-                        return_value=dict(run_directory=str(producer))), patch('subprocess.Popen', side_effect=AssertionError('no native')):
+                with patch('subprocess.Popen', side_effect=AssertionError('no native')), _managed_store(store):
                     arguments = dict(model=model, geometry_reference=reference, seed_record=seed,
                         clock_authority_reference=_clock_authority_reference(root), limits={},
                         materialize_geometry=callback, materializer_record=file_record(Path(__file__)))
@@ -394,27 +408,19 @@ class ModelExecutionTests(unittest.TestCase):
                     plan_model_preparation(model, geometry_assets=changed, run_directory=root/'rejected',
                         seed_record=seed, native_path_resource=resource_path('native_run_path.lua'))
 
-    def test_missing_transport_and_unprotected_source_fail_before_native_or_copy(self):
+    def test_missing_transport_and_no_store_scope_fail_before_native_or_copy(self):
         with patch('subprocess.Popen', side_effect=AssertionError('no process')):
             with self.assertRaisesRegex(ValueError, 'materializer is required'):
                 execute_model(object(), model=None, geometry_reference={}, seed_record={}, limits={},
                     clock_authority_reference={},
                     materialize_geometry=None, materializer_record=None)
-            source = Path('C:/explicit/source/run')
-            session = SimpleNamespace(artifact_root=Path('C:/explicit/consumer/artifacts'),
-                capacity_session=dict(status='active', protected_paths=[], source_protection_leases=[]))
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',
-                       return_value=dict(run_directory=str(source))):
-                with self.assertRaisesRegex(ValueError, 'no active owner protection'):
-                    _protected_source(session, {})
-                session.capacity_session['protected_paths'] = [str(source)]
+            session = SimpleNamespace(expected_operation_ids=('materialize_geometry', 'build_model', 'verify_model'))
+            with self.assertRaisesRegex(ValueError, 'managed native Store scope'):
                 _protected_source(session, {})
-                with self.assertRaisesRegex(ValueError, 'member has no active owner protection'):
-                    _protected_source(session, {}, required_paths=[source.parent/'unprotected.pa#'])
-                session.capacity_session['protected_paths'] = []
-                session.capacity_session['source_protection_leases'] = [dict(status='released', protected_paths=[str(source)])]
-                with self.assertRaisesRegex(ValueError, 'no active owner protection'):
-                    _protected_source(session, {})
+            with self.assertRaisesRegex(ValueError, 'managed native Store scope'):
+                execute_model(session, model=None, geometry_reference={}, seed_record={}, limits={},
+                    clock_authority_reference={}, materialize_geometry=_inert_small_materialization,
+                    materializer_record=file_record(Path(__file__)))
 
     @unittest.skipUnless(LUA.is_file(), 'standalone Lua interpreter unavailable')
     def test_real_model_wrapper_consumer_and_preload_guards_with_indexed_userdata(self):

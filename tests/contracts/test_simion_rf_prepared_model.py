@@ -192,7 +192,7 @@ class RfPreparedModelTests(unittest.TestCase):
             self.assertEqual([row['operation_id'] for row in session.operations],['materialize_geometry','build_model','verify_model'])
 
     def test_published_geometry_requires_real_rf_surface_and_witness_bindings(self):
-        from msplatform.execution.terminal_publication import publish_terminal_state
+        from msplatform.storage import ArtifactStore
         compiled,components,drive=rf_inputs()
         reference=clock_reference()
         validated=validate_clock_authority(Path(reference['contract']['path']),Path(reference['data_root']))
@@ -211,18 +211,14 @@ class RfPreparedModelTests(unittest.TestCase):
                     for label,record in [('raw_geometry',row['raw_record']),('fractional_surface',row['surface_records'][0]),('surface_witnesses',row['witness_record'])]:
                         key=name+'_'+label;records[key]=record;names[name][label]=key
                 if missing: del names['first']['surface_witnesses']
-                manifest=dict(schema_version=2,role='simulation_run_manifest',run_id='inert-RF-source',
-                    project='software_fixture',mode='explicit_inert_RF_geometry',status='success',inputs={},
-                    outputs=list(records.values()),products=dict(geometry=dict(schema_version=1,kind='geometry_artifact',
-                        status='complete',metadata=dict(backend='simion',geometry_materialized=True,field_status='not_solved',
-                            source_status='not_requested',native_assets=names),data=records)))
-                publish_terminal_state(root/'producer',{'status':'success'},manifest)
+                store=ArtifactStore(root/'store')
+                reference_geometry=fixture._publish_geometry(store,records,names)
                 session=inert_rf_session(root/'run',root/'producer')
-                arguments=dict(model=model,geometry_reference=dict(manifest=file_record(root/'producer/run_manifest.json'),product_id='geometry'),
+                arguments=dict(model=model,geometry_reference=reference_geometry,
                     clock_authority_reference=reference,seed_record=file_record(structural_seed_path(2),'required_evidence'),
                     limits={},materialize_geometry=fixture._inert_small_materialization,
                     materializer_record=file_record(Path(fixture._inert_small_materialization.__code__.co_filename),'required_evidence'))
-                with self.subTest(missing=missing),patch.object(model_execution,'resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'producer'))),patch('subprocess.Popen',side_effect=AssertionError('no native process in inert fixture')):
+                with self.subTest(missing=missing),patch('subprocess.Popen',side_effect=AssertionError('no native process in inert fixture')),fixture._managed_store(store):
                     if missing:
                         with self.assertRaisesRegex(ValueError,'surface closure differs'):
                             model_execution.execute_model(session,**arguments)

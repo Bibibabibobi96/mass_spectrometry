@@ -19,7 +19,6 @@ from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.inputs import freeze_file
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.resources import resource_path
-from msplatform.execution.run_capacity_lifecycle import resolve_consumed_run_capacity_owner
 from msplatform.execution.run_session import RunSession
 
 from .model import require_prepared_model
@@ -62,53 +61,59 @@ def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
 
 
 def _protected_source(session: RunSession, manifest: Mapping[str, Any], *, required_paths=()) -> None:
+    """Hold a Store or exact historical source through the native stage lifetime."""
     from msplatform.execution.owner import current_managed_native_store
     store_scope = current_managed_native_store()
-    if store_scope is not None:
-        from msplatform.io.file_identity import guarded_file_identity
-        from msplatform.io.manifest_records import record_path, require_completed_terminal_publication
+    if store_scope is None:
+        raise ValueError('model source protection requires the managed native Store scope')
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, validate_file_record
 
-        store = store_scope['store']
-        verify_record('managed source manifest', dict(manifest))
-        manifest_path = Path(manifest['path']).resolve(strict=True)
-        require_completed_terminal_publication(manifest_path)
-        if manifest_path.is_relative_to(store.root / 'assets' / 'native_stage'):
-            parts = manifest_path.relative_to(store.root).parts
-            if len(parts) < 6:
-                raise ValueError('managed Store source identity differs')
-            store_scope['lifetime'].enter_context(store.claim_verified(parts[3]))
-        store_scope['lifetime'].enter_context(guarded_file_identity(manifest_path,
-            expected_bytes=manifest['bytes'], expected_sha256=manifest['sha256']))
-        document = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
-        bound = [*document.get('inputs', {}).values(), *document.get('outputs', [])]
-        records_by_path = {}
-        for record in bound:
-            if isinstance(record, Mapping):
-                path = record_path(record, base_dir=manifest_path.parent)
-                records_by_path.setdefault(path, []).append(record)
-        for required in map(Path, required_paths):
-            selected = required.resolve(strict=True)
-            records = records_by_path.get(selected, [])
-            if len(records) != 1:
-                raise ValueError('managed source member is not uniquely bound by its manifest')
-            record = records[0]
-            verify_record('managed source member', record, base_dir=manifest_path.parent)
-            store_scope['lifetime'].enter_context(guarded_file_identity(selected,
-                expected_bytes=record['bytes'], expected_sha256=record['sha256']))
-        return
-    source = resolve_consumed_run_capacity_owner(dict(manifest), consumer_artifact_root=session.artifact_root)
-    capacity = session.capacity_session
-    if capacity.get('status') != 'active':
-        raise ValueError('model source requires the active original capacity owner')
-    paths = list(capacity['protected_paths'])
-    for lease in capacity['source_protection_leases']:
-        if lease['status'] == 'active':
-            paths.extend(lease['protected_paths'])
-    if not any(Path(source['run_directory']).resolve().is_relative_to(Path(path).resolve()) for path in paths):
-        raise ValueError('model geometry source manifest has no active owner protection')
-    if any(not any(Path(required).resolve().is_relative_to(Path(path).resolve()) for path in paths)
-           for required in required_paths):
-        raise ValueError('model geometry member has no active owner protection')
+    store = store_scope['store']
+    manifest = validate_file_record(manifest, 'managed source manifest')
+    verify_record('managed source manifest', dict(manifest))
+    manifest_path = record_path(manifest).resolve(strict=True)
+    require_completed_terminal_publication(manifest_path)
+    if manifest_path.is_relative_to(store.root / 'assets' / 'native_stage'):
+        parts = manifest_path.relative_to(store.root).parts
+        if len(parts) < 6 or parts[:2] != ('assets', 'native_stage') or parts[4] != 'runs':
+            raise ValueError('managed Store source identity differs')
+        asset_root = store_scope['lifetime'].enter_context(store.claim_verified(parts[3]))
+        if asset_root != store.root.joinpath(*parts[:4]):
+            raise ValueError('managed Store source owner differs')
+    elif manifest_path.name != 'run_manifest.json':
+        raise ValueError('historical model source requires a run manifest')
+    store_scope['lifetime'].enter_context(guarded_file_identity(manifest_path,
+        expected_bytes=manifest['bytes'], expected_sha256=manifest['sha256']))
+    document = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+    run_root = manifest_path.parent
+    config_record = validate_file_record(document.get('run_config'), 'managed source run config')
+    config_path = record_path(config_record, base_dir=run_root).resolve(strict=True)
+    if config_path != run_root / 'run_config.json':
+        raise ValueError('managed source run config path differs')
+    verify_record('managed source run config', config_record, base_dir=run_root)
+    store_scope['lifetime'].enter_context(guarded_file_identity(config_path,
+        expected_bytes=config_record['bytes'], expected_sha256=config_record['sha256']))
+    config = json.loads(config_path.read_text(encoding='utf-8-sig'))
+    if (document.get('role') != 'simulation_run_manifest' or document.get('run_id') != run_root.name
+            or config.get('run_id') != document.get('run_id') or config.get('project') != document.get('project')
+            or config.get('mode') != document.get('mode')):
+        raise ValueError('managed source owner identity differs')
+    bound = [*document.get('inputs', {}).values(), *document.get('outputs', [])]
+    records_by_path = {}
+    for record in bound:
+        if isinstance(record, Mapping):
+            path = record_path(record, base_dir=run_root).resolve()
+            records_by_path.setdefault(path, []).append(record)
+    for required in map(Path, required_paths):
+        selected = required.resolve(strict=True)
+        records = records_by_path.get(selected, [])
+        if len(records) != 1:
+            raise ValueError('managed source member is not uniquely bound by its manifest')
+        record = validate_file_record(records[0], 'managed source member')
+        verify_record('managed source member', record, base_dir=run_root)
+        store_scope['lifetime'].enter_context(guarded_file_identity(selected,
+            expected_bytes=record['bytes'], expected_sha256=record['sha256']))
 
 
 def _protect_model_geometry(session, geometry, *, required_paths=()):
@@ -116,7 +121,7 @@ def _protect_model_geometry(session, geometry, *, required_paths=()):
     from msplatform.execution.owner import current_managed_native_store
     scope = current_managed_native_store()
     if scope is None:
-        return _protected_source(session, geometry.reference['manifest'], required_paths=required_paths)
+        raise ValueError('model geometry requires the managed native Store scope')
     from msplatform.execution.native_source_guard import guard_native_source
     guarded = scope['lifetime'].enter_context(guard_native_source(geometry.reference,
         expected_kind='geometry_artifact', expected_artifact_root=session.context.workspace / 'artifacts',
@@ -150,6 +155,9 @@ def execute_model(session: RunSession, *, model, geometry_reference: Mapping[str
     method neither supplies a fallback nor treats a no-op callback as success.
     """
     _require_materializer(materialize_geometry, materializer_record)
+    from msplatform.execution.owner import current_managed_native_store
+    if current_managed_native_store() is None:
+        raise ValueError('model execution requires the managed native Store scope')
     if session.expected_operation_ids != ('materialize_geometry', 'build_model', 'verify_model'):
         raise ValueError('model plan differs from the admitted owner operations')
     document = require_prepared_model(model)

@@ -237,6 +237,9 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             member=root/'member.dat';member.write_text('protected',encoding='utf8')
             document=dict(schema_version=2,role='simulation_run_manifest',run_id=name,project='instrument_assembly',
                 mode='fields_only',status='success',inputs={},outputs=[file_record(member,'required_evidence')])
+            config=root/'run_config.json';config.write_text(json.dumps({'schema_version':1,'run_id':name,
+                'project':'instrument_assembly','mode':'fields_only','inputs':{}}),encoding='utf8')
+            document['run_config']=file_record(config,'required_evidence')
             path.write_text(json.dumps(document),encoding='utf8')
             (root/'.run_terminal_publication.lock').touch()
             roots.append(root);records.append(file_record(path,'required_evidence'))
@@ -246,10 +249,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         from msplatform.storage import ArtifactStore
         store=ArtifactStore(self.helper.root/'store')
         stage={'limits':{'transient_run_directory_bytes':1024},'artifact_retention':{}}
-        session=SimpleNamespace(artifact_root=self.helper.root,capacity_session={'status':'active',
-            'protected_paths':[str(path) for path in roots],'source_protection_leases':[]})
-        def consumed(manifest,**kwargs):
-            return {'run_directory':str(Path(manifest['path']).parent)}
+        session=SimpleNamespace(artifact_root=self.helper.root)
         should_fail=[True]
         def run_owner(*args,**kwargs):
             authorities=[value['manifest_record'] for value in kwargs['source_references']]
@@ -266,7 +266,6 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
              patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *a,**k:nullcontext(source)), \
              patch('msplatform.backends.simion.split_scalar_workbench._admit_world',return_value=(source,self.model,binding,carriers)), \
              patch('msplatform.backends.simion.split_scalar_workbench._basis_original_owner_refs',return_value=records), \
-             patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=consumed), \
              patch('msplatform.execution.owner.run_managed_stage',side_effect=run_owner), \
              patch('msplatform.results.artifacts.open_artifact',return_value='inert published'):
             with self.assertRaisesRegex(RuntimeError,'inert owner failure'):
@@ -278,43 +277,8 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                              'inert published')
         for record in records:
             with Path(record['path']).open('ab'): pass
-        with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=consumed):
-            session.capacity_session['protected_paths']=[]
-            with self.assertRaisesRegex(ValueError,'no active owner protection'):
-                _protected_source(session,records[0],required_paths=[roots[0]/'member.dat'])
-
-    def test_real_capacity_owner_protects_and_releases_both_source_roots(self):
-        import tempfile
-        from pathlib import Path
-        from types import SimpleNamespace
-        from msplatform.execution.capacity_ledger import initialize_capacity_ledger
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        from msplatform.execution.capacity_session import create_capacity_session, exit_capacity_session
-        from msplatform.backends.simion.model_execution import _protected_source
-        from tests.contracts.test_cross_root_protection import CrossRootProtectionTests
-        with tempfile.TemporaryDirectory() as directory:
-            base=Path(directory);factory=CrossRootProtectionTests()
-            run1,ref1=factory.source(base/'failed-original')
-            run2,ref2=factory.source(base/'prepared-original')
-            target=base/'consumer';target.mkdir();initialize_capacity_ledger(target,objects=[])
-            run=target/'world';run.mkdir()
-            for fail in (False,True):
-                session=create_capacity_session(target,run,owner='inert-world',committed_new_bytes=0,
-                                                source_references=[ref1,ref2])
-                context=SimpleNamespace(artifact_root=target,capacity_session=session)
-                try:
-                    for origin,ref in ((run1,ref1),(run2,ref2)):
-                        _protected_source(context,ref['manifest_record'],required_paths=[origin/'run_config.json'])
-                        view=load_capacity_protection_leases(origin.parents[3])
-                        self.assertTrue(view['audit'])
-                    if fail: raise RuntimeError('inert failure')
-                except RuntimeError:
-                    self.assertTrue(fail)
-                finally:
-                    exit_capacity_session(session)
-                for root in (base/'failed-original',base/'prepared-original'):
-                    leases=load_capacity_protection_leases(root)
-                    self.assertEqual(leases['audit'],[])
+        with self.assertRaisesRegex(ValueError,'managed native Store scope'):
+            _protected_source(session,records[0],required_paths=[roots[0]/'member.dat'])
 
     def test_normal_solution_declared_prepared_owner_and_forgery_rejection(self):
         from types import SimpleNamespace

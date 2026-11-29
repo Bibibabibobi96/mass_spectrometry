@@ -961,3 +961,24 @@ SIMION 2020 controlled rotated-anisotropic N=1 calibration reproduced its force
 error and verified the explicit chain-rule correction; this is a project
 conversion using the instance orientation API, not a claim of vendor endorsement.
 See the [integration evidence and limits](INTEGRATION.md#当前单反射原出生与追踪入口).
+
+## Model source protection requires the managed Store
+
+`model_execution.execute_model` and its shared source-protection adapter now require the active
+managed native Store scope. The old `resolve_consumed_run_capacity_owner` / capacity-lease fallback
+and the no-Store geometry alias are retired; callers cannot select a second owner mode. Store
+native-stage products use verified claims for the whole consumption lifetime. Exact historical
+external runs remain readable in place: the adapter guards the terminal manifest, its bound
+`run_config.json`, and every uniquely selected input/output member, and checks run/project/mode
+identity before native work. Missing, ambiguous, modified, or wrong-owner evidence fails closed.
+
+Geometry compilation, model drive/clock, member binding, native argv, materialization receipts,
+native completion checks, and recovery behavior are unchanged. Direct model/open-model and managed
+consumer regressions use inert software children or portable Lua doubles; they do not establish
+commercial SIMION/SolidWorks execution, valid PA/IOB/STEP payloads, GUI acceptance, or scientific
+qualification.
+
+The isolated regression passed 49 parents: 17 direct model/source-protection/open-model tests,
+18 split-scalar tests, five dual-cone managed stages, and nine direct RF prepared-model tests.
+Ruff, `git diff --check`, documentation StructureOnly, and official CLOC 2.10 also passed. No
+commercial solver or GUI was launched.
