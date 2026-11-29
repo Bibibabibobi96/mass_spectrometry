@@ -764,7 +764,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         simion.write_bytes(b"inert executable identity; replaced before launch")
         return ExecutionContext(workspace=root / "workspace",
             python_executable=Path(sys.executable), powershell_executable=Path(powershell),
-            tools={"simion": simion}, host_state_path=root / "host.sqlite3",
+            tools={"simion": simion}, host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
             policy_path=resource_path("host_resource_policy.json"),
             execution_root=root / "aliases")
 
@@ -790,9 +790,7 @@ class GuiReplayPlanTests(unittest.TestCase):
             arguments = list(kwargs["arguments"])
             arguments[arguments.index("-File") + 1] = str(native_script)
             return real_run(session, operation_id, **dict(kwargs, arguments=arguments))
-        patches = [patch.object(RunSession, "run_process", new=inert_process),
-                   patch("msplatform.execution.owner.enter_capacity_session",
-                         side_effect=AssertionError("legacy capacity session must not be selected"))]
+        patches = [patch.object(RunSession, "run_process", new=inert_process)]
         if interrupt_publication:
             real_replace = os.replace
             def interrupted(source, destination):

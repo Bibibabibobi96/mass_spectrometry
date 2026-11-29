@@ -38,7 +38,7 @@ class OwnerFinalizationRecoveryTests(unittest.TestCase):
         simion.write_bytes(b"inert executable identity; never launched")
         self.context = ExecutionContext(workspace=self.root / "workspace",
             python_executable=Path(sys.executable), powershell_executable=Path(PWSH),
-            tools={"simion": simion}, host_state_path=self.root / "private-host.sqlite3",
+            tools={"simion": simion}, host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
             policy_path=resource_path("host_resource_policy.json"),
             execution_root=self.root / "aliases")
         self.script = self.root / "inert_native_stage.ps1"

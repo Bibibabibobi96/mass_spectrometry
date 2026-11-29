@@ -53,6 +53,7 @@ class NativeGeometryTests(unittest.TestCase):
 
     def test_recorded_schema_v1_coupled_aperture_preserves_projection_without_mutation(self) -> None:
         historical = copy.deepcopy(self.baseline)
+        historical["schema_version"] = 1
         del historical["native_geometry"]["shield_extraction_slit_width_mm"]
         before = copy.deepcopy(historical)
         self.assertEqual(native_projection(historical, self.numerics), self.p)

@@ -11,13 +11,14 @@ from msplatform.components.ion_processor.guide_interface import (
     export_guide_contract, export_guide_assembly_interface,
 )
 from msplatform.components.ion_processor.native_geometry import native_projection
+from msplatform.workflows.ion_processor.preparation import project_ip_baseline
 
 
 class GuideInterfaceTests(unittest.TestCase):
     def setUp(self):
         config = Path(__file__).parents[4] / "src/msplatform/components/ion_processor/config"
         read = lambda name: json.loads((config / name).read_text(encoding="utf-8-sig"))
-        baseline = read("baseline.json")
+        baseline = project_ip_baseline(read("gas_environment.json"), read("baseline.json"))
         self.model = {
             "baseline": baseline, "source": read("source.json"),
             "native_projection": native_projection(baseline, read("numerics.json")),
@@ -104,7 +105,7 @@ class GuideInterfaceTests(unittest.TestCase):
     def test_unknown_gas_schema_frame_and_source_axis_fail_closed(self):
         for mutation in (
             lambda m: m["baseline"]["gas"].update(guide_pressure_pa=.1),
-            lambda m: m["baseline"].update(schema_version=2),
+            lambda m: m["baseline"].update(schema_version=3),
             lambda m: m["native_projection"].update(frame_id="other"),
             lambda m: m["source"]["geometry"].update(axis="z"),
         ):

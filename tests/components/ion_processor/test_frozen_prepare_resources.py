@@ -113,6 +113,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
             (PROJECT_RELATIVE / "config" / name)
             for name in (
                 "baseline.json",
+                "gas_environment.json",
                 "numerics.json",
                 "source.json",
                 "acceptance.json",
@@ -211,6 +212,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
                     "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
                     "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
                     "src/msplatform/components/ion_processor/config/source.json",
+                    "src/msplatform/components/ion_processor/config/gas_environment.json",
                 ):
                     target = run / "inputs/code" / relative
                     self.assertTrue(target.is_file(), relative)
