@@ -652,6 +652,8 @@ Agent 190 的共享Store fixture修复已整合为 `3489f8b3`；唯一冲突 `te
 
 machine03其余完整模块在主线 **41/41 PASS、1328.573s**（`machine03-remaining-main.log`），连同上述冲突相关17项共58项；MULTIGRID真实子进程、失败状态、源不变及旧CLI拒绝均保留。`b86595c5` 已整合machine04的10个有效测试／fixture文件，保留真实空sidecar独立副本、只读源PermissionError、Store claims及恢复断言；主线IP–MR admission **2/2 PASS、288.767s**。其余machine04直接模块 **67/67 PASS、1000.972s**（`machine04-remaining-main.log`），来源保护、失败状态、live source checks及源不变均通过。该主题同时暴露 `test_scientific_core_boundaries` 的17个生产host/process或execution→backend命中，Agent 195 正在按职责修真实生产边界，不用白名单消红，因此当前仍不是干净验收候选。`b08e01cf` 在安装probe显式映射历史MR provider ID到`ion_processor`，原冻结witness字节及其余几何／priority断言不变；两个布局快检PASS。
 
+安装probe后续按真实首错推进：`21251332` 补交来源record不列本run输出的合并遗漏；`70d3982b`／`e5252810` 将全部双锥prepare调用接显式environment；`62d8718b` 将published gas manifest绑定实际投影science，公共reader已验证100行，实际 `INSTALLED_GAS_AND_MR_CONSUMERS=PASS`。`e62ef4a2` 最后将理想L1公共执行迁入 `msplatform rf-mass-filter-l1`，删除 `research.main/_build_parser`，更新真实 `verify_project.ps1` 与测试；14项CLI／PowerShell driver测试PASS（148.686s），科学默认、Store run/analyze/resume和失败状态不变。各提交CLOC 2.10均PASS；完整双臂仍在复验，不能由分段输出推定通过。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
