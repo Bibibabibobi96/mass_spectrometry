@@ -2776,6 +2776,7 @@ from msplatform.recipes import load_recipe as sfi_load_recipe
 from msplatform.workflows.native_tracing import (_realizations as sfi_realizations,
     preflight_native as sfi_preflight, compile_simion_model as sfi_compile_model)
 from msplatform.backends.simion.model import model_geometry as sfi_model_geometry
+from msplatform.backends.simion import native_plans as sfi_native_plans
 from msplatform.backends.simion.native_plans import plan_solve_fields as sfi_plan_fields
 workflow_modes = []
 # Retired handoff producer is absent; the public original-birth track is covered below.
@@ -3021,13 +3022,13 @@ for case in fixture['single_reflection_workflow']:
         provider_path.write_text(json.dumps(provider), encoding='utf-8')
     assert {path.name:hashlib.sha256(path.read_bytes()).hexdigest()
             for path in inputs.glob('*.gem')} == case['gem_sha256']
-    assert pathlib.Path(sfi_plan_fields.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_paths()['purelib']).resolve())
+    assert pathlib.Path(sfi_native_plans.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_paths()['purelib']).resolve())
     assert field_design['domains'] and native_field_plan['ordered_members']
     assert all(member['domain_id'] and member['member_id'] for member in native_field_plan['ordered_members'])
     assert not (prepared_run/'simion').exists()
     workflow_modes.append(case['kind'])
 assert workflow_modes == ['release_spec','recorded_birth']
-producer_path=pathlib.Path(sfi_plan_fields.__file__)
+producer_path=pathlib.Path(sfi_native_plans.__file__)
 producer_backup=producer_path.with_suffix('.absent')
 producer_path.rename(producer_backup)
 try:
