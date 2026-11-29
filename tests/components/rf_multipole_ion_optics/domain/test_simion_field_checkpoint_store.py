@@ -242,6 +242,13 @@ class NativeFieldCheckpointStoreTests(unittest.TestCase):
         self.assertEqual((result["status"], result["refine_initial"], result["refine_reuse"]), ("PASS", 1, 0))
         self.assertTrue(result["native_fly_executed"])
         self.assertTrue(result["parent_manifest_bytes_unchanged"])
+        producer_controller = Path(result["producer"]["run_directory"]) / "simion/quad_monolithic.pa0"
+        consumer_run = Path(result["consumer"]["run_directory"])
+        persistent_relative = os.path.relpath(producer_controller, start=consumer_run / "simion").replace("\\", "/")
+        iob_bytes = (consumer_run / "simion/quad_monolithic.iob").read_bytes()
+        self.assertIn(persistent_relative.encode("ascii"), iob_bytes)
+        self.assertNotIn(b"source_aliases", iob_bytes)
+        self.assertEqual((consumer_run / "simion" / persistent_relative).resolve(), producer_controller.resolve())
         self.assertFalse(result["scientific_qualification"])
         print("RF_NATIVE_CHECKPOINT_STORE_EVIDENCE=" + str(evidence), flush=True)
 
