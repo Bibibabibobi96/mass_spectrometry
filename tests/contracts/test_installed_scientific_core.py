@@ -404,7 +404,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert pathlib.Path(installed_inspect.getfile(installed_continuation)).resolve().is_relative_to(installed_purelib)
     assert installed_continuation.parent_case_records({}, {}, {}) == {}
     try:
-        installed_continuation.parent_case_records({}, {},
+        installed_continuation.parent_case_records({}, {'continuation': {}},
             {'case_id': 'unit_0001', 'continuation_source': {'action': 'reuse'}})
     except ValueError as error:
         assert 'frozen parent manifest' in str(error)
@@ -1158,7 +1158,7 @@ with section_timing('tof_mass_study', sys.argv[2]):
         stage_verified_simion_runtime(artifact_project_root=formal_project,
             destination=formal_project/'scratch/tampered-runtime',receipt=study_root/'tampered-receipt.json',
             project_id=mass_study.PROJECT)
-    except ValueError as exc: assert 'identity differs' in str(exc)
+    except ValueError as exc: assert 'guarded file byte count does not match' in str(exc)
     else: raise AssertionError('tampered Formal SIMION payload accepted')
     assert not (formal_project/'scratch/tampered-runtime').exists()
     print('TOF_MASS_STUDY_INSTALLED=PASS ARM='+sys.argv[2],flush=True)
@@ -7146,7 +7146,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
         assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '4190b275888d31c875e40295b94fb7dd0de049cd1dd68ff1d87d1040b4569e48'
-        assert hashlib.sha256(mrp_oa_bytes).hexdigest() == '13a734475a827d2d0c661e89c9ae47bba94a8b41249d57cfe1ed2bb514516df3'
+        assert hashlib.sha256(mrp_oa_bytes).hexdigest() == 'f7255d21da1eae8aab350f573b329b67137da46e6be68db3f4e1ed2c73886564'
         mrp_contract = load_contract(mrp_contract_path)
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
@@ -8003,7 +8003,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             from unittest.mock import patch
             from tests.contracts.test_support import ip_mr_sampled_field_fixture as ip_mr_fixture
             from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
-            from msplatform.execution.owner import run_managed_stage
+            from msplatform.execution.owner import run_managed_stage, standalone_native_store
             from msplatform.execution.completion import no_particle_batch_completion_api
             from msplatform.io.manifest_records import file_record
             from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
@@ -8012,7 +8012,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ip_mr_root=root/'ip-mr-shared-inert-producer';ip_mr_started=time.perf_counter_ns()
             with patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}), ip_mr_fixture.build_sampled_field_fixture(ip_mr_root) as selected:
                 ids=selected['expected_operation_ids'];limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,minimum_system_available_memory_bytes=1,compact_final_retained_bytes=16777216,automatic_retry_count=0)
-                with ip_mr_fixture.inert_native_leaf([]):
+                with ip_mr_fixture.inert_native_leaf([]), standalone_native_store(selected['artifact_store'],task_key='installed-sampled-field-producer',budget=16777216):
                     published=run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id='20261114_000102__test__python__installed-sampled-fields',payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(execute_ip_mr_sampled_fields.__code__.co_filename),'required_evidence'),source_references=selected['prepared']['source_references'],completion_api=no_particle_batch_completion_api)
                 vendor=ip_mr_root/'installed_hs1_vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8',newline='\n')
                 ctx=selected['context']
