@@ -45,7 +45,7 @@ def run(fixture, leaf):
         python_executable=Path(sys.executable),
         powershell_executable=Path(c["powershell_executable"]),
         tools={"simion": Path(sys.executable)},
-        host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
+        host_state_path=Path(c["host_state_path"]),
         policy_path=resource_path("host_resource_policy.json"),
         capacity_policy_path=Path(c["capacity_policy_path"]),
         stage_policy_path=Path(c["stage_policy_path"]),

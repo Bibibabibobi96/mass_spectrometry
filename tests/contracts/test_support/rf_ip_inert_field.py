@@ -155,7 +155,10 @@ def prepare_inert_field(root, model, compiled):
         python_executable=Path(sys.executable),
         powershell_executable=Path(shutil.which("pwsh")),
         tools=dict(simion=Path(sys.executable)),
-        host_state_path=Path(os.environ["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"]),
+        host_state_path=Path(os.environ.get(
+            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH",
+            root / "host_resources.sqlite3",
+        )),
         policy_path=resource_path("host_resource_policy.json"),
         capacity_policy_path=policy,
         stage_policy_path=stage,
@@ -265,6 +268,7 @@ def make_installed_fixture(root):
             context=dict(
                 workspace=str(context.workspace),
                 powershell_executable=str(context.powershell_executable),
+                host_state_path=str(context.host_state_path),
                 capacity_policy_path=str(context.capacity_policy_path),
                 stage_policy_path=str(context.stage_policy_path),
             ),
