@@ -735,6 +735,7 @@ class NormalOwnerTests(unittest.TestCase):
 
     def _arguments(self, root, action):
         from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
         budget = root / "budget.json"
         budget.write_text('{"bytes":1048576}', encoding="utf-8")
         return dict(descriptor=dict(project="instrument_assembly", mode="geometry", software=[]),
@@ -742,7 +743,7 @@ class NormalOwnerTests(unittest.TestCase):
             committed_new_bytes=1048576, commitment_inputs=[file_record(budget, "required_evidence")],
             retention=dict(policy_version=1, **{"class": "compact"}, reason=None),
             expected_operation_ids=[], operation_dependencies={}, action=action,
-            action_record=file_record(Path(__file__), "required_evidence"))
+            action_record=file_record(Path(__file__), "required_evidence"), artifact_store=ArtifactStore(root / "store"))
 
     def _policy(self):
         from msplatform.execution.capacity_admission import _capacity_policy
@@ -755,38 +756,59 @@ class NormalOwnerTests(unittest.TestCase):
         return dict(status="success", summary={"native_launches": 0}, output_paths=[str(path)],
                     required_output_paths=[str(path)], retention_preserve_paths=[], manifest_extra_fields={})
 
-    def test_second_source_lease_failure_releases_first_and_preserves_error(self):
-        from tests.contracts.test_cross_root_protection import CrossRootProtectionTests
-        from msplatform.execution import owner, capacity_protection
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
+    def _result_path(self, root, run_id):
+        matches = list((root/'store').rglob('native-result-'+run_id+'.json'))
+        self.assertEqual(len(matches), 1, matches)
+        return matches[0]
+
+    @contextmanager
+    def _source_scope(self, store, manifest_record):
+        from msplatform.execution.owner import standalone_native_store
+        from msplatform.io.file_identity import guarded_file_identity
+        manifest_path = Path(manifest_record['path']).resolve(strict=True)
+        identity = manifest_path.relative_to(store.root).parts[3]
+        with standalone_native_store(store, task_key='source-consumer', budget=1000000) as scope:
+            try:
+                if store.asset_status(identity)['state'] == 'ready':
+                    scope['lifetime'].enter_context(store.claim_verified(identity))
+                else:
+                    scope['lifetime'].enter_context(guarded_file_identity(manifest_path,
+                        expected_bytes=manifest_record['bytes'], expected_sha256=manifest_record['sha256']))
+                yield scope
+            finally:
+                work = store.root/store.run_status(scope['parent_run_id'])['work_path']
+                (work/'result.json').write_text('{}', encoding='utf-8')
+
+    def test_store_scope_is_required_and_standalone_rejects_legacy_protection(self):
+        from msplatform.execution import owner
+        from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            fixture = CrossRootProtectionTests(methodName="runTest")
-            _, first = fixture.source(root / "source_a")
-            _, second = fixture.source(root / "source_b")
-            context = self._context(root / "consumer")
+            context = self._context(root)
             called = []
             def action(session):
                 called.append(session)
                 return self._action(session)
             arguments = self._arguments(root, action)
-            arguments["source_references"] = [first, second]
-            original = capacity_protection.create_capacity_protection_lease
-            first_seen = []
-            def acquire(artifact_root, **kwargs):
-                if Path(artifact_root).resolve() == (root / "source_b").resolve():
-                    first_seen.extend(load_capacity_protection_leases(root / "source_a")["audit"])
-                    raise RuntimeError("SECOND_SOURCE_LEASE_FAILURE")
-                return original(artifact_root, **kwargs)
-            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
-                 patch.object(capacity_protection, "create_capacity_protection_lease", side_effect=acquire):
-                with self.assertRaisesRegex(RuntimeError, "SECOND_SOURCE_LEASE_FAILURE") as caught:
-                    owner.run_managed_stage(context, **arguments)
-            self.assertEqual(str(caught.exception), "SECOND_SOURCE_LEASE_FAILURE")
-            self.assertTrue(first_seen)
+            store = arguments.pop("artifact_store")
+            with self.assertRaisesRegex(ValueError, "explicit ArtifactStore"):
+                owner.run_managed_stage(context, **arguments)
+            self.assertFalse(context.workspace.exists())
+            arguments["artifact_store"] = store
+            for field, value in (("protected_paths", [root]), ("protected_cache_keys", ["A"*64]),
+                    ("source_references", [{"manifest_record": {"path": str(root/'source.json')}}])):
+                with self.subTest(field=field):
+                    selected = dict(arguments)
+                    selected[field] = value
+                    with self.assertRaisesRegex(ValueError, "protected source scope"):
+                        owner.run_managed_stage(context, **selected)
+            other = ArtifactStore(root/'other-store')
+            with owner.standalone_native_store(store, task_key='cross-store-fixture', budget=100) as scope:
+                with self.assertRaisesRegex(ValueError, "parent Store"):
+                    owner.run_managed_stage(context, **dict(arguments, artifact_store=other))
+                work = store.root/store.run_status(scope['parent_run_id'])['work_path']
+                (work/'result.json').write_text('{}', encoding='utf-8')
             self.assertEqual(called, [])
-            for name in ("source_a", "source_b"):
-                self.assertEqual(load_capacity_protection_leases(root / name)["audit"], [])
 
     def test_store_package_retention_and_finalization_resume_without_reinvoking_action(self):
         from msplatform.execution import owner
@@ -828,7 +850,6 @@ class NormalOwnerTests(unittest.TestCase):
     def test_invalid_preflight_finalizes_failed_without_starting_writer(self):
         from msplatform.backends.simion import native_completion
         from msplatform.execution import owner
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
         from msplatform.io.manifest_records import file_record
         for defect in ("duplicate", "malformed", "json"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
@@ -854,17 +875,15 @@ class NormalOwnerTests(unittest.TestCase):
                 expected = "Out of range float values" if defect == "json" else "immutable inputs require unique absolute frozen file records"
                 self.assertIn(expected, str(caught.exception))
                 self.assertFalse(marker.exists())
-                result = json.loads(next((context.workspace / "artifacts").rglob("result.json")).read_text())
+                result = json.loads(self._result_path(root, arguments["run_id"]).read_text())
                 self.assertEqual((result["status"], result["stage"]), ("failed", "complete"))
                 self.assertEqual(result["exception"]["message"], str(caught.exception))
                 completion = json.loads((Path(result["run_directory"]) / "results/execution_completion.json").read_text())
                 self.assertEqual(completion["writer_completion"], {"operations": [], "resource_releases": []})
-                self.assertEqual(load_capacity_protection_leases(context.workspace / "artifacts")["audit"], [])
                 self.assertEqual(payload.read_bytes(), b"UNCHANGED")
 
     def test_post_bridge_unknown_writer_still_retains_capacity(self):
         from msplatform.execution import owner
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); context = self._context(root)
             receipt = {"observation": None, "host_release": None,
@@ -879,15 +898,16 @@ class NormalOwnerTests(unittest.TestCase):
                        side_effect=ProcessExecutionError("AFTER_BRIDGE_UNKNOWN", receipt)):
                 with self.assertRaisesRegex(ProcessExecutionError, "AFTER_BRIDGE_UNKNOWN"):
                     owner.run_managed_stage(context, **arguments)
-            result = json.loads(next((context.workspace / "artifacts").rglob("result.json")).read_text())
+            result = json.loads(self._result_path(root, arguments["run_id"]).read_text())
             self.assertFalse(result["writers_confirmed"])
             self.assertEqual(result["stage"], "writer_completion")
-            self.assertTrue(load_capacity_protection_leases(context.workspace / "artifacts")["audit"])
             self.assertFalse((Path(result["run_directory"]) / "results/execution_completion.json").exists())
+            with arguments['artifact_store']._db() as db:
+                identity = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (arguments['run_id'],)).fetchone()[0]
+            self.assertEqual(arguments['artifact_store'].asset_status(identity)['state'], 'publishing')
 
-    def test_unknown_writer_retains_capacity_and_checkpoint(self):
+    def test_unknown_writer_retains_store_checkpoint(self):
         from msplatform.execution import owner
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             context = self._context(root)
@@ -900,8 +920,10 @@ class NormalOwnerTests(unittest.TestCase):
                     "msplatform.execution.capacity_admission._capacity_policy", return_value=policy):
                 with self.assertRaisesRegex(ValueError, "completion is unknown"):
                     owner.run_managed_stage(context, **arguments)
-            self.assertTrue(load_capacity_protection_leases(context.workspace / "artifacts")["audit"])
-            manifest = json.loads(next((context.workspace / "artifacts").rglob("run_manifest.json")).read_text())
+            with arguments['artifact_store']._db() as db:
+                identity = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (arguments['run_id'],)).fetchone()[0]
+            self.assertEqual(arguments['artifact_store'].asset_status(identity)['state'], 'publishing')
+            manifest = json.loads((arguments['artifact_store'].asset_status(identity)['path']/'runs'/arguments['run_id']/'run_manifest.json').read_text())
             self.assertEqual(manifest["status"], "checkpoint")
 
     def test_store_tampered_completion_input_refuses_recovery_without_action(self):
@@ -962,7 +984,7 @@ class NormalOwnerTests(unittest.TestCase):
                     else:
                         result = owner.run_managed_stage(context, **arguments)
                         self.assertEqual(result["status"], "success")
-                result_path = next((context.workspace / "artifacts").rglob("result.json"))
+                result_path = self._result_path(root, arguments["run_id"])
                 result = json.loads(result_path.read_text())
                 self.assertEqual(result["stage"], "complete")
                 self.assertEqual(result["status"], "failed" if exit_code else "success")
@@ -979,12 +1001,11 @@ class NormalOwnerTests(unittest.TestCase):
                 self.assertTrue(context.host_state_path.is_file())
 
 
-    def test_recorded_birth_authority_uses_actual_source_lease_and_releases_it(self):
+    def test_recorded_birth_authority_uses_store_claim_and_preserves_parent(self):
         from msplatform.backends.simion.model_execution import _protected_source
         from msplatform.backends.simion.tracking_execution import validate_birth_authority
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.execution import owner
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release import load_recorded_release
 
@@ -1009,20 +1030,18 @@ class NormalOwnerTests(unittest.TestCase):
                 authority = validate_birth_authority({'manifest':producer['manifest'], 'records':{'source':source}}, packet)
                 def consume(session):
                     _protected_source(session, authority['manifest'], required_paths=[source['path']])
-                    leases = load_capacity_protection_leases(session.artifact_root)
-                    self.assertTrue(path_is_protected(producer_run, leases['protected_paths']))
                     return self._action(session)
                 arguments = self._arguments(root, consume)
                 arguments['run_id'] = '20261104_120001__build__python__birth-consumer'
                 arguments['source_references'] = [{'manifest_record': authority['manifest']}]
-                consumer = owner.run_managed_stage(context, **arguments)
+                source_before = Path(source['path']).read_bytes()
+                with self._source_scope(arguments['artifact_store'], authority['manifest']):
+                    consumer = owner.run_managed_stage(context, **arguments)
                 self.assertEqual(consumer['status'], 'success')
-            self.assertEqual(load_capacity_protection_leases(context.workspace/'artifacts')['audit'], [])
+            self.assertEqual(Path(source['path']).read_bytes(), source_before)
 
-    def test_stopped_payload_seal_source_protection_and_real_alias_keep_original_identity(self):
+    def test_store_source_protection_and_real_alias_keep_original_identity(self):
         from msplatform.execution import owner
-        from msplatform.execution.capacity_ledger import load_capacity_ledger
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases, path_is_protected
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1046,25 +1065,19 @@ class NormalOwnerTests(unittest.TestCase):
                 completion = json.loads((producer_run / "results/execution_completion.json").read_text())
                 alias = Path(completion["package"]["execution_alias"])
                 self.assertFalse(alias.exists())
-                self.assertEqual(producer["capacity"]["action"], "seal_stopped_payload")
-                self.assertTrue(producer["capacity"]["ledger_entry"]["pin"])
                 manifest_before = Path(producer["manifest"]["path"]).read_bytes()
                 field_record = file_record(payload, "solver_native_binary")
                 def consume(session):
-                    leases = load_capacity_protection_leases(session.artifact_root)
-                    self.assertTrue(path_is_protected(producer_run, leases["protected_paths"]))
                     session.add_input("field", field_record)
                     return self._action(session)
                 arguments = self._arguments(root, consume)
                 arguments["run_id"] = "20261104_120001__build__python__source-consumer"
                 arguments["source_references"] = [{"manifest_record": producer["manifest"]}]
-                consumer = owner.run_managed_stage(context, **arguments)
+                with self._source_scope(arguments['artifact_store'], producer['manifest']):
+                    consumer = owner.run_managed_stage(context, **arguments)
                 self.assertEqual(consumer["status"], "success")
             self.assertEqual(payload.read_bytes(), payload_bytes)
             self.assertEqual(Path(producer["manifest"]["path"]).read_bytes(), manifest_before)
-            entries = load_capacity_ledger(context.workspace / "artifacts")["objects"]
-            self.assertEqual(len(entries), 2)
-            self.assertEqual(load_capacity_protection_leases(context.workspace / "artifacts")["audit"], [])
 
 
     def test_four_units_reuse_two_complete_and_replay_interrupted_and_unstarted_once(self):
@@ -1122,7 +1135,8 @@ class NormalOwnerTests(unittest.TestCase):
                 arguments = self._arguments(root, child_action)
                 arguments["run_id"] = "20261104_120002__build__python__unit-replay"
                 arguments["source_references"] = [{"manifest_record": parent["manifest"]}]
-                child = owner.run_managed_stage(context, **arguments)
+                with self._source_scope(arguments['artifact_store'], parent['manifest']):
+                    child = owner.run_managed_stage(context, **arguments)
             self.assertEqual(child["status"], "success")
             self.assertEqual(calls, ["u2", "u4"])
             self.assertEqual(before, {path.name: path.read_bytes() for path in (parent_root / "results").glob("u*.json")})
@@ -1201,7 +1215,7 @@ class NormalOwnerTests(unittest.TestCase):
                     side_effect=ProcessExecutionError("ORIGINAL_PROCESS_FAILURE", receipt)):
                 with self.assertRaisesRegex(ProcessExecutionError, "ORIGINAL_PROCESS_FAILURE"):
                     owner.run_managed_stage(context, **arguments)
-            result = json.loads(next((context.workspace / "artifacts").rglob("result.json")).read_text())
+            result = json.loads(self._result_path(root, arguments["run_id"]).read_text())
             self.assertEqual(result["stage"], "complete")
             completion = json.loads((Path(result["run_directory"]) / "results/execution_completion.json").read_text())
             self.assertEqual(completion["writer_completion"]["operations"][0]["observation"], dict(

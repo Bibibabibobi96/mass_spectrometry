@@ -46,7 +46,10 @@ class FailureOutputTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError) as caught:
                     owner.run_managed_stage(context, **args)
                 self.assertIs(caught.exception, primary)
-                manifest_path = next(context.workspace.glob("artifacts/assemblies/instrument_assembly/runs/*/run_manifest.json"))
+                store = args['artifact_store']
+                with store._db() as db:
+                    identity = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (args['run_id'],)).fetchone()[0]
+                manifest_path = store.asset_status(identity)['path']/'runs'/args['run_id']/'run_manifest.json'
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if scenario == "valid":
                     self.assertEqual(manifest["status"], "failed", getattr(primary, "__notes__", []))

@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from tests.contracts.test_simion_rf_prepared_model import rf_inputs, clock_refer
 from tests.contracts.test_simion_model_execution import _InertModelSession, _inert_small_materialization
 from msplatform.backends.simion import model as model_api, rf_field_execution as rf, field_execution, field_closure
 from msplatform.io.clock_authority import validate_clock_authority
-from msplatform.execution.terminal_publication import publish_terminal_state
+from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from msplatform.backends.simion.source import lua_value
@@ -23,14 +24,44 @@ from msplatform.backends.simion.resources import native_resource_path
 from tests.contracts.test_simion_prepared_model import LUA
 
 
+def publish_terminal_state(run_root, summary, manifest):
+    run_root = Path(run_root)
+    config = run_root/'run_config.json'
+    if not config.exists():
+        config.write_text(json.dumps({'schema_version': 1, 'run_id': manifest['run_id'],
+            'project': manifest['project'], 'mode': manifest['mode'], 'inputs': {}}), encoding='utf-8')
+    manifest = dict(manifest, run_config=file_record(config, 'required_evidence'))
+    return _publish_terminal_state(run_root, summary, manifest)
+
+
+@contextmanager
+def store_scope(root):
+    from msplatform.execution.owner import standalone_native_store
+    from msplatform.storage import ArtifactStore
+    store = ArtifactStore(Path(root)/'store')
+    with standalone_native_store(store, task_key='inert-field-fixture', budget=64*1024**2) as scope:
+        try:
+            yield store
+        finally:
+            work = store.root/store.run_status(scope['parent_run_id'])['work_path']
+            (work/'inert-field-execution.json').write_text('{"inert":true}', encoding='utf-8')
+
+
 def model_source(root):
+    root = root.parent/'artifacts'/root.name
     compiled, components, drive = rf_inputs()
     clock = clock_reference()
     validated = validate_clock_authority(Path(clock['contract']['path']), Path(clock['data_root']))
     drive['clock'].update(clock_epoch_id=validated['clock_epoch_id'], authority_sha256=validated['authority_sha256'])
     model = model_api.compile_prepared_model(compiled, components, drive=drive, physics=model_api.RF_PHYSICS)
     assets = assets_at(root, compiled)
-    records = dict(clock_authority=clock['contract'], instrument_epoch=clock['authority'])
+    clock_dir = root/'clock'
+    clock_dir.mkdir()
+    records = {}
+    for name in ('contract', 'authority'):
+        target = clock_dir/Path(clock[name]['path']).name
+        target.write_bytes(Path(clock[name]['path']).read_bytes())
+        records['clock_authority' if name == 'contract' else 'instrument_epoch'] = file_record(target, 'required_evidence')
     compiled_path = root/'model.json'
     compiled_path.write_text(json.dumps(model.document))
     records['compiled_model'] = file_record(compiled_path,'required_evidence')
@@ -80,8 +111,10 @@ class InertFieldSession(_InertModelSession):
 
 
 def session_for(root,source,numerics,reuse=None):
+    root = root.parent/'artifacts'/root.name
     graph=rf.plan_rf_fields(source.model,numerics=numerics,reuse_fields_reference=reuse)
     session=InertFieldSession(root,source.artifact.data_path('compiled_model').parent,graph)
+    session.context.workspace=root.parents[1]
     geometry=model_api.model_geometry(source.model).frontend_geometry
     session.labels={name:sorted(set(values.values())) for name,values in geometry['electrode_bindings'].items()}
     return session
@@ -131,7 +164,7 @@ class RfFieldTests(unittest.TestCase):
                 values=dict(refine_policy=policy)
                 if policy=='explicit_convergence':values['convergence_v']=dict(first=.001,second=.002)
                 session=session_for(root/'run',source,values)
-                with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'source'))),patch('subprocess.Popen',side_effect=AssertionError('inert test cannot launch native')):
+                with store_scope(root),patch('subprocess.Popen',side_effect=AssertionError('inert test cannot launch native')):
                     result=execute(session,source,values)
                 product=result['manifest_extra_fields']['products']['fields']
                 self.assertEqual(product['metadata']['refine_calls'],2)
@@ -141,7 +174,7 @@ class RfFieldTests(unittest.TestCase):
                 self.assertNotIn('family_producer_reference',product['metadata'])
                 for op,options in session.requests:
                     if op.startswith('refine_'):
-                        self.assertTrue(Path(options['arguments'][-1]).is_relative_to(root/'run'))
+                        self.assertTrue(Path(options['arguments'][-1]).is_relative_to(session.run_dir))
                         overrides=['convergence_v'] if 'convergence_v' in Path(options['arguments'][-1]).read_text() else []
                         self.assertEqual(bool(overrides),policy=='explicit_convergence')
                         self.assertNotIn('immutable_input_records',options)
@@ -149,21 +182,21 @@ class RfFieldTests(unittest.TestCase):
                         protected={row['path'] for row in options['immutable_input_records']}
                         expected={record['path'] for name,record in product['data'].items() if '_family_' in name or name.endswith('_surface_witnesses')}
                         self.assertEqual(protected,expected)
-                        self.assertTrue(all(Path(path).is_relative_to(root/'run') for path in protected))
+                        self.assertTrue(all(Path(path).is_relative_to(session.run_dir) for path in protected))
                 self.assertTrue(all('fly' not in op.lower() for op,_ in session.requests))
     def test_incomplete_refine_family_and_missing_cold_marker_fail_closed(self):
         for incomplete in [True,False]:
             with self.subTest(incomplete=incomplete),tempfile.TemporaryDirectory() as directory:
                 root=Path(directory);source=model_source(root/'source');values=dict(refine_policy='vendor_default')
                 session=session_for(root/'run',source,values);session.incomplete=incomplete;session.omit_marker=not incomplete
-                with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'source'))),self.assertRaises((ValueError,FileNotFoundError)):
+                with store_scope(root),self.assertRaises((ValueError,FileNotFoundError)):
                     execute(session,source,values)
                 self.assertEqual(any(op=='audit_fields' for op,_ in session.requests),not incomplete)
-    def test_source_without_active_protection_rejects_before_materialization(self):
+    def test_source_without_store_scope_rejects_before_materialization(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);source=model_source(root/'source');values=dict(refine_policy='vendor_default')
-            session=session_for(root/'run',source,values);session.capacity_session['protected_paths']=[]
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'source'))),self.assertRaisesRegex(ValueError,'active owner protection'):
+            session=session_for(root/'run',source,values)
+            with self.assertRaisesRegex(ValueError,'managed native Store scope'):
                 execute(session,source,values)
             self.assertEqual(session.requests,[])
 
@@ -178,15 +211,13 @@ class RfFieldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);source=model_source(root/'source');values=dict(refine_policy='vendor_default')
             first=session_for(root/'producer',source,values)
-            resolver=lambda record,**kw:dict(run_directory=str(Path(record['path']).parent))
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=resolver),patch('subprocess.Popen',side_effect=AssertionError('no native in inert fixture')):
+            with store_scope(root),patch('subprocess.Popen',side_effect=AssertionError('no native in inert fixture')):
                 first_ref=publish(first,execute(first,source,values))
                 original=open_artifact(first_ref,expected_kind='field_bundle')
                 original_data=copy.deepcopy(original.data_records)
                 selected=first_ref
                 for index in [1,2]:
                     current=session_for(root/('reuse'+str(index)),source,values,reuse=selected)
-                    current.capacity_session['protected_paths']=[str(root)]
                     result=execute(current,source,values,reuse=selected)
                     metadata=result['manifest_extra_fields']['products']['fields']['metadata']
                     self.assertEqual(metadata['family_producer_reference'],first_ref)
@@ -230,7 +261,7 @@ class RfFieldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);source=model_source(root/'source');values=dict(refine_policy='vendor_default')
             first=session_for(root/'producer',source,values)
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'source'))):
+            with store_scope(root):
                 product=execute(first,source,values)['manifest_extra_fields']['products']['fields']
             manifest=dict(schema_version=2,role='simulation_run_manifest',run_id='inert-producer',project='software_fixture',
                 mode='explicit_inert_RF_fields',status='success',inputs={},outputs=list(product['data'].values()),products=dict(fields=product))
@@ -304,6 +335,8 @@ class RfFieldTests(unittest.TestCase):
         from msplatform.backends.simion.operations import solve_fields
         from msplatform.execution import owner, stage_policy
         from msplatform.results import artifacts
+        from msplatform.storage import ArtifactStore
+        from contextlib import nullcontext
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);source=model_source(root/'source');values=dict(refine_policy='vendor_default')
             session=session_for(root/'inert',source,values)
@@ -314,8 +347,13 @@ class RfFieldTests(unittest.TestCase):
             reused=SimpleNamespace(reference=selected_reference,metadata=dict(field_representation=rf.REPRESENTATION,
                 family_producer_reference=producer_reference))
             sentinel=object()
-            with patch.object(owner,'run_managed_stage',return_value=dict(manifest=producer_reference['manifest'])) as managed,patch.object(stage_policy,'read_stage_policy',return_value=(dict(runtime={},limits=dict(transient_run_directory_bytes=1),artifact_retention={}),{})),patch.object(artifacts,'open_artifact',side_effect=[reused,sentinel]):
-                actual=solve_fields(source.artifact.reference,numerics=values,context=session.context,reuse_fields=selected_reference)
+            def managed_stage(*args,**kwargs):
+                from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+                work = Path(current_native_artifact_scope()['work_directory'])
+                (work/'result.json').write_text('{}', encoding='utf-8')
+                return dict(manifest=producer_reference['manifest'])
+            with patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),patch.object(owner,'run_managed_stage',side_effect=managed_stage) as managed,patch.object(stage_policy,'read_stage_policy',return_value=(dict(runtime={},limits=dict(transient_run_directory_bytes=1000000),artifact_retention={}),{})),patch.object(artifacts,'open_artifact',side_effect=[reused,sentinel]):
+                actual=solve_fields(source.artifact.reference,numerics=values,context=session.context,reuse_fields=selected_reference,artifact_store=ArtifactStore(root/'store'))
             self.assertIs(actual,sentinel)
             call=managed.call_args.kwargs
             self.assertEqual(call['source_references'],[dict(manifest_record=source.artifact.reference['manifest']),
@@ -327,12 +365,12 @@ class RfFieldTests(unittest.TestCase):
     @unittest.skipUnless(os.name=='nt' and shutil.which('pwsh'),'Windows process owner required')
     def test_real_owner_and_normal_reader_bind_original_inputs_through_second_reuse(self):
         from msplatform.execution import owner,run_session,capacity_admission
+        from msplatform.storage import ArtifactStore
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path
         from msplatform.backends.simion import solve_fields
-        from msplatform.execution.capacity_protection import _lease_path
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
+            root=Path(directory);store=ArtifactStore(root/'store')
             seeded=model_source(root/'seeded_inert_model')
             policy=root/'fixture_capacity.json'
             policy.write_text(json.dumps(dict(capacity_admission._capacity_policy(),target_gib=1,minimum_free_gib=0)))
@@ -345,7 +383,7 @@ class RfFieldTests(unittest.TestCase):
                     automatic_retry_count=0,reserved_run_payload_bytes=1048576),artifact_retention=retention)))))
             context=ExecutionContext(workspace=root/'study',python_executable=Path(sys.executable),
                 powershell_executable=Path(shutil.which('pwsh')),tools=dict(simion=Path(sys.executable)),
-                host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
+                host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', str(root/'host.sqlite3'))),
                 policy_path=resource_path('host_resource_policy.json'),capacity_policy_path=policy,stage_policy_path=stage)
             def source_action(session):
                 records={}
@@ -363,7 +401,7 @@ class RfFieldTests(unittest.TestCase):
             result=owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='inert_model_source',software=[]),
                 run_id='20261109_000001__test__python__inert-rf-model',payload={},committed_new_bytes=16777216,
                 commitment_inputs=[file_record(budget,'required_evidence')],retention=retention,expected_operation_ids=(),operation_dependencies={},
-                action=source_action,action_record=file_record(Path(__file__),'required_evidence'))
+                action=source_action,action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
             model_reference=dict(manifest=result['manifest'],product_id='model')
             actual_process=run_session.run_observed_process
             observed=[]
@@ -394,12 +432,12 @@ class RfFieldTests(unittest.TestCase):
             private=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                 MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
-                first=solve_fields(model_reference,numerics=dict(refine_policy='vendor_default'),context=context)
+                first=solve_fields(model_reference,numerics=dict(refine_policy='vendor_default'),context=context,artifact_store=store)
                 original_paths={row['path'] for name,row in first.data_records.items() if '_family_' in name or name.endswith('_surface_witnesses')}
                 original_bytes={path:Path(path).read_bytes() for path in original_paths}
                 selected=first
                 for _ in range(2):
-                    current=solve_fields(model_reference,numerics=dict(refine_policy='vendor_default'),context=context,reuse_fields=selected)
+                    current=solve_fields(model_reference,numerics=dict(refine_policy='vendor_default'),context=context,reuse_fields=selected,artifact_store=store)
                     reread=open_artifact(current.reference,expected_kind='field_bundle')
                     self.assertEqual(reread.metadata['family_producer_reference'],first.reference)
                     self.assertEqual(reread.metadata['refine_calls'],0)
@@ -413,10 +451,10 @@ class RfFieldTests(unittest.TestCase):
                         if '_family_' in key:self.assertEqual(row,first.data_records[key])
                     completion=json.loads((current.manifest_location.parent/'results/execution_completion.json').read_text())
                     self.assertEqual([r['operation_id'] for r in completion['writer_completion']['operations']],['audit_fields'])
-                    result_path=root/'study/artifacts/assemblies/instrument_assembly/scratch/workflow_results'/current.manifest_location.parent.name/'result.json'
+                    result_path=next((root/'store').rglob('native-result-'+current.manifest_location.parent.name+'.json'))
                     final=json.loads(result_path.read_text());capacity=final['capacity_session']
-                    self.assertEqual((final['status'],final['stage'],capacity['status']),('success','complete','released'))
-                    self.assertFalse(_lease_path(Path(capacity['artifact_root']),capacity['lease_id']).exists())
+                    self.assertEqual((final['status'],final['stage'],capacity['status']),('success','complete','active'))
+                    self.assertEqual(capacity['role'],'store_native_stage_capacity')
                     selected=reread
                 for path,before in original_bytes.items():self.assertEqual(Path(path).read_bytes(),before)
                 self.assertEqual(len(observed),3)

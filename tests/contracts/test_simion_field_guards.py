@@ -1,10 +1,7 @@
 """Published source/engineering/lease guards for fields, without any native process."""
 import copy
 import json
-import os
 from pathlib import Path
-import shutil
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,13 +10,8 @@ from tests.contracts.test_simion_model_execution import model_plan
 from msplatform.backends.simion.field_execution import execute_fields
 from msplatform.backends.simion.field_closure import load_field_model
 from msplatform.backends.simion.model import compile_prepared_model, model_geometry
-from msplatform.execution import owner
-from msplatform.execution.capacity_admission import _capacity_policy
-from msplatform.execution.capacity_protection import load_capacity_protection_leases
-from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.io.manifest_records import file_record
-from msplatform.execution.resources import resource_path
 from msplatform.execution.terminal_publication import publish_terminal_state
 
 
@@ -98,42 +90,3 @@ class FieldSourceGuardTests(unittest.TestCase):
                 execute_fields(object(), limits={'reserved_run_payload_bytes':0}, allow_asynchronous_io='false', **arguments)
             with self.assertRaisesRegex(ValueError, 'artifact reference'):
                 execute_fields(object(), limits={'reserved_run_payload_bytes':0}, **arguments)
-
-
-@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell required')
-class FieldLeaseGuardTests(unittest.TestCase):
-    def test_dynamic_cache_keys_accumulate_in_original_lease_without_clearing_accounting_hold(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            context = ExecutionContext(workspace=root/'study', python_executable=Path(sys.executable),
-                powershell_executable=Path(shutil.which('pwsh')), tools={}, host_state_path=root/'private.sqlite3',
-                policy_path=resource_path('host_resource_policy.json'))
-            budget = root/'budget.json'
-            budget.write_text('{"bytes":1048576}', encoding='utf-8')
-            lease_ids = []
-            def action(session):
-                lease_ids.append(session.capacity_session['lease_id'])
-                session.renew_capacity(protected_cache_keys=['A'*64])
-                session.defer_capacity_finalization('INJECTED_ACCOUNTING_HOLD')
-                session.renew_capacity(protected_cache_keys=['B'*64])
-                lease_ids.append(session.capacity_session['lease_id'])
-                self.assertEqual(session.capacity_session['defer_capacity_finalization'], 'INJECTED_ACCOUNTING_HOLD')
-                return dict(status='success', summary={}, output_paths=[], required_output_paths=[],
-                    retention_preserve_paths=[], manifest_extra_fields={})
-            policy = dict(_capacity_policy(), target_gib=1, minimum_free_gib=0)
-            private = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
-                MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='', MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(context.host_state_path))
-            with patch.dict(os.environ, private), patch(
-                    'msplatform.execution.capacity_admission._capacity_policy', return_value=policy):
-                with self.assertRaisesRegex(owner.CapacityAccountingDeferredError, 'INJECTED_ACCOUNTING_HOLD'):
-                    owner.run_managed_stage(context, descriptor=dict(project='instrument_assembly',mode='inert_keys',software=[]),
-                        run_id='20261104_120000__test__python__dynamic-field-keys', payload={}, committed_new_bytes=1048576,
-                        commitment_inputs=[file_record(budget, 'required_evidence')],
-                        retention=dict(policy_version=1, **{'class':'compact'}, reason=None),
-                        expected_operation_ids=[], operation_dependencies={}, action=action,
-                        action_record=file_record(Path(__file__), 'required_evidence'))
-            self.assertEqual(lease_ids[0], lease_ids[1])
-            protection = load_capacity_protection_leases(context.workspace/'artifacts')
-            lease = next(row for row in protection['audit'] if row['lease_id'] == lease_ids[0])
-            self.assertEqual(set(lease['protected_cache_keys']), {'a'*64,'b'*64})
-            self.assertEqual(protection['committed_new_bytes'], 1048576)

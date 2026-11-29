@@ -205,16 +205,16 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
     @unittest.skipUnless(os.name=='nt' and shutil.which('pwsh'),'Windows public process owner required')
     def test_actual_owner_reader_original_family_guards_and_zero_survivor(self):
         from unittest.mock import patch
-        from tests.contracts.test_simion_rf_fields import model_source,session_for,execute
+        from tests.contracts.test_simion_rf_fields import model_source,session_for,execute,store_scope
         from msplatform.execution import owner,run_session,capacity_admission
         from msplatform.execution.context import ExecutionContext
-        from msplatform.execution.capacity_protection import _lease_path
         from msplatform.backends.simion import track
         from msplatform.results.artifacts import open_artifact
+        from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);seed=model_source(root/'seed')
+            root=Path(directory);store=ArtifactStore(root/'store');seed=model_source(root/'seed')
             fields=session_for(root/'inert_fields',seed,dict(refine_policy='vendor_default'))
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(root/'seed'))):
+            with store_scope(root):
                 field_result=execute(fields,seed,dict(refine_policy='vendor_default'))
             field_product=field_result['manifest_extra_fields']['products']['fields']
             policy=root/'capacity.json';policy.write_text(json.dumps(dict(capacity_admission._capacity_policy(),target_gib=1,minimum_free_gib=0)))
@@ -225,7 +225,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                     minimum_system_available_memory_bytes=1073741824,compact_final_retained_bytes=16777216,
                     automatic_retry_count=0),artifact_retention=retention)))))
             context=ExecutionContext(workspace=root/'study',python_executable=Path(sys.executable),powershell_executable=Path(shutil.which('pwsh')),
-                tools=dict(simion=Path(sys.executable)),host_state_path=Path(os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH']),
+                tools=dict(simion=Path(sys.executable)),host_state_path=Path(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH', str(root/'host.sqlite3'))),
                 policy_path=resource_path('host_resource_policy.json'),capacity_policy_path=policy,stage_policy_path=stage)
             def source_action(session):
                 records={}
@@ -240,7 +240,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             result=owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='inert_rf_fields',software=[]),
                 run_id='20261109_000002__test__python__inert-rf-fields',payload={},committed_new_bytes=16777216,
                 commitment_inputs=[file_record(budget,'required_evidence')],retention=retention,expected_operation_ids=(),operation_dependencies={},
-                action=source_action,action_record=file_record(Path(__file__),'required_evidence'))
+                action=source_action,action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
             reference=dict(manifest=result['manifest'],product_id='fields')
             artifact=open_artifact(reference,expected_kind='field_bundle')
             _,_,packet,_,propagation,numerics=rf_tracking_case()
@@ -280,7 +280,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 return actual_process(actual_context,**dict(options,executable=Path(sys.executable),arguments=['-I','-c',code],role='GATE',stage='inert_rf_tracking'))
             private=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
-                current=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context)
+                current=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 reread=open_artifact(current.reference,expected_kind='trajectory_result')
                 collection=json.loads(reread.data_path('collection').read_text())
                 self.assertEqual(collection['native_calls'],3);self.assertEqual(len(observed),3)
@@ -294,12 +294,12 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual(len(observed),3)  # Read-only analysis launches no supplier.
                 actual_clock=ClockIdentity(**packet['clock']);mother=HandoffMother({r['particle_id']:r for r in collection['original_mother']['mother_records']},collection['original_mother']['mother_fates'])
                 empty=HandoffResult((),(),(7,91),mother,HandoffClock(actual_clock,actual_clock),'time_snapshot')
-                zero=track(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference)
+                zero=track(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
                 zero_collection=json.loads(zero.data_path('collection').read_text())
                 self.assertEqual(len(observed),3);self.assertEqual(zero_collection['native_calls'],0)
                 self.assertEqual(zero_collection['original_mother']['mother_records'],collection['original_mother']['mother_records'])
                 remove_bootstrap[0]=True
-                removed=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context)
+                removed=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 open_artifact(removed.reference,expected_kind='trajectory_result')
                 self.assertEqual(len(observed),6)
                 self.assertFalse((removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').exists())
@@ -315,7 +315,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 writer.writeheader()
                 for row in packet['rows']:
                     writer.writerow(dict(particle_id=row['particle_id'], birth_time_s=row['particle_birth_time_us']/1e6,
-                        mass_amu=row['mass_amu'], charge_state=row['charge_state'],
+                        mass_amu=100., charge_state=1,
                         **{axis+'_mm':row['position_'+axis+'_mm'] for axis in 'xyz'},
                         **{'v'+axis+'_m_s':row['velocity_'+axis+'_m_s'] for axis in 'xyz'}))
                 raw = output.getvalue().encode('utf-8')
@@ -327,21 +327,21 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 birth = owner.run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='inert_birth',software=[]),
                     run_id='20261109_000003__test__python__inert-birth',payload={},committed_new_bytes=16777216,
                     commitment_inputs=[file_record(budget,'required_evidence')],retention=retention,expected_operation_ids=(),
-                    operation_dependencies={},action=produce_birth,action_record=file_record(Path(__file__),'required_evidence'))
+                    operation_dependencies={},action=produce_birth,action_record=file_record(Path(__file__),'required_evidence'),artifact_store=store)
                 birth_record = file_record(Path(birth['run_directory'])/'results/recorded_birth.csv', 'required_evidence')
                 authority = dict(manifest=birth['manifest'],records=dict(source=birth_record))
                 recorded = load_recorded_release(birth_record, clock=ClockIdentity(**packet['clock']),
                     frame_id=packet['rows'][0]['frame_id'],source_component_id=packet['rows'][0]['source_component_id'],
-                    species_id='software_fixture',relative_weights={7:2.5,91:4.},instrument_origin_us=0.,
+                    species_id='software_fixture',species_kind='ion',relative_weights={7:2.5,91:4.},instrument_origin_us=0.,
                     expected_particle_ids=[7,91])
                 wrong = copy.deepcopy(authority)
                 wrong['records']['source']['sha256'] = '0'*64
                 with self.assertRaises(ValueError):
                     track(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
-                          numerics=numerics,context=context,birth_source_authority=wrong)
+                          numerics=numerics,context=context,birth_source_authority=wrong,artifact_store=store)
                 self.assertEqual(len(observed),6)
                 recorded_run = track(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
-                    numerics=numerics,context=context,birth_source_authority=authority)
+                    numerics=numerics,context=context,birth_source_authority=authority,artifact_store=store)
                 self.assertEqual(len(observed),9)
                 self.assertEqual(recorded_run.data_path('recorded_birth_source').read_bytes(), raw)
                 provenance=json.loads(recorded_run.data_path('source_provenance').read_text())
@@ -353,10 +353,10 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual(len(writer['operations']),0 if product is zero else 3)
                 self.assertTrue(all(r['observation']['exit_confirmed'] and r['observation']['returncode']==0 for r in writer['operations']))
                 self.assertTrue(all(r['completion_receipt']['host_release']['result']['status']=='released' for r in writer['resource_releases']))
-                result_path=root/'study/artifacts/assemblies/instrument_assembly/scratch/workflow_results'/product.manifest_location.parent.name/'result.json'
+                result_path=next((root/'store').rglob('native-result-'+product.manifest_location.parent.name+'.json'))
                 final=json.loads(result_path.read_text());capacity=final['capacity_session']
-                self.assertEqual((final['status'],capacity['status']),('success','released'))
-                self.assertFalse(_lease_path(Path(capacity['artifact_root']),capacity['lease_id']).exists())
+                self.assertEqual((final['status'],capacity['status']),('success','active'))
+                self.assertEqual(capacity['role'],'store_native_stage_capacity')
     def test_birth_transform_once_signed_species_sparse_ids_and_clock(self):
         compiled,model,packet,plan=plan_case(unit_size=1)
         self.assertEqual(plan['flight']['tracking_kind'],'independent_rf')

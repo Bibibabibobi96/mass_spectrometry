@@ -17,16 +17,13 @@ import sys
 from typing import Any, Callable, Mapping, Sequence
 
 from msplatform.execution import artifact_retention as retention_policy
-from msplatform.execution import capacity_ledger, run_capacity_lifecycle as lifecycle
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.capacity_admission import capture_capacity_policy
-from msplatform.execution.capacity_session import enter_capacity_session, exit_capacity_session, selected_capacity_policy
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.run_paths import create_execution_alias, path_capacity, remove_execution_alias
-from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
@@ -361,37 +358,6 @@ def _result(session: RunSession, **fields: Any) -> dict[str, Any]:
     return value
 
 
-class CapacityAccountingDeferredError(RuntimeError):
-    """Stopped writers still belong to their unresolved capacity accounting owner."""
-
-
-def _require_capacity_accounted(session: RunSession) -> None:
-    # Result is recovery transport, not authority to erase the original hold.
-    original = _json(session.artifact_run_dir / "logs/capacity_session.json")
-    for name in ("owner", "artifact_root", "lease_id"):
-        if original[name] != session.capacity_session[name]:
-            raise ValueError("Original finalization capacity session differs")
-    if "capacity_policy" in original:
-        request = _json(session.execution_request)
-        if (request["capacity"].get("policy") != original["capacity_policy"]
-                or session.capacity_session.get("capacity_policy") != original["capacity_policy"]):
-            raise ValueError("Original finalization capacity policy differs")
-        selected_capacity_policy(original)
-    for capacity in (original, session.capacity_session):
-        if "defer_capacity_finalization" in capacity:
-            reason = capacity["defer_capacity_finalization"]
-            raise CapacityAccountingDeferredError(f"Capacity accounting is deferred: {reason!r}")
-
-
-def _preserve_accounting_hold(session: RunSession, completion: Mapping[str, Any],
-                              failure: CapacityAccountingDeferredError) -> None:
-    _result(session, status="failed", stage="capacity_accounting", writers_confirmed=True,
-        execution_status="capacity_accounting_deferred", resume_action="return_to_capacity_accounting_owner",
-        lease_released=False, capacity_finalized=False, terminal_published=False,
-        exception=completion["exception"], secondary_errors=[str(failure)],
-        capacity_session=session.capacity_session)
-
-
 def _publish(session: RunSession, request: Mapping[str, Any], completion: Mapping[str, Any],
              completion_api: Callable[[], Any] | None) -> dict[str, Any]:
     root = session.artifact_run_dir
@@ -423,46 +389,19 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
 def _finalize(session: RunSession, request: dict[str, Any], completion: dict[str, Any], *,
               completion_api: Callable[[], Any] | None) -> dict[str, Any]:
     _writer_completion(session)
-    if getattr(session, "_store_seal", None) is not None:
-        session.close_immutable_inputs(run_owned_only=True)
-        _publish(session, request, completion, completion_api)
-        session._store_account(session._store_stage_directory)
-        alias = session.package.get("execution_alias")
-        if alias:
-            remove_execution_alias(session.context, Path(alias), session.artifact_run_dir)
-        result = _result(session, status=completion["status"], stage="complete", writers_confirmed=True,
-            resume_action=None, capacity_session=session.capacity_session,
-            manifest=file_record(session.artifact_run_dir / "run_manifest.json", "required_evidence"),
-            exception=completion["exception"])
-        reason = None if completion["status"] == "success" else str(completion.get("exception") or completion["status"])
-        session._store_seal(failure_reason=reason)
-        return result
-    _require_capacity_accounted(session)
     session.close_immutable_inputs(run_owned_only=True)
     _publish(session, request, completion, completion_api)
-    selection = retention_policy.validate_retention(request["retention"])
-    if selection.class_id == "compact":
-        capacity = lifecycle.finalize_ready(session.artifact_root, session.run_config,
-                                           classify_file=session.classify_file)
-        exit_capacity_session(session.capacity_session)
-    else:
-        # The exact current bytes remain registered before the stopped-payload seal.
-        ledger = capacity_ledger.load_capacity_ledger(session.artifact_root)
-        relative = session.artifact_run_dir.relative_to(session.artifact_root).as_posix()
-        entry = next(row for row in ledger["objects"] if row["path"] == relative)
-        if entry["status"] == "writing":
-            lifecycle.register_writing(session.artifact_root, session.run_config)
-        exit_capacity_session(session.capacity_session)
-        capacity = lifecycle.seal_checkpoint(session.artifact_root, session.run_config,
-            owner=session.project, classify_file=session.classify_file, writing_stopped=True,
-            retain_payload=True, retention_reason=selection.reason)
+    session._store_account(session._store_stage_directory)
     alias = session.package.get("execution_alias")
     if alias:
         remove_execution_alias(session.context, Path(alias), session.artifact_run_dir)
-    return _result(session, status=completion["status"], stage="complete", writers_confirmed=True,
-        resume_action=None, capacity=capacity, capacity_session=session.capacity_session,
+    result = _result(session, status=completion["status"], stage="complete", writers_confirmed=True,
+        resume_action=None, capacity_session=session.capacity_session,
         manifest=file_record(session.artifact_run_dir / "run_manifest.json", "required_evidence"),
         exception=completion["exception"])
+    reason = None if completion["status"] == "success" else str(completion.get("exception") or completion["status"])
+    session._store_seal(failure_reason=reason)
+    return result
 
 
 def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any], run_id: str,
@@ -473,7 +412,6 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         protected_paths: Sequence[Path] = (), protected_cache_keys: Sequence[str] = (),
         source_references: Sequence[Mapping[str, Any]] = (),
         expected_relative_paths: Sequence[str] = (), use_short_execution_path: bool = False,
-        pressure_maintenance: Callable[[dict[str, Any]], Any] | None = None,
         completion_api: Callable[[], Any] | None = None, artifact_store=None) -> dict[str, Any]:
     """Create one package, run one bound action, then finalize with the sole journal.
 
@@ -484,6 +422,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
     declared files inside this run are published after writer closure is proven.
     """
     validate_run_id(run_id)
+    if artifact_store is None and _STORE_STAGE.get() is None:
+        raise ValueError('managed stage requires an explicit ArtifactStore or managed native Store scope')
     if artifact_store is not None:
         scope = _STORE_STAGE.get()
         if scope is not None:
@@ -533,66 +473,35 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                    for name, parents in operation_dependencies.items())):
         raise ValueError("Declared operation identities or dependencies differ")
     store_scope = _STORE_STAGE.get()
-    parent_scope = None
-    if store_scope is not None:
-        from msplatform.execution.native_artifact_controls import current_native_artifact_scope
-        parent_scope = current_native_artifact_scope()
-        if parent_scope is None or parent_scope["store"] is not store_scope["store"]:
-            raise ValueError("Store native stage requires the existing protected parent scope")
-        store = store_scope["store"]
-        _asset, stage_directory, stage_claim, stage_seal = store_scope["lifetime"].enter_context(
-            store.inplace_asset("native_stage", store_scope["task_key"] + ":" + run_id, run_id=run_id))
-        store_scope['produced'].append(_asset)
-        run_root = stage_directory / "runs" / run_id
-        root = store.root
-        result_path = parent_scope["work_directory"] / ("native-result-" + run_id + ".json")
-        project = descriptor["project"]
-        policy_selection = capture_capacity_policy(context.capacity_policy_path)
-        policy_snapshot = policy_selection["snapshot"]
-        capacity = dict(schema_version=1, role="store_native_stage_capacity", status="active",
-                        owner="store-native:" + run_id, artifact_root=str(root),
-                        lease_id=parent_scope["reservation_ids"][0], source_protection_leases=[],
-                        capacity_policy=policy_selection)
-    else:
-        # A genuinely new empty artifact root has an explicit empty calibrated baseline.
-        # Existing content without a ledger is never discovered or silently adopted.
-        context.workspace.mkdir(parents=True, exist_ok=True)
-        root = context.workspace / "artifacts"
-        if not root.exists():
-            root.mkdir()
-            capacity_ledger.initialize_capacity_ledger(root, objects=[])
-        if capacity_ledger.load_capacity_ledger(root) is None:
-            raise ValueError("Existing artifact root lacks its explicit calibrated capacity ledger")
-        project = descriptor["project"]
-        owner_kind = "assembly" if project == "instrument_assembly" else "component"
-        owner_root = resolve_run_artifact_root(root, owner_kind=owner_kind, owner_id=project)
-        run_root = owner_root / "runs" / run_id
-        if run_root.exists():
-            raise FileExistsError("Run already exists; resume its original finalization")
-        result_path = owner_root / "scratch/workflow_results" / run_id / "result.json"
-        if result_path.exists():
-            raise FileExistsError("Workflow Result already exists")
-        policy_selection = capture_capacity_policy(context.capacity_policy_path)
-        policy_snapshot = policy_selection["snapshot"]
-        capacity = enter_capacity_session(root, run_root,
-            owner=f"run-artifact-workflow:{project}:{run_id}", committed_new_bytes=committed_new_bytes,
-            protected_paths=protected_paths, protected_cache_keys=protected_cache_keys,
-            source_references=source_references, pressure_maintenance=pressure_maintenance,
-            capacity_policy=policy_selection)
+    from msplatform.execution.native_artifact_controls import current_native_artifact_scope
+    parent_scope = current_native_artifact_scope()
+    if parent_scope is None or parent_scope["store"] is not store_scope["store"]:
+        raise ValueError("Store native stage requires the existing protected parent scope")
+    store = store_scope["store"]
+    _asset, stage_directory, stage_claim, stage_seal = store_scope["lifetime"].enter_context(
+        store.inplace_asset("native_stage", store_scope["task_key"] + ":" + run_id, run_id=run_id))
+    store_scope['produced'].append(_asset)
+    run_root = stage_directory / "runs" / run_id
+    root = store.root
+    result_path = parent_scope["work_directory"] / ("native-result-" + run_id + ".json")
+    project = descriptor["project"]
+    policy_selection = capture_capacity_policy(context.capacity_policy_path)
+    policy_snapshot = policy_selection["snapshot"]
+    capacity = dict(schema_version=1, role="store_native_stage_capacity", status="active",
+                    owner="store-native:" + run_id, artifact_root=str(root),
+                    lease_id=parent_scope["reservation_ids"][0], source_protection_leases=[],
+                    capacity_policy=policy_selection)
     package = dict(artifact_run_dir=str(run_root), run_dir=str(run_root), execution_alias=None)
     session = RunSession(context, root, run_id, project, descriptor["mode"], package, capacity,
         run_root / "inputs/execution_request.json", result_path, ids, dict(operation_dependencies))
-    if store_scope is not None:
-        session._store_seal = stage_seal
-        session._store_account = store_scope["account"]
-        session._store_stage_directory = stage_directory
-        session._store_managed = True
+    session._store_seal = stage_seal
+    session._store_account = store_scope["account"]
+    session._store_stage_directory = stage_directory
+    session._store_managed = True
     primary = None
     finalized = False
     try:
-        run_root.mkdir(parents=True, exist_ok=store_scope is not None)
-        if store_scope is None:
-            lifecycle.register_writing_range(root, run_root)
+        run_root.mkdir(parents=True, exist_ok=True)
         report = path_capacity(context, run_root, expected_relative_paths=expected_relative_paths)
         if use_short_execution_path or (expected_relative_paths and not report["legacy_windows_compatible"]):
             alias = create_execution_alias(context, run_root, expected_relative_paths=expected_relative_paths)
@@ -604,7 +513,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         config = dict(schema_version=2, run_id=run_id, project=project, mode=descriptor["mode"],
             project_root=str(context.workspace), inputs={"execution_request": str(session.execution_request)},
             parameters=dict(payload), paths=paths, artifact_retention=dict(retention),
-            capacity_ledger_lifecycle=dict(schema_version=1, enabled=store_scope is None, artifact_root=str(root),
+            capacity_ledger_lifecycle=dict(schema_version=1, enabled=False, artifact_root=str(root),
                 light_evidence_budget_bytes=policy_snapshot["light_evidence_budget_bytes"]))
         request = dict(schema_version=1, role="run_artifact_workflow_request", package=dict(descriptor, run_id=run_id),
             payload=dict(payload), capacity=dict(committed_new_bytes=committed_new_bytes,
@@ -632,8 +541,6 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             retention_api=lambda: _retention_api(session, completion_api), software=list(descriptor["software"]),
             output_paths=[run_root / "summary.json"])
         write_json_atomic(run_root / "run_manifest.json", checkpoint)
-        if store_scope is None:
-            lifecycle.register_writing(root, session.run_config)
         _result(session, status="pending", stage="prepared", resume_action="inspect_writer_completion")
         try:
             from msplatform.execution.inputs import freeze_file
@@ -652,14 +559,11 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             write_json_atomic(session.execution_request, updated_request)
             request = updated_request
             session.add_input("owner_authority_0", frozen_action_record)
-            if store_scope is None:
+            from msplatform.execution.native_artifact_controls import protect_native_controls
+            with protect_native_controls(store, run_id=parent_scope["run_id"],
+                    claim_ids=(*parent_scope["claim_ids"], stage_claim),
+                    reservation_ids=parent_scope["reservation_ids"], work_directory=parent_scope["work_directory"]):
                 result = dict(action(session))
-            else:
-                from msplatform.execution.native_artifact_controls import protect_native_controls
-                with protect_native_controls(store, run_id=parent_scope["run_id"],
-                        claim_ids=(*parent_scope["claim_ids"], stage_claim),
-                        reservation_ids=parent_scope["reservation_ids"], work_directory=parent_scope["work_directory"]):
-                    result = dict(action(session))
         except BaseException as failure:
             primary = failure
             try:
@@ -724,15 +628,11 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
     except BaseException as failure:
         if finalized and primary is failure:
             raise
-        accounting_failure = failure if isinstance(failure, CapacityAccountingDeferredError) else None
         if primary is not None and primary is not failure:
             primary.add_note(f"Workflow finalization failed: {failure!r}")
             failure = primary
         try:
-            if accounting_failure is not None:
-                _preserve_accounting_hold(session, completion, accounting_failure)
-            else:
-                _result(session, status="failed", stage="finalization" if session.writers_stopped else "writer_completion",
+            _result(session, status="failed", stage="finalization" if session.writers_stopped else "writer_completion",
                 writers_confirmed=session.writers_stopped, resume_action="resume_finalization" if
                     (run_root / "results/execution_completion.json").is_file() else "inspect_writer_completion",
                 exception=dict(type=type(failure).__name__, message=str(failure), notes=getattr(failure, "__notes__", [])),

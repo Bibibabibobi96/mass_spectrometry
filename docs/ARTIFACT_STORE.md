@@ -22,11 +22,14 @@ publishing 与持有 claim，返回最终路径，调用者证明所有 writer �
 才能 `seal()`；失败时可明确记录失败原因，未完成的原位资产不可命中缓存或被 GC。
 控制进程失联后的 `recover_managed_native_store_stage` 仅接受已完成的原 terminal、writer 和
 绑定证据，成功与失败按原 completion 恢复；未知状态保持 publishing，不以父退出或 TTL 猜测。
-原生 `run_managed_stage` 的显式 `managed_native_store` scope 可调用该接口，并复用既有
-进程绑定与逐文件 guard；公共 native 工作流尚需逐消费者接入，不能据此声称全部 PA/MPH 已转移。
-独立生产阶段通过同一 `standalone_native_store` 管理父 run、预留和发布；已有父 scope 继续复用，
-不再另建父协议。`run_managed_stage(..., artifact_store=store)` 可显式选择该 owner，来源由调用方
-在整个作用域外持有精确 guard；未迁消费者仍须单独对账。
+原生 `run_managed_stage` 只接受显式 `ArtifactStore` 或匹配的现有 `managed_native_store` scope；
+缺少 Store、跨 Store，以及 standalone 携带旧 `protected_paths/protected_cache_keys/source_references`
+而没有受保护父 scope 均失败关闭。显式 Store 且当前无 scope 时仍由同一 `standalone_native_store`
+建立父 run、预留和发布；已有父 scope 必须复用同一 Store。旧 workspace/artifacts 自动创建、
+capacity ledger/session、writing registry、capacity finalization、accounting hold 和
+`pressure_maintenance` 已退出该公共 owner，不存在 no-Store 生产别名。来源仍由调用方在整个
+作用域外持有精确 Store claim 或历史文件 guard，action freeze、writer proof、retention、manifest
+和 stage/outer publication 恢复仍由原实现负责。
 原生 `run_id` 在同一 Store 内原子唯一，失败或缓存回收后也不重用；相同科学 cache key 的不同
 run 仍可合法并发。首次写入升级只在原 token OS 锁与绑定证明可停写后回填已登记阶段，
 原目录与字节不改，冲突明确拒绝；同一 SQLite 协议阻止旧版本漏登记写入。普通只读打开不升级。

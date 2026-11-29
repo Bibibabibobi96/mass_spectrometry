@@ -545,6 +545,14 @@ recorded without replacing the original exception. This bounds that error path,
 not the synchronous stdin write or operating-system kill call, and does not
 establish the cause of the historical CI failure.
 
+`execution.owner.run_managed_stage` 的新生产路径只由 ArtifactStore 持有：调用者显式传入 Store，
+或处于同一 Store 的受管父 scope；无 Store、跨 Store 及未保护 standalone 旧来源参数均拒绝。
+公共 owner 不再创建 workspace/artifacts、容量账本/会话、writing registry，也不执行旧
+`finalize_ready/seal_checkpoint/exit_capacity_session`、accounting hold 或 pressure maintenance。
+这些独立容量/PowerShell机制是否仍有其他工具消费者由各自入口决定，不能借本owner迁移删除其部署测试。
+本次130个直接owner、model、fields、tracking、恢复及纯capacity工具parent tests通过（另有2个既有
+独立Lua环境skip）；仅旧ledger/session accounting hold的两个方法退役。未运行商业求解器或GUI。
+
 停止后收尾分别由`ArtifactStore.recover_run_publication(run_id)`与`execution.owner.recover_managed_native_store_stage(store, stage, context=...)`承接父run和native stage；
 旧`execution.resume_run`、`execution.owner.resume_finalization`及公共PowerShell workflow adapter均已删除，execution不反向导入后端猜测策略。恢复核对原writer、发布记录、绑定和payload身份，不回调科学动作。
 Store writer锁、claim、reservation及原失败原因继续受保护；ready重读幂等，缺件、篡改或活动writer拒绝。

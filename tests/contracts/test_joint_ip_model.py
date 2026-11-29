@@ -149,8 +149,7 @@ class JointIpModelTests(unittest.TestCase):
                     session=InertFieldSession(root/('missing' if incomplete else 'success'),source.artifact.data_path('compiled_model').parent,graph)
                     session.context.workspace=root
                     session.labels={'parent':_domain_labels(model.document['geometry']['frontend_geometry'],'parent')};session.incomplete=incomplete
-                    with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(source_root))), \
-                         patch('subprocess.Popen',side_effect=AssertionError('native process is forbidden')):
+                    with patch('subprocess.Popen',side_effect=AssertionError('native process is forbidden')):
                         if incomplete:
                             with self.assertRaises((ValueError,FileNotFoundError)):execute(session,source,{'refine_policy':'vendor_default'})
                         else:

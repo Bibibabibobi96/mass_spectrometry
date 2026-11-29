@@ -73,7 +73,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'original action source after action'):
             owner.run_managed_stage(self.context, **args)
         self.assertEqual(module.calls, [args['run_id']])
-        completion = json.loads(next((self.context.workspace / 'artifacts').rglob('execution_completion.json')).read_text(encoding='utf-8'))
+        completion = json.loads(next((self.root / 'store').rglob('execution_completion.json')).read_text(encoding='utf-8'))
         self.assertEqual(completion['status'], 'failed')
         self.assertEqual(completion['manifest_extra_fields'], {})
         self.assertEqual(completion['output_paths'], [])
@@ -84,7 +84,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
         args['action_record'] = file_record(source, 'required_evidence')
         with self.assertRaisesRegex(RuntimeError, 'PRIMARY_NATIVE_FAILURE'):
             owner.run_managed_stage(self.context, **args)
-        completion = json.loads(next((self.context.workspace / 'artifacts').rglob('execution_completion.json')).read_text(encoding='utf-8'))
+        completion = json.loads(next((self.root / 'store').rglob('execution_completion.json')).read_text(encoding='utf-8'))
         self.assertEqual(completion['status'], 'failed')
         self.assertEqual(completion['exception']['message'], 'PRIMARY_NATIVE_FAILURE')
         self.assertTrue(any('Original action source changed' in note for note in completion['exception']['notes']))
@@ -151,15 +151,13 @@ class OwnerActionFreezeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'ACTION_COPY_FAILURE'):
                 owner.run_managed_stage(self.context, **args)
         self.assertEqual(module.calls, [])
-        result_path = next((self.context.workspace / 'artifacts').rglob('result.json'))
+        result_path = self.helper._result_path(self.root, args['run_id'])
         result = json.loads(result_path.read_text(encoding='utf-8'))
         self.assertEqual((result['status'], result['stage']), ('failed', 'complete'))
         manifest = json.loads(Path(result['manifest']['path']).read_text(encoding='utf-8'))
         request = json.loads((Path(result['run_directory']) / 'inputs/execution_request.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['inputs']['owner_authority_0'], args['action_record'])
         self.assertEqual(request['prepared']['entrypoint'], args['action_record'])
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        self.assertEqual(load_capacity_protection_leases(self.context.workspace / 'artifacts')['audit'], [])
 
     def test_request_update_failure_preserves_original_and_releases(self):
         from msplatform.execution.completion import no_particle_batch_completion_api
@@ -174,13 +172,11 @@ class OwnerActionFreezeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'ACTION_REQUEST_UPDATE_FAILURE'):
                 owner.run_managed_stage(self.context, **args)
         self.assertEqual(module.calls, [])
-        result_path = next((self.context.workspace / 'artifacts').rglob('result.json'))
+        result_path = self.helper._result_path(self.root, args['run_id'])
         result = json.loads(result_path.read_text(encoding='utf-8'))
         self.assertEqual((result['status'], result['stage']), ('failed', 'complete'))
         manifest = json.loads(Path(result['manifest']['path']).read_text(encoding='utf-8'))
         self.assertEqual(manifest['inputs']['owner_authority_0'], args['action_record'])
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        self.assertEqual(load_capacity_protection_leases(self.context.workspace / 'artifacts')['audit'], [])
 
     def test_request_update_after_replace_failure_binds_persisted_copy(self):
         from msplatform.execution.completion import no_particle_batch_completion_api
@@ -196,7 +192,7 @@ class OwnerActionFreezeTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, 'AFTER_REQUEST_REPLACE'):
                 owner.run_managed_stage(self.context, **args)
         self.assertEqual(module.calls, [])
-        result_path = next((self.context.workspace / 'artifacts').rglob('result.json'))
+        result_path = self.helper._result_path(self.root, args['run_id'])
         result = json.loads(result_path.read_text(encoding='utf-8'))
         self.assertEqual((result['status'], result['stage']), ('failed', 'complete'))
         run = Path(result['run_directory'])
@@ -204,8 +200,6 @@ class OwnerActionFreezeTests(unittest.TestCase):
         manifest = json.loads(Path(result['manifest']['path']).read_text(encoding='utf-8'))
         self.assertEqual(manifest['inputs']['owner_authority_0'], request['prepared']['entrypoint'])
         self.assertEqual(Path(request['prepared']['entrypoint']['path']), run / 'inputs/owner/action.py')
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
-        self.assertEqual(load_capacity_protection_leases(self.context.workspace / 'artifacts')['audit'], [])
 
     def test_callable_mismatch_remains_refused(self):
         _, module, args = self.prepared()

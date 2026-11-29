@@ -11,23 +11,24 @@ from tests.contracts.test_simion_model_execution import (
     model_plan, _InertModelSession, _inert_small_materialization, _clock_authority_reference,
 )
 from msplatform.backends.simion import field_closure, field_execution, model_execution, rf_field_execution as family
-from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
-from tests.contracts.test_simion_rf_fields import InertFieldSession, execute
+from tests.contracts.test_simion_rf_fields import InertFieldSession, execute, store_scope, publish_terminal_state
 
 
 def produced_model(root: Path, *, component_kind='oa', fractional_witness=None):
     """Use actual model materialization/metadata; never hand-label another geometry."""
-    root.mkdir(parents=True)
-    model, assets, seed, _ = model_plan(root, independent_oa=component_kind=='oa', independent_rf=component_kind=='rf')
+    selection = root.name
+    root = root.parent
+    root.mkdir(parents=True, exist_ok=True)
+    model, assets, seed, _ = model_plan(root/selection, independent_oa=component_kind=='oa', independent_rf=component_kind=='rf')
     if fractional_witness is not None:
         for row in assets.values():
             path=Path(row['witness_record']['path'])
             path.write_text('0,0,0,'+str(fractional_witness)+',nil,nil\n',encoding='utf-8')
             row['witness_record']=file_record(path,'required_evidence')
-    producer = root/'geometry-producer'
-    producer.mkdir()
+    producer = root/'artifacts'/(selection+'-geometry-producer')
+    producer.mkdir(parents=True)
     compiled = producer/'compiled_geometry.json'
     compiled.write_text(json.dumps(model.document['geometry']), encoding='utf-8')
     records = {'compiled_geometry':file_record(compiled,'required_evidence')}
@@ -36,18 +37,22 @@ def produced_model(root: Path, *, component_kind='oa', fractional_witness=None):
         bindings[domain] = {}
         for label, record in [('raw_geometry',row['raw_record']),('fractional_surface',row['surface_records'][0]),
                               ('surface_witnesses',row['witness_record'])]:
-            key=domain+'_'+label; records[key]=record; bindings[domain][label]=key
+            key=domain+'_'+label
+            target=producer/(key+Path(record['path']).suffix)
+            target.write_bytes(Path(record['path']).read_bytes())
+            records[key]=file_record(target,'required_evidence')
+            bindings[domain][label]=key
     manifest = dict(schema_version=2,role='simulation_run_manifest',run_id='inert-geometry',project='software_fixture',
         mode='inert_protocol',status='success',inputs={},outputs=list(records.values()),products=dict(geometry=dict(
             schema_version=1,kind='geometry_artifact',status='complete',data=records,
             metadata=dict(backend='simion',geometry_materialized=True,field_status='not_solved',source_status='not_requested',native_assets=bindings))))
     publish_terminal_state(producer,{'status':'success'},manifest)
     reference=dict(manifest=file_record(producer/'run_manifest.json'),product_id='geometry')
-    session=_InertModelSession(root/'model-producer',producer)
-    session.capacity_session['protected_paths'].append(str(root/'source'))
-    with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',return_value=dict(run_directory=str(producer))):
+    session=_InertModelSession(root/'artifacts'/(selection+'-model-producer'),producer)
+    session.context.workspace=root
+    with store_scope(root):
         result=model_execution.execute_model(session,model=model,geometry_reference=reference,seed_record=seed,
-            clock_authority_reference=_clock_authority_reference(root),limits={},materialize_geometry=_inert_small_materialization,
+            clock_authority_reference=_clock_authority_reference(root/selection),limits={},materialize_geometry=_inert_small_materialization,
             materializer_record=file_record(Path(inspect.getsourcefile(_inert_small_materialization)),'required_evidence'))
     products=result['manifest_extra_fields']['products']
     model_manifest=dict(schema_version=2,role='simulation_run_manifest',run_id='inert-model',project='software_fixture',
@@ -58,8 +63,10 @@ def produced_model(root: Path, *, component_kind='oa', fractional_witness=None):
 
 
 def field_session(root, source, numerics, reuse=None):
+    root = root.parent/'artifacts'/root.name
     graph=field_execution.plan_fields_execution(source.model,numerics=numerics,reuse_fields_reference=reuse)
     session=InertFieldSession(root,Path(source.artifact.reference['manifest']['path']).parent,graph)
+    session.context.workspace=root.parents[1]
     geometry=source.model.document['geometry']['frontend_geometry']
     session.labels={name:sorted(values.values()) for name,values in geometry['electrode_bindings'].items()}
     return session
@@ -72,10 +79,6 @@ def publish_fields(session,result):
         outputs=list(product['data'].values()),products={'fields':product})
     publish_terminal_state(session.artifact_run_dir,{'status':'success'},manifest)
     return dict(manifest=file_record(session.artifact_run_dir/'run_manifest.json'),product_id='fields')
-
-
-def original_owner(record,**_options):
-    return dict(run_directory=str(Path(record['path']).parent))
 
 
 class OaFieldTests(unittest.TestCase):
@@ -102,8 +105,7 @@ class OaFieldTests(unittest.TestCase):
                 source=field_closure.load_field_model(produced_model(root/'source',component_kind=kind))
                 numerics=dict(refine_policy='vendor_default')
                 first=field_session(root/'first',source,numerics)
-                with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=original_owner), \
-                     patch('subprocess.Popen',side_effect=AssertionError('no native in inert protocol')):
+                with store_scope(root),patch('subprocess.Popen',side_effect=AssertionError('no native in inert protocol')):
                     result=execute(first,source,numerics)
                     reference=publish_fields(first,result)
                     original=open_artifact(reference,expected_kind='field_bundle')
@@ -119,8 +121,6 @@ class OaFieldTests(unittest.TestCase):
                         self.assertEqual(original.metadata['native_audit_format'],'legacy_shared_simion_rf_fractional_field_audit')
                     for index in (1,2):
                         current=field_session(root/('reuse'+str(index)),source,numerics,reference)
-                        current.capacity_session['protected_paths'].append(str(first.artifact_run_dir))
-                        if index==2:current.capacity_session['protected_paths'].append(str(root/'reuse1'))
                         result=execute(current,source,numerics,reference)
                         product=result['manifest_extra_fields']['products']['fields']
                         self.assertEqual([op for op,_ in current.requests],['audit_fields'])
@@ -184,14 +184,13 @@ class OaFieldTests(unittest.TestCase):
             numerics=dict(refine_policy='vendor_default')
             incomplete=field_session(root/'incomplete',source,numerics)
             incomplete.incomplete=True
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=original_owner):
+            with store_scope(root):
                 with self.assertRaises(ValueError):execute(incomplete,source,numerics)
                 self.assertFalse(any(op=='audit_fields' for op,_ in incomplete.requests))
                 first=field_session(root/'complete',source,numerics)
                 reference=publish_fields(first,execute(first,source,numerics))
                 other=field_closure.load_field_model(produced_model(root/'rf',component_kind='rf'))
                 refused=field_session(root/'wrong-component',other,numerics,reference)
-                refused.capacity_session['protected_paths'].append(str(first.artifact_run_dir))
                 with self.assertRaisesRegex(ValueError,'spatial operator'):execute(refused,other,numerics,reference)
                 self.assertEqual(refused.requests,[])
             metadata=copy.deepcopy(source.artifact.metadata)
@@ -211,7 +210,7 @@ class OaFieldTests(unittest.TestCase):
             source=field_closure.load_field_model(produced_model(root/'source',fractional_witness=.25))
             numerics=dict(refine_policy='vendor_default')
             session=field_session(root/'fields',source,numerics)
-            with patch('msplatform.backends.simion.model_execution.resolve_consumed_run_capacity_owner',side_effect=original_owner):
+            with store_scope(root):
                 execute(session,source,numerics)
             audit_spec=next(Path(options['arguments'][-1]) for op,options in session.requests if op=='audit_fields')
             for mismatch in (False,True):
