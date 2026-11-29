@@ -366,6 +366,21 @@ with section_timing('b_native_preflight', sys.argv[2]):
     assert installed_missing_module('msplatform.workflows.oa_formal.prepare_formal_promotion')
     assert installed_missing_module('msplatform.workflows.oa_formal.verify_geometry_derivation')
     assert installed_missing_module('msplatform.execution.clock_authority')
+    for retired_capacity_module in (
+        'msplatform.execution.run_capacity_lifecycle',
+        'msplatform.execution.capacity_session',
+        'msplatform.execution.artifact_capacity_maintenance',
+        'msplatform.execution.legacy_owner_disposition',
+        'msplatform.execution.historical_source_scratch_retirement',
+        'msplatform.backends.simion.capacity_maintenance',
+        'msplatform.execution.capacity_admission',
+        'msplatform.execution.reconcile_artifact_capacity',
+        'msplatform.execution.capacity_maintenance',
+        'msplatform.execution.capacity_lease_cli',
+        'msplatform.execution.capacity_lease_maintenance',
+        'msplatform.execution.reconcile_interrupted_compact_runs',
+    ):
+        assert installed_missing_module(retired_capacity_module), retired_capacity_module
     from msplatform.io import clock_authority as installed_clock_authority
     assert pathlib.Path(installed_clock_authority.__file__).resolve().is_relative_to(installed_purelib)
     assert installed_clock_authority.SCHEMA_PATH.is_file()
