@@ -59,6 +59,19 @@ class StoreAccountingBoundaryTests(unittest.TestCase):
             RunSession._account_store_growth(session, None)
         self.assertIs(caught.exception, accounting)
 
+    def test_run_session_capacity_is_store_only_and_has_no_deferred_writer(self):
+        from types import SimpleNamespace
+        from msplatform.execution.run_session import RunSession
+        capacity = {"role": "store_native_stage_capacity", "status": "active"}
+        session = SimpleNamespace(_store_managed=True, capacity_session=capacity)
+        result = RunSession.renew_capacity(session, remaining_committed_new_bytes=7,
+                                           protected_cache_keys=("A" * 64,))
+        self.assertEqual(result, capacity)
+        self.assertIsNot(result, capacity)
+        self.assertFalse(hasattr(RunSession, "defer_capacity_finalization"))
+        with self.assertRaisesRegex(ValueError, "managed Store reservation"):
+            RunSession.renew_capacity(SimpleNamespace(_store_managed=False, capacity_session={}))
+
     def context(self, root):
         return ExecutionContext(workspace=root / 'workspace', python_executable=Path(sys.executable),
             powershell_executable=Path(shutil.which('pwsh')), tools={}, execution_root=root / 'aliases',

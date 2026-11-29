@@ -10,7 +10,6 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Iterable, Mapping, Sequence
 from msplatform.execution.context import ExecutionContext
-from msplatform.execution.capacity_session import renew_capacity_session
 from msplatform.io.manifest_records import verify_record
 from msplatform.io.file_identity import FileIdentityGuard, file_sha256_unbuffered, guarded_file_identity
 from msplatform.execution.processes import ProcessExecutionError, _prepare_process_request, run_observed_process, run_observed_process_group
@@ -94,30 +93,9 @@ class RunSession:
 
     def renew_capacity(self, *, remaining_committed_new_bytes: int | None = None,
                        protected_cache_keys: Sequence[str] = ()) -> dict[str, Any]:
-        """Renew the same finite lease, preserving its original closure deadline."""
-        if getattr(self, "_store_managed", False):
-            # The surrounding ArtifactStore reservation is the only capacity owner.
-            return dict(self.capacity_session)
-        with self._lock:
-            result = renew_capacity_session(self.capacity_session,
-                remaining_committed_new_bytes=remaining_committed_new_bytes,
-                protected_cache_keys=protected_cache_keys)
-            write_json_atomic(self.artifact_run_dir / "logs/capacity_session.json", self.capacity_session)
-            return result
-
-    def defer_capacity_finalization(self, reason: str) -> None:
-        """Persist the original stopped-stage accounting hold, without releasing it.
-
-        Only the original accounting owner can reconcile this condition. This
-        records no process completion and provides no clear/retry operation.
-        """
-        if not isinstance(reason, str) or not reason.strip():
-            raise ValueError("Deferred capacity accounting requires its actual reason")
-        with self._lock:
-            if self.capacity_session["status"] != "active":
-                raise ValueError("Deferred capacity accounting requires the active original session")
-            self.capacity_session.setdefault("defer_capacity_finalization", reason)
-            write_json_atomic(self.artifact_run_dir / "logs/capacity_session.json", self.capacity_session)
+        if not getattr(self, "_store_managed", False):
+            raise ValueError("RunSession capacity requires its managed Store reservation")
+        return dict(self.capacity_session)
 
     def canonical_path(self, path: str | Path) -> Path:
         path = Path(path)
