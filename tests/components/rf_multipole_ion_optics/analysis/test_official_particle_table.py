@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import unittest
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
-from msplatform.analysis.generate_official_particle_table import (
+from msplatform.components.rf_multipole.official_particle_table import (
     generate,
     generate_canonical,
 )
@@ -19,6 +20,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "com
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 class OfficialParticleTableTests(unittest.TestCase):
+    def test_former_analysis_module_is_absent(self) -> None:
+        with self.assertRaises(ModuleNotFoundError) as caught:
+            importlib.import_module("msplatform.analysis.generate_official_particle_table")
+        self.assertEqual(caught.exception.name, "msplatform.analysis.generate_official_particle_table")
+
     def test_n100_is_n1000_prefix(self) -> None:
         self.assertTrue(np.array_equal(generate(100), generate(1000)[:100]))
 

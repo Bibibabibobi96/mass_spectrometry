@@ -743,6 +743,10 @@ Agent 211 的detector-census拆分经审查整合并普通push为 `35157da6`（�
 
 `results.gas_field.read_gas_model` 已并入唯一生产消费者 `backends.comsol.gas_flow`；原terminal producer、model／completion记录、writer释放及七类当前合同校验原样保留。通用 `read_gas_field` 及其显式双锥历史格式reader保持不动，不新增专用目录或兼容alias。两套COMSOL气流合同测试 **16/16 PASS（89.496s，0 skip）**，日志 `dual-cone-gas-model-owner.log`。Ruff／diff PASS；`888fdf9d→WORKTREE` CLOC 2.10 total／production code -3／-3、tests不变，unclassified=0，见 `dual-cone-gas-model-cloc.log`。未启动商业COMSOL。
 
+Agent 212 的内容身份主题经审查整合并普通push为 `019df5a9`（作者提交 `654439f5`）：SIMION compiler私有 `_content_sha256` 删除，42个生产调用点及9个测试夹具调用点改用现有 `io.canonical_json_sha256(...).lower()`，保留原小写摘要和缓存／科学身份，无alias。作者定向144项为143 PASS／1个plain Lua skip，Ruff／diff／文档和CLOC 2.10 PASS；total／production／tests code +14／+6／+8，unclassified=0。主线61项中60项通过，唯一错误为基线同样复现的 `simion.track` 替身属性缺失，非本主题新增，详见 `canonical-content-main.log`。未改三区理论中携带 `identity_field` 的不同函数，未启动商业native。
+
+`analysis.generate_official_particle_table` 已迁至组件 `rf_multipole.official_particle_table`；配置定位、PowerShell公开门禁、测试和旧模块缺席负例同步，通用采样仍归particle_release。生成、坐标映射、发布门禁及夹具 **40/40 PASS（254.472s，0 skip）**，日志 `rf-official-particle-owner-02.log`。首轮夹具仍期待旧research命令，按现行 `msplatform.cli rf-mass-filter-l1` 实际合同修正后复验通过，原失败保留。PowerShell AST、Ruff／diff PASS；`019df5a9→WORKTREE` CLOC 2.10 total／tests code +4／+4、production不变，files不变，unclassified=0，见 `rf-official-particle-cloc.log`。科学配置、粒子字节和原生行为不变；无商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

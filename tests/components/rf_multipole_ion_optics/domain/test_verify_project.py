@@ -40,7 +40,7 @@ class VerifyProjectTests(unittest.TestCase):
         module += "with Path(os.environ['RF_GATE_CALLS']).open('a') as f: f.write(json.dumps(sys.argv)+'\\n')\n"
         module += "raise SystemExit(7 if os.environ.get('RF_GATE_FAIL') in sys.argv else 0)\n"
         for name in ("workflows/rf_publication", "analysis/sync_simion_geometry",
-                     "analysis/generate_official_particle_table", "analysis/entry_aperture_l0",
+                     "components/rf_multipole/official_particle_table", "analysis/entry_aperture_l0",
                      "workflows/rf_mass_filter/theory", "cli"):
             target = self.root / "src/msplatform" / (name + ".py")
             target.parent.mkdir(parents=True, exist_ok=True)

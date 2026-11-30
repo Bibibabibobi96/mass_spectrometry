@@ -20,7 +20,7 @@ from msplatform.components.rf_multipole.event_table import read_canonical_rf_sou
 from msplatform.backends.simion.rf_ion11_source import (
     read_ion11_source_states as ion11_sources,
 )
-from msplatform.analysis.generate_official_particle_table import (
+from msplatform.components.rf_multipole.official_particle_table import (
     generate as generate_official_table,
 )
 from msplatform.components.rf_multipole.paired_particle_source_bundle import (

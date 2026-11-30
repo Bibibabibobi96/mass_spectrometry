@@ -694,7 +694,6 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                     "executed": events_path.read_text(encoding="utf-8").splitlines() if events_path.exists() else []}
 
     def test_project_gate_core_keeps_physical_contracts_but_not_full_regressions(self) -> None:
-        analysis = "msplatform.analysis."
         workflow = "msplatform.workflows.rf_mass_filter."
         for changed, failure in ((False, ""), (True, ""), (True, "test")):
             with self.subTest(changed=changed, failure=failure):
@@ -715,12 +714,12 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                     ["-m", "msplatform.workflows.rf_publication", "--check"],
                     ["-m", "msplatform.workflows.rf_publication", "--profile", "mass_filter", "--check"],
                     ["-m", "msplatform.workflows.rf_simion_geometry", "--check"],
-                    ["-m", analysis + "generate_official_particle_table", "--check",
+                    ["-m", "msplatform.components.rf_multipole.official_particle_table", "--check",
                      str(config / "particles/official_fixed_100.ion"), "--check-canonical",
                      str(config / "particles/official_fixed_100_canonical.csv"), "--resolved-design",
                      str(config / "resolved_design_official.json")],
                     ["-m", workflow + "theory", "--check-mode"],
-                    ["-m", workflow + "research", "--check-contract"],
+                    ["-m", "msplatform.cli", "rf-mass-filter-l1", "--check-contract"],
                     [str(project.parents[3] / "src/msplatform/analysis/entry_aperture_l0.py"), "--check"],
                 ], msg=result.stdout + result.stderr + "\nRECORDED_COMMANDS=" + repr(commands))
                 unittest_commands = [command for command in commands if command[:2] == ["-m", "tools.repository.gate_unittest"]]

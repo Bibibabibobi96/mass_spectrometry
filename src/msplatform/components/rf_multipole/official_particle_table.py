@@ -27,11 +27,11 @@ SEED = 20260716
 MASTER_COUNT = 1000
 
 
-OFFICIAL_SOURCE_PATH = Path(__file__).resolve().parents[1] / "components" / "rf_multipole" / "variants" / "quadrupole" / "config" / "official_particle_source.json"
+OFFICIAL_SOURCE_PATH = Path(__file__).resolve().parent / "variants" / "quadrupole" / "config" / "official_particle_source.json"
 
 
 def _official_distribution() -> dict[str, Any]:
-    """Read the declared source parameters; common owns the sampler itself."""
+    """Read the declared source parameters; particle_release owns the sampler."""
     source = json.loads(OFFICIAL_SOURCE_PATH.read_text(encoding="utf-8-sig"))
     if not isinstance(source, dict):
         raise ValueError("official particle source must be an object")
