@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 import unittest
 from unittest.mock import patch
@@ -29,7 +30,8 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         stages = [
             "msplatform.workflows.mr_study_store",
             "msplatform.workflows.oa_focus_component",
-            "oa_mr.ps1",
+            "$safeExitRequest=[ordered]@",
+            "MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY",
         ]
         positions = [self.source.index(stage) for stage in stages]
         self.assertEqual(positions, sorted(positions))
@@ -43,8 +45,22 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("condition_resume", owner)
         self.assertIn("FixedGridRunManifest=$fixedMirrorManifest", self.source)
         self.assertIn("'--release-spec-path',$releaseSpec", self.source)
-        self.assertIn("AcceleratorSafeExitOnly=$true", self.source)
+        self.assertIn("accelerator_safe_exit_only=$true", self.source)
         self.assertNotIn("ContinuationRunManifest=$context", self.source)
+
+    def test_safe_exit_uses_only_the_store_broker_and_actual_receipt(self) -> None:
+        self.assertNotIn("Join-Path $workflowResources 'oa_mr.ps1'", self.source)
+        self.assertNotIn("runs/$safeExitId/run_manifest.json", self.source)
+        self.assertIn("request_path=$safeExitRequestPath;output_path=$safeExitResultPath", self.source)
+        self.assertIn("$safeExitResult.manifest.path", self.source)
+        self.assertIn("$safeExitResult.run_directory", self.source)
+        self.assertIn("safeExitManifest=$safeExitManifest;safeExitRun=$safeExitRun", self.source)
+        self.assertIn("accelerator_safe_exit_run_directory=$safeExitRun", self.source)
+        self.assertIn("Safe-exit Store manifest identity or terminal status differs.", self.source)
+        owner = STORE_OWNER.read_text(encoding="utf-8")
+        self.assertIn("operation_id='condition_prepare'", owner)
+        self.assertIn("source_records=source_records, oa_mr_broker=True", owner)
+        self.assertNotIn("legacy_science_artifact_root", owner)
 
     def test_condition_contract_changes_only_k_and_accelerator_y(self) -> None:
         self.assertIn("$contract.nominal.target_drift_period_ratio=$k", self.source)
@@ -107,7 +123,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("accelerator_y_anchor_mm-ne$ExpectedAcceleratorY", self.source)
         self.assertIn("source_stripe_run_id-ne[string]$stripe.run_id", self.source)
         self.assertIn("if($null-ne$reusedPair)", self.source)
-        self.assertIn("$safeExitManifest=$null;$coverageManifest=$null", self.source)
+        self.assertIn("$safeExitManifest=$null;$safeExitRun=$null;$coverageManifest=$null", self.source)
 
     def test_completed_candidate_reuse_is_minimal_and_condition_scoped(self) -> None:
         self.assertIn("[string]$CandidateReuseRunManifest=''", self.source)
@@ -166,7 +182,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
 
     def test_new_provider_rebinds_only_the_accelerator_before_any_mr_flight(self) -> None:
         rebind = self.source.index("native_system_runtime rebind-accelerator")
-        safe_exit = self.source.index("Join-Path $workflowResources 'oa_mr.ps1'")
+        safe_exit = self.source.index("$safeExitRequest=[ordered]@")
         workpoint = self.source.index("$workpointArgs=@{")
         candidate = self.source.index("$candidateArgs=@{")
         self.assertLess(rebind, safe_exit)
@@ -240,8 +256,9 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
     def test_existing_native_runtime_checkpoint_is_reused_without_pa_materialization(self) -> None:
         self.assertIn("native_runtime_checkpoint_path", self.source)
         self.assertGreaterEqual(
-            self.source.count("NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint"), 3
+            self.source.count("NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint"), 2
         )
+        self.assertIn("$safeExitRequest.native_runtime_checkpoint=$nativeRuntimeCheckpoint", self.source)
 
     def test_accelerator_runtime_checkpoint_is_passed_only_to_new_provider(self) -> None:
         self.assertIn("[string]$AcceleratorRuntimeCheckpoint=''", self.source)
@@ -265,17 +282,17 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("'--workspace-root',$workspaceRoot,'--store-root',$storeRoot", self.source)
         self.assertIn("'--python-exe',$python", self.source)
         self.assertIn("'--study','dual_stripe_operating_seed'", self.source)
-        for name in ("safeExitArgs", "workpointArgs", "candidateArgs"):
-            self.assertIn(f"${name}.PythonExe=$python", self.source)
         for name in ("workpointArgs", "candidateArgs"):
+            self.assertIn(f"${name}.PythonExe=$python", self.source)
             self.assertIn(f"${name}.WorkspaceRoot=$workspaceRoot", self.source)
             self.assertIn(f"${name}.ArtifactRoot=$artifactRoot", self.source)
-        self.assertIn("RepoRoot=$workspaceRoot", self.source)
-        self.assertIn("CompositionPlanPath=$CompositionPlanPath;LocalScopePath=$LocalScopePath", self.source)
+        self.assertIn("run_id=$safeExitId;repository_root=$workspaceRoot", self.source)
+        self.assertIn("composition_plan_path=$CompositionPlanPath;native_system_runtime_bundle_path=$nativeBundle", self.source)
+        self.assertIn("if($LocalScopePath){$safeExitRequest.local_scope_path=$LocalScopePath}", self.source)
         self.assertIn("'--store-root',$storeRoot", self.source)
         self.assertIn("oa_provider_result.json", self.source)
         self.assertNotIn("projects\\orthogonal_accelerator", self.source)
-        self.assertIn("Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly", self.source)
+        self.assertNotIn("Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly", self.source)
         self.assertIn("& $python -I -B -m msplatform.workflows.oa_mr.native_system_runtime", self.source)
         self.assertNotIn(".venv", self.source)
         self.assertNotIn("Join-Path $PSScriptRoot", self.source)
@@ -483,15 +500,7 @@ function Complete-FailedRun {
 """,
                 encoding="utf-8",
             )
-            (resources / "oa_mr.ps1").write_text(f"""
-param($AcceleratorComponentContractPath,$AcceleratorGeometryProfileId,$GeometryReviewRunPath,$MirrorRunPath,
-  $StripeRunPath,$AcceleratorProviderReceiptPath,$NativeCorridorBankRunPath,$CompositionPlanPath,
-  $LocalScopePath,$NativeSystemRuntimeBundlePath,$Prism1VoltageV,$Prism2VoltageV,$AcceleratorSafeExitOnly,
-  $AcceleratorSourceYOffsetMm,$AcceleratorYAnchorMm,$ContractPath,$RunId,$RepoRoot,$PythonExe)
-$run=Join-Path '{(root / 'artifacts/assemblys/instrument_assembly/runs').as_posix()}' $RunId
-New-Item -ItemType Directory -Path $run -Force|Out-Null
-@{{run_id=$RunId}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json')
-""", encoding="utf-8")
+            (resources / "oa_mr.ps1").write_text("throw 'RETIRED_DIRECT_SAFE_EXIT_CALL'\n", encoding="utf-8")
             stripe_transport = root / "stripe_transport.json"
             receipt = {
                 "role": "orthogonal_accelerator_mrtof_runtime_receipt",
@@ -540,7 +549,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "if 'msplatform.workflows.mr_study_store' in args:\n"
                 "    request=json.loads(Path(args[args.index('--request')+1]).read_text())\n"
                 "    run=root/'artifacts/components/multi_reflection_tof/runs'/request['run_id']\n"
-                "    run.mkdir(parents=True)\n"
+                "    run.mkdir(parents=True,exist_ok=True)\n"
                 "    (run/'run_manifest.json').write_text('{}')\n"
                 "    (run/'summary.json').write_text(json.dumps({'selected_seed':{'selected_exact_K_slow_energy_per_charge_v':5.0}}))\n"
                 "    (root/'stripe_transport.json').write_text(json.dumps({'workspace':args[args.index('--workspace')+1],'store':args[args.index('--store-root')+1],'powershell':args[args.index('--powershell-exe')+1]}))\n"
@@ -548,7 +557,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "assert 'msplatform.workflows.oa_focus_component' in args\n"
                 "def option(name): return args[args.index(name)+1]\n"
                 "run=root/'artifacts/components/orthogonal_accelerator/runs'/option('--run-id')\n"
-                "(run/'results').mkdir(parents=True)\n"
+                "(run/'results').mkdir(parents=True,exist_ok=True)\n"
                 "(run/'run_manifest.json').write_text(json.dumps({'project':'orthogonal_accelerator','mode':'component_focus_workflow','status':'success','run_id':option('--run-id')}),encoding='utf8')\n"
                 f"(run/'results/mrtof_runtime_receipt.json').write_text(json.dumps({receipt!r}),encoding='utf8')\n"
                 "(run/'transport.json').write_text(json.dumps({'workspace':option('--workspace-root'),'store':option('--store-root'),'powershell':option('--powershell-exe')}),encoding='utf8')\n"
@@ -558,13 +567,16 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             run_id = "20261125_000000__analysis__python__condition"
             run = root / "artifacts/components/multi_reflection_tof/runs" / run_id
             run_inputs = run / "inputs"
+            run_results = run / "results"
+            run_results.mkdir(parents=True)
             run_inputs.mkdir(parents=True)
             run_config = run / "run_config.json"
             run_config.write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
             (run / "summary.json").write_text('{"status":"checkpoint"}', encoding="utf-8")
             package = run_inputs / "package.json"
             package.write_text(json.dumps({"run_dir": str(run), "input_dir": str(run_inputs),
-                "run_config": str(run_config), "summary": str(run / "summary.json")}), encoding="utf-8")
+                "result_dir": str(run_results), "run_config": str(run_config),
+                "summary": str(run / "summary.json")}), encoding="utf-8")
             (root / "store").mkdir()
             selected_python = root / "selected_python.cmd"
             selected_python.write_text(
@@ -620,21 +632,76 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             state_path = run_inputs / "prism-handoff.json"
             phase_arguments = [
                 "-ConditionPath", str(condition), "-ContextPath", str(context), "-RunId", run_id,
-                "-WorkspaceRoot", str(repo), "-ArtifactRoot", str(root / "artifacts"),
+                "-WorkspaceRoot", str(repo), "-ArtifactRoot", str(root / "unneeded-legacy"),
                 "-PythonExe", str(selected_python), "-CompositionPlanPath", str(plan),
                 "-StoreRoot", str(root / "store"), "-PackagePath", str(package),
             ]
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(condition_runner),
-                 *phase_arguments, "-Phase", "prepare", "-ConditionStatePath", str(state_path)],
-                cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                timeout=60, check=False,
-            )
+            broker_directory = root / "broker"
+            broker_directory.mkdir()
+            safe_exit_id = "20261125_000000__sim__simion__mrtof-condition-safe-exit"
+            safe_exit_run = root / "store/assets/native_stage/fixture-safe-exit/runs" / safe_exit_id
+
+            def invoke_prepare(outcome="success", state=state_path):
+                for stale in broker_directory.glob("*.request.json"):
+                    stale.unlink()
+                (run_results / (safe_exit_id + "_oa_mr_store_result.json")).unlink(missing_ok=True)
+                def serve_request():
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline:
+                        requests = list(broker_directory.glob("*.request.json"))
+                        if requests:
+                            break
+                        time.sleep(0.01)
+                    else:
+                        raise TimeoutError("safe-exit did not use its Store broker")
+                    envelope = json.loads(requests[0].read_text(encoding="utf-8-sig"))
+                    request = json.loads(Path(envelope["request_path"]).read_text(encoding="utf-8-sig"))
+                    result = {"status": "success", "run_id": request["run_id"]}
+                    if outcome != "missing_receipt":
+                        manifest_run = (root / "foreign-store/runs" / safe_exit_id if outcome == "wrong_store"
+                            else safe_exit_run if outcome == "success"
+                            else root / "store/assets/native_stage" / ("fixture-" + outcome) / "runs" / safe_exit_id)
+                        if outcome != "missing_manifest":
+                            manifest_run.mkdir(parents=True, exist_ok=True)
+                            manifest = dict(run_id=safe_exit_id, project="instrument_assembly",
+                                mode="oa_mr", status="success")
+                            if outcome == "tampered_manifest":
+                                manifest["run_id"] = "tampered-run"
+                            (manifest_run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                        result.update(manifest={"path": str(manifest_run / "run_manifest.json")},
+                            run_directory=str(root / "store" if outcome == "wrong_run_directory" else manifest_run))
+                    if outcome == "failed":
+                        result = {"status": "failed", "run_id": request["run_id"],
+                            "error": {"message": "INERT_SAFE_EXIT_FAILURE"}}
+                    elif outcome == "wrong_run":
+                        result["run_id"] = "wrong-run"
+                    Path(envelope["output_path"]).write_text(json.dumps(result), encoding="utf-8")
+
+                broker = Thread(target=serve_request, daemon=True)
+                broker.start()
+                completed = subprocess.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(condition_runner),
+                     *phase_arguments, "-Phase", "prepare", "-ConditionStatePath", str(state)],
+                    cwd=root, env=dict(os.environ, MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY=str(broker_directory)),
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=60, check=False,
+                )
+                broker.join(30)
+                self.assertFalse(broker.is_alive())
+                return completed
+
+            result = invoke_prepare()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr
                 + (run / "summary.json").read_text(encoding="utf-8-sig"))
             state = json.loads(state_path.read_text(encoding="utf-8-sig"))
             safe_exit_manifest = Path(state["safeExitManifest"])
+            self.assertEqual(safe_exit_manifest, safe_exit_run / "run_manifest.json")
+            self.assertEqual(Path(state["safeExitRun"]), safe_exit_run)
             self.assertTrue(safe_exit_manifest.is_file())
+            safe_exit_request = json.loads((run_inputs / (safe_exit_id + "_oa_mr_request.json")).read_text(encoding="utf-8-sig"))
+            self.assertEqual(safe_exit_request["run_id"], safe_exit_id)
+            self.assertTrue(safe_exit_request["accelerator_safe_exit_only"])
+            self.assertNotIn("legacy_artifact_root", safe_exit_request)
             coverage_run = root / "store/assets/native_stage/fixture-coverage/runs/coverage"
             continuation_run = root / "store/assets/native_stage/fixture-continuation/runs/continuation"
             coverage_run.mkdir(parents=True)
@@ -661,6 +728,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             self.assertEqual(summary["status"], "success")
             self.assertEqual(summary["workflow_outcome"],
                 "warning_prism_continuation_not_qualified__continue_parameter_scan")
+            self.assertEqual(summary["accelerator_safe_exit_run_directory"], str(safe_exit_run))
             self.assertEqual(summary["child_run_manifests"], {
                 "stripe": state["stripeManifest"], "accelerator_safe_exit": str(safe_exit_manifest),
                 "coverage": str(coverage_run / "run_manifest.json"),
@@ -676,7 +744,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
                 "provider": state["provider"], "slowEnergy": state["slowEnergy"],
                 "sourceYOffset": state["sourceYOffset"], "k": 25.5, "acceleratorY": -55.0,
                 "stripeManifest": state["stripeManifest"], "safeExitManifest": str(safe_exit_manifest),
-                "coverageManifest": str(coverage_run / "run_manifest.json"),
+                "safeExitRun": str(safe_exit_run), "coverageManifest": str(coverage_run / "run_manifest.json"),
                 "continuationManifest": str(continuation_run / "run_manifest.json"),
                 "workpointManifest": str(plan),
                 "candidate_manifest": {"path": str(candidate_manifest)},
@@ -692,6 +760,7 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             final_summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(final_summary["workflow_outcome"], "within_tolerance")
             self.assertEqual(final_summary["candidate_run_manifest"], str(candidate_manifest))
+            self.assertEqual(final_summary["accelerator_safe_exit_run_directory"], str(safe_exit_run))
             self.assertTrue((run_inputs / "native_system_runtime_bundle.json").is_file())
             provider_run = root / "artifacts/components/orthogonal_accelerator/runs/20261125_000000__sim__simion__mrtof-condition-oa-provider"
             self.assertTrue((provider_run / "run_manifest.json").is_file())
@@ -702,6 +771,18 @@ New-Item -ItemType Directory -Path $run -Force|Out-Null
             })
             self.assertEqual(json.loads(stripe_transport.read_text(encoding="utf-8-sig")), transport)
             self.assertFalse((root / "artifacts/projects").exists())
+            self.assertFalse((root / "unneeded-legacy").exists())
+
+            for outcome in ("failed", "wrong_run", "wrong_store", "missing_receipt",
+                            "missing_manifest", "wrong_run_directory", "tampered_manifest"):
+                with self.subTest(outcome=outcome):
+                    rejected_state = run_inputs / ("rejected-" + outcome + ".json")
+                    rejected = invoke_prepare(outcome, rejected_state)
+                    self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+                    rejected_summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
+                    self.assertEqual(rejected_summary["failure_stage"], "accelerator_safe_exit")
+                    self.assertFalse(rejected_state.exists())
+                    self.assertFalse((root / "unneeded-legacy").exists())
 
 
 class NativeConditionStoreTests(unittest.TestCase):
@@ -788,7 +869,8 @@ class NativeConditionStoreTests(unittest.TestCase):
 
     def invoke_prism_chain(self, run_id: str, *, fail_continuation: bool = False,
                            fail_candidate: bool = False, fail_workpoint: bool = False,
-                           exercise_broker: bool = False, exercise_candidate_workpoint: bool = False,
+                           exercise_broker: bool = False, exercise_safe_exit: bool = False,
+                           exercise_candidate_workpoint: bool = False,
                            exercise_source: bool = False, exercise_fixed_grid: bool = False,
                            exercise_screening: bool = False, exercise_field: str = '',
                            fail_source: bool = False, fail_screening: bool = False,
@@ -806,7 +888,8 @@ class NativeConditionStoreTests(unittest.TestCase):
                 "providerManifest": str(self.plan), "acceleratorReceipt": str(self.plan),
                 "provider": {"exit_energy_acceptance": {}}, "slowEnergy": 5.0, "sourceYOffset": -1.0,
                 "k": 25.5, "acceleratorY": -55.0, "stripeManifest": str(self.plan),
-                "safeExitManifest": str(self.plan), "coverageManifest": str(self.plan),
+                "safeExitManifest": str(self.plan), "safeExitRun": str(self.plan.parent),
+                "coverageManifest": str(self.plan),
                 "continuationManifest": str(self.plan), "workpointManifest": str(self.plan),
             }), encoding="utf-8")
 
@@ -838,6 +921,14 @@ class NativeConditionStoreTests(unittest.TestCase):
                 state_path = Path(kwargs["arguments"][kwargs["arguments"].index("-ConditionStatePath") + 1])
                 safe_exit = self.root / "safe-exit-manifest.json"
                 safe_exit.write_text("{}", encoding="utf-8")
+                if exercise_safe_exit:
+                    child_id = run_id.split("__", 1)[0] + "__sim__simion__mrtof-condition-safe-exit"
+                    child = request_child(None, "safe_exit", child_id)
+                    if child.get("status") != "success":
+                        raise RuntimeError("safe-exit Store child failed")
+                    safe_exit = Path(child["manifest"]["path"])
+                    if child["run_directory"] != str(safe_exit.parent) or not safe_exit.is_file():
+                        raise RuntimeError("safe-exit did not return its actual Store manifest")
                 state_path.write_text(json.dumps({
                     "frozenOaComponentContract": str(self.plan), "oaGeometryProfileId": "fixture-profile",
                     "stripeManifest": str(self.plan), "safeExitManifest": str(safe_exit),
@@ -982,8 +1073,9 @@ class NativeConditionStoreTests(unittest.TestCase):
             scope = current_managed_native_store()
             broker_calls.append(dict(parent_store=scope is not None and scope['store'] is artifact_store,
                 request_path=request_path))
-            return dict(status='success', run_id='fixture-flight', run_directory=str(self.plan.parent),
-                manifest={'path': str(self.plan)})
+            request = json.loads(request_path.read_text(encoding="utf-8-sig"))
+            return dict(status='success', run_id=request.get("run_id", request.get("RunId", "fixture-flight")),
+                run_directory=str(self.plan.parent), manifest={'path': str(self.plan)})
 
         environment = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN="",
             MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID="", MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE="")
@@ -1073,6 +1165,17 @@ class NativeConditionStoreTests(unittest.TestCase):
         self.assertEqual(len(self.broker_calls), 1)
         self.assertTrue(self.broker_calls[0]["parent_store"])
         self.assertEqual(self.broker_calls[0]["request_path"].name, "fixture_oa_request.json")
+
+    def test_safe_exit_uses_parent_oa_mr_broker_and_returned_manifest(self) -> None:
+        result, operations = self.invoke_prism_chain(
+            "20261128_010017__test__python__store-safe-exit", exercise_safe_exit=True)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(operations[0][1], "condition_prepare")
+        self.assertEqual(len(self.broker_calls), 1)
+        self.assertTrue(self.broker_calls[0]["parent_store"])
+        self.assertEqual(self.broker_calls[0]["request_path"].name, "fixture_safe_exit_arguments.json")
+        self.assertEqual(self.broker_results["safe_exit"]["run_id"],
+            "20261128_010017__sim__simion__mrtof-condition-safe-exit")
 
     def test_candidate_reclosure_uses_nested_workpoint_store_stage(self) -> None:
         result, operations = self.invoke_prism_chain(

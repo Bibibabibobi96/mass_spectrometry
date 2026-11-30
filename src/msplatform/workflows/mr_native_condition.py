@@ -325,7 +325,7 @@ def _run_prism_sequence(session, *, context: ExecutionContext, artifact_store: A
                    ConditionCandidateStatePath=candidate_state_path,
                    ConditionWorkpointStatePath=workpoint_state_path)
     summary = _invoke_powershell(session, operation_id='condition_prepare', script=script,
-        arguments=prepare, limits=limits, source_records=source_records)
+        arguments=prepare, limits=limits, source_records=source_records, oa_mr_broker=True)
     if summary.get('status') == 'failed':
         return summary
     state = _read_json(state_path)
@@ -506,7 +506,7 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
                     dependencies['condition_finalize'] = [operations[-2]]
                 result = run_managed_stage(context, descriptor=dict(project=_PROJECT,
                     mode='native_candidate_single_condition', software=_SOFTWARE), run_id=run_id,
-                    payload=dict(store_managed=True, legacy_science_artifact_root=str(Path(artifact_root).absolute())),
+                    payload=dict(store_managed=True),
                     committed_new_bytes=budget, commitment_inputs=[policy,
                         file_record(script, 'required_evidence'), *records], retention=stage['artifact_retention'],
                     expected_operation_ids=operations, operation_dependencies=dependencies,

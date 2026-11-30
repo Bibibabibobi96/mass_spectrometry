@@ -51,21 +51,12 @@ if(-not(Test-Path -LiteralPath $compositionPlanSource -PathType Leaf)){throw 'Co
 if($localScopeSource-and-not(Test-Path -LiteralPath $localScopeSource -PathType Leaf)){throw 'LocalScopePath must be a file.'}
 
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-$artifactProject=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $project -Python $python
-$artifactRuns=Join-Path $artifactProject 'runs'
 $storeRoot=(Resolve-Path -LiteralPath $StoreRoot).Path
 
 function Resolve-ContextPath {
   param([Parameter(Mandatory)][string]$Value)
   $candidate=if([IO.Path]::IsPathRooted($Value)){$Value}else{Join-Path $contextDirectory $Value}
   return (Resolve-Path -LiteralPath $candidate).Path
-}
-
-function Get-RunManifest {
-  param([Parameter(Mandatory)][string]$ChildRunId)
-  $path=Join-Path (Join-Path $artifactRuns $ChildRunId) 'run_manifest.json'
-  if(-not(Test-Path -LiteralPath $path -PathType Leaf)){throw "Child run manifest is missing: $path"}
-  return $path
 }
 
 function Assert-ReusedStripeAndContinuation {
@@ -161,6 +152,7 @@ function Complete-PhysicalConditionWarning {
     [Parameter(Mandatory)]$Provider,
     [Parameter(Mandatory)][string]$ProviderManifest,
     [Parameter(Mandatory)][string]$ProviderReceipt,
+    [AllowNull()][string]$SafeExitRun,
     [Parameter(Mandatory)][double]$SlowEnergy,
     [Parameter(Mandatory)][double]$SourceYOffset,
     [Parameter(Mandatory)][double]$K,
@@ -176,6 +168,7 @@ function Complete-PhysicalConditionWarning {
     condition_disposition='physical_nonqualification'
     physical_nonqualification=[ordered]@{stage=$Stage;reason=$Reason}
     provider_run_manifest=$ProviderManifest;provider_runtime_receipt=$ProviderReceipt
+    accelerator_safe_exit_run_directory=$SafeExitRun
     provider_release_slow_energy_per_charge_v=$SlowEnergy
     provider_required_source_y_offset_mm=$SourceYOffset
     provider_exit_energy_acceptance=$Provider.exit_energy_acceptance
@@ -318,7 +311,7 @@ try{
       return
     }
     foreach($name in @('providerManifest','acceleratorReceipt','provider','slowEnergy','sourceYOffset','k','acceleratorY',
-      'stripeManifest','safeExitManifest','coverageManifest','continuationManifest','workpointManifest')){
+      'stripeManifest','safeExitManifest','safeExitRun','coverageManifest','continuationManifest','workpointManifest')){
       if(-not$candidateState.Contains($name)){throw "Candidate condition state lacks $name."}
       Set-Variable -Name $name -Value $candidateState[$name]
     }
@@ -349,7 +342,7 @@ try{
     $state=Get-Content -LiteralPath $ConditionStatePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     foreach($name in @('conditionContract','frozenOaComponentContract','oaGeometryProfileId','stripeManifest','stripeRun',
       'slowEnergy','providerManifest','acceleratorReceipt','provider','sourceYOffset','conditionSourceDefinition',
-      'nativeBank','nativeBundle','nativeRuntimeCheckpoint','geometryRun','mirrorRun','safeExitManifest',
+      'nativeBank','nativeBundle','nativeRuntimeCheckpoint','geometryRun','mirrorRun','safeExitManifest','safeExitRun',
       'CompositionPlanPath','LocalScopePath')){
       if(-not$state.Contains($name)){throw "Condition state lacks $name."}
       Set-Variable -Name $name -Value $state[$name]
@@ -465,29 +458,60 @@ try{
   $runConfig.parameters.accelerator_source_y_offset_authority='provider_receipt.mrtof_projection.required_source_y_offset_from_accelerator_axis_mm'
   Write-RunJson -Path $package.run_config -Depth 12 -Value $runConfig
 
-  $safeExitManifest=$null;$coverageManifest=$null
+  $safeExitManifest=$null;$safeExitRun=$null;$coverageManifest=$null
   if($null-ne$reusedPair){
     $continuationManifest=[string]$reusedPair.continuation_manifest
   }else{
     $failureStage='accelerator_safe_exit'
     $safeExitId=$stamp+'__sim__simion__mrtof-condition-safe-exit'
-    $safeExitArgs=@{
-      AcceleratorComponentContractPath=$frozenOaComponentContract;AcceleratorGeometryProfileId=$oaGeometryProfileId
-      GeometryReviewRunPath=$geometryRun;MirrorRunPath=$mirrorRun;StripeRunPath=$stripeRun
-      AcceleratorProviderReceiptPath=$acceleratorReceipt;NativeCorridorBankRunPath=$nativeBank
-      CompositionPlanPath=$CompositionPlanPath
-      LocalScopePath=$LocalScopePath
-      NativeSystemRuntimeBundlePath=$nativeBundle
-      Prism1VoltageV=[double]$context.accelerator_safe_exit.prism_1_placeholder_v
-      Prism2VoltageV=[double]$context.accelerator_safe_exit.prism_2_placeholder_v
-      AcceleratorSafeExitOnly=$true;AcceleratorSourceYOffsetMm=$sourceYOffset
-      AcceleratorYAnchorMm=$acceleratorY;ContractPath=$conditionContract;RunId=$safeExitId
-      RepoRoot=$workspaceRoot
+    $safeExitRequest=[ordered]@{
+      run_id=$safeExitId;repository_root=$workspaceRoot
+      accelerator_component_contract_path=$frozenOaComponentContract;accelerator_geometry_profile_id=$oaGeometryProfileId
+      geometry_review_run_path=$geometryRun;mirror_run_path=$mirrorRun;stripe_run_path=$stripeRun
+      accelerator_provider_receipt_path=$acceleratorReceipt;native_corridor_bank_run_path=$nativeBank
+      composition_plan_path=$CompositionPlanPath;native_system_runtime_bundle_path=$nativeBundle
+      prism1_voltage_v=[double]$context.accelerator_safe_exit.prism_1_placeholder_v
+      prism2_voltage_v=[double]$context.accelerator_safe_exit.prism_2_placeholder_v
+      accelerator_safe_exit_only=$true;accelerator_source_y_offset_mm=$sourceYOffset
+      accelerator_y_anchor_mm=$acceleratorY;contract_path=$conditionContract
     }
-    if($nativeRuntimeCheckpoint){$safeExitArgs.NativeRuntimeCheckpoint=$nativeRuntimeCheckpoint}
-    $safeExitArgs.PythonExe=$python;if($SimionExe){$safeExitArgs.SimionExe=$SimionExe}
-    & (Join-Path $workflowResources 'oa_mr.ps1') @safeExitArgs|Out-Host
-    $safeExitManifest=Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly -OwnerId instrument_assembly -Python $python) "runs/$safeExitId/run_manifest.json"
+    if($LocalScopePath){$safeExitRequest.local_scope_path=$LocalScopePath}
+    if($nativeRuntimeCheckpoint){$safeExitRequest.native_runtime_checkpoint=$nativeRuntimeCheckpoint}
+    $safeExitRequestPath=Join-Path $package.input_dir ($safeExitId+'_oa_mr_request.json')
+    $safeExitResultPath=Join-Path $package.result_dir ($safeExitId+'_oa_mr_store_result.json')
+    Write-RunJson -Path $safeExitRequestPath -Depth 100 -Value $safeExitRequest
+    $brokerDirectory=$env:MASS_SPECTROMETRY_OA_MR_BROKER_DIRECTORY
+    if(-not$brokerDirectory){throw 'Safe-exit lacks its parent OA–MR scientific-action broker.'}
+    $safeExitBrokerRequest=Join-Path $brokerDirectory ($safeExitId+'.request.json')
+    $safeExitBrokerPending=$safeExitBrokerRequest+'.pending'
+    Write-RunJson -Path $safeExitBrokerPending -Depth 20 -Value ([ordered]@{
+      request_path=$safeExitRequestPath;output_path=$safeExitResultPath})
+    Move-Item -LiteralPath $safeExitBrokerPending -Destination $safeExitBrokerRequest
+    while(-not(Test-Path -LiteralPath $safeExitResultPath -PathType Leaf)){Start-Sleep -Milliseconds 100}
+    $safeExitResult=Get-Content -LiteralPath $safeExitResultPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    if($safeExitResult.status-ne'success'){throw "Safe-exit scientific action failed: $safeExitId"}
+    if([string]$safeExitResult.run_id-ne$safeExitId){throw 'Safe-exit Store result run identity differs.'}
+    if($safeExitResult.manifest-isnot[Collections.IDictionary] -or
+       [string]::IsNullOrWhiteSpace([string]$safeExitResult.manifest.path) -or
+       [string]::IsNullOrWhiteSpace([string]$safeExitResult.run_directory)){
+      throw 'Safe-exit Store result lacks its manifest and run directory receipt.'
+    }
+    $safeExitManifest=(Resolve-Path -LiteralPath ([string]$safeExitResult.manifest.path)).Path
+    $safeExitRun=(Resolve-Path -LiteralPath ([string]$safeExitResult.run_directory)).Path
+    if(-not(Test-Path -LiteralPath $safeExitManifest -PathType Leaf) -or
+       -not(Test-Path -LiteralPath $safeExitRun -PathType Container)){throw 'Safe-exit Store receipt paths have the wrong file types.'}
+    $storePrefix=$storeRoot.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
+    if(-not$safeExitManifest.StartsWith($storePrefix,[StringComparison]::OrdinalIgnoreCase) -or
+       -not$safeExitRun.StartsWith($storePrefix,[StringComparison]::OrdinalIgnoreCase) -or
+       [IO.Path]::GetFileName($safeExitManifest)-ne'run_manifest.json' -or
+       -not[string]::Equals((Split-Path -Parent $safeExitManifest),$safeExitRun,[StringComparison]::OrdinalIgnoreCase)){
+      throw 'Safe-exit Store receipt does not identify one run manifest inside the selected Store.'
+    }
+    $safeExitManifestData=Get-Content -LiteralPath $safeExitManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    if([string]$safeExitManifestData.run_id-ne$safeExitId -or $safeExitManifestData.project-ne'instrument_assembly' -or
+       $safeExitManifestData.mode-ne'oa_mr' -or $safeExitManifestData.status-ne'success'){
+      throw 'Safe-exit Store manifest identity or terminal status differs.'
+    }
 
     if($Phase-eq'prepare'){
       Write-RunJson -Path $ConditionStatePath -Depth 100 -Value ([ordered]@{
@@ -497,7 +521,7 @@ try{
         slowEnergy=$slowEnergy;providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt
         provider=$provider;sourceYOffset=$sourceYOffset;conditionSourceDefinition=$conditionSourceDefinition
         nativeBank=$nativeBank;nativeBundle=$nativeBundle;nativeRuntimeCheckpoint=$nativeRuntimeCheckpoint
-        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest
+        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest;safeExitRun=$safeExitRun
         CompositionPlanPath=$CompositionPlanPath;LocalScopePath=$LocalScopePath
       })
       return
@@ -524,7 +548,7 @@ try{
     Complete-PhysicalConditionWarning -Package $package `
       -Outcome 'warning_prism_continuation_not_qualified__continue_parameter_scan' `
       -Stage 'pair_specific_continuation' -Reason 'Continuation completed without a tolerance-qualified joint prism root.' `
-      -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt `
+      -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt -SafeExitRun $safeExitRun `
       -SlowEnergy $slowEnergy -SourceYOffset $sourceYOffset -K $k -AcceleratorY $acceleratorY `
       -ChildRunManifests ([ordered]@{stripe=$stripeManifest;accelerator_safe_exit=$safeExitManifest;coverage=$coverageManifest;continuation=$continuationManifest})
     return
@@ -552,7 +576,7 @@ try{
           Complete-PhysicalConditionWarning -Package $package `
             -Outcome 'warning_n1_workpoint_not_qualified__continue_parameter_scan' `
             -Stage 'n1_workpoint' -Reason ([string]$workpointSummary.reason) `
-            -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt `
+            -Provider $provider -ProviderManifest $providerManifest -ProviderReceipt $acceleratorReceipt -SafeExitRun $safeExitRun `
             -SlowEnergy $slowEnergy -SourceYOffset $sourceYOffset -K $k -AcceleratorY $acceleratorY `
             -ChildRunManifests ([ordered]@{stripe=$stripeManifest;accelerator_safe_exit=$safeExitManifest;coverage=$coverageManifest;continuation=$continuationManifest;workpoint=$workpointManifest})
           return
@@ -604,7 +628,7 @@ try{
         slowEnergy=$slowEnergy;providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt
         provider=$provider;sourceYOffset=$sourceYOffset;conditionSourceDefinition=$conditionSourceDefinition
         nativeBank=$nativeBank;nativeBundle=$nativeBundle;nativeRuntimeCheckpoint=$nativeRuntimeCheckpoint
-        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest
+        geometryRun=$geometryRun;mirrorRun=$mirrorRun;safeExitManifest=$safeExitManifest;safeExitRun=$safeExitRun
         coverageManifest=$coverageManifest;continuationManifest=$continuationManifest
         CompositionPlanPath=$CompositionPlanPath;LocalScopePath=$LocalScopePath
       })
@@ -630,7 +654,7 @@ try{
       schema_version=1;role='mrtof_native_condition_candidate_handoff';candidate_arguments=$candidateArgs
       providerManifest=$providerManifest;acceleratorReceipt=$acceleratorReceipt;provider=$provider
       slowEnergy=$slowEnergy;sourceYOffset=$sourceYOffset;k=$k;acceleratorY=$acceleratorY
-      stripeManifest=$stripeManifest;safeExitManifest=$safeExitManifest;coverageManifest=$coverageManifest
+      stripeManifest=$stripeManifest;safeExitManifest=$safeExitManifest;safeExitRun=$safeExitRun;coverageManifest=$coverageManifest
       continuationManifest=$continuationManifest;workpointManifest=$workpointManifest
     })
     return
@@ -645,6 +669,7 @@ try{
     provider_required_source_y_offset_mm=$sourceYOffset
     provider_exit_energy_acceptance=$provider.exit_energy_acceptance
     stripe_run_manifest=$stripeManifest;accelerator_safe_exit_run_manifest=$safeExitManifest
+    accelerator_safe_exit_run_directory=$safeExitRun
     coverage_run_manifest=$coverageManifest;continuation_run_manifest=$continuationManifest
     workpoint_run_manifest=$workpointManifest;candidate_run_manifest=$candidateManifest
   })
