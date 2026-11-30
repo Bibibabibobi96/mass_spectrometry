@@ -797,6 +797,10 @@ RF原生见证采样已改为在真实杆件／环壳的所有合法离散候选
 
 有限COMSOL运行时闭包已删除失效的 `analysis/native_completion.py` 引用，只保留实际 `backends/simion/native_completion.py` owner。真实 `Copy-FiniteComsolRuntime`＋冻结导入检查PASS，1343文件／78.348s，证据 `finite-runtime-timing.log`；PowerShell AST／diff PASS。原测试的两项120秒超时仍保留，待低争用复验，不借本次修复宣称整组通过。`17d27e9a→WORKTREE` CLOC 2.10全部净变化为零，unclassified=0，见 `finite-native-completion-cloc.log`。
 
+`17d27e9a` 的RF recorded-birth→OA→TOF普通非editable离仓链已实际完成并成功发布：run `1cbf718ae101433296ffc6a72673cf5d`，geometry/model/field/runtime_field/trace_0均为本次新生产，3个原ID均有终态，`time_limit=3`、unknown=3、missing=0，零命中不解释为物理损失或资格。日志 `native-rf-recorded-17d27e9a-run.log`，实际命令绑定该SHA；后续代码变化仍需同SHA复验。
+
+Candidate与checkpoint测试现用 `patch.dict` 把继承host-state/token限定到各自显式ExecutionContext，生产对错误来源的拒绝不变。在存在不相关父token／state的反例下，Candidate bootstrap与checkpoint发布中断恢复各1/1 PASS；日志 `candidate-host-isolation.log`、`checkpoint-host-isolation-r2.log`，原host mismatch失败保留。Ruff／diff PASS；`bc986d50→WORKTREE` CLOC 2.10 total／tests code +10、production不变，unclassified=0，见 `host-isolation-cloc.log`。完整门禁仍待执行。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

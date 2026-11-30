@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -82,9 +83,13 @@ class CandidateFixtures:
             process_kwargs["arguments"] = ["-c", "print('software-only Candidate worker')"]
             return real_process(session, operation_id, **process_kwargs)
 
-        with mock.patch.object(RunSession, "run_process", managed):
+        context = self.store_context(root)
+        isolated_host = {"MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(context.host_state_path),
+                         "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}
+        with mock.patch.object(RunSession, "run_process", managed), \
+                mock.patch.dict(os.environ, isolated_host, clear=False):
             return run_candidate_workflow(plan_path, str(simion_executable or sys.executable), stage_executor,
-                artifact_store=ArtifactStore(root / "store"), context=self.store_context(root), **kwargs)
+                artifact_store=ArtifactStore(root / "store"), context=context, **kwargs)
 
 
     def registered_template_run(self, artifact_root: Path, run_id: str = "20260726_120000__build__simion__candidate-layout-template") -> Path:

@@ -56,6 +56,11 @@ class CheckpointStoreSoftwareTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="rf-checkpoint-store-")
         self.root = Path(self.temporary.name)
+        host_environment = patch.dict(os.environ, {
+            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(self.root / "host.sqlite3"),
+            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}, clear=False)
+        host_environment.start()
+        self.addCleanup(host_environment.stop)
         self.store = ArtifactStore(self.root / "store")
         self.context = _context(self.root)
         self.simion = self.root / "inert-simion.exe"
