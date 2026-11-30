@@ -66,12 +66,13 @@ class SimionLayoutTemplateContractTests(unittest.TestCase):
         ):
             self.assertIn(token, source)
 
-    def test_runtime_builder_reuses_oa_save_and_restore_pattern(self) -> None:
+    def test_runtime_builder_separates_load_and_persistent_paths(self) -> None:
         source = RUNTIME_BUILDER.read_text(encoding="utf-8")
         for token in (
-            "instance.pa:load(pa_path)",
+            "instance.pa:load(pa_load_path)",
+            "instance.pa.path=pa_path",
             "instance:_debug_update_size()",
-            "wb:save(iob_path)",
+            "wb:save(output_iob_path)",
             "write_file(program_output, program",
             "write_file(fly2_output, fly2",
         ):
