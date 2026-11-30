@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .assembly_interface import build_assembly_interface
-from .native_geometry import select_legacy_physical_design
+from .native_geometry import select_physical_design
 
 
 def resolve_component(design: Mapping[str, Any], *, geometry_profile_id: str | None = None) -> dict[str, Any]:
@@ -21,7 +21,7 @@ def resolve_component(design: Mapping[str, Any], *, geometry_profile_id: str | N
         raise ValueError("IP provider requires an explicit physical design selection")
     if geometry_profile_id is not None:
         raise ValueError("IP provider uses the explicit selected physical design")
-    selected = select_legacy_physical_design(
+    selected = select_physical_design(
         baseline, selection_grid_mm=selection["native_grid_mm"],
         auxiliary_segments=selection["native_aux_segments"],
     )

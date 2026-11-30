@@ -158,7 +158,7 @@ class GeometryComparisonTests(unittest.TestCase):
             geometry.validate_geometry_cases(cases, study)
             for case in cases:
                 case["config"]["physical_design_selection"] = {
-                    "schema_version": 1, "role": "ip_legacy_selected_physical_design",
+                    "schema_version": 2, "role": "ip_selected_physical_design",
                     "baseline_sha256": "a"*64,
                     "selection": {"native_grid_mm": .1, "native_aux_segments": 60}}
             geometry.validate_geometry_cases(cases, study)

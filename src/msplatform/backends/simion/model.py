@@ -244,7 +244,7 @@ def _validate_oa_drive(drive: Mapping[str, Any], mappings: Mapping) -> None:
 def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
     """Validate the actual IP source, operating point, clock and schedule."""
     from msplatform.contracts.clock import require_same_clock
-    from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+    from msplatform.components.ion_processor.native_geometry import select_physical_design
     from msplatform.components.ion_processor.timing import derive_native_timing
 
     neutral = compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}
@@ -260,7 +260,7 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
     choice = baseline.get('physical_design_selection')
     if not isinstance(choice, dict) or set(choice) != {'native_grid_mm', 'native_aux_segments'}:
         raise ValueError('IP schedule requires its explicit selected geometry authority')
-    actual = select_legacy_physical_design(baseline, selection_grid_mm=choice['native_grid_mm'],
+    actual = select_physical_design(baseline, selection_grid_mm=choice['native_grid_mm'],
                                           auxiliary_segments=choice['native_aux_segments'])
     if neutral:
         if actual != components[ip] or _content_sha256({'baseline': baseline}) != _content_sha256(snapshot['components_source'][ip]):

@@ -19,8 +19,8 @@ from msplatform.backends.simion.mr_geometry import _analyzer_geometry_lines
 def _represent_selected_ip_design(selected: dict, *, baseline: dict, grid_mm: float) -> dict:
     """Represent a freshly verified IP CSG at an independent PA pitch."""
     if (not isinstance(selected, dict) or set(selected) != {'schema_version', 'role', 'baseline_sha256', 'selection', 'projection'}
-            or type(selected['schema_version']) is not int or selected['schema_version'] != 1
-            or selected['role'] != 'ip_legacy_selected_physical_design'):
+            or type(selected['schema_version']) is not int or selected['schema_version'] != 2
+            or selected['role'] != 'ip_selected_physical_design'):
         raise ValueError('explicit selected IP physical design required')
     identity = hashlib.sha256(json.dumps(baseline, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')).hexdigest()
     if selected['baseline_sha256'] != identity:
@@ -43,14 +43,15 @@ def _represent_selected_ip_design(selected: dict, *, baseline: dict, grid_mm: fl
 
 def represent_selected_ip_design(selected: dict, *, baseline: dict, grid_mm: float) -> dict:
     """Revalidate an external selection before representing its immutable CSG."""
-    from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+    from msplatform.components.ion_processor.native_geometry import select_physical_design
     if (not isinstance(selected, dict) or type(selected.get('schema_version')) is not int
+            or selected['schema_version'] != 2 or selected.get('role') != 'ip_selected_physical_design'
             or not isinstance(selected.get('selection'), dict)):
         raise ValueError('explicit selected IP physical design required')
     choice = selected['selection']
     if set(choice) != {'native_grid_mm', 'native_aux_segments'}:
         raise ValueError('selected IP physical design parameters differ')
-    actual = select_legacy_physical_design(baseline, selection_grid_mm=choice['native_grid_mm'],
+    actual = select_physical_design(baseline, selection_grid_mm=choice['native_grid_mm'],
                                           auxiliary_segments=choice['native_aux_segments'])
     if json.dumps(selected, sort_keys=True, separators=(',', ':'), allow_nan=False) != json.dumps(actual, sort_keys=True, separators=(',', ':'), allow_nan=False):
         raise ValueError('selected IP physical design differs from its declared source')

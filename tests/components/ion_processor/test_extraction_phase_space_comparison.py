@@ -42,7 +42,7 @@ def cases_fixture() -> list[dict]:
 
 class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
     def test_recorded_selected_geometry_retains_authority_and_rejects_tamper(self):
-        from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+        from msplatform.components.ion_processor.native_geometry import select_physical_design
         from msplatform.backends.simion.ip_geometry import represent_selected_ip_design
         cases = cases_fixture()
         contract = dict(factor_A=dict(levels=[80., 61.5]), factor_B=dict(levels=[4000., 4480.]),
@@ -57,7 +57,7 @@ class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
             config['baseline']['electric']['lift_v'] = case['lift_v']
             config['native_operating_point']['lift_v'] = case['lift_v']
             config['baseline']['physical_design_selection'] = {'native_grid_mm': .1, 'native_aux_segments': 60}
-            selected = select_legacy_physical_design(config['baseline'], selection_grid_mm=.1, auxiliary_segments=60)
+            selected = select_physical_design(config['baseline'], selection_grid_mm=.1, auxiliary_segments=60)
             config['physical_design_selection'] = {key: copy.deepcopy(selected[key]) for key in
                 ('schema_version', 'role', 'baseline_sha256', 'selection')}
             config['numerics']['native_grid_mm'] = .2

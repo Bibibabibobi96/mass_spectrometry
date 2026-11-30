@@ -14,7 +14,7 @@ from msplatform.components.rf_multipole.assembly_interface import build_assembly
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.components.rf_multipole.face_sections import local_face_conductor_sections
 from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
-from msplatform.backends.simion.rf_assembly_interface import build_legacy_assembly_interface
+from msplatform.backends.simion.rf_assembly_interface import build_component_geometry_interface
 from msplatform.backends.simion.rf_geometry import render_physical_gem
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.gem_primitives import format_number as _fmt
@@ -295,7 +295,7 @@ def compile_frontend_geometry(
         if expected['schema_version'] == 3:
             actual = build_assembly_interface(multipoles_resolved[instance_id], geometry_profile_id=expected['geometry_profile_id'])
         else:
-            actual = build_legacy_assembly_interface(multipoles_resolved[instance_id],
+            actual = build_component_geometry_interface(multipoles_resolved[instance_id],
                 geometry_profile_id=expected['geometry_profile_id'], schema_version=expected['schema_version'])
         if actual != expected:
             raise ValueError(f'{instance_id}: resolved provider mechanical interface differs from the parent composition plan')

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
 from msplatform.backends.simion.ip_geometry import render_projection_electrodes, represent_selected_ip_design
-from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+from msplatform.components.ion_processor.native_geometry import select_physical_design
 from msplatform.components.ion_processor.provider import resolve_component
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,10 +18,10 @@ class IpAssemblyBodyTests(unittest.TestCase):
     def setUp(self):
         self.baseline = json.loads((ROOT / "src/msplatform/components/ion_processor/config/baseline.json").read_text(encoding="utf-8"))
         self.baseline["physical_design_selection"] = {"native_grid_mm": 0.1, "native_aux_segments": 60}
-        self.selected = select_legacy_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
+        self.selected = select_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
         self.ids = {row["name"]: row["electrode_id"] for row in self.selected["projection"]["electrodes"]}
 
-    def test_identity_preserves_complete_legacy_body_and_selected_source(self):
+    def test_identity_preserves_complete_physical_body_and_selected_source(self):
         before = copy.deepcopy((self.baseline, self.selected, self.ids))
         body, mapping = render_selected_ip_body(self.selected, baseline=self.baseline, native_ids=self.ids)
         self.assertEqual(body, render_projection_electrodes(self.selected["projection"]))

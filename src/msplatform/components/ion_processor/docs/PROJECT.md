@@ -527,6 +527,8 @@ An explicit `baseline.physical_design_selection` names the original `native_grid
 The selected solids, cutouts and contour variant remain fixed when representation
 `native_grid_mm` changes; the target segment count must remain valid and match the
 selected staircase. Resolved inputs retain the selection and baseline identity.
+Current selected-design records use schema 2 and role `ip_selected_physical_design`;
+other versions or roles are rejected before representation or assembly-interface publication.
 The selected scientific baseline is frozen through the existing configuration-file
 authority; the public workflow accepts it via its existing `-ConfigurationDirectory`.
 Inputs without this selection keep the original compilation behavior.

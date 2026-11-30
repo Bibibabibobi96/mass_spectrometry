@@ -3,18 +3,18 @@ import copy
 import unittest
 
 from msplatform.backends.simion.ip_geometry import render_gem, represent_selected_ip_design
-from msplatform.components.ion_processor.native_geometry import native_projection, select_legacy_physical_design
+from msplatform.components.ion_processor.native_geometry import native_projection, select_physical_design
 from msplatform.workflows.ion_processor.preparation import compile_source, recorded_native_projection
 from tests.components.ion_processor.test_functional import load_config
 
 
 class SelectedPhysicalGeometryTests(unittest.TestCase):
-    def test_real_compile_source_preserves_legacy_and_fixes_selected_csg(self):
+    def test_real_compile_source_preserves_unselected_projection_and_fixes_selected_csg(self):
         config = load_config()
         old = native_projection(config['baseline'], config['numerics'])
-        legacy = compile_source(config)
-        self.assertEqual(legacy['config']['native_projection'], old)
-        self.assertNotIn('physical_design_selection', legacy['config'])
+        unselected = compile_source(config)
+        self.assertEqual(unselected['config']['native_projection'], old)
+        self.assertNotIn('physical_design_selection', unselected['config'])
         choice = {key: config['numerics'][key] for key in ('native_grid_mm', 'native_aux_segments')}
         config['baseline']['physical_design_selection'] = choice
         same = compile_source(config)
@@ -35,7 +35,7 @@ class SelectedPhysicalGeometryTests(unittest.TestCase):
         baseline['geometry']['r0_mm'] = 3.55
         choice = {'native_grid_mm': .1, 'native_aux_segments': 60}
         old = native_projection(baseline, choice)
-        selected = select_legacy_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
+        selected = select_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
         self.assertEqual(represent_selected_ip_design(selected, baseline=baseline, grid_mm=.1), old)
         for grid in (.01, .2, 6.):
             with self.subTest(grid=grid):
@@ -45,7 +45,7 @@ class SelectedPhysicalGeometryTests(unittest.TestCase):
     def test_rejects_bad_selection_grid_and_changed_baseline(self):
         config = load_config()
         baseline = config['baseline']
-        selected = select_legacy_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
+        selected = select_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
         for grid in (0., -1., float('nan'), True):
             with self.subTest(grid=grid), self.assertRaises(ValueError):
                 represent_selected_ip_design(selected, baseline=baseline, grid_mm=grid)
@@ -54,14 +54,21 @@ class SelectedPhysicalGeometryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'selected IP physical design differs from its declared source'):
             represent_selected_ip_design(selected, baseline=altered, grid_mm=.1)
         config['baseline']['physical_design_selection'] = {'native_grid_mm': .1}
-        with self.assertRaisesRegex(ValueError, 'explicit legacy physical selection'):
+        with self.assertRaisesRegex(ValueError, 'explicit physical selection'):
             compile_source(config)
         with self.assertRaises(TypeError):
             compile_source(config, physical_selection={'native_grid_mm': .1, 'native_aux_segments': 60})
 
+    def test_schema_1_role_is_not_a_current_selected_design(self):
+        baseline = load_config()['baseline']
+        selected = select_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
+        selected.update(schema_version=1, role='ip_legacy_selected_physical_design')
+        with self.assertRaisesRegex(ValueError, 'explicit selected IP physical design required'):
+            represent_selected_ip_design(selected, baseline=baseline, grid_mm=.1)
+
     def test_public_representation_rejects_mutated_selection_or_csg(self):
         baseline = load_config()['baseline']
-        selected = select_legacy_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
+        selected = select_physical_design(baseline, selection_grid_mm=.1, auxiliary_segments=60)
         for name in ('selection', 'cutout'):
             changed = copy.deepcopy(selected)
             if name == 'selection':

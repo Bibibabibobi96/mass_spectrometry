@@ -1898,7 +1898,7 @@ assert ip_frozen_config['physical_design_selection'] == ip_coarse['config']['phy
 assert ip_frozen_config['native_projection'] == ip_coarse['config']['native_projection']
 assert (ip_selected_output/'simion/processor.gem').read_text(encoding='utf-8') == render_ip_gem(ip_coarse['config']['native_projection'])
 assert not (ip_selected_output/'simion/processor.iob').exists() and not list((ip_selected_output/'simion').glob('*.pa*'))
-ip_design = ip_design_owner.select_legacy_physical_design(ip['baseline'], selection_grid_mm=ip_choice['native_grid_mm'],
+ip_design = ip_design_owner.select_physical_design(ip['baseline'], selection_grid_mm=ip_choice['native_grid_mm'],
                                                           auxiliary_segments=ip_choice['native_aux_segments'])
 ip_tampered = copy.deepcopy(ip_design)
 ip_tampered['projection']['electrodes'][4]['cutouts'][0]['min_mm'][1] += .01

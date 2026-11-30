@@ -15,7 +15,7 @@ from msplatform.backends.simion.rf_finite_geometry import render_physical_gem, p
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
-from msplatform.backends.simion.rf_assembly_interface import build_legacy_assembly_interface
+from msplatform.backends.simion.rf_assembly_interface import build_component_geometry_interface
 from msplatform.backends.simion.geometry import (
     compile_frontend_geometry, render_frontend_body, render_frontend_domain,
 )
@@ -125,7 +125,7 @@ def inputs(source, oatof, *, accelerator_variant="three_zone_square"):
                     oatof=resolve_assembly_interface(oatof,projection=projection,geometry_profile_id=None,schema_version=3))
     legacy_plan = compile_assembly_layout(recipe, components)
     legacy_plan['schema_version'] = 3
-    legacy_plan['components']['multipole'] = build_legacy_assembly_interface(
+    legacy_plan['components']['multipole'] = build_component_geometry_interface(
         source, geometry_profile_id=None, schema_version=1)
     return dict(composition_plan=legacy_plan, accelerator_variant=accelerator_variant,
         numerical_domains=dict(parent=dict(cell_mm_xyz=dict(x=.3,y=.25,z=.1),
@@ -178,7 +178,7 @@ def multi_inputs(sources, oatof, *, names, multipole_gap_mm=1.):
     legacy_plan = compile_assembly_layout(recipe, components)
     legacy_plan['schema_version'] = 3
     for name, source in zip(names, sources, strict=True):
-        legacy_plan['components'][name] = build_legacy_assembly_interface(
+        legacy_plan['components'][name] = build_component_geometry_interface(
             source, geometry_profile_id=None, schema_version=1)
     return dict(composition_plan=legacy_plan,
                 accelerator_variant=base['accelerator_variant'], numerical_domains=numerical_domains,

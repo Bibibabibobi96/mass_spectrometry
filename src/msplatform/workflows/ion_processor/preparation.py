@@ -21,7 +21,7 @@ from msplatform.components.ion_processor.gas_regions import (
 )
 from msplatform.backends.simion.gas_runtime import compile_gas_runtime
 from msplatform.particle_release.release import generate_release_states, materialize_release_from_file, validate_release_spec
-from msplatform.components.ion_processor.native_geometry import native_projection, select_legacy_physical_design
+from msplatform.components.ion_processor.native_geometry import native_projection, select_physical_design
 from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_position, to_project_vector
 from msplatform.backends.simion.source import project_direct_velocity, render_standard_beams, render_source_states
@@ -136,17 +136,17 @@ def validate_configs(config: dict[str, Any]) -> dict[str, Any] | None:
     physical_selection = baseline.get("physical_design_selection")
     if physical_selection is None:
         if "physical_design_selection" in baseline:
-            raise ValueError("explicit legacy physical selection requires its original grid and staircase segments")
+            raise ValueError("explicit physical selection requires its original grid and staircase segments")
         native_projection(baseline, numerics)
     else:
         if not isinstance(physical_selection, dict) or set(physical_selection) != {"native_grid_mm", "native_aux_segments"}:
-            raise ValueError("explicit legacy physical selection requires its original grid and staircase segments")
+            raise ValueError("explicit physical selection requires its original grid and staircase segments")
         segments = numerics["native_aux_segments"]
         if (isinstance(segments, bool) or not isinstance(segments, (int, float)) or not math.isfinite(segments)
                 or int(segments) != segments or segments < 10
                 or segments != physical_selection["native_aux_segments"]):
             raise ValueError("numerical auxiliary segments must match the selected physical staircase")
-        selected = select_legacy_physical_design(baseline, selection_grid_mm=physical_selection["native_grid_mm"],
+        selected = select_physical_design(baseline, selection_grid_mm=physical_selection["native_grid_mm"],
                                                   auxiliary_segments=physical_selection["native_aux_segments"])
     point=config["native_operating_point"]
     point_keys="schema_version capture_hp_offset_v capture_lp_offset_v guide_offset_v hp_aux_capture_relative_v hp_aux_transfer_relative_v hp_transfer_offset_v lp_outer_relative_v lp_inner_relative_v entrance_lens_v end_lens_relative_v extraction_push_relative_v extraction_pull_relative_v extraction_shield_relative_v lift_v".split()
@@ -157,14 +157,15 @@ def validate_configs(config: dict[str, Any]) -> dict[str, Any] | None:
     return selected
 
 def recorded_native_projection(config: dict[str, Any]) -> dict[str, Any]:
-    """Reconstruct the exact declared legacy or selected-design projection."""
+    """Reconstruct the exact declared unselected or selected-design projection."""
     recorded = config.get("physical_design_selection")
     if recorded is None:
         if "physical_design_selection" in config["baseline"]:
             raise ValueError("selected physical design record is missing")
         return native_projection(config["baseline"], config["numerics"])
     if (not isinstance(recorded, dict) or set(recorded) != {"schema_version", "role", "baseline_sha256", "selection"}
-            or type(recorded["schema_version"]) is not int):
+            or type(recorded["schema_version"]) is not int or recorded["schema_version"] != 2
+            or recorded["role"] != "ip_selected_physical_design"):
         raise ValueError("invalid recorded physical design selection")
     choice = recorded["selection"]
     if config["baseline"].get("physical_design_selection") != choice:
@@ -175,7 +176,7 @@ def recorded_native_projection(config: dict[str, Any]) -> dict[str, Any]:
     if (isinstance(segments, bool) or not isinstance(segments, (int, float)) or not math.isfinite(segments)
             or int(segments) != segments or segments < 10 or segments != choice["native_aux_segments"]):
         raise ValueError("numerical auxiliary segments must match the recorded physical staircase")
-    selected = select_legacy_physical_design(config["baseline"], selection_grid_mm=choice["native_grid_mm"],
+    selected = select_physical_design(config["baseline"], selection_grid_mm=choice["native_grid_mm"],
                                                auxiliary_segments=choice["native_aux_segments"])
     if recorded != {key: selected[key] for key in recorded}:
         raise ValueError("recorded physical design identity differs")

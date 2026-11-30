@@ -9,7 +9,7 @@ from pathlib import Path
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.components.ion_processor.assembly_interface import resolve_assembly_interface
-from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+from msplatform.components.ion_processor.native_geometry import select_physical_design
 from msplatform.contracts.machine_contracts import ContractError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -21,10 +21,10 @@ class SelectedIpProviderTests(unittest.TestCase):
         self.baseline["physical_design_selection"] = {"native_grid_mm": 0.1, "native_aux_segments": 60}
         self.request = {"provider_id": "ion_processor", "design": {"baseline": self.baseline}}
 
-    def test_selected_complete_authority_and_legacy_ports(self):
+    def test_selected_complete_authority_and_component_ports(self):
         before = copy.deepcopy(self.request)
         actual = resolve_component(self.request)
-        expected = select_legacy_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
+        expected = select_physical_design(self.baseline, selection_grid_mm=0.1, auxiliary_segments=60)
         self.assertEqual(actual.resolved_design, expected)
         self.assertEqual(self.request, before)
         old = resolve_assembly_interface(expected["projection"])

@@ -145,9 +145,9 @@ def build_assembly_interface(selected: dict[str, Any], *, geometry_profile_id: s
 
     if geometry_profile_id is not None:
         raise ValueError("IP provider uses the explicit selected physical design")
-    if (not isinstance(selected, dict) or selected.get("schema_version") != 1
+    if (not isinstance(selected, dict) or selected.get("schema_version") != 2
             or type(selected.get("schema_version")) is not int
-            or selected.get("role") != "ip_legacy_selected_physical_design"):
+            or selected.get("role") != "ip_selected_physical_design"):
         raise ValueError("IP interface requires the selected physical design")
     legacy = resolve_assembly_interface(selected["projection"])
     expected = ["guide_positive", "guide_negative", "hp_y_rf", "hp_z_rf", "lp_pull",

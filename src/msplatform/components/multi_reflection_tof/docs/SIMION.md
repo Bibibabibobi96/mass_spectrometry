@@ -184,7 +184,7 @@ Workbench保存会同时写伴随文件，driver按公共实现恢复并核验�
 不得随后保存该空对象覆盖已验证IOB。该行为有实际三离子、两顺序case的生命周期证据；
 保存前后同名Lua／FLY2仍按完整字节核验，GUI默认启用状态需另行独立进程复验。
 程序在`initialize_run`飞行初始化设置合同Q值；独立GUI副本可显式声明
-`frontend={schema_version=1,role='ip_prism_local_frontend',trajectory_image_control=0}`显示并保留轨迹，
+`frontend={schema_version=2,role='ip_prism_trajectory_display',trajectory_image_control=0}`显示并保留轨迹，
 未声明的批处理输入保持原来的3。0／3含义来自安装版官方`examples/child_particles/child80.lua`及
 [Trajectory Programming](https://simion.com/info/trajectory_programming.html)（2026-10-20核对，SIMION 8.2）；
 这是显示配置，不改变物理输入。IOB默认Program启用状态仍须独立副本无CLI覆盖重放验证。

@@ -816,7 +816,7 @@ def validate_replay_contract(contract: dict) -> None:
     if (set(contract) != {"schema_version", "role", "cases", "frontend", "committed_new_bytes", "scope"}
             or contract["schema_version"] != 1 or contract["role"] != "ip_prism_local_replay_package"):
         raise ValueError("unsupported local replay package contract")
-    if (contract["frontend"] != dict(schema_version=1, role="ip_prism_local_frontend", trajectory_image_control=0)
+    if (contract["frontend"] != dict(schema_version=2, role="ip_prism_trajectory_display", trajectory_image_control=0)
             or type(contract["frontend"]["schema_version"]) is not int
             or type(contract["frontend"]["trajectory_image_control"]) is not int):
         raise ValueError("GUI replay requires explicit View/Retain control 0")

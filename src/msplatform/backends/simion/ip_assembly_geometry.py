@@ -9,7 +9,7 @@ from typing import Any
 from msplatform.backends.simion.ip_geometry import render_projection_electrodes
 from msplatform.backends.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 from msplatform.components.ion_processor.assembly_interface import build_assembly_interface
-from msplatform.components.ion_processor.native_geometry import select_legacy_physical_design
+from msplatform.components.ion_processor.native_geometry import select_physical_design
 
 
 def render_selected_ip_body(
@@ -25,7 +25,7 @@ def render_selected_ip_body(
     choice = baseline.get("physical_design_selection")
     if not isinstance(choice, dict) or set(choice) != {"native_grid_mm", "native_aux_segments"}:
         raise ValueError("IP body requires an explicit physical design selection")
-    expected = select_legacy_physical_design(dict(baseline), selection_grid_mm=choice["native_grid_mm"],
+    expected = select_physical_design(dict(baseline), selection_grid_mm=choice["native_grid_mm"],
                                              auxiliary_segments=choice["native_aux_segments"])
     if json.dumps(selected, sort_keys=True, separators=(",", ":"), allow_nan=False) != json.dumps(
             expected, sort_keys=True, separators=(",", ":"), allow_nan=False):

@@ -8,9 +8,9 @@ local c=assert(loadfile(directory..'case_config.lua'))()
 local image_control=3
 if c.frontend then
  local f=c.frontend
- assert(f.schema_version==1 and f.role=='ip_prism_local_frontend' and
-  (f.trajectory_image_control==0 or f.trajectory_image_control==3),'invalid local frontend')
- for key in pairs(f) do assert(key=='schema_version' or key=='role' or key=='trajectory_image_control','unknown local frontend key') end
+ assert(f.schema_version==2 and f.role=='ip_prism_trajectory_display' and
+  (f.trajectory_image_control==0 or f.trajectory_image_control==3),'invalid trajectory display')
+ for key in pairs(f) do assert(key=='schema_version' or key=='role' or key=='trajectory_image_control','unknown trajectory display key') end
  image_control=f.trajectory_image_control
 end
 -- Apply run controls only in initialize_run. The 2026-10-20 headless

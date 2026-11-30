@@ -107,7 +107,8 @@ print('RUN_SETTINGS=PASS Q='..settings.sim_trajectory_quality..' image='..settin
 
 @unittest.skipUnless(Path(LUA).is_file(), "Plain Lua 5.1 interpreter required; never starts SIMION")
 class LocalCallbackPermissionsTests(unittest.TestCase):
-    def execute(self, mode: str, *, gui: bool = False, collision_model: str = "native_pa") -> tuple[list[dict], list[dict], str]:
+    def execute(self, mode: str, *, gui: bool = False, collision_model: str = "native_pa",
+                display_schema_version: int = 2, display_role: str = "ip_prism_trajectory_display") -> tuple[list[dict], list[dict], str]:
         with tempfile.TemporaryDirectory(prefix="ip_callback_permissions_") as directory:
             root = Path(directory)
             program = root/"local.lua"
@@ -121,7 +122,7 @@ class LocalCallbackPermissionsTests(unittest.TestCase):
                 + ",electrode_collision_model='"+collision_model+"',lens_electrodes={"
                 + ("{namespace='quadrupole_lens',electrode_id=1000,name='Q1_y_positive',solids={{shape='cylinder3d',endpoints_mm={{.25,-.5,-.8},{.25,-.5,-.6}},radius_mm=.2}}}" if mode == "contact" else "")
                 + "}"
-                + (",frontend={schema_version=1,role='ip_prism_local_frontend',trajectory_image_control=0}" if gui else "")
+                + (",frontend={schema_version="+str(display_schema_version)+",role='"+display_role+"',trajectory_image_control=0}" if gui else "")
                 + "}\n", encoding="utf-8")
             harness = root/"harness.lua"
             harness.write_text(HARNESS, encoding="utf-8")
@@ -140,6 +141,10 @@ class LocalCallbackPermissionsTests(unittest.TestCase):
     def test_gui_initializes_q8_image0_without_load_write(self) -> None:
         _, _, output = self.execute("native", gui=True)
         self.assertIn("RUN_SETTINGS=PASS Q=8 image=0", output)
+
+    def test_schema_1_display_role_is_rejected(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "invalid trajectory display"):
+            self.execute("native", gui=True, display_schema_version=1, display_role="ip_prism_local_frontend")
 
     def test_native_termination_records_once_without_reserved_write(self) -> None:
         events, _, output = self.execute("native")

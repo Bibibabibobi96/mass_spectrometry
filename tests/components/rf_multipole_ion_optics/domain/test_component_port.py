@@ -12,7 +12,7 @@ from msplatform.backends.simion.rf_observations import prepare_exit_observation_
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
 from msplatform.backends.simion.rf_finite_geometry import physical_electrode_view
-from msplatform.backends.simion.rf_assembly_interface import build_legacy_assembly_interface
+from msplatform.backends.simion.rf_assembly_interface import build_component_geometry_interface
 
 
 class MultipoleComponentPortTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class MultipoleComponentPortTests(unittest.TestCase):
                 + ([dict(electrode_group_id="grounded_shell", role="shell")] if shell else []),
             )
             self.assertEqual(port["schema_version"], 3)
-            legacy = build_legacy_assembly_interface(resolved, geometry_profile_id="current")
+            legacy = build_component_geometry_interface(resolved, geometry_profile_id="current")
             self.assertEqual(legacy["ports"], port["ports"])
             self.assertEqual(legacy["schema_version"], 1)
             self.assertEqual(legacy["component_electrodes"], [

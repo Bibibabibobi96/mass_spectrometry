@@ -927,7 +927,7 @@ class ReplayPackageTests(unittest.TestCase):
         run=root/"delivery";(run/"inputs").mkdir(parents=True)
         (run/"run_config.json").write_text(json.dumps(dict(inputs={},parameters={})))
         author=dict(schema_version=1,role="ip_prism_local_replay_package",cases=[dict(source_run=str(source),case_id="B")],
-                    frontend=dict(schema_version=1,role="ip_prism_local_frontend",trajectory_image_control=0),
+                    frontend=dict(schema_version=2,role="ip_prism_trajectory_display",trajectory_image_control=0),
                     committed_new_bytes=100_000_000,scope="Private local GUI delivery; no Refine/Fly")
         contract=root/"replay.json";contract.write_text(json.dumps(author))
         return source,folder,run,contract,author
@@ -973,7 +973,8 @@ class ReplayPackageTests(unittest.TestCase):
             _,_,run,contract,author=self.fixture(Path(temporary))
             with self.assertRaises(ValueError):
                 validate_replay_contract(dict(author,limits={}))
-            for key,value in (("frontend",{}),("cases",author["cases"]*2),("committed_new_bytes",True)):
+            old_display=dict(schema_version=1,role="ip_prism_local_frontend",trajectory_image_control=0)
+            for key,value in (("frontend",{}),("frontend",old_display),("cases",author["cases"]*2),("committed_new_bytes",True)):
                 invalid=dict(author,**{key:value})
                 with self.subTest(key=key),self.assertRaises(ValueError):validate_replay_contract(invalid)
             author["committed_new_bytes"]=1;contract.write_text(json.dumps(author))
