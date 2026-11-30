@@ -89,7 +89,8 @@ try {
     $massScanMetadata = Join-Path $inputDir 'mass_scan_particles.json'
     $templateDir = Join-Path $inputDir 'simion_layout_template'
     $template = Resolve-MultipoleSimionLayoutTemplate -Python $python `
-        -RepositoryRoot $repoRoot -TemplateDirectory $templateDir
+        -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+        -TemplateDirectory $templateDir
     $templateResolution = $template.resolution
     $templateProfile = $template.profile
     $templateRegistry = $template.registry

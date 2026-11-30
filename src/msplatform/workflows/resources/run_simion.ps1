@@ -119,7 +119,8 @@ $sourceBinding = Join-Path $inputDir 'particle_source_binding.json'
 $frozenNumericalContract = Join-Path $inputDir 'simion_solver_numerics.json'
 $templateDir = Join-Path $inputDir 'simion_layout_template'
 $template = Resolve-MultipoleSimionLayoutTemplate -Python $python `
-    -RepositoryRoot $repoRoot -TemplateDirectory $templateDir -RegistryPath $LayoutTemplateRegistryPath
+    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+    -TemplateDirectory $templateDir -RegistryPath $LayoutTemplateRegistryPath
 $templateResolution = $template.resolution
 $templateProfile = $template.profile
 $templateRegistry = $template.registry

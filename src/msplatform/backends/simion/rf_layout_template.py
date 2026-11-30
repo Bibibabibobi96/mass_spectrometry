@@ -40,10 +40,11 @@ def _load(path: Path) -> dict:
 
 
 def resolve_simion_layout_template(
-    repo_root: Path, registry_path: Path | None = None
+    repo_root: Path, registry_path: Path | None = None, *, historical_workspace_root: Path
 ) -> dict:
     """Return IOB+CON from one successful, GUI-approved registration run."""
     repo_root = repo_root.resolve()
+    historical_workspace_root = historical_workspace_root.resolve(strict=True)
     registry_path = (
         registry_path.resolve()
         if registry_path
@@ -121,10 +122,10 @@ def resolve_simion_layout_template(
     recorded_project = evidence_identity["recorded_project_id"]
     run_id = registry["registration_run_id"]
     artifact_root = resolve_legacy_artifact_root(
-        repo_root.parent, provider_mapping, historical_identity.artifact_owner_project_id
+        historical_workspace_root, provider_mapping, historical_identity.artifact_owner_project_id
     )
     recorded_artifact_root = (
-        repo_root.parent / "artifacts" / "projects" / recorded_project
+        historical_workspace_root / "artifacts" / "projects" / recorded_project
     ).resolve()
     runs_root = (artifact_root / "runs").resolve()
     run_root = (runs_root / run_id).resolve()
@@ -213,9 +214,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", required=True, type=Path)
     parser.add_argument("--registry", type=Path)
+    parser.add_argument("--historical-workspace-root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    result = resolve_simion_layout_template(args.repo_root, args.registry)
+    result = resolve_simion_layout_template(args.repo_root, args.registry,
+        historical_workspace_root=args.historical_workspace_root)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"MULTIPOLE_SIMION_LAYOUT_TEMPLATE=PASS TEMPLATE={result['template_id']}")

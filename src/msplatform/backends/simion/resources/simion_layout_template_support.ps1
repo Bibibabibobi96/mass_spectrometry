@@ -14,6 +14,7 @@ function Resolve-MultipoleSimionLayoutTemplate {
     param(
         [Parameter(Mandatory = $true)][string]$Python,
         [Parameter(Mandatory = $true)][string]$RepositoryRoot,
+        [Parameter(Mandatory = $true)][string]$HistoricalWorkspaceRoot,
         [Parameter(Mandatory = $true)][string]$TemplateDirectory,
         [string]$RegistryPath = '',
         [string]$ModuleRoot = ''
@@ -33,6 +34,7 @@ function Resolve-MultipoleSimionLayoutTemplate {
     $arguments = @(
         '-m', 'msplatform.backends.simion.rf_layout_template',
         '--repo-root', [IO.Path]::GetFullPath($RepositoryRoot),
+        '--historical-workspace-root', [IO.Path]::GetFullPath($HistoricalWorkspaceRoot),
         '--output', $resolutionPath
     )
     if (-not [string]::IsNullOrWhiteSpace($RegistryPath)) {

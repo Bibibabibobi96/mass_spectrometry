@@ -23,6 +23,7 @@ from msplatform.workflows import rf_field_checkpoint_smoke as checkpoint
 REPO = Path(__file__).resolve().parents[4]
 OPT_IN = "MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT"
 EVIDENCE_ROOT = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_EVIDENCE_ROOT"
+HISTORICAL_WORKSPACE = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_HISTORICAL_WORKSPACE"
 LEGACY_OWNERS = (
     "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession", "Update-ArtifactWorkflowCapacitySession",
     "Exit-ArtifactWorkflowCapacitySession", "Write-VerifiedRunManifest", "Complete-FailedRun",
@@ -95,7 +96,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
             return checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
                 producer_run_id=_run_id("20261129_160000", stem + "-producer"),
                 consumer_run_id=_run_id("20261129_160001", stem + "-consumer"),
-                simion_executable=self.simion, evidence=self.evidence)
+                simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent)
 
     def test_store_only_contract_and_explicit_native_opt_in(self):
         source = (REPO / "src/msplatform/workflows/rf_field_checkpoint_smoke.py").read_text(encoding="utf-8")
@@ -173,7 +174,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
                     checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
                         producer_run_id=_run_id("20261129_160100", damage + "-producer"),
                         consumer_run_id=_run_id("20261129_160101", damage + "-consumer"),
-                        simion_executable=self.simion, evidence=self.evidence,
+                        simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent,
                         producer_manifest=Path(result["producer_manifest"]))
                 self.assertEqual(observed, [])
             finally:
@@ -198,7 +199,7 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
             checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
                 producer_run_id=_run_id("20261129_160200", "recovery-producer"),
                 consumer_run_id=_run_id("20261129_160201", "recovery-consumer"),
-                simion_executable=self.simion, evidence=self.evidence)
+                simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent)
         with self.store._db() as db:
             row = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                 (_run_id("20261129_160200", "recovery-producer"),)).fetchone()
@@ -236,9 +237,12 @@ class NativeFieldCheckpointStoreTests(unittest.TestCase):
         ]), encoding="ascii", newline="\n")
         context = _context(evidence)
         source = os.environ.get("MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_SOURCE")
+        historical_workspace = os.environ.get(HISTORICAL_WORKSPACE)
+        self.assertTrue(historical_workspace, "Explicit read-only historical evidence workspace is required")
         result = checkpoint.run_checkpoint_smoke(context, artifact_store=ArtifactStore(evidence / "store"),
             producer_run_id=_run_id(stamp, "producer-" + tag), consumer_run_id=_run_id(stamp, "consumer-" + tag),
-            simion_executable=simion, evidence=evidence, producer_manifest=Path(source) if source else None)
+            simion_executable=simion, evidence=evidence, historical_workspace_root=Path(historical_workspace),
+            producer_manifest=Path(source) if source else None)
         self.assertEqual((result["status"], result["refine_initial"], result["refine_reuse"]), ("PASS", 1, 0))
         self.assertTrue(result["native_fly_executed"])
         self.assertTrue(result["parent_manifest_bytes_unchanged"])

@@ -161,7 +161,7 @@ class SimionLayoutTemplateBindingTests(unittest.TestCase):
         return registry_path
 
     def test_active_template_resolves_approved_registration(self) -> None:
-        result = resolve_simion_layout_template(self.repo_root)
+        result = resolve_simion_layout_template(self.repo_root, historical_workspace_root=self.repo_root.parent)
         self.assertEqual(result["template_id"], "shared_single_pa_v1")
         self.assertEqual(
             result["registration_run_id"],
@@ -180,11 +180,16 @@ class SimionLayoutTemplateBindingTests(unittest.TestCase):
         self.assertEqual(Path(result["bundle"]["con"]["path"]).suffix, ".con")
         self.assertEqual(Path(result["bundle"]["placeholder_pa0"]["path"]).suffix, ".pa0")
 
+    def test_historical_workspace_is_not_inferred_from_source_root(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            resolve_simion_layout_template(self.repo_root,
+                historical_workspace_root=self.repo_root.parent / "unrelated")
+
     def test_retired_alias_resolves_with_original_artifact_owner(self) -> None:
         from msplatform.backends.simion import rf_layout_template as simion_layout_template
         original = simion_layout_template.resolve_legacy_artifact_root
         with patch.object(simion_layout_template, "resolve_legacy_artifact_root", wraps=original) as resolve:
-            result = resolve_simion_layout_template(self.repo_root)
+            result = resolve_simion_layout_template(self.repo_root, historical_workspace_root=self.repo_root.parent)
         self.assertEqual(resolve.call_args.args[2], "rf_quadrupole_ion_optics")
         self.assertEqual(result["legacy_evidence_identity"]["recorded_project_id"],
                          "rf_quadrupole_collision_cooling")
@@ -194,7 +199,7 @@ class SimionLayoutTemplateBindingTests(unittest.TestCase):
     def test_frozen_retired_descriptor_drift_fails_closed(self) -> None:
         self.retired_descriptor_path.write_bytes(self.retired_descriptor_path.read_bytes() + b" ")
         with self.assertRaisesRegex(ValueError, "frozen retired descriptor identity differs"):
-            resolve_simion_layout_template(self.repo_root)
+            resolve_simion_layout_template(self.repo_root, historical_workspace_root=self.repo_root.parent)
 
     def test_review_drift_fails_closed(self) -> None:
         cases = (
@@ -209,14 +214,14 @@ class SimionLayoutTemplateBindingTests(unittest.TestCase):
                     modified, f"review_{key}.json"
                 )
                 with self.assertRaisesRegex(ValueError, message):
-                    resolve_simion_layout_template(self.repo_root, registry)
+                    resolve_simion_layout_template(self.repo_root, registry, historical_workspace_root=self.repo_root.parent)
 
     def test_evidence_drift_fails_closed(self) -> None:
         modified = json.loads(json.dumps(self.registry))
         modified["run_manifest_sha256"] = "0" * 64
         registry = self._write_modified_registry(modified, "manifest_drift.json")
         with self.assertRaisesRegex(ValueError, "manifest SHA-256"):
-            resolve_simion_layout_template(self.repo_root, registry)
+            resolve_simion_layout_template(self.repo_root, registry, historical_workspace_root=self.repo_root.parent)
 
         modified = json.loads(json.dumps(self.registry))
         modified["legacy_evidence_identity"]["recorded_project_id"] = (
@@ -226,7 +231,7 @@ class SimionLayoutTemplateBindingTests(unittest.TestCase):
             modified, "legacy_identity_drift.json"
         )
         with self.assertRaisesRegex(ValueError, "legacy evidence identity"):
-            resolve_simion_layout_template(self.repo_root, registry)
+            resolve_simion_layout_template(self.repo_root, registry, historical_workspace_root=self.repo_root.parent)
 
 
 if __name__ == "__main__":

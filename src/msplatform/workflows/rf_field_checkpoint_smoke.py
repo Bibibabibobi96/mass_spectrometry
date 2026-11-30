@@ -102,14 +102,15 @@ def _action(session, *, request: dict[str, Any], operation: str, role: str,
 
 def _run_stage(context: ExecutionContext, *, artifact_store: ArtifactStore, run_id: str,
                request_role: str, simion_executable: Path, evidence: Path,
-               producer_manifest: Path | None, policy: dict[str, Any], policy_record: dict[str, Any],
-               worker: Path) -> dict[str, Any]:
+               historical_workspace_root: Path, producer_manifest: Path | None,
+               policy: dict[str, Any], policy_record: dict[str, Any], worker: Path) -> dict[str, Any]:
     validate_run_id(run_id)
     operation = "producer_checkpoint" if request_role == "producer" else "consumer_checkpoint"
     stage_name = "pa_refine" if request_role == "producer" else "flight"
     request = {"schema_version": 1, "role": request_role, "python": str(context.python_executable),
         "simion_executable": str(simion_executable), "resource_root": str(native_resource_path("build_simion_runtime_iob.lua").parent),
         "repository_root": str(Path(__file__).resolve().parents[3]),
+        "historical_workspace_root": str(historical_workspace_root),
         "evidence": str(evidence), "producer_manifest": str(producer_manifest) if producer_manifest else ""}
     commitments = [policy_record, file_record(worker, "required_evidence"),
                    file_record(simion_executable, "required_evidence")]
@@ -146,9 +147,11 @@ def _producer_asset_id(manifest: Path) -> str:
 
 def run_checkpoint_smoke(context: ExecutionContext, *, artifact_store: ArtifactStore,
                          producer_run_id: str, consumer_run_id: str, simion_executable: Path,
-                         evidence: Path, producer_manifest: Path | None = None) -> dict[str, Any]:
+                         evidence: Path, historical_workspace_root: Path,
+                         producer_manifest: Path | None = None) -> dict[str, Any]:
     """Run the original 9x9x9 fractional field and native-position N1 Fly."""
     simion_executable = simion_executable.resolve(strict=True)
+    historical_workspace_root = historical_workspace_root.resolve(strict=True)
     evidence = evidence.resolve()
     evidence.mkdir(parents=True, exist_ok=True)
     policy, policy_record = read_stage_policy(context, POLICY_ACTION, required_roles=("required_evidence",))
@@ -157,6 +160,7 @@ def run_checkpoint_smoke(context: ExecutionContext, *, artifact_store: ArtifactS
     if producer_manifest is None:
         producer = _run_stage(context, artifact_store=artifact_store, run_id=producer_run_id,
             request_role="producer", simion_executable=simion_executable, evidence=evidence,
+            historical_workspace_root=historical_workspace_root,
             producer_manifest=None, policy=policy, policy_record=policy_record, worker=worker)
         producer_manifest = producer["manifest_path"]
     else:
@@ -178,6 +182,7 @@ def run_checkpoint_smoke(context: ExecutionContext, *, artifact_store: ArtifactS
                                                        expected_sha256=record["sha256"]))
         consumer = _run_stage(context, artifact_store=artifact_store, run_id=consumer_run_id,
             request_role="consumer", simion_executable=simion_executable, evidence=evidence,
+            historical_workspace_root=historical_workspace_root,
             producer_manifest=producer_manifest, policy=policy, policy_record=policy_record, worker=worker)
     if producer_manifest.read_bytes() != parent_bytes:
         raise ValueError("Consumption changed the parent Store manifest bytes")

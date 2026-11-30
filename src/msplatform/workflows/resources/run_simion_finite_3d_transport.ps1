@@ -326,8 +326,8 @@ try{
   $templateDir=Join-Path $inputDir 'simion_layout_template'
   $templateRegistryFrozen=Join-Path $codeRoot 'src\msplatform\components\rf_multipole\config\simion_layout_template.json'
   $template=Resolve-MultipoleSimionLayoutTemplate -Python $python `
-    -RepositoryRoot $repoRoot -TemplateDirectory $templateDir `
-    -RegistryPath $templateRegistryFrozen -ModuleRoot $codeRoot
+    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+    -TemplateDirectory $templateDir -RegistryPath $templateRegistryFrozen -ModuleRoot $codeRoot
   $templateResolution=$template.resolution
   $templateProfile=$template.profile
   $templateRegistryInput=$template.registry

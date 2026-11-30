@@ -5,6 +5,8 @@ Set-StrictMode -Version Latest
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
 $request=Get-Content -LiteralPath $RequestPath -Raw|ConvertFrom-Json -AsHashtable
 $Repo=[string]$request.repository_root
+$HistoricalWorkspace=[string]$request.historical_workspace_root
+if([string]::IsNullOrWhiteSpace($HistoricalWorkspace)){throw 'Explicit historical workspace root is required.'}
 $Python=[string]$request.python
 $SimionExe=[string]$request.simion_executable
 $Evidence=[string]$request.evidence
@@ -40,7 +42,7 @@ function Save-FixtureFacts{
 }
 try{
  if($request.role-eq'producer'){
-  $template=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -TemplateDirectory (Join-Path $inputDir 'layout_template')
+  $template=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -HistoricalWorkspaceRoot $HistoricalWorkspace -TemplateDirectory (Join-Path $inputDir 'layout_template')
   $gem=Join-Path $solver 'quad_monolithic.gem'
   [IO.File]::WriteAllText($gem,@'
 pa_define(9,9,9,planar,non-mirrored,electrostatic,1,surface=fractional)
@@ -106,7 +108,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $activeIob=Join-Path $solver 'quad_monolithic.iob'
   $nativeActiveIob=Join-Path $nativeSolver 'quad_monolithic.iob'
-  $layout=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -TemplateDirectory (Join-Path $inputDir 'layout_template')
+  $layout=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -HistoricalWorkspaceRoot $HistoricalWorkspace -TemplateDirectory (Join-Path $inputDir 'layout_template')
   if((Get-FileHash -LiteralPath $layout.iob -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_iob.sha256-or
      (Get-FileHash -LiteralPath $layout.con -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_con.sha256){throw 'Native fixture template differs from its declared producer.'}
   Copy-VerifiedRunInput -Source $templateIob -Destination $activeIob|Out-Null
