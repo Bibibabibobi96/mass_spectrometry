@@ -21,10 +21,10 @@
 基本追踪允许任意非空粒子列表，0 命中是有效负结果；统计/校准所需样本由对应分析声明。
 以下档位仍定义旧基准的原含义，不能反向限制新入口，也不能把小算例称为仪器统计资格。
 
-独立粒子轨迹项目的正式证据统一使用三档粒子数：N=100是功能检查、日常回归和Candidate功能证据的最低标准档；
+独立粒子轨迹项目的正式证据统一使用三档粒子数：N=100是功能检查和日常回归的最低标准档；
 N=1000是峰形、尾部、束斑/发散分布、损失分布与标准分辨率统计档；N=5000是高统计档。机器权威为
 [`src/msplatform/contracts/particle_count_policy.json`](../src/msplatform/contracts/particle_count_policy.json)，实现必须在昂贵
-求解前调用其校验器。探索运行可使用任意正整数粒子数，并必须在输入与结果中记录实际数目；较小标准样本必须是同一种子较大母样本的前缀，不能分别抽样。低于100的粒子数不得成为新项目或新模式的功能、Candidate或Formal基线；专项收敛或集体效应研究可以通过版本化项目合同
+求解前调用其校验器。探索运行可使用任意正整数粒子数，并必须在输入与结果中记录实际数目；较小标准样本必须是同一种子较大母样本的前缀，不能分别抽样。低于100的粒子数不得成为新项目或新模式的功能或统计基线；专项收敛或集体效应研究可以通过版本化项目合同
 增加具名粒子数，但不能改写这些档位的含义。历史小N运行只保留为历史证据，不构成当前入口。
 
 Historical paired-particle bundle metadata may retain the exact former policy
@@ -56,11 +56,11 @@ PowerShell时必须使用`pwsh`；PowerShell脚本内部继承当前宿主，不
 | 改动软件 | `tools/repository/verify.ps1 -Scope Changed` | 从Git差异或显式ChangedPath选择真实owner及消费者 |
 | 指定软件owner | `tools/repository/verify.ps1 -Scope Owner -Owner <owner>` | 该owner的完整适用软件职责 |
 | 完整软件 | `tools/repository/verify.ps1 -Scope Repository` | 全部适用软件职责和项目回归 |
-| 科学运行 | 项目或integration公开workflow | 本次输入、工具、资源和资产准入，执行声明动作 |
+| 科学运行 | 组件或Assembly公开workflow | 本次输入、工具、资源和资产准入，执行声明动作 |
 | 科学验证或发布 | 模型、问题和资产的具名入口 | 相应原生、数值、GUI/CAD及资格证据 |
 
 范围、测试性质、模型、工具成本和科学资格分别记录。内部Core／Static保留其实际集合，
-不表示物理精度；Candidate／Formal只保留项目内真实的资格或发布用途。
+不表示物理精度；具体科学声明、发布状态、保留和基线分别表达，不设置跨声明总等级。
 Changed的FullScope保留原Core／Static选择，不等于Repository。不支持的owner或能力在选择阶段明确拒绝。
 
 普通参数探索不自动执行软件回归或整套跨求解器资格。源码、合同及公共默认行为改变才选择相称软件范围，
