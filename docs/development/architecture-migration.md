@@ -789,6 +789,8 @@ MR历史prepared-run的聚合完成读取已退出运行时Git依赖：`_legacy_
 
 RF布局模板的安装资源位置与只读历史证据位置已分离：`resolve_simion_layout_template`、CLI和PowerShell适配器显式接收 `historical_workspace_root`，checkpoint workflow把它作为独立请求字段运输；不再由源码根推断迁移清单所在工作区。所选registry、归档manifest、IOB/CON/PA0哈希、原生参数和父产物保护不变，无旧路径回退。模板／Store定向 **11项PASS／1个原生opt-in skip（59.113s）**，五份PowerShell AST、Ruff／diff PASS，日志 `rf-layout-explicit-targeted.log`。隔离worktree真实SIMION N1在修复前因错误指向 `.worktrees/artifacts` 失败，原日志 `native-rf-store-430d59bf.log`；显式指定主工作区只读历史证据后 **1/1 PASS（52.928s）**，证据 `native-rf-layout-explicit-worktree/20261201_051320_3235b1d5`，日志 `native-rf-layout-explicit-worktree.log`。这是机制小例，不授科学精度或收集率资格；最终候选的完整门禁与双安装另行执行。`430d59bf→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+22／+14／+8**，blank +1／0／+1，files不变，unclassified=0；逐语言与过滤口径见 `rf-layout-explicit-cloc.log`。
 
+`430d59bf` 双发行首臂在OA–MR回执负例中因旧flight路径推断失败（856.326s）；实际正向回执和此前各安装段已通过。探针现从冻结 `workflow_receipt_path` 显式定位flight manifest／analysis，并分别盘点原fixture和搬迁后的Store；只排除Store的 `control/` 锁与 `catalog.sqlite*` 运行状态，科学资产、原始输入和输出仍逐文件核对。真实普通安装consumer中的正向、重复、三类篡改、缺模块和禁读PA载荷段已输出 `INSTALLED_OA_MR_RUNTIME_RECEIPT=PASS`，日志 `oa-receipt-targeted-fd87.log`。生产未改，Ruff／diff PASS；`fd87c3a2→WORKTREE` CLOC 2.10 total／tests code +1，production不变，unclassified=0，见 `oa-receipt-fixture-cloc.log`。完整双臂仍需在新候选重跑。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

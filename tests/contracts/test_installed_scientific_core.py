@@ -4164,12 +4164,16 @@ receipt_args=['--workflow-receipt',receipt_fixture['workflow_receipt_path'],
     '--campaign',receipt_fixture['campaign_path'],'--plan',receipt_fixture['plan_path'],
     '--output',str(receipt_output)]
 receipt_command=[sys.executable,'-I','-B','-X','utf8','-m',oa_mr_receipt.__name__,*receipt_args]
-receipt_fixture_root=receipt_output.parent.parent.parent
+receipt_fixture_root=pathlib.Path(receipt_fixture['workflow_receipt_path']).parent
+receipt_store_root=pathlib.Path(receipt_fixture['store_root'])
+receipt_inventory_roots=(receipt_fixture_root,receipt_store_root)
+receipt_store_control=receipt_store_root/'control'
 
 def receipt_inventory():
-    return {str(path.relative_to(receipt_fixture_root)): (path.stat().st_size,
-        hashlib.sha256(path.read_bytes()).hexdigest())
-        for path in receipt_fixture_root.rglob('*') if path.is_file() and path != receipt_output}
+    return {str(path): (path.stat().st_size,hashlib.sha256(path.read_bytes()).hexdigest())
+        for inventory_root in receipt_inventory_roots
+        for path in inventory_root.rglob('*') if path.is_file() and path != receipt_output
+        and not path.is_relative_to(receipt_store_control) and not path.name.startswith('catalog.sqlite')}
 
 receipt_before=receipt_inventory()
 assert not receipt_output.exists()
@@ -7430,6 +7434,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         assert admitted['status'] == 'published_standalone_response_bank'
         captured['expected'] = admitted
         captured['generation'] = str(generation)
+        captured['store_root'] = str(store_root)
         (work / 'fixture.json').write_text(json.dumps(captured, indent=2), encoding='utf-8')
         return captured
 
