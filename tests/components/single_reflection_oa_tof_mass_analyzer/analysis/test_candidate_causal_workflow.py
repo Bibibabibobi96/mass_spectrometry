@@ -163,7 +163,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 return evidence
             parent, _ = run_candidate_workflow(first_plan, sys.executable, stage_executor=produce)
             before = {path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
-            source_id = 'src/msplatform/workflows/oa_candidate/reference_analysis_core.py'
+            source_id = 'src/msplatform/analysis/single_reflection_analysis.py'
             old_source_path = source_owner._source_path
             changed = root/'current_analysis.py'
             changed.write_bytes(old_source_path(source_id, REPO_ROOT).read_bytes()+b'\n# explicit analysis-only source fixture revision\n')

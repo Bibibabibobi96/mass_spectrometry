@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_candidate.analyze_comsol_detector_events import (
+from msplatform.analysis.comsol_detector_events import (
     analyze_request,
 )
 
@@ -43,7 +43,7 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
             original_request = request.read_bytes()
             completed = subprocess.run(
                 [sys.executable, "-m",
-                 "msplatform.workflows.oa_candidate.analyze_comsol_detector_events",
+                 "msplatform.analysis.comsol_detector_events",
                  "--request", str(request)], cwd=Path(__file__).resolve().parents[4],
                 capture_output=True, text=True, timeout=60, check=False,
             )

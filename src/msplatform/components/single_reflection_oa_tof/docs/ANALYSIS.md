@@ -136,7 +136,8 @@ selected linear-design implementation. These remain
 source-audited live workflows, not frozen-code execution. Existing run roles and historical
 input bytes are unchanged; root workflow/controller closure remains separate P4 work.
 - `msplatform.analysis.peak_metrics`：KDE、直接FWHM和分辨率的唯一参考实现。
-- `reference_analysis.py`：CSV/XLSX/TRACE导入、Recording审计、source mapping、bootstrap和CLI。
+- `msplatform.analysis.single_reflection_analysis`：单反射峰值、CSV/XLSX/TRACE导入、Recording审计、source mapping、比较、bootstrap和CLI。
+- `msplatform.analysis.comsol_detector_events`：COMSOL原始事件请求到规范单反射分析的适配器及CLI；结果协议4与receipt协议2保持不变。
 - `msplatform.results.historical_mass_spectrum`：五质量标定、峰形与探测落点比较。
 - `compare_field_profiles.py`：同坐标轴场比较。
 - `msplatform.analysis.vector_field_samples`：同坐标三维场分量比较及静场样本校验。
@@ -173,12 +174,12 @@ workflow调用；保留依据是[预注册pilot合同](../docs/publication/paper
 正式数据优先CSV/JSON。XLSX只接收人工导出，导入后立即规范化。严格配对必须使用相同粒子ID，并区分
 整体时移与去均值逐粒子残差。
 
-`reference_analysis compare`默认只比较分布；`--bootstrap-resamples`为正时必须同时指定
+`msplatform.analysis.single_reflection_analysis compare`默认只比较分布；`--bootstrap-resamples`为正时必须同时指定
 `--require-paired-particle-ids`，导入器自动编号不能用于配对。真实ID按输入顺序传给
 [公共峰函数](../../../../../tests/analysis/README.md)，不排序或取共同命中交集。Formal验证与跨求解器诊断
 已由各自入口声明配对并验证来源；五质量分析继续只消费分布指标，不把每物种局部ID与混合束全局ID自动配对。
 
-`reference_analysis single/compare`的新结果在`metrics.analysis_metadata`登记
+`msplatform.analysis.single_reflection_analysis single/compare`的新结果在`metrics.analysis_metadata`登记
 `common_gaussian_kde_nominal_mass_v1`：既有`mass_grid_Da`及质量指标仍按
 `nominal_mean_relative_square_v1`的`m_nominal*(tof/mean(tof))^2`生成，单位仍是Da，
 不是已标定的m/z轴。通用输入只证明调用者提供了TOF，时钟资格标为`unspecified`；不从列名、

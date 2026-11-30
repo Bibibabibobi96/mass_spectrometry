@@ -567,10 +567,14 @@ print('FROZEN_ION_CONSUMER_PASS')
                 resolved_contract=PROJECT_ROOT/"config/resolved_geometry.json",
                 analysis_contract=PROJECT_ROOT/"config/analysis_contract.json")
             before = candidate_comsol_source_phases(closure)
+            analysis_ids = {row["source_id"] for row in before["analysis"]["sources"]}
+            self.assertIn("src/msplatform/analysis/single_reflection_analysis.py", analysis_ids)
+            self.assertIn("src/msplatform/analysis/comsol_detector_events.py", analysis_ids)
+            self.assertNotIn("src/msplatform/workflows/oa_candidate/reference_analysis_core.py", analysis_ids)
+            self.assertNotIn("src/msplatform/workflows/oa_candidate/analyze_comsol_detector_events.py", analysis_ids)
             identifier = "src/msplatform/analysis/peak_metrics.py"
-            self.assertIn(identifier, {row["source_id"] for row in before["analysis"]["sources"]})
-            self.assertIn("src/msplatform/io/file_identity.py",
-                {row["source_id"] for row in before["analysis"]["sources"]})
+            self.assertIn(identifier, analysis_ids)
+            self.assertIn("src/msplatform/io/file_identity.py", analysis_ids)
             path = Path(closure["code_root"])/identifier
             path.write_bytes(path.read_bytes()+b"\n# changed analysis implementation fixture\n")
             row = next(item for item in closure["sources"] if item["source_id"] == identifier)
@@ -862,17 +866,17 @@ print('FROZEN_ION_CONSUMER_PASS')
     def test_frozen_path_resolution_does_not_rehash_or_scan(self):
         from msplatform.workflows.oa_candidate import candidate_source_closure as module
         closure = {"schema_version": 2, "role": module.ROLE,
-                   "code_root": str(REPO_ROOT), "sources": [{"source_id": "src/msplatform/workflows/oa_candidate/reference_analysis_core.py"}]}
+                   "code_root": str(REPO_ROOT), "sources": [{"source_id": "src/msplatform/analysis/single_reflection_analysis.py"}]}
         with mock.patch.object(module, "sha256") as digest, mock.patch.object(Path, "rglob") as scan:
-            self.assertEqual(frozen_source_path(closure, "src/msplatform/workflows/oa_candidate/reference_analysis_core.py"),
-                             str((PROJECT_ROOT.parents[1] / "workflows/oa_candidate/reference_analysis_core.py").resolve()))
+            self.assertEqual(frozen_source_path(closure, "src/msplatform/analysis/single_reflection_analysis.py"),
+                             str((REPO_ROOT / "src/msplatform/analysis/single_reflection_analysis.py").resolve()))
             digest.assert_not_called()
             scan.assert_not_called()
         with self.assertRaisesRegex(ValueError, "undeclared"):
             frozen_source_path(closure, "missing.py")
         closure["sources"] *= 2
         with self.assertRaisesRegex(ValueError, "duplicate"):
-            frozen_source_path(closure, "src/msplatform/workflows/oa_candidate/reference_analysis_core.py")
+            frozen_source_path(closure, "src/msplatform/analysis/single_reflection_analysis.py")
         closure["sources"] = [{"source_id": "../escape.py"}]
         with self.assertRaisesRegex(ValueError, "invalid candidate source path"):
             frozen_source_path(closure, "../escape.py")

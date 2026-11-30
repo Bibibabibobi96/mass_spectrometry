@@ -1,7 +1,7 @@
 """Canonical solver-independent oa-TOF peak metrics.
 
 This module contains numerical definitions only.  File parsing, plotting and
-workflow orchestration live in ``reference_analysis.py`` so the metrics can be
+workflow orchestration live in ``single_reflection_analysis.py`` so the metrics can be
 tested without a GUI or artifact workspace.
 """
 

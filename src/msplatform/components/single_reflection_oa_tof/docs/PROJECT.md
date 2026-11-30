@@ -1,5 +1,10 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-11-30：单反射峰值／源映射／比较CLI与COMSOL原始事件适配器分别唯一迁至
+`msplatform.analysis.single_reflection_analysis`和`msplatform.analysis.comsol_detector_events`；
+recorded-release、truncation、Candidate COMSOL子进程与冻结source IDs同步切换，旧Candidate模块无转发并已进入安装缺席负例。
+结果schema、科学算法、输入／输出哈希和原始数据语义保持；历史闭包仍只投影其实际冻结旧身份。直接消费者与Candidate冻结分析窄用例分两轮63项通过、0 skip（测试内104.464+353.159秒），Ruff、diff与文档结构通过；未运行商业native、完整Candidate或完整门禁。
+
 2026-11-30：OA-TOF科学输入路径、文件／JSON解析与backend解析、生成文本同步分别由
 `msplatform.workflows.oa_tof_design.science_paths`、`resolve_geometry`和`sync_geometry_contract`唯一拥有；
 Candidate继续保留`CandidateSciencePaths`所表达的合法候选语义，但不再承载这些共享实现，也无旧模块转发。
@@ -1456,7 +1461,7 @@ catalog所有模块权重现统一来自同一643轮完整test_durations；原�
 
 冷提取完成而分析失败的封存后处理子run也可作为同一入口的显式父：仅消费充分CSV，直接绑定原science owner与实际CSV exporter的一跳manifest及原母群ION，不递归寻找模型、不要求原MPH仍存在、不借今日默认补物理。新child沿SourceReferences或Store claim/guard同时保护实际父、science与export owner，原父全记录只读。新Store child的收尾使用其run ID和stage asset ID，不重分析、不启动原生进程；旧子run仅保留历史证据。
 
-该模式冻结本次明确分析合同和父绑定的几何资源，沿原 `analyze_comsol_detector_events` 分析，不使用今日几何补旧输入。正常完整stage复用时还比较原实际分析权威：相同才复用旧分析；改变或旧authority缺失但事件充分时只重分析，保原native结果，不重飞。现COMSOL context按实际native、export、analysis与sync依赖分别判断；完整来源仍冻结，完整请求仍须通过各实际后继与科学接受门。软件接线与实际原生保存／冷开验收分开报告。
+该模式冻结本次明确分析合同和父绑定的几何资源，沿 `msplatform.analysis.comsol_detector_events` 分析，不使用今日几何补旧输入。正常完整stage复用时还比较原实际分析权威：相同才复用旧分析；改变或旧authority缺失但事件充分时只重分析，保原native结果，不重飞。现COMSOL context按实际native、export、analysis与sync依赖分别判断；完整来源仍冻结，完整请求仍须通过各实际后继与科学接受门。软件接线与实际原生保存／冷开验收分开报告。
 
 跨根保护使用公共 `capacity.source_references`；仅需冷模型时声明 `prepared.native_input_paths`，实际MATLAB输入从公共source execution context唯一投影，持久request/results保持原canonical身份，输出保持child执行表示。项目不另建alias或复制模型；公共源运输的软件接线不等于真实深路径COMSOL冷开已经验收。新字节承诺来自显式父 Candidate runtime 的 `artifact_capacity.evidence_bytes`，既有CPU/内存准入仍适用；这不是新增COMSOL硬时间/RSS帽。失败保原数据身份与unknown有效性，不因后处理异常宣称物理数据无效。
 
@@ -1697,9 +1702,9 @@ The reflectron axis-basis exporter is a SIMION backend resource frozen into each
 The mass-spectrum scientific consumer and shared particle-table reader now have installed
 owners. The runner passes its frozen resolved geometry, and reanalysis uses its verified
 selected parent geometry; this intentionally removes the live checkout geometry lookup.
-Existing project reference analysis keeps its reader wrapper for its single, recording,
-comparison, truncation and detector-event consumers. Their eventual migration is a separate
-P4 exit. Both ordinary distribution arms exercised the captured spectrum inputs, exact
+Single, recording, comparison, truncation and detector-event consumers now use
+`msplatform.analysis.single_reflection_analysis` and
+`msplatform.analysis.comsol_detector_events`; their former Candidate modules are retired. Both ordinary distribution arms exercised the captured spectrum inputs, exact
 scientific and CSV comparisons, explicit geometry identity, Excel large-ID handling and
 missing-owner refusals. The same-epoch source comparison also preserved the CSV and PNG
 bytes; installed PNG identities are recorded separately. Native, complete Repository and

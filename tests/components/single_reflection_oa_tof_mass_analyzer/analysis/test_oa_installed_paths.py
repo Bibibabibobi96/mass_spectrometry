@@ -33,11 +33,12 @@ sys.path.insert(0, str(install_root))
 from msplatform.execution import native_source_guard, owner as store_owner, retention as store_retention
 from msplatform.execution.context import execution_context_from_record
 from msplatform.workflows.oa_candidate import radial_compaction as radial
-from msplatform.workflows.oa_candidate import reference_analysis_core as reference
+from msplatform.analysis import single_reflection_analysis as reference
+from msplatform.analysis import comsol_detector_events as detector_events
 from msplatform.workflows import reflectron_compensation as compensation
 from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
 
-modules = (native_source_guard, store_owner, store_retention, radial, reference, sync, compensation)
+modules = (native_source_guard, store_owner, store_retention, radial, reference, detector_events, sync, compensation)
 for module in modules:
     assert Path(module.__file__).resolve().is_relative_to(install_root)
     if hasattr(module, "REPO_ROOT"):
@@ -54,6 +55,8 @@ for retired in (
     "msplatform.workflows.oa_candidate.sync_geometry_contract",
     "msplatform.workflows.oa_candidate.radial_analysis",
     "msplatform.workflows.oa_candidate.solver_diagnostics",
+    "msplatform.workflows.oa_candidate.reference_analysis_core",
+    "msplatform.workflows.oa_candidate.analyze_comsol_detector_events",
 ):
     try:
         __import__(retired)
@@ -118,7 +121,7 @@ print(json.dumps({"modules": len(modules), "installed_root": str(install_root)})
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(json.loads(completed.stdout)["modules"], 7)
+            self.assertEqual(json.loads(completed.stdout)["modules"], 8)
 
 
 if __name__ == "__main__":

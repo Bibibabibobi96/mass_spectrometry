@@ -150,7 +150,7 @@ def analyze_detector_request(request: Path, closure: dict[str, Any], log: Path, 
     runtime._run_command([
         str(Path(closure["runtime"]["python_executable"]).resolve()), "-I", "-B", "-c",
         _FROZEN_PYTHON_BOOTSTRAP +
-        "from msplatform.workflows.oa_candidate.analyze_comsol_detector_events import main;"
+        "from msplatform.analysis.comsol_detector_events import main;"
         "check_frozen_core();sys.exit(main(['--request',sys.argv[2]]))", str(closure["code_root"]), str(request),
     ], log, {"PYTHONPATH": os.pathsep.join(python_import_roots(Path(closure["code_root"]))), "PYTHONDONTWRITEBYTECODE": "1"})
     receipt = Path(load_json(request)["analysis_output_dir"]) / "analysis_receipt.json"
@@ -208,8 +208,8 @@ def execute_saved_postprocess(selection: dict, root: Path, closure: dict, plan: 
     output.mkdir(exist_ok=True)
     runtime._run_command([closure["runtime"]["python_executable"], "-I", "-B", "-c",
         _FROZEN_PYTHON_BOOTSTRAP +
-        "from msplatform.workflows.oa_candidate.analyze_comsol_detector_events import analyze_request;"
-        "from msplatform.workflows.oa_candidate.reference_analysis_core import load_contract,DEFAULT_CONTRACT;check_frozen_core();load_contract(DEFAULT_CONTRACT)",
+        "from msplatform.analysis.comsol_detector_events import analyze_request;"
+        "from msplatform.analysis.single_reflection_analysis import load_contract,DEFAULT_CONTRACT;check_frozen_core();load_contract(DEFAULT_CONTRACT)",
         str(closure["code_root"])], root / "logs/analysis_import_preflight.log",
         run_directory=root, execution_directory=Path(execution))
     exports = selection["exports"]
