@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 from msplatform.analysis.mr_observations import read_scientific_events
-from msplatform.analysis.native_completion import parse_fly_completed_line
+from msplatform.backends.simion.native_completion import parse_fly_completed_line
 from msplatform.backends.comsol.static_field_binding import load_binding, native_response_operator
 from msplatform.backends.simion.native_completion import retention_api
 from msplatform.components.multi_reflection_tof.prism_handoff import (

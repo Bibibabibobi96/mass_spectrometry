@@ -11,12 +11,42 @@ terminal criteria.
 from __future__ import annotations
 
 import fnmatch
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from typing import Literal
+from typing import Iterable, Literal
 
-from msplatform.analysis import native_completion as _native_completion
+
+_FLY_COMPLETED = re.compile(
+    r"^status,Fly completed\. (?P<splats>\d+) splats"
+    r"(?:, (?P<elapsed_seconds>\d+(?:\.\d+)?) seconds)?\r?\n?$"
+)
+
+
+@dataclass(frozen=True)
+class FlyCompletion:
+    """One observed native Fly completion line; no scientific conclusion."""
+
+    splats: int
+    elapsed_seconds: float | None
+
+
+def parse_fly_completed_line(line: str) -> FlyCompletion | None:
+    """Parse one whole observed SIMION 2020 completion line, or return ``None``."""
+    match = _FLY_COMPLETED.fullmatch(line)
+    if match is None:
+        return None
+    seconds = match["elapsed_seconds"]
+    return FlyCompletion(splats=int(match["splats"]), elapsed_seconds=(float(seconds) if seconds else None))
+
+
+def require_one_fly_completion(lines: Iterable[str]) -> FlyCompletion:
+    """Return exactly one native completion fact from an already-opened log stream."""
+    completions = [completion for line in lines if (completion := parse_fly_completed_line(line)) is not None]
+    if len(completions) != 1:
+        raise ValueError("expected exactly one SIMION native Fly completion line")
+    return completions[0]
 
 
 def frontend_batch_completion_path(run_dir: Path, phase: str, case_id: str) -> Path:
@@ -84,7 +114,7 @@ def has_recoverable_batch_completion(path: Path) -> bool:
         line = lines[-1].decode("utf-8")
     except UnicodeDecodeError:
         return False
-    return _native_completion.parse_fly_completed_line(line) is not None
+    return parse_fly_completed_line(line) is not None
 
 
 def recoverable_batch_logs(run_dir: Path) -> set[Path]:

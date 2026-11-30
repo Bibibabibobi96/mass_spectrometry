@@ -166,7 +166,7 @@ program:close()
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   Invoke-FixtureNative fly @('--nogui','--noprompt','fly','--particles',(Join-Path $working 'inputs/native_position_particles.fly2'),'--programs','1','--retain-trajectories','0',$nativeActiveIob)
   $flyLog=Join-Path $logDir 'fly.log'
-  & $Python -c 'import re,sys;from pathlib import Path;from msplatform.analysis.native_completion import require_one_fly_completion;text=Path(sys.argv[1]).read_text(encoding="utf-8-sig");assert require_one_fly_completion(text.splitlines()).splats==1;hit=re.search(r"CHECKPOINT_PARTICLE_TERMINAL id=1 tof_us=([0-9.eE+-]+)",text);assert hit and float(hit.group(1))>0' $flyLog
+  & $Python -c 'import re,sys;from pathlib import Path;from msplatform.backends.simion.native_completion import require_one_fly_completion;text=Path(sys.argv[1]).read_text(encoding="utf-8-sig");assert require_one_fly_completion(text.splitlines()).splats==1;hit=re.search(r"CHECKPOINT_PARTICLE_TERMINAL id=1 tof_us=([0-9.eE+-]+)",text);assert hit and float(hit.group(1))>0' $flyLog
   if($LASTEXITCODE-ne0-or(Get-Content $flyLog -Raw)-notmatch'CHECKPOINT_PARTICLE_STARTED id=1'){throw 'Native N1 Fly completion/Program evidence missing.'}
   $persistProgram=[IO.Path]::ChangeExtension($nativeActiveIob,'.lua');$persistFly=[IO.Path]::ChangeExtension($nativeActiveIob,'.fly2')
   $persistentController=[IO.Path]::GetRelativePath($solver,[string]$plan.controller_path)

@@ -18,7 +18,7 @@ from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
-from msplatform.analysis.native_completion import parse_fly_completed_line
+from msplatform.backends.simion.native_completion import parse_fly_completed_line
 from msplatform.assembly.geometry_primitives import polygon_membership as _polygon_membership
 
 

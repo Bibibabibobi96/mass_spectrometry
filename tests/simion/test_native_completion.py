@@ -1,8 +1,9 @@
+import importlib
 import unittest
 import tempfile
 from pathlib import Path
 
-from msplatform.analysis.native_completion import (
+from msplatform.backends.simion.native_completion import (
     FlyCompletion, parse_fly_completed_line, require_one_fly_completion,
 )
 from msplatform.backends.simion.native_completion import (
@@ -48,6 +49,11 @@ class NativeCompletionTests(unittest.TestCase):
                 "status,Fly completed. 1 splats\n",
                 "status,Fly completed. 1 splats\n",
             ))
+
+    def test_analysis_layer_completion_module_is_retired(self) -> None:
+        with self.assertRaises(ModuleNotFoundError) as caught:
+            importlib.import_module("msplatform.analysis.native_completion")
+        self.assertEqual(caught.exception.name, "msplatform.analysis.native_completion")
 
     def test_recovery_tail_distinguishes_trace_from_native_stdout_without_rewriting(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

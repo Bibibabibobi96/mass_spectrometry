@@ -20,7 +20,7 @@ from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import require_completed_terminal_publication
-from msplatform.analysis.native_completion import parse_fly_completed_line, require_one_fly_completion
+from msplatform.backends.simion.native_completion import parse_fly_completed_line, require_one_fly_completion
 from msplatform.backends.simion.native_completion import (
     frontend_batch_completion_path, validate_frontend_batch_completion,
 )

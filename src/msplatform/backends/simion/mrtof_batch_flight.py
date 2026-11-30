@@ -12,7 +12,7 @@ from typing import Any
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
-from msplatform.analysis.native_completion import parse_fly_completed_line
+from msplatform.backends.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows
 
 from msplatform.backends.simion.mr_bunch_source import (
