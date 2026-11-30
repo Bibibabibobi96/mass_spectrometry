@@ -4072,10 +4072,13 @@ print('INSTALLED_COLLISION_OVERLAY=PASS')
 
 
 # The old project capture is a software fixture, not a native SIMION qualification.
-from msplatform.backends.simion import detector_census
+from msplatform.analysis import detector_census
+from msplatform.backends.simion import detector_census as simion_detector_census
 census_module=pathlib.Path(detector_census.__file__).resolve()
-assert census_module.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-assert all(not census_module.is_relative_to(source) for source in blocked_source_roots)
+simion_census_module=pathlib.Path(simion_detector_census.__file__).resolve()
+for module_path in (census_module,simion_census_module):
+    assert module_path.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+    assert all(not module_path.is_relative_to(source) for source in blocked_source_roots)
 census_work=root/('detector-census-'+sys.argv[2])
 census_work.mkdir()
 census_fixture=fixture['detector_census_old_witness']
@@ -4093,8 +4096,10 @@ def reject(event,values):
         path=pathlib.Path(os.fsdecode(values[0])).resolve()
         if any(path.is_relative_to(source) for source in blocked): raise AssertionError('author source read: '+str(path))
 sys.addaudithook(reject)
-module=importlib.import_module('msplatform.backends.simion.detector_census')
-assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+module=importlib.import_module('msplatform.analysis.detector_census')
+reader=importlib.import_module('msplatform.backends.simion.detector_census')
+for imported in (module,reader):
+    assert pathlib.Path(imported.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 fixture=json.loads((work/'expected.json').read_text(encoding='utf-8'))
 inputs={entry['name']:entry['sha256'] for entry in fixture['inputs']}
 def check_inputs():
@@ -4105,8 +4110,9 @@ for name,old in fixture['cases'].items():
     allow=name not in ('zero_variance','computed','radius','no_crossings_strict')
     radius=0.0 if name=='bad_radius' else 1.0
     try:
-        table,summary=module.analyze_simion_log(log,ion,mode='test',distribution='fixed',
-            detector_radius_mm=radius,allow_incomplete_census=allow)
+        initial,crossings=reader.read_detector_census(log,ion,allow_incomplete_census=allow)
+        table,summary=module.analyze_detector_census(initial,crossings,log_path=log,ion_path=ion,
+            mode='test',distribution='fixed',detector_radius_mm=radius,allow_incomplete_census=allow)
     except Exception as error:
         assert 'exception_type' in old,(name,str(error))
         assert type(error).__module__+'.'+type(error).__qualname__==old['exception_type']
@@ -4128,16 +4134,18 @@ print('INSTALLED_DETECTOR_CENSUS=PASS')
 census_args=[sys.executable,'-I','-B','-X','utf8','-c',census_child,str(census_work),json.dumps([str(path) for path in blocked_source_roots])]
 census_result=subprocess.run(census_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
 assert census_result.returncode==0 and 'INSTALLED_DETECTOR_CENSUS=PASS' in census_result.stdout,census_result.stdout+census_result.stderr
-census_held=census_module.with_name(census_module.name+'.missing')
-census_module_bytes=census_module.read_bytes()
-assert not census_held.exists()
-census_module.rename(census_held)
-try:
-    census_missing=subprocess.run(census_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert census_missing.returncode!=0 and "No module named 'msplatform.backends.simion.detector_census'" in census_missing.stderr,census_missing.stderr
-finally:
-    census_held.rename(census_module)
-assert census_module.read_bytes()==census_module_bytes
+for module_path,module_name in ((census_module,'msplatform.analysis.detector_census'),
+                                (simion_census_module,'msplatform.backends.simion.detector_census')):
+    census_held=module_path.with_name(module_path.name+'.missing')
+    census_module_bytes=module_path.read_bytes()
+    assert not census_held.exists()
+    module_path.rename(census_held)
+    try:
+        census_missing=subprocess.run(census_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+        assert census_missing.returncode!=0 and f"No module named '{module_name}'" in census_missing.stderr,census_missing.stderr
+    finally:
+        census_held.rename(module_path)
+    assert module_path.read_bytes()==census_module_bytes
 for census_entry in census_fixture['inputs']:
     assert hashlib.sha256((census_work/census_entry['name']).read_bytes()).hexdigest()==census_entry['sha256']
 missing_rejected.append('detector_census')

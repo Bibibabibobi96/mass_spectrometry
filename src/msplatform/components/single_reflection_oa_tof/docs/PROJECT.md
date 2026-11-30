@@ -973,7 +973,7 @@ instrument clock仅用于调度与诊断，禁止作为分辨率声明；集成�
 
 ## 当前能力与边界
 
-辅助`msplatform.backends.simion.detector_census.analyze_simion_log`只报告出生相对时间的Gaussian proxy：新输出使用
+辅助`msplatform.analysis.detector_census.analyze_detector_census`只报告出生相对时间的Gaussian proxy；`msplatform.backends.simion.detector_census`只读取ION／日志、规范化原始crossing并以既有`analyze_simion_log`签名编排该中性分析。新输出使用
 `GaussianProxyFwhmTofNs`与`GaussianProxyTimeEquivalentResolution`，替代旧的`FwhmTofNs`／
 `ResolutionFwhm`歧义字段。方法标签、时间参考和`ResolutionClaim=false`随结果发布，不能用于上文的
 脉冲相对分辨率声明。缺失事件保留为`not_observed`母群成员；允许不完整census不再放松唯一ID约束。
@@ -1086,8 +1086,8 @@ operations 与 resource releases 均为空，避免给没有启动原生操作�
 plan 验证和 cache begin，到首个原生调用由明确 Python 替身退出；这只验证启动前执行依赖与失败传播，
 不证明后继 Lua／GEM 或真实 Refine／Fly 已通过。
 资源 pool 的新 Python 进程重新导入冻结模块时，也从同一冻结 request 绑定所选解释器和产物根；
-真实公共 bridge 回归已验证 Fly 参数不会落到不存在的 `inputs/code/.venv`。分析直接调用既有
-`analyze_simion_log`，沿原 CSV 序列化和严格 JSON 规则；与原 CLI 的诊断及 CSV 字节等价，
+真实公共 bridge 回归已验证 Fly 参数不会落到不存在的 `inputs/code/.venv`。分析直接组合SIMION reader与中性
+`analyze_detector_census`，沿原 CSV 序列化和严格 JSON 规则；与原 CLI 的诊断及 CSV 字节等价，
 不再为每次分析启动额外运输进程或保留重复观察日志。
 原生普通 `.log`、stderr、完整单元 receipt 与 ION 仍列为 required outputs；这些普通日志已由公共
 retention 分类保留，不再误传仅用于特定 batch TRACE 的 `retention_preserve_paths`。

@@ -12,7 +12,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from msplatform.backends.simion import detector_census
+from msplatform.analysis import detector_census
+from msplatform.backends.simion.detector_census import read_detector_census
 
 
 FIELD_PATTERN = re.compile(
@@ -239,9 +240,16 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = _parser().parse_args()
     if args.command == "analyze-simion-log":
-        particles, summary = detector_census.analyze_simion_log(
+        initial, crossings = read_detector_census(
             args.log,
             args.ion_file,
+            allow_incomplete_census=args.allow_incomplete_census,
+        )
+        particles, summary = detector_census.analyze_detector_census(
+            initial,
+            crossings,
+            log_path=args.log,
+            ion_path=args.ion_file,
             mode=args.mode,
             distribution=args.distribution,
             detector_radius_mm=args.detector_radius_mm,

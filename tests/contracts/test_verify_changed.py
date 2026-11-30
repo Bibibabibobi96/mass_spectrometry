@@ -296,8 +296,11 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertIn("tests.contracts.test_installed_scientific_core", {v.removesuffix(".py").replace("/", ".") for row in common for v in row["command"]["arguments"][2:]})
 
     def test_installed_detector_census_selects_actual_consumers(self):
-        request, _ = self.plan("-ChangedPath", "src/msplatform/backends/simion/detector_census.py")
-        modules = {value for row in request["stages"]
+        for source_id in ("src/msplatform/backends/simion/detector_census.py",
+                          "src/msplatform/analysis/detector_census.py"):
+            with self.subTest(source_id=source_id):
+                request, _ = self.plan("-ChangedPath", source_id)
+                modules = {value for row in request["stages"]
                    if row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static")
                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
         self.assertEqual(modules, {'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_solver_diagnostics', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_radial_compaction_campaign', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_workflow', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_causal_workflow', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_postprocess_workflow'})

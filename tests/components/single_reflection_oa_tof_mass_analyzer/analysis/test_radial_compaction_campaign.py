@@ -182,8 +182,8 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             kwargs["arguments"] = ["-c", "print('software-only frozen worker')"]
             return real_session_process(session, operation_id, **kwargs)
 
-        def analyze(log, ion, **kwargs):
-            if log.parents[1].name in control["analysis_fail"]:
+        def analyze(initial, crossings, **kwargs):
+            if kwargs["log_path"].parents[1].name in control["analysis_fail"]:
                 raise RuntimeError("analysis failed: software fixture")
             return pd.DataFrame({"Hit": [True], "TofUs": [1.0]}), {"Hit": 1000, "Emitted": 1000}
 
@@ -237,7 +237,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             }.items():
                 stack.enter_context(patch.object(radial, name, **kwargs))
             stack.enter_context(patch.object(radial.analysis, "canonical_metrics", return_value={"mass_resolution": 1000.0, "significant_kde_modes": 1}))
-            stack.enter_context(patch.object(radial.analysis.detector_census, "analyze_simion_log", side_effect=analyze))
+            stack.enter_context(patch.object(radial.analysis.detector_census, "analyze_detector_census", side_effect=analyze))
             stack.enter_context(patch.object(RunSession, "run_process", managed))
             yield control
 

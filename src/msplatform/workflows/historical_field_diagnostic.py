@@ -126,7 +126,8 @@ def analyze_recorded_field_sweep(*, source_manifest: Path, artifact_store, budge
 def analyze_recorded_ideal_field_matrix(*, source_manifest: Path, artifact_store, budget_bytes: int,
                                         detector_radius_mm: float = 40.0) -> dict:
     """Publish the original 24-case matrix from one sealed successful source."""
-    from msplatform.backends.simion.detector_census import analyze_simion_log
+    from msplatform.analysis.detector_census import analyze_detector_census
+    from msplatform.backends.simion.detector_census import read_detector_census
     from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES, IDEAL_MATRIX_DISTRIBUTIONS
     if type(budget_bytes) is not int or budget_bytes <= 0:
         raise ValueError('budget_bytes must be a positive integer')
@@ -159,8 +160,13 @@ def analyze_recorded_ideal_field_matrix(*, source_manifest: Path, artifact_store
                     rows = []
                     for distribution, mode, _ in IDEAL_MATRIX_CASES:
                         stem = f'{distribution}__{mode}'
-                        frame, metrics = analyze_simion_log(frozen[f'logs/{stem}.log'],
-                            frozen[f'ions_{distribution}.ion'], mode=mode, distribution=distribution,
+                        initial, crossings = read_detector_census(
+                            frozen[f'logs/{stem}.log'], frozen[f'ions_{distribution}.ion'],
+                            allow_incomplete_census=False)
+                        frame, metrics = analyze_detector_census(
+                            initial, crossings, log_path=frozen[f'logs/{stem}.log'],
+                            ion_path=frozen[f'ions_{distribution}.ion'],
+                            mode=mode, distribution=distribution,
                             detector_radius_mm=detector_radius_mm, allow_incomplete_census=False)
                         if metrics['Emitted'] != count:
                             raise ValueError('Diagnostic source particle count differs from its frozen run control.')

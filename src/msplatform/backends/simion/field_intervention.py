@@ -9,7 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from msplatform.backends.simion.detector_census import analyze_simion_log
+from msplatform.analysis.detector_census import analyze_detector_census
+from msplatform.backends.simion.detector_census import read_detector_census
 
 
 from msplatform.contracts.field_intervention import _case
@@ -47,7 +48,10 @@ def analyze_field_intervention(*, case: Mapping[str, Any], log: Path, particle_t
     case_id, _ = _case(case)
     if type(particle_count) is not int or particle_count < 1:
         raise ValueError('particle_count must be a positive integer')
-    frame, summary = analyze_simion_log(Path(log), Path(particle_table), mode=case_id,
+    log, particle_table = Path(log), Path(particle_table)
+    initial, crossings = read_detector_census(log, particle_table, allow_incomplete_census=False)
+    frame, summary = analyze_detector_census(
+        initial, crossings, log_path=log, ion_path=particle_table, mode=case_id,
         distribution='shared', detector_radius_mm=detector_radius_mm, allow_incomplete_census=False)
     if summary['Emitted'] != particle_count:
         raise ValueError('Diagnostic source particle count differs from its frozen run control.')

@@ -95,6 +95,7 @@ EXTRA_SOURCE_IDS = (
 # closure members, the driver, frozen inputs and solver/runtime remain bound.
 ANALYSIS_ONLY_SOURCES = frozenset({
     "src/msplatform/analysis/peak_metrics.py",
+    "src/msplatform/analysis/detector_census.py",
     "src/msplatform/backends/simion/detector_census.py",
     "src/msplatform/analysis/solver_diagnostics.py",
     "src/msplatform/analysis/radial_compaction.py",

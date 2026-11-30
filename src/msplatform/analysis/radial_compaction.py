@@ -8,9 +8,10 @@ from typing import Any
 
 import numpy as np
 
+from msplatform.analysis import detector_census
 from msplatform.analysis.peak_metrics import compute_peak_metrics
+from msplatform.backends.simion.detector_census import read_detector_census
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.backends.simion import detector_census
 
 
 def canonical_metrics(particle_csv: Path) -> dict[str, Any]:
@@ -29,8 +30,10 @@ def analyze_flight(case: dict[str, Any], mode: str, log: Path, ion: Path, partic
     """Publish diagnostics for a completed or reused native flight."""
     results = case["case_root"] / "results"
     particle_csv = results / f"{mode}_particles.csv"
-    particles, diagnostics = detector_census.analyze_simion_log(
-        log, ion, mode=mode, distribution=f"fixedN{particle_count}",
+    initial, crossings = read_detector_census(log, ion, allow_incomplete_census=True)
+    particles, diagnostics = detector_census.analyze_detector_census(
+        initial, crossings, log_path=log, ion_path=ion,
+        mode=mode, distribution=f"fixedN{particle_count}",
         detector_radius_mm=40, allow_incomplete_census=True,
     )
     particles.to_csv(particle_csv, index=False)

@@ -10,7 +10,8 @@ import shutil
 from msplatform.contracts.field_intervention import (
     IDEAL_MATRIX_CASES as CASES, IDEAL_MATRIX_DISTRIBUTIONS as DISTRIBUTIONS,
 )
-from msplatform.backends.simion.detector_census import analyze_simion_log
+from msplatform.analysis.detector_census import analyze_detector_census
+from msplatform.backends.simion.detector_census import read_detector_census
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
@@ -71,7 +72,12 @@ def _action(session, *, runtime: Path, simion_executable: Path, particle_count: 
         stderr = session.declare_file(session.log_dir / f"{stem}.stderr.log", "required_evidence")
         shutil.copyfile(operation_stdout, stdout)
         shutil.copyfile(operation_stderr, stderr)
-        frame, metrics = analyze_simion_log(stdout, ions[distribution], mode=mode, distribution=distribution,
+        initial, crossings = read_detector_census(
+            stdout, ions[distribution], allow_incomplete_census=False
+        )
+        frame, metrics = analyze_detector_census(
+            initial, crossings, log_path=stdout, ion_path=ions[distribution],
+            mode=mode, distribution=distribution,
             detector_radius_mm=detector_radius_mm, allow_incomplete_census=False)
         if metrics["Emitted"] != particle_count:
             raise ValueError("Diagnostic source particle count differs from its frozen run control.")

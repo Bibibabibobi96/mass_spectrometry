@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pandas as pd
 from msplatform.backends.simion.ion_table import read_ion_table
-from msplatform.backends.simion import detector_census
+from msplatform.backends.simion import detector_census as simion_detector_census
+from msplatform.analysis import detector_census
 
 from msplatform.analysis.solver_diagnostics import (
     build_benchmark_metrics,
@@ -34,8 +35,14 @@ class SolverDiagnosticsTest(unittest.TestCase):
             source = read_ion_table(ion)
             self.assertEqual(source["ChargeState"].tolist(), [1, 1, 1, -2, -2, -2])
             self.assertEqual(str(source["ChargeState"].dtype), "int64")
-            particles, summary = detector_census.analyze_simion_log(log, ion, mode="test", distribution="fixed",
-                                                    detector_radius_mm=40., allow_incomplete_census=True)
+            initial, crossings = simion_detector_census.read_detector_census(
+                log, ion, allow_incomplete_census=True
+            )
+            particles, summary = detector_census.analyze_detector_census(
+                initial, crossings, log_path=log, ion_path=ion,
+                mode="test", distribution="fixed",
+                detector_radius_mm=40., allow_incomplete_census=True,
+            )
             self.assertEqual(particles["ChargeState"].tolist(), source["ChargeState"].tolist())
             self.assertEqual(summary["UnobservedParticleIds"], [1, 2, 3, 4, 5, 6])
             self.assertFalse(summary["ResolutionClaim"])
@@ -126,8 +133,12 @@ class SolverDiagnosticsTest(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            return detector_census.analyze_simion_log(
-                log, ion, mode="test", distribution="fixed",
+            initial, crossings = simion_detector_census.read_detector_census(
+                log, ion, allow_incomplete_census=allow_incomplete
+            )
+            return detector_census.analyze_detector_census(
+                initial, crossings, log_path=log, ion_path=ion,
+                mode="test", distribution="fixed",
                 detector_radius_mm=1.0, allow_incomplete_census=allow_incomplete,
             )
 
@@ -183,6 +194,30 @@ class SolverDiagnosticsTest(unittest.TestCase):
         )
         self.assertEqual(summary["MeanTofUs"], shifted["MeanTofUs"])
         self.assertEqual(summary["GaussianProxyFwhmTofNs"], shifted["GaussianProxyFwhmTofNs"])
+
+    def test_backend_adapter_preserves_independent_gaussian_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ion, log = root / "particles.ion", root / "simion.log"
+            ion.write_text("2,524,1,0,0,0,0,0,5,1,0\n" * 3, encoding="ascii")
+            log.write_text("".join(
+                f"TRACE: detector_crossing ion={ion_id} t={time_us} "
+                "x=0 y=0 z=0 r=0 zmax=4\n"
+                for ion_id, time_us in ((1, 10.0), (2, 12.0), (3, 14.0))
+            ), encoding="utf-8")
+            particles, summary = simion_detector_census.analyze_simion_log(
+                log, ion, mode="test", distribution="fixed",
+                detector_radius_mm=1.0, allow_incomplete_census=False,
+            )
+            expected_fwhm_ns = 2000.0 * 2.0 * math.sqrt(2.0 * math.log(2.0))
+            self.assertEqual(particles["TofUs"].tolist(), [8.0, 10.0, 12.0])
+            self.assertEqual(summary["MeanTofUs"], 10.0)
+            self.assertEqual(summary["StdTofNs"], 2000.0)
+            self.assertAlmostEqual(summary["GaussianProxyFwhmTofNs"], expected_fwhm_ns)
+            self.assertAlmostEqual(
+                summary["GaussianProxyTimeEquivalentResolution"],
+                5000.0 / expected_fwhm_ns,
+            )
 
     def test_proxy_metadata_declares_method_units_and_each_sample_population_in_all_states(self) -> None:
         cases = [([], "no_hits"), ([(1, 10.)], "insufficient_samples"),
@@ -252,13 +287,13 @@ class SolverDiagnosticsTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            particles, summary = detector_census.analyze_simion_log(
-                log,
-                ion,
-                mode="test",
-                distribution="fixed",
-                detector_radius_mm=1.0,
-                allow_incomplete_census=True,
+            initial, crossings = simion_detector_census.read_detector_census(
+                log, ion, allow_incomplete_census=True
+            )
+            particles, summary = detector_census.analyze_detector_census(
+                initial, crossings, log_path=log, ion_path=ion,
+                mode="test", distribution="fixed",
+                detector_radius_mm=1.0, allow_incomplete_census=True,
             )
 
             self.assertEqual(len(particles), 2)

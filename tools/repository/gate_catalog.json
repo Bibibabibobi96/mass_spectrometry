@@ -4960,6 +4960,10 @@
           "reason": "installed_detector_census_consumer_changed"
         },
         {
+          "exact": "src/msplatform/analysis/detector_census.py",
+          "reason": "installed_detector_census_consumer_changed"
+        },
+        {
           "exact": "src/msplatform/analysis/mass_spectrum.py",
           "reason": "migrated_actual_consumer_changed"
         },
@@ -5104,6 +5108,10 @@
             "matches": [
               {
                 "exact": "src/msplatform/backends/simion/detector_census.py",
+                "reason": "installed_detector_census_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/analysis/detector_census.py",
                 "reason": "installed_detector_census_consumer_changed"
               }
             ],

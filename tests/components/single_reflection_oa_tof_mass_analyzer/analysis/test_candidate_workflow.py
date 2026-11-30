@@ -457,13 +457,16 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             from msplatform.workflows.oa_candidate.candidate_comsol_stage import _FROZEN_PYTHON_BOOTSTRAP
             child = _FROZEN_PYTHON_BOOTSTRAP + r"""
 sys.path.extend([str(Path(sys.argv[4])/'src'), sys.argv[4]])  # Live checkout is available but not authority.
-from msplatform.analysis import solver_diagnostics as diagnostics
-from msplatform.backends.simion import detector_census, ion_table
+from msplatform.analysis import detector_census, solver_diagnostics as diagnostics
+from msplatform.backends.simion import detector_census as simion_census, ion_table
 assert Path(diagnostics.__file__).resolve()==source_root/'src/msplatform/analysis/solver_diagnostics.py'
 assert Path(ion_table.__file__).resolve()==source_root/'src/msplatform/backends/simion/ion_table.py'
-assert Path(detector_census.__file__).resolve()==source_root/'src/msplatform/backends/simion/detector_census.py'
+assert Path(detector_census.__file__).resolve()==source_root/'src/msplatform/analysis/detector_census.py'
+assert Path(simion_census.__file__).resolve()==source_root/'src/msplatform/backends/simion/detector_census.py'
 assert diagnostics.detector_census is detector_census
-particles, result=detector_census.analyze_simion_log(Path(sys.argv[2]),Path(sys.argv[3]),
+initial, crossings=simion_census.read_detector_census(Path(sys.argv[2]),Path(sys.argv[3]),allow_incomplete_census=True)
+particles, result=detector_census.analyze_detector_census(initial,crossings,
+    log_path=Path(sys.argv[2]),ion_path=Path(sys.argv[3]),
     mode='test',distribution='fixed',detector_radius_mm=40.,allow_incomplete_census=True)
 assert particles['Ion'].tolist()==[1] and result['UnobservedParticleIds']==[1]
 assert result['PeakStatus']=='no_hits' and result['ResolutionClaim'] is False
@@ -503,10 +506,25 @@ print('FROZEN_ION_CONSUMER_PASS')
                     verify_candidate_source_closure(closure)
                 missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertNotEqual(missing.returncode, 0)
-                self.assertIn("ImportError: cannot import name 'detector_census' from 'msplatform.backends.simion'", missing.stderr)
+                self.assertIn("ModuleNotFoundError: No module named 'msplatform.backends.simion.detector_census'", missing.stderr)
                 self.assertNotIn("FROZEN_ION_CONSUMER_PASS", missing.stdout)
             finally:
                 census_frozen.write_bytes(census_content)
+            verify_candidate_source_closure(closure)
+            analysis_identifier = "src/msplatform/analysis/detector_census.py"
+            analysis_frozen = Path(frozen_source_path(closure, analysis_identifier))
+            self.assertEqual(analysis_frozen.read_bytes(), (REPO_ROOT / analysis_identifier).read_bytes())
+            analysis_content = analysis_frozen.read_bytes()
+            analysis_frozen.unlink()
+            try:
+                with self.assertRaisesRegex(ValueError, "frozen candidate source changed:.*detector_census"):
+                    verify_candidate_source_closure(closure)
+                missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertNotEqual(missing.returncode, 0)
+                self.assertIn("ImportError: cannot import name 'detector_census' from 'msplatform.analysis'", missing.stderr)
+                self.assertNotIn("FROZEN_ION_CONSUMER_PASS", missing.stdout)
+            finally:
+                analysis_frozen.write_bytes(analysis_content)
             verify_candidate_source_closure(closure)
 
     def test_artifact_capacity_requires_explicit_positive_bytes_and_basis(self):

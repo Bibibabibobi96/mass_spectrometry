@@ -57,6 +57,15 @@ Python／PowerShell合成夹具及外层default-vs-false诊断不被自动改写
 | 并发、资源画像及中断续算 | [调度与恢复](#调度与恢复) |
 | 查旧 Fly 入口审计 | [只读历史入口](SIMION_PRODUCTION_FLY_AUDIT.md) |
 
+## Detector-crossing census
+
+`msplatform.backends.simion.detector_census.read_detector_census`唯一读取本项目使用的ION与
+`TRACE: detector_crossing`表示，校验原始ID、唯一事件、有限值和完整性，并把仪器时间转换为出生相对TOF。
+`msplatform.analysis.detector_census.analyze_detector_census`唯一拥有母群`not_observed`闭合、显式半径命中选择、
+等ID效率、样本sigma／Gaussian proxy、相关性和原CSV／JSON schema；它不读取供应商文件，也不授予分辨率资格。
+既有`analyze_simion_log`保留为backend的公开组合适配器，而不是转发或第二套统计实现。正常与历史workflow
+直接组合reader和中性analysis；调用方继续提供模式、母群标签、探测半径及是否允许不完整census。
+
 ## Terminal-state CSV analysis
 
 The sole implementation and explicit CLI are
