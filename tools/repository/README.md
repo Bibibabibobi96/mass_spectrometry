@@ -458,14 +458,14 @@ manifest-bound failed completion/request证明原writer停止和所有权，目�
 普通输入集合仍逐路径严格检查，不改写原封存配置或manifest，也不因这项解析额外扫描PA。
 
 历史 terminal manifest、compact retention receipt、PA runtime state 与原子账本临时文件只用于校准和
-证据解释；当前没有 owner continuation 或自动退休队列。`gui_source_protection.py` 可只读投影
+证据解释；当前没有 owner continuation 或自动退休队列。`msplatform.execution.gui_source_protection` 可只读投影
 current GUI 收据的显式来源保护，但该投影不授权删除，也不表示 GUI 验收已完成。
 
 ### 容量登记、租约与退休
 
 已登记cache目录与role的唯一数据合同为[`msplatform.execution.artifact_cache_contract`](../../src/msplatform/execution/artifact_cache_contract.py)，
 布局检查、历史校准和容量owner共同消费；底层账本不导入布局检查CLI。
-[`gui_source_protection.py`](gui_source_protection.py)统一从current GUI收据投影显式来源保护。
+[`msplatform.execution.gui_source_protection`](../../src/msplatform/execution/gui_source_protection.py)统一从current GUI收据投影显式来源保护。
 该投影不新增保留类别，也不把收据存在解释为GUI验收已完成。
 
 历史台账对象类别为`light_evidence`、`published_cache`和`rebuildable_payload`，状态为
