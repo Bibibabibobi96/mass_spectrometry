@@ -30,21 +30,29 @@ from unittest.mock import patch
 
 install_root = Path(sys.argv[1])
 sys.path.insert(0, str(install_root))
-from msplatform.workflows.oa_candidate import store_execution as store_lifecycle
+from msplatform.execution import native_source_guard, owner as store_owner, retention as store_retention
+from msplatform.execution.context import execution_context_from_record
 from msplatform.workflows.oa_candidate import radial_compaction as radial
 from msplatform.workflows.oa_candidate import reference_analysis_core as reference
 from msplatform.workflows import reflectron_compensation as compensation
 from msplatform.workflows.oa_candidate import sync_geometry_contract as sync
 
-modules = (store_lifecycle, radial, reference, sync, compensation)
+modules = (native_source_guard, store_owner, store_retention, radial, reference, sync, compensation)
 for module in modules:
     assert Path(module.__file__).resolve().is_relative_to(install_root)
     if hasattr(module, "REPO_ROOT"):
         assert module.REPO_ROOT == install_root / "msplatform"
+try:
+    __import__("msplatform.workflows.oa_candidate.store_execution")
+except ModuleNotFoundError as error:
+    assert error.name == "msplatform.workflows.oa_candidate.store_execution"
+else:
+    raise AssertionError("retired Candidate Store adapter remains importable")
 assert sync.load_contract()["role"] == "oa_tof_resolved_contract_do_not_edit"
 assert reference.load_contract()[0]["schema_version"] == 3
-assert callable(store_lifecycle.execution_context_from_record)
-assert callable(store_lifecycle.recover_store_stage)
+assert callable(execution_context_from_record)
+assert callable(store_owner.recover_store_stage)
+assert callable(native_source_guard.guard_store_manifests)
 assert Path(compensation.__file__).resolve().is_relative_to(install_root)
 assert callable(compensation.run_compensation_study)
 assert radial.CONFIG_PATH.is_file()
@@ -56,7 +64,7 @@ host.write_text(json.dumps({
     "workspace": str(install_root.parent / "outside"), "python_executable": sys.executable,
     "host_state_path": str(install_root.parent / "host.sqlite3"),
     "policy_path": str(install_root / "msplatform/execution/resources/host_resource_policy.json")}), encoding="utf-8")
-context = store_lifecycle.execution_context_from_record(host)
+context = execution_context_from_record(host)
 assert context.workspace == install_root.parent / "outside"
 from msplatform.storage import ArtifactStore
 class EntryReached(Exception):
@@ -97,7 +105,7 @@ print(json.dumps({"modules": len(modules), "installed_root": str(install_root)})
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(json.loads(completed.stdout)["modules"], 5)
+            self.assertEqual(json.loads(completed.stdout)["modules"], 7)
 
 
 if __name__ == "__main__":

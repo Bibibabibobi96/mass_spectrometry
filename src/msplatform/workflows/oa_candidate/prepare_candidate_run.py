@@ -843,7 +843,7 @@ def _enter_postprocess_source_guard(manifest_record: dict, guards) -> object:
             continue
         if relative.parts[:2] == ("assets", "native_stage"):
             from msplatform.storage import ArtifactStore
-            from msplatform.workflows.oa_candidate.store_execution import guard_store_manifests
+            from msplatform.execution.native_source_guard import guard_store_manifests
             store = ArtifactStore(candidate)
             guards.enter_context(guard_store_manifests(store, [manifest_record]))
             break

@@ -27,7 +27,7 @@ def _guard_field_source(manifest, mode):
                 continue
             if relative.parts[:2] == ('assets', 'native_stage'):
                 from msplatform.storage import ArtifactStore
-                from msplatform.workflows.oa_candidate.store_execution import guard_store_manifests
+                from msplatform.execution.native_source_guard import guard_store_manifests
                 guards.enter_context(guard_store_manifests(ArtifactStore(candidate), [manifest]))
                 break
         with guard_historical_run(manifest, expected_project=_PROJECT, expected_mode=mode) as source:

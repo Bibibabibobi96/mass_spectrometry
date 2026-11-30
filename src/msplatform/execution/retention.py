@@ -125,3 +125,15 @@ def verified_successful_run_reference(*args: Any, **kwargs: Any) -> Path:
     """Verify a consumed run reference using the run-evidence classifier."""
     from msplatform.io.manifest_records import verified_successful_run_reference as verify
     return verify(*args, retention_classifier=classify_file, **kwargs)
+
+
+def declare_science_files(session: Any) -> None:
+    """Classify actual run files and declared file inputs exactly once."""
+    from msplatform.contracts.machine_contracts import load_json
+
+    paths = [path for path in session.artifact_run_dir.rglob("*") if path.is_file()]
+    config = load_json(session.run_config)
+    paths.extend(Path(value) for value in config.get("inputs", {}).values() if Path(value).is_file())
+    for path in paths:
+        if str(path.resolve()) not in session.file_roles:
+            session.declare_file(path, classify_file(path))

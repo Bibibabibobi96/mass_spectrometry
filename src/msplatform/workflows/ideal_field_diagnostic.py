@@ -153,7 +153,7 @@ def _prepare_and_run(session, **kwargs):
 
 
 def main() -> None:
-    from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+    from msplatform.execution.context import execution_context_from_record
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-project-root", required=True, type=Path)
     parser.add_argument("--science-root", required=True, type=Path)

@@ -281,7 +281,7 @@ def run_cross_solver_diagnostics(context: ExecutionContext, *, artifact_store: A
 
 
 def main() -> None:
-    from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+    from msplatform.execution.context import execution_context_from_record
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-project-root", required=True, type=Path)
     parser.add_argument("--science-root", required=True, type=Path)

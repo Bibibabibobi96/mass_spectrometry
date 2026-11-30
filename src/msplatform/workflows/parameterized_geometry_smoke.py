@@ -338,13 +338,13 @@ def run_parameterized_geometry_smoke(context: ExecutionContext, *, artifact_stor
 def recover_parameterized_geometry_finalization(context: ExecutionContext, *, artifact_store: ArtifactStore,
                                                 stage_asset_id: str, store_run_id: str) -> dict:
     """Replay only terminal Store stage and outer publication recovery."""
-    from msplatform.workflows.oa_candidate.store_execution import recover_store_stage
+    from msplatform.execution.owner import recover_store_stage
     return recover_store_stage(context, artifact_store=artifact_store, stage_asset_id=stage_asset_id,
         store_run_id=store_run_id, project=PROJECT, modes={MODE})
 
 
 def main() -> None:
-    from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+    from msplatform.execution.context import execution_context_from_record
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact-project-root", required=True, type=Path)
     parser.add_argument("--science-root", required=True, type=Path)

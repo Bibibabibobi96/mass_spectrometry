@@ -16,7 +16,7 @@ from msplatform.workflows.oa_candidate.run_candidate import (
     execute_request,
     validate_candidate_runtime,
 )
-from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+from msplatform.execution.context import execution_context_from_record
 from msplatform.storage import ArtifactStore
 
 

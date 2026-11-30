@@ -68,6 +68,7 @@ def authorized_campaign_fixture():
         }
         campaign["execution_profile"]["authority"]["sha256"] = sha256(
             PROJECT_ROOT/campaign["execution_profile"]["authority"]["path"])
+        campaign["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
         # This newly authorized test campaign binds today's small authorities.
         # The retired versioned campaign and its historical bindings stay intact.
         for record in campaign["authorities"].values():
@@ -116,6 +117,7 @@ class ExperimentCampaignTests(unittest.TestCase):
             document = load_json(DEFAULT_CAMPAIGN)
             document.update(campaign_id="external_request_fixture", status="authorized",
                             execution_authorized=True, preregistered_before_run=True)
+            document["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
             records = [document["base_request"], document["execution_profile"]["authority"],
                        *document["authorities"].values()]
             for record in records:

@@ -13,7 +13,7 @@ from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePath
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.context import ExecutionContext
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.oa_candidate.store_execution import execution_context_from_record
+from msplatform.execution.context import execution_context_from_record
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root, resolve_workspace_paths
 from msplatform.workflows.oa_candidate.compile_candidate_design import write_candidate

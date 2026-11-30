@@ -59,9 +59,10 @@ from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepar
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
 )
-from msplatform.workflows.oa_candidate.store_execution import (
-    declare_science_files, execution_context_from_record, guard_store_manifests, recover_store_stage,
-)
+from msplatform.execution.context import execution_context_from_record
+from msplatform.execution.native_source_guard import guard_store_manifests
+from msplatform.execution.owner import recover_store_stage
+from msplatform.execution.retention import declare_science_files
 from msplatform.storage import ArtifactStore
 
 

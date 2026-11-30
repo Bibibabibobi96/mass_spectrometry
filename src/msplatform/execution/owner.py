@@ -204,6 +204,32 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
     return store._recover_inplace_asset(asset_id, verify=verify)
 
 
+def recover_store_stage(context: ExecutionContext, *, artifact_store: Any, stage_asset_id: str,
+                        store_run_id: str, project: str, modes: set[str]) -> dict[str, Any]:
+    """Replay one terminal Store stage and its outer publication."""
+    stage = artifact_store.asset_status(stage_asset_id)
+    runs = Path(stage["path"]) / "runs"
+    candidates = list(runs.iterdir()) if runs.is_dir() else []
+    if len(candidates) != 1 or not candidates[0].is_dir():
+        raise ValueError("Store recovery requires one terminal run")
+    manifest_path = candidates[0] / "run_manifest.json"
+    if manifest_path.is_file():
+        manifest = _json(manifest_path)
+        if (manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != project
+                or manifest.get("mode") not in modes or manifest.get("run_id") != candidates[0].name):
+            raise ValueError("recovery stage is not the requested workflow")
+    stage_recovered = recover_managed_native_store_stage(artifact_store, stage_asset_id, context=context)
+    status = artifact_store.run_status(store_run_id)
+    if status["publication_status"] in {"ready", "publishing"}:
+        run_recovered = artifact_store.recover_run_publication(store_run_id)
+    elif status["execution_status"] == "failed" and status["publication_status"] == "unpublished":
+        run_recovered = False
+    else:
+        raise ValueError("Store run is not eligible for publication recovery")
+    return dict(stage_recovered=stage_recovered, run_recovered=run_recovered,
+        stage=artifact_store.asset_status(stage_asset_id), run=artifact_store.run_status(store_run_id))
+
+
 def publish_historical_release_evidence(store, *, manifest_record: Mapping[str, Any], project_id: str,
                                         artifact_project_root: Path, asset_roles: tuple[str, ...],
                                         reserve_bytes: int) -> dict[str, Any]:

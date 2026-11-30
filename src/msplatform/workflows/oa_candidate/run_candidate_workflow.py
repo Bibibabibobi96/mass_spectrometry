@@ -19,8 +19,9 @@ from msplatform.io.file_identity import FileIdentityGuard, guarded_file_identity
 from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.inputs import python_import_roots
-from msplatform.execution.retention import verify_record
-from msplatform.execution.retention import file_record
+from msplatform.execution.retention import declare_science_files, file_record, verify_record
+from msplatform.execution.native_source_guard import guard_store_manifests
+from msplatform.execution.owner import recover_store_stage
 from msplatform.io.manifest_records import require_completed_terminal_publication
 from msplatform.execution import stage_reuse as candidate_stage_reuse
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path, verify_candidate_source_closure
@@ -31,9 +32,6 @@ from msplatform.backends.simion.simion_component_pa_plan import compile_componen
 
 
 from msplatform.workflows.oa_candidate.candidate_stage_execution import execute_candidate_stage
-from msplatform.workflows.oa_candidate.store_execution import (
-    declare_science_files, guard_store_manifests, recover_store_stage,
-)
 
 StageExecutor = Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]]
 # A long candidate stage is evidence to inspect, never proof that a healthy
