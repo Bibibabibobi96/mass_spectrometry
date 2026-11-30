@@ -121,7 +121,7 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
                 compile_workflow(request, release)
 
     def test_parent_runner_uses_existing_children_once_and_records_one_receipt(self) -> None:
-        resources = self.project.parents[1] / "backends/simion/resources"
+        resources = self.project.parents[1]
         profile = json.loads((self.project / "config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"][0]
         owner = (self.project.parents[1] / "workflows/oa_focus_component.py").read_text(encoding="utf-8")
         controller = (self.project.parents[1] / "workflows/oa_focus_controller.py").read_text(encoding="utf-8")
@@ -140,7 +140,8 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
         self.assertIn("materialize_focus_runtime", controller)
         for name in ("component_focus_flight_action.ps1", "component_focus_field_contrast_action.ps1",
                      "component_focus_fast_adjust_action.ps1"):
-            action = (resources / name).read_text(encoding="utf-8")
+            owner_directory = "backends/simion/resources" if name == "component_focus_flight_action.ps1" else "workflows/resources"
+            action = (resources / owner_directory / name).read_text(encoding="utf-8")
             self.assertNotIn("New-RunPackage", action)
             self.assertNotIn("Complete-FailedRun", action)
             self.assertNotIn("Write-VerifiedRunManifest", action)

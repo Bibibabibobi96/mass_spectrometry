@@ -56,6 +56,7 @@
 
 组件根拥有器件理论、几何派生和科研配置；`msplatform.workflows.oa_focus_*`拥有聚焦编排与分析，
 `msplatform.backends`拥有SIMION/COMSOL资源，`tests/components/orthogonal_accelerator/`拥有独立回归。
+Fast-Adjust与field-contrast的候选编排脚本归 `workflows/resources/`；实际flight原生脚本仍归SIMION backend。
 共享运行、IOB基础机制、坐标与证据工具归 `msplatform.execution`、`msplatform.io` 和对应 backend；不再使用根 `common/`。
 粒子释放、粒子状态和 FLY2 序列化是共享层职责；本组件只声明源包络与组件验收，不得复制释放器。
 

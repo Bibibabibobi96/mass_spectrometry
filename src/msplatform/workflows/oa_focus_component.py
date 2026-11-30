@@ -10,7 +10,6 @@ from pathlib import Path
 import sys
 from typing import Any, Iterable, Mapping
 
-from msplatform.backends.simion.resources import native_resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import (
     current_managed_native_store,
@@ -131,7 +130,7 @@ def _run_action(context: ExecutionContext, *, artifact_store: ArtifactStore, act
     sources = [Path(path).resolve(strict=True) for path in source_paths]
     records = [file_record(path, 'required_evidence') for path in sources]
     protected = [*sources, *(Path(path).resolve(strict=True) for path in protected_payloads)]
-    script = native_resource_path(_SCRIPTS[action]).resolve(strict=True)
+    script = Path(str(files("msplatform.workflows").joinpath("resources", _SCRIPTS[action]))).resolve(strict=True)
     scope = None
     parent = current_managed_native_store()
     owner = (nullcontext() if parent is not None else

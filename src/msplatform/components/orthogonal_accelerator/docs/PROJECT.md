@@ -1,3 +1,5 @@
+2026-12-01：Fast-Adjust与field-contrast的候选循环／选择脚本归安装后的 `workflows/resources/`；flight原生调用仍归SIMION backend。`oa_focus_component`直接解析所选安装包资源，组件合同同步，无旧路径回退。27项聚焦／注册测试通过，科学边界16/16通过；参数、循环、阈值和失败行为未改，未启动商业native。
+
 ## Installed recorded-focus analysis and bounded adjustment
 
 The historical closed-two-zone recorded analyzer remains `msplatform.workflows.oa_focus_analysis`;

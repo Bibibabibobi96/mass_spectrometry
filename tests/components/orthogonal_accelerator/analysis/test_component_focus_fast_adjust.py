@@ -160,7 +160,7 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         self.assertEqual(candidate["operating_point"]["finite_3d_gain_correction_v"], 25.0)
 
     def test_runner_reuses_existing_pa_and_applies_retention(self) -> None:
-        resources = PROJECT.parents[1] / "backends/simion/resources"
+        resources = PROJECT.parents[1] / "workflows/resources"
         runner = (resources / "component_focus_fast_adjust_action.ps1").read_text(encoding="utf-8")
         self.assertEqual(runner.count("-Module msplatform.workflows.oa_focus_fast_adjust"), 6)
         self.assertNotIn("Push-Location $repoRoot", runner)
@@ -177,7 +177,7 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         self.assertIn("MR runtime receipt is withheld", workflow)
 
     def test_controller_and_contrast_use_installed_resources_and_forward_explicit_roots(self) -> None:
-        resources = PROJECT.parents[1] / "backends/simion/resources"
+        resources = PROJECT.parents[1] / "workflows/resources"
         profile = json.loads((PROJECT / "config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"][0]
         self.assertEqual(profile["steps"][0]["shell"], "python")
         self.assertEqual(profile["steps"][0]["entrypoint"], "src/msplatform/workflows/oa_focus_component.py")

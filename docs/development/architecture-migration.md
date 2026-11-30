@@ -779,6 +779,9 @@ RF专用科学实现已退出公共analysis：`validate_release_construction_gat
 OA确定性粒子源已拆分：通用 .NET Random、采样、ION11 CRLF序列化及独占写入仍归 `particle_release.dotnet_gaussian_box_ion11`；OA验证合同、默认科学参数和CLI迁至 `workflows.oa_tof_design.particle_source`。写入函数显式接收validator，缺validator在创建文件前拒绝；workflow、Candidate、PowerShell及冻结闭包同步，无旧验证／CLI转发。已知SHA、随机draw顺序和源字节不变。
 源／政策 **10/10 PASS（0.297s）**，Store消费者 **8/8 PASS（237.073s）**，Candidate静态源／闭包 **2/2 PASS（20.509s）**；科学边界 **16/16 PASS**。旧PowerShell终态调用已改用当前manifest/publication API，原失败状态和输入哈希断言不变。日志前缀 `oa-particle-source-*`；PowerShell AST、Ruff／diff PASS。`feedfa14→WORKTREE` CLOC 2.10 total／production／tests code **-24／-4／-20**，total／production files +1，unclassified=0，见 `oa-particle-source-cloc.log`。未启动商业native。
 
+OA聚焦的上层候选编排已退出SIMION backend：`component_focus_fast_adjust_action.ps1` 与 `component_focus_field_contrast_action.ps1` 迁至安装包 `workflows/resources/`；`oa_focus_component`经 `importlib.resources.files("msplatform.workflows")` 选择实际资源，组件合同及测试同步。直接处理原生flight的脚本仍归backend；候选循环、选择、参数和失败行为不变。聚焦／注册组合 **27/27 PASS（7.276s，0 skip）**，科学边界 **16/16 PASS**；PowerShell AST、Ruff／diff PASS，日志 `oa-focus-action-owner-02.log`。
+`afde6cb4→WORKTREE` CLOC 2.10 PASS：total code 0、production -1、tests +1，total files不变，unclassified=0；逐语言和过滤口径见 `oa-focus-action-cloc.log`。未启动商业native或完整门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
