@@ -1824,7 +1824,7 @@ end
     native_timeout_terminate_lua = """  local state=single_flight_particle_state[ion_number]
   if state and state.flight_timeout and (terminal_splat==-1 or (state.native_pre_action and state.native_pre_action.splat==-1)) then
     local request=state.age_stop_request
-    single_flight_write_trace(string.format('SFI_AGE_STOP_CONFLICT_V1: ion=%d particle_id=%d preaction_splat=%d callback_instance=%d callback_instrument_time_us=%.17g deadline_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),request.splat,request.instance,request.t,state.age_deadline_us,request.x,request.y,request.z,request.vx,request.vy,request.vz))
+    single_flight_write_trace(string.format('TRACING_AGE_STOP_CONFLICT_V1: ion=%d particle_id=%d preaction_splat=%d callback_instance=%d callback_instrument_time_us=%.17g deadline_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),request.splat,request.instance,request.t,state.age_deadline_us,request.x,request.y,request.z,request.vx,request.vy,request.vz))
     state.other_stop_request={kind='age_limit',sample=request}
     state.flight_timeout=false
   end
@@ -1868,7 +1868,7 @@ end
     native_timeout_terminate_lua = """  local state=single_flight_particle_state[ion_number]
   if state and state.flight_timeout and (terminal_splat==-1 or (state.native_pre_action and state.native_pre_action.splat==-1)) then
     local request=state.age_stop_request
-    single_flight_write_trace(string.format('SFI_AGE_STOP_CONFLICT_V1: ion=%d particle_id=%d preaction_splat=%d callback_instance=%d callback_instrument_time_us=%.17g deadline_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),request.splat,request.instance,request.t,state.age_deadline_us,request.x,request.y,request.z,request.vx,request.vy,request.vz))
+    single_flight_write_trace(string.format('TRACING_AGE_STOP_CONFLICT_V1: ion=%d particle_id=%d preaction_splat=%d callback_instance=%d callback_instrument_time_us=%.17g deadline_instrument_time_us=%.17g x_mm=%.17g y_mm=%.17g z_mm=%.17g vx_mm_per_us=%.17g vy_mm_per_us=%.17g vz_mm_per_us=%.17g',ion_number,single_flight_canonical_particle_id(),request.splat,request.instance,request.t,state.age_deadline_us,request.x,request.y,request.z,request.vx,request.vy,request.vz))
     state.other_stop_request={kind='age_limit',sample=request}
     state.flight_timeout=false
   end
@@ -2634,7 +2634,7 @@ local single_flight_observation_disabled={}
 local single_flight_observation_last_commit={}
 local function single_flight_observation_incomplete(native_id,reason)
   if not single_flight_observation_disabled[native_id] then
-    single_flight_write_trace(string.format('SFI_OBSERVATION_INCOMPLETE_V1: ion=%d particle_id=%d reason=%s',native_id,single_flight_canonical_particle_id(),reason))
+    single_flight_write_trace(string.format('TRACING_OBSERVATION_INCOMPLETE_V1: ion=%d particle_id=%d reason=%s',native_id,single_flight_canonical_particle_id(),reason))
   end
   single_flight_observation_disabled[native_id]=true
   single_flight_observation_pending[native_id]=nil
@@ -2686,9 +2686,9 @@ end
       if same then observation_duplicate=true
       else
         local previous=pending.endpoint
-        single_flight_write_trace(string.format('SFI_EQUAL_TIME_DIAGNOSTIC_V1: ion=%d particle_id=%d phase=previous_observation_stage time_us=%.17g elapsed_us=%.17g x=%.17g y=%.17g z=%.17g vx=%.17g vy=%.17g vz=%.17g instance=%s splat=%s',
+        single_flight_write_trace(string.format('TRACING_EQUAL_TIME_DIAGNOSTIC_V1: ion=%d particle_id=%d phase=previous_observation_stage time_us=%.17g elapsed_us=%.17g x=%.17g y=%.17g z=%.17g vx=%.17g vy=%.17g vz=%.17g instance=%s splat=%s',
           ion_number,single_flight_canonical_particle_id(),previous.t,previous.elapsed,previous.x,previous.y,previous.z,previous.vx,previous.vy,previous.vz,tostring(previous.instance),tostring(previous.splat)))
-        single_flight_write_trace(string.format('SFI_EQUAL_TIME_DIAGNOSTIC_V1: ion=%d particle_id=%d phase=current_other_actions_entry time_us=%.17g elapsed_us=%.17g x=%.17g y=%.17g z=%.17g vx=%.17g vy=%.17g vz=%.17g instance=%s splat=%s',
+        single_flight_write_trace(string.format('TRACING_EQUAL_TIME_DIAGNOSTIC_V1: ion=%d particle_id=%d phase=current_other_actions_entry time_us=%.17g elapsed_us=%.17g x=%.17g y=%.17g z=%.17g vx=%.17g vy=%.17g vz=%.17g instance=%s splat=%s',
           ion_number,single_flight_canonical_particle_id(),native_entry.t,ion_time_of_flight,native_entry.x,native_entry.y,native_entry.z,native_entry.vx,native_entry.vy,native_entry.vz,tostring(native_entry.instance),tostring(native_entry.splat)))
         single_flight_observation_incomplete(ion_number,'equal_time_conflicting_callback')
       end

@@ -18,6 +18,16 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.analysis.native_completion import parse_fly_completed_line
 
 
+def _versioned_event_payload(line: str, *, current: str, historical: str) -> str | None:
+    """Select exactly one current or historical event marker from a log line."""
+    matches = [marker for marker in (current, historical) if marker in line]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("event contains ambiguous current and historical markers")
+    return line.split(matches[0], 1)[1]
+
+
 STATE_PATTERN = re.compile(
     r"TRACE: (?P<event>source_release|single_flight_handoff|accelerator_sidewall_inner_forward|accelerator_axis_forward|pre_pulse_state|accelerator_grid1_forward|accelerator_intermediate2_forward|local_accelerator_exit|accelerator_focus_forward|reflectron_entrance_forward|reflectron_midgrid_forward|reflectron_turning_point|reflectron_exit_return) "
     r"ion=(?P<ion>\d+)(?: particle_id=(?P<particle_id>\d+))? instrument_time_us=(?P<t>[-+0-9.eE]+) "
@@ -365,8 +375,10 @@ def read_native_events(
                 "survival_status": "detected",
             })
             continue
-        if 'SFI_AGE_STOP_CONFLICT_V1:' in line:
-            pairs=re.findall(r"(\w+)=([^\s]+)",line.split('SFI_AGE_STOP_CONFLICT_V1:',1)[1]);fields=dict(pairs)
+        payload = _versioned_event_payload(line, current='TRACING_AGE_STOP_CONFLICT_V1:',
+                                           historical='SFI_AGE_STOP_CONFLICT_V1:')
+        if payload is not None:
+            pairs=re.findall(r"(\w+)=([^\s]+)",payload);fields=dict(pairs)
             numeric={'callback_instrument_time_us','deadline_instrument_time_us'}|{a+'_mm' for a in 'xyz'}|{'v'+a+'_mm_per_us' for a in 'xyz'}
             if len(pairs)!=len(fields) or set(fields)!=numeric|{'ion','particle_id','preaction_splat','callback_instance'}:
                 raise ValueError('age stop conflict fields differ')
@@ -981,8 +993,10 @@ def _collect_tracking_logs(log_paths, *, source_rows: dict, source_provenance: d
     for path,case in zip(logs,cases,strict=True):
         ids=case['expected_particle_ids']
         for number,line in enumerate(path.read_text(encoding='utf-8-sig').splitlines(),1):
-            if 'SFI_OBSERVATION_INCOMPLETE_V1:' not in line:continue
-            pairs=re.findall(r"(\w+)=([^\s]+)",line.split('SFI_OBSERVATION_INCOMPLETE_V1:',1)[1]);fields=dict(pairs)
+            payload = _versioned_event_payload(line, current='TRACING_OBSERVATION_INCOMPLETE_V1:',
+                                               historical='SFI_OBSERVATION_INCOMPLETE_V1:')
+            if payload is None:continue
+            pairs=re.findall(r"(\w+)=([^\s]+)",payload);fields=dict(pairs)
             if len(pairs)!=len(fields) or set(fields)!={'ion','particle_id','reason'}:
                 raise ValueError('observation incomplete fields differ')
             native=int(fields['ion']);pid=int(fields['particle_id'])

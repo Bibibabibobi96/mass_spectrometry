@@ -117,7 +117,7 @@ class ChangedTestSelectionTests(unittest.TestCase):
                             self.assertIn("TEST_FAILURE_IMMEDIATE=", output)
                             self.assertIn("PROJECT_OWNER_PROBE", output)
                         elif project == single:
-                            self.assertIn("SFI_TEST_PARTITION=PASS", output)
+                            self.assertIn("OA_TEST_PARTITION=PASS", output)
                         else:
                             self.assertIn("PROJECT_GATE=PASS", output)
 

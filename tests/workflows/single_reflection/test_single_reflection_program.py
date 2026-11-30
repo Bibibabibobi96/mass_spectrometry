@@ -84,6 +84,17 @@ def field_observation_spec(*, anchor=11, clock='test-clock', source_instance='mu
 
 
 class SingleReflectionProgramTests(unittest.TestCase):
+    def test_versioned_event_reader_accepts_current_and_historical_markers(self):
+        from msplatform.backends.simion.tracking_collection import _versioned_event_payload
+        current = "TRACING_OBSERVATION_INCOMPLETE_V1:"
+        historical = "SFI_OBSERVATION_INCOMPLETE_V1:"
+        for marker in (current, historical):
+            with self.subTest(marker=marker):
+                self.assertEqual(_versioned_event_payload("TRACE: " + marker + " ion=1",
+                    current=current, historical=historical), " ion=1")
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            _versioned_event_payload(current + historical, current=current, historical=historical)
+
     def test_installed_serializers_and_neutral_lua_validator_keep_exact_legacy_protocol(self):
         from msplatform.backends.simion.source import canonical_clock_lua, lua_number, lua_value, render_restart_fly2
         from msplatform.backends.simion.tracking_program import BoundaryContractError, validate_pure_lua_component_source
@@ -1530,7 +1541,7 @@ print('NATIVE_FULL_PROGRAM=PASS')
                 return
             if reconciliation=='age_contact_conflict':
                 self.assertEqual(replay.returncode,0,replay.stdout+replay.stderr)
-                self.assertIn('SFI_AGE_STOP_CONFLICT_V1:',replay.stdout)
+                self.assertIn('TRACING_AGE_STOP_CONFLICT_V1:',replay.stdout)
                 self.assertIn('NATIVE_PREACTION_CONTACT_V1:',replay.stdout)
                 self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
                 self.assertIn('request_kind=age_limit',replay.stdout)
@@ -1549,9 +1560,9 @@ print('NATIVE_FULL_PROGRAM=PASS')
                         self.assertNotIn('TRACE: non_detector_splat ',replay.stdout)
                 if reconciliation=='duplicate':
                     self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
-                    self.assertNotIn('SFI_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
+                    self.assertNotIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
                 if reconciliation=='equal_conflict':
-                    diagnostic=[line.split('SFI_EQUAL_TIME_DIAGNOSTIC_V1:',1)[1].strip() for line in replay.stdout.splitlines() if 'SFI_EQUAL_TIME_DIAGNOSTIC_V1:' in line]
+                    diagnostic=[line.split('TRACING_EQUAL_TIME_DIAGNOSTIC_V1:',1)[1].strip() for line in replay.stdout.splitlines() if 'TRACING_EQUAL_TIME_DIAGNOSTIC_V1:' in line]
                     self.assertEqual(len(diagnostic),2)
                     rows=[dict(field.split('=',1) for field in line.split()) for line in diagnostic]
                     self.assertEqual([row['phase'] for row in rows],['previous_observation_stage','current_other_actions_entry'])
@@ -1561,11 +1572,11 @@ print('NATIVE_FULL_PROGRAM=PASS')
                     for key in ('time_us','elapsed_us','y','z','vx','vy','vz','instance','splat'):
                         self.assertEqual(rows[0][key],rows[1][key],key)
                     self.assertAlmostEqual(float(rows[1]['x'])-float(rows[0]['x']),.1,places=12)
-                    self.assertEqual(replay.stdout.count('SFI_OBSERVATION_INCOMPLETE_V1:'),1)
+                    self.assertEqual(replay.stdout.count('TRACING_OBSERVATION_INCOMPLETE_V1:'),1)
                     self.assertEqual(replay.stdout.count('UNKNOWN_TERMINATION_V1:'),1)
                     self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)
                 if reconciliation in ('equal_conflict','unrecoverable'):
-                    self.assertIn('SFI_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
+                    self.assertIn('TRACING_OBSERVATION_INCOMPLETE_V1:',replay.stdout)
                     self.assertIn('UNKNOWN_TERMINATION_V1:',replay.stdout)
                 if reconciliation=='rollback':
                     self.assertNotIn('PLANE_OBSERVATION_V1:',replay.stdout)

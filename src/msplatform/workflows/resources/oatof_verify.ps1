@@ -85,7 +85,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Coupled longitudinal theory contract gate fail
 if ($LASTEXITCODE -ne 0) { throw 'Static cross-solver geometry gate failed.' }
 }
 if ($PreflightOnly) {
-  'SFI_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
+  'OA_STATIC_PREFLIGHT=PASS PYTHON_TESTS=DEFERRED'
   return
 }
 if (-not $testModules.Count) {
@@ -96,7 +96,7 @@ if (-not $testModules.Count) {
 & $python -m tools.repository.gate_unittest @testModules
 if (-not $? -or $LASTEXITCODE -ne 0) { throw 'Python analysis tests failed.' }
 if ($SelectedTestModules.Count) {
-  "SFI_TEST_PARTITION=PASS PREFLIGHT_PREVALIDATED=$([bool]$PreflightValidated) FULL_PROJECT_GATE=False"
+  "OA_TEST_PARTITION=PASS PREFLIGHT_PREVALIDATED=$([bool]$PreflightValidated) FULL_PROJECT_GATE=False"
   return
 }
 
