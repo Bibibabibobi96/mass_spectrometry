@@ -151,10 +151,10 @@ try{
         with TemporaryDirectory(prefix="mrtof-continuation-normal-") as temporary:
             workspace = Path(temporary)
             selected = self.selected_continuation_source(workspace)
-            entry = selected / "src/msplatform/workflows/mr_design/batch_continuation.py"
+            entry = selected / "src/msplatform/results/mr_batch_continuation.py"
             entry.write_text(entry.read_text(encoding="utf-8").replace(
-                "if args.protection_projection:",
-                "if args.protection_projection:\n        print('SELECTED_CONTINUATION_SOURCE', file=__import__('sys').stderr)",
+                "def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, Any]:",
+                "def continuation_protection_projection(predecessor_run_dir: Path) -> dict[str, Any]:\n    print('SELECTED_CONTINUATION_SOURCE', file=__import__('sys').stderr)",
             ), encoding="utf-8")
             parent = self.continuation_run(workspace)
             result = self.invoke_continuation_protection(selected, parent, workspace)
@@ -166,7 +166,7 @@ try{
         with TemporaryDirectory(prefix="mrtof-continuation-exit-") as temporary:
             workspace = Path(temporary)
             selected = workspace / "installed"
-            entry = selected / "msplatform/workflows/mr_design/batch_continuation.py"
+            entry = selected / "msplatform/results/mr_batch_continuation.py"
             entry.parent.mkdir(parents=True)
             for package in (entry.parents[2], entry.parents[1], entry.parent):
                 (package/"__init__.py").write_text("", encoding="utf-8")
@@ -181,27 +181,29 @@ try{
         with TemporaryDirectory(prefix="mrtof-continuation-source-") as temporary:
             workspace = Path(temporary)
             selected = workspace / "frozen"
-            entry = selected / "src/msplatform/workflows/mr_design/batch_continuation.py"
+            entry = selected / "src/msplatform/results/mr_batch_continuation.py"
             entry.parent.mkdir(parents=True)
             for package in (entry.parents[2], entry.parents[1], entry.parent):
                 (package/"__init__.py").write_text("", encoding="utf-8")
             entry.write_text(
                 "import json,sys\n"
                 "print('CHANGED_SELECTED_SOURCE',file=sys.stderr)\n"
-                "print(json.dumps({'manifests':{},'run_directories':[],'files':[]}))\n",
+                "def continuation_protection_projection(path):\n"
+                "    print('CHANGED_SELECTED_SOURCE',file=sys.stderr)\n"
+                "    return {'manifests':{},'run_directories':[],'files':[]}\n",
                 encoding="utf-8",
             )
             parent = workspace / "predecessor"
             parent.mkdir()
             result = self.invoke_continuation_protection(selected, parent, workspace)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(result.stderr.count("CHANGED_SELECTED_SOURCE"), 2, result.stderr)
+            self.assertEqual(result.stderr.count("CHANGED_SELECTED_SOURCE"), 4, result.stderr)
 
     def test_continuation_projection_rejects_other_package_without_rewriting_parent(self) -> None:
         with TemporaryDirectory(prefix="mrtof-continuation-wrong-source-") as temporary:
             workspace = Path(temporary)
             selected = workspace / "selected"
-            entry = selected / "msplatform/workflows/mr_design/batch_continuation.py"
+            entry = selected / "msplatform/results/mr_batch_continuation.py"
             entry.parent.mkdir(parents=True)
             # Omitting regular-package markers intentionally lets another ordinary
             # installation win discovery; the origin guard must reject it.

@@ -6,22 +6,23 @@ $ErrorActionPreference='Stop'
 function Get-MrtofContinuationProtectionProjection {
   param([string]$Parent,[string]$Python,[string]$RepoRoot)
   $code=@'
-import importlib.machinery,importlib.util,runpy,sys
+import importlib,importlib.machinery,importlib.util,json,sys
 from pathlib import Path
 root=Path(sys.argv[1]).resolve()
 package_root=root/'src' if (root/'src').is_dir() else root
-entry=package_root/'msplatform/workflows/mr_design/batch_continuation.py'
+entry=package_root/'msplatform/results/mr_batch_continuation.py'
 if not entry.is_file():
     raise FileNotFoundError('Selected continuation implementation is missing: '+str(entry))
 sys.path=[str(package_root)]+[value for value in sys.path if value]
 sys.meta_path=[finder for finder in sys.meta_path if finder in (importlib.machinery.BuiltinImporter,importlib.machinery.FrozenImporter,importlib.machinery.PathFinder)]
-spec=importlib.util.find_spec('msplatform.workflows.mr_design.batch_continuation')
+spec=importlib.util.find_spec('msplatform.results.mr_batch_continuation')
 if spec is None or spec.origin is None or Path(spec.origin).resolve()!=entry:
     raise RuntimeError('Continuation implementation escaped its selected code source')
-sys.argv=[spec.name,'--predecessor-run-dir',str(Path(sys.argv[2]).resolve()),'--protection-projection']
 failure=None
 try:
-    runpy.run_module(spec.name,run_name='__main__',alter_sys=True)
+    module=importlib.import_module(spec.name)
+    result=module.continuation_protection_projection(Path(sys.argv[2]).resolve())
+    print(json.dumps(result))
 except BaseException as error:
     failure=error
     raise
