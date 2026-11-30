@@ -268,14 +268,15 @@ def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selec
 
 @contextmanager
 def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_root: Path,
-                            asset_ids: set[str] | None = None):
+                            asset_ids: set[str] | None = None, source_guard=None):
     """Hold a complete trajectory or exact stopped-unit inputs for recovery."""
     manifest = json.loads(Path(manifest_record['path']).read_text(encoding='utf-8-sig'))
     with ExitStack() as stack:
         if manifest.get('status') in {'failed', 'interrupted'}:
             sealed, hold_records = stack.enter_context(guard_stopped_store_evidence(store, manifest_record))
         else:
-            stack.enter_context(guard_native_source({'manifest': manifest_record, 'product_id': 'trajectory'},
+            selected_guard = guard_native_source if source_guard is None else source_guard
+            stack.enter_context(selected_guard({'manifest': manifest_record, 'product_id': 'trajectory'},
                 expected_kind='trajectory_result', expected_artifact_root=raw_root,
                 artifact_store=store, asset_ids=asset_ids))
             sealed = json.loads(Path(manifest_record['path']).read_text(encoding='utf-8-sig'))
@@ -332,7 +333,8 @@ def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_roo
 @contextmanager
 def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                         expected_artifact_root: Path, artifact_store=None,
-                        asset_ids: set[str] | None = None, _retain: bool = True) -> Iterator[OpenedArtifact]:
+                        asset_ids: set[str] | None = None, _retain: bool = True,
+                        _family_guard=None) -> Iterator[OpenedArtifact]:
     """Verify and hold precisely the declared product files until consumption ends.
 
     Store products retain a verified claim. Historical sources are opened
@@ -388,91 +390,35 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                     and stationary_source is None):
                 raise ValueError('COMSOL Store field lacks its source reference')
             borrowed = {}
-            if (family_reference is not None
-                    and product.get('metadata', {}).get('field_representation') == 'producer_owned_dual_cone_fractional_family'):
-                family = stack.enter_context(guard_native_source(family_reference, expected_kind='field_bundle',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
-                for name, record in family.data_records.items():
-                    borrowed[Path(family.data_locations[name]).resolve()] = (
-                        record['bytes'], str(record['sha256']).upper())
-            if family_reference is not None and expected_kind == 'trajectory_result':
-                family = stack.enter_context(guard_native_source(family_reference, expected_kind='field_bundle',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
-                for name, record in family.data_records.items():
-                    borrowed[Path(family.data_locations[name]).resolve()] = (
-                        record['bytes'], str(record['sha256']).upper())
-            if (family_reference is not None and expected_kind != 'trajectory_result'
-                    and product.get('metadata', {}).get('field_representation') != 'producer_owned_dual_cone_fractional_family'):
-                metadata = product.get('metadata', {})
-                if (expected_kind != 'field_bundle' or metadata.get('backend') != 'simion'
-                        or metadata.get('field_representation') not in {
-                            'producer_owned_rf_fractional_family', 'producer_owned_rf_ip_fractional_family',
-                            'producer_owned_oa_fractional_family', 'producer_owned_oa_mirror_empty_surface_family'}):
-                    raise ValueError('RF family producer identity differs')
-                family = stack.enter_context(guard_native_source(family_reference, expected_kind='field_bundle',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
-                original_meta = family.metadata
-                bindings = metadata.get('native_assets')
-                if ('family_producer_reference' in original_meta or not isinstance(bindings, dict)
-                        or not bindings or bindings != original_meta.get('native_assets')
-                        or original_meta.get('backend') != 'simion'
-                        or original_meta.get('field_status') != 'available'
-                        or metadata.get('field_status') != 'available'
-                        or metadata.get('field_representation') != original_meta.get('field_representation')
-                        or metadata.get('spatial_identity') != original_meta.get('spatial_identity')):
-                    raise ValueError('RF family producer closure differs')
-                keys = {'field_native_receipts'}
-                mirror = metadata.get('field_representation') == 'producer_owned_oa_mirror_empty_surface_family'
-                for row in bindings.values():
-                    if (not isinstance(row, dict) or set(row) != ({'carrier', 'family', 'surface_witnesses', 'surface_state'} if mirror else {'carrier', 'family', 'surface_witnesses'})
-                            or not isinstance(row['family'], list) or not row['family']
-                            or any(not isinstance(key, str) or not key for key in row['family'])
-                            or not isinstance(row['carrier'], str) or row['carrier'] not in row['family']
-                            or not isinstance(row['surface_witnesses'], str)
-                            or (mirror and (not isinstance(row['surface_state'], str) or not row['surface_state']))):
-                        raise ValueError('RF family member binding differs')
-                    keys.update(row['family'])
-                    keys.add(row['surface_witnesses'])
-                    if mirror:
-                        keys.add(row['surface_state'])
-                for key in keys:
-                    record = product.get('data', {}).get(key)
-                    original = family.data_records.get(key)
-                    if record != original:
-                        raise ValueError('RF borrowed family record differs from original producer')
-                    borrowed[Path(family.data_locations[key]).resolve()] = (record['bytes'], str(record['sha256']).upper())
-                receipts = json.loads(family.data_path('field_native_receipts').read_text(encoding='utf-8'))
-                expected = {'refine_' + name for name in bindings}
-                if (not isinstance(receipts, list) or len(receipts) != len(expected)
-                        or {row.get('operation_id') for row in receipts if isinstance(row, dict)} != expected
-                        or any(not isinstance(row, dict) or row.get('observation', {}).get('exit_confirmed') is not True
-                            or row['observation'].get('returncode') != 0
-                            or type(row['observation'].get('process_id')) is not int or row['observation']['process_id'] <= 0
-                            or type(row['observation'].get('process_started_at_utc_ticks')) is not int
-                            or row['observation']['process_started_at_utc_ticks'] <= 0 for row in receipts)):
-                    raise ValueError('RF original family lacks successful Refine receipts')
+            if family_reference is not None:
+                if _family_guard is None:
+                    raise ValueError('family producer requires its backend-specific source guard')
+                family_records = stack.enter_context(_family_guard(reference=family_reference,
+                    product=product, expected_kind=expected_kind, expected_artifact_root=expected_artifact_root,
+                    store=store, collected=collected))
+                borrowed.update(family_records)
             if operating_reference is not None:
                 producer = stack.enter_context(guard_native_source(operating_reference, expected_kind='field_bundle',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 borrowed.update({Path(producer.data_locations[name]).resolve(): (record['bytes'], str(record['sha256']).upper())
                                  for name, record in producer.data_records.items()})
             if collision_reference is not None:
                 if expected_kind != 'field_bundle':
                     raise ValueError('collision producer is only valid for a field bundle')
                 producer = stack.enter_context(guard_native_source(collision_reference, expected_kind='field_bundle',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 borrowed.update({Path(producer.data_locations[name]).resolve(): (record['bytes'], str(record['sha256']).upper())
                                  for name, record in producer.data_records.items()})
             if origin_reference is not None:
                 origin = stack.enter_context(guard_native_source(origin_reference, expected_kind="field_bundle",
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 borrowed = {Path(origin.data_locations[name]).resolve(): (record["bytes"], str(record["sha256"]).upper())
                             for name, record in origin.data_records.items()}
             if geometry_reference is not None:
                 if expected_kind != 'prepared_model':
                     raise ValueError('geometry source is only valid for a prepared model')
                 geometry = stack.enter_context(guard_native_source(geometry_reference, expected_kind='geometry_artifact',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 geometry_manifest = geometry.reference['manifest']
                 borrowed[geometry.manifest_location.resolve()] = (geometry_manifest['bytes'], str(geometry_manifest['sha256']).upper())
             if scalar_original is not None:
@@ -480,7 +426,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                         or product.get('metadata', {}).get('derivation') != 'offline_from_published_raw_samples'):
                     raise ValueError('original scalar samples identity differs')
                 original = stack.enter_context(guard_native_source(scalar_original, expected_kind='scalar_field_samples',
-                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=expected_artifact_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 borrowed.update({Path(original.data_locations[name]).resolve(): (record['bytes'], str(record['sha256']).upper())
                                  for name, record in original.data_records.items()})
             elif (expected_kind == 'scalar_field_samples' and product.get('metadata', {}).get('backend') == 'comsol'
@@ -491,7 +437,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                     product_id = 'solution'
                 field = stack.enter_context(guard_native_source({'manifest': field_record, 'product_id': product_id},
                     expected_kind='field_solution', expected_artifact_root=expected_artifact_root,
-                    artifact_store=store, asset_ids=collected, _retain=False))
+                    artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 field_manifest_record = field.reference['manifest']
                 borrowed[field.manifest_location.resolve()] = (field_manifest_record['bytes'], str(field_manifest_record['sha256']).upper())
             stationary_origin = None
@@ -502,7 +448,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                     raise ValueError('stationary source identity differs')
                 stationary_origin = stack.enter_context(guard_native_source(stationary_source['reference'],
                     expected_kind=stationary_source['kind'], expected_artifact_root=expected_artifact_root,
-                    artifact_store=store, asset_ids=collected, _retain=False))
+                    artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
                 stationary_manifest = stationary_origin.reference['manifest']
                 borrowed[stationary_origin.manifest_location.resolve()] = (stationary_manifest['bytes'], str(stationary_manifest['sha256']).upper())
             if failed_source is not None:
@@ -608,7 +554,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
             if artifact.metadata.get('derivation') != 'offline_from_published_raw_samples':
                 raise ValueError('original scalar samples identity differs')
             original = stack.enter_context(guard_native_source(artifact.metadata['original_samples_reference'],
-                expected_kind='scalar_field_samples', expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False))
+                expected_kind='scalar_field_samples', expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
             validate_original_sample_source(artifact, original)
         if artifact.metadata.get('backend') == 'comsol':
             scope_name = artifact.metadata.get('scope')
@@ -616,12 +562,12 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                 linked = artifact.metadata.get('geometry_source_reference') or {
                     'manifest': artifact.data_records.get('geometry_manifest'), 'product_id': 'geometry'}
                 stack.enter_context(guard_native_source(linked, expected_kind='geometry_artifact',
-                    expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
             elif (expected_kind == 'field_solution' and scope_name == 'single_stationary_workpoint'
                     and artifact.data_records.get('prepared_manifest') is not None):
                 linked = {'manifest': artifact.data_records['prepared_manifest'], 'product_id': 'model'}
                 stack.enter_context(guard_native_source(linked, expected_kind='prepared_model',
-                    expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False))
+                    expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
         if asset_ids is not None:
             asset_ids.update(collected)
         if retain:

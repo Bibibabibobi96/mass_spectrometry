@@ -122,8 +122,8 @@ def _protect_model_geometry(session, geometry, *, required_paths=()):
     scope = current_managed_native_store()
     if scope is None:
         raise ValueError('model geometry requires the managed native Store scope')
-    from msplatform.execution.native_source_guard import guard_native_source
-    guarded = scope['lifetime'].enter_context(guard_native_source(geometry.reference,
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    guarded = scope['lifetime'].enter_context(guard_simion_native_source(geometry.reference,
         expected_kind='geometry_artifact', expected_artifact_root=session.context.workspace / 'artifacts',
         artifact_store=scope['store']))
     bound = {Path(path).resolve() for path in guarded.data_locations.values()}

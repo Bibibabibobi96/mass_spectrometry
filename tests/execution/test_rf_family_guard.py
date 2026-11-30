@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from msplatform.execution.manifest_publication import build_run_manifest
+from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
@@ -46,7 +47,7 @@ class RfFamilyGuardTests(unittest.TestCase):
                 selected={'manifest':file_record(manifest),'product_id':'fields'}
                 seal()
             producer_path=original.manifest_location
-            with guard_native_source(selected,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
+            with guard_simion_native_source(selected,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
                 store.collect(10**8)
                 self.assertTrue(producer_path.is_file())
                 with self.assertRaises(PermissionError): original.data_path(next(iter(keys))).unlink()
@@ -64,9 +65,16 @@ class RfFamilyGuardTests(unittest.TestCase):
                 bad_reference={'manifest':file_record(bad_manifest),'product_id':'fields'}
                 seal()
             with self.assertRaisesRegex(ValueError,'producer closure differs'):
-                with guard_native_source(bad_reference,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
+                with guard_simion_native_source(bad_reference,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
                     self.fail('wrong family binding accepted')
+            from contextlib import nullcontext
+            from unittest.mock import patch
+            with (patch.object(store, 'claim_verified', return_value=nullcontext(bad_run.parent.parent)),
+                    patch('msplatform.execution.native_source_guard.shared_process_file_lock', return_value=nullcontext())):
+                with self.assertRaisesRegex(ValueError, 'backend-specific source guard'):
+                    with guard_native_source(bad_reference,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
+                        self.fail('generic guard accepted a SIMION family')
             original.data_path(next(iter(keys))).write_bytes(b'tampered')
             with self.assertRaises((OSError,ValueError)):
-                with guard_native_source(selected,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
+                with guard_simion_native_source(selected,expected_kind='field_bundle',expected_artifact_root=root/'study'/'artifacts',artifact_store=store):
                     self.fail('damaged borrowed source accepted')

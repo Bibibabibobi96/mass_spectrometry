@@ -9,7 +9,7 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.execution.native_source_guard import guard_native_source
+from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, verify_record
@@ -117,7 +117,7 @@ def prepare_grounded_runtime_fields(fields, *, context, artifact_store=None):
     reference = fields.reference if isinstance(fields, OpenedArtifact) else copy.deepcopy(fields)
     with ExitStack() as stack:
         source_assets = set()
-        stack.enter_context(guard_native_source(reference, expected_kind='field_bundle',
+        stack.enter_context(guard_simion_native_source(reference, expected_kind='field_bundle',
             expected_artifact_root=context.workspace/'artifacts', artifact_store=store, asset_ids=source_assets))
         source, model, _ = _admit(reference)
         actual_tool = file_record(context.tools['simion'], 'required_evidence')

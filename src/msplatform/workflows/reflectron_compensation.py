@@ -176,7 +176,7 @@ def prepare_compensated_author(recipe_path: str | Path, samples: Any, *, instanc
                                artifact_store: Any) -> dict[str, Any]:
     """Bind an authenticated axis fit to its exact original recipe and new author."""
     from msplatform.backends.simion.reflectron_response_binding import fit_sampled_axis
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.workflows.native_tracing import compile_simion_model
 
@@ -187,7 +187,7 @@ def prepare_compensated_author(recipe_path: str | Path, samples: Any, *, instanc
     original = load_recipe(recipe_path).to_dict()
     model = compile_simion_model(original)
     expected_id = model.document['model_identity_sha256']
-    with guard_native_source(samples.reference, expected_kind='axis_response_samples',
+    with guard_simion_native_source(samples.reference, expected_kind='axis_response_samples',
                              expected_artifact_root=context.workspace / 'artifacts',
                              artifact_store=artifact_store) as protected:
         from msplatform.io.file_identity import canonical_json_sha256

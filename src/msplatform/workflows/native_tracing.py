@@ -165,7 +165,7 @@ def _preflight_sds(recipe, instrument, *, context, artifact_store):
     """Compile SDS authoring and admit the actual CFD source when a context is supplied."""
     from msplatform.backends.simion.dual_cone_transport import admit_sds_gas_field
     from msplatform.recipes.dual_cone import sds_environment_bytes
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 
     plan = compile_sds_inputs(recipe, instrument)
     closure = recipe["resource_snapshots"]["sds"]
@@ -173,7 +173,7 @@ def _preflight_sds(recipe, instrument, *, context, artifact_store):
     source_status = "not_checked_without_context"
     if context is not None:
         reference = closure["sds_gas_field"]["reference"]
-        with guard_native_source(reference, expected_kind="gas_field",
+        with guard_simion_native_source(reference, expected_kind="gas_field",
                 expected_artifact_root=context.workspace / "artifacts", artifact_store=artifact_store) as gas:
             admit_sds_gas_field(gas.reference,
                 environment_bytes=sds_environment_bytes(closure, recipe["gas_environment"]["sha256"]),
@@ -370,7 +370,7 @@ def _guard_compensation_sources(recipe, *, stack, context, artifact_store, compe
         raise ValueError("compensation provenance requires an execution workspace and ArtifactStore for source validation")
     from msplatform.backends.simion.artifacts import CompiledPreparedModel
     from msplatform.backends.simion.reflectron_response_binding import fit_sampled_axis, plan_compensated_reflectron
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     provenance = json.loads(base64.b64decode(snapshot["bytes_base64"]))
     original = validate_recipe(provenance["original_resolved_recipe"])
     if original["recipe_id"] != provenance["original_recipe_id"]:
@@ -379,9 +379,9 @@ def _guard_compensation_sources(recipe, *, stack, context, artifact_store, compe
     if original_model.document["model_identity_sha256"] != provenance["original_model_identity_sha256"]:
         raise ValueError("compensation original model identity differs")
     source_asset_ids = set()
-    axis = stack.enter_context(guard_native_source(provenance["axis_samples_reference"], expected_kind="axis_response_samples",
+    axis = stack.enter_context(guard_simion_native_source(provenance["axis_samples_reference"], expected_kind="axis_response_samples",
         expected_artifact_root=context.workspace / "artifacts", artifact_store=artifact_store, asset_ids=source_asset_ids))
-    field = stack.enter_context(guard_native_source(provenance["original_field_reference"], expected_kind="field_bundle",
+    field = stack.enter_context(guard_simion_native_source(provenance["original_field_reference"], expected_kind="field_bundle",
         expected_artifact_root=context.workspace / "artifacts", artifact_store=artifact_store, asset_ids=source_asset_ids))
     stored_model = CompiledPreparedModel(field.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     if stored_model.document != original_model.document:
@@ -516,9 +516,9 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
         if 'reference' in recipe['field_source']:
             if context is None:
                 raise ValueError('explicit SIMION field reference requires an execution workspace for owner validation')
-            from msplatform.execution.native_source_guard import guard_native_source
+            from msplatform.backends.simion.native_source_guard import guard_simion_native_source
             recipe, frozen = _validated_simion_field_reference(recipe)
-            selected_field = stack.enter_context(guard_native_source(frozen['reference'], expected_kind='field_bundle',
+            selected_field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                              expected_artifact_root=context.workspace/'artifacts', artifact_store=artifact_store))
             _admit_simion_field_reference(recipe, expected_model=model, field_numerics=study['numerics']['fields'], artifact=selected_field)
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="msplatform-preflight-"))
@@ -623,12 +623,12 @@ def _native_owner_evidence(store, artifact):
 def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, calls, account, detector_required=True):
     """Verify a tiny cached reference against its real owner before reuse."""
     cached = stack.enter_context(store.claim_key(key))
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     if cached is not None:
         asset_id, path = cached
         try:
             reference = json.loads((path / "reference.json").read_text(encoding="utf-8"))
-            artifact = stack.enter_context(guard_native_source(reference, expected_kind=kind,
+            artifact = stack.enter_context(guard_simion_native_source(reference, expected_kind=kind,
                                                                expected_artifact_root=raw_root, artifact_store=store))
             if not _complete_trajectory(artifact, detector_required=detector_required):
                 artifact = None
@@ -643,7 +643,7 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
     from msplatform.execution.owner import managed_native_store
     with managed_native_store(store, task_key=key, lifetime=stack, account=account):
         artifact = produce()
-    artifact = stack.enter_context(guard_native_source(artifact.reference, expected_kind=kind,
+    artifact = stack.enter_context(guard_simion_native_source(artifact.reference, expected_kind=kind,
                                                        expected_artifact_root=raw_root, artifact_store=store))
     if not _complete_trajectory(artifact, detector_required=detector_required):
         return artifact, {"asset_id": None, "task_key": key, "reused": False,
@@ -739,7 +739,7 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
     """Publish one original-birth SDS run through the existing managed stage owners."""
     from msplatform.backends import simion
     from msplatform.execution.native_artifact_controls import protect_native_controls
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from .native_evidence import summarize_native_workers
 
     account = _growth_accountant(store, reservation, budget, work)
@@ -766,7 +766,7 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
     claims, calls = [], []
     with ExitStack() as stack:
         source_assets = set()
-        gas = stack.enter_context(guard_native_source(inputs["gas_field_reference"], expected_kind="gas_field",
+        gas = stack.enter_context(guard_simion_native_source(inputs["gas_field_reference"], expected_kind="gas_field",
             expected_artifact_root=context.workspace / "artifacts", artifact_store=store, asset_ids=source_assets))
         frozen = store.new_work()
         _write(frozen / "input.json", recipe)
@@ -873,8 +873,10 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         if recovery is not None:
             recovery_assets = set()
             from msplatform.execution.native_source_guard import guard_tracing_recovery
+            from msplatform.backends.simion.native_source_guard import guard_simion_native_source
             stack.enter_context(guard_tracing_recovery(store, recovery,
-                raw_root=context.workspace / "artifacts", asset_ids=recovery_assets))
+                raw_root=context.workspace / "artifacts", asset_ids=recovery_assets,
+                source_guard=guard_simion_native_source))
             required_assets.extend(sorted(recovery_assets))
         if "compensation_provenance.json" in recipe["resource_snapshots"]:
             compensation = _guard_compensation_sources(recipe, stack=stack, context=context, artifact_store=store,
@@ -925,9 +927,9 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
 
         field_implementation = {key: value for key, value in implementation.items() if key != "workflow"}
         if not comsol and 'reference' in recipe['field_source']:
-            from msplatform.execution.native_source_guard import guard_native_source
+            from msplatform.backends.simion.native_source_guard import guard_simion_native_source
             recipe, frozen = _validated_simion_field_reference(recipe)
-            field = stack.enter_context(guard_native_source(frozen['reference'], expected_kind='field_bundle',
+            field = stack.enter_context(guard_simion_native_source(frozen['reference'], expected_kind='field_bundle',
                                                            expected_artifact_root=context.workspace/'artifacts', artifact_store=store))
             requested_model = compile_simion_model(recipe)
             field = _admit_simion_field_reference(recipe, expected_model=requested_model,

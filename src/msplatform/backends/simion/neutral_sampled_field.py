@@ -108,7 +108,7 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
 def protect_neutral_records(session, products, records):
     """Hold only records bound to the actual authenticated source products."""
     from msplatform.execution.owner import current_managed_native_store
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.io.file_identity import guarded_file_identity
     from .model_execution import _protected_source
 
@@ -126,7 +126,7 @@ def protect_neutral_records(session, products, records):
             continue
         manifest = _read(path)
         kind = manifest['products'][reference['product_id']]['kind']
-        scope['lifetime'].enter_context(guard_native_source(reference, expected_kind=kind,
+        scope['lifetime'].enter_context(guard_simion_native_source(reference, expected_kind=kind,
             expected_artifact_root=session.context.workspace / 'artifacts', artifact_store=scope['store']))
         manifests[key] = manifest
     bound = {}

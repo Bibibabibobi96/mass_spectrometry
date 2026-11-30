@@ -755,6 +755,10 @@ MR backend 的保护投影已改为直接调用既有 `results.mr_batch_continua
 
 冻结PA producer交接读取器已从 `workflows.oa_candidate.prepare_candidate_run.load_pa_producer_handoffs` 迁至 `results.pa_producer_handoffs`，SIMION运行时构建器直接消费results owner，Candidate只保留plan/freeze编排；旧函数无alias或转发。真实Store／租约、PA完成与篡改负例组合 **8/8 PASS（164.731s，0 skip）**，日志 `pa-producer-handoffs-owner.log`；PowerShell AST、Ruff和diff PASS。`825a6479→WORKTREE` CLOC 2.10 total／production／tests code +6／+5／+1，total／production files +1，unclassified=0，逐语言与完整过滤口径见 `pa-producer-handoffs-cloc.log`。未启动商业native，完整门禁与双安装仍未执行。
 
+SIMION producer-owned family闭包已从 `execution.native_source_guard` 迁至 `backends.simion.native_source_guard.guard_simion_native_source`：backend持有producer、核对成员／surface witness／Refine收据，公共execution仅接收显式family/source guard回调且不导入backend。SIMION生产消费者及三个恢复入口均显式选择新guard；通用历史来源和COMSOL链保持原公共入口。三个旧 `simion.track` 测试patch改指现行 `trace_particles`，没有恢复旧API。
+迁移中helper提前释放句柄和两个局部导入遗漏由真实正例／静态检查捕获并修复，原失败日志保留。最终50个唯一测试均取得PASS：guard／恢复当前组合16项（58.230s）、含中性场景长组17项（632.550s）、field-action 1项（345.142s）、双锥18项（96.128s）、补偿1项（134.133s）及公开recorded-birth／field-reference组合中其余13项；补偿组合曾有一次宿主回执权限错误，单独复验未复现且未记为源码修复。日志前缀 `simion-family-guard-*`；受影响依赖边界、Ruff、diff和321文档结构PASS，完整科学边界套件仍有16条既有其他模块诊断。
+`63ef7c13→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+53／+38／+15**，total／production Python files +1，unclassified=0；逐语言与完整过滤口径见 `simion-family-guard-cloc-final-02.log`。未启动商业native，完整Repository和最终双安装仍未执行。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

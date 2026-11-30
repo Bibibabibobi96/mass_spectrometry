@@ -622,7 +622,7 @@ def _run(context, action, ids, implementation, arguments, sources, kind, artifac
     from functools import partial
     from uuid import uuid4
     from msplatform.backends.simion import native_completion
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record
@@ -646,7 +646,7 @@ def _run(context, action, ids, implementation, arguments, sources, kind, artifac
         source_assets = set()
         for source in sources:
             stack.enter_context(
-                guard_native_source(
+                guard_simion_native_source(
                     source.reference,
                     expected_kind=source.kind,
                     expected_artifact_root=context.workspace / "artifacts",

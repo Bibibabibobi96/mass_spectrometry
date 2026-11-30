@@ -27,7 +27,7 @@ from msplatform.execution.capacity_policy import load_capacity_policy as _capaci
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.native_source_guard import guard_native_source
+from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.payload_inputs import materialize_payloads
 from msplatform.execution.resources import resource_path
@@ -161,7 +161,7 @@ class FieldActionTests(unittest.TestCase):
                         manifest_extra_fields={'products':{'fields':dict(schema_version=1, kind='field_bundle',
                             status='complete', metadata=metadata, data=records)}})
                 required_assets = set()
-                with guard_native_source(source_reference, expected_kind='field_bundle',
+                with guard_simion_native_source(source_reference, expected_kind='field_bundle',
                         expected_artifact_root=context.workspace/'artifacts', artifact_store=store,
                         asset_ids=required_assets):
                     with owner.standalone_native_store(store, task_key='inert-legacy-field-source',
@@ -229,10 +229,10 @@ class FieldActionTests(unittest.TestCase):
                         references.append(dict(manifest_record=reuse_reference['manifest']))
                     required_assets = set()
                     with ExitStack() as source_guards:
-                        source_guards.enter_context(guard_native_source(model_ref, expected_kind='prepared_model',
+                        source_guards.enter_context(guard_simion_native_source(model_ref, expected_kind='prepared_model',
                             expected_artifact_root=context.workspace/'artifacts', artifact_store=store, asset_ids=required_assets))
                         if reuse_reference is not None:
-                            source_guards.enter_context(guard_native_source(reuse_reference, expected_kind='field_bundle',
+                            source_guards.enter_context(guard_simion_native_source(reuse_reference, expected_kind='field_bundle',
                                 expected_artifact_root=context.workspace/'artifacts', artifact_store=store, asset_ids=required_assets))
                         with owner.standalone_native_store(store, task_key='inert-field-action:'+case,
                                 budget=base['committed_new_bytes'], required_assets=tuple(sorted(required_assets))):

@@ -175,8 +175,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
     selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))
     for guard in tracing_guards:self.assertTrue(selected_paths <= guard)
-    from msplatform.execution.native_source_guard import guard_native_source
-    with guard_native_source(field.reference, expected_kind='field_bundle',
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    with guard_simion_native_source(field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
      self.assertEqual(held.reference,field.reference)
     # The public owner chain accepts the same schedule in instance-keyed form.
@@ -192,6 +192,6 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      keyed_trajectory=operations.trace_particles(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
      keyed_collection=json.loads(keyed_trajectory.data_path('collection').read_text(encoding='utf8'))
      self.assertEqual([r['particle_id'] for r in keyed_collection['native_terminals']],[7,91])
-    with guard_native_source(keyed_field.reference, expected_kind='field_bundle',
+    with guard_simion_native_source(keyed_field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
      self.assertEqual(held.reference,keyed_field.reference)

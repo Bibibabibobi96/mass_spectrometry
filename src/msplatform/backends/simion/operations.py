@@ -86,7 +86,8 @@ def _scalar_binding_sources(binding):
 @contextmanager
 def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None):
     from contextlib import ExitStack, nullcontext
-    from msplatform.execution.native_source_guard import guard_native_source, guard_tracing_recovery
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    from msplatform.execution.native_source_guard import guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
     from msplatform.io.file_identity import guarded_file_identity
 
@@ -99,14 +100,14 @@ def _native_store_scope(context, artifact_store, *, task_key, budget, sources=()
     with ExitStack() as stack:
         assets = set()
         for reference, kind in sources:
-            stack.enter_context(guard_native_source(_artifact_reference(reference), expected_kind=kind,
+            stack.enter_context(guard_simion_native_source(_artifact_reference(reference), expected_kind=kind,
                 expected_artifact_root=context.workspace / 'artifacts', artifact_store=store, asset_ids=assets))
         for record in records:
             stack.enter_context(guarded_file_identity(Path(record['path']), expected_bytes=record['bytes'],
                 expected_sha256=record['sha256']))
         if recovery is not None:
             stack.enter_context(guard_tracing_recovery(store, recovery,
-                raw_root=context.workspace / 'artifacts', asset_ids=assets))
+                raw_root=context.workspace / 'artifacts', asset_ids=assets, source_guard=guard_simion_native_source))
         scope = (standalone_native_store(store, task_key=task_key, budget=budget,
                     required_assets=tuple(sorted(assets))) if parent is None else nullcontext())
         with scope:
@@ -357,7 +358,7 @@ def solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mapping
             or reuse_fields is not None or scalar_field_basis is not None or reuse_collision_geometry is not None):
         raise ContractError('compensated basis requires an explicit reference, fit and regularization without other reuse')
     from contextlib import ExitStack
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     from msplatform.results.artifacts import OpenedArtifact
     parent = current_managed_native_store()
@@ -376,9 +377,9 @@ def solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mapping
     basis = dict(compensated_basis, reference=copy.deepcopy(original))
     root = context.workspace / 'artifacts'
     with ExitStack() as stack:
-        protected_model = stack.enter_context(guard_native_source(reference, expected_kind='prepared_model',
+        protected_model = stack.enter_context(guard_simion_native_source(reference, expected_kind='prepared_model',
             expected_artifact_root=root, artifact_store=store))
-        stack.enter_context(guard_native_source(original, expected_kind='field_bundle',
+        stack.enter_context(guard_simion_native_source(original, expected_kind='field_bundle',
             expected_artifact_root=root, artifact_store=store))
         return _solve_fields(protected_model, numerics=numerics, context=context, compensated_basis=basis,
             artifact_store=store)
@@ -689,7 +690,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
     discovery = observations.get('pulse_discovery') if isinstance(observations, Mapping) else None
     if not isinstance(discovery, Mapping) or discovery.get('phase') != 'selected':
         return _track(fields, particles, **options)
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     parent = current_managed_native_store()
     if parent is None and artifact_store is None:
@@ -698,7 +699,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
     if parent is not None and parent['store'] is not store:
         raise ContractError('selected discovery must use the parent Store')
     with ExitStack() as stack:
-        stack.enter_context(guard_native_source(discovery.get('pilot'), expected_kind='trajectory_result',
+        stack.enter_context(guard_simion_native_source(discovery.get('pilot'), expected_kind='trajectory_result',
             expected_artifact_root=context.workspace / 'artifacts', artifact_store=store))
         return _track(fields, particles, **dict(options, artifact_store=store))
 

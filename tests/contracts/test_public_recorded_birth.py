@@ -88,7 +88,7 @@ class PublicRecordedBirthTests(unittest.TestCase):
                  patch('msplatform.execution.native_artifact_controls.protect_native_controls',protect), \
                  patch('msplatform.workflows.native_tracing._native_reference',side_effect=reference), \
                  patch('msplatform.backends.simion.grounded_runtime.prepare_grounded_runtime_fields',return_value=selected), \
-                 patch('msplatform.backends.simion.track',side_effect=track) as fly:
+                 patch('msplatform.backends.simion.trace_particles',side_effect=track) as fly:
                 output=run_recipe(author,artifact_root=root/'store',context=context,reserve_bytes=100_000_000)
                 fly.assert_called_once()
                 text = author.read_text(encoding='utf8').replace('[gas_environment]',

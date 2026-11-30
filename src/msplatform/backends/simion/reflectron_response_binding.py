@@ -138,7 +138,7 @@ def sample_response_axis(
     from functools import partial
     from uuid import uuid4
     from msplatform.execution.completion import no_particle_batch_completion_api
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import run_managed_stage, standalone_native_store
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.execution.stage_policy import read_stage_policy
@@ -154,7 +154,7 @@ def sample_response_axis(
     stage, authority = read_stage_policy(context, "sample_reflectron_responses", required_roles=("required_evidence",))
     exporter = native_resource_path("export_axis_basis.lua")
     raw_root = (context.workspace / "artifacts").resolve()
-    with guard_native_source(field.reference, expected_kind="field_bundle",
+    with guard_simion_native_source(field.reference, expected_kind="field_bundle",
                              expected_artifact_root=raw_root, artifact_store=artifact_store) as protected:
         binding = compile_response_fit(protected, expected_model=expected_model,
             expected_downstream_identity=expected_downstream_identity, expected_grid=expected_grid,

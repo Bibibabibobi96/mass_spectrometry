@@ -32,8 +32,8 @@ def _protect_field_source(session, artifact, *, required_paths):
     scope = current_managed_native_store()
     if scope is None:
         return _protected_source(session, artifact.reference['manifest'], required_paths=required_paths)
-    from msplatform.execution.native_source_guard import guard_native_source
-    guarded = scope['lifetime'].enter_context(guard_native_source(artifact.reference,
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    guarded = scope['lifetime'].enter_context(guard_simion_native_source(artifact.reference,
         expected_kind=artifact.kind, expected_artifact_root=session.context.workspace / 'artifacts',
         artifact_store=scope['store']))
     bound = {Path(path).resolve() for path in guarded.data_locations.values()}

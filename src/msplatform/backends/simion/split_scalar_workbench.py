@@ -201,7 +201,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage, standalone_native_store
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record
@@ -226,14 +226,14 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
     root = context.workspace / "artifacts"
     source_assets = set()
     with ExitStack() as stack:
-        guarded = stack.enter_context(guard_native_source(reference, expected_kind="field_bundle",
+        guarded = stack.enter_context(guard_simion_native_source(reference, expected_kind="field_bundle",
             expected_artifact_root=root, artifact_store=store, asset_ids=source_assets))
         if guarded.metadata.get("ground_representation") != "analytic_zero_on_native_geometry":
             raise ValueError("split scalar world requires derived analytic ground")
         origin_reference = guarded.metadata.get("ground_source_reference")
         if not isinstance(origin_reference, Mapping):
             raise ValueError("split scalar world requires its original ground producer")
-        stack.enter_context(guard_native_source(origin_reference, expected_kind="field_bundle",
+        stack.enter_context(guard_simion_native_source(origin_reference, expected_kind="field_bundle",
             expected_artifact_root=root, artifact_store=store, asset_ids=source_assets))
         # Scalar product and geometry guards precede scalar admission.  Their
         # own referenced solutions are acquired and rechecked immediately after.
@@ -241,7 +241,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
         initial += [(value, "scalar_field_samples") for value in scalar_field_basis["samples"].values()]
         for ref, kind in initial:
             ref = ref.reference if isinstance(ref, OpenedArtifact) else ref
-            stack.enter_context(guard_native_source(ref, expected_kind=kind, expected_artifact_root=root,
+            stack.enter_context(guard_simion_native_source(ref, expected_kind=kind, expected_artifact_root=root,
                 artifact_store=store, asset_ids=source_assets))
         source, model, binding, carriers = _admit_world(reference, scalar_field_basis)
         request = binding["geometry_execution_request"]
@@ -250,7 +250,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
         refs = _basis_references(binding)
         original_owners = {}
         for ref, kind in refs:
-            guarded_ref = stack.enter_context(guard_native_source(ref, expected_kind=kind, expected_artifact_root=root,
+            guarded_ref = stack.enter_context(guard_simion_native_source(ref, expected_kind=kind, expected_artifact_root=root,
                 artifact_store=store, asset_ids=source_assets))
             if kind == 'field_solution':
                 for record in _basis_original_owner_refs(guarded_ref):

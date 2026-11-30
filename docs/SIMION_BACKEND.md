@@ -249,6 +249,9 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 [`pa_family_cache.py`](../src/msplatform/backends/simion/pa_family_cache.py)提供完整静电PA-family的内容寻址复用：调用方必须给出完整的
 数值身份与精确文件清单。family可以只有一份工作PA，沿同一事务、owner和generation协议发布；
+带有`family_producer_reference`的SIMION产品统一经`backends.simion.native_source_guard.guard_simion_native_source`
+消费；该backend guard持有原producer并校验family成员、surface witness和Refine收据。公共
+`execution.native_source_guard.guard_native_source`只负责通用来源保护，不识别SIMION专用representation，也不导入backend。
 ### Store PA family schema 3
 
 新的显式Store缓存使用`simion-pa-family-v1:<slot>`键，slot同时绑定完整科学cache key和排序后的独立成员名集合。

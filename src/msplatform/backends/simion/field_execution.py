@@ -176,7 +176,7 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
                    compensated_basis: Mapping | None = None) -> dict[str, Any]:
     """Hold each actual source owner while the existing field action consumes it."""
     from contextlib import ExitStack
-    from msplatform.execution.native_source_guard import guard_native_source
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.execution.owner import current_managed_native_store
     if not callable(materialize_geometry) or materializer_record is None:
         raise ValueError('field execution requires the unique admitted payload materializer')
@@ -197,11 +197,11 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
         raise ValueError('field execution requires the managed native Store scope')
     with ExitStack() as stack:
         root = session.context.workspace / 'artifacts'
-        options['model_reference'] = stack.enter_context(guard_native_source(model_reference,
+        options['model_reference'] = stack.enter_context(guard_simion_native_source(model_reference,
             expected_kind='prepared_model', expected_artifact_root=root, artifact_store=scope['store'])).reference
         source = compensated_basis['reference'] if compensated_basis is not None else reuse_fields_reference
         if source is not None:
-            guarded = stack.enter_context(guard_native_source(source, expected_kind='field_bundle',
+            guarded = stack.enter_context(guard_simion_native_source(source, expected_kind='field_bundle',
                 expected_artifact_root=root, artifact_store=scope['store']))
             if compensated_basis is not None:
                 options['compensated_basis'] = dict(compensated_basis, reference=guarded.reference)

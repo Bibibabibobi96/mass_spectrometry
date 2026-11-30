@@ -20,7 +20,7 @@ from msplatform.backends.simion.resources import native_resource_path, structura
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.native_source_guard import guard_native_source
+from msplatform.backends.simion.native_source_guard import guard_simion_native_source
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256
@@ -146,7 +146,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             source=owner.run_managed_stage(context,**base,run_id='20261127_121110__test__python__fixture-fields',
                 expected_operation_ids=[],operation_dependencies={},action=old_field_action,artifact_store=store)
             source_ref={'manifest':source['manifest'],'product_id':'fields'}
-            with guard_native_source(source_ref,expected_kind='field_bundle',
+            with guard_simion_native_source(source_ref,expected_kind='field_bundle',
                     expected_artifact_root=context.workspace/'artifacts',artifact_store=store) as original_field:
                 binding=compile_response_fit(original_field,expected_model=model,expected_downstream_identity=identity,
                     expected_grid=grid,expected_frame_id='oatof_global',regularization=0.001)
@@ -284,7 +284,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
                  patch.object(simion,'prepare_model',return_value=new_model_product), \
                  patch.object(simion,'solve_fields',side_effect=solve), \
                  patch.object(grounded_runtime,'prepare_grounded_runtime_fields',side_effect=lambda field,**_kwargs:field), \
-                 patch.object(simion,'track',side_effect=inert_trace):
+                 patch.object(simion,'trace_particles',side_effect=inert_trace):
                 public=run_recipe(authored['recipe_path'],artifact_root=store.root,context=context,
                                   reserve_bytes=128*1024*1024)
             self.assertEqual(public['run_state']['execution_status'],'succeeded')
@@ -304,7 +304,7 @@ class CompensatedFullStoreTests(unittest.TestCase):
             self.assertTrue(expected_assets <= retained)
             store.collect(target_bytes=128*1024*1024)
             for ref, kind in ((source_ref,'field_bundle'),(axis.reference,'axis_response_samples')):
-                with guard_native_source(ref,expected_kind=kind,expected_artifact_root=context.workspace/'artifacts',
+                with guard_simion_native_source(ref,expected_kind=kind,expected_artifact_root=context.workspace/'artifacts',
                                          artifact_store=store) as reopened:
                     self.assertEqual(reopened.kind,kind)
             from msplatform.workflows.tracing import inspect_results

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msplatform.backends.simion.tracing_units import inspect_tracing_recovery
 from msplatform.execution.native_source_guard import guard_tracing_recovery
@@ -76,6 +76,14 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     Path(shared["path"]).unlink()
             self.assertTrue(assets)
+
+            selected_guard = Mock(return_value=nullcontext())
+            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts",
+                                        source_guard=selected_guard):
+                pass
+            selected_guard.assert_called_once()
+            self.assertEqual(selected_guard.call_args.args[0], {"manifest": manifest, "product_id": "trajectory"})
+            self.assertEqual(selected_guard.call_args.kwargs["expected_kind"], "trajectory_result")
 
             def assert_rejected(value, name, error, match):
                 alternate = manifest_path.with_name(name + ".json")
