@@ -1,5 +1,7 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-12-01：通用 .NET 采样、ION11序列化与写入保留在 `particle_release.dotnet_gaussian_box_ion11`；OA验证、默认科学参数及CLI归 `workflows.oa_tof_design.particle_source`。写入要求显式validator，缺件负例不创建文件；原SHA与CRLF字节不变。源／政策10项、Store消费者8项及Candidate2项通过，未启动商业native。
+
 2026-12-01：OA文件／运行时分析与COMSOL请求适配器分别归 `workflows.oa_tof_design.single_reflection_analysis`、`comsol_detector_events`；纯峰算法与绘图仍归analysis。真实CLI、Candidate冻结相位、recorded-release和安装探针同步，旧模块无转发且安装缺席负例通过。60个相关测试均取得通过证据，科学边界16/16通过；未改变结果schema或启动商业native。
 
 2026-12-01：OA专用诊断及CLI迁至 `msplatform.workflows.oa_tof_design.solver_diagnostics`；通用逐ID粒子导出比较归 `msplatform.analysis.particle_state_comparison`。Candidate/radial冻结闭包、SIMION PowerShell入口和真实CLI同步，旧模块无转发。20项诊断、2项冻结子进程及3项radial消费者测试通过；科学算法、输入输出和冻结字节不变，未运行商业native。

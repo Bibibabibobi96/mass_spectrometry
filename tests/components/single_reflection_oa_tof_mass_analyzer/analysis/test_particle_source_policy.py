@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,8 +14,8 @@ from msplatform.contracts.particle_count_policy import (
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import (
     _serialized_particle_source,
     generate_particle_source,
-    validate_particle_source,
 )
+from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
@@ -83,7 +81,6 @@ class ParticleSourcePolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "deterministic source"):
                 validate_particle_source(source_path=parent, **arguments)
 
-    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_seed_mismatch_terminal_record_preserves_frozen_source_evidence(self) -> None:
         arguments = {
             "particle_count": 1000,
@@ -146,34 +143,14 @@ class ParticleSourcePolicyTests(unittest.TestCase):
                     source_path=parent,
                     **{**arguments, "seed": 20260714},
                 )
-            environment = os.environ.copy()
-            environment.update(
-                {
-                    "OATOF_TEST_RUN_DIR": str(run_dir),
-                    "OATOF_TEST_REPO_ROOT": str(REPO_ROOT),
-                    "OATOF_TEST_PYTHON": sys.executable,
-                }
-            )
-            command = (
-                ". (Join-Path $env:OATOF_TEST_REPO_ROOT "
-                "'src/msplatform/execution/resources/run_artifact_support.ps1'); "
-                "Write-TerminalRunRecord -RunDir $env:OATOF_TEST_RUN_DIR "
-                "-Status failed -Reason 'seed mismatch' "
-                "-RepoRoot $env:OATOF_TEST_REPO_ROOT "
-                "-Python $env:OATOF_TEST_PYTHON "
-                "-SummaryRole 'oa_tof_terminal_run_summary'"
-            )
-            result = subprocess.run(
-                ["pwsh", "-NoProfile", "-Command", command],
-                cwd=REPO_ROOT,
-                env=environment,
-                capture_output=True,
-                check=False,
-                text=True,
-                encoding="utf-8",
-                timeout=30,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            from msplatform.execution.manifest_publication import build_run_manifest
+            from msplatform.execution.terminal_publication import publish_terminal_state
+            manifest_document = build_run_manifest(config_path, "failed", output_paths=[])
+            publish_terminal_state(run_dir, {
+                "schema_version": 1, "role": "oa_tof_terminal_run_summary",
+                "run_id": run_config["run_id"], "project": run_config["project"],
+                "mode": run_config["mode"], "status": "failed", "reason": "seed mismatch",
+            }, manifest_document)
             terminal_config = json.loads(config_path.read_text(encoding="utf-8-sig"))
             manifest = json.loads(
                 (run_dir / "run_manifest.json").read_text(encoding="utf-8-sig")

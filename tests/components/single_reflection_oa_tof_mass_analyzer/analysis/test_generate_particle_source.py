@@ -8,9 +8,9 @@ from msplatform.particle_release.dotnet_gaussian_box_ion11 import (
     DotNetFrameworkRandom,
     _serialized_particle_source,
     generate_particle_source,
-    validate_particle_source,
     write_particle_source,
 )
+from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
 
 
 class GenerateIonSourceTest(unittest.TestCase):
@@ -57,14 +57,17 @@ class GenerateIonSourceTest(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "candidate.ion"
-            receipt = write_particle_source(source_path=source, **arguments)
+            with self.assertRaisesRegex(ValueError, "explicit workflow validator"):
+                write_particle_source(source_path=source, **arguments)
+            self.assertFalse(source.exists())
+            receipt = write_particle_source(source_path=source, validator=validate_particle_source, **arguments)
             self.assertEqual(receipt["status"], "success")
             self.assertEqual(
                 receipt["source_sha256"],
                 "6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E",
             )
             with self.assertRaises(FileExistsError):
-                write_particle_source(source_path=source, **arguments)
+                write_particle_source(source_path=source, validator=validate_particle_source, **arguments)
 
     def test_existing_n1000_requires_exact_deterministic_rebuild(self) -> None:
         arguments = self.source_arguments()

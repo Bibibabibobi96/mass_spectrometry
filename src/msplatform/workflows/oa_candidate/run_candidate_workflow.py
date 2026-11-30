@@ -505,6 +505,7 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
         output = Path(stage["pending_output"])
         output.parent.mkdir(parents=True, exist_ok=True)
         from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+        from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
         arguments = stage["arguments"]
         write_particle_source(
             source_path=output,
@@ -520,6 +521,7 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
             ),
             center_xyz_mm=(arguments["CenterXmm"], arguments["CenterYmm"], arguments["CenterZmm"]),
             seed=arguments["Seed"],
+            validator=validate_particle_source,
         )
         return {"particle_table": str(output)}
     if stage_id == "structural_acceptance":

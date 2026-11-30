@@ -47,9 +47,10 @@ def _action(session, *, runtime: Path, simion_executable: Path, particle_count: 
     for name, hx, hy, hz, energy_std in DISTRIBUTIONS:
         path = session.declare_file(session.run_dir / "simion" / f"ions_{name}_N{particle_count}.ion",
                                     "required_evidence")
+        from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
         write_particle_source(source_path=path, particle_count=particle_count, mass_amu=524, charge=1,
             energy_mean_ev=5, energy_std_ev=energy_std, half_width_xyz_mm=(hx, hy, hz),
-            center_xyz_mm=(-48.8, 0.0, -18.42918680341103), seed=seed)
+            center_xyz_mm=(-48.8, 0.0, -18.42918680341103), seed=seed, validator=validate_particle_source)
         ions[name] = path
     rows = []
     iob = runtime / "oatof_ideal_grounded.iob"

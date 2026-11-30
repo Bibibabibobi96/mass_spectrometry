@@ -108,6 +108,7 @@ RELATIVE_PATHS = (
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
     "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
     "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
+    "src/msplatform/workflows/oa_tof_design/particle_source.py",
     "src/msplatform/analysis/particle_state_comparison.py",
     "src/msplatform/analysis/detector_census.py",
 )

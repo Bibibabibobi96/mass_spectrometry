@@ -41,7 +41,7 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
   throw "ION generation requires the selected Python runtime: $python"
 }
 $arguments = @(
-  '-m'; 'msplatform.particle_release.dotnet_gaussian_box_ion11'
+  '-m'; 'msplatform.workflows.oa_tof_design.particle_source'
   '--particle-count'; [string]$N
   '--mass-amu'; [string]$MassAmu
   '--charge'; [string]$Charge

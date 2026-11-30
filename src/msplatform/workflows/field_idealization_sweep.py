@@ -56,9 +56,10 @@ def _action(session, *, runtime: Path, simion_executable: Path, case_config: Pat
     session.add_input("formal_simion_runtime_receipt",
         file_record(session.input_dir / "formal_simion_runtime_receipt.json", "required_evidence"))
     ion = session.declare_file(session.run_dir / "simion" / f"oatof_N{particle_count}.ion", "required_evidence")
+    from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
     write_particle_source(source_path=ion, particle_count=particle_count, mass_amu=524, charge=1,
         energy_mean_ev=5, energy_std_ev=0.4, half_width_xyz_mm=(0.5, 0.5, 0.5),
-        center_xyz_mm=(-48.8, 0.0, -18.42918680341103), seed=seed)
+        center_xyz_mm=(-48.8, 0.0, -18.42918680341103), seed=seed, validator=validate_particle_source)
     iob = runtime / "oatof_ideal_grounded.iob"
     rows = []
     for index, case in enumerate(cases, start=1):
