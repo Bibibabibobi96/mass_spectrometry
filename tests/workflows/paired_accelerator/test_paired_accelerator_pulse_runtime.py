@@ -65,7 +65,7 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
 
 
 class PairedPulseRuntimeTests(unittest.TestCase):
-    def test_provisional_formal_completion_reuses_first_and_replans_missing(self):
+    def test_provisional_observation_completion_reuses_first_and_replans_missing(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)
             work=self.saved_simion(root,plan,pa,seed,completed=(1,),baseline=False,replay=False)
@@ -73,7 +73,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
                 independent_particles=True,trajectory_quality=8),[],available_memory_bytes=10*1024**3,
                 total_physical_memory_bytes=20*1024**3,logical_processors=8)
             self.assertEqual(initial['waves'][0]['batches'][0]['count'],work['batches'][0]['count'])
-            work['coverage']='initial_formal_batch_only';work['batches']=work['batches'][:1]
+            work['coverage']='initial_observation_only';work['batches']=work['batches'][:1]
             (root/'results/pulse_workbench.json').write_text(json.dumps(work))
             (root/'results/pulse.dispatch_plan.json').write_text(json.dumps(initial))
             (root/'results/pulse.provisional_dispatch_plan.json').write_text(json.dumps(initial))
@@ -288,7 +288,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
                     self.assertNotEqual(rejected.returncode,0)
                     self.assertIn("frozen OA Program trajectory quality differs",rejected.stderr)
 
-    def test_public_dispatch_and_retained_formal_case_reuse_exact_controls(self):
+    def test_public_dispatch_and_retained_observed_case_reuse_exact_controls(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);plan,pa,seed=fixture(root)
             request=prepare_dispatch_request(root,plan,ROOT,pa)["request"]
@@ -296,7 +296,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             self.assertEqual(dispatch["role"],"simion_repository_dispatch_plan")
             self.assertEqual(request["field_kind"],"electrostatic")
             full=plan_single_wave_batches(2,2)
-            partial={**full,"batch_count":1,"batches":full["batches"][:1],"coverage":"initial_formal_batch_only"}
+            partial={**full,"batch_count":1,"batches":full["batches"][:1],"coverage":"initial_observation_only"}
             first=materialize_batches(root,plan,partial,code_root=ROOT,field_pa=pa,seed_iob=seed)
             control=Path(first["batches"][0]["paths"]["paired_pulse.lua"])
             before=control.read_bytes()
@@ -389,7 +389,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
     def saved_simion(self,root: Path,plan: Path,pa: Path,seed: Path, *, completed=(1,2),baseline=True,replay=True) -> dict:
         # Inert public fixed-dispatch and native protocol fixtures; no native solve.
         partition=plan_single_wave_batches(2,2)
-        dispatch=dict(schema_version=1,role="simion_repository_dispatch_plan",particle_count=2,
+        dispatch=dict(schema_version=3,role="simion_repository_dispatch_plan",particle_count=2,
             waves=[dict(coverage="complete_population",batches=partition["batches"])])
         work=materialize_batches(root,plan,dispatch,code_root=ROOT,field_pa=pa,seed_iob=seed)
         (root/"results").mkdir(exist_ok=True)

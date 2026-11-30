@@ -131,8 +131,8 @@ function Assert-RepositoryDispatchLimits {
   }
 }
 
-function Start-ObservedFormalProcess {
-  <# Start the first formal batch, retain it, and observe the fixed first window. #>
+function Start-InitialObservationProcess {
+  <# Start the first observed batch, retain it, and observe the fixed first window. #>
   [CmdletBinding()]
   param(
     [Parameter(Mandatory)][string]$DispatchPlanPath,
@@ -141,12 +141,12 @@ function Start-ObservedFormalProcess {
   )
   Assert-HostResourceHeavyStage
   $plan=Get-Content -LiteralPath $DispatchPlanPath -Raw -Encoding UTF8|ConvertFrom-Json
-  if([string]$plan.estimation.kind-ne'formal_first_batch_observation'){
-    throw 'Formal observation requires an unknown-identity repository plan.'
+  if([int]$plan.schema_version-ne3-or[string]$plan.estimation.kind-ne'initial_observation'){
+    throw 'Initial observation requires a current unknown-identity repository plan.'
   }
-  $seconds=[int]$plan.limits.formal_observation_seconds
+  $seconds=[int]$plan.limits.initial_observation_seconds
   Assert-RepositoryDispatchLimits -Limits $plan.limits -PositiveIntegers @(
-    'formal_observation_seconds','memory_critical_reserve_bytes','memory_critical_seconds')
+    'initial_observation_seconds','memory_critical_reserve_bytes','memory_critical_seconds')
   $memoryWarningOnly=($plan.limits.PSObject.Properties.Name-contains'memory_policy'-and
     [string]$plan.limits.memory_policy-eq'warn_single_worker')
   $criticalBytes=[int64]$plan.limits.memory_critical_reserve_bytes
@@ -160,14 +160,14 @@ function Start-ObservedFormalProcess {
   $record=Start-RepositoryScheduledProcess -Specification $ProcessSpecification
   try {
   Write-RepositorySchedulerEvent -Event 'BATCH_STARTED' -Record $record -ActiveCount 1 `
-    -Details @{OBSERVATION_SECONDS=$seconds;MEASUREMENT='FIRST_FORMAL_BATCH'}
+    -Details @{OBSERVATION_SECONDS=$seconds;MEASUREMENT='INITIAL_OBSERVATION'}
   $previousTicks=[int64]0;$previousTicksByProcessId=@{};$previousAt=$record.started_at
   $peakCpu=[double]0;$peakBackground=[double]0;$systemCpu=[double]0;$lastSystemAt=$null
   $cpuSamples=[Collections.Generic.List[object]]::new()
   $criticalSince=$null;$resourceBudgetExceeded=$false
   $observationMemoryWarnings=[Collections.ArrayList]::new()
   $observationComplete=$false;$completedDuringObservation=$false
-  # The formal first batch remains alive after the frozen observation window.  Its
+  # The initial observation batch remains alive after the frozen observation window.  Its
   # measured peak determines the initial lane count; subsequent live admission
   # and the existing memory-danger state machine protect against later growth.
   # Waiting for natural completion here would serialize every otherwise
@@ -219,7 +219,7 @@ function Start-ObservedFormalProcess {
         Stop-ManagedSolverProcesses -ProcessIds @($record.tracked_process_ids)
         $record.pressure_terminated=$true;$resourceBudgetExceeded=$true
         Write-RepositorySchedulerEvent -Event 'MEMORY_DANGER_TERMINATION' -Record $record `
-          -ActiveCount 1 -Details @{AVAILABLE_MEMORY_BYTES=$available;CRITICAL_SECONDS=$criticalSeconds;CRITICAL_THRESHOLD_BYTES=$criticalBytes;ACTION='STOP_ONLY_FORMAL_BATCH'}
+          -ActiveCount 1 -Details @{AVAILABLE_MEMORY_BYTES=$available;CRITICAL_SECONDS=$criticalSeconds;CRITICAL_THRESHOLD_BYTES=$criticalBytes;ACTION='STOP_ONLY_OBSERVED_BATCH'}
       }
     }else{$criticalSince=$null}
     $elapsed=($now-$previousAt).TotalSeconds
@@ -264,8 +264,8 @@ function Start-ObservedFormalProcess {
     }
     if(($now-$record.started_at).TotalSeconds-ge$seconds){
       if(-not$observationComplete){
-        Write-RepositorySchedulerEvent -Event 'FORMAL_OBSERVATION_COMPLETE' -Record $record -ActiveCount 1 `
-          -Details @{OBSERVATION_SECONDS=$seconds;MEASUREMENT='FIRST_FORMAL_BATCH';PROCESS_CONTINUES='true'}
+        Write-RepositorySchedulerEvent -Event 'INITIAL_OBSERVATION_COMPLETE' -Record $record -ActiveCount 1 `
+          -Details @{OBSERVATION_SECONDS=$seconds;MEASUREMENT='INITIAL_OBSERVATION';PROCESS_CONTINUES='true'}
         $observationComplete=$true
       }
       if(-not$WaitForNaturalCompletionAfterObservation){break}
@@ -284,13 +284,13 @@ function Start-ObservedFormalProcess {
     $record.completed=$true
     $record.exit_code=$(if($record.pressure_terminated){$null}else{[int]$record.process.ExitCode})
     Write-RepositorySchedulerEvent -Event 'BATCH_COMPLETED' -Record $record -ActiveCount 0 `
-      -Details @{EXIT_CODE=$record.exit_code;NATURAL=$(if($record.pressure_terminated){'false'}else{'true'});MEASUREMENT='FIRST_FORMAL_BATCH';WALL_CLOCK_SECONDS=([math]::Round(((Get-RepositoryUtcNow)-$record.started_at).TotalSeconds,3));MORE_PENDING='UNKNOWN'}
+      -Details @{EXIT_CODE=$record.exit_code;NATURAL=$(if($record.pressure_terminated){'false'}else{'true'});MEASUREMENT='INITIAL_OBSERVATION';WALL_CLOCK_SECONDS=([math]::Round(((Get-RepositoryUtcNow)-$record.started_at).TotalSeconds,3));MORE_PENDING='UNKNOWN'}
     if(-not($record.specification.PSObject.Properties.Name-contains'retain_process_handle')-or-not$record.specification.retain_process_handle){$record.process.Dispose()}
   }
   # Fast Adjust and PA loading can briefly use many cores even though the
   # independent-particle flight that follows is single-core.  Memory remains
   # peak-based, but lane planning uses the median of the final observation
-  # window so a short startup burst cannot serialize a long formal cohort.
+  # window so a short startup burst cannot serialize a long observed cohort.
   # A batch that finishes inside the observation window has no established
   # steady phase, so it conservatively keeps the observed peak.
   $sustainedCpu=$peakCpu
@@ -345,7 +345,7 @@ function Start-ObservedFormalProcess {
   }
 }
 
-function Invoke-SimionFormalObservation {
+function Invoke-SimionInitialObservation {
   [CmdletBinding()]
   param(
     [Parameter(Mandatory)][string]$DispatchPlanPath,
@@ -358,16 +358,16 @@ function Invoke-SimionFormalObservation {
     [scriptblock]$AfterDrain=$null,
     [scriptblock]$OnProcessCompleted=$null
   )
-  $formal=$null
+  $observed=$null
   try {
-    $formal=Start-ObservedFormalProcess -DispatchPlanPath $DispatchPlanPath -ProcessSpecification $ProcessSpecification
-    if($OnStarted){$null=& $OnStarted $formal.process_record}
-    if($formal.resource_budget_exceeded-or($formal.process_record.completed-and
-        (-not$formal.completed_naturally-or[int]$formal.exit_code-ne0))){throw 'Formal first batch did not continue or complete safely.'}
-    $null=& $Replan $formal
+    $observed=Start-InitialObservationProcess -DispatchPlanPath $DispatchPlanPath -ProcessSpecification $ProcessSpecification
+    if($OnStarted){$null=& $OnStarted $observed.process_record}
+    if($observed.resource_budget_exceeded-or($observed.process_record.completed-and
+        (-not$observed.completed_naturally-or[int]$observed.exit_code-ne0))){throw 'Initial observation batch did not continue or complete safely.'}
+    $null=& $Replan $observed
   } catch {
     $failure=$_
-    $processRecord=if($null-ne$formal){$formal.process_record}else{$failure.Exception.Data['simion_first_batch_process_record']}
+    $processRecord=if($null-ne$observed){$observed.process_record}else{$failure.Exception.Data['simion_first_batch_process_record']}
     if($null-ne$processRecord){
       Invoke-ObservedPreparationFailureDrain -Failure $failure -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir `
         -UsagePath $UsagePath -ProcessRecords @($processRecord) -OnDrained $OnDrained -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted
@@ -379,7 +379,7 @@ function Invoke-SimionFormalObservation {
     }
     throw $failure
   }
-  return $formal
+  return $observed
 }
 
 function Invoke-ObservedPreparationFailureDrain {
@@ -450,16 +450,16 @@ function Invoke-SimionBatchPhase {
     [scriptblock]$AfterDrain=$null,
     [scriptblock]$OnProcessCompleted=$null
   )
-  $formal=$null;$existing=@()
+  $observed=$null;$existing=@()
   if($null-ne$FirstSpecification){
-    if($null-eq$Replan){throw 'Formal first batch requires a replan callback.'}
-    $formal=Invoke-SimionFormalObservation -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
+    if($null-eq$Replan){throw 'Initial observation batch requires a replan callback.'}
+    $observed=Invoke-SimionInitialObservation -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
       -ProcessSpecification $FirstSpecification -Replan $Replan -OnStarted $OnStarted -OnDrained $OnDrained `
       -AfterDrain $AfterDrain -OnProcessCompleted $OnProcessCompleted
-    $existing=@($formal.process_record)
+    $existing=@($observed.process_record)
   }
   try {
-    $prepared=& $PrepareRemaining $formal
+    $prepared=& $PrepareRemaining $observed
     if($null-eq$prepared-or-not($prepared.PSObject.Properties.Name-contains'pending')){
       throw 'Batch preparation must return an object with a pending specification array.'
     }
@@ -476,7 +476,7 @@ function Invoke-SimionBatchPhase {
     throw
   }
   if($pending.Count-eq0-and$existing.Count-eq0){
-    return [pscustomobject]@{resource_budget_exceeded=$false;processes=@();formal=$formal;prepared=$prepared}
+    return [pscustomobject]@{resource_budget_exceeded=$false;processes=@();observation=$observed;prepared=$prepared}
   }
   try {
     $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
@@ -512,11 +512,11 @@ function Invoke-SimionBatchPhase {
     }
   }
   return [pscustomobject]@{resource_budget_exceeded=[bool]$wave.resource_budget_exceeded;
-    processes=@($wave.processes);formal=$formal;prepared=$prepared}
+    processes=@($wave.processes);observation=$observed;prepared=$prepared}
 }
 
 function Invoke-ResourceBudgetedProcesses {
-  <# Execute independent formal batches under the repository dispatch policy. #>
+  <# Execute independent observed batches under the repository dispatch policy. #>
   [CmdletBinding()]
   param(
     [Parameter(Mandatory)][string]$DispatchPlanPath,
@@ -531,7 +531,7 @@ function Invoke-ResourceBudgetedProcesses {
     [switch]$NoFailureDrain
   )
   # Keep admitted records visible to the error path even if plan validation or
-  # a later batch's preparation fails after the formal worker has started.
+  # a later batch's preparation fails after the observed worker has started.
   $running=[Collections.ArrayList]::new()
   foreach($record in $ExistingProcessRecords){if(-not$record.completed){$null=$running.Add($record)}}
   $launchInProgress=$false;$checkpointFailure=$null;$checkpointWriterUnknown=$false
@@ -562,7 +562,7 @@ function Invoke-ResourceBudgetedProcesses {
   $completed=[Collections.ArrayList]::new()
   foreach($record in $ExistingProcessRecords){
     if(-not($record.PSObject.Properties.Name-contains'peak_managed_memory_bytes')){
-      # A first formal worker can be handed from an older in-memory runner
+      # A first observed worker can be handed from an older in-memory runner
       # during a repository upgrade.  Preserve safe admission rather than
       # failing on the absent additive receipt field.
       $record|Add-Member -NotePropertyName peak_managed_memory_bytes `
@@ -586,7 +586,7 @@ function Invoke-ResourceBudgetedProcesses {
       }
     }
   }
-  if($pending.Count+$running.Count+$completed.Count-lt 1){throw 'No formal process was supplied.'}
+  if($pending.Count+$running.Count+$completed.Count-lt 1){throw 'No observed process was supplied.'}
   $started=Get-RepositoryUtcNow;$nextLaunch=$started
   $warningBytes=[int64]$limits.memory_admission_reserve_bytes
   $criticalBytes=[int64]$limits.memory_critical_reserve_bytes
@@ -612,7 +612,7 @@ function Invoke-ResourceBudgetedProcesses {
       $memorySafetyFactor=[double]$estimation.memory_safety_factor
     }
   }
-  # A first formal observation can complete before dispatch begins.  In that
+  # A first initial observation can complete before dispatch begins.  In that
   # valid one-batch path the scheduler loop is skipped, but the final receipt
   # still records the admission basis.
   $dynamicAdmissionBytes=[int64]$plannedMemoryBudget
@@ -763,7 +763,7 @@ function Invoke-ResourceBudgetedProcesses {
       if($null-ne$observedSystemCpu){$systemCpu=[double]$observedSystemCpu}
       $lastCpuAt=$now
     }
-    # A dispatch plan limits lanes from the first formal peak.  Before every
+    # A dispatch plan limits lanes from the first observed peak.  Before every
     # later launch, also reserve one expected process footprint based on the
     # highest live peak seen so far.  This tightens admission immediately if
     # SIMION grows after the frozen observation window, without a project-local
@@ -939,7 +939,7 @@ function Invoke-ResourceBudgetedProcesses {
     -ActiveCount $running.Count -PendingCount $pending.Count `
     -Details @{COMPLETED_BATCHES=$completed.Count;$completedLabel=$completedWorkUnits;$expectedLabel=$expectedWorkUnits;FAILED_BATCHES=$failed.Count;STATUS=$(if($unschedulable){'RESOURCE_PRESSURE_FAILED'}elseif($failed.Count-gt0){'PROCESS_FAILED'}else{'COMPLETED'});TOTAL_WALL_CLOCK_SECONDS=([math]::Round(((Get-RepositoryUtcNow)-$started).TotalSeconds,3))}
   $usage=[ordered]@{
-    schema_version=2;role='multipole_resource_usage'
+    schema_version=3;role='multipole_resource_usage'
     status=$(if($unschedulable){'resource_pressure_failed'}elseif($failed.Count-gt 0){'process_failed'}else{'running'})
     failure_class=$(if($unschedulable){'memory_danger_recovery_attempts_exhausted'}else{$null})
     limit_name=$(if($unschedulable){'system_available_memory'}else{$null})
@@ -987,7 +987,7 @@ function Invoke-ResourceBudgetedProcesses {
   if($ExistingProcessRecords.Count-gt 0-and
       $ExistingProcessRecords[0].PSObject.Properties.Name-contains'completed_during_observation'){
     $first=$ExistingProcessRecords[0]
-    $usage.first_formal_observation=[ordered]@{
+    $usage.initial_observation=[ordered]@{
       process=[string]$first.name;peak_working_set_bytes=[int64]$first.peak_working_set_bytes
       peak_managed_memory_bytes=[int64]$first.peak_managed_memory_bytes
       completed_naturally=[bool]$first.completed_during_observation

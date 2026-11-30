@@ -183,45 +183,64 @@ def _owner_exit_complete(path: Path, index: int) -> bool:
             and record["exit_code"] == 0)
 
 
-def _recover_observed_formal_plan(*, parent: Path, manifest: Mapping[str, Any],
+def _recover_initial_observation_plan(*, parent: Path, manifest: Mapping[str, Any],
                                   provisional: dict[str, Any], dispatch_record: dict[str, str],
                                   output_dir: Path) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Replan a stopped first interval only from sealed owner and measurement facts."""
     from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
-    from msplatform.execution.simion_dispatch import plan_recovered_formal_followup
+    from msplatform.execution.simion_dispatch import (
+        plan_recovered_initial_observation,
+        read_historical_dispatch_plan,
+    )
 
     if manifest.get("status") not in {"failed", "interrupted"}:
-        raise ContractError("formal recovery requires a terminal failed or interrupted predecessor")
+        raise ContractError("initial-observation recovery requires a terminal failed or interrupted predecessor")
     batches = provisional.get("batches")
     if not isinstance(batches, list) or len(batches) != 1 or batches[0].get("index") != 1:
-        raise ContractError("formal recovery requires exactly one original batch interval")
+        raise ContractError("initial-observation recovery requires exactly one original batch interval")
     first = batches[0]
     def sealed_output(path: Path) -> dict[str, Any]:
         records = [record for record in manifest.get("outputs", []) if isinstance(record, dict)
                    and record_path(record, base_dir=parent) == path.resolve()]
         if len(records) != 1:
-            raise ContractError(f"formal recovery output is not uniquely bound: {path.name}")
-        verify_record("formal recovery output", records[0], base_dir=parent)
+            raise ContractError(f"initial-observation recovery output is not uniquely bound: {path.name}")
+        verify_record("initial-observation recovery output", records[0], base_dir=parent)
         return records[0]
     exit_path = parent / "results/batches/batch_001/owner_exit.json"
     usage_path = parent / "logs/simion_batch_resource_usage.json"
     exit_record = sealed_output(exit_path)
     if not _owner_exit_complete(exit_path, 1):
-        raise ContractError("formal recovery first batch did not exit successfully")
+        raise ContractError("initial-observation recovery first batch did not exit successfully")
     usage_record = sealed_output(usage_path) if usage_path.exists() else None
-    observation = (_load_object(usage_path, "formal resource usage").get("first_formal_observation")
-                   if usage_record is not None else None)
+    dispatch = _load_object(Path(dispatch_record["path"]), "initial-observation provisional dispatch")
+    historical = dispatch.get("schema_version") == 2
+    if historical:
+        try:
+            dispatch = read_historical_dispatch_plan(dispatch)
+        except ValueError as exc:
+            raise ContractError("historical initial-observation dispatch is invalid") from exc
+    elif dispatch.get("schema_version") != 3:
+        raise ContractError("initial-observation recovery dispatch schema is unknown")
+    expected_coverage = "initial_formal_batch_only" if historical else "initial_observation_only"
+    if provisional.get("coverage") != expected_coverage:
+        raise ContractError("initial-observation recovery batch coverage differs")
+    usage = (_load_object(usage_path, "initial-observation resource usage")
+             if usage_record is not None else {})
+    observation_key = "first_formal_observation" if historical else "initial_observation"
+    expected_usage_version = 2 if historical else 3
+    if usage_record is not None and usage.get("schema_version") != expected_usage_version:
+        raise ContractError("initial-observation recovery resource schema differs")
+    observation = usage.get(observation_key)
     if observation is not None and not isinstance(observation, dict):
-        raise ContractError("formal recovery resource observation is invalid")
+        raise ContractError("initial-observation recovery resource observation is invalid")
     if observation is not None and any(observation.get(key) is None for key in (
             "peak_managed_memory_bytes", "process_cpu_percent", "background_cpu_percent")):
         # Older receipts may contain only working-set telemetry. Do not
         # substitute it for the managed-memory observation.
         observation = None
-    dispatch = _load_object(Path(dispatch_record["path"]), "formal provisional dispatch")
     dispatch_batches = dispatch.get("waves", [{}])[0].get("batches")
     if not isinstance(dispatch_batches, list) or not dispatch_batches or dispatch_batches[0] != first:
-        raise ContractError("formal provisional dispatch and batch plan differ")
+        raise ContractError("initial-observation provisional dispatch and batch plan differ")
     completion = {"natural_exit": True, "exit_code": 0, "count": first.get("count"),
                   "source_row_range": [first.get("particle_id_min"), first.get("particle_id_max")],
                   "resource_observation": ({"peak_bytes": observation.get("peak_managed_memory_bytes"),
@@ -229,7 +248,7 @@ def _recover_observed_formal_plan(*, parent: Path, manifest: Mapping[str, Any],
                       "background_cpu_percent": observation.get("background_cpu_percent")} if observation is not None else None)}
     try:
         kind = dispatch.get("estimation", {}).get("kind")
-        if kind == "observed_formal_batch":
+        if kind == "observed_batch":
             # Replanning may have committed its full dispatch before the batch
             # plan writer failed.  Reuse only that bound complete dispatch;
             # its first interval must be the original provisional interval.
@@ -242,11 +261,11 @@ def _recover_observed_formal_plan(*, parent: Path, manifest: Mapping[str, Any],
             recovered = dispatch
         else:
             if dispatch_batches != batches:
-                raise ContractError("formal provisional dispatch and batch plan differ")
-            recovered = plan_recovered_formal_followup(dispatch, completion)
+                raise ContractError("initial-observation provisional dispatch and batch plan differ")
+            recovered = plan_recovered_initial_observation(dispatch, completion)
         full_plan = batch_plan_from_dispatch(recovered)
     except (ValueError, KeyError, TypeError) as exc:
-        raise ContractError("formal resource observation cannot safely replan") from exc
+        raise ContractError("initial-observation resource observation cannot safely replan") from exc
     output_dir.mkdir(parents=True, exist_ok=True)
     plan_path, dispatch_path = output_dir / "recovered_batch_plan.json", output_dir / "recovered_dispatch_plan.json"
     plan_path.write_text(json.dumps(full_plan, indent=2) + "\n", encoding="utf-8")
@@ -343,11 +362,11 @@ def build_continuation_plan(
         raise ContractError("MR-TOF frozen scientific identity differs")
     plan_record = _bound_parent_input(parent_inputs=parent_inputs, manifest=manifest, role="simion_execution_batch_plan")
     plan = _load_object(Path(plan_record["path"]), "MR-TOF predecessor final batch plan")
-    recovered_formal = None
-    if plan.get("coverage") == "initial_formal_batch_only":
+    recovered_observation = None
+    if plan.get("coverage") in {"initial_observation_only", "initial_formal_batch_only"}:
         old_dispatch = _bound_parent_input(parent_inputs=parent_inputs, manifest=manifest,
                                            role="simion_repository_dispatch_plan")
-        plan, plan_record, recovered_formal = _recover_observed_formal_plan(
+        plan, plan_record, recovered_observation = _recover_initial_observation_plan(
             parent=predecessor_run_dir, manifest=manifest, provisional=plan,
             dispatch_record=old_dispatch, output_dir=output_dir)
     batches = plan.get("batches")
@@ -392,9 +411,9 @@ def build_continuation_plan(
         current_materialization=dict(path=str(trial_path), sha256=file_sha256(trial_path).upper()),
         batches=[dict(batch, action=unit["action"], terminal_outputs=unit["terminal_outputs"])
                  for batch, unit in zip(normalized, result["units"], strict=True)])
-    if recovered_formal is not None:
-        result["recovered_formal_dispatch"] = recovered_formal["dispatch"]
-        result["recovered_formal_provenance"] = recovered_formal["provenance"]
+    if recovered_observation is not None:
+        result["recovered_observation_dispatch"] = recovered_observation["dispatch"]
+        result["recovered_observation_provenance"] = recovered_observation["provenance"]
     result["completed_particle_count"] = sum(batch["count"] for batch in result["batches"] if batch["action"] == "reuse")
     result["replay_particle_count"] = count-result["completed_particle_count"]
     (output_dir / "simion_whole_unit_replay_plan.json").write_text(json.dumps(result, indent=2)+"\n",
@@ -530,12 +549,12 @@ def build_joint_whole_unit_plan(
     if not same_flight:
         raise ContractError("prepared-joint frozen scientific identity differs")
     plan = _load_object(plan_path, "prepared-joint final batch plan")
-    recovered_formal = None
-    if plan.get("coverage") == "initial_formal_batch_only":
-        plan, plan_record, recovered_formal = _recover_observed_formal_plan(
+    recovered_observation = None
+    if plan.get("coverage") in {"initial_observation_only", "initial_formal_batch_only"}:
+        plan, plan_record, recovered_observation = _recover_initial_observation_plan(
             parent=predecessor_run_dir, manifest=parent_manifest, provisional=plan,
             dispatch_record=dispatch_plan, output_dir=output_dir)
-        dispatch_plan = recovered_formal["dispatch"]
+        dispatch_plan = recovered_observation["dispatch"]
     batches = plan.get("batches")
     if plan.get("role") != "simion_single_wave_particle_batch_plan" or not isinstance(batches, list) or not batches:
         raise ContractError("prepared-joint predecessor final batch plan is invalid")
@@ -549,7 +568,7 @@ def build_joint_whole_unit_plan(
                 or first != expected_first or count < 1 or last-first+1 != count):
             raise ContractError("prepared-joint predecessor batch interval differs")
         expected_first = last + 1
-    if (plan.get("coverage") == "initial_formal_batch_only"
+    if (plan.get("coverage") == "initial_observation_only"
             or expected_first - 1 != current.get("launched_particle_count")
             or expected_first - 1 != len(current.get("expected_particle_ids", []))):
         raise ContractError("prepared-joint predecessor batch plan does not cover the complete population")
@@ -626,8 +645,8 @@ def build_joint_whole_unit_plan(
     result["dispatch_request"] = dispatch_request
     result["resource_profiles"] = resource_profiles
     result["dispatch_plan"] = dispatch_plan
-    if recovered_formal is not None:
-        result["recovered_formal_provenance"] = recovered_formal["provenance"]
+    if recovered_observation is not None:
+        result["recovered_observation_provenance"] = recovered_observation["provenance"]
     if analysis_change is not None:
         result["analysis_contract_change"] = analysis_change
     result["batches"] = [

@@ -15,7 +15,7 @@ $workspace=$args[1]
 function Write-RepositorySchedulerEvent {}
 function Get-RunDirectoryBytes {return 0}
 function Write-ResourceUsage {}
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
  $script:observations++
  return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$true;exit_code=1;process_record=$script:records[0]}
 }
@@ -55,7 +55,7 @@ foreach($scenario in @('ordinary','observed_unknown','wave_unknown','later_unkno
  }catch{
   $known=$scenario-eq'ordinary'
   if([bool]$_.Exception.Data['simion_wave_writer_completion_confirmed']-ne$known){throw "wrong writer proof for $scenario : $_"}
-  if($known-and($_.Exception.Message-ne'Formal first batch did not continue or complete safely.'-or$_.Exception.Data['simion_first_batch_drain_error']-ne'checkpoint rejected first')){throw 'native primary or checkpoint secondary lost'}
+  if($known-and($_.Exception.Message-ne'Initial observation batch did not continue or complete safely.'-or$_.Exception.Data['simion_first_batch_drain_error']-ne'checkpoint rejected first')){throw 'native primary or checkpoint secondary lost'}
   if($scenario-eq'prepare_unknown'-and$_.Exception.Message-ne'prepare original'){throw 'preparation primary lost'}
  }
  if($script:callbacks-ne$script:records.Count-or$script:verified-ne[int]($scenario-eq'ordinary')){throw "callback count/verification differs: $scenario"}
@@ -79,7 +79,7 @@ exit 0
         script = r"""
 . $args[0]
 foreach($scenario in @('success','nonzero','wave_failure','prepare_failure')){
- function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+ function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
   return @{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=@{completed=$false;id=42}}
  }
  function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
@@ -112,7 +112,7 @@ exit 0
 foreach($withFirst in @($false,$true)){
  foreach($drainFails in @($false,$true)){
   $script:verified=0;$script:drains=0;$script:closed=0
-  function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+  function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
    return @{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=@{completed=$false;id=42}}
   }
   function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
@@ -167,7 +167,7 @@ exit 0
 . $args[0]
 try {Invoke-SimionBatchPhase -DispatchPlanPath p -RunDir r -UsagePath u -PrepareRemaining {throw 'prepare'};throw 'missing'}
 catch {if($_.Exception.Message-ne'prepare'-or-not$_.Exception.Data['simion_wave_writer_completion_confirmed']){throw}}
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
   try{throw 'identity unavailable'}catch{$_.Exception.Data['simion_first_batch_writer_unknown']=$true;throw}
 }
 try {Invoke-SimionBatchPhase -DispatchPlanPath p -RunDir r -UsagePath u -FirstSpecification @{} -Replan {} -PrepareRemaining {throw 'should not run'};throw 'missing'}
@@ -183,7 +183,7 @@ exit 0
         script = r"""
 . $args[0]
 $script:launches=0; $script:checkpoints=0; $script:verified=0; $script:replanned=0
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
   $script:launches++; return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=[pscustomobject]@{completed=$false;id=42}}
 }
 function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
@@ -192,11 +192,11 @@ function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$Usag
   return [pscustomobject]@{resource_budget_exceeded=$false;processes=@(@{name='first';exit_code=0})}
 }
 $result=Invoke-SimionBatchPhase -DispatchPlanPath p -RunDir r -UsagePath u -FirstSpecification @{name='first'} `
- -Replan {param($formal) if($formal.process_record.id-ne42){throw 'wrong formal'};$script:replanned++} `
- -PrepareRemaining {param($formal) [pscustomobject]@{pending=@(@{name='second'});marker=$formal.process_record.id}} `
+ -Replan {param($observed) if($observed.process_record.id-ne42){throw 'wrong formal'};$script:replanned++} `
+ -PrepareRemaining {param($observed) [pscustomobject]@{pending=@(@{name='second'});marker=$observed.process_record.id}} `
  -OnProcessCompleted {param($record) $script:checkpoints++} -AfterDrain {$script:verified++}
 if($result.prepared.marker-ne42-or$script:launches-ne1-or$script:replanned-ne1-or$script:checkpoints-ne1-or$script:verified-ne1){throw 'phase contract failed'}
-$empty=Invoke-SimionBatchPhase -DispatchPlanPath p -RunDir r -UsagePath u -PrepareRemaining {param($formal) [pscustomobject]@{pending=@()}}
+$empty=Invoke-SimionBatchPhase -DispatchPlanPath p -RunDir r -UsagePath u -PrepareRemaining {param($observed) [pscustomobject]@{pending=@()}}
 if(@($empty.processes).Count-ne0-or$script:launches-ne1){throw 'reuse launched native work'}
 """
         script = script.replace(". $args[0]", ". '" + str(support).replace("'", "''") + "'")
@@ -208,7 +208,7 @@ if(@($empty.processes).Count-ne0-or$script:launches-ne1){throw 'reuse launched n
         script = r"""
 . $args[0]
 $script:checkpoints=0; $script:verified=0
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
   return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=[pscustomobject]@{completed=$false;id=42}}
 }
 function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
@@ -228,17 +228,17 @@ exit 0
         result = subprocess.run(["pwsh", "-NoProfile", "-Command", script], cwd=Path(__file__).resolve().parents[2], timeout=30, env={**os.environ, "SIMULATION_PYTHON_EXE": sys.executable}, capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_formal_observation_replans_and_drains_failure(self):
+    def test_initial_observation_replans_and_drains_failure(self):
         support = Path(__file__).resolve().parents[2] / "tools/repository/resource_budget_support.ps1"
         script = r"""
 . $args[0]
 $script:drains=0
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification) return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=[pscustomobject]@{completed=$false;id=42}}}
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification) return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=[pscustomobject]@{completed=$false;id=42}}}
 function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords) $script:drains++;return @{resource_budget_exceeded=$false}}
-$formal=Invoke-SimionFormalObservation -DispatchPlanPath plan -RunDir run -UsagePath usage -ProcessSpecification @{} -Replan {param($observed) if($observed.process_record.id -ne 42){throw 'wrong worker'}}
-if ($formal.process_record.id -ne 42 -or $script:drains -ne 0) {throw 'worker not retained'}
+$observed=Invoke-SimionInitialObservation -DispatchPlanPath plan -RunDir run -UsagePath usage -ProcessSpecification @{} -Replan {param($observed) if($observed.process_record.id -ne 42){throw 'wrong worker'}}
+if ($observed.process_record.id -ne 42 -or $script:drains -ne 0) {throw 'worker not retained'}
 $script:verified=$false
-try { Invoke-SimionFormalObservation -DispatchPlanPath plan -RunDir run -UsagePath usage -ProcessSpecification @{} -Replan {throw 'replan failed'} -AfterDrain {$script:verified=$true} } catch {if ($_.Exception.Message -ne 'replan failed'){throw}}
+try { Invoke-SimionInitialObservation -DispatchPlanPath plan -RunDir run -UsagePath usage -ProcessSpecification @{} -Replan {throw 'replan failed'} -AfterDrain {$script:verified=$true} } catch {if ($_.Exception.Message -ne 'replan failed'){throw}}
 if ($script:drains -ne 1 -or -not $script:verified) {throw 'worker not drained and verified'}
 exit 0
 """

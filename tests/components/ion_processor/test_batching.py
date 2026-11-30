@@ -382,7 +382,7 @@ class BatchingTests(unittest.TestCase):
                 batching.prepare_request(self.run, invalid)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
-    def test_formal_prepare_dispatch_transports_live_guard_identity_without_duplicate_reads(self) -> None:
+    def test_initial_observation_prepare_dispatch_transports_live_guard_identity_without_duplicate_reads(self) -> None:
         self.config["native_field"] = dict(directory=str(self.run/"simion"), source_manifest=None)
         functional.write_json(self.run/"inputs/resolved_model.json", self.config)
         suffixes = ["#", "0", "-surf", *map(str, self.config["native_projection"]["electrode_ids"])]
@@ -406,7 +406,7 @@ function Get-ImmutablePaSourceVerificationSha256 {param($Stream,$Length) $script
 function Invoke-PreparedPython {
  param($Arguments)
  foreach($record in $nativeFlightGuardContext.records){if(-not$record.stream.CanRead){throw 'prepare lost live guard'}}
- if($Arguments-notcontains'--native-pa0-record'){throw 'formal prepare omitted guarded identity'}
+ if($Arguments-notcontains'--native-pa0-record'){throw 'initial observation prepare omitted guarded identity'}
  & $Python @Arguments|Out-Host
  if($LASTEXITCODE-ne0){throw 'actual prepare CLI failed'}
 }
@@ -437,7 +437,7 @@ if($script:reads-ne$count-or$global:MassSpectrometryImmutablePaSourceGuards.Coun
         batching.materialize_batches(self.run,self.run/"results/batches.json")
         return plan
 
-    def test_public_formal_first_replan_retains_live_first_inputs(self) -> None:
+    def test_public_initial_observation_replan_retains_live_first_inputs(self) -> None:
         initial,complete=self.planning()
         self.assertEqual(initial["waves"][0]["batches"][0]["count"],10)
         self.assertEqual(initial["estimation"]["observation_seconds"],45)

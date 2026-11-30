@@ -436,8 +436,8 @@ try {
   }
   $dispatch=Get-Content $dispatchPath -Raw|ConvertFrom-Json
   $initial=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
-  $unknown=$dispatch.estimation.kind-eq'formal_first_batch_observation'
-  $formalIndex=$null
+  $unknown=$dispatch.estimation.kind-eq'initial_observation'
+  $observedIndex=$null
   $lease=Update-HostResourceStage -Lease $lease -Stage flight -Budget (Get-HostResourceBudget -Role SIMION -Stage flight) -RetainedMemoryBytes 0
   $writersStopped=$false
   try {
@@ -446,12 +446,12 @@ try {
     $first=if($partialContinuation){
      @($initial.batches|Where-Object{[int]$_.index-eq[int]$dispatch.estimation.observed_missing_batch_index})[0]
     }else{$initial.batches[0]}
-    $formalIndex=[int]$first.index
+    $observedIndex=[int]$first.index
     $replan={
-    param($formal)
+    param($observed)
     $sourceArguments=if($partialContinuation){@('--recovered-missing-plan',$dispatchPath)}else{@('--request',$requestPath,'--profiles',$profilesPath)}
-    $adaptive=@('-m','msplatform.execution.simion_dispatch')+$sourceArguments+@('--output',$dispatchPath,'--observed-formal-peak-bytes',"$($formal.observed_peak_process_tree_working_set_bytes)",'--observed-formal-cpu-percent',"$($formal.observed_process_cpu_percent)",'--observed-background-cpu-percent',"$($formal.observed_background_cpu_percent)",'--available-memory-bytes',"$($formal.available_memory_bytes)",'--total-physical-memory-bytes',"$($formal.total_physical_memory_bytes)")
-    if($formal.process_record.completed){$adaptive+='--first-batch-completed'}
+    $adaptive=@('-m','msplatform.execution.simion_dispatch')+$sourceArguments+@('--output',$dispatchPath,'--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",'--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",'--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",'--available-memory-bytes',"$($observed.available_memory_bytes)",'--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
+    if($observed.process_record.completed){$adaptive+='--first-batch-completed'}
     Invoke-PreparedPython -Arguments $adaptive
     if(-not$partialContinuation){
      Invoke-PreparedPython -Arguments @('-m','msplatform.backends.simion.particle_batching','--from-dispatch-plan',$dispatchPath,'--output',$batchPlanPath)
@@ -464,9 +464,9 @@ try {
    # siblings when a later worker fails.  A log sentinel alone cannot prove
    # that the native process subsequently exited successfully.
    $checkpoint={param($record) Write-IonProcessorBatchCompletion -Record $record -ResultDirectory $package.result_dir}
-   $prepareRemaining={param($formal)
+   $prepareRemaining={param($observed)
     $final=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
-    $pending=@($final.batches|Where-Object{($null-eq$formalIndex-or[int]$_.index-ne$formalIndex)-and(-not$partialContinuation-or('batch_{0:D4}'-f[int]$_.index)-in$replayKeys)}|ForEach-Object{New-IonProcessorProcessSpecification $_})
+    $pending=@($final.batches|Where-Object{($null-eq$observedIndex-or[int]$_.index-ne$observedIndex)-and(-not$partialContinuation-or('batch_{0:D4}'-f[int]$_.index)-in$replayKeys)}|ForEach-Object{New-IonProcessorProcessSpecification $_})
     [pscustomobject]@{pending=$pending}
    }
    $wave=Invoke-SimionBatchPhase -DispatchPlanPath $dispatchPath -RunDir $run -UsagePath $usagePath -FirstSpecification $firstSpecification -Replan $replan -PrepareRemaining $prepareRemaining -OnProcessCompleted $checkpoint
@@ -512,7 +512,7 @@ try {
  $primaryRunFailure=$_
  if(-not$finished){$failureStage=[string]$runObservation.stage;$failureReason=$_.Exception.Message}
  if($null-ne$package-and-not$finished){
-  $failed=@{schema_version=1;role='ion_processor_failed_run';status=$(if($writersStopped){'failed'}else{'writer_completion_unknown'});reason=$_.Exception.Message;drain_error=$_.Exception.Data['simion_first_batch_drain_error'];verification_error=$_.Exception.Data['simion_first_batch_verification_error'];wait_error=$_.Exception.Data['ion_processor_formal_wait_error']}
+  $failed=@{schema_version=1;role='ion_processor_failed_run';status=$(if($writersStopped){'failed'}else{'writer_completion_unknown'});reason=$_.Exception.Message;drain_error=$_.Exception.Data['simion_first_batch_drain_error'];verification_error=$_.Exception.Data['simion_first_batch_verification_error'];wait_error=$_.Exception.Data['ion_processor_initial_observation_wait_error']}
   Set-IonProcessorRunObservation -Summary $failed -Context $runObservation -Run $package.artifact_run_dir -NativeCompleted $nativeCompleted -WritersStopped $writersStopped -FailureStage $failureStage -FailureReason $failureReason
   $failed.native_path_preparation=$package.native_path_preparation
  Write-RunJson -Path $package.summary -Value $failed

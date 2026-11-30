@@ -355,8 +355,8 @@ function Invoke-RfSimionParticleBatchWave {
     }
     $batchState=[pscustomobject]@{runs=@($BatchRuns)}
     $prepare = {
-        param($formal)
-        $preparedBatches = if ($null -ne $formal) { @(& $PrepareAfterObservation $formal) } else { @($BatchRuns) }
+        param($observed)
+        $preparedBatches = if ($null -ne $observed) { @(& $PrepareAfterObservation $observed) } else { @($BatchRuns) }
         if ($preparedBatches.Count -eq 0) { throw 'SIMION particle batch preparation returned no batches.' }
         $batchState.runs=@($preparedBatches)
         $specifications = @($preparedBatches | Where-Object{$ContinuationUnits.Count-eq0-or-not$ContinuationUnits.ContainsKey(('{0}.batch_{1:D2}'-f$CaseName,[int]$_.batch.index))} | ForEach-Object {
@@ -368,7 +368,7 @@ function Invoke-RfSimionParticleBatchWave {
             $specification|Add-Member -NotePropertyName scheduler_batch -NotePropertyValue $_.batch
             $specification
         })
-        if ($null -ne $formal) { $specifications = @($specifications | Where-Object{$_.name-cne$formal.process_record.specification.name}) }
+        if ($null -ne $observed) { $specifications = @($specifications | Where-Object{$_.name-cne$observed.process_record.specification.name}) }
         return [pscustomobject]@{pending=$specifications;batch_runs=$preparedBatches}
     }
     $complete={
@@ -419,7 +419,7 @@ function Invoke-RfSimionParticleBatchWave {
     return $receipt
 }
 
-function Update-RfSimionDispatchAfterFormalObservation {
+function Update-RfSimionDispatchAfterInitialObservation {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$PythonExe,
@@ -431,25 +431,25 @@ function Update-RfSimionDispatchAfterFormalObservation {
         [Parameter(Mandatory = $true)]$Observation
     )
     if ([int64]$Observation.observed_peak_process_tree_working_set_bytes -lt 1) {
-        throw 'The first formal SIMION batch did not produce a usable resource observation.'
+        throw 'The initial SIMION observation batch did not produce a usable resource observation.'
     }
     $arguments = @(
         '-m','msplatform.execution.simion_dispatch','--request',$DispatchRequestPath,
         '--profiles',$ResourceProfilesPath,'--output',$DispatchPlanPath,
         '--available-memory-bytes',([string]$Observation.available_memory_bytes),
         '--total-physical-memory-bytes',([string]$Observation.total_physical_memory_bytes),
-        '--observed-formal-peak-bytes',([string]$Observation.observed_peak_process_tree_working_set_bytes),
-        '--observed-formal-cpu-percent',([string]$Observation.observed_process_cpu_percent),
+        '--observed-initial-peak-bytes',([string]$Observation.observed_peak_process_tree_working_set_bytes),
+        '--observed-initial-cpu-percent',([string]$Observation.observed_process_cpu_percent),
         '--observed-background-cpu-percent',([string]$Observation.observed_background_cpu_percent)
     )
     if ($Observation.completed_naturally) { $arguments += '--first-batch-completed' }
     Push-Location $RepositoryRoot
     try {
         & $PythonExe @arguments | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'SIMION formal-first dispatch replanning failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'SIMION initial-observation dispatch replanning failed.' }
         & $PythonExe -m msplatform.backends.simion.particle_batching --from-dispatch-plan $DispatchPlanPath `
             --output $BatchPlanPath | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'SIMION formal-first particle batch planning failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'SIMION initial-observation particle batch planning failed.' }
     } finally {
         Pop-Location
     }
@@ -460,7 +460,7 @@ function Update-RfSimionDispatchAfterFormalObservation {
 }
 
 function Invoke-RfSimionAdaptiveBatchWave {
-    <# Preserve the first formal batch across replanning; workflows own batch inputs. #>
+    <# Preserve the initial observation batch across replanning; workflows own batch inputs. #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][hashtable]$WaveArguments,
@@ -478,7 +478,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
     $batchRunsRef = $BatchRuns
     $missing=@($arguments.BatchRuns|Where-Object{-not$arguments.ContainsKey('ContinuationUnits')-or
         -not$arguments.ContinuationUnits.ContainsKey(('{0}.batch_{1:D2}'-f$arguments.CaseName,[int]$_.batch.index))})
-    $observed = $missing.Count-gt0-and[string]$DispatchPlan.estimation.kind -eq 'formal_first_batch_observation'
+    $observed = $missing.Count-gt0-and[string]$DispatchPlan.estimation.kind -eq 'initial_observation'
     if ($observed) {
         if(-not$arguments.ContainsKey('Prepared')-or-not[bool]$arguments.Prepared){
         Initialize-RfSimionPaBasis -SimionExe $arguments.SimionExe -CandidateDir $arguments.CandidateDir -HostLease $arguments.HostLease | Write-Host
@@ -504,8 +504,8 @@ function Invoke-RfSimionAdaptiveBatchWave {
             $calibrate=@('-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$arguments.DispatchPlanPath,
                 '--output',$arguments.DispatchPlanPath,'--available-memory-bytes',[string]$observation.available_memory_bytes,
                 '--total-physical-memory-bytes',[string]$observation.total_physical_memory_bytes,
-                '--observed-formal-peak-bytes',[string]$observation.observed_peak_process_tree_working_set_bytes,
-                '--observed-formal-cpu-percent',[string]$observation.observed_process_cpu_percent,
+                '--observed-initial-peak-bytes',[string]$observation.observed_peak_process_tree_working_set_bytes,
+                '--observed-initial-cpu-percent',[string]$observation.observed_process_cpu_percent,
                 '--observed-background-cpu-percent',[string]$observation.observed_background_cpu_percent)
             if($observation.completed_naturally){$calibrate+='--first-batch-completed'}
             Push-Location $arguments.RepositoryRoot
@@ -513,7 +513,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
             $replanState.batches=@($arguments.BatchRuns)
             return
         }
-        $replanned = Update-RfSimionDispatchAfterFormalObservation `
+        $replanned = Update-RfSimionDispatchAfterInitialObservation `
             -PythonExe $arguments.PythonExe -RepositoryRoot $arguments.RepositoryRoot `
             -DispatchRequestPath $DispatchRequestPath -ResourceProfilesPath $ResourceProfilesPath `
             -DispatchPlanPath $arguments.DispatchPlanPath -BatchPlanPath $arguments.BatchPlanPath `
@@ -525,7 +525,7 @@ function Invoke-RfSimionAdaptiveBatchWave {
         }
         $arguments.FirstSpecification = $spec
         $arguments.Replan = $replan
-        $arguments.PrepareAfterObservation = { param($formal) return @($replanState.batches) }
+        $arguments.PrepareAfterObservation = { param($observed) return @($replanState.batches) }
         $arguments.Prepared = $true
     }
     elseif($missing.Count-gt0-and$arguments.ContainsKey('Prepared')-and[bool]$arguments.Prepared){

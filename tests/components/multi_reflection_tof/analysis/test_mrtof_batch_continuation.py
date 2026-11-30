@@ -203,14 +203,14 @@ class MrtofBatchContinuationTests(unittest.TestCase):
         self.assertTrue(plan["dispatch_plan"]["path"].endswith("simion_repository_dispatch_plan.json"))
 
     def test_prepared_rejects_incomplete_or_gapped_population_plan(self) -> None:
-        for kind in ("formal_only", "truncated", "gap"):
+        for kind in ("observation_only", "truncated", "gap"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 parent, current = self._prepared_joint_fixture(root, second_complete=True)
                 plan_path = parent / "results/simion_execution_batch_plan.json"
                 plan = json.loads(plan_path.read_text())
-                if kind == "formal_only":
-                    plan["coverage"] = "initial_formal_batch_only"
+                if kind == "observation_only":
+                    plan["coverage"] = "initial_observation_only"
                     plan["batches"] = plan["batches"][:1]
                 elif kind == "truncated":
                     plan["batches"] = plan["batches"][:1]
@@ -223,11 +223,11 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                 manifest["outputs"] = [file_record(plan_path) if record["path"] == str(plan_path.resolve()) else record
                                        for record in manifest["outputs"]]
                 manifest_path.write_text(json.dumps(manifest))
-                with self.assertRaisesRegex(ContractError, "(formal recovery|formal provisional|batch plan does not cover|batch interval differs)"):
+                with self.assertRaisesRegex(ContractError, "(initial-observation recovery|initial-observation provisional|batch plan does not cover|batch interval differs)"):
                     build_joint_whole_unit_plan(predecessor_run_dir=parent, current_preparation=current,
                                                         output_dir=root / "recovery")
 
-    def test_prepared_replans_formal_batch_from_sealed_observation(self) -> None:
+    def test_prepared_replans_observed_batch_from_sealed_observation(self) -> None:
         from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
         from msplatform.execution.simion_dispatch import plan_simion_dispatch
         with tempfile.TemporaryDirectory() as directory:
@@ -242,7 +242,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             dispatch_path.write_text(json.dumps(dispatch))
             plan_path.write_text(json.dumps(batch_plan_from_dispatch(dispatch)))
             usage = parent / "logs/simion_batch_resource_usage.json"
-            usage.write_text(json.dumps({"first_formal_observation": {"peak_managed_memory_bytes": 1024**3,
+            usage.write_text(json.dumps({"schema_version": 3, "initial_observation": {"peak_managed_memory_bytes": 1024**3,
                 "process_cpu_percent": 8.0, "background_cpu_percent": 0.0}}))
             manifest_path = parent / "run_manifest.json"
             manifest = json.loads(manifest_path.read_text())
@@ -258,8 +258,8 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             self.assertEqual(recovered["batches"][0]["particle_id_max"], 1)
             self.assertEqual(recovered["batches"][1]["particle_id_min"], 2)
             self.assertTrue(Path(recovered["dispatch_plan"]["path"]).is_file())
-            self.assertEqual(recovered["recovered_formal_provenance"]["resource_usage"]["path"], str(usage.resolve()))
-            usage.write_text(json.dumps({"first_formal_observation": {"peak_working_set_bytes": 2048,
+            self.assertEqual(recovered["recovered_observation_provenance"]["resource_usage"]["path"], str(usage.resolve()))
+            usage.write_text(json.dumps({"schema_version": 3, "initial_observation": {"peak_working_set_bytes": 2048,
                 "process_cpu_percent": 8.0, "background_cpu_percent": 0.0}}))
             manifest["outputs"] = [file_record(usage) if entry["path"] == str(usage.resolve()) else entry
                                    for entry in manifest["outputs"]]
@@ -277,7 +277,51 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             fallback = json.loads(Path(recovered["dispatch_plan"]["path"]).read_text())
             self.assertTrue(fallback["estimation"]["recovered_missing_observation"])
             self.assertEqual(fallback["limits"]["maximum_concurrency"], 1)
-            self.assertIsNone(recovered["recovered_formal_provenance"]["resource_usage"])
+            self.assertIsNone(recovered["recovered_observation_provenance"]["resource_usage"])
+
+    def test_prepared_historical_observation_is_translated_only_at_continuation_reader(self) -> None:
+        from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
+        from msplatform.execution.simion_dispatch import plan_simion_dispatch
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parent, current = self._prepared_joint_fixture(root, second_complete=False)
+            request = {"solver": "SIMION", "field_kind": "rf", "rf_steps_per_period": 40,
+                       "particle_count": 2, "independent_particles": True, "trajectory_quality": 8}
+            dispatch = plan_simion_dispatch(request, [], available_memory_bytes=10*1024**3,
+                                           total_physical_memory_bytes=20*1024**3, logical_processors=8)
+            dispatch["schema_version"] = 2
+            dispatch["estimation"]["kind"] = "formal_first_batch_observation"
+            dispatch["estimation"]["terminal_action"] = dispatch["estimation"]["terminal_action"].replace(
+                "observe_initial_batch_for_", "observe_first_formal_batch_for_")
+            dispatch["limits"]["formal_observation_seconds"] = dispatch["limits"].pop(
+                "initial_observation_seconds")
+            dispatch["waves"][0]["kind"] = "formal_observation"
+            dispatch["waves"][0]["coverage"] = "initial_formal_batch_only"
+            dispatch_path = parent / "results/simion_repository_dispatch_plan.json"
+            plan_path = parent / "results/simion_execution_batch_plan.json"
+            dispatch_path.write_text(json.dumps(dispatch))
+            batch_plan = batch_plan_from_dispatch(dispatch)
+            batch_plan["coverage"] = "initial_formal_batch_only"
+            plan_path.write_text(json.dumps(batch_plan))
+            usage = parent / "logs/simion_batch_resource_usage.json"
+            usage.write_text(json.dumps({"schema_version": 2, "first_formal_observation": {
+                "peak_managed_memory_bytes": 1024**3, "process_cpu_percent": 8.0,
+                "background_cpu_percent": 0.0}}))
+            manifest_path = parent / "run_manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            for role, path in (("simion_execution_batch_plan", plan_path),
+                               ("simion_repository_dispatch_plan", dispatch_path)):
+                manifest["inputs"][role] = file_record(path)
+                manifest["outputs"] = [file_record(path) if record["path"] == str(path.resolve()) else record
+                                       for record in manifest["outputs"]]
+            manifest["outputs"].append(file_record(usage))
+            manifest_path.write_text(json.dumps(manifest))
+            recovered = build_joint_whole_unit_plan(predecessor_run_dir=parent,
+                current_preparation=current, output_dir=root / "historical_recovery")
+            output = Path(recovered["dispatch_plan"]["path"]).read_text()
+            self.assertEqual(json.loads(output)["schema_version"], 3)
+            self.assertNotIn("formal_", output)
+            self.assertEqual(json.loads(dispatch_path.read_text()), dispatch)
 
     def test_prepared_recovers_committed_dispatch_when_batch_plan_write_failed(self) -> None:
         from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
@@ -799,7 +843,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             self.assertFalse((root / "unavailable_field.pa").exists())
             self.assertNotEqual(plan["frozen_trial_authority"]["sha256"], plan["current_materialization"]["sha256"])
 
-    def test_oa_formal_recovery_keeps_first_and_replans_remaining(self):
+    def test_oa_observation_recovery_keeps_first_and_replans_remaining(self):
         from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
         from msplatform.execution.simion_dispatch import plan_simion_dispatch
         with tempfile.TemporaryDirectory() as directory:
@@ -821,7 +865,7 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                                              output_dir=root / "recovery")
             self.assertEqual([item["action"] for item in result["batches"]], ["reuse", "replay", "replay"])
             self.assertEqual((result["completed_particle_count"], result["replay_particle_count"]), (1, 2))
-            recovered = json.loads(Path(result["recovered_formal_dispatch"]["path"]).read_text())
+            recovered = json.loads(Path(result["recovered_observation_dispatch"]["path"]).read_text())
             self.assertTrue(recovered["estimation"]["recovered_missing_observation"])
 
     def test_oa_later_complete_batch_does_not_require_a_completed_prefix(self):

@@ -85,29 +85,29 @@ function Invoke-StudyDispatchPhase {
  $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 40
  $expected=if($build){$study.build_cases.Count}else{$study.cases.Count}
  if($plan.dispatch_unit-ne'independent_work_items'-or[int]$plan.work_item_count-ne$expected){throw 'Dispatch identity differs from complete phase work items.'}
- $formalIndex=$null
+ $observedIndex=$null
  $script:existing=@()
- if($plan.estimation.kind-eq'formal_first_batch_observation'){
-  $first=$plan.waves[0].batches[0];$formalIndex=[int]$first.index
+ if($plan.estimation.kind-eq'initial_observation'){
+  $first=$plan.waves[0].batches[0];$observedIndex=[int]$first.index
   $completeObservation=$Phase-ne'combined'
-  if($completeObservation-and$study.dispatch_policy.first_formal_observation-ne'wait_for_natural_completion'){
-   throw 'Prepared contour dispatch must observe the complete largest-field formal case.'
+  if($completeObservation-and$study.dispatch_policy.initial_observation-ne'wait_for_natural_completion'){
+   throw 'Prepared contour dispatch must observe the complete largest-field observed case.'
   }
-  $formal=Start-ObservedFormalProcess -DispatchPlanPath $dispatch -ProcessSpecification (New-StudyProcessSpecification $first $Phase) `
+  $observed=Start-InitialObservationProcess -DispatchPlanPath $dispatch -ProcessSpecification (New-StudyProcessSpecification $first $Phase) `
    -WaitForNaturalCompletionAfterObservation:$completeObservation
-  $script:existing=@($formal.process_record)
-  if($formal.resource_budget_exceeded-or($formal.process_record.completed-and(-not$formal.completed_naturally-or[int]$formal.exit_code-ne0))){throw "Formal first local $Phase work item failed."}
+  $script:existing=@($observed.process_record)
+  if($observed.resource_budget_exceeded-or($observed.process_record.completed-and(-not$observed.completed_naturally-or[int]$observed.exit_code-ne0))){throw "Initial observed local $Phase work item failed."}
   $adaptive=@('-m','msplatform.execution.simion_dispatch','--request',$request,'--profiles',$profiles,'--output',$dispatch,
-   '--observed-formal-peak-bytes',"$($formal.observed_peak_process_tree_working_set_bytes)",
-   '--observed-formal-cpu-percent',"$($formal.observed_process_cpu_percent)",
-   '--observed-background-cpu-percent',"$($formal.observed_background_cpu_percent)",
-   '--available-memory-bytes',"$($formal.available_memory_bytes)",
-   '--total-physical-memory-bytes',"$($formal.total_physical_memory_bytes)")
-  if($formal.process_record.completed){$adaptive+='--first-batch-completed'}
+   '--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",
+   '--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",
+   '--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",
+   '--available-memory-bytes',"$($observed.available_memory_bytes)",
+   '--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
+  if($observed.process_record.completed){$adaptive+='--first-batch-completed'}
   Invoke-StudyPython -Arguments $adaptive
   $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 40
  }
- $pending=@($plan.waves|ForEach-Object{$_.batches}|Where-Object{$null-eq$formalIndex-or[int]$_.index-ne$formalIndex}|ForEach-Object{New-StudyProcessSpecification $_ $Phase})
+ $pending=@($plan.waves|ForEach-Object{$_.batches}|Where-Object{$null-eq$observedIndex-or[int]$_.index-ne$observedIndex}|ForEach-Object{New-StudyProcessSpecification $_ $Phase})
  $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $dispatch -RunDir $run -UsagePath $usage -ProcessSpecifications $pending -ExistingProcessRecords $script:existing
  if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){throw "Local $Phase dispatch failed; original logs retained."}
  Complete-ResourceUsage -RunDir $run -UsagePath $usage|Out-Null
@@ -156,7 +156,7 @@ try {
  # Stop launching new work by leaving the dispatch path, then retain its natural terminal evidence.
  foreach($record in @($existing)){
   if($record.active-and-not$record.process.HasExited){
-   Write-Warning "IP/Prism formal worker $($record.root_process_id) has not reported a native failure; awaiting natural completion."
+   Write-Warning "IP/Prism observed worker $($record.root_process_id) has not reported a native failure; awaiting natural completion."
    $record.process.WaitForExit()
   }
  }

@@ -700,9 +700,9 @@ try{
         throw 'MR-TOF continuation plan differs from the frozen cohort.'
       }
       $batchPlanPath=[string]$batchContinuationPlan.batch_plan.path
-      if($batchContinuationPlan.PSObject.Properties['recovered_formal_dispatch']-and$null-ne$batchContinuationPlan.recovered_formal_dispatch){
+      if($batchContinuationPlan.PSObject.Properties['recovered_observation_dispatch']-and$null-ne$batchContinuationPlan.recovered_observation_dispatch){
         $runtimeDispatchPlanPath=Join-Path $resultDir 'simion_repository_dispatch_plan.json'
-        Copy-VerifiedRunInput -Source ([string]$batchContinuationPlan.recovered_formal_dispatch.path) -Destination $runtimeDispatchPlanPath|Out-Null
+        Copy-VerifiedRunInput -Source ([string]$batchContinuationPlan.recovered_observation_dispatch.path) -Destination $runtimeDispatchPlanPath|Out-Null
         $checkpointConfig.inputs.simion_repository_dispatch_plan=$runtimeDispatchPlanPath
       }
       $checkpointConfig.inputs.simion_whole_unit_replay_plan=$batchContinuationPlanPath
@@ -1002,21 +1002,21 @@ try{
     }
     $dispatch=Get-Content -Raw -LiteralPath $runtimeDispatchPlanPath|ConvertFrom-Json
     $recoverObservation=$null-ne$batchContinuationPlan-and$dispatch.estimation.PSObject.Properties['recovered_missing_observation']-and[bool]$dispatch.estimation.recovered_missing_observation
-    $resourceIdentityWasUnknown=[string]$dispatch.estimation.kind-eq'formal_first_batch_observation'-and-not$recoverObservation
-    $formalBatchIndex=$null;$firstSpec=$null;$replan=$null
-    if([string]$dispatch.estimation.kind-eq'formal_first_batch_observation'-and$replayBatchIndexes.Count-gt0){
-      $formalBatchIndex=if($recoverObservation-and$dispatch.estimation.PSObject.Properties['observed_missing_batch_index']){[int]$dispatch.estimation.observed_missing_batch_index}else{[int]$replayBatchIndexes[0]}
-      $firstSpec=Get-MrtofBatchProcessSpecification -Record $batchRecords[$formalBatchIndex]
+    $resourceIdentityWasUnknown=[string]$dispatch.estimation.kind-eq'initial_observation'-and-not$recoverObservation
+    $observedBatchIndex=$null;$firstSpec=$null;$replan=$null
+    if([string]$dispatch.estimation.kind-eq'initial_observation'-and$replayBatchIndexes.Count-gt0){
+      $observedBatchIndex=if($recoverObservation-and$dispatch.estimation.PSObject.Properties['observed_missing_batch_index']){[int]$dispatch.estimation.observed_missing_batch_index}else{[int]$replayBatchIndexes[0]}
+      $firstSpec=Get-MrtofBatchProcessSpecification -Record $batchRecords[$observedBatchIndex]
       $replanState=[pscustomobject]@{replayIndexes=$replayBatchIndexes}
       $replan={
-      param($formal)
-      $firstBatchCompleted=[bool]$formal.process_record.completed
+      param($observed)
+      $firstBatchCompleted=[bool]$observed.process_record.completed
       $adaptiveArguments=@('-m','msplatform.execution.simion_dispatch')
       if($recoverObservation){$adaptiveArguments+=@('--recovered-missing-plan',$runtimeDispatchPlanPath)}else{$adaptiveArguments+=@('--request',$dispatchRequestPath,'--profiles',$resourceProfilesPath)}
-      $adaptiveArguments+=@('--output',$runtimeDispatchPlanPath,'--observed-formal-peak-bytes',([string]$formal.observed_peak_process_tree_working_set_bytes),'--observed-formal-cpu-percent',([string]$formal.observed_process_cpu_percent),'--observed-background-cpu-percent',([string]$formal.observed_background_cpu_percent),'--available-memory-bytes',([string]$formal.available_memory_bytes),'--total-physical-memory-bytes',([string]$formal.total_physical_memory_bytes))
+      $adaptiveArguments+=@('--output',$runtimeDispatchPlanPath,'--observed-initial-peak-bytes',([string]$observed.observed_peak_process_tree_working_set_bytes),'--observed-initial-cpu-percent',([string]$observed.observed_process_cpu_percent),'--observed-background-cpu-percent',([string]$observed.observed_background_cpu_percent),'--available-memory-bytes',([string]$observed.available_memory_bytes),'--total-physical-memory-bytes',([string]$observed.total_physical_memory_bytes))
       if($firstBatchCompleted){$adaptiveArguments+='--first-batch-completed'}
       Invoke-ProjectPython -Arguments $adaptiveArguments
-      if($firstBatchCompleted){Publish-MrtofFirstBatchAberration -Record $batchRecords[$formalBatchIndex]}
+      if($firstBatchCompleted){Publish-MrtofFirstBatchAberration -Record $batchRecords[$observedBatchIndex]}
       if($null-eq$batchContinuationPlan){
         Invoke-ProjectPython -Arguments @('-m','msplatform.backends.simion.particle_batching','--from-dispatch-plan',$runtimeDispatchPlanPath,'--output',$batchPlanPath)
         $replanned=Get-Content -Raw -LiteralPath $batchPlanPath|ConvertFrom-Json
@@ -1026,12 +1026,12 @@ try{
             $existing=$batchRecords[$plannedIndex]
             $plannedGlobalOffset=[int]$planned.simion_particle_id_offset
             if($bunchSelectionRequested){$plannedGlobalOffset+=$BunchParticleIdMin-1}
-            if([int]$existing.count-ne[int]$planned.count-or[int]$existing.offset-ne$plannedGlobalOffset){throw 'Formal-first replan changed an already completed batch interval.'}
+            if([int]$existing.count-ne[int]$planned.count-or[int]$existing.offset-ne$plannedGlobalOffset){throw 'Initial-observation replan changed an already completed batch interval.'}
           }else{
             $batchRecords[$plannedIndex]=New-MrtofBatchRecord -PlannedBatch $planned
           }
         }
-        # The formal observation starts from a one-batch provisional plan.
+        # The initial observation starts from a one-batch provisional plan.
         # Once the repository scheduler expands it, every new interval must
         # enter this same wave; continuation plans already carry their own
         # frozen replay set and therefore do not use this branch.
@@ -1064,22 +1064,22 @@ try{
       }
     }
     $prepareRemaining={
-      param($formal)
-      if($null-ne$formal){$replayBatchIndexes=@($replanState.replayIndexes)}
+      param($observed)
+      if($null-ne$observed){$replayBatchIndexes=@($replanState.replayIndexes)}
     $finalBatchPlan=Get-Content -Raw -LiteralPath $batchPlanPath|ConvertFrom-Json
-    if($null-ne$formalBatchIndex){
+    if($null-ne$observedBatchIndex){
       $checkpointConfig=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
       $checkpointConfig.inputs.simion_execution_batch_plan=if($null-eq$batchContinuationPlan){Join-Path ([string]$package.artifact_run_dir) 'results/simion_execution_batch_plan.json'}else{$batchPlanPath}
       Write-RunJson -Path $runConfig -Value $checkpointConfig
     }
-    if($null-ne$formalBatchIndex){
+    if($null-ne$observedBatchIndex){
       Write-VerifiedRunManifest -Python $python -RepoRoot $sourceRoot -RunConfig $runConfig `
         -Manifest (Join-Path $runDir 'run_manifest.json') -Status checkpoint `
         -Software @('SIMION 2020','Python 3.11') -Outputs @($checkpointOutputs)|Out-Null
     }
     $pendingSpecs=@($finalBatchPlan.batches|Where-Object{
       $index=[int]$_.index
-      $replayBatchIndexes-contains$index-and($null-eq$formalBatchIndex-or$index-ne$formalBatchIndex)
+      $replayBatchIndexes-contains$index-and($null-eq$observedBatchIndex-or$index-ne$observedBatchIndex)
     }|ForEach-Object{Get-MrtofBatchProcessSpecification -Record $batchRecords[[int]$_.index]})
       [pscustomobject]@{pending=$pendingSpecs;final=$finalBatchPlan;replayIndexes=$replayBatchIndexes}
     }

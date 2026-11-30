@@ -61,7 +61,7 @@ runpy.run_module('msplatform.backends.simion.particle_batching',run_name='__main
             with self.assertRaises(ValueError):
                 plan_single_wave_batches(particle_count, batch_count)
 
-    def test_projects_unequal_formal_first_partition_without_rebalancing(self) -> None:
+    def test_projects_unequal_initial_observation_partition_without_rebalancing(self) -> None:
         batches = [
             {"index": 1, "count": 500, "particle_id_min": 1,
              "particle_id_max": 500, "simion_particle_id_offset": 0},

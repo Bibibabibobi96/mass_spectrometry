@@ -349,7 +349,7 @@ class RunSession:
 
 
     def run_process_group(self, specifications: Sequence[Mapping[str, Any]], *, dispatch_plan: Mapping[str, Any],
-                          group_id: str, role: str, stage: str, formal_operation_id: str | None = None,
+                          group_id: str, role: str, stage: str, observed_operation_id: str | None = None,
                           immutable_input_records: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
         """Record a fixed-unit group executed by the existing public dispatcher.
 
@@ -398,7 +398,7 @@ class RunSession:
             raise FileExistsError('Batch group request already exists')
         write_json_atomic(request_path,dict(operation_ids=ids,dispatch_plan=dict(dispatch_plan),
             specifications=[{key:(str(value) if isinstance(value,Path) else value) for key,value in row.items()} for row in prepared],
-            formal_operation_id=formal_operation_id,immutable_input_records=list(immutable_input_records)))
+            observed_operation_id=observed_operation_id,immutable_input_records=list(immutable_input_records)))
         with self._lock:
             for name in ids:
                 if name in self._attempted or any(self._completed.get(parent) != 0 for parent in self.operation_dependencies.get(name,())):
@@ -408,7 +408,7 @@ class RunSession:
         try:
             receipt = run_observed_process_group(self.context,specifications=prepared,dispatch_plan=dispatch_plan,
                 run_directory=self.artifact_run_dir,usage_path=usage,role=role,stage=stage,run_id=self.run_id,
-                formal_operation_id=formal_operation_id,immutable_input_records=immutable_input_records)
+                observed_operation_id=observed_operation_id,immutable_input_records=immutable_input_records)
             return receipt
         except BaseException as failure:
             primary = failure

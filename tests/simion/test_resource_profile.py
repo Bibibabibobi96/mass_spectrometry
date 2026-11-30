@@ -50,13 +50,14 @@ class ResourceProfileTests(unittest.TestCase):
         self.assertEqual(profiles[0]["observed_batch_work_units"], 1)
         self.assertEqual(profiles[0]["resource_identity"]["field_kind"], "rf")
 
-    def test_formal_profile_uses_conservative_managed_memory_peak(self) -> None:
+    def test_initial_profile_uses_conservative_managed_memory_peak(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            run = root / "formal"
+            run = root / "observed"
             (run / "inputs").mkdir(parents=True)
             (run / "results").mkdir()
             plan = {
+                "schema_version": 3,
                 "role": "simion_repository_dispatch_plan",
                 "resource_identity": {"solver": "SIMION", "field_kind": "electrostatic"},
                 "estimation": {"per_process_cpu_percent": 10.0,
@@ -65,8 +66,9 @@ class ResourceProfileTests(unittest.TestCase):
                 "waves": [{"kind": "scheduled", "batch_count": 1, "batches": [{"count": 1}]}],
             }
             usage = {
+                "schema_version": 3,
                 "role": "multipole_resource_usage", "status": "completed",
-                "first_formal_observation": {
+                "initial_observation": {
                     "peak_working_set_bytes": 100,
                     "peak_managed_memory_bytes": 250,
                     "process_cpu_percent": 6.2,
@@ -77,24 +79,54 @@ class ResourceProfileTests(unittest.TestCase):
             plan_path.write_text(json.dumps(plan), encoding="utf-8")
             usage_path.write_text(json.dumps(usage), encoding="utf-8")
             profile = publish_resource_profile(
-                run_id="formal", resource_usage_path=usage_path, dispatch_plan_path=plan_path
+                run_id="observed", resource_usage_path=usage_path, dispatch_plan_path=plan_path
             )
         self.assertEqual(profile["per_batch_peak_working_set_bytes"], 250)
         self.assertEqual(profile["per_batch_cpu_percent"], 6.2)
+
+    def test_versioned_observation_reader_separates_current_and_historical_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = {
+                "schema_version": 3, "role": "simion_repository_dispatch_plan",
+                "resource_identity": {"solver": "SIMION", "field_kind": "electrostatic"},
+                "waves": [{"kind": "scheduled", "batch_count": 1, "batches": [{"count": 1}]}],
+            }
+            usage = {
+                "schema_version": 3, "role": "multipole_resource_usage", "status": "completed",
+                "first_formal_observation": {"peak_managed_memory_bytes": 250},
+            }
+            plan_path, usage_path = root / "plan.json", root / "usage.json"
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            usage_path.write_text(json.dumps(usage), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "only initial_observation"):
+                publish_resource_profile(run_id="current", resource_usage_path=usage_path,
+                                         dispatch_plan_path=plan_path)
+            plan["schema_version"] = 2
+            usage["schema_version"] = 2
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            usage_path.write_text(json.dumps(usage), encoding="utf-8")
+            profile = publish_resource_profile(run_id="historical", resource_usage_path=usage_path,
+                                               dispatch_plan_path=plan_path)
+            self.assertEqual(profile["per_batch_peak_working_set_bytes"], 250)
+            self.assertNotIn("first_formal_observation", profile)
+            self.assertNotIn("initial_observation", profile)
 
     def test_profile_keeps_peak_and_count_from_the_same_measured_worker(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run = self.write_bootstrap_run(Path(directory))
             plan_path = run / "inputs/simion_repository_dispatch_plan.json"
             plan = json.loads(plan_path.read_text())
+            plan["schema_version"] = 3
             plan["waves"] = [{"kind": "scheduled", "batch_count": 2,
                               "batches": [{"count": 10}, {"count": 7}]}]
             plan_path.write_text(json.dumps(plan))
             usage_path = run / "results/resource_usage.json"
             usage = {
+                "schema_version": 3,
                 "role": "multipole_resource_usage", "status": "completed",
                 "peak_process_tree_managed_memory_bytes": 1000000,
-                "first_formal_observation": {"peak_managed_memory_bytes": 100,
+                "initial_observation": {"peak_managed_memory_bytes": 100,
                                              "process_cpu_percent": 0.0},
                 "per_process_memory_observation": {
                     "process": "TEST_ONLY_batch_two", "work_units": 7,

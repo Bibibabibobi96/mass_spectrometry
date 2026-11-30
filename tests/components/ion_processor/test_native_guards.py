@@ -388,7 +388,7 @@ $node=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStateme
 if($null-eq$node-or$ast.Extent.Text-notmatch'Invoke-SimionBatchPhase.*-PrepareRemaining \$prepareRemaining'){throw 'public phase not wired'}
 $batchPlanPath=Join-Path $Root 'batches.json'
 @{batches=@(@{index=1;count=2},@{index=2;count=2},@{index=3;count=2})}|ConvertTo-Json -Depth 5|Set-Content $batchPlanPath
-$formalIndex=$null;$partialContinuation=$true;$replayKeys=@('batch_0002')
+$observedIndex=$null;$partialContinuation=$true;$replayKeys=@('batch_0002')
 function New-IonProcessorProcessSpecification {param($Batch) return @{name=('batch_'+$Batch.index);scheduler_batch=$Batch}}
 Invoke-Expression $node.Extent.Text
 $result=& $prepareRemaining $null
@@ -520,7 +520,7 @@ function New-IonProcessorProcessSpecification {param($Batch)
   argument_list=@('-NoProfile','-File',$worker,[string]$Batch.index,[string]$Batch.particle_id_min,[string]$Batch.particle_id_max);
   stdout=(Join-Path $Root "$scenario.$($Batch.index).out");stderr=(Join-Path $Root "$scenario.$($Batch.index).err")}
 }
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
  $record=Start-RepositoryScheduledProcess -Specification $ProcessSpecification
  $script:observedPid=$record.root_process_id
  return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=$null;
@@ -539,10 +539,10 @@ foreach($scenario in @('ample','cpu_tight')){
  Set-Content $dispatchPath $baseDispatch
 Invoke-Expression $setup.Extent.Text
 $dispatch=Get-Content $dispatchPath -Raw|ConvertFrom-Json;$initial=Get-Content $batchPlanPath -Raw|ConvertFrom-Json
-$unknown=$dispatch.estimation.kind-eq'formal_first_batch_observation';$firstSpecification=$null;$replan=$null
+$unknown=$dispatch.estimation.kind-eq'initial_observation';$firstSpecification=$null;$replan=$null
 $selection=$ast.Find({param($a)$a-is[Management.Automation.Language.IfStatementAst]-and$a.Clauses[0].Item1.Extent.Text-eq'$unknown'},$true)
 Invoke-Expression $selection.Extent.Text
-if($formalIndex-ne2-or$firstSpecification.scheduler_batch.count-ne715){throw 'bootstrap size replaced original missing unit'}
+if($observedIndex-ne2-or$firstSpecification.scheduler_batch.count-ne715){throw 'bootstrap size replaced original missing unit'}
 $pendingAssignment=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStatementAst]-and$a.Left.Extent.Text-eq'$prepareRemaining'},$true)
 Invoke-Expression $pendingAssignment.Extent.Text
 $script:completed=@();$script:completedRecords=@()
@@ -551,12 +551,12 @@ $usagePath=Join-Path $Root "$scenario.usage.json"
 $waveAssignment=$ast.Find({param($a)$a-is[Management.Automation.Language.AssignmentStatementAst]-and$a.Left.Extent.Text-eq'$wave'-and$a.Extent.Text.Contains('Invoke-SimionBatchPhase')},$true)
 Invoke-Expression $waveAssignment.Extent.Text
 $calibrated=Get-Content $dispatchPath -Raw|ConvertFrom-Json
-if($calibrated.estimation.kind-ne'observed_formal_batch'){throw 'missing-unit capacity was not observed'}
+if($calibrated.estimation.kind-ne'observed_batch'){throw 'missing-unit capacity was not observed'}
 $usage=Get-Content $usagePath -Raw|ConvertFrom-Json
 $peak=$usage.execution_wave.peak_concurrency
 if($scenario-eq'ample'-and($calibrated.limits.maximum_concurrency-le1-or$peak-le1)){throw 'sufficient measured resources did not execute overlapping missing units'}
 if($scenario-eq'cpu_tight'-and($calibrated.limits.maximum_concurrency-ne1-or$peak-ne1)){throw 'CPU-limited fixed recovery over-admitted'}
-if($wave.resource_budget_exceeded-or($script:completed|Sort-Object)-join','-ne'2,4,8'){throw 'completed unit reran, missing unit skipped or formal batch repeated'}
+if($wave.resource_budget_exceeded-or($script:completed|Sort-Object)-join','-ne'2,4,8'){throw 'completed unit reran, missing unit skipped or observed batch repeated'}
 $firstRecord=@($script:completedRecords|Where-Object{$_.specification.scheduler_batch.index-eq2})
 if($firstRecord.Count-ne1-or$firstRecord[0].root_process_id-ne$script:observedPid){throw 'live observed process was relaunched instead of retained'}
 foreach($record in $script:completedRecords){
@@ -894,7 +894,7 @@ if($runtimeRegistry.project_id-ne'ion_processor'){throw 'project input identity 
     def test_partial_acquisition_failure_releases_owned_guards(self) -> None:
         self.check_mode("acquisition")
 
-    def test_post_formal_failure_waits_for_healthy_worker_without_stopping_it(self) -> None:
+    def test_post_observation_failure_waits_for_healthy_worker_without_stopping_it(self) -> None:
         pwsh = shutil.which("pwsh")
         if pwsh is None:
             self.skipTest("PowerShell 7 required for real healthy-worker failure fixture")

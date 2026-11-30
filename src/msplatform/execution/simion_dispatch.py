@@ -7,7 +7,7 @@ particle work is divided evenly across those concurrent lanes; no arbitrary
 per-process particle ceiling is imposed.  The same public mechanism also
 schedules a fixed set of independent SIMION jobs (for example, PA basis
 refinements) without inventing project-local CPU or memory controls. With no
-exact resource profile, the first work item is retained formal work. After the
+exact resource profile, the first work item is retained observed work. After the
 configured observation window (or an earlier natural completion), its measured
 peak informs replanning. An active first item continues and counts toward the
 concurrency limit while live resource admission controls sibling starts.
@@ -24,7 +24,7 @@ from pathlib import Path
 from msplatform.execution.resources import resource_path
 from typing import Any
 
-FORMAL_OBSERVATION_SECONDS = 45
+INITIAL_OBSERVATION_SECONDS = 45
 INITIAL_CPU_LANES = 10
 _HOST_RESOURCE_POLICY = json.loads(
     resource_path("host_resource_policy.json").read_text("utf-8")
@@ -238,7 +238,7 @@ def _public_limits(
         "cpu_capacity": cpu_capacity,
         "memory_capacity": memory_capacity,
         "memory_policy": MEMORY_POLICY,
-        "formal_observation_seconds": FORMAL_OBSERVATION_SECONDS,
+        "initial_observation_seconds": INITIAL_OBSERVATION_SECONDS,
         "minimum_process_cpu_percent": minimum_process_cpu_percent,
         "minimum_process_cpu_budget_percent": minimum_process_cpu_percent * CPU_DEMAND_SAFETY_FACTOR,
         "cpu_demand_safety_factor": CPU_DEMAND_SAFETY_FACTOR,
@@ -275,8 +275,8 @@ def format_dispatch_decision_event(plan: dict[str, Any]) -> str:
     wave = plan.get("waves", [{}])[0]
     kind = str(estimation.get("kind", "unknown"))
     measurement = {
-        "formal_first_batch_observation": "FIRST_FORMAL_BATCH",
-        "observed_formal_batch": "OBSERVED_FORMAL_BATCH",
+        "initial_observation": "INITIAL_OBSERVATION",
+        "observed_batch": "OBSERVED_BATCH",
         "exact_resource_profile": "EXACT_HISTORICAL_PROFILE",
     }.get(kind, kind.upper())
     unit = plan.get("dispatch_unit", "particles")
@@ -293,7 +293,7 @@ def format_dispatch_decision_event(plan: dict[str, Any]) -> str:
         f"AVAILABLE_MEMORY={_format_gib(host.get('available_memory_bytes'))}",
         f"MEMORY_RESERVE={_format_gib(limits.get('memory_admission_reserve_bytes'))}",
     ]
-    if kind == "formal_first_batch_observation":
+    if kind == "initial_observation":
         fields.append(f"OBSERVATION_SECONDS={estimation.get('observation_seconds', 'UNKNOWN')}")
     else:
         fields.extend((
@@ -309,7 +309,7 @@ def format_dispatch_decision_event(plan: dict[str, Any]) -> str:
     return " ".join(fields)
 
 
-def _initial_formal_batch(work_count: int, unit: str) -> dict[str, int]:
+def _initial_observation_batch(work_count: int, unit: str) -> dict[str, int]:
     # A particle observation is an even one-tenth prefix.  A fixed job cannot
     # be split without changing the job's numerical identity, so observe one.
     count = 1 if unit == "independent_work_items" else math.ceil(
@@ -327,18 +327,18 @@ def _initial_formal_batch(work_count: int, unit: str) -> dict[str, int]:
 
 
 
-def _batches_after_formal_first(
+def _batches_after_initial_observation(
     work_count: int, first: dict[str, int], concurrency: int,
     first_completed: bool, unit: str = "particles"
 ) -> list[dict[str, int]]:
     """Balance lanes, with one later remainder for the retained first batch.
 
-    The first formal batch may already have completed when this is called.  It
+    The first observed batch may already have completed when this is called.  It
     is still a partial lane, rather than a reason to make every following
     lane smaller.  Give the already-started lane the floor load and distribute
     indivisible work to the earlier-started sibling lanes.  Emit the retained
     lane's remainder as one final batch.  This keeps logical lane loads within
-    one item while crediting the formal lane for its observation head start.
+    one item while crediting the observed lane for its observation head start.
     """
     first_count = first["count"]
     remaining = work_count - first_count
@@ -377,7 +377,7 @@ def plan_simion_dispatch(
             available_memory_bytes = observed[0] if available_memory_bytes is None else available_memory_bytes
             total_physical_memory_bytes = observed[1] if total_physical_memory_bytes is None else total_physical_memory_bytes
     identity = {key: request.get(key) for key in RESOURCE_IDENTITY_KEYS}
-    required_work_units = _initial_formal_batch(work_count, unit)["count"]
+    required_work_units = _initial_observation_batch(work_count, unit)["count"]
     profile = select_memory_profile(
         identity, profiles,
         required_work_units_per_process=required_work_units,
@@ -392,27 +392,27 @@ def plan_simion_dispatch(
     }
     minimum_process_cpu_percent = 100.0 / host["logical_processors"]
     if profile is None:
-        first = _initial_formal_batch(work_count, unit)
+        first = _initial_observation_batch(work_count, unit)
         count_field = "particle_count" if unit == "particles" else "work_item_count"
         return {
-            "schema_version": 2, "role": "simion_repository_dispatch_plan",
+            "schema_version": 3, "role": "simion_repository_dispatch_plan",
             "solver": "SIMION", "field_kind": field_kind,
             "dispatch_unit": unit, count_field: work_count,
             "resource_identity": identity,
             "estimation": {
-                "kind": "formal_first_batch_observation",
+                "kind": "initial_observation",
                 "requires_observation_before_remaining_launches": work_count > first["count"],
-                "observation_seconds": FORMAL_OBSERVATION_SECONDS,
+                "observation_seconds": INITIAL_OBSERVATION_SECONDS,
                 "first_batch_result_retained": True,
                 "terminal_action": (
-                    f"observe_first_formal_batch_for_{FORMAL_OBSERVATION_SECONDS}"
+                    f"observe_initial_batch_for_{INITIAL_OBSERVATION_SECONDS}"
                     "_seconds_then_replan_remaining_particles"
                 ),
             },
             "host": host, "limits": _public_limits(1, 1, 1, minimum_process_cpu_percent),
             "waves": [{
-                "index": 1, "kind": "formal_observation", "batch_count": 1,
-                count_field: work_count, "coverage": "initial_formal_batch_only",
+                "index": 1, "kind": "initial_observation", "batch_count": 1,
+                count_field: work_count, "coverage": "initial_observation_only",
                 "batches": [first],
             }],
         }
@@ -438,33 +438,33 @@ def plan_simion_dispatch(
             required_work_units_per_process=required_work_units,
         )
     if profile is None:
-        first = _initial_formal_batch(work_count, unit)
+        first = _initial_observation_batch(work_count, unit)
         count_field = "particle_count" if unit == "particles" else "work_item_count"
         return {
-            "schema_version": 2, "role": "simion_repository_dispatch_plan",
+            "schema_version": 3, "role": "simion_repository_dispatch_plan",
             "solver": "SIMION", "field_kind": field_kind,
             "dispatch_unit": unit, count_field: work_count,
             "resource_identity": identity,
             "estimation": {
-                "kind": "formal_first_batch_observation",
+                "kind": "initial_observation",
                 "requires_observation_before_remaining_launches": work_count > first["count"],
-                "observation_seconds": FORMAL_OBSERVATION_SECONDS,
+                "observation_seconds": INITIAL_OBSERVATION_SECONDS,
                 "first_batch_result_retained": True,
                 "terminal_action": (
-                    f"observe_first_formal_batch_for_{FORMAL_OBSERVATION_SECONDS}"
+                    f"observe_initial_batch_for_{INITIAL_OBSERVATION_SECONDS}"
                     "_seconds_then_replan_remaining_particles"
                 ),
             },
             "host": host, "limits": _public_limits(1, 1, 1, minimum_process_cpu_percent),
             "waves": [{
-                "index": 1, "kind": "formal_observation", "batch_count": 1,
-                count_field: work_count, "coverage": "initial_formal_batch_only",
+                "index": 1, "kind": "initial_observation", "batch_count": 1,
+                count_field: work_count, "coverage": "initial_observation_only",
                 "batches": [first],
             }],
         }
     count_field = "particle_count" if unit == "particles" else "work_item_count"
     return {
-        "schema_version": 2, "role": "simion_repository_dispatch_plan",
+        "schema_version": 3, "role": "simion_repository_dispatch_plan",
         "solver": "SIMION", "field_kind": field_kind, "dispatch_unit": unit,
         count_field: work_count,
         "resource_identity": identity,
@@ -489,32 +489,68 @@ def plan_simion_dispatch(
     }
 
 
-def plan_recovered_formal_followup(plan: dict[str, Any], completion: dict[str, Any]) -> dict[str, Any]:
+def read_historical_dispatch_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    """Translate a sealed schema-2 observation plan for continuation only."""
+    if plan.get("schema_version") != 2 or plan.get("role") != "simion_repository_dispatch_plan":
+        raise ValueError("historical dispatch reader requires schema 2")
+    result = json.loads(json.dumps(plan))
+    result["schema_version"] = 3
+    limits = result.get("limits", {})
+    if "formal_observation_seconds" in limits:
+        if "initial_observation_seconds" in limits:
+            raise ValueError("historical dispatch contains duplicate observation limits")
+        limits["initial_observation_seconds"] = limits.pop("formal_observation_seconds")
+    estimation = result.get("estimation", {})
+    kind = estimation.get("kind")
+    kinds = {
+        "formal_first_batch_observation": "initial_observation",
+        "observed_formal_batch": "observed_batch",
+        "exact_resource_profile": "exact_resource_profile",
+    }
+    if kind not in kinds:
+        raise ValueError("historical dispatch observation kind is unknown")
+    estimation["kind"] = kinds[kind]
+    action = estimation.get("terminal_action")
+    if isinstance(action, str):
+        estimation["terminal_action"] = action.replace(
+            "observe_first_formal_batch_for_", "observe_initial_batch_for_"
+        )
+    for wave in result.get("waves", []):
+        if wave.get("kind") == "formal_observation":
+            wave["kind"] = "initial_observation"
+        if wave.get("coverage") == "initial_formal_batch_only":
+            wave["coverage"] = "initial_observation_only"
+    return result
+
+
+def plan_recovered_initial_observation(plan: dict[str, Any], completion: dict[str, Any]) -> dict[str, Any]:
     """Replan only after a retained first unit's measured, natural completion.
 
     The caller must first verify that the receipt and provisional plan are
     bound to the predecessor manifest.  This function never invents resource
     measurements or launches the first unit again.
     """
+    if plan.get("schema_version") != 3:
+        raise ValueError("recovered observation requires current dispatch schema 3")
     if completion.get("natural_exit") is not True or type(completion.get("exit_code")) is not int or completion["exit_code"] != 0:
-        raise ValueError("recovered formal batch requires a successful natural exit")
-    if plan.get('estimation',{}).get('kind') != 'formal_first_batch_observation':
-        raise ValueError('recovered provisional plan must require formal observation')
+        raise ValueError("recovered observed batch requires a successful natural exit")
+    if plan.get('estimation',{}).get('kind') != 'initial_observation':
+        raise ValueError('recovered provisional plan must require initial observation')
     batches = plan.get("waves", [{}])[0].get("batches", [])
     if len(batches) != 1:
-        raise ValueError("recovered provisional plan must contain exactly one formal batch")
+        raise ValueError("recovered provisional plan must contain exactly one observed batch")
     first = batches[0]
     total=_positive_int(plan.get('particle_count'),'particle_count')
-    first_count=_positive_int(first.get('count'),'formal batch count')
+    first_count=_positive_int(first.get('count'),'observed batch count')
     if first.get('particle_id_min') != 1 or first.get('particle_id_max') != first_count or first_count>total:
-        raise ValueError('recovered formal batch must be a valid source-row prefix')
+        raise ValueError('recovered observed batch must be a valid source-row prefix')
     if (completion.get("source_row_range") != [first.get("particle_id_min"), first.get("particle_id_max")]
             or completion.get("count") != first.get("count")):
-        raise ValueError("recovered formal batch differs from its original interval")
+        raise ValueError("recovered observed batch differs from its original interval")
     observation = completion.get("resource_observation")
     if observation is None or (isinstance(observation, dict) and type(observation.get('peak_bytes')) is int
                                and observation['peak_bytes'] == 0):
-        # Keep each missing worker no larger than the original formal worker.
+        # Keep each missing worker no larger than the original observed worker.
         # Observe the first missing interval before dispatching its siblings.
         count=total
         result=json.loads(json.dumps(plan))
@@ -531,7 +567,7 @@ def plan_recovered_formal_followup(plan: dict[str, Any], completion: dict[str, A
         result['estimation']['recovered_missing_observation']=True
         return result
     if not isinstance(observation, dict):
-        raise ValueError("recovered formal batch resource observation is invalid")
+        raise ValueError("recovered observed batch resource observation is invalid")
     return plan_adaptive_followup(plan, observation.get("peak_bytes"),
         observed_cpu_percent=observation.get("process_cpu_percent"),
         background_cpu_percent=observation.get("background_cpu_percent"), first_batch_completed=True)
@@ -541,6 +577,8 @@ def prepare_fixed_partition_dispatch(plan: dict[str, Any], batch_plan: dict[str,
                                      replay_indices: list[int], *,
                                      profiles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Schedule original whole units under a covering profile or new observation."""
+    if plan.get("schema_version") != 3:
+        raise ValueError("fixed partition dispatch requires current schema 3")
     batches = batch_plan.get("batches")
     total = _positive_int(plan.get("particle_count"), "particle_count")
     if (batch_plan.get("role") != "simion_single_wave_particle_batch_plan"
@@ -563,13 +601,13 @@ def prepare_fixed_partition_dispatch(plan: dict[str, Any], batch_plan: dict[str,
     kind = plan.get("estimation", {}).get("kind")
     if kind == "exact_resource_profile":
         covered = plan["estimation"].get("observed_batch_work_units")
-    elif kind == "observed_formal_batch":
+    elif kind == "observed_batch":
         prior_batches = plan.get("waves", [{}])[0].get("batches", [])
         prior_index = plan["estimation"].get("observed_missing_batch_index", 1)
         if type(prior_index) is not int or not 1 <= prior_index <= len(prior_batches):
             raise ValueError("prior observed batch index differs")
         covered = prior_batches[prior_index-1].get("count")
-    elif kind == "formal_first_batch_observation":
+    elif kind == "initial_observation":
         covered = None
     else:
         raise ValueError("fixed partition dispatch estimation differs")
@@ -599,7 +637,7 @@ def prepare_fixed_partition_dispatch(plan: dict[str, Any], batch_plan: dict[str,
             plan["limits"]["maximum_concurrency"] = min(total,
                 plan["limits"]["cpu_capacity"], plan["limits"]["memory_capacity"])
             covered = plan["estimation"]["observed_batch_work_units"]
-    if covered is None and kind != "formal_first_batch_observation":
+    if covered is None and kind != "initial_observation":
         # An exact profile for a smaller worker cannot bound this whole unit.
         # Return to the existing observation path without changing the frozen
         # partition or extrapolating the smaller worker's memory footprint.
@@ -616,7 +654,7 @@ def prepare_fixed_partition_dispatch(plan: dict[str, Any], batch_plan: dict[str,
         result["estimation"]["observed_missing_batch_index"] = observed
         result["estimation"]["replay_batch_indices"] = list(replay_indices)
     if covered is None:
-        # Before observing the largest missing unit only its single formal
+        # Before observing the largest missing unit only its single observed
         # worker is admitted. A covering profile retains normal host capacity.
         result["limits"]["maximum_concurrency"] = 1
     return result
@@ -627,6 +665,8 @@ def calibrate_recovered_missing_plan(plan: dict[str, Any], observed_peak_bytes: 
                                      available_memory_bytes: int, total_physical_memory_bytes: int,
                                      observed_completed: bool) -> dict[str, Any]:
     """Apply actual missing-worker observation while retaining frozen intervals."""
+    if plan.get("schema_version") != 3:
+        raise ValueError("recovered missing-worker calibration requires current schema 3")
     if plan.get('estimation',{}).get('recovered_missing_observation') is not True:
         raise ValueError('dispatch does not require recovered missing-worker observation')
     batches=plan['waves'][0]['batches']
@@ -659,9 +699,11 @@ def plan_adaptive_followup(
     total_physical_memory_bytes: int | None = None,
     first_batch_completed: bool = False,
 ) -> dict[str, Any]:
-    """Finalize batching while retaining the already-started formal batch."""
-    if plan.get("estimation", {}).get("kind") != "formal_first_batch_observation":
-        raise ValueError("adaptive followup requires a formal-first-batch plan")
+    """Finalize batching while retaining the already-started observed batch."""
+    if plan.get("schema_version") != 3:
+        raise ValueError("adaptive followup requires current dispatch schema 3")
+    if plan.get("estimation", {}).get("kind") != "initial_observation":
+        raise ValueError("adaptive followup requires an initial-observation plan")
     peak = _positive_int(observed_peak_bytes, "observed_peak_bytes")
     cpu = _nonnegative_number(observed_cpu_percent, "observed_cpu_percent")
     background = _nonnegative_number(background_cpu_percent, "background_cpu_percent")
@@ -692,12 +734,12 @@ def plan_adaptive_followup(
         minimum_process_cpu_percent=minimum_process_cpu_percent,
     )
     if not first_batch_completed:
-        # Available RAM is sampled while the retained formal batch is already
+        # Available RAM is sampled while the retained observed batch is already
         # running.  It can therefore admit zero additional workers.  _capacity
         # deliberately floors every standalone plan at one lane; reusing that
         # floor as an *additional* lane would turn a one-process host into a
         # false two-lane plan and leave the executor waiting forever.  Count
-        # the already-running formal lane once, then add only whole extra
+        # the already-running observed lane once, then add only whole extra
         # process budgets that genuinely fit in current free memory.
         if available_memory_bytes is None:
             additional_memory_capacity = 0
@@ -709,15 +751,15 @@ def plan_adaptive_followup(
             )
         memory_capacity = 1 + additional_memory_capacity
         # CPU capacity already counts all workers against the whole host.
-        # Unlike free RAM, its input has not deducted the live formal worker.
+        # Unlike free RAM, its input has not deducted the live observed worker.
         concurrency = min(work_count, cpu_capacity, memory_capacity)
     first = dict(plan["waves"][0]["batches"][0])
-    batches = _batches_after_formal_first(
+    batches = _batches_after_initial_observation(
         work_count, first, concurrency, first_batch_completed, unit
     )
     result = json.loads(json.dumps(plan))
     result["estimation"] = {
-        "kind": "observed_formal_batch", "observed_peak_bytes": peak,
+        "kind": "observed_batch", "observed_peak_bytes": peak,
         "per_process_memory_budget_bytes": memory_budget,
         "per_process_cpu_percent": max(minimum_process_cpu_percent, cpu),
         "observed_process_cpu_percent": cpu,
@@ -765,6 +807,8 @@ def plan_runtime_dispatch(
     total_physical_memory_bytes: int | None = None,
     logical_processors: int | None = None,
 ) -> dict[str, Any]:
+    if prepared_plan.get("schema_version") != 3:
+        raise ValueError("runtime dispatch requires current prepared schema 3")
     estimation = prepared_plan.get("estimation", {})
     profiles: list[dict[str, Any]] = []
     if estimation.get("kind") == "exact_resource_profile":
@@ -808,13 +852,13 @@ def plan_simion_case_dispatch(
         )))
     unknown = [
         (case_id, plan) for case_id, plan in plans
-        if plan["estimation"]["kind"] == "formal_first_batch_observation"
+        if plan["estimation"]["kind"] == "initial_observation"
     ]
     if unknown:
         selected = [{"case_id": unknown[0][0]}]
         limits = plans[0][1]["limits"]
-        estimation = "formal_first_case_observation"
-        kind = "formal_observation"
+        estimation = "initial_case_observation"
+        kind = "initial_observation"
     else:
         host = plans[0][1]["host"]
         available = host["available_memory_bytes"]
@@ -867,7 +911,7 @@ def plan_simion_case_dispatch(
     )}
     return {
         **admission,
-        "schema_version": 2, "role": "simion_repository_case_dispatch_plan",
+        "schema_version": 3, "role": "simion_repository_case_dispatch_plan",
         "solver": "SIMION", "field_kind": request.get("field_kind"),
         "case_count": len(cases),
         "estimation": {"kind": estimation},
@@ -893,8 +937,8 @@ def main() -> int:
     parser.add_argument("--available-memory-bytes", type=int)
     parser.add_argument("--total-physical-memory-bytes", type=int)
     parser.add_argument("--logical-processors", type=int)
-    parser.add_argument("--observed-formal-peak-bytes", type=int)
-    parser.add_argument("--observed-formal-cpu-percent", type=float, default=0.0)
+    parser.add_argument("--observed-initial-peak-bytes", type=int)
+    parser.add_argument("--observed-initial-cpu-percent", type=float, default=0.0)
     parser.add_argument("--observed-background-cpu-percent", type=float, default=0.0)
     parser.add_argument("--first-batch-completed", action="store_true")
     args = parser.parse_args()
@@ -906,12 +950,12 @@ def main() -> int:
             json.loads(args.fixed_batch_plan.read_text(encoding="utf-8-sig")), args.replay_batch_index,
             profiles=(json.loads(args.profiles.read_text(encoding="utf-8-sig")) if args.profiles else None))
     elif args.recovered_missing_plan:
-        if (args.observed_formal_peak_bytes is None or args.available_memory_bytes is None
+        if (args.observed_initial_peak_bytes is None or args.available_memory_bytes is None
                 or args.total_physical_memory_bytes is None):
             parser.error('recovered missing calibration requires actual peak and host memory observations')
         plan = calibrate_recovered_missing_plan(
             json.loads(args.recovered_missing_plan.read_text(encoding='utf-8-sig')),
-            args.observed_formal_peak_bytes, observed_cpu_percent=args.observed_formal_cpu_percent,
+            args.observed_initial_peak_bytes, observed_cpu_percent=args.observed_initial_cpu_percent,
             background_cpu_percent=args.observed_background_cpu_percent,
             available_memory_bytes=args.available_memory_bytes, total_physical_memory_bytes=args.total_physical_memory_bytes,
             observed_completed=args.first_batch_completed)
@@ -930,10 +974,10 @@ def main() -> int:
             total_physical_memory_bytes=args.total_physical_memory_bytes,
             logical_processors=args.logical_processors,
         )
-    if args.observed_formal_peak_bytes is not None and not args.recovered_missing_plan and not args.prepare_fixed_recovery_plan:
+    if args.observed_initial_peak_bytes is not None and not args.recovered_missing_plan and not args.prepare_fixed_recovery_plan:
         plan = plan_adaptive_followup(
-            plan, args.observed_formal_peak_bytes,
-            observed_cpu_percent=args.observed_formal_cpu_percent,
+            plan, args.observed_initial_peak_bytes,
+            observed_cpu_percent=args.observed_initial_cpu_percent,
             background_cpu_percent=args.observed_background_cpu_percent,
             available_memory_bytes=args.available_memory_bytes,
             total_physical_memory_bytes=args.total_physical_memory_bytes,

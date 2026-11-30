@@ -460,8 +460,13 @@ parity损坏、pointer并发漂移或新generation任一验证失败均保持旧
 资源身份还包含调用方派生的 `field_loading_policy_id`：相同 PA 文件和 IOB 拓扑若采用不同的动态调整
 解集合，不能复用同一内存画像。该字段只区分实际加载行为，不改变 PA 缓存身份或资源预算公式。
 
-完全相同的历史数值身份可直接复用单进程保守峰值并跳过观察。没有历史时，首个正式批次取
-`ceil(N/min(N,10))`个粒子；它最多观察45秒但始终继续运行，若提前自然完成也直接保留结果。内存使用
+完全相同的历史数值身份可直接复用单进程保守峰值并跳过观察。没有历史时，当前 schema 3 计划以
+`estimation.kind=initial_observation` 标记首个资源观测批次，取
+`ceil(N/min(N,10))`个粒子；它最多观察45秒但始终继续运行，若提前自然完成也直接保留结果。
+`limits.initial_observation_seconds` 冻结观察窗口，进程收据写 `initial_observation`，
+批次 owner 以 `observed_operation_id` 指定实际最大缺失单元；这些名称不表示科学资格。
+旧 schema 2 的 `formal_*` 字段只能由明确的历史 receipt／continuation reader 解释并转换为当前
+内存表示，活动 CLI、PowerShell 入口和新 writer 不接受或写出旧字段。内存使用
 整个窗口的进程树峰值；CPU 使用最后最多10秒的中位持续占用，并另记窗口峰值，避免 PA 加载或
 Fast Adjust 的短时多核峰值把随后长时间单核飞行误判为单路。若批次在观察窗口内自然完成，则 CPU 仍保守使用峰值。实测后按CPU
 `floor(95%/(max(100%/逻辑处理器数,单进程实测)×1.05))`和内存
@@ -480,7 +485,7 @@ SIMION公开策略由`limits.memory_policy=warn_single_worker`标明：预计内
 `MEMORY_PRESSURE_WARNING`与`admission.status=memory_warning`，若当前无活动worker仍允许启动一路。
 已有worker时，加一路仍须当前空闲内存容纳其最新实测峰值，并继续遵守CPU准入、槽位上限和启动间隔，
 避免同时启动多个大场消费者。预计不足、普通压力或瞬时低内存不终止健康进程；
-正式首批观测及批次执行均保留已有的持续critical危险保护，不由`warn_single_worker`关闭。
+初始资源观测及批次执行均保留已有的持续critical危险保护，不由`warn_single_worker`关闭。
 确认危险后的受管终止、有限恢复及失败收尾沿用原公共机制；阈值、持续时间与次数由同一公共策略提供，项目不得复制。
 Windows分配失败、真实进程非零退出仍保留失败证据并失败闭合。usage receipt记录实际策略、警告和危险处置事件。
 无此SIMION策略标记的调用继续采用其原准入保留量；其他求解器不变。
@@ -510,16 +515,16 @@ The original reproduced failure and the first repair's no-tool regression remain
 为false的单元直接安排整单元重跑，不读取或哈希其部分日志；为true的单元仍须通过已有manifest绑定及字节校验。
 whole-unit plan schema 2直接绑定当前显式前驱manifest输入／输出中的实际文件，输出canonical绝对路径；
 恢复run再次中断时，下一次仍可复用其已绑定的更早产物，不扫描祖先、不复制日志或新建恢复权威。
-已自然退出的首个正式批若在重规划前后失败，owner可将原 provisional 计划、首批输入和小退出事实绑定到原run终态。
-`resource_scheduler.plan_recovered_formal_followup`先核对已完成区间；有真实资源观测时沿用既有自适应规划。
+已自然退出的首个观测批若在重规划前后失败，owner可将原 provisional 计划、首批输入和小退出事实绑定到原run终态。
+`simion_dispatch.plan_recovered_initial_observation`先核对已完成区间；有真实资源观测时沿用既有自适应规划。
 缺少完整观测时保留已完成首批，按不大于原首批的区间冻结缺失批，并先观察第一个缺失批；
 `--recovered-missing-plan`使用该批的真实峰值、CPU与主机内存观测校准原分区，按实际CPU／内存容量接续其他缺失批，
 不重新发射已完成首批，也不虚构资源峰值。小退出事实按既有终态manifest验证；未绑定的硬中断事实不授权复用。
 已有完整固定分区的续跑使用`prepare_fixed_partition_dispatch(plan, batch_plan, replay_indices, profiles=...)`
 或`--prepare-fixed-recovery-plan PATH --fixed-batch-plan PATH --profiles PATH --replay-batch-index INDEX`：
 profiles可省略；现有identity匹配的画像须覆盖实际最大缺批，不以普通新计划的bootstrap或批量否定原分区，
-也不丢弃已有覆盖充分的观测计划。覆盖不足时在真实最大缺批上采集正式资源观测，再以`--recovered-missing-plan`校准。
-观测批索引随计划保留；画像不足时仅先启动最大缺批的正式观测，覆盖画像或观测校准充分后，
+也不丢弃已有覆盖充分的观测计划。覆盖不足时在真实最大缺批上采集初始资源观测，再以`--recovered-missing-plan`校准。
+观测批索引随计划保留；画像不足时仅先启动最大缺批的观测worker，覆盖画像或观测校准充分后，
 按既有CPU、内存和互斥准入决定并发，不再无条件固定单通道。IP、prepared-joint、OA→MR及RF入口消费这组公共API；
 RF finite每个case按实际缺批重新检查覆盖，仍在运行的观测worker计入资源预算。
 原完整批、粒子ID与区间不改变；bootstrap批量不代表原缺失完整批的容量上限。
@@ -532,12 +537,12 @@ PA family 的可恢复发布／复用由[`pa_family_cache.py`](../src/msplatform
 项目 runner 自动接入 continuation 的 CLI：各项目保留上述窄 adapter，避免公共层猜测日志语法或完成语义。
 
 `Invoke-SimionBatchPhase`统一协调首批观察、owner物化回调、剩余批次派发及全复用零启动；
-前端、prepared joint和OA→MR使用此入口。`Invoke-SimionFormalObservation`负责启动正式首批、检查观测结果并调用owner的重规划回调；
+前端、prepared joint和OA→MR使用此入口。`Invoke-SimionInitialObservation`负责启动初始观测批、检查观测结果并调用owner的重规划回调；
 成功时返回同一进程记录供后续wave接管，回调失败时先排空该进程；启动后观察异常也传递实际记录，
 无法确认身份或停止时保留未知状态。前端、prepared joint、OA→MR、RF有限三维及IP功能入口已接入；
 批次物化和科学完成判据仍由owner负责。
 
-首批正式观测启动后，准备或调度重规划失败时，`Invoke-ObservedPreparationFailureDrain`将已启动记录交还
+初始资源观测启动后，准备或调度重规划失败时，`Invoke-ObservedPreparationFailureDrain`将已启动记录交还
 公共进程执行器等待收尾，再执行可选的控制验证并抛出原异常；收尾或验证次错附于原异常的Data并以警告报告。
 drain只确认其实际接管的记录；若准备回调另外启动的IOB writer退出未知，首Fly排空成功仍不确认整体停写，
 也不执行依赖整体停写的验证或解除输入保护。原准备错误与drain次错分别保留。
@@ -573,7 +578,7 @@ drain只确认其实际接管的记录；若准备回调另外启动的IOB write
 实测的单worker内存峰值及该worker的实际工作单元数，并用run manifest及输入收据SHA-256复核。
 后续worker峰值高于首批时使用其对应计数；未测得同一worker的CPU时不混用首批CPU。
 进程名、PID及创建身份保存在resource usage中；并行聚合峰值不得按进程数拆分。PA/IOB构建及没有独立粒子/可合并结果
-合同的SIMION任务保持串行；未知case资源身份每次先运行一个正式case，只有同一完整输入的已观测峰值才可参与
+合同的SIMION任务保持串行；未知case资源身份每次先运行一个初始观测case，只有同一完整输入的已观测峰值才可参与
 后续case wave。已完成case campaign可以把画像写入manifest覆盖的summary；后续运行只发现这种受完整性保护的
 画像，不接受裸日志或未受manifest覆盖的JSON。调度器不会发现、批准或启动campaign，也不会在外层campaign之上创建嵌套并发。
 

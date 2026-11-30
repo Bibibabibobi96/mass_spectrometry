@@ -31,7 +31,7 @@ class RfContinuationTests(unittest.TestCase):
         profile = ResourceSchedulerTests.profile(peak=GIB, cpu=80, observed_batch_work_units=1)
         initial = plan_simion_dispatch(request, [profile], available_memory_bytes=2*GIB,
             total_physical_memory_bytes=20*GIB, logical_processors=8)
-        self.assertEqual(initial['estimation']['kind'], 'formal_first_batch_observation')
+        self.assertEqual(initial['estimation']['kind'], 'initial_observation')
         fixed = dict(role='simion_single_wave_particle_batch_plan', coverage='complete_population',
             particle_count=2, batches=[dict(index=i, count=1, particle_id_min=i,
                 particle_id_max=i, simion_particle_id_offset=i-1) for i in (1, 2)])
@@ -47,7 +47,7 @@ if($errors.Count){throw ($errors|Out-String)}
 $helper=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Initialize-RfStoreSimionPreparedContinuation'},$true)
 $branch=$helper.Find({param($n)$n-is[Management.Automation.Language.IfStatementAst]-and$n.Clauses[0].Item1.Extent.Text.Replace(' ','')-eq'-not$context.all_reused'},$true)
 $context=@{all_reused=$false};$RunConfig=@{inputs=@{simion_resource_profiles=(Join-Path $Root 'profiles.json')}}
-$DispatchPlanPath=Join-Path $Root 'dispatch.json';$BatchPlanPath=Join-Path $Root 'fixed.json';$PythonExe=$Python;$env:PYTHONPATH=$Repo
+$DispatchPlanPath=Join-Path $Root 'dispatch.json';$BatchPlanPath=Join-Path $Root 'fixed.json';$PythonExe=$Python;$env:PYTHONPATH=Join-Path $Repo 'src'
 $plan=@{replay=@{units=@(@{key='transport.batch_01';action='reuse'},@{key='transport.batch_02';action='replay'})}}
 Invoke-Expression $branch.Extent.Text
 $actual=Get-Content $DispatchPlanPath -Raw|ConvertFrom-Json
@@ -100,15 +100,15 @@ foreach($index in @(8,2)){
  $firstSpecification=$null;$replanAction=$null
  Invoke-Expression $fixed.Extent.Text
  $current=Get-Content $dispatchPlan -Raw|ConvertFrom-Json
- if($current.estimation.kind-ne'formal_first_batch_observation'-or$current.estimation.observed_missing_batch_index-ne$index-or$current.limits.maximum_concurrency-ne1){throw 'Later larger missing unit inherited insufficient observation'}
+ if($current.estimation.kind-ne'initial_observation'-or$current.estimation.observed_missing_batch_index-ne$index-or$current.limits.maximum_concurrency-ne1){throw 'Later larger missing unit inherited insufficient observation'}
  Invoke-Expression $observe.Extent.Text
  if($firstSpecification.scheduler_batch.index-ne$index-or$firstSpecification.scheduler_batch.count-ne$pendingRuns[0].batch.count){throw 'Original missing unit was repartitioned'}
- $formal=[pscustomobject]@{observed_peak_process_tree_working_set_bytes=[long]1GB;available_memory_bytes=[long]10GB;total_physical_memory_bytes=[long]20GB;observed_process_cpu_percent=20;observed_background_cpu_percent=0;completed_naturally=$true;process_record=[pscustomobject]@{specification=$firstSpecification}}
- & $replanAction $formal
+ $observed=[pscustomobject]@{observed_peak_process_tree_working_set_bytes=[long]1GB;available_memory_bytes=[long]10GB;total_physical_memory_bytes=[long]20GB;observed_process_cpu_percent=20;observed_background_cpu_percent=0;completed_naturally=$true;process_record=[pscustomobject]@{specification=$firstSpecification}}
+ & $replanAction $observed
  $actual=Get-Content $dispatchPlan -Raw|ConvertFrom-Json
- if($actual.estimation.kind-ne'observed_formal_batch'-or$actual.estimation.observed_missing_batch_index-ne$index-or$actual.limits.maximum_concurrency-le1){throw 'Actual fixed-unit observation lost measured parallel capacity'}
+ if($actual.estimation.kind-ne'observed_batch'-or$actual.estimation.observed_missing_batch_index-ne$index-or$actual.limits.maximum_concurrency-le1){throw 'Actual fixed-unit observation lost measured parallel capacity'}
  if(($actual.waves[0].batches|ConvertTo-Json -Compress)-cne($batchRuns.batch|ConvertTo-Json -Compress)-or(Get-Content $batchPlan -Raw)-cne$original){throw 'Frozen partition changed'}
- if($formal.process_record.specification.scheduler_batch.index-ne$index){throw 'Observed first worker replaced'}
+ if($observed.process_record.specification.scheduler_batch.index-ne$index){throw 'Observed first worker replaced'}
 }
 # All-reuse skips both planning and observation. A real selector error propagates.
 $pendingRuns=@();$before=Get-Content $dispatchPlan -Raw;Invoke-Expression $fixed.Extent.Text

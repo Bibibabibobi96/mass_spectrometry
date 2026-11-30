@@ -100,23 +100,23 @@ try{
       environment=$row.environment;scheduler_batch=[pscustomobject]$row.scheduler_batch;
       receipt_path=$row.receipt_path;retain_process_handle=$true;on_started=$onStarted}
   })
-  $prepare={param($formal) [pscustomobject]@{pending=@($specifications|Where-Object{
-    $null-eq$formal-or[string]$_.name-cne[string]$formal.process_record.name})}}.GetNewClosure()
+  $prepare={param($observed) [pscustomobject]@{pending=@($specifications|Where-Object{
+    $null-eq$observed-or[string]$_.name-cne[string]$observed.process_record.name})}}.GetNewClosure()
   $arguments=@{DispatchPlanPath=$request.dispatch_plan_path;RunDir=$request.run_directory;
     UsagePath=$request.usage_path;PrepareRemaining=$prepare;OnProcessCompleted=$onCompleted}
-  if($null-ne$request.formal_operation_id){
-    $first=@($specifications|Where-Object{$_.name-ceq$request.formal_operation_id})
-    if($first.Count-ne1){throw 'Formal batch does not uniquely match a declared operation.'}
+  if($null-ne$request.observed_operation_id){
+    $first=@($specifications|Where-Object{$_.name-ceq$request.observed_operation_id})
+    if($first.Count-ne1){throw 'Observed batch does not uniquely match a declared operation.'}
     $arguments.FirstSpecification=$first[0]
-    $arguments.Replan={param($formal)
+    $arguments.Replan={param($observed)
       $args=@('-I','-B','-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$request.dispatch_plan_path,
-        '--output',$request.dispatch_plan_path,'--observed-formal-peak-bytes',[string]$formal.observed_peak_process_tree_managed_memory_bytes,
-        '--observed-formal-cpu-percent',[string]$formal.observed_process_cpu_percent,
-        '--observed-background-cpu-percent',[string]$formal.observed_background_cpu_percent,
-        '--available-memory-bytes',[string]$formal.available_memory_bytes,'--total-physical-memory-bytes',[string]$formal.total_physical_memory_bytes)
-      if($formal.completed_naturally){$args+='--first-batch-completed'}
+        '--output',$request.dispatch_plan_path,'--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_managed_memory_bytes,
+        '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
+        '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
+        '--available-memory-bytes',[string]$observed.available_memory_bytes,'--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
+      if($observed.completed_naturally){$args+='--first-batch-completed'}
       & $request.context.python_executable @args
-      if($LASTEXITCODE-ne0){throw 'Actual formal observation could not replan the frozen missing partition.'}
+      if($LASTEXITCODE-ne0){throw 'Actual initial observation could not replan the frozen missing partition.'}
     }.GetNewClosure()
   }
   $wave=Invoke-SimionBatchPhase @arguments

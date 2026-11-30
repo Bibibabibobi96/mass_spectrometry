@@ -43,7 +43,7 @@ class TwoPrismTrialRunnerTest(unittest.TestCase):
         profile = ResourceSchedulerTests.profile(peak=GIB, cpu=80, observed_batch_work_units=2500)
         initial = plan_simion_dispatch(ResourceSchedulerTests.request(), [profile],
             available_memory_bytes=2*GIB, total_physical_memory_bytes=20*GIB, logical_processors=8)
-        self.assertEqual(initial['estimation']['kind'], 'formal_first_batch_observation')
+        self.assertEqual(initial['estimation']['kind'], 'initial_observation')
         fixed = dict(role='simion_single_wave_particle_batch_plan', coverage='complete_population',
             particle_count=5000, batches=[
                 dict(index=1, count=500, particle_id_min=1, particle_id_max=500, simion_particle_id_offset=0),
@@ -60,7 +60,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 $errors=$null;$entry=Join-Path $Repo 'src/msplatform/workflows/resources/oa_mr.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$env:PYTHONPATH=$Repo
+$env:PYTHONPATH=Join-Path $Repo 'src'
 function Invoke-ProjectPython {param($Arguments) & $Python @Arguments|Out-Host;if($LASTEXITCODE-ne0){throw 'fixed joint scheduler failed'}}
 function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 30|Set-Content $Path}
 $plan=Join-Path $Root 'fixed.json';$profiles=Join-Path $Root 'profiles.json';$resultDir=Join-Path $Root results
@@ -75,7 +75,7 @@ if($Covered-eq'yes'){
  if($actual.estimation.kind-ne'exact_resource_profile'-or$actual.estimation.observed_batch_work_units-ne2500){throw 'covering frozen profile was ignored'}
  if($actual.limits.maximum_concurrency-ne1){throw 'CPU-limited joint profile over-admitted'}
 }else{
- if($actual.estimation.kind-ne'formal_first_batch_observation'-or$actual.estimation.observed_missing_batch_index-ne2){throw 'insufficient profile skipped largest original missing-unit observation'}
+ if($actual.estimation.kind-ne'initial_observation'-or$actual.estimation.observed_missing_batch_index-ne2){throw 'insufficient profile skipped largest original missing-unit observation'}
 }
 if($actual.particle_count-ne5000-or(($actual.waves[0].batches|ForEach-Object{$_.count})-join',')-ne'500,2500,2000'){throw 'joint original partition changed'}
 exit 0
@@ -114,12 +114,12 @@ function Get-MrtofBatchProcessSpecification {{param($Record) return [pscustomobj
 function Publish-MrtofFirstBatchAberration {{param($Record)}}
 function Invoke-ProjectPython {{param($Arguments) & {quote(sys.executable)} @Arguments;if($LASTEXITCODE-ne0){{throw 'calibration failed'}}}}
 {block}
-if($firstSpec.index-ne3-or$formalBatchIndex-ne3){{throw 'did not observe largest missing unit'}}
+if($firstSpec.index-ne3-or$observedBatchIndex-ne3){{throw 'did not observe largest missing unit'}}
 $before=Get-Content $runtimeDispatchPlanPath -Raw
 foreach($cpu in @(8,80)){{
  Set-Content $runtimeDispatchPlanPath $before
- $formal=[pscustomobject]@{{process_record=[pscustomobject]@{{completed=$true}};observed_peak_process_tree_working_set_bytes=1073741824;observed_process_cpu_percent=$cpu;observed_background_cpu_percent=2;available_memory_bytes=10737418240;total_physical_memory_bytes=21474836480}}
- & $replan $formal
+ $observed=[pscustomobject]@{{process_record=[pscustomobject]@{{completed=$true}};observed_peak_process_tree_working_set_bytes=1073741824;observed_process_cpu_percent=$cpu;observed_background_cpu_percent=2;available_memory_bytes=10737418240;total_physical_memory_bytes=21474836480}}
+ & $replan $observed
  $result=Get-Content $runtimeDispatchPlanPath -Raw|ConvertFrom-Json
  if($result.estimation.observed_missing_batch_index-ne3-or$result.waves[0].batches[2].count-ne3){{throw 'calibrated fixed partition differs'}}
  if(($cpu-eq8-and$result.limits.maximum_concurrency-le1)-or($cpu-eq80-and$result.limits.maximum_concurrency-ne1)){{throw 'fixed callback ignored observed CPU capacity'}}
@@ -196,13 +196,13 @@ if(-not$caught-or$script:projectionCalls-ne1){throw 'Changed frozen projection r
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
     def test_missing_observation_calibrates_first_missing_batch_only(self):
-        from msplatform.execution.simion_dispatch import plan_recovered_formal_followup, plan_simion_dispatch
+        from msplatform.execution.simion_dispatch import plan_recovered_initial_observation, plan_simion_dispatch
         request = {"solver": "SIMION", "field_kind": "rf", "rf_steps_per_period": 40,
                    "particle_count": 3, "independent_particles": True, "trajectory_quality": 8}
         provisional = plan_simion_dispatch(request, [], available_memory_bytes=10*1024**3,
                                            total_physical_memory_bytes=20*1024**3, logical_processors=8)
         first = provisional["waves"][0]["batches"][0]
-        fallback = plan_recovered_formal_followup(provisional, {"natural_exit": True, "exit_code": 0,
+        fallback = plan_recovered_initial_observation(provisional, {"natural_exit": True, "exit_code": 0,
             "count": first["count"], "source_row_range": [first["particle_id_min"], first["particle_id_max"]],
             "resource_observation": None})
         source = RUNNER.read_text(encoding="utf-8")
@@ -223,9 +223,9 @@ function Get-MrtofBatchProcessSpecification {{param($Record) return [pscustomobj
 function Publish-MrtofFirstBatchAberration {{param($Record)}}
 function Invoke-ProjectPython {{param($Arguments) $script:calls++;if($Arguments-notcontains'--recovered-missing-plan'-or$Arguments-contains'--request'){{throw 'wrong calibration'}};& {quote(sys.executable)} @Arguments;if($LASTEXITCODE-ne0){{throw 'calibration failed'}}}}
 {block}
-if($firstSpec.index-ne2-or$formalBatchIndex-ne2){{throw 'reused prefix selected for native observation'}}
-$formal=[pscustomobject]@{{process_record=[pscustomobject]@{{completed=$true}};observed_peak_process_tree_working_set_bytes=1073741824;observed_process_cpu_percent=8;observed_background_cpu_percent=2;available_memory_bytes=10737418240;total_physical_memory_bytes=21474836480}}
-& $replan $formal
+if($firstSpec.index-ne2-or$observedBatchIndex-ne2){{throw 'reused prefix selected for native observation'}}
+$observed=[pscustomobject]@{{process_record=[pscustomobject]@{{completed=$true}};observed_peak_process_tree_working_set_bytes=1073741824;observed_process_cpu_percent=8;observed_background_cpu_percent=2;available_memory_bytes=10737418240;total_physical_memory_bytes=21474836480}}
+& $replan $observed
 if($script:calls-ne1-or@($replanState.replayIndexes).Count-ne2-or$replanState.replayIndexes[0]-ne2-or$replanState.replayIndexes[1]-ne3){{throw 'wrong pending batches'}}
 $calibrated=Get-Content $runtimeDispatchPlanPath -Raw|ConvertFrom-Json
 if(-not$calibrated.estimation.recovered_missing_observation_completed-or$calibrated.limits.maximum_concurrency-ne3){{throw 'wrong calibrated identity'}}
@@ -332,7 +332,8 @@ if(@($pendingSpecs).Count-ne1-or$pendingSpecs[0].index-ne3){{throw 'observed or 
                 plan_path = results / "simion_execution_batch_plan.json"
                 plan_path.write_bytes((parent / "inputs/simion_execution_batch_plan.json").read_bytes())
                 dispatch_path = results / "dispatch.json"
-                dispatch_path.write_text(json.dumps(dict(particle_count=3, field_kind="electrostatic",
+                dispatch_path.write_text(json.dumps(dict(schema_version=3, role="simion_repository_dispatch_plan",
+                    particle_count=3, field_kind="electrostatic",
                     estimation=dict(kind="exact_resource_profile", observed_batch_work_units=2),
                     limits=dict(maximum_concurrency=1), waves=[dict(batches=[])])))
                 source_receipt = root / "source.json"
@@ -357,7 +358,7 @@ $simion=if($Case-eq'zero'){Join-Path $Root 'missing_simion.exe'}else{$Python}
 $helperAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/execution/resources/simion_dispatch_support.ps1'),[ref]$null,[ref]$null)
 $helper=$helperAst.Find({param($node) $node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-eq'Invoke-ObservedPreparationFailureDrain'},$true)
 Invoke-Expression $helper.Extent.Text
-$helper=$helperAst.Find({param($node) $node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-eq'Invoke-SimionFormalObservation'},$true)
+$helper=$helperAst.Find({param($node) $node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-eq'Invoke-SimionInitialObservation'},$true)
 Invoke-Expression $helper.Extent.Text
 $helper=$helperAst.Find({param($node) $node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-eq'Invoke-SimionBatchPhase'},$true)
 Invoke-Expression $helper.Extent.Text
@@ -583,7 +584,7 @@ function Invoke-ProjectPython {param($Arguments)
   try{$writer=[IO.File]::Open($stream.Name,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None);$writer.Dispose()}catch [IO.IOException]{$blocked=$true}
   if(-not$blocked){throw 'Native verification preceded its payload read guard'}
  }
- $env:PYTHONPATH=$Repo
+ $env:PYTHONPATH=Join-Path $Repo 'src'
  & $Python -B @Arguments
  if($LASTEXITCODE-ne0){throw 'Actual native payload validation rejected the input'}
 }
@@ -893,7 +894,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertIn("OWNER_BOUNDARIES_PASS", result.stdout)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
-    def test_preflight_checkpoint_refresh_only_after_formal_observation(self):
+    def test_preflight_checkpoint_refresh_only_after_initial_observation(self):
         source = RUNNER.read_text(encoding="utf-8-sig")
         start = source.index("    $prepareRemaining={")
         block = source[start:source.index("    $writerCompletion.stopped=$false", start)]
@@ -901,9 +902,9 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                    "parameters": {"unchanged": "frozen source and field"}}
         cases = (
             ("exact", None, [1, 2], [1, 2], initial, False, [1, 2], 0),
-            ("formal_index_zero", 0, [0, 1, 2], [0, 1, 2], initial, False, [1, 2], 1),
+            ("observation_index_zero", 0, [0, 1, 2], [0, 1, 2], initial, False, [1, 2], 1),
             ("continuation_replay", None, [1, 2], [2], initial, False, [2], 0),
-            ("continuation_formal", 1, [1, 2], [2], initial, False, [2], 1),
+            ("continuation_observation", 1, [1, 2], [2], initial, False, [2], 1),
             ("empty", None, [], [], None, False, [], 0),
             ("missing_inputs", 0, [0, 1], [0, 1], {}, False, None, 0),
             ("write_failure", 0, [0, 1], [0, 1], initial, True, None, 1),
@@ -925,9 +926,9 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                     script = (
                         "$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;"
                         f"$runConfig={quote(run_config)};$batchPlanPath={quote(batch_plan)};"
-                        f"$runDir={quote(root)};$formalBatchIndex={formal_value};"
+                        f"$runDir={quote(root)};$observedBatchIndex={formal_value};"
                         f"$package=@{{artifact_run_dir={quote(root)}}};"
-                        + ("$batchContinuationPlan=@{};" if label == "continuation_formal" else "$batchContinuationPlan=$null;")
+                        + ("$batchContinuationPlan=@{};" if label == "continuation_observation" else "$batchContinuationPlan=$null;")
                         +
                         f"$replayBatchIndexes=@({','.join(map(str, replay))});"
                         "$batchRecords=@{};"
@@ -966,7 +967,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
                         self.assertEqual(actual["manifests"], writes)
                         self.assertEqual(actual["pending"], pending)
                         if formal is not None:
-                            expected_plan = batch_plan if label == "continuation_formal" else root / "results/simion_execution_batch_plan.json"
+                            expected_plan = batch_plan if label == "continuation_observation" else root / "results/simion_execution_batch_plan.json"
                             expected = {**initial, "inputs": {"simion_execution_batch_plan": str(expected_plan)}}
                             self.assertEqual(json.loads(run_config.read_text(encoding="utf-8-sig")), expected)
                         else:

@@ -13,12 +13,13 @@ from msplatform.execution.simion_dispatch import (
     RESOURCE_IDENTITY_KEYS,
     format_dispatch_decision_event,
     plan_adaptive_followup,
-    plan_recovered_formal_followup,
+    plan_recovered_initial_observation,
     prepare_fixed_partition_dispatch,
     calibrate_recovered_missing_plan,
     plan_runtime_dispatch,
     plan_simion_case_dispatch,
     plan_simion_dispatch,
+    read_historical_dispatch_plan,
 )
 
 
@@ -35,7 +36,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         profile = self.profile(peak=GIB, cpu=80, observed_batch_work_units=2500)
         initial = plan_simion_dispatch(self.request(), [profile], available_memory_bytes=2*GIB,
             total_physical_memory_bytes=20*GIB, logical_processors=8)
-        self.assertEqual(initial["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(initial["estimation"]["kind"], "initial_observation")
         before = json.loads(json.dumps((initial, fixed, profile)))
         ready = prepare_fixed_partition_dispatch(initial, fixed, [2, 3], profiles=[profile])
         self.assertEqual(ready["estimation"]["kind"], "exact_resource_profile")
@@ -49,7 +50,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         wrong_identity = {**profile, "resource_identity": {**profile["resource_identity"], "rf_steps_per_period": 41}}
         for invalid in ({**profile, "observed_batch_work_units": 2000}, wrong_identity):
             observe = prepare_fixed_partition_dispatch(initial, fixed, [2, 3], profiles=[invalid])
-            self.assertEqual(observe["estimation"]["kind"], "formal_first_batch_observation")
+            self.assertEqual(observe["estimation"]["kind"], "initial_observation")
             self.assertEqual(observe["estimation"]["observed_missing_batch_index"], 2)
             self.assertEqual(observe["waves"][0]["batches"], fixed["batches"])
         with tempfile.TemporaryDirectory() as directory:
@@ -157,12 +158,12 @@ class ResourceSchedulerTests(unittest.TestCase):
         self.assertLessEqual(calibrated["limits"]["maximum_concurrency"],
                              calibrated["limits"]["memory_capacity"])
         reuse = prepare_fixed_partition_dispatch(calibrated, fixed, [2])
-        self.assertEqual(reuse["estimation"]["kind"], "observed_formal_batch")
+        self.assertEqual(reuse["estimation"]["kind"], "observed_batch")
         self.assertEqual(reuse["limits"], calibrated["limits"])
         too_small = json.loads(json.dumps(calibrated))
         too_small["estimation"]["observed_missing_batch_index"] = 1
         reprobe = prepare_fixed_partition_dispatch(too_small, fixed, [2])
-        self.assertEqual(reprobe["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(reprobe["estimation"]["kind"], "initial_observation")
         self.assertEqual(reprobe["estimation"]["observed_missing_batch_index"], 2)
         self.assertEqual(reprobe["waves"][0]["batches"], batches)
         self.assertEqual(reprobe["limits"]["maximum_concurrency"], 1)
@@ -171,7 +172,7 @@ class ResourceSchedulerTests(unittest.TestCase):
             logical_processors=8)
         exact["estimation"]["observed_batch_work_units"] = 500
         reprobe = prepare_fixed_partition_dispatch(exact, fixed, [2, 3])
-        self.assertEqual(reprobe["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(reprobe["estimation"]["kind"], "initial_observation")
         self.assertNotIn("observed_peak_bytes", reprobe["estimation"])
         self.assertEqual(reprobe["estimation"]["observed_missing_batch_index"], 3)
         recalibrated = calibrate_recovered_missing_plan(reprobe, GIB,
@@ -199,17 +200,17 @@ class ResourceSchedulerTests(unittest.TestCase):
             calibrate_recovered_missing_plan(plan, GIB, observed_cpu_percent=8, background_cpu_percent=0,
                 available_memory_bytes=10*GIB, total_physical_memory_bytes=20*GIB, observed_completed=False)
 
-    def test_recovered_formal_followup_preserves_observed_first_interval(self) -> None:
+    def test_recovered_observation_followup_preserves_observed_first_interval(self) -> None:
         initial=plan_simion_dispatch(self.request(),[],available_memory_bytes=10*GIB,
             total_physical_memory_bytes=20*GIB,logical_processors=8)
         first=initial['waves'][0]['batches'][0]
         completion=dict(natural_exit=True,exit_code=0,count=first['count'],
             source_row_range=[first['particle_id_min'],first['particle_id_max']],
             resource_observation=dict(peak_bytes=GIB,process_cpu_percent=8,background_cpu_percent=0))
-        final=plan_recovered_formal_followup(initial,completion)
+        final=plan_recovered_initial_observation(initial,completion)
         self.assertEqual(final['waves'][0]['batches'][0],first)
         self.assertEqual(final['waves'][0]['coverage'],'complete_population')
-        fallback=plan_recovered_formal_followup(initial,{**completion,'resource_observation':None})
+        fallback=plan_recovered_initial_observation(initial,{**completion,'resource_observation':None})
         self.assertTrue(fallback['estimation']['recovered_missing_observation'])
         self.assertEqual(fallback['waves'][0]['batches'][0],first)
         self.assertEqual(sum(b['count'] for b in fallback['waves'][0]['batches']),5000)
@@ -225,7 +226,7 @@ class ResourceSchedulerTests(unittest.TestCase):
             source.write_text(json.dumps(fallback),encoding='utf-8')
             result=subprocess.run([sys.executable,'-m','msplatform.execution.simion_dispatch',
                 '--recovered-missing-plan',str(source),'--output',str(output),
-                '--observed-formal-peak-bytes',str(GIB),'--observed-formal-cpu-percent','8',
+                '--observed-initial-peak-bytes',str(GIB),'--observed-initial-cpu-percent','8',
                 '--observed-background-cpu-percent','0','--available-memory-bytes',str(10*GIB),
                 '--total-physical-memory-bytes',str(20*GIB)],cwd=Path(__file__).resolve().parents[2],
                 timeout=30,capture_output=True,text=True,check=False)
@@ -234,7 +235,37 @@ class ResourceSchedulerTests(unittest.TestCase):
         for bad in ({**completion,'exit_code':1},{**completion,'source_row_range':[2,first['particle_id_max']]},
                     {**completion,'resource_observation':'invented'}):
             with self.assertRaises(ValueError):
-                plan_recovered_formal_followup(initial,bad)
+                plan_recovered_initial_observation(initial,bad)
+
+    def test_historical_observation_plan_is_read_only_and_current_cli_rejects_old_options(self) -> None:
+        current = plan_simion_dispatch(self.request(), [], available_memory_bytes=10*GIB,
+            total_physical_memory_bytes=20*GIB, logical_processors=8)
+        historical = json.loads(json.dumps(current))
+        historical["schema_version"] = 2
+        historical["estimation"]["kind"] = "formal_first_batch_observation"
+        historical["estimation"]["terminal_action"] = historical["estimation"]["terminal_action"].replace(
+            "observe_initial_batch_for_", "observe_first_formal_batch_for_")
+        historical["limits"]["formal_observation_seconds"] = historical["limits"].pop(
+            "initial_observation_seconds")
+        historical["waves"][0]["kind"] = "formal_observation"
+        historical["waves"][0]["coverage"] = "initial_formal_batch_only"
+        translated = read_historical_dispatch_plan(historical)
+        self.assertEqual(translated, current)
+        self.assertEqual(historical["schema_version"], 2)
+        self.assertNotIn("formal_", json.dumps(translated))
+        with self.assertRaisesRegex(ValueError, "current dispatch schema 3"):
+            plan_adaptive_followup(historical, GIB)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "request.json"
+            request.write_text(json.dumps(self.request()), encoding="utf-8")
+            result = subprocess.run([sys.executable, "-m", "msplatform.execution.simion_dispatch",
+                "--request", str(request), "--output", str(root / "plan.json"),
+                "--observed-formal-peak-bytes", str(GIB)],
+                cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unrecognized arguments: --observed-formal-peak-bytes", result.stderr)
+            self.assertFalse((root / "plan.json").exists())
 
     def test_physical_danger_limits_are_frozen_from_shared_host_policy(self) -> None:
         policy = json.loads(Path(__file__).resolve().parents[2].joinpath("src/msplatform/execution/resources/host_resource_policy.json").read_text())
@@ -270,29 +301,29 @@ class ResourceSchedulerTests(unittest.TestCase):
             "observed_batch_work_units": observed_batch_work_units,
         }
 
-    def test_unknown_n5000_starts_one_retained_n500_formal_batch(self) -> None:
+    def test_unknown_n5000_starts_one_retained_n500_observed_batch(self) -> None:
         plan = plan_simion_dispatch(
             self.request(), [], available_memory_bytes=10_000,
             total_physical_memory_bytes=20_000, logical_processors=16,
         )
-        self.assertEqual(plan["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(plan["estimation"]["kind"], "initial_observation")
         self.assertEqual(plan["estimation"]["observation_seconds"], 45)
         self.assertTrue(plan["estimation"]["first_batch_result_retained"])
         self.assertEqual(
             plan["estimation"]["terminal_action"],
-            "observe_first_formal_batch_for_45_seconds_then_replan_remaining_particles",
+            "observe_initial_batch_for_45_seconds_then_replan_remaining_particles",
         )
         self.assertEqual(plan["waves"][0]["batches"][0]["count"], 500)
-        self.assertEqual(plan["waves"][0]["coverage"], "initial_formal_batch_only")
+        self.assertEqual(plan["waves"][0]["coverage"], "initial_observation_only")
         self.assertEqual(
             format_dispatch_decision_event(plan),
-            "SIMION_RESOURCE_EVENT=DISPATCH_DECISION MEASUREMENT=FIRST_FORMAL_BATCH "
+            "SIMION_RESOURCE_EVENT=DISPATCH_DECISION MEASUREMENT=INITIAL_OBSERVATION "
             "PARTICLES=5000 BATCHES=1 MAX_CONCURRENCY=1 CPU_CAPACITY=1 "
             "MEMORY_CAPACITY=1 AVAILABLE_MEMORY=0.00GiB MEMORY_RESERVE=0.00GiB "
             "OBSERVATION_SECONDS=45 CPU_BUDGET_PERCENT=6.5625 CPU_DEMAND_FACTOR=1.05",
         )
 
-    def test_formal_observation_batch_is_one_tenth_of_large_population(self) -> None:
+    def test_initial_observation_batch_is_one_tenth_of_large_population(self) -> None:
         plan = plan_simion_dispatch(
             self.request(particle_count=20_000), [], available_memory_bytes=10_000,
             total_physical_memory_bytes=20_000, logical_processors=16,
@@ -555,7 +586,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         self.assertEqual(plan["admission"]["status"], "memory_warning")
         self.assertEqual(plan["waves"][0]["cases"][0]["case_id"], "pending")
 
-    def test_live_formal_cpu_capacity_includes_existing_worker(self) -> None:
+    def test_live_observed_cpu_capacity_includes_existing_worker(self) -> None:
         initial = plan_simion_dispatch(
             self.request(), [], available_memory_bytes=100 * GIB,
             total_physical_memory_bytes=128 * GIB,
@@ -598,7 +629,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         )
         self.assertEqual(final["waves"][0]["batches"][1]["particle_id_min"], 501)
 
-    def test_live_formal_first_adds_its_lane_to_r04_observed_capacity(self) -> None:
+    def test_live_observed_first_adds_its_lane_to_r04_observed_capacity(self) -> None:
         """Regression for the r04 under-count: free RAM is post-first-batch."""
         initial = plan_simion_dispatch(
             self.request(), [], available_memory_bytes=1,
@@ -615,11 +646,11 @@ class ResourceSchedulerTests(unittest.TestCase):
             first_batch_completed=False,
         )
         # Three further uninflated peak budgets fit in current free RAM. The
-        # formal first batch already consumes the fourth, retained lane.
+        # initial observation batch already consumes the fourth, retained lane.
         self.assertEqual(final["limits"]["memory_capacity"], 4)
         self.assertEqual(final["limits"]["maximum_concurrency"], 4)
 
-    def test_live_formal_first_does_not_invent_an_extra_lane_when_none_fits(self) -> None:
+    def test_live_observed_first_does_not_invent_an_extra_lane_when_none_fits(self) -> None:
         """The retained first lane is not evidence that one sibling fits."""
         initial = plan_simion_dispatch(
             self.request(), [], available_memory_bytes=1,
@@ -681,7 +712,7 @@ class ResourceSchedulerTests(unittest.TestCase):
             total_physical_memory_bytes=10 * GIB,
         )
         self.assertEqual(
-            plan["estimation"]["kind"], "formal_first_batch_observation"
+            plan["estimation"]["kind"], "initial_observation"
         )
         self.assertEqual(plan["waves"][0]["batches"][0]["count"], 500)
 
@@ -690,7 +721,7 @@ class ResourceSchedulerTests(unittest.TestCase):
             self.request(trajectory_quality=17), [self.profile()],
             available_memory_bytes=10_000, total_physical_memory_bytes=20_000,
         )
-        self.assertEqual(plan["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(plan["estimation"]["kind"], "initial_observation")
 
     def test_profile_requires_exact_workbench_topology(self) -> None:
         plan = plan_simion_dispatch(
@@ -698,14 +729,14 @@ class ResourceSchedulerTests(unittest.TestCase):
             [self.profile()], available_memory_bytes=10_000,
             total_physical_memory_bytes=20_000,
         )
-        self.assertEqual(plan["estimation"]["kind"], "formal_first_batch_observation")
+        self.assertEqual(plan["estimation"]["kind"], "initial_observation")
 
     def test_profile_requires_same_field_loading_policy(self) -> None:
         request = self.request(field_loading_policy_id="dynamic_subset_v1")
         profile = self.profile(peak=GIB)
         unmatched = plan_simion_dispatch(request, [profile])
         self.assertEqual(
-            unmatched["estimation"]["kind"], "formal_first_batch_observation"
+            unmatched["estimation"]["kind"], "initial_observation"
         )
         profile["resource_identity"]["field_loading_policy_id"] = "dynamic_subset_v1"
         matched = plan_simion_dispatch(request, [profile])
@@ -742,7 +773,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         )
         self.assertGreater(runtime["limits"]["maximum_concurrency"], prepared["limits"]["maximum_concurrency"])
 
-    def test_case_unknown_identity_runs_one_formal_case(self) -> None:
+    def test_case_unknown_identity_runs_one_observed_case(self) -> None:
         plan = plan_simion_case_dispatch(
             [
                 {"case_id": "a", "resource_identity": {"case_input_sha256": "A" * 64}},
@@ -779,7 +810,7 @@ class ResourceSchedulerTests(unittest.TestCase):
         self.assertEqual([item["case_id"] for item in plan["waves"][0]["cases"]], ["a", "b"])
         self.assertEqual(plan["limits"]["maximum_concurrency"], 2)
 
-    def test_cli_finalizes_formal_first_batch(self) -> None:
+    def test_cli_finalizes_initial_observation_batch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             request_path, output_path = root / "request.json", root / "plan.json"
@@ -791,15 +822,15 @@ class ResourceSchedulerTests(unittest.TestCase):
                     "--available-memory-bytes", str(int(4.5 * GIB)),
                     "--total-physical-memory-bytes", str(10 * GIB),
                     "--logical-processors", "16",
-                    "--observed-formal-peak-bytes", str(GIB),
-                    "--observed-formal-cpu-percent", "8",
+                    "--observed-initial-peak-bytes", str(GIB),
+                    "--observed-initial-cpu-percent", "8",
                     "--observed-background-cpu-percent", "5",
                 ], cwd=Path(__file__).resolve().parents[2], capture_output=True,
                 text=True, timeout=30, check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("SIMION_RESOURCE_EVENT=DISPATCH_DECISION", result.stdout)
-            self.assertIn("MEASUREMENT=OBSERVED_FORMAL_BATCH", result.stdout)
+            self.assertIn("MEASUREMENT=OBSERVED_BATCH", result.stdout)
             plan = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertEqual(plan["waves"][0]["batch_count"], 6)
             self.assertEqual(

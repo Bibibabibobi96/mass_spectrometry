@@ -266,7 +266,7 @@ try {{
                        source.index("    if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){")]
         support = (REPO_ROOT / "src/msplatform/execution/resources/simion_dispatch_support.ps1").read_text(encoding="utf-8-sig")
         observation = support[support.index("  if($ExistingProcessRecords.Count-gt 0-and\n      $ExistingProcessRecords[0].PSObject.Properties.Name-contains'completed_during_observation'){"):
-                              support.index("  Write-ResourceUsage -Usage $usage -Path $UsagePath", support.index("    $usage.first_formal_observation="))]
+                              support.index("  Write-ResourceUsage -Usage $usage -Path $UsagePath", support.index("    $usage.initial_observation="))]
         terminal = source[source.index("  $caseResourceUsage=[ordered]@{}"):
                           source.index("  if($null-ne$dispatchPlan-and$resourceIdentityWasUnknown){", source.index("  $caseResourceUsage=[ordered]@{}"))]
         with tempfile.TemporaryDirectory() as directory:
@@ -280,7 +280,7 @@ function Convert-WorkflowOwnerPath($Context,$Path) { return $Path }
 $script:calls=@()
 function Invoke-ResourceBudgetedProcesses {
  param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
- $usage=@{role='multipole_resource_usage';status='running';peak_run_directory_bytes=0;peak_process_tree_working_set_bytes=999999}
+ $usage=@{schema_version=3;role='multipole_resource_usage';status='running';peak_run_directory_bytes=0;peak_process_tree_working_set_bytes=999999}
 """ + observation + """
  $usage|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $UsagePath
  $script:calls+=@{launched=@($ProcessSpecifications|ForEach-Object{$_.scheduler_batch.index});retained=@($ExistingProcessRecords).Count}
@@ -288,9 +288,9 @@ function Invoke-ResourceBudgetedProcesses {
 }
 function Invoke-SimionBatchPhase {
  param($DispatchPlanPath,$RunDir,$UsagePath,$PrepareRemaining,$FirstSpecification)
- $formal=if($null-ne$FirstSpecification){@{process_record=$script:observedRecord}}else{$null}
- $prepared=& $PrepareRemaining $formal
- $existing=@(if($null-ne$formal){$script:observedRecord})
+ $observed=if($null-ne$FirstSpecification){@{process_record=$script:observedRecord}}else{$null}
+ $prepared=& $PrepareRemaining $observed
+ $existing=@(if($null-ne$observed){$script:observedRecord})
  $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath -ProcessSpecifications $prepared.pending -ExistingProcessRecords $existing
  $wave.prepared=$prepared
  return $wave
@@ -330,8 +330,8 @@ ConvertTo-Json -InputObject $script:calls -Depth 6
             ])
             plan = root / "plan.json"
             plan.write_text(json.dumps({
-                "role": "simion_repository_dispatch_plan", "resource_identity": {"solver": "SIMION"},
-                "waves": [{"kind": "observed_formal_batch", "batches": [{"count": 1}]}],
+                "schema_version": 3, "role": "simion_repository_dispatch_plan", "resource_identity": {"solver": "SIMION"},
+                "waves": [{"kind": "observed_batch", "batches": [{"count": 1}]}],
             }), encoding="utf-8")
             profile = publish_resource_profile(
                 run_id="fixture", resource_usage_path=root / "resource_usage.json", dispatch_plan_path=plan,
@@ -710,7 +710,7 @@ if($script:plannerCalls.Count-ne2-or$script:plannerCalls[1]-notcontains'--recove
    $script:plannerCalls[1]-contains'--request'){throw 'calibration bypassed the original frozen plan'}
 if($script:resourceCalibrationRequired-or$script:resourceIdentityWasUnknown){throw 'continuation calibration facts were not retained'}
 if(-not[object]::ReferenceEquals($process,$observation.process_record)-or$process.root_process_id-ne12345-or
-   $process.specification.scheduler_batch.index-ne2-or$process.specification.scheduler_batch.count-ne4){throw 'observed formal worker identity changed'}
+   $process.specification.scheduler_batch.index-ne2-or$process.specification.scheduler_batch.count-ne4){throw 'observed observed worker identity changed'}
 $actual=Get-Content $dispatchPlan -Raw|ConvertFrom-Json
 if($actual.estimation.observed_missing_batch_index-ne2-or-not$actual.estimation.recovered_missing_observation_completed){throw 'calibrated wrong unit'}
 if($actual.limits.maximum_concurrency-le1-or$actual.limits.maximum_concurrency-gt$actual.limits.memory_capacity){throw 'observed capacity not respected'}
@@ -759,8 +759,8 @@ function Invoke-SimionStep {throw 'unexpected native start'}
 function New-TransportBatchRuns {throw 'continuation rewrote a live batch input'}
 function Invoke-SimionBatchPhase {
  param($PrepareRemaining,$FirstSpecification)
- $formal=if($FirstSpecification){@{process_record=@{specification=@{scheduler_batch=@{index=2}}}}}else{$null}
- $prepared=& $PrepareRemaining $formal
+ $observed=if($FirstSpecification){@{process_record=@{specification=@{scheduler_batch=@{index=2}}}}}else{$null}
+ $prepared=& $PrepareRemaining $observed
  $actual=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index})
  if(($actual -join ',')-ne$expected){throw "wrong pending batches: $actual"}
  return @{resource_budget_exceeded=$false;processes=@();prepared=$prepared}
@@ -784,9 +784,9 @@ $ErrorActionPreference='Stop'
 $script:calls=@()
 function Invoke-SimionBatchPhase {
  param($PrepareRemaining,$FirstSpecification)
- $formal=if($null-ne$FirstSpecification){@{process_record=@{name='primary-first';specification=@{scheduler_batch=@{index=1}}}}}else{$null}
- $prepared=& $PrepareRemaining $formal
- $script:calls+=@{launched=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index}); retained=[int]($null-ne$formal)}
+ $observed=if($null-ne$FirstSpecification){@{process_record=@{name='primary-first';specification=@{scheduler_batch=@{index=1}}}}}else{$null}
+ $prepared=& $PrepareRemaining $observed
+ $script:calls+=@{launched=@($prepared.pending|ForEach-Object{$_.scheduler_batch.index}); retained=[int]($null-ne$observed)}
  return @{resource_budget_exceeded=$false;processes=@(@{exit_code=0});prepared=$prepared}
 }
 $simion='unused';$solverDir='.';$logDir='.';$resourceUsage='unused';$runDir='.';$dispatchPlan='unused';$rfDriveKernelLua='unused';$continuationUnits=@{};$continuationPredecessor=$null
@@ -1057,7 +1057,7 @@ $rectangular=$false;$segmentedRodGeometry=($null-ne$design.segmentation.segmente
         self.assertIn("'--nogui','--noprompt','fly'", source)
         self.assertNotIn("simion_run_fly.lua", source)
 
-    def test_unknown_formal_writer_keeps_owner_protection(self):
+    def test_unknown_observed_writer_keeps_owner_protection(self):
         command = r"""
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$tokens,[ref]$errors)
@@ -1082,20 +1082,20 @@ exit 0
         result = subprocess.run([shutil.which("pwsh"), "-NoProfile", "-Command", command], cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_default_dispatch_retains_first_formal_batch_before_parallel_replan(self) -> None:
+    def test_default_dispatch_retains_first_observed_batch_before_parallel_replan(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
         discover = "msplatform.execution.resource_profile discover"
         schedule = "msplatform.execution.simion_dispatch"
         self.assertIn(discover, source)
         self.assertIn("--profiles $resourceProfiles", source)
         self.assertLess(source.index(discover), source.index(schedule))
-        self.assertIn("formal_first_batch_observation", source)
+        self.assertIn("initial_observation", source)
         self.assertIn("$automaticDispatch=[pscustomobject]@{kind='automatic';field_kind='rf';independent_particles=$true}", source)
         self.assertIn("Invoke-SimionBatchPhase", source)
-        self.assertIn("--observed-formal-peak-bytes", source)
+        self.assertIn("--observed-initial-peak-bytes", source)
         self.assertIn("--first-batch-completed", source)
-        self.assertIn("$retainedFormalBatchOutputs", source)
-        self.assertIn("retained first formal", source)
+        self.assertIn("$retainedInitialObservationOutputs", source)
+        self.assertIn("retained initial observation", source)
         self.assertIn("shared $($merge.property) CSV is incomplete", source)
         self.assertNotIn("RESOURCE_CALIBRATION_ONLY", source)
         self.assertIn("& $python @batchArguments | Out-Null", source)
@@ -1597,7 +1597,7 @@ exit 0
         self.assertIn("--merge-rebase-csv", runner)
         self.assertIn("--merge-summaries", runner)
         self.assertIn(
-            "'--observed-formal-peak-bytes',([string]$formalObservation.observed_peak_process_tree_working_set_bytes)",
+            "'--observed-initial-peak-bytes',([string]$initialObservation.observed_peak_process_tree_working_set_bytes)",
             runner,
         )
         self.assertIn(

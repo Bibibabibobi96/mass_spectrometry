@@ -469,7 +469,7 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
             if log is not None:
                 with record_path(log).open(encoding="utf-8-sig") as stream:
                     if any(parse_fly_completed_line(line) is not None for line in stream):
-                        raise ValueError("completed formal unit lacks fixed complete workbench; do not repeat it")
+                        raise ValueError("completed observed unit lacks fixed complete workbench; do not repeat it")
         return result
     previous_field=_simion_field_identity(previous)
     publication=_read(Path(previous["input_records"]["simion_field_publication"]["path"]))
@@ -480,25 +480,34 @@ def load_completed_pulse_stages(plan_path: Path,predecessor_manifest: Path,snaps
     if workbench_record is None or dispatch_record is None:
         raise ValueError("published pulse units require their workbench and fixed dispatch")
     workbench=_read(record_path(workbench_record))
-    if workbench.get('coverage')=='initial_formal_batch_only':
+    if workbench.get('coverage') in {'initial_observation_only','initial_formal_batch_only'}:
         provisional=bound(base/'results/pulse.provisional_dispatch_plan.json')
         dispatch=_read(record_path(provisional))
     else:
         dispatch=_read(record_path(dispatch_record))
+    if dispatch.get('schema_version')==2:
+        from msplatform.execution.simion_dispatch import read_historical_dispatch_plan
+        if workbench.get('coverage') not in {'initial_formal_batch_only','complete_population'}:
+            raise ValueError('historical pulse observation coverage differs')
+        dispatch=read_historical_dispatch_plan(dispatch)
+    elif dispatch.get('schema_version')!=3:
+        raise ValueError('pulse observation dispatch schema is unknown')
+    elif workbench.get('coverage')=='initial_formal_batch_only':
+        raise ValueError('current pulse workbench cannot use historical observation coverage')
     batch_plan=batch_plan_from_dispatch(dispatch)
     recovered_dispatch=None
     if batch_plan.get("coverage","complete_population")!="complete_population":
-        from msplatform.execution.simion_dispatch import plan_recovered_formal_followup
+        from msplatform.execution.simion_dispatch import plan_recovered_initial_observation
         provisional=bound(base/'results/pulse.provisional_dispatch_plan.json')
-        initial=_read(record_path(provisional))
+        initial=dispatch
         if len(workbench['batches'])!=1:
-            raise ValueError('provisional pulse workbench must contain its single formal batch')
+            raise ValueError('provisional pulse workbench must contain its single observed batch')
         first=workbench['batches'][0]
         receipt=frontend_batch_completion_path(base,'pulse',first['case_id'])
         bound(receipt)
         validate_frontend_batch_completion(receipt,phase='pulse',case_id=first['case_id'],
             stdout=Path(first['stdout']),count=first['count'],row_range=first['source_row_range'])
-        recovered_dispatch=plan_recovered_formal_followup(initial,_read(receipt))
+        recovered_dispatch=plan_recovered_initial_observation(initial,_read(receipt))
         batch_plan=batch_plan_from_dispatch(recovered_dispatch)
     if (batch_plan["particle_count"]!=previous["particle_count"] or
             (recovered_dispatch is None and len(workbench["batches"])!=batch_plan["batch_count"])):
@@ -649,16 +658,16 @@ def materialize_batches(run: Path,plan_path: Path,dispatch: dict, *,code_root: P
         if receipt.exists():
             case=_read(receipt)
             if case.get("case_id")!=name or case.get("expected_particle_ids")!=ids or case.get("input_identity")!=identity:
-                raise ValueError("retained formal batch controls differ from current inputs")
+                raise ValueError("retained observed batch controls differ from current inputs")
             for record in case["control_records"]:
                 verify_record("retained batch control",record)
             cases.append(case)
         else:
             missing.append((batch,ids,name,receipt))
     coverage=batch_plan.get("coverage","complete_population")
-    if (seen!=sorted(set(seen)) or coverage not in ("complete_population","initial_formal_batch_only")
+    if (seen!=sorted(set(seen)) or coverage not in ("complete_population","initial_observation_only")
             or coverage=="complete_population" and seen!=list(range(1,plan["particle_count"]+1))
-            or coverage=="initial_formal_batch_only" and (len(batch_plan["batches"])!=1 or seen!=list(range(1,len(seen)+1)))):
+            or coverage=="initial_observation_only" and (len(batch_plan["batches"])!=1 or seen!=list(range(1,len(seen)+1)))):
         raise ValueError("public batch coverage overlaps or omits its declared population")
     if missing:
         tasks=materialize_simion_batches(plan_path,run/"simion/pulse",[entry[1] for entry in missing],

@@ -179,7 +179,7 @@ local function configure_linked_geometry()
 end
 function segment.initialize_run()
  sim_trajectory_quality=trajectory_quality
- assert(#simion.wb.instances==4, 'formal workbench must contain four PA instances')
+ assert(#simion.wb.instances==4, 'OA-TOF workbench must contain four PA instances')
  assert(simion.wb.instances[INSTANCE_FLIGHT_TUBE].filename:match('flight_tube_ground%.pa0$'),
    'workbench slot 1 must be the lowest-priority flight-tube shield')
  assert(simion.wb.instances[INSTANCE_REFLECTRON].filename:match('reflectron%.pa0$'),

@@ -526,7 +526,7 @@ class ResourceBudgetTests(unittest.TestCase):
             pauses = receipt["scheduler_receipt"]["launch_pause_events"]
             self.assertTrue(any(event["reason"] == "cpu_admission_exceeded" for event in pauses))
 
-    def test_simion_formal_observation_resets_transient_critical_pressure(self) -> None:
+    def test_simion_initial_observation_resets_transient_critical_pressure(self) -> None:
         """Separated low samples never become one sustained danger interval."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -535,9 +535,9 @@ class ResourceBudgetTests(unittest.TestCase):
                 json.dumps(
                     {
                         "role": "simion_repository_dispatch_plan",
-                        "estimation": {"kind": "formal_first_batch_observation"},
+                        "schema_version": 3, "estimation": {"kind": "initial_observation"},
                         "limits": {
-                            "formal_observation_seconds": 10,
+                            "initial_observation_seconds": 10,
                             "memory_policy": "warn_single_worker",
                             "memory_critical_reserve_bytes": 512 * 1024**2,
                             "memory_critical_seconds": 1,
@@ -556,7 +556,7 @@ class ResourceBudgetTests(unittest.TestCase):
                 "$spec=[pscustomobject]@{name='formal';file_path=(Get-Process -Id $PID).Path;"
                 "argument_list=@('-NoProfile','-Command','Start-Sleep -Seconds 5;exit 7');"
                 f"stdout='{root / 'out'}';stderr='{root / 'err'}';environment=@{{}};working_directory='{root}'}};"
-                f"$r=Start-ObservedFormalProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
+                f"$r=Start-InitialObservationProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
                 "if(-not$r.completed_naturally-or$r.resource_budget_exceeded-or$r.exit_code-ne7){throw 'Lost real process result'};"
                 "if(@($r.process_record.memory_warning_events).Count-ne2){throw 'Pressure interval was not reset'}"
             )
@@ -570,16 +570,17 @@ class ResourceBudgetTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_simion_formal_observation_stops_only_owned_batch_on_sustained_danger(self) -> None:
+    def test_simion_initial_observation_stops_only_owned_batch_on_sustained_danger(self) -> None:
         """Warning admission cannot disable the measured host-danger threshold."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             dispatch = root / "dispatch.json"
             dispatch.write_text(
                 json.dumps(dict(
+                    schema_version=3,
                     role="simion_repository_dispatch_plan",
-                    estimation=dict(kind="formal_first_batch_observation"),
-                    limits=dict(formal_observation_seconds=10, memory_policy="warn_single_worker",
+                    estimation=dict(kind="initial_observation"),
+                    limits=dict(initial_observation_seconds=10, memory_policy="warn_single_worker",
                                 memory_critical_reserve_bytes=512 * 1024**2, memory_critical_seconds=1),
                 )), encoding="utf-8",
             )
@@ -598,7 +599,7 @@ class ResourceBudgetTests(unittest.TestCase):
                 "argument_list=@('-NoProfile','-Command','Start-Sleep -Seconds 30');"
                 f"stdout='{root / 'out'}';stderr='{root / 'err'}';environment=@{{}};working_directory='{root}'}};"
                 "try{"
-                f"$r=Start-ObservedFormalProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
+                f"$r=Start-InitialObservationProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
                 "if($r.completed_naturally-or-not$r.resource_budget_exceeded-or$null-ne$r.exit_code){throw 'Danger result lost'};"
                 "if(-not$r.process_record.pressure_terminated-or$script:stops.Count-ne1){throw 'Danger stop missing/repeated'};"
                 "if((($script:stops[0]|Sort-Object)-join',')-ne(($r.process_record.tracked_process_ids|Sort-Object)-join',')){throw 'Stopped another unit'};"
@@ -854,7 +855,7 @@ foreach($scenario in @('success','child_failure','postprocess_denied','receipt_u
         """Pending and active workers require permission before touching inputs."""
         support = REPO_ROOT / "tools/repository/resource_budget_support.ps1"
         for invocation in (
-            "Start-ObservedFormalProcess -DispatchPlanPath missing.json -ProcessSpecification ([pscustomobject]@{})",
+            "Start-InitialObservationProcess -DispatchPlanPath missing.json -ProcessSpecification ([pscustomobject]@{})",
             "Invoke-ResourceBudgetedProcesses -DispatchPlanPath missing.json "
             "-RunDir . -UsagePath missing-usage.json -ProcessSpecifications @([pscustomobject]@{})",
             "Invoke-ResourceBudgetedProcesses -DispatchPlanPath missing.json "
@@ -1344,7 +1345,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
             self.assertEqual(measured["execution_wave"]["process_count"], 2)
             self.assertEqual(measured["execution_wave"]["peak_concurrency"], 1)
 
-    def test_formal_observation_exports_conservative_managed_peak(self) -> None:
+    def test_initial_observation_exports_conservative_managed_peak(self) -> None:
         """A trimmed working set must not lower the profile passed to admission."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1353,10 +1354,10 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 json.dumps(
                     {
                         "role": "simion_repository_dispatch_plan",
-                        "estimation": {"kind": "formal_first_batch_observation"},
+                        "schema_version": 3, "estimation": {"kind": "initial_observation"},
                         "host": {"logical_processors": 16},
                         "limits": {
-                            "formal_observation_seconds": 7,
+                            "initial_observation_seconds": 7,
                             "memory_critical_reserve_bytes": 512 * 1024**2,
                             "memory_critical_seconds": 15,
                         },
@@ -1381,7 +1382,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 "$spec=[pscustomobject]@{name='formal';file_path=(Get-Process -Id $PID).Path;"
                 "argument_list=@('-NoProfile','-Command','Start-Sleep -Seconds 1');"
                 f"stdout='{stdout}';stderr='{stderr}';environment=@{{}};working_directory='{root}'}};"
-                f"$r=Start-ObservedFormalProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
+                f"$r=Start-InitialObservationProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
                 "if($r.observed_peak_process_tree_working_set_bytes-ne4294967296 -or"
                 "$r.observed_peak_process_tree_managed_memory_bytes-ne4294967296 -or"
                 "$r.observed_peak_process_tree_resident_working_set_bytes-ne1073741824){exit 3}"
@@ -1398,7 +1399,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
 
-    def test_formal_observation_does_not_charge_a_new_childs_historical_cpu(self) -> None:
+    def test_initial_observation_does_not_charge_a_new_childs_historical_cpu(self) -> None:
         """Late process-tree discovery establishes a baseline instead of a CPU spike."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1407,10 +1408,10 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 json.dumps(
                     {
                         "role": "simion_repository_dispatch_plan",
-                        "estimation": {"kind": "formal_first_batch_observation"},
+                        "schema_version": 3, "estimation": {"kind": "initial_observation"},
                         "host": {"logical_processors": 16},
                         "limits": {
-                            "formal_observation_seconds": 7,
+                            "initial_observation_seconds": 7,
                             "memory_critical_reserve_bytes": 512 * 1024**2,
                             "memory_critical_seconds": 15,
                         },
@@ -1444,7 +1445,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 "$spec=[pscustomobject]@{name='formal';file_path=(Get-Process -Id $PID).Path;"
                 "argument_list=@('-NoProfile','-Command','Start-Sleep -Seconds 1');"
                 f"stdout='{stdout}';stderr='{stderr}';environment=@{{}};working_directory='{root}'}};"
-                f"$r=Start-ObservedFormalProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
+                f"$r=Start-InitialObservationProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
                 "if([math]::Abs([double]$r.observed_process_cpu_percent-50.0)-gt0.001){"
                 "Write-Error ('unexpected observed CPU: '+$r.observed_process_cpu_percent);exit 3}"
             )
@@ -1460,7 +1461,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_formal_observation_uses_sustained_tail_cpu_not_startup_peak(self) -> None:
+    def test_initial_observation_uses_sustained_tail_cpu_not_startup_peak(self) -> None:
         """A short Fast Adjust-like CPU burst must not serialize the flight."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1469,10 +1470,10 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 json.dumps(
                     {
                         "role": "simion_repository_dispatch_plan",
-                        "estimation": {"kind": "formal_first_batch_observation"},
+                        "schema_version": 3, "estimation": {"kind": "initial_observation"},
                         "host": {"logical_processors": 16},
                         "limits": {
-                            "formal_observation_seconds": 45,
+                            "initial_observation_seconds": 45,
                             "memory_critical_reserve_bytes": 512 * 1024**2,
                             "memory_critical_seconds": 15,
                         },
@@ -1504,7 +1505,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                 "$spec=[pscustomobject]@{name='formal';file_path=(Get-Process -Id $PID).Path;"
                 "argument_list=@('-NoProfile','-Command','Start-Sleep -Seconds 60');"
                 f"stdout='{stdout}';stderr='{stderr}';environment=@{{}};working_directory='{root}'}};"
-                f"$r=Start-ObservedFormalProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
+                f"$r=Start-InitialObservationProcess -DispatchPlanPath '{dispatch}' -ProcessSpecification $spec;"
                 "try{"
                 "if([math]::Abs([double]$r.observed_process_cpu_percent-6.25)-gt0.001){"
                 "Write-Error ('unexpected sustained CPU: '+$r.observed_process_cpu_percent);exit 3};"
@@ -1531,7 +1532,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
             dispatch, usage = root / "dispatch.json", root / "usage.json"
             dispatch.write_text(json.dumps({
                 "role": "simion_repository_dispatch_plan", "particle_count": 7,
-                "estimation": {"kind": "observed_formal_batch"},
+                "estimation": {"kind": "observed_batch"},
                 "limits": dispatch_limits(maximum_concurrency=1, launch_stagger_seconds=1),
             }), encoding="utf-8")
             support = REPO_ROOT / "tools/repository/resource_budget_support.ps1"
@@ -1557,7 +1558,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
             self.assertGreater(observation["root_process_started_at_utc_ticks"], 0)
             self.assertGreater(observation["peak_managed_memory_bytes"], 96 * 1024**2)
 
-    def test_completed_first_formal_observation_still_writes_admission_receipt(self) -> None:
+    def test_completed_initial_observation_still_writes_admission_receipt(self) -> None:
         """A terminal first batch publishes evidence without a renewed heavy permit."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1570,7 +1571,7 @@ if($sample.tracked_process_started_at_utc_ticks.ContainsKey('424242')-or$sample.
                         "role": "simion_repository_dispatch_plan",
                         "particle_count": 1,
                         "estimation": {
-                            "kind": "observed_formal_batch",
+                            "kind": "observed_batch",
                             "per_process_memory_budget_bytes": 123456,
                             "memory_safety_factor": 1.0,
                         },
@@ -1832,15 +1833,15 @@ Write-Output 'TERMINATION_FAILURE=PASS'
                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_observation_error_drains_started_formal_worker(self) -> None:
-        """A sampling error after launch must not orphan the formal worker."""
+    def test_observation_error_drains_started_observed_worker(self) -> None:
+        """A sampling error after launch must not orphan the observed worker."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             dispatch, usage, marker = root / "dispatch.json", root / "usage.json", root / "finished.txt"
             dispatch.write_text(json.dumps({"role": "simion_repository_dispatch_plan",
-                "estimation": {"kind": "formal_first_batch_observation", "per_process_memory_budget_bytes": 1024**2,
+                "schema_version": 3, "estimation": {"kind": "initial_observation", "per_process_memory_budget_bytes": 1024**2,
                                "memory_safety_factor": 1.10},
-                "limits": dispatch_limits(formal_observation_seconds=5)}), encoding="utf-8")
+                "limits": dispatch_limits(initial_observation_seconds=5)}), encoding="utf-8")
             support = REPO_ROOT / "tools/repository/resource_budget_support.ps1"
             command = (
                 f". '{support}';{HOST_PERMIT_FIXTURE}"
@@ -1857,7 +1858,7 @@ Write-Output 'TERMINATION_FAILURE=PASS'
                 "$spec=[pscustomobject]@{name='formal';file_path=$exe;"
                 f"argument_list=@('-NoProfile','-Command',\"Start-Sleep -Seconds 3; Set-Content -LiteralPath '{marker}' -Value done\");"
                 f"stdout='{root}\\formal.out';stderr='{root}\\formal.err';environment=@{{}};working_directory='{root}'}};"
-                f"try{{Invoke-SimionFormalObservation -DispatchPlanPath '{dispatch}' -RunDir '{root}' "
+                f"try{{Invoke-SimionInitialObservation -DispatchPlanPath '{dispatch}' -RunDir '{root}' "
                 f"-UsagePath '{usage}' -ProcessSpecification $spec -Replan {{throw 'unexpected replan'}};exit 2}}catch{{"
                 "if($_.Exception.Message-ne'observation failure'-or$_.Exception.Data['simion_first_batch_writer_unknown']){throw};"
                 f"if(-not(Test-Path -LiteralPath '{marker}')){{exit 3}}}}"
@@ -2017,7 +2018,7 @@ Write-Output 'TERMINATION_FAILURE=PASS'
                     {
                         "role": "simion_repository_dispatch_plan",
                         "estimation": {
-                            "kind": "observed_formal_batch",
+                            "kind": "observed_batch",
                             "observed_peak_bytes": observed_peak,
                             "per_process_memory_budget_bytes": int(observed_peak * 1.10),
                             "memory_safety_factor": 1.10,

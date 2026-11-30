@@ -2721,6 +2721,10 @@
           "reason": "simion_tests_changed"
         },
         {
+          "regex": "^src/msplatform/execution/(?:(?:simion_dispatch|resource_profile)\\.py|resources/(?:batch_process_owner|simion_dispatch_support)\\.ps1)$",
+          "reason": "simion_initial_observation_protocol_changed"
+        },
+        {
           "exact": "src/msplatform/backends/simion/resources.py",
           "reason": "workbench_seed_resource_resolver_changed"
         },

@@ -1046,11 +1046,11 @@ def _execute_tracking_units(session, *, model, plan, design, stored_bank, fronte
                     batches=[unit['scheduler_batch'] for unit in plan['units']])
                 dispatch = prepare_fixed_partition_dispatch(dispatch,fixed,[unit['index'] for unit, *_ in prepared],profiles=list(dispatch_profiles))
                 small('tracking_dispatch',session.input_dir/'tracking_dispatch.json',value=dispatch)
-                formal = dispatch['estimation'].get('observed_missing_batch_index')
-                formal_id = next((unit['operation_ids'][2] for unit,*_ in prepared if unit['index']==formal),None)
-                if dispatch['estimation'].get('kind')!='formal_first_batch_observation':formal_id=None
+                observed = dispatch['estimation'].get('observed_missing_batch_index')
+                observed_id = next((unit['operation_ids'][2] for unit,*_ in prepared if unit['index']==observed),None)
+                if dispatch['estimation'].get('kind')!='initial_observation':observed_id=None
                 receipt = session.run_process_group(fly_specs,dispatch_plan=dispatch,group_id='tracking_fly',role='SIMION',stage='flight',
-                    formal_operation_id=formal_id,immutable_input_records=_unique_inputs([record for _,_,_,inputs,_ in prepared for record in inputs]))
+                    observed_operation_id=observed_id,immutable_input_records=_unique_inputs([record for _,_,_,inputs,_ in prepared for record in inputs]))
                 native_calls += len(receipt.get('attempts',receipt['observations']))
     except BaseException as failure:
         primary = failure

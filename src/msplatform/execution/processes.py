@@ -405,11 +405,11 @@ def _interpret_batch_result(output: bytes, errors: bytes, returncode: int) -> di
 
 def run_observed_process_group(context: ExecutionContext, *, specifications: Sequence[Mapping[str, Any]],
                                dispatch_plan: Mapping[str, Any], run_directory: Path, usage_path: Path,
-                               role: str, stage: str, run_id: str, formal_operation_id: str | None = None,
+                               role: str, stage: str, run_id: str, observed_operation_id: str | None = None,
                                immutable_input_records: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Transport a fixed-unit group to the sole existing installed dispatcher.
 
-    There is no Python pool, retry, resource policy or lifecycle here. A formal
+    There is no Python pool, retry, resource policy or lifecycle here. An observed
     operation is the real largest missing unit from the existing fixed planner.
     Native/semantic completion remains the consuming backend's responsibility.
     """
@@ -442,9 +442,9 @@ def run_observed_process_group(context: ExecutionContext, *, specifications: Seq
                      'scheduler_batch':dict(spec['scheduler_batch'])})
     if dispatch_plan.get('role') != 'simion_repository_dispatch_plan':
         raise ValueError('batch requires the existing repository dispatch plan')
-    if formal_operation_id is not None:
-        if formal_operation_id not in seen or dispatch_plan.get('estimation',{}).get('recovered_missing_observation') is not True:
-            raise ValueError('formal batch requires the existing fixed-partition missing-unit observation plan')
+    if observed_operation_id is not None:
+        if observed_operation_id not in seen or dispatch_plan.get('estimation',{}).get('recovered_missing_observation') is not True:
+            raise ValueError('observed operation requires the existing fixed-partition missing-unit observation plan')
     records, paths = [], set()
     for value in immutable_input_records:
         row = dict(value);path = Path(row.get('path',''));digest = row.get('sha256')
@@ -457,7 +457,7 @@ def run_observed_process_group(context: ExecutionContext, *, specifications: Seq
     if runtime_plan.exists():
         raise FileExistsError('batch runtime dispatch output already exists')
     write_json_atomic(runtime_plan,dict(dispatch_plan))
-    request = dict(specifications=rows,dispatch_plan_path=str(runtime_plan),formal_operation_id=formal_operation_id,
+    request = dict(specifications=rows,dispatch_plan_path=str(runtime_plan),observed_operation_id=observed_operation_id,
         run_directory=str(run_directory),usage_path=str(usage_path),role=role,stage=stage,run_id=run_id,
         immutable_input_records=records,context={name:str(getattr(context,name)) for name in
             ('workspace','python_executable','host_state_path','policy_path')})

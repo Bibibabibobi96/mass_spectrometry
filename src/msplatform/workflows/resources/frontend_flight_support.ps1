@@ -186,7 +186,7 @@ function Invoke-FrontendIobBuild {
 function Invoke-FrontendFlightPhase {
   <# Scientific state/source/phase compilation stays in the explicitly supplied
      runtime module. This mechanism owns only the existing automatic dispatch,
-     first-formal observation and remaining work; the GUI case is assembled. #>
+     initial resource observation and remaining work; the GUI case is assembled. #>
   [CmdletBinding()]
   param(
     $NativeOperations=$null,[string]$NativeResourceReleaseId='simion',
@@ -237,16 +237,16 @@ function Invoke-FrontendFlightPhase {
   $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 100
   $initial=if($null-ne$ContinuationWorkbench){$ContinuationWorkbench}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-initial" `
     -Arguments (@('-m',$RuntimeModule,'materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
-  $formalIndex=$null;$firstSpecification=$null;$replan=$null;$afterDrain=$null
-  if((-not$recovery)-and$plan.estimation.kind-eq'formal_first_batch_observation'){
+  $observedIndex=$null;$firstSpecification=$null;$replan=$null;$afterDrain=$null
+  if((-not$recovery)-and$plan.estimation.kind-eq'initial_observation'){
     $provisional=Join-Path $RunDirectory "results/$Phase.provisional_dispatch_plan.json"
     Copy-Item -LiteralPath $dispatch -Destination $provisional
     $first=@($initial.batches)[0]
     $null=Invoke-FrontendIobBuild @native -Case $first
-    # Publish the original formal interval and its built controls before it can
+    # Publish the original initial observation interval and its built controls before it can
     # start. A later replan failure must retain the actual first-batch identity.
     if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
-    $formalIndex=[int]$first.index
+    $observedIndex=[int]$first.index
     $afterDrain={
       if($IobVerification){
         & $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory `
@@ -254,12 +254,12 @@ function Invoke-FrontendFlightPhase {
       }
     }
     $replan={
-      param($formal)
-      $firstBatchCompleted=[bool]$formal.process_record.completed
-      $adaptive=$scheduler+@('--observed-formal-peak-bytes',"$($formal.observed_peak_process_tree_working_set_bytes)",
-        '--observed-formal-cpu-percent',"$($formal.observed_process_cpu_percent)",
-        '--observed-background-cpu-percent',"$($formal.observed_background_cpu_percent)",
-        '--available-memory-bytes',"$($formal.available_memory_bytes)",'--total-physical-memory-bytes',"$($formal.total_physical_memory_bytes)")
+      param($observed)
+      $firstBatchCompleted=[bool]$observed.process_record.completed
+      $adaptive=$scheduler+@('--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",
+        '--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",
+        '--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",
+        '--available-memory-bytes',"$($observed.available_memory_bytes)",'--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
       if($firstBatchCompleted){$adaptive+='--first-batch-completed'}
       Invoke-FrontendRuntimePython @context -Name "$Phase.dispatch-followup" -Arguments $adaptive
     }
@@ -272,29 +272,29 @@ function Invoke-FrontendFlightPhase {
     if($replayKeys.Count-gt0){
       $missing=@($initial.batches|Where-Object{[string]$_.case_id-ceq$replayKeys[0]})
       if($missing.Count-ne1){throw 'Unobserved recovered dispatch lacks its unique missing unit.'}
-      $first=$missing[0];$formalIndex=[int]$first.index
+      $first=$missing[0];$observedIndex=[int]$first.index
       $null=Invoke-FrontendIobBuild @native -Case $first
       if($WorkbenchReceiptPath){Write-RunJson -Path $WorkbenchReceiptPath -Value $initial -Depth 100}
       $firstSpecification=New-FrontendFlightSpecification -Package $Package -Case $first -SimionExe $SimionExe -RepoRoot $RepoRoot
-      $replan={param($formal)
+      $replan={param($observed)
         $arguments=@('-m','msplatform.execution.simion_dispatch','--recovered-missing-plan',$dispatch,'--output',$dispatch,
-          '--observed-formal-peak-bytes',[string]$formal.observed_peak_process_tree_working_set_bytes,
-          '--observed-formal-cpu-percent',[string]$formal.observed_process_cpu_percent,
-          '--observed-background-cpu-percent',[string]$formal.observed_background_cpu_percent,
-          '--available-memory-bytes',[string]$formal.available_memory_bytes,
-          '--total-physical-memory-bytes',[string]$formal.total_physical_memory_bytes)
-        if($formal.process_record.completed){$arguments+='--first-batch-completed'}
+          '--observed-initial-peak-bytes',[string]$observed.observed_peak_process_tree_working_set_bytes,
+          '--observed-initial-cpu-percent',[string]$observed.observed_process_cpu_percent,
+          '--observed-background-cpu-percent',[string]$observed.observed_background_cpu_percent,
+          '--available-memory-bytes',[string]$observed.available_memory_bytes,
+          '--total-physical-memory-bytes',[string]$observed.total_physical_memory_bytes)
+        if($observed.process_record.completed){$arguments+='--first-batch-completed'}
         Invoke-FrontendRuntimePython @context -Name "$Phase.recovered-missing-dispatch" -Arguments $arguments
       }
       $afterDrain={if($IobVerification){& $IobVerification -Operation after_first_fly -Case $first -BuildResult $null -Phase $Phase -RunDirectory $RunDirectory -SimionExe $SimionExe -Limits $Limits -Python $Python -RepoRoot $RepoRoot}}
     }
   }
   $prepareRemaining={
-    param($formal)
+    param($observed)
     $materialized=if($recovery){$initial}else{Invoke-FrontendRuntimePython @context -Name "$Phase.materialize-complete" `
       -Arguments (@('-m',$RuntimeModule,'materialize-batches')+$phaseArgs+@('--batch-plan',$dispatch)) -Json}
     if($materialized.coverage-ne'complete_population'-or@($materialized.pending_particle_ids).Count){throw 'Final frontend dispatch does not cover the complete mother source.'}
-    $pending=@($materialized.batches|Where-Object{$null-eq$formalIndex-or[int]$_.index-ne$formalIndex})
+    $pending=@($materialized.batches|Where-Object{$null-eq$observedIndex-or[int]$_.index-ne$observedIndex})
     if($recovery){
       $continuation=Get-Content -LiteralPath $ContinuationPlanPath -Raw|ConvertFrom-Json -Depth 100
       $units=@{};foreach($unit in @($continuation.units)){$units[[string]$unit.key]=$unit}
@@ -350,7 +350,7 @@ function Invoke-FrontendFlightPhase {
   }
   $materialized|Add-Member -NotePropertyName native_process_records -NotePropertyValue @($wave.processes) -Force
   Complete-ResourceUsage -RunDir $RunDirectory -UsagePath $usage|Out-Null
-  if($null-ne$formalIndex-and-not$recovery){
+  if($null-ne$observedIndex-and-not$recovery){
     $profileName=if($Phase-eq'extraction'){'simion_resource_profile.json'}else{"$Phase.simion_resource_profile.json"}
     Invoke-FrontendRuntimePython @context -Name "$Phase.resource-profile-publish" -Arguments @(
       '-m','msplatform.execution.resource_profile','publish','--run-id',([IO.Path]::GetFileName($RunDirectory)),

@@ -35,7 +35,7 @@ New-Item -ItemType Directory (Join-Path $Root results),(Join-Path $Root logs) -F
 function New-Case($index){[pscustomobject]@{index=$index;case_id="batch_$index";count=1;expected_particle_ids=@($index);source_row_range=@($index,$index);simion_particle_id_offset=0;merge_offset=0;working_directory=$Root;environment=@{};stdout=(Join-Path $Root "$index.log");stderr=(Join-Path $Root "$index.err");fly_arguments=@('fly');iob_builder_arguments=@('build',[string]$index);iob_path=(Join-Path $Root "$index.iob")}}
 $script:builds=0;$script:drains=0;$script:verified=0
 function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
- if($Name-like '*.dispatch-plan'){@{estimation=@{kind='formal_first_batch_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
+ if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@((New-Case 1))}}
  if($Name-like '*.materialize-complete'){return [pscustomobject]@{coverage='complete_population';pending_particle_ids=@();batches=@((New-Case 1),(New-Case 2));gui_case=$null}}
 }
@@ -49,7 +49,7 @@ function Invoke-ResourceBudgetedProcess {param($Limits,$RunDir,$FilePath,$Argume
  Set-Content (Join-Path $Root '1.iob') 'inert native output'
  return @{resource_budget_exceeded=$false;exit_code=0}
 }
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
  return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$false;exit_code=0;process_record=[pscustomobject]@{completed=$false;id=42};observed_peak_process_tree_working_set_bytes=10;observed_process_cpu_percent=1;observed_background_cpu_percent=0;available_memory_bytes=100;total_physical_memory_bytes=200}
 }
 function Invoke-ResourceBudgetedProcesses {param($DispatchPlanPath,$RunDir,$UsagePath,$ProcessSpecifications,$ExistingProcessRecords,$OnProcessCompleted)
@@ -95,7 +95,7 @@ $hostContext=@{workspace=$Root;python_executable=(Join-Path $PSHOME 'pwsh.exe');
 . (Join-Path $executionResources 'simion_dispatch_support.ps1')
 New-Item -ItemType Directory (Join-Path $Root results),(Join-Path $Root inputs) -Force|Out-Null
 $dispatch=Join-Path $Root 'inputs/dispatch.json'
-@{estimation=@{kind='formal_first_batch_observation';recovered_missing_observation=$true}}|ConvertTo-Json -Depth 20|Set-Content $dispatch
+@{estimation=@{kind='initial_observation';recovered_missing_observation=$true}}|ConvertTo-Json -Depth 20|Set-Content $dispatch
 $continuation=Join-Path $Root 'inputs/continuation.json'
 @{units=@(@{key='one';action='reuse'},@{key='two';action='replay'},@{key='three';action='replay'})}|ConvertTo-Json -Depth 20|Set-Content $continuation
 function New-Case($index,$name){[pscustomobject]@{index=$index;case_id=$name;count=1;expected_particle_ids=@($index);source_row_range=@($index,$index);simion_particle_id_offset=0;merge_offset=0;iob_path=(Join-Path $Root 'inert.iob');working_directory=$Root;environment=@{};stdout=(Join-Path $Root "$name.log");stderr=(Join-Path $Root "$name.err");fly_arguments=@('fly')}}
@@ -103,7 +103,7 @@ $initial=[pscustomobject]@{coverage='complete_population';pending_particle_ids=@
 $script:built=@();$script:started=@();$script:joined=@()
 function Invoke-FrontendIobBuild {param($Case,$Phase,$RunDirectory,$SimionExe,$Limits,$Python,$RepoRoot) $script:built+=@($Case.case_id)}
 function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
-function Start-ObservedFormalProcess {param($DispatchPlanPath,$ProcessSpecification)
+function Start-InitialObservationProcess {param($DispatchPlanPath,$ProcessSpecification)
  $script:started+=@($ProcessSpecification.name)
  return [pscustomobject]@{resource_budget_exceeded=$false;completed_naturally=$true;exit_code=0;observed_peak_process_tree_working_set_bytes=10;observed_process_cpu_percent=1;observed_background_cpu_percent=0;available_memory_bytes=100;total_physical_memory_bytes=200;process_record=[pscustomobject]@{completed=$true;name=$ProcessSpecification.name;exit_code=0}}
 }
@@ -127,7 +127,7 @@ exit 0
                                   capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
-    def test_formal_first_controls_and_provisional_plan_exist_before_dispatch(self) -> None:
+    def test_initial_observation_controls_and_provisional_plan_exist_before_dispatch(self) -> None:
         script=r'''param($Support,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . $Support
@@ -139,7 +139,7 @@ function Invoke-RunToolRootContext {param($RepoRoot,$Operation,$Environment) &$O
 New-Item -ItemType Directory (Join-Path $Root results),(Join-Path $Root logs) -Force|Out-Null
 function Write-RunJson {param($Path,$Value,$Depth) $Value|ConvertTo-Json -Depth $Depth|Set-Content $Path}
 function Invoke-FrontendRuntimePython {param($Python,$RepoRoot,$RunDirectory,$Name,$Arguments,[switch]$Json)
- if($Name-like '*.dispatch-plan'){@{estimation=@{kind='formal_first_batch_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
+ if($Name-like '*.dispatch-plan'){@{estimation=@{kind='initial_observation'}}|ConvertTo-Json|Set-Content (Join-Path $Root 'results/extraction.dispatch_plan.json')}
  if($Name-like '*.materialize-initial'){return [pscustomobject]@{batches=@([pscustomobject]@{index=1;case_id='batch';count=1;expected_particle_ids=@(1);source_row_range=@(1,1);simion_particle_id_offset=0;merge_offset=0;iob_path=(Join-Path $Root 'inert.iob');working_directory=$Root;environment=@{};stdout=(Join-Path $Root stdout);stderr=(Join-Path $Root stderr);fly_arguments=@('fly')})}}
 }
 function Invoke-FrontendIobBuild {param($Case,$Phase,$RunDirectory,$SimionExe,$Limits,$Python,$RepoRoot) $Case|Add-Member -NotePropertyName iob_built -NotePropertyValue $true}

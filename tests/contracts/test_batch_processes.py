@@ -14,7 +14,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.execution.processes import ProcessExecutionError,run_observed_process_group
 from msplatform.execution.resources import resource_path
 from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
-from msplatform.execution.simion_dispatch import FORMAL_OBSERVATION_SECONDS,LAUNCH_STAGGER_SECONDS
+from msplatform.execution.simion_dispatch import INITIAL_OBSERVATION_SECONDS,LAUNCH_STAGGER_SECONDS
 
 
 class BatchBridgeErrorTests(unittest.TestCase):
@@ -53,15 +53,15 @@ def _wait_publication(protocol,facts,*,deadline,monotonic=time.monotonic,poll=la
                 assert record["particle_count"]==3
                 assert record["waves"][0]["batches"]==protocol["fixed_batches"]
                 kind=record["estimation"]["kind"]
-                if kind=="formal_first_batch_observation":
+                if kind=="initial_observation":
                     poll()
                     continue
-                assert kind=="observed_formal_batch"
+                assert kind=="observed_batch"
                 assert record["estimation"]["recovered_missing_observation_completed"] is True
                 assert record["estimation"]["observed_missing_batch_index"]==1
                 capacity=record["limits"]["maximum_concurrency"]
                 assert type(capacity) is int and capacity>=1
-                assert record["limits"]["formal_observation_seconds"]==protocol["formal_observation_seconds"]
+                assert record["limits"]["initial_observation_seconds"]==protocol["initial_observation_seconds"]
                 assert record["limits"]["launch_stagger_seconds"]==protocol["launch_stagger_seconds"]
                 facts["replan"]=record
                 facts["replan_sha256"]=hashlib.sha256(raw).hexdigest()
@@ -143,7 +143,7 @@ if __name__=="__main__":_main()
 
     def _real_simion_role(self,root,*,failure):
         """Actual heavy admission; Python payloads are not native solver evidence."""
-        observation_seconds = FORMAL_OBSERVATION_SECONDS
+        observation_seconds = INITIAL_OBSERVATION_SECONDS
         self.assertTrue(os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'),'shared public GATE required')
         context=ExecutionContext(workspace=root,python_executable=Path(sys.executable),
             powershell_executable=Path(shutil.which('pwsh')),tools={},
@@ -162,7 +162,7 @@ if __name__=="__main__":_main()
             # Real policy may serialize; completed replan does not need a second lane.
             delay=LAUNCH_STAGGER_SECONDS if index==1 else .2
             protocol=(dict(mode='replan',path=str(root/'actual.dispatch.json'),fixed_batches=batches,
-                           formal_observation_seconds=FORMAL_OBSERVATION_SECONDS,
+                           initial_observation_seconds=INITIAL_OBSERVATION_SECONDS,
                            launch_stagger_seconds=LAUNCH_STAGGER_SECONDS)
                       if failure and name=='healthy' else dict(mode='sleep'))
             specifications.append(dict(operation_id=name,executable=Path(sys.executable),
@@ -175,10 +175,10 @@ if __name__=="__main__":_main()
         fixed=dict(role='simion_single_wave_particle_batch_plan',coverage='complete_population',particle_count=3,
             batches=[row['scheduler_batch'] for row in specifications])
         plan=prepare_fixed_partition_dispatch(original,fixed,[1,2,3])
-        self.assertEqual(plan['limits']['formal_observation_seconds'],FORMAL_OBSERVATION_SECONDS)
+        self.assertEqual(plan['limits']['initial_observation_seconds'],INITIAL_OBSERVATION_SECONDS)
         self.assertEqual(plan['limits']['launch_stagger_seconds'],LAUNCH_STAGGER_SECONDS)
         self.assertTrue(plan['estimation']['recovered_missing_observation'])
-        self.assertEqual(plan['estimation']['kind'],'formal_first_batch_observation')
+        self.assertEqual(plan['estimation']['kind'],'initial_observation')
         # Contract rejection is checked before any actual bridge/native role.
         with patch('msplatform.execution.processes.subprocess.Popen') as launch:
             with self.assertRaises(ValueError):
@@ -194,7 +194,7 @@ if __name__=="__main__":_main()
             with patch.dict(os.environ,clear):
                 kwargs=dict(specifications=specifications,dispatch_plan=plan,run_directory=root,usage_path=root/'actual.json',
                     role='SIMION',stage='flight',run_id='inert-real-role-failure' if failure else 'inert-real-role-success',
-                    formal_operation_id='healthy',immutable_input_records=[file_record(data,'solver_native_binary')])
+                    observed_operation_id='healthy',immutable_input_records=[file_record(data,'solver_native_binary')])
                 if failure:
                     with self.assertRaisesRegex(ProcessExecutionError,'batch wave failed') as caught:
                         try:
@@ -225,7 +225,10 @@ if __name__=="__main__":_main()
         self.assertEqual(data.read_bytes(),b'INERT_NOT_PA_REAL_ROLE')
         data.write_bytes(b'RELEASED_AFTER_ACTUAL_EXIT')
         actual=json.loads((root/'actual.dispatch.json').read_text(encoding='utf-8'))
-        self.assertEqual(actual['estimation']['kind'],'observed_formal_batch')
+        self.assertNotIn('formal_', (root/'actual.dispatch.json').read_text(encoding='utf-8'))
+        self.assertNotIn('formal_', (root/'actual.json').read_text(encoding='utf-8'))
+        self.assertNotIn('formal_', json.dumps(receipt))
+        self.assertEqual(actual['estimation']['kind'],'observed_batch')
         self.assertEqual(actual['waves'][0]['batches'],fixed['batches'])
         self.assertEqual(actual['limits']['launch_stagger_seconds'],LAUNCH_STAGGER_SECONDS)
         for name,raw in before.items():self.assertEqual(resource_path(name).read_bytes(),raw)
@@ -257,7 +260,7 @@ if __name__=="__main__":_main()
             self._real_simion_role(Path(directory),failure=False)
 
     def test_unmodified_simion_role_failure_replans_stops_pending_and_releases_guards(self):
-        """Real admission/failure with the unmodified formal observation window."""
+        """Real admission/failure with the unmodified initial observation window."""
         with tempfile.TemporaryDirectory() as directory:
             self._real_simion_role(Path(directory),failure=True)
 
@@ -421,7 +424,7 @@ if __name__=="__main__":_main()
             self.assertEqual(caught.exception.receipt['observations'],{})
             self.assertFalse(any((root/(name+'.json')).exists() for name in ('healthy','failure','pending')))
 
-    def test_fixed_first_formal_observation_is_real_retained_work(self):
+    def test_fixed_initial_observation_is_real_retained_work(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);context,data,folder,before,_,specs=self.fixture(root)
             original=plan_simion_dispatch(dict(solver='SIMION',field_kind='electrostatic',particle_count=3,independent_particles=True),[],
@@ -432,10 +435,10 @@ if __name__=="__main__":_main()
             real_resource=resource_path
             with patch('msplatform.execution.processes.resource_path',side_effect=lambda name:folder/name if name=='batch_process_owner.ps1' else real_resource(name)):
                 receipt=run_observed_process_group(context,specifications=specs,dispatch_plan=plan,run_directory=root,usage_path=root/'formal.json',
-                    role='GATE',stage='unclassified',run_id='inert-formal',formal_operation_id='healthy',immutable_input_records=[file_record(data,'solver_native_binary')])
+                    role='GATE',stage='unclassified',run_id='inert-formal',observed_operation_id='healthy',immutable_input_records=[file_record(data,'solver_native_binary')])
             self.assertEqual(len(receipt['attempts']),3)
             actual=json.loads((root/'formal.dispatch.json').read_text())
-            self.assertEqual(actual['estimation']['kind'],'observed_formal_batch')
+            self.assertEqual(actual['estimation']['kind'],'observed_batch')
             self.assertEqual(actual['particle_count'],3)
             self.assertEqual(actual['waves'][0]['batches'],fixed['batches'])
 

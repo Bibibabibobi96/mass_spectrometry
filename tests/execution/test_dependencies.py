@@ -202,7 +202,7 @@ $null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath 
 $ErrorActionPreference='Stop'
 . (Join-Path $Snapshot 'src/msplatform/execution/resources/simion_dispatch_support.ps1')
 $expected=[IO.Path]::GetFullPath((Join-Path $Snapshot 'src/msplatform/execution/resources/simion_dispatch_support.ps1'))
-foreach($name in @('Start-ObservedFormalProcess','Invoke-SimionBatchPhase','Invoke-ResourceBudgetedProcesses')){
+foreach($name in @('Start-InitialObservationProcess','Invoke-SimionBatchPhase','Invoke-ResourceBudgetedProcesses')){
  $command=Get-Command -Name $name -CommandType Function -ErrorAction Stop
  $actual=[IO.Path]::GetFullPath([string]$command.ScriptBlock.File)
  if(-not $actual.Equals($expected,[StringComparison]::OrdinalIgnoreCase)){throw "Dispatch function escaped frozen source: $name"}

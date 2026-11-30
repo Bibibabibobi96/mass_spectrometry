@@ -161,7 +161,7 @@ function Get-ManagedSolverProcessSample {
   # Get-Process.Parent fails once a short-lived launcher has exited, even
   # while its solver child is still active.  Win32_Process retains the child
   # record's ParentProcessId, so use it first to keep that child in this
-  # launch family rather than prematurely declaring the formal batch done.
+  # launch family rather than prematurely declaring the observed batch done.
   # Standalone calls keep Get-Process -> birth checks -> parent enumeration.
   if($null-eq$ProcessSnapshot){$ProcessSnapshot=Get-RepositoryProcessSnapshot -Processes $processes}
   if($null-eq$ProcessSnapshot.parent_snapshot){

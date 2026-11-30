@@ -101,7 +101,7 @@ EXECUTION_SUPPORT_FUNCTIONS = {
     "New-RfSimionFlyProcessSpecification",
     "Invoke-RfSimionParticleBatchWave",
     "Invoke-RfSimionAdaptiveBatchWave",
-    "Update-RfSimionDispatchAfterFormalObservation",
+    "Update-RfSimionDispatchAfterInitialObservation",
 }
 
 RETIRED_RUN_ARTIFACT_FUNCTIONS = {
@@ -555,7 +555,7 @@ Get-Content $specification.stdout|Write-Output
                 "Write-RunDirectoryChecksumInventory",
             ):
                 self.assertRegex(runner, rf"\b{function}\b")
-            self.assertIn("formal_first_batch_observation", execution_support)
+            self.assertIn("initial_observation", execution_support)
             self.assertIn("Complete-ResourceUsage", execution_support)
             for retired_control in (
                 "reserve_available_memory_bytes",

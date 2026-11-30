@@ -50,7 +50,7 @@ def publish_resource_profile(
     resource_usage_relative_path: str = "results/resource_usage.json",
     dispatch_plan_relative_path: str = "inputs/simion_repository_dispatch_plan.json",
 ) -> dict[str, Any]:
-    """Build a profile from a completed formal-first or legacy receipt."""
+    """Build a profile from current or explicitly versioned historical receipts."""
     usage = _load_json(resource_usage_path, "resource usage")
     plan = _load_json(dispatch_plan_path, "dispatch plan")
     if usage.get("role") != "multipole_resource_usage" or usage.get("status") != "completed":
@@ -60,16 +60,29 @@ def publish_resource_profile(
     waves = plan.get("waves")
     if not isinstance(waves, list) or len(waves) != 1 or not isinstance(waves[0], dict):
         raise ValueError("dispatch plan must contain exactly one wave")
-    first_observation = usage.get("first_formal_observation")
-    is_new = isinstance(first_observation, dict)
-    is_legacy = waves[0].get("kind") == "bootstrap" and waves[0].get("batch_count") == 1
+    plan_version = plan.get("schema_version")
+    usage_version = usage.get("schema_version")
+    is_current = plan_version == 3 and usage_version == 3
+    is_historical_observation = plan_version == 2 and usage_version == 2
+    if is_current:
+        first_observation = usage.get("initial_observation")
+        if not isinstance(first_observation, dict) or "first_formal_observation" in usage:
+            raise ValueError("current resource profile requires only initial_observation")
+    elif is_historical_observation:
+        first_observation = usage.get("first_formal_observation")
+        if not isinstance(first_observation, dict) or "initial_observation" in usage:
+            raise ValueError("historical resource profile requires only first_formal_observation")
+    else:
+        first_observation = None
+    is_observation = is_current or is_historical_observation
+    is_legacy = not is_observation and waves[0].get("kind") == "bootstrap" and waves[0].get("batch_count") == 1
     legacy_wave = usage.get("execution_wave")
     if is_legacy and legacy_wave is not None and (
         not isinstance(legacy_wave, dict) or legacy_wave.get("process_count") != 1
     ):
         raise ValueError("legacy resource usage must represent exactly one process")
-    if not is_new and not is_legacy:
-        raise ValueError("resource profile requires an explicit first formal observation")
+    if not is_observation and not is_legacy:
+        raise ValueError("resource profile requires a versioned initial observation")
     identity = plan.get("resource_identity")
     if not isinstance(identity, dict) or identity.get("solver") != "SIMION":
         raise ValueError("dispatch plan has no SIMION resource identity")
@@ -77,7 +90,7 @@ def publish_resource_profile(
     # a SIMION child may have large committed/private memory that is not visible
     # in the root working-set sample.  Older receipts lack the managed field,
     # so retain their historical working-set fallback.
-    if is_new:
+    if is_observation:
         peak = first_observation.get("peak_managed_memory_bytes")
         if not isinstance(peak, int) or isinstance(peak, bool) or peak < 1:
             peak = first_observation.get("peak_working_set_bytes")
@@ -93,7 +106,7 @@ def publish_resource_profile(
     )
     selected_later_worker = False
     worker = usage.get("per_process_memory_observation")
-    if is_new and worker is not None:
+    if is_observation and worker is not None:
         if not isinstance(worker, dict):
             raise ValueError("per-process memory observation must be an object")
         worker_peak = _positive_int(worker.get("peak_managed_memory_bytes"), "worker memory peak")
@@ -102,7 +115,7 @@ def publish_resource_profile(
         _positive_int(worker.get("root_process_started_at_utc_ticks"), "worker creation identity")
         if not isinstance(worker.get("process"), str) or not worker["process"]:
             raise ValueError("worker process name is required")
-        if worker_peak > _positive_int(peak, "first formal memory peak"):
+        if worker_peak > _positive_int(peak, "initial observation memory peak"):
             peak, observed_batch_work_units = worker_peak, worker_count
             selected_later_worker = True
     result = {
@@ -126,7 +139,7 @@ def publish_resource_profile(
             },
         },
     }
-    if is_new and not selected_later_worker:
+    if is_observation and not selected_later_worker:
         cpu = first_observation.get("process_cpu_percent")
         if isinstance(cpu, (int, float)) and not isinstance(cpu, bool) and cpu >= 0:
             result["per_batch_cpu_percent"] = float(cpu)

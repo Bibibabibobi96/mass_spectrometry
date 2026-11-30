@@ -115,7 +115,7 @@ $hasReleaseSpec=$false
 $executionBatching=$null
 $writerCompletionUnknown=$false
 $nativeOperations=[Collections.ArrayList]::new()
-$retainedFormalBatchOutputs=@{}
+$retainedInitialObservationOutputs=@{}
 $resourceIdentityWasUnknown=$false
 # Repository scheduling is the default for this independent-particle runner.
 # A runtime profile may constrain resource identity, but cannot opt out.
@@ -691,7 +691,7 @@ try{
     }
     Set-SimionBatchesFromPlan -Plan $batchPlanDocument
     $resourceCalibrationRequired=($null-ne$dispatchPlan-and
-      [string]$dispatchPlanDocument.estimation.kind-eq'formal_first_batch_observation')
+      [string]$dispatchPlanDocument.estimation.kind-eq'initial_observation')
     $resourceIdentityWasUnknown=$resourceCalibrationRequired
   }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
   $maximumPaGridPoints=if(
@@ -956,7 +956,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
     $continuationAllReuse=([int]$continuation.replay.replay_unit_count-eq0)
     if($continuationAllReuse){$resourceIdentityWasUnknown=$false}
     # Preserve the original partition. An unknown resource identity still
-    # observes the first missing formal batch before dispatching the rest.
+    # observes the first missing observation batch before dispatching the rest.
     $configDocument=Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
     $configDocument.inputs.continuation_predecessor_manifest=$ContinuationPredecessorManifestPath
     $configDocument.inputs.continuation_plan=Join-Path $physicalRunDir 'inputs/simion_whole_unit_replay_plan.json'
@@ -1158,10 +1158,10 @@ return config
         if($LASTEXITCODE-ne0){throw 'SIMION fixed continuation resource planning failed.'}
       }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
       $script:dispatchPlanDocument=Get-Content -LiteralPath $dispatchPlan -Raw -Encoding UTF8|ConvertFrom-Json
-      $script:resourceCalibrationRequired=([string]$dispatchPlanDocument.estimation.kind-eq'formal_first_batch_observation')
+      $script:resourceCalibrationRequired=([string]$dispatchPlanDocument.estimation.kind-eq'initial_observation')
     }
     if($script:resourceCalibrationRequired-and$pendingRuns.Count-gt0){
-      if(-not$continuationPredecessor-and$batchRuns.Count-ne 1){throw 'Unknown resource identity must start from one formal SIMION batch.'}
+      if(-not$continuationPredecessor-and$batchRuns.Count-ne 1){throw 'Unknown resource identity must start from one initial SIMION observation batch.'}
       $firstRun=@($pendingRuns|Sort-Object -Descending -Property @{Expression={[int]$_.batch.particle_id_max-[int]$_.batch.particle_id_min+1}})[0]
       $firstSpecification=[pscustomobject]@{
         name="fly__$name`__batch_$($firstRun.batch.index)";file_path=$simion
@@ -1173,32 +1173,32 @@ return config
         scheduler_batch=[pscustomobject]@{index=[int]$firstRun.batch.index;total_batches='OBSERVATION_ONLY';particle_id_min=[int]$firstRun.batch.particle_id_min;particle_id_max=[int]$firstRun.batch.particle_id_max;count=([int]$firstRun.batch.particle_id_max-[int]$firstRun.batch.particle_id_min+1)}
       }
       $replan={
-      param($formalObservation)
-      if([int64]$formalObservation.observed_peak_process_tree_working_set_bytes-lt1){
-        throw "SIMION $name first formal batch did not produce a usable resource observation."
+      param($initialObservation)
+      if([int64]$initialObservation.observed_peak_process_tree_working_set_bytes-lt1){
+        throw "SIMION $name initial observation batch did not produce a usable resource observation."
       }
       Push-Location $codeRoot
       try{
         $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
         $planningSource=if($continuationPredecessor){@('--recovered-missing-plan',$dispatchPlan)}else{@('--request',$dispatchRequest,'--profiles',$resourceProfiles)}
         $replanArguments=@('-m','msplatform.execution.simion_dispatch')+$planningSource+@('--output',$dispatchPlan,
-          '--available-memory-bytes',([string]$formalObservation.available_memory_bytes),
-          '--total-physical-memory-bytes',([string]$formalObservation.total_physical_memory_bytes),
-          '--observed-formal-peak-bytes',([string]$formalObservation.observed_peak_process_tree_working_set_bytes),
-          '--observed-formal-cpu-percent',([string]$formalObservation.observed_process_cpu_percent),
-          '--observed-background-cpu-percent',([string]$formalObservation.observed_background_cpu_percent))
-        if($formalObservation.completed_naturally){$replanArguments+='--first-batch-completed'}
+          '--available-memory-bytes',([string]$initialObservation.available_memory_bytes),
+          '--total-physical-memory-bytes',([string]$initialObservation.total_physical_memory_bytes),
+          '--observed-initial-peak-bytes',([string]$initialObservation.observed_peak_process_tree_working_set_bytes),
+          '--observed-initial-cpu-percent',([string]$initialObservation.observed_process_cpu_percent),
+          '--observed-background-cpu-percent',([string]$initialObservation.observed_background_cpu_percent))
+        if($initialObservation.completed_naturally){$replanArguments+='--first-batch-completed'}
         & $python @replanArguments
-        if($LASTEXITCODE-ne 0){throw 'SIMION formal-first dispatch replanning failed.'}
+        if($LASTEXITCODE-ne 0){throw 'SIMION initial-observation dispatch replanning failed.'}
         $updatedDispatch=Get-Content -LiteralPath $dispatchPlan -Raw -Encoding UTF8|ConvertFrom-Json
-        if([string]$updatedDispatch.estimation.kind-ne'observed_formal_batch'-or
+        if([string]$updatedDispatch.estimation.kind-ne'observed_batch'-or
           @($updatedDispatch.waves).Count-ne1-or[int]$updatedDispatch.waves[0].batch_count-lt1){
-          throw 'SIMION formal-first dispatch plan is invalid.'
+          throw 'SIMION initial-observation dispatch plan is invalid.'
         }
         if(-not$continuationPredecessor){
           & $python -m msplatform.backends.simion.particle_batching --from-dispatch-plan $dispatchPlan `
             --output $batchPlan | Out-Null
-          if($LASTEXITCODE-ne 0){throw 'SIMION formal-first particle batch planning failed.'}
+          if($LASTEXITCODE-ne 0){throw 'SIMION initial-observation particle batch planning failed.'}
           $updatedBatchPlan=Get-Content -LiteralPath $batchPlan -Raw -Encoding UTF8|ConvertFrom-Json
           Set-SimionBatchesFromPlan -Plan $updatedBatchPlan
           $script:batchPlanDocument=$updatedBatchPlan
@@ -1208,13 +1208,13 @@ return config
           batch_count=$(if($continuationPredecessor){[int]$batchRuns.Count}else{[int]$updatedDispatch.waves[0].batch_count})}
         $script:resourceCalibrationRequired=$false
         if($continuationPredecessor){$script:resourceIdentityWasUnknown=$false}
-        $formalObservation.process_record.specification.scheduler_batch=[pscustomobject]@{index=[int]$firstRun.batch.index;total_batches=[int]$batchRuns.Count;particle_id_min=[int]$firstRun.batch.particle_id_min;particle_id_max=[int]$firstRun.batch.particle_id_max;count=([int]$firstRun.batch.particle_id_max-[int]$firstRun.batch.particle_id_min+1)}
-        # The first formal worker began before the replan, when the run had a
+        $initialObservation.process_record.specification.scheduler_batch=[pscustomobject]@{index=[int]$firstRun.batch.index;total_batches=[int]$batchRuns.Count;particle_id_min=[int]$firstRun.batch.particle_id_min;particle_id_max=[int]$firstRun.batch.particle_id_max;count=([int]$firstRun.batch.particle_id_max-[int]$firstRun.batch.particle_id_min+1)}
+        # The initial observation worker began before the replan, when the run had a
         # single unsuffixed output name.  Keep that completed-or-live output
         # identity so the replanned multi-batch phase can publish it as
-        # canonical batch_01 before merging.  The first worker is formal work,
+        # canonical batch_01 before merging.  The first worker is observed work,
         # not a disposable resource probe.
-        if(-not$continuationPredecessor){$script:retainedFormalBatchOutputs[$name]=[pscustomobject]@{
+        if(-not$continuationPredecessor){$script:retainedInitialObservationOutputs[$name]=[pscustomobject]@{
           state=$firstRun.state;trajectory=$firstRun.trajectory
           summary=$firstRun.summary;mechanical=$firstRun.mechanical
         }}
@@ -1235,8 +1235,8 @@ return config
       finally{Remove-Item Env:MULTIPOLE_SIMION_RUN_CONFIG_LUA -ErrorAction SilentlyContinue;Remove-Item Env:MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA -ErrorAction SilentlyContinue}
     }else{
       $prepareRemaining={
-      param($formal)
-      if($null-ne$formal-and-not$continuationPredecessor){$batchState.runs=@(New-TransportBatchRuns)}
+      param($observed)
+      if($null-ne$observed-and-not$continuationPredecessor){$batchState.runs=@(New-TransportBatchRuns)}
       $specifications=@($batchState.runs|Where-Object{-not$continuationUnits.ContainsKey(("{0}.batch_{1:D2}"-f$name,[int]$_.batch.index))}|ForEach-Object{
         [pscustomobject]@{name="fly__$name`__batch_$($_.batch.index)";file_path=$simion;
           argument_list=($flyArguments[0..5]+@('--particles',$_.fly2)+$flyArguments[6..($flyArguments.Count-1)]);
@@ -1245,8 +1245,8 @@ return config
           environment=@{MULTIPOLE_SIMION_RUN_CONFIG_LUA=$_.lua_config;MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$rfDriveKernelLua}
           scheduler_batch=[pscustomobject]@{index=[int]$_.batch.index;total_batches=[int]$batchState.runs.Count;particle_id_min=[int]$_.batch.particle_id_min;particle_id_max=[int]$_.batch.particle_id_max;count=([int]$_.batch.particle_id_max-[int]$_.batch.particle_id_min+1)}}
       })
-      if($null-ne$formal){
-        $specifications=@($specifications|Where-Object{[int]$_.scheduler_batch.index-ne[int]$formal.process_record.specification.scheduler_batch.index})
+      if($null-ne$observed){
+        $specifications=@($specifications|Where-Object{[int]$_.scheduler_batch.index-ne[int]$observed.process_record.specification.scheduler_batch.index})
       }
       [pscustomobject]@{pending=$specifications;batch_runs=$batchState.runs}
       }
@@ -1260,10 +1260,10 @@ return config
           $matches=@($batchState.runs|Where-Object{[int]$_.batch.index-eq$index})
           if($matches.Count-ne1){throw "SIMION $name completed batch index is ambiguous: $index"}
           $completedBatch=$matches[0]
-          # The formally observed first batch initially used unqualified case
+          # The initially observed first batch initially used unqualified case
           # paths. Replanning changes only filenames, not the first interval.
-          if($index-eq1-and$script:retainedFormalBatchOutputs.ContainsKey($name)){
-            $retained=$script:retainedFormalBatchOutputs[$name]
+          if($index-eq1-and$script:retainedInitialObservationOutputs.ContainsKey($name)){
+            $retained=$script:retainedInitialObservationOutputs[$name]
             foreach($kind in @('state','summary')+$(if($mechanicalExitEnabled){@('mechanical')}else{@()})+$(if($RetentionClass-ne'compact'){@('trajectory')}else{@()})){
               if([string]$retained.$kind-cne[string]$completedBatch.$kind){
                 Copy-Item -LiteralPath ([string]$retained.$kind) -Destination ([string]$completedBatch.$kind)
@@ -1315,13 +1315,13 @@ return config
       }
     }
     if($batchRuns.Count-gt 1-or($continuationPredecessor-and-not$caseRunsNative[$name])){
-      if($script:retainedFormalBatchOutputs.ContainsKey($name)){
-        $retained=$script:retainedFormalBatchOutputs[$name]
+      if($script:retainedInitialObservationOutputs.ContainsKey($name)){
+        $retained=$script:retainedInitialObservationOutputs[$name]
         $firstBatch=$batchRuns[0]
         foreach($kind in @('state','summary')){
           $source=[string]$retained.$kind
           $destination=[string]$firstBatch.$kind
-          if(-not(Test-Path -LiteralPath $source)){throw "SIMION $name retained first formal $kind output is missing."}
+          if(-not(Test-Path -LiteralPath $source)){throw "SIMION $name retained initial observation $kind output is missing."}
           Move-Item -LiteralPath $source -Destination $destination -Force
         }
         if($mechanicalExitEnabled){
@@ -1331,7 +1331,7 @@ return config
         if(Test-Path -LiteralPath $trajectorySource){
           Move-Item -LiteralPath $trajectorySource -Destination ([string]$firstBatch.trajectory) -Force
         }
-        $null=$script:retainedFormalBatchOutputs.Remove($name)
+        $null=$script:retainedInitialObservationOutputs.Remove($name)
       }
       Push-Location $codeRoot
       try{

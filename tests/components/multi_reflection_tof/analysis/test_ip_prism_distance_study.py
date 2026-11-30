@@ -434,7 +434,7 @@ class ContourPreparationTests(unittest.TestCase):
                 self.assertEqual(mixed["build_cases"][0]["case_id"],"B_fine")
                 self.assertEqual(mixed["flight_cases"][0]["case_id"],"B_fine")
                 self.assertGreater(mixed["flight_cases"][0]["field_node_count"],mixed["flight_cases"][-1]["field_node_count"])
-                self.assertEqual(mixed["dispatch_policy"]["first_formal_observation"],"wait_for_natural_completion")
+                self.assertEqual(mixed["dispatch_policy"]["initial_observation"],"wait_for_natural_completion")
                 mixed_request=json.loads((mixed_run/"inputs/simion_dispatch_request.json").read_text())
                 self.assertEqual(mixed_request["frontend_cell_mm_xyz"],[.05,.1,.1])
                 lens_contract = copy.deepcopy(contract)

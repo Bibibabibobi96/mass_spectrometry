@@ -635,7 +635,7 @@ def prepare_contour_study(run: Path, contract_path: Path) -> dict:
     build_cases=[c for c in field_owners if contract["field_sources"][c["field_case_id"]]["action"] == "build"]
     resolved = dict(schema_version=1, role="resolved_ip_prism_contour_focus_study", contract=contract,
                     numerics=contract["numerics"], cases=cases, build_cases=build_cases, field_owners=field_owners, flight_cases=flight_cases,
-                    dispatch_policy=dict(work_item_order="descending_field_node_count",first_formal_observation="wait_for_natural_completion"),
+                    dispatch_policy=dict(work_item_order="descending_field_node_count",initial_observation="wait_for_natural_completion"),
                     field_cases=fields, particle_count_policy=policy,
                     committed_new_bytes=contract["committed_new_bytes"],
                     prism_voltage_v=prism_voltage, gui_executed=False, full_analyzer_flight_executed=False)
@@ -953,7 +953,7 @@ def prepare_replay_package(run: Path, contract_path: Path) -> dict:
     write_json(inputs/"replay_source_binding.json", dict(role="ip_prism_local_replay_source_binding", sources=bindings))
     frozen = dict(schema_version=1, role="resolved_ip_prism_local_replay_package", contract=contract, cases=cases,
                   assembly_cases=sorted(cases, key=lambda c:c["field_node_count"], reverse=True),
-                  dispatch_policy=dict(work_item_order="descending_field_node_count", first_formal_observation="wait_for_natural_completion"),
+                  dispatch_policy=dict(work_item_order="descending_field_node_count", initial_observation="wait_for_natural_completion"),
                   committed_new_bytes=contract["committed_new_bytes"],
                   gui_executed=False, refine_executed=False, fly_executed=False, default_replay_verification="pending")
     write_json(inputs/"resolved_study.json", frozen)

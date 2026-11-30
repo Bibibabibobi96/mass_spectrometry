@@ -95,7 +95,7 @@ class SimionTransportRunnerSourceTests(unittest.TestCase):
                 initial = plan_simion_dispatch(ResourceSchedulerTests.request(), profiles,
                     available_memory_bytes=10*GIB, total_physical_memory_bytes=20*GIB, logical_processors=16)
                 self.assertEqual(initial['estimation']['kind'],
-                    'exact_resource_profile' if mode == 'small_profile' else 'formal_first_batch_observation')
+                    'exact_resource_profile' if mode == 'small_profile' else 'initial_observation')
                 (root/f'{mode}.json').write_text(json.dumps(initial), encoding='utf-8')
                 (root/f'{mode}.profiles.json').write_text(json.dumps(profiles), encoding='utf-8')
             script = root/'finite_fixed.ps1'
@@ -135,10 +135,10 @@ foreach($mode in @('covering','small_profile','case_increase')){
    if($null-eq$firstSpecification-or$firstSpecification.scheduler_batch.index-ne$missingIndex){throw 'finite recovery bypassed required largest missing-unit observation'}
    $expected=if($missingIndex-eq8){214}else{715}
    if($firstSpecification.scheduler_batch.count-ne$expected){throw 'finite observation changed the original complete unit'}
-   $formal=[pscustomobject]@{completed_naturally=$false;observed_peak_process_tree_working_set_bytes=[long]1GB;
+   $observed=[pscustomobject]@{completed_naturally=$false;observed_peak_process_tree_working_set_bytes=[long]1GB;
     observed_process_cpu_percent=8;observed_background_cpu_percent=0;available_memory_bytes=[long]10GB;
     total_physical_memory_bytes=[long]20GB;process_record=[pscustomobject]@{specification=@{scheduler_batch=@{}}}}
-   & $replanAction $formal
+   & $replanAction $observed
    $updated=Get-Content $dispatchPlan -Raw|ConvertFrom-Json
    if($updated.estimation.observed_missing_batch_index-ne$missingIndex-or$updated.limits.maximum_concurrency-le1){throw 'finite replan did not retain resource-bounded parallel fixed units'}
   }
@@ -357,11 +357,11 @@ function New-RfSimionFlyProcessSpecification {param($Name) [pscustomobject]@{nam
 function Invoke-FixturePython {$global:LASTEXITCODE=0}
 function Invoke-SimionBatchPhase {
  param($PrepareRemaining,$FirstSpecification,$Replan)
- $formal=if($FirstSpecification){[pscustomobject]@{process_record=@{name='first';specification=@{name='first'}}}}else{$null}
- $prepared=& $PrepareRemaining $formal
- $expected=if($formal){1}else{2}
+ $observed=if($FirstSpecification){[pscustomobject]@{process_record=@{name='first';specification=@{name='first'}}}}else{$null}
+ $prepared=& $PrepareRemaining $observed
+ $expected=if($observed){1}else{2}
  if(@($prepared.pending).Count-ne$expected){throw 'wrong pending specification count'}
- if($formal-and$prepared.pending[0].name-ne'second'){throw 'formal first worker was dispatched twice'}
+ if($observed-and$prepared.pending[0].name-ne'second'){throw 'initial observation worker was dispatched twice'}
  return [pscustomobject]@{prepared=$prepared;resource_budget_exceeded=$false;processes=@()}
 }
 function New-Batch($name,$offset) {
@@ -376,7 +376,7 @@ $arguments=@{HostLease=@{};SimionExe='simion';CandidateDir=$PWD;IobPath='iob';Ro
  BatchPlanPath='plan';DispatchPlanPath='dispatch';RunDir=$PWD;UsagePath='usage';
  PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;Prepared=$true}
 $null=Invoke-RfSimionParticleBatchWave @arguments
-$arguments.FirstSpecification=@{name='first'};$arguments.Replan={};$arguments.PrepareAfterObservation={param($formal) $batches}
+$arguments.FirstSpecification=@{name='first'};$arguments.Replan={};$arguments.PrepareAfterObservation={param($observed) $batches}
 $null=Invoke-RfSimionParticleBatchWave @arguments
 """
         result = subprocess.run(
@@ -396,11 +396,11 @@ $ErrorActionPreference='Stop'
 function Initialize-RfSimionPaBasis { if($prebuilt){throw 'Prepared PA rebuilt'}; "PA build diagnostics" }
 function Initialize-RfSimionPreparedBatch { if($prebuilt){throw 'Prepared IOB rebuilt'}; "IOB build diagnostics" }
 function New-RfSimionFlyProcessSpecification { return @{name='first'} }
-function Start-ObservedFormalProcess {
+function Start-InitialObservationProcess {
  $script:events+='observe'; return @{process_record=[pscustomobject]@{name='first';completed=$false};resource_budget_exceeded=$false}
 }
 function Invoke-ObservedPreparationFailureDrain {param($Failure) $script:events+='drain'; throw $Failure}
-function Update-RfSimionDispatchAfterFormalObservation {
+function Update-RfSimionDispatchAfterInitialObservation {
  $script:events+='replan'
  if($fail-eq'replan'){throw 'replan-failed'}
  return @{batches=@{batch_count=2}}
@@ -409,7 +409,7 @@ function Invoke-RfSimionParticleBatchWave {
  param($BatchRuns,$FirstSpecification,$Replan,$PrepareAfterObservation,[switch]$Prepared,$DispatchPlanPath,$RunDir,$UsagePath)
  if($unknown-and(-not$Prepared-or$null-eq$FirstSpecification)){throw 'first batch lost'}
  if(-not$unknown-and($null-ne$FirstSpecification-or([bool]$Prepared-ne[bool]$prebuilt))){throw 'unexpected observed batch'}
- $prepare={param($formal) if($formal-and@(& $PrepareAfterObservation $formal).Count-ne2){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
+ $prepare={param($observed) if($observed-and@(& $PrepareAfterObservation $observed).Count-ne2){throw 'replanned batch inventory lost'};[pscustomobject]@{pending=@('pending')}}
  $null=Invoke-SimionBatchPhase -DispatchPlanPath $DispatchPlanPath -RunDir $RunDir -UsagePath $UsagePath `
   -PrepareRemaining $prepare -FirstSpecification $FirstSpecification -Replan $Replan
  return @{ok=$true}
@@ -429,7 +429,7 @@ foreach($prebuilt in @($false,$true)){
 foreach($unknown in @($false,$true)){
  foreach($fail in @('none','wave','replan')){
   $script:events=@();$batches=@(@{name='first';config=@{iob='iob';fly2='fly';trajectory_quality=1;rf_steps_per_period=1};lua='lua';log_dir='log'});$caught=$null
-  $kind=if($unknown){'formal_first_batch_observation'}else{'exact_resource_profile'}
+  $kind=if($unknown){'initial_observation'}else{'exact_resource_profile'}
   $run=@{run_id='fixture';execution_batch_count=1}
   $wave=@{BatchRuns=$batches;PythonExe='Invoke-FixturePython';RepositoryRoot=$PWD;
    UsagePath=(Join-Path $env:RF_TEST_TEMP 'usage.json');RunDir=$env:RF_TEST_TEMP;

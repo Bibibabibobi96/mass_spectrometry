@@ -60,7 +60,7 @@ $mechanicalExitEnabled=$false;$RetentionClass='compact';$checkpointOutputs=[Coll
 $nativeOperations=[Collections.ArrayList]::new()
 $retainedTrajectoryOutputs=[Collections.ArrayList]::new()
 $batchCompletionReceipts=[Collections.ArrayList]::new()
-$script:retainedFormalBatchOutputs=@{}
+$script:retainedInitialObservationOutputs=@{}
 $batchRuns=@(@{batch=@{index=1;particle_id_min=1;particle_id_max=2};state=(Join-Path $Root 'state.csv');summary=(Join-Path $Root 'summary.json')})
 $batchState=[pscustomobject]@{runs=$batchRuns}
 $record=@{exit_code=0;root_process_id=123;root_process_started_at_utc_ticks=456;specification=@{stdout=(Join-Path $Root 'stdout.txt');scheduler_batch=@{index=1;count=2}}}
@@ -79,7 +79,7 @@ $caught=$false;try{& $checkpointAction $record}catch{$caught=$true}
 if(-not$caught-or$script:publications-ne1){throw 'incomplete worker was checkpointed'}
 Set-Content -LiteralPath (Join-Path $Root 'state.csv') -Value "particle_id,event`n1,terminal`n2,terminal"
 $checkpointOutputs.Clear()
-$script:retainedFormalBatchOutputs=@{primary=@{state=(Join-Path $Root 'state.csv');summary=(Join-Path $Root 'summary.json')}}
+$script:retainedInitialObservationOutputs=@{primary=@{state=(Join-Path $Root 'state.csv');summary=(Join-Path $Root 'summary.json')}}
 $batchRuns[0].state=Join-Path $Root 'batch_01_state.csv'
 $batchRuns[0].summary=Join-Path $Root 'batch_01_summary.json'
 & $checkpointAction $record
@@ -87,7 +87,7 @@ if($script:publications-ne2-or
    -not(Test-Path $batchRuns[0].state)-or-not(Test-Path $batchRuns[0].summary)){
  throw 'observed first worker was not bound to its replanned batch paths'
 }
-$script:retainedFormalBatchOutputs=@{};$RetentionClass='qualification'
+$script:retainedInitialObservationOutputs=@{};$RetentionClass='qualification'
 $batchRuns[0].trajectory=Join-Path $Root 'trajectory.csv'
 $caught=$false;try{& $checkpointAction $record}catch{$caught=$true}
 if(-not$caught-or$script:publications-ne2){throw 'required trajectory absence was accepted'}
