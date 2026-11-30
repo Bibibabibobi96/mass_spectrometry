@@ -86,7 +86,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             execute_when_target_fails=False, cases=[], ideal_field_diagnostic_case_ids=[],
         )
         campaign["ideal_field_attribution"]["execute_for_failed_radius_cases"] = False
-        ions = "software fixture; not a SIMION ion population\n"
+        ions = "0,524,1,0,0,0,0,0,5,1,0\n" * 1000
         reference = root / "reference"
         reference.mkdir()
         reference_summary, reference_particles = reference / "summary.json", reference / "particles.csv"
@@ -121,7 +121,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                    "native_calls": [], "build_calls": [], "stage_calls": [], "owner_requests": []}
         original_request = radial._prepare_execution_request
         source_id = radial.EXTRA_SOURCE_IDS[0]
-        analysis_id = "src/msplatform/analysis/radial_compaction.py"
+        analysis_id = "src/msplatform/workflows/oa_tof_design/radial_analysis.py"
         analysis_source = root / "analysis_fixture.py"
         analysis_source.write_text("# software analysis revision 1\n", encoding="utf-8")
         control["analysis_source"] = analysis_source

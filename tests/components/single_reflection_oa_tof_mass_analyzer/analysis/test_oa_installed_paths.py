@@ -57,6 +57,7 @@ for retired in (
     "msplatform.workflows.oa_candidate.solver_diagnostics",
     "msplatform.workflows.oa_candidate.reference_analysis_core",
     "msplatform.workflows.oa_candidate.analyze_comsol_detector_events",
+    "msplatform.analysis.radial_compaction",
 ):
     try:
         __import__(retired)
