@@ -55,7 +55,7 @@ from msplatform.components.single_reflection_oa_tof.geometry_contract import ser
 from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract_documents
 from msplatform.backends.simion.simion_component_pa_plan import COMPONENTS, compile_component_pa_plan, sum_component_commitments
 from msplatform.workflows.oa_tof_design.sync_geometry_contract import package_repository_view
-from msplatform.workflows.oa_candidate import radial_analysis as analysis
+from msplatform.analysis import radial_compaction as analysis
 from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
@@ -84,7 +84,7 @@ FROZEN_INPUTS = (
 )
 EXTRA_SOURCE_IDS = (
     "src/msplatform/workflows/oa_candidate/radial_compaction.py",
-    "src/msplatform/workflows/oa_candidate/radial_analysis.py",
+    "src/msplatform/analysis/radial_compaction.py",
     "src/msplatform/workflows/oa_candidate/compile_candidate_design.py",
     "src/msplatform/contracts/schemas/simion_batch_continuation.schema.json",
     "src/msplatform/execution/recovery.py",
@@ -97,7 +97,7 @@ ANALYSIS_ONLY_SOURCES = frozenset({
     "src/msplatform/analysis/peak_metrics.py",
     "src/msplatform/backends/simion/detector_census.py",
     "src/msplatform/workflows/oa_candidate/solver_diagnostics.py",
-    "src/msplatform/workflows/oa_candidate/radial_analysis.py",
+    "src/msplatform/analysis/radial_compaction.py",
 })
 PA_PLAN_SOURCE_IDS = tuple(sorted({
     source_id

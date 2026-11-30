@@ -729,6 +729,8 @@ OA通用Store职责已退出私有 `oa_candidate.store_execution`：来源保护
 
 Agent 209 的OA科学归属主题经审查整合并普通push为 `59f09cb4`（作者提交 `38c805f1`）：`oa_candidate.science_paths`／`sync_geometry_contract` 迁至 `oa_tof_design`，`geometry_contract` 的文件路径、JSON装载和backend调用并入既有 `oa_tof_design.resolve_geometry`；`serialized` 直接由Component owner导入。三个旧模块删除，生产、两个PowerShell入口、测试和安装探针同步，无转发或别名。作者验证为sync/static23、candidate-design/campaign40、安装路径1、直接几何／装配32（1个显式历史快照skip）、隔离Candidate准备1、managed-PA边界1均PASS；Ruff、PowerShell AST、开发标准、diff和321文档PASS。主线树与作者提交逐内容相同，主线sync/static/install/campaign组合 **40/40 PASS（23.036s）**，日志 `oa-science-authority-main.log`。`422dd07b→38c805f1` CLOC 2.10为total／production／tests code +10／+1／+9，total／production files -1，unclassified=0。科学输入、生成资源、retired campaign与历史字节不变；完整门禁、双安装、商业native和旧容器其余职责仍未闭合。
 
+纯 `oa_candidate.radial_analysis` 已迁为 `analysis.radial_compaction`；radial编排器、分析来源ID／analysis-only闭包、测试和安装缺席负例同步，无旧模块回退。实际radial全模块与安装路径组合 **57/57 PASS（355.912s，0 skip）**，日志 `oa-radial-analysis-owner.log`。Ruff／diff PASS；`45e85ac9→WORKTREE` CLOC 2.10所有files与code增量为0，仅测试comment +1，unclassified=0，见 `oa-radial-analysis-cloc.log`。指标、事件读取、科学输入和原生行为不变；无商业native新增。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

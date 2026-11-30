@@ -121,7 +121,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                    "native_calls": [], "build_calls": [], "stage_calls": [], "owner_requests": []}
         original_request = radial._prepare_execution_request
         source_id = radial.EXTRA_SOURCE_IDS[0]
-        analysis_id = "src/msplatform/workflows/oa_candidate/radial_analysis.py"
+        analysis_id = "src/msplatform/analysis/radial_compaction.py"
         analysis_source = root / "analysis_fixture.py"
         analysis_source.write_text("# software analysis revision 1\n", encoding="utf-8")
         control["analysis_source"] = analysis_source
