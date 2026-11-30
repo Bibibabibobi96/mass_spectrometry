@@ -17,8 +17,8 @@
     },
     "resolved_geometry": {
       "path": "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
-      "bytes": 10603,
-      "sha256": "44F2EE672BB988648A0428351B93ED05957F7795320880EEE06ED83EB08822F6"
+      "bytes": 10604,
+      "sha256": "EF693B3B3F8C7216B429CEEEFD3D40FBCF77DCA30D4BD9E6AAD73635921880C5"
     },
     "analysis_contract": {
       "path": "src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json",

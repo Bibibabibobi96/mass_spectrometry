@@ -30,6 +30,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/
 CAMPAIGN_PATH = (
     PROJECT_ROOT / "config" / "experiments" / "three_zone_solver_free_funnel_v2.json"
 )
+HISTORICAL_CAMPAIGN_PATH = (
+    Path(__file__).resolve().parent / "test_support" / "three_zone_solver_free_funnel_v1.json"
+)
 
 
 class ThreeZoneCampaignContractTests(unittest.TestCase):
@@ -278,9 +281,9 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
         self.assertEqual(rendered, CAMPAIGN_PATH.read_text(encoding="utf-8"))
 
     def test_historical_v1_keeps_its_recorded_authorities_and_refuses_current_execution(self) -> None:
-        # The C3/J3 contract retains v1 as historical input, not a second live
-        # campaign to refresh against today's implementation.
-        path = CAMPAIGN_PATH.with_name("three_zone_solver_free_funnel_v1.json")
+        # Keep the exact v1 bytes as a test-owned historical witness, not a
+        # second active campaign to refresh against today's implementation.
+        path = HISTORICAL_CAMPAIGN_PATH
         before = path.read_bytes()
         historical = json.loads(before)
         self.assertEqual(historical["campaign_id"], "three_zone_solver_free_funnel_v1")
