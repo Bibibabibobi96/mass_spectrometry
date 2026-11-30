@@ -1,6 +1,6 @@
 {
   "schema_version": 3,
-  "status": "formal_analysis_contract",
+  "status": "current_analysis_contract",
   "nominal_mass_Da": 524.0,
   "coordinate_frames": {
     "instrument": {

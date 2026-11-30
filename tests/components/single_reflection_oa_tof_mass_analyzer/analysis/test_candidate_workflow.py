@@ -1549,9 +1549,24 @@ print('FROZEN_ION_CONSUMER_PASS')
 
     def test_workflow_rejects_automatic_promotion(self):
         workflow = load_json(PROJECT_ROOT / "config" / "candidate_workflow.json")
-        workflow["formal_policy"]["automatic_promotion"] = True
+        workflow["published_reference_policy"]["automatic_promotion"] = True
         with self.assertRaisesRegex(ValueError, "disable automatic promotion"):
             validate_workflow(workflow)
+
+    def test_workflow_preserves_reference_protection_and_rejects_old_contract(self):
+        for case in ("read_only", "old_policy", "old_field", "old_schema"):
+            with self.subTest(case=case):
+                workflow = load_json(PROJECT_ROOT / "config" / "candidate_workflow.json")
+                if case == "read_only":
+                    workflow["published_reference_policy"]["published_reference_is_read_only_during_candidate_run"] = False
+                elif case == "old_policy":
+                    workflow["formal_policy"] = dict(workflow["published_reference_policy"])
+                elif case == "old_field":
+                    workflow["published_reference_policy"]["formal_is_read_only_during_candidate_run"] = True
+                else:
+                    workflow["schema_version"] = 1
+                with self.assertRaisesRegex(ValueError, "candidate workflow|unsupported candidate"):
+                    validate_workflow(workflow)
 
 
     def test_candidate_baseline_and_resolved_hashes_must_match(self):

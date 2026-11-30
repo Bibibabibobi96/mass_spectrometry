@@ -1,9 +1,9 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "oa_tof_candidate_workflow_contract",
   "project_id": "single_reflection_oa_tof_mass_analyzer",
-  "formal_policy": {
-    "formal_is_read_only_during_candidate_run": true,
+  "published_reference_policy": {
+    "published_reference_is_read_only_during_candidate_run": true,
     "automatic_promotion": false,
     "promotion_requires": [
       "all_candidate_stages_success",

@@ -328,7 +328,9 @@ def validate_artifact_capacity(runtime: dict) -> dict:
 
 
 def validate_workflow(workflow: dict) -> None:
-    if workflow.get("role") != "oa_tof_candidate_workflow_contract":
+    if (workflow.get("role") != "oa_tof_candidate_workflow_contract"
+            or type(workflow.get("schema_version")) is not int or workflow["schema_version"] != 2
+            or "formal_policy" in workflow):
         raise ValueError("unsupported candidate workflow contract")
     stages = workflow.get("stages", [])
     identifiers = [stage["stage_id"] for stage in stages]
@@ -342,9 +344,11 @@ def validate_workflow(workflow: dict) -> None:
         seen.add(stage["stage_id"])
         if not stage.get("failure_stops_workflow"):
             raise ValueError(f"candidate stage must fail closed: {stage['stage_id']}")
-    policy = workflow.get("formal_policy", {})
-    if not policy.get("formal_is_read_only_during_candidate_run") or policy.get("automatic_promotion"):
-        raise ValueError("candidate workflow must keep formal read-only and disable automatic promotion")
+    policy = workflow.get("published_reference_policy", {})
+    if (not policy.get("published_reference_is_read_only_during_candidate_run")
+            or "formal_is_read_only_during_candidate_run" in policy
+            or policy.get("automatic_promotion")):
+        raise ValueError("candidate workflow must keep the published reference read-only and disable automatic promotion")
     if not workflow.get("promotion_is_not_a_workflow_stage") or "promotion" in seen:
         raise ValueError("promotion must be a separate approved run")
 

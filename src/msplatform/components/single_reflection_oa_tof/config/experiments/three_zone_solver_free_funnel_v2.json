@@ -22,8 +22,8 @@
     },
     "analysis_contract": {
       "path": "src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json",
-      "bytes": 4361,
-      "sha256": "9AC9DF480DC0D57499E39F26FE358C437C0D30F103417BB4A02E3B1730A36BDD"
+      "bytes": 4362,
+      "sha256": "16B799D1B30D9EA17069DAE101C377A27A2FADF4E7EC717A34D3C309D24E0521"
     },
     "peak_metrics": {
       "path": "src/msplatform/analysis/peak_metrics.py",
