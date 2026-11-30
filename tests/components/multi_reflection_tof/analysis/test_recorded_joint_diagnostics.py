@@ -284,6 +284,9 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
     def test_full_pipeline_preserves_mother_raw_branches_losses_and_figures(self) -> None:
         before = self.log.read_bytes()
         result = analyze_recorded_joint_flight(self.preparation, self.log, self.output)
+        self.assertEqual(result["role"], "mrtof_recorded_joint_diagnostics")
+        for path in self.output.glob("*.metadata.json"):
+            self.assertEqual(json.loads(path.read_text())["role"], "mrtof_recorded_joint_diagnostic_figure")
         self.assertEqual(result["counts"]["mother_source"], 3)
         self.assertEqual(result["counts"]["detected"], 1)
         self.assertEqual(result["counts"]["downstream_loss"], 1)

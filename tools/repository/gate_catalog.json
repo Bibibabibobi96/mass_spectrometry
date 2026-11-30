@@ -3348,7 +3348,7 @@
         },
         {
           "regex": "^src/msplatform/workflows/mr_design/(?!test_)[^/]+\\.py$",
-          "reason": "prepared_joint_provider_changed"
+          "reason": "mr_design_provider_changed"
         },
         {
           "exact": "src/msplatform/components/multi_reflection_tof/config/ion_processor_matching_request.json",
@@ -4555,7 +4555,7 @@
             "matches": [
               {
                 "exact": "src/msplatform/analysis/recorded_joint_trial.py",
-                "reason": "prepared_joint_scalar_freezer_changed"
+                "reason": "recorded_joint_trial_changed"
               }
             ],
             "modules": [

@@ -881,7 +881,9 @@ OA→MR 和 prepared joint 共用 MR `Protect-MrtofContinuationEvidence`：沿�
 ## 安装后的历史联合记录分析
 
 `msplatform.workflows.historical_joint_analysis analyze-joint` owns the complete recorded-data
-analysis CLI. `measured_population` closes the original source census and `loss_acceptance` supplies
+analysis CLI. New outputs use `mrtof_recorded_joint_diagnostics` and
+`mrtof_recorded_joint_diagnostic_figure`; prepared-joint names in sealed inputs remain read-only identities.
+`measured_population` closes the original source census and `loss_acceptance` supplies
 the existing diagnostics; the sole SIMION recorded-event/trajectory implementation is
 `msplatform.analysis.mr_observations`. CSV iteration and PNG/SVG export are installed neutral
 I/O. Their former project/common implementations and moved CLI operations are retired.

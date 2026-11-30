@@ -265,7 +265,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
     acceptance["outputs"] = [file_record(output_directory / name) for name in (
         "loss_acceptance.csv", "mirror_domain_samples.csv", "mirror_x_boundary_crossings.csv")]
     _write(output_directory / "loss_acceptance_receipt.json", acceptance)
-    metadata = dict(schema_version=1, role="mrtof_prepared_joint_diagnostic_figure", counts=population["counts"],
+    metadata = dict(schema_version=1, role="mrtof_recorded_joint_diagnostic_figure", counts=population["counts"],
                     frame_id=source["frame_id"], clock_epoch_id=source["clock_epoch_id"],
                     units=dict(position="mm", velocity="mm/us", time="absolute instrument us", energy="eV/abs(q)", angle="deg"),
                     inputs=dict(preparation=file_record(preparation_receipt), merged_log=file_record(merged_log),
@@ -278,7 +278,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                     birth_clock_projection=birth_projection,
                     loss_acceptance=acceptance,
                     potential_correction="not evaluated; terminal ion_volts is not used as scalar-field potential; raw K differences are not conservation residuals",
-                    qualification="diagnostic_only_no_physics_GUI_or_Formal_pass")
+                    qualification="diagnostic_only_no_physics_GUI_or_scientific_pass")
     if analysis_provenance is not None:
         metadata["inputs"]["analysis_contract"] = analysis_provenance["contract"]
         metadata["analysis_contract_provenance"] = analysis_provenance
@@ -291,7 +291,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
                                     ("loss_acceptance", build_loss_acceptance_figure, (acceptance_rows, binding["geometry"]))):
             figure, _ = builder(*args)
             save_figure(figure, output_directory / role, metadata, record_file=file_record)
-    result = dict(schema_version=1, role="mrtof_prepared_joint_diagnostics", status="complete_recorded_diagnostics",
+    result = dict(schema_version=1, role="mrtof_recorded_joint_diagnostics", status="complete_recorded_diagnostics",
                   inputs=metadata["inputs"], analysis_contract_provenance=analysis_provenance,
                   counts=population["counts"], figure_roles=["prism_phase_space", "timed_spatial_clouds", "population_and_losses", "loss_acceptance"],
                   detector_peak=population["detector_peak"],
