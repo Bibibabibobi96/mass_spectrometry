@@ -321,7 +321,7 @@ N100全部穿过出口；后续私有runtime恢复及K=25.5、23.5工况也各�
 | 原生构建、组件功能 | 有具名样例和封闭二区证据；不是完整独立baseline |
 | 初次迁移run | 求解完成但整体因容量治理失败，保留失败身份 |
 | COMSOL新投影 | 纯回归及静态接线；新几何／选择集／保存重开尚未验收 |
-| 数值收敛、独立GUI/CAD、Candidate／Formal | 未完成，BLOCKED |
+| 数值收敛、独立GUI/CAD与发布验收 | 未完成，具体缺项见开放任务 |
 
 旧迁移细节见[迁移记录](../../../../../docs/history/projects/orthogonal_accelerator/20260911__component-migration-evidence.md)。
 

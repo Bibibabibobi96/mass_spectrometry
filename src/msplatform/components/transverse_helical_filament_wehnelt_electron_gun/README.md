@@ -31,7 +31,7 @@ evidence_particle_count=..., context=..., artifact_store=...)` operation freezes
 inputs through the existing managed owner, builds all three stages and independently cold-reopens the final
 model. The inlet count configures the unsolved model and does not create a particle realization. Parameters,
 failure handling and stage/output criteria remain in the COMSOL implementation guide.
-当前构建能力不代表粒子求解、收集效率或 Candidate/Formal 资格。
+当前构建能力不代表粒子求解、收集效率或仪器科学结论已经验收。
 
 新产物只进入调用者显式选择的 ArtifactStore；旧组件 run 根、旧谱系与改名前资产按
 [PROJECT](docs/PROJECT.md#产物边界) 及 descriptor 只读定位，不被新 Store 接管。

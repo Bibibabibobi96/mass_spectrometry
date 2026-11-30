@@ -10,13 +10,13 @@ The project verifier now loads the installed execution lease resource with an ex
 
 ## 当前状态
 
-项目目前只有 COMSOL 实现，尚无正式或可提升候选资产。
+项目目前只有 COMSOL 实现，尚无已验收发布资产。
 
-| 层级 | 状态 | 依据与限制 |
+| 能力或证据 | 状态 | 依据与限制 |
 |---|---|---|
 | 合同与构建 | 已有真实 build-only 证据 | 几何、网格、静电与 CPT 模型树；未求解 |
 | 功能粒子结果 | 未闭合 | 需受治理 N≥100 及实际输出粒子数复核 |
-| Candidate／Formal | BLOCKED | 缺功能、GUI Compute 和现行资产证据 |
+| GUI Compute与资产发布 | 未闭合 | 缺功能、GUI Compute 和现行资产证据 |
 
 旧模型与结果只作历史试验，位置由下方产物边界和项目 descriptor 定位，不能凭文件存在恢复资格。
 
@@ -40,20 +40,19 @@ contracts and grade-bearing manifests remain read-only historical evidence.
 - 源码已移除COMSOL安装路径和`mphstart`，只能由仓库统一R2025b连接入口运行。运行
   `20260722_120000__test__comsol__build-only-smoke`已在真实MATLAB R2025b/COMSOL 6.4连接中完成
   几何、网格、静电和CPT Study/Solver树构建并保存隔离MPH，未运行静电或粒子求解器；三件套manifest
-  复核PASS。该结果只关闭构建入口风险，不提升候选或Formal资格。
+  复核PASS。该结果只关闭构建入口风险，不证明粒子功能或发布验收。
 - 已建立`baseline physical inputs + numerical mode -> resolved`单向链；唯一Python解析实现位于
   `msplatform.components.apertured_tube_electron_impact_ion_source.resolve_contract`，拒绝身份、
   单位字段、范围、未知模式和证据粒子数误用，MATLAB入口无旧数值回退。
 - 跟踪的resolved为`build_only_smoke`，低N只验证合同读取、几何/网格/物理/Study树构建和GUI参数
-  绑定；它明确不具备Candidate证据资格。
-- 现有结果提取以脚本端统计为主；正式化前必须确认关键结果节点、Study/Solver和判据在GUI中可见。
-- 旧模型未按当前运行生命周期生成run config、summary和manifest，不能仅凭文件存在恢复正式资格。
+  绑定；它只作构建证据，不作功能或统计证据。
+- 现有结果提取以脚本端统计为主；发布验收前必须确认关键结果节点、Study/Solver和判据在GUI中可见。
+- 旧模型未按当前运行生命周期生成run config、summary和manifest，不能仅凭文件存在恢复科学结论。
 
 ## 开放任务
 
-1. 使用`functional_reference`和最低N=100完成GUI Compute、结果提取与manifest；在此之前不建立
-   Candidate或Formal。
-2. 复核实际求解输出粒子数与请求证据粒子数的一致性，再允许功能结果进入Candidate评审。
+1. 使用`functional_reference`和最低N=100完成GUI Compute、结果提取与manifest；在此之前不建立发布资产。
+2. 复核实际求解输出粒子数与请求证据粒子数的一致性，再申请功能结果验收。
 3. 与Wehnelt电子枪或oa-TOF连接前，单独冻结坐标、时间、粒子出生状态和接受度合同。
 
 ## 产物边界
