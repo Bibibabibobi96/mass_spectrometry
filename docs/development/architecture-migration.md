@@ -739,6 +739,8 @@ SIMION原生完成行解析已从 `analysis.native_completion` 合并进既有 `
 
 通用形状 `local_bounds` 与位姿变换 `world_bounds` 已从COMSOL backend迁至现有 `assembly.geometry_primitives`；COMSOL投影和两个SIMION消费者直接调用中性owner，无私有跨backend回退。COMSOL几何、双RF Assembly、provider注册、generic scalar、IP–MR binding/basis及碰撞优先级共 **26/26 PASS（205.128+9.224s，0 skip）**，日志 `assembly-bounds-owner.log`、`assembly-bounds-collision.log`。Ruff／diff PASS；`6e95b1af→WORKTREE` CLOC 2.10 total／production code +2／+2、tests不变，files不变，unclassified=0，见 `assembly-bounds-cloc.log`。几何数值、单位和科学身份不变；无商业native。
 
+Agent 211 的detector-census拆分经审查整合并普通push为 `35157da6`（作者提交 `e9955a03`）：backend `read_detector_census` 只读ION／SIMION crossing并规范出生相对TOF；新 `analysis.detector_census` 唯一拥有母群闭合、命中、效率、Gaussian proxy、相关性和结果schema。原 `analyze_simion_log` 是实际组合reader+analysis的适配器，不是旧实现转发。真实消费者、source IDs、安装探针和选测同步。作者39项定向0 skip，旧witness 11案的异常／summary／CSV字节／列／dtype一致；主线solver、安装、radial及Changed选测组合 **131/131 PASS（423.480s，0 skip）**，日志 `detector-census-main.log`。Ruff、JSON、diff和321文档PASS；`6e95b1af→e9955a03` CLOC 2.10为total／production／tests code +128／+73／+55，total／production files +1，unclassified=0。新增独立手算参考向量，未运行商业native、完整Candidate或最终安装父项。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
