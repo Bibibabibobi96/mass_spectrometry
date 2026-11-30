@@ -8224,11 +8224,11 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                                   '-c', str(REPO_ROOT / 'requirements-lock.txt'), str(candidate)],
                                  cwd=root, environment=environment, timeout=300)
                 probe_environment = dict(environment, PATH=str(Path(consumer_python).parent))
-                # SOFTWARE client only: prior ~61 s client + original ~110 s negative
-                # parent + real three-stage owner/executor and shared-admission margin.
-                # This 900 s harness bound does not change the stage's 120 s warning.
+                # Keep all software negatives under contended hosts; the previous
+                # 900 s outer bound expired after completed RF owner checks.
+                # Per-stage limits and their actual timings remain unchanged.
                 result = self.run_command([consumer_python, '-I', str(probe_path), str(fixture), str(index)],
-                                          cwd=root, environment=probe_environment, timeout=900)
+                                          cwd=root, environment=probe_environment, timeout=1800)
                 self.assertIn('INSTALLED_REFERENCE_TRACING=PASS real_dop853=1 independent_e_oracle=1 complete_readback=1 reuse=1', result)
                 self.assertIn('INSTALLED_REFERENCE_THREE_SPECIES=PASS ion_positive=1 ion_negative=1 electron=1 independent_e_oracle=1 cold_read=1', result)
                 self.assertIn('INSTALLED_PUBLIC_RECORDED_BIRTH=PASS ids=1,2,3 origin_us=1.25 tamper_rejected=1 native=none', result)

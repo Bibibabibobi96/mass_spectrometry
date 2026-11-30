@@ -791,6 +791,8 @@ RF布局模板的安装资源位置与只读历史证据位置已分离：`resol
 
 `430d59bf` 双发行首臂在OA–MR回执负例中因旧flight路径推断失败（856.326s）；实际正向回执和此前各安装段已通过。探针现从冻结 `workflow_receipt_path` 显式定位flight manifest／analysis，并分别盘点原fixture和搬迁后的Store；只排除Store的 `control/` 锁与 `catalog.sqlite*` 运行状态，科学资产、原始输入和输出仍逐文件核对。真实普通安装consumer中的正向、重复、三类篡改、缺模块和禁读PA载荷段已输出 `INSTALLED_OA_MR_RUNTIME_RECEIPT=PASS`，日志 `oa-receipt-targeted-fd87.log`。生产未改，Ruff／diff PASS；`fd87c3a2→WORKTREE` CLOC 2.10 total／tests code +1，production不变，unclassified=0，见 `oa-receipt-fixture-cloc.log`。完整双臂仍需在新候选重跑。
 
+`d2f879ca` 双发行首臂已通过OA–MR回执、冻结executor、RF convergence和IP continuation等后续段，但整段探针在RF owner changed负例之后触及900秒外层上限（总测试1392.030s）；没有残留探针进程。既有同覆盖历史单臂约631s，本轮同时运行Repository与真实SIMION求场。为保留后续MR／恢复负例，外层探针预算改为1800秒；各阶段120秒限制、逐段计时和科学断言均不变，不宣称这是性能优化或门禁提速。Ruff／diff PASS；`d2f879ca→WORKTREE` CLOC 2.10所有用途／语言净变化为零，unclassified=0，见 `installed-probe-budget-cloc.log`。双臂尚无PASS终态。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
