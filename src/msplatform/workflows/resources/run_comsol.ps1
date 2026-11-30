@@ -555,7 +555,7 @@ try {
         'src/msplatform/components/rf_multipole/paired_particle_source_bundle.py'
     $frozenReleaseGateValidator = Get-FrozenPythonPackageFile `
         -Package $frozenPythonPackage -RelativePath `
-        'src/msplatform/analysis/validate_release_construction_gate.py'
+        'src/msplatform/components/rf_multipole/validate_release_construction_gate.py'
 
     $bundleDocument = Get-Content -LiteralPath $liveBundleMetadata -Raw -Encoding UTF8 |
         ConvertFrom-Json
@@ -861,7 +861,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
         $gateValidationExecution=Invoke-IsolatedFrozenPythonModule `
             -Python $python -Package $frozenPythonPackage `
             -Module `
-            'msplatform.analysis.validate_release_construction_gate' `
+            'msplatform.components.rf_multipole.validate_release_construction_gate' `
             -Arguments @(
                 '--run-config',$package.run_config,
                 '--particle-table',$particleTable,
@@ -870,7 +870,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
                 '--runtime-dir',$runtimeDir,
                 '--output',$releaseGateValidation
             ) -DistributionNames @() -RequiredModuleNames @(
-                'msplatform.analysis.validate_release_construction_gate'
+                'msplatform.components.rf_multipole.validate_release_construction_gate'
             ) -ForbiddenRoots @($repoRoot,$projectRoot)
         if(-not(Test-Path -LiteralPath $releaseGateValidation -PathType Leaf)){
             throw 'Frozen release-construction validator did not create its report.'}

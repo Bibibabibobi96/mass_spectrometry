@@ -19,7 +19,7 @@ from msplatform.analysis.numerical_observables import (
     run_data,
 )
 from msplatform.io.file_identity import file_sha256
-from msplatform.analysis.numerical_qualification import (
+from msplatform.components.rf_multipole.numerical_qualification import (
     evaluate,
     load_engineering_progression_contract,
 )

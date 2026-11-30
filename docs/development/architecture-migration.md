@@ -773,6 +773,9 @@ MR原生读取与CLI已退出analysis：`read_scientific_events` 归 `backends.s
 OA单反射文件／运行时分析和COMSOL请求适配器已分别迁至 `workflows.oa_tof_design.single_reflection_analysis`、`comsol_detector_events`；纯数值峰算法、绘图和粒子表reader仍归原analysis/results owner。新workflow可合法消费execution／results，依赖方向不再反转。真实CLI、Candidate子进程与冻结source IDs、recorded-release、truncation、安装探针和当前文档同步；旧模块无转发，安装缺席负例明确保留。
 相关60个唯一测试均取得通过证据；原60项中57项首轮PASS，闭包／安装探针修复及3项定向复验闭合，日志 `oa-analysis-workflow-owner.log`、`oa-analysis-workflow-fixes*.log`。完整科学边界 **16/16 PASS（7.826s）**，见 `oa-analysis-workflow-boundaries-final.log`。Ruff／diff／321文档结构PASS。`32570c1e→WORKTREE` CLOC 2.10 total／production／tests code **+5／+5／0**，files不变，unclassified=0，见 `oa-analysis-workflow-cloc.log`。未启动商业native或完整Repository／双安装。
 
+RF专用科学实现已退出公共analysis：`validate_release_construction_gate`、`numerical_qualification`、`followup_analysis` 与固定RF指标／N档合同的 `sampling_analysis` 均归 `components.rf_multipole`；通用 `numerical_observables` 等算法仍归公共层。COMSOL PowerShell冻结路径／模块、campaign消费者、测试与项目文档同步，无旧模块或alias。首轮89项中87项PASS，两个旧引用修复后release／frozen-package／campaign **22/22 PASS（218.338s，0 skip）**，日志 `rf-science-owner*.log`；科学边界 **16/16 PASS**，PowerShell AST、Ruff／diff PASS。
+`4edd211a→WORKTREE` CLOC 2.10 PASS：total／production／tests code及files均 **0净变化**，unclassified=0；逐语言与过滤口径见 `rf-science-owner-cloc.log`。未启动商业native或完整门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

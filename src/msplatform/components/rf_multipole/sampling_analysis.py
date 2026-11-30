@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from msplatform.io.file_identity import file_sha256 as _sha256
-from msplatform.analysis.followup_analysis import load_resolution, paired_report
+from msplatform.components.rf_multipole.followup_analysis import load_resolution, paired_report
 from msplatform.analysis.numerical_observables import (
     load_json,
     manifest_record,

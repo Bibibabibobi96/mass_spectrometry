@@ -14,7 +14,7 @@ from msplatform.analysis.numerical_observables import (
     mean_source_energy_from_particle_input,
     primary_state_filename,
 )
-from msplatform.analysis.numerical_qualification import (
+from msplatform.components.rf_multipole.numerical_qualification import (
     compose_engineering_progression_contract,
     evaluate,
     load_engineering_progression_contract,

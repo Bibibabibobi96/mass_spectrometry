@@ -53,8 +53,8 @@ REQUIRED_MODULES = (
     "msplatform.components.rf_multipole.interface_geometry",
     "msplatform.components.rf_multipole.source_validation",
 )
-GATE_VALIDATOR_RELATIVE_PATH = r"src\msplatform\analysis\validate_release_construction_gate.py"
-GATE_VALIDATOR_MODULE = "msplatform.analysis.validate_release_construction_gate"
+GATE_VALIDATOR_RELATIVE_PATH = r"src\msplatform\components\rf_multipole\validate_release_construction_gate.py"
+GATE_VALIDATOR_MODULE = "msplatform.components.rf_multipole.validate_release_construction_gate"
 
 
 def _ps(value: Path | str) -> str:

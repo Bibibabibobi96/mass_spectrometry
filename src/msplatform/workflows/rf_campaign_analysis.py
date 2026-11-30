@@ -13,7 +13,7 @@ from msplatform.contracts.machine_contracts import ContractError, validate_schem
 from msplatform.execution.resources.workspace_paths import resolve_run_artifact_root
 from msplatform.io.manifest_records import record_path
 from msplatform.workflows.rf_campaign_status import _verify_manifest as verify_campaign_manifest
-from msplatform.analysis.numerical_qualification import run_data
+from msplatform.components.rf_multipole.numerical_qualification import run_data
 from msplatform.workflows.rf_design_profiles import resolve_design_profile, rf_project_root
 from msplatform.workflows.rf_runtime_profiles import resolve_campaign_path
 

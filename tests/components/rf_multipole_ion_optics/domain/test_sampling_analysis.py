@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from msplatform.analysis.sampling_analysis import (
+from msplatform.components.rf_multipole.sampling_analysis import (
     _metric,
     _percentile,
     _relative_change,

@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from msplatform.analysis.followup_analysis import (
+from msplatform.components.rf_multipole.followup_analysis import (
     analyze_pair,
     engineering_batch,
     factorial_interaction,
@@ -339,7 +339,7 @@ class FollowupAnalysisTests(unittest.TestCase):
             output = Path(directory) / "result.json"
             output.write_text("old", encoding="utf-8")
             with patch(
-                "msplatform.analysis.followup_analysis.os.replace",
+                "msplatform.components.rf_multipole.followup_analysis.os.replace",
                 wraps=os.replace,
             ) as replace:
                 write_json(output, {"status": "PASS"})
@@ -372,7 +372,7 @@ class FollowupAnalysisTests(unittest.TestCase):
             with (
                 patch.object(sys, "argv", arguments),
                 patch(
-                    "msplatform.analysis.followup_analysis.engineering_batch",
+                    "msplatform.components.rf_multipole.followup_analysis.engineering_batch",
                     return_value={
                         "decision_status": "NOT_EVALUATED_DO_NOT_PROGRESS"
                     },
@@ -401,7 +401,7 @@ class FollowupAnalysisTests(unittest.TestCase):
             with (
                 patch.object(sys, "argv", arguments),
                 patch(
-                    "msplatform.analysis.followup_analysis.engineering_batch",
+                    "msplatform.components.rf_multipole.followup_analysis.engineering_batch",
                     side_effect=ValueError("invalid plan"),
                 ),
                 self.assertRaisesRegex(ValueError, "invalid plan"),

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
-from msplatform.analysis.validate_release_construction_gate import (
+from msplatform.components.rf_multipole.validate_release_construction_gate import (
     _expected_release_state,
 )
 

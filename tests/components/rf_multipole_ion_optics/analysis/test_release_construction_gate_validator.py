@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.analysis import validate_release_construction_gate as V
+from msplatform.components.rf_multipole import validate_release_construction_gate as V
 
 REPO = Path(__file__).resolve().parents[4]
 
