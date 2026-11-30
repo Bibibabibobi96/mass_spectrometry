@@ -733,6 +733,8 @@ Agent 209 的OA科学归属主题经审查整合并普通push为 `59f09cb4`（�
 
 `oa_candidate.solver_diagnostics` 已迁为 `analysis.solver_diagnostics`；Candidate来源闭包、radial CLI、SIMION PowerShell分析入口和测试同步，旧模块只在安装缺席负例中保留。求解器诊断、冻结真实消费者、来源闭包、radial CLI等价及安装路径共 **23/23 PASS（31.535s，0 skip）**，日志 `oa-solver-analysis-owner.log`；PowerShell AST、Ruff／diff PASS。`f397303a→WORKTREE` CLOC 2.10 files与code不变，仅测试comment +1，unclassified=0，见 `oa-solver-analysis-cloc.log`。没有新增商业native或科学资格结论。
 
+Agent 210 的OA分析归属主题经审查整合并普通push为 `a62d1411`（作者提交 `45aafb36`）：`oa_candidate.reference_analysis_core`／`analyze_comsol_detector_events` 分别迁至 `analysis.single_reflection_analysis`／`analysis.comsol_detector_events`，生产消费者、子进程CLI、来源闭包、测试和当前文档同步，旧模块删除且无alias。作者57项直接分析／recorded-release／安装测试及6个Candidate冻结窄用例PASS，0 skip；主线相同直接范围 **57/57 PASS（109.572s）**，日志 `oa-analysis-owner-main.log`。Ruff、开发标准、diff和321文档PASS。`74c86500→45aafb36` CLOC 2.10为total／production／tests code +5／+1／+4，files不变，unclassified=0。首轮环境误指主线editable包的失败保留，不计源码FAIL；最终显式选择worktree来源。科学算法、输出schema、历史闭包原source ID不变；无商业native或最终门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
