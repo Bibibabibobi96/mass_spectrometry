@@ -7185,7 +7185,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
         assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '4190b275888d31c875e40295b94fb7dd0de049cd1dd68ff1d87d1040b4569e48'
-        assert hashlib.sha256(mrp_oa_bytes).hexdigest() == 'f7255d21da1eae8aab350f573b329b67137da46e6be68db3f4e1ed2c73886564'
+        assert hashlib.sha256(mrp_oa_bytes).hexdigest() == '895a07007308ee104e60be0175e4d5a7d900519c8adb1e8cac3ec03662baa2bd'
         mrp_contract = load_contract(mrp_contract_path)
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
