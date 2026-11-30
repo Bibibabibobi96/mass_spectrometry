@@ -286,8 +286,8 @@ Fly阶段没有重Refine。旧cache已退役且残存runtime归failed owner、�
 0.246251676–0.323590218ns。这些是该参考下的描述性差异，原因尚未归因。
 纯分析回归覆盖非零offset、零/单/部分/完整命中、同钟验证和理想传播失败；没有新增商业求解。
 
-未命中焦面只记 `not_reached_focus_particle_count` 与原ID，不推断真实死亡；旧
-`loss_particle_count` 保留为该计数的显式兼容别名，其语义字段声明非物理损失。
+未命中焦面只记 `not_reached_focus_particle_count` 与原ID，不推断真实死亡；新结果不再写
+物理损失别名字段，未到达焦点与物理损失分别表达。
 传输分母为本次实际释放群，另保留 release 的原母群规模；例如N100抽样来自1000母群，
 未模拟的900不算损失，也不据此报告完整母群效率。本轮软件回归使用实际安装的
 SIMION 2020所附Lua 5.1.5和官方 `testplanelib.lua`；不把历史反例的Lua 5.4当作本机事实。

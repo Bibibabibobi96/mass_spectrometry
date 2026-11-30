@@ -217,8 +217,6 @@ def analyze(event_csv_path: Path, release_receipt_path: Path, campaign_path: Pat
         "focus_particle_count": len(hits),
         "not_reached_focus_particle_count": total - len(hits),
         "not_reached_focus_particle_ids": sorted(set(sources) - set(hits)),
-        "loss_particle_count": total - len(hits),
-        "loss_particle_count_semantics": "legacy_alias_for_not_reached_focus_count_not_physical_loss",
         "release_mother_particle_count": int(release["mother_particle_count"]),
         "transport_fraction": fraction, "transport_fraction_denominator_semantics": "this_run_released_cohort",
         "focus_metrics": {"mean_t_us": fmean(focus["t_us"] for _, focus in hits.values()) if hits else None, "peak_to_peak_t_ns": peak_to_peak_time_ns, "transverse_rms_radius_mm": rms_radius,

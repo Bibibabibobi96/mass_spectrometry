@@ -68,7 +68,7 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
         result = analyze(self.write_events(), self.receipt, self.campaign, geometry_profile=_geometry_profile())
         self.assertEqual(result["status"], "candidate_complete")
         self.assertEqual(result["focus_particle_count"], 3)
-        self.assertEqual(result["loss_particle_count"], 0)
+        self.assertNotIn("loss_particle_count", result)
         self.assertEqual(result["not_reached_focus_particle_count"], 0)
         self.assertEqual(result["not_reached_focus_particle_ids"], [])
         self.assertEqual(result["release_mother_particle_count"], 3)
@@ -188,11 +188,11 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
     def test_partial_hits_compare_only_the_same_ids_without_changing_mother_denominator(self) -> None:
         result = analyze(self.retain_focus_ids({1, 3}), self.receipt, self.campaign, geometry_profile=_geometry_profile())
         contrast = result["ideal_field_contrast"]
-        self.assertEqual((result["particle_count"], result["focus_particle_count"], result["loss_particle_count"]), (3, 2, 1))
+        self.assertEqual((result["particle_count"], result["focus_particle_count"], result["not_reached_focus_particle_count"]), (3, 2, 1))
         self.assertEqual(result["transport_fraction"], 2 / 3)
-        self.assertEqual(result["not_reached_focus_particle_count"], 1)
         self.assertEqual(result["not_reached_focus_particle_ids"], [2])
-        self.assertIn("not_physical_loss", result["loss_particle_count_semantics"])
+        self.assertNotIn("loss_particle_count", result)
+        self.assertNotIn("loss_particle_count_semantics", result)
         self.assertFalse(result["hard_gate"]["complete_transport_passed"])
         self.assertEqual(contrast["requested_particle_ids"], [1, 3])
         self.assertEqual(contrast["paired_particle_ids"], [1, 3])
