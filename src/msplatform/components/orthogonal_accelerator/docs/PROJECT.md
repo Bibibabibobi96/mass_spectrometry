@@ -520,7 +520,7 @@ No source/Fly operation requests Refine or privately copies a published PA famil
 The supplier basis is SIMION2020 Supplemental Documentation, `time_dependent_field.html`
 ([Time-Dependent Field](https://simion.com/info/time_dependent_field.html)), read 2026-11-10:
 quasi-static fast-adjustable electrode superposition and explicit waveform timestep
-control. Existing `single_flight_pulse_hook.lua`/`voltage_waveforms.lua` remain the
+control. Existing `pulse_timing_hook.lua`/`voltage_waveforms.lua` remain the
 single step-gate implementation; no new field formula or radiation/collision model is added.
 
 This independent-domain software slice does not replace legacy closed two-zone focus,

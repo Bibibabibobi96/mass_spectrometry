@@ -179,9 +179,9 @@ def _resolve_scalar_basis(source, model, plan, selection):
         source.data_path('zero_particle_format_control')
         plan['flight']['detector_instance'] = WORLD_SLOTS['detector']
         return dict(binding, world_projection=projection, collision_source_reference=original.reference)
-    from .sfi_scalar_binding import resolve_sfi_scalar_basis
+    from .carrier_rf_pulse_scalar_binding import resolve_carrier_rf_pulse_scalar_basis
     design = json.loads(source.data_path('field_design').read_text(encoding='utf-8-sig'))
-    return resolve_sfi_scalar_basis(model=model, geometry=geometry, field_design=design, flight=plan['flight'],
+    return resolve_carrier_rf_pulse_scalar_basis(model=model, geometry=geometry, field_design=design, flight=plan['flight'],
                                     geometry_artifact=selection['geometry_artifact'], samples=selection['samples'],
                                     refinement_windows=selection.get('refinement_windows'))
 
@@ -1520,16 +1520,16 @@ def _execute_tracking_bound_source(session,*,source,model,document,compiled,geom
                 ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
     else:
         resource_names = ('build_tracking_iob.lua','iob_core.lua','oatof_analyzer_component.lua',
-            'single_flight_pulse_hook.lua','single_flight_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
+            'pulse_timing_hook.lua','rf_oatof_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
         if plan['flight'].get('tracking_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
             resource_names=('build_tracking_iob.lua','iob_core.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua')
-            if plan['flight']['tracking_kind'] in {'independent_oa','neutral_sampled'}:resource_names+=('single_flight_pulse_hook.lua','voltage_waveforms.lua')
-            if plan['flight']['tracking_kind'] in {'rf_ip','ip_mr'}:resource_names+=('single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua','collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua')
+            if plan['flight']['tracking_kind'] in {'independent_oa','neutral_sampled'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua')
+            if plan['flight']['tracking_kind'] in {'rf_ip','ip_mr'}:resource_names+=('pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua','collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua')
             if plan['flight'].get('has_ip_schedule'):resource_names+=('native_drive.lua',)
             if plan['flight'].get('has_hs1'):resource_names+=('collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua')
         if plan.get('scalar_field_basis') is not None:
             scalar_composer = ('split_scalar_field.lua' if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
-                else 'generic_scalar_field.lua' if plan['flight'].get('tracking_kind') in {'ip_mr', 'neutral_sampled'} else 'sfi_scalar_field.lua')
+                else 'generic_scalar_field.lua' if plan['flight'].get('tracking_kind') in {'ip_mr', 'neutral_sampled'} else 'carrier_rf_pulse_scalar_field.lua')
             resource_names += ('scalar_field_adapter.lua', scalar_composer)
         if plan['flight'].get('oa_focus_runtime') is not None:
             resource_names += ('oa_focus_observer.lua',)
@@ -1542,8 +1542,8 @@ def _execute_tracking_bound_source(session,*,source,model,document,compiled,geom
         if plan['flight'].get('tracking_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
             sources={name:Path(frozen[name]['path']).read_text(encoding='utf-8-sig') for name in resource_names if name not in {'build_tracking_iob.lua','iob_core.lua'}}
         else:
-            names = dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='single_flight_pulse_hook.lua',
-                frontend_hook_source='single_flight_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
+            names = dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='pulse_timing_hook.lua',
+                frontend_hook_source='rf_oatof_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
             sources = {key:Path(frozen[value]['path']).read_text(encoding='utf-8-sig') for key,value in names.items()}
         if plan.get('scalar_field_basis') is not None and plan['flight'].get('tracking_kind') not in {'ip_mr', 'neutral_sampled'}:
             sources['scalar_adapter_source'] = Path(frozen['scalar_field_adapter.lua']['path']).read_text(encoding='utf-8-sig')

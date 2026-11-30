@@ -269,7 +269,7 @@ class SampledTrackingProducerTests(unittest.TestCase):
 
 
 class PurposeScopedSolutionManifestTests(unittest.TestCase):
-    from tests.contracts.test_sfi_scalar_binding import SfiScalarAdmissionTests as _fixture
+    from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests as _fixture
     setUp = _fixture.setUp
     publish = _fixture.publish
     make_geometry = _fixture.make_geometry

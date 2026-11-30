@@ -11,8 +11,8 @@ from dataclasses import asdict
 from functools import partial
 from unittest.mock import patch
 
-from tests.contracts import test_sfi_scalar_binding as sf, test_ip_mr_model as mf
-from tests.contracts.test_support import sfi_scalar_owner_fixture as owner_fixture
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as sf, test_ip_mr_model as mf
+from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture as owner_fixture
 from msplatform.assembly.factory import assemble
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
@@ -97,7 +97,7 @@ def model_action(session, *, model, geometry_reference):
     return dict(status='success',summary={'fixture':'inert'},output_paths=paths,required_output_paths=paths,retention_preserve_paths=[],
                 manifest_extra_fields={'products':{'model':dict(schema_version=1,kind='prepared_model',status='complete',metadata=meta,data=records)}})
 
-class RegisteredScalar(sf.SfiScalarAdmissionTests):
+class RegisteredScalar(sf.CarrierRfPulseScalarAdmissionTests):
     def publish(self,name,kind,data,metadata,inputs=None,linked=None):
         return owner_fixture.publish_fixture(self.context,self.budget,self.retention,name=name.replace('_','-'),kind=kind,
                                               data=data,metadata=metadata,inputs=inputs,linked=linked)

@@ -80,7 +80,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             from msplatform.backends.simion.resources import native_resource_path
             names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracking_hs1.lua',
                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','model_drive.lua','rf_drive.lua',
-                   'rf_tracking.lua','native_drive.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua')
+                   'rf_tracking.lua','native_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua')
             resources={name:native_resource_path(name).read_text(encoding='utf8') for name in names}
             group_keys=[(row['instance_id'],row['electrode_group_id']) for row in model.document['native_drive_rows']]
             bases={};weights={}

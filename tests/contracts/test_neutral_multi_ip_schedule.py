@@ -86,7 +86,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   from msplatform.backends.simion.resources import native_resource_path
   from msplatform.backends.simion.source import lua_value
   private=Path(__file__).resolve().parents[2]/'src/msplatform/backends/simion/resources/model_drive.lua'
-  names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua')
+  names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
   resources={name:(private if name=='model_drive.lua' else native_resource_path(name)).read_text(encoding='utf8') for name in names}
   bases={name:dict(grid=dict(frame_id='world',origin_mm=[0,0,0],pitch_mm=[1,1,1],dimensions=[3,3,3]),records={'field_v':{'path':'basis_'+name},'field_valid':{'path':'basis_'+name+'_field_valid'}},ideal_sheet_projection=[]) for name in samples}
   binding=dict(role='generic_linear_scalar_admission',model_identity_sha256=document['model_identity_sha256'],bases=bases,weights={name:item['weights'] for name,item in samples.items()})
@@ -113,7 +113,7 @@ class MultiIpScheduleTests(unittest.TestCase):
    config=root/'configuration.lua';config.write_text(render_model_configuration(model),encoding='utf8')
    native_path=root/'native_path.lua';native_path.write_text('return function(path) return path end\n',encoding='utf8')
    spec={'role':'neutral_world_model_iob_build','seed_iob':str(root/'seed.iob'),'output_iob':str(root/'model.iob'),'bootstrap_paths':[],'instances':[{'role':'world','path':str(root/'world.pa')}],
-     'model':{'configuration':str(config),'report':str(root/'readback.txt'),'consumer':str(private),'rf_drive':str(native_resource_path('rf_drive.lua')),'pulse_hook':str(native_resource_path('single_flight_pulse_hook.lua')),'waveforms':str(native_resource_path('voltage_waveforms.lua')),'native_drive':str(native_resource_path('native_drive.lua'))}}
+     'model':{'configuration':str(config),'report':str(root/'readback.txt'),'consumer':str(private),'rf_drive':str(native_resource_path('rf_drive.lua')),'pulse_hook':str(native_resource_path('pulse_timing_hook.lua')),'waveforms':str(native_resource_path('voltage_waveforms.lua')),'native_drive':str(native_resource_path('native_drive.lua'))}}
    request=root/'spec.lua';request.write_text('return '+lua_value(spec),encoding='utf8')
    result=subprocess.run([lua,str(wrapper),str(request),'verify_model',str(native_path)],cwd=temp,capture_output=True,text=True,encoding='utf8',timeout=30)
    self.assertEqual(result.returncode,0,result.stdout+result.stderr)

@@ -67,19 +67,19 @@ def tracking_applicability(plan):
     from . import tracking_program
     from msplatform.execution.resources import resource_path
     names = ('build_tracking_iob.lua','iob_core.lua','oatof_analyzer_component.lua',
-             'single_flight_pulse_hook.lua','single_flight_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
+             'pulse_timing_hook.lua','rf_oatof_frontend_hook.lua','rf_drive.lua','voltage_waveforms.lua')
     if plan['flight'].get('tracking_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
         names=('build_tracking_iob.lua','iob_core.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua')
-        if plan['flight']['tracking_kind'] in {'independent_oa','neutral_sampled'}:names+=('single_flight_pulse_hook.lua','voltage_waveforms.lua')
+        if plan['flight']['tracking_kind'] in {'independent_oa','neutral_sampled'}:names+=('pulse_timing_hook.lua','voltage_waveforms.lua')
         if plan['flight']['tracking_kind'] in {'rf_ip','ip_mr'}:
-            names+=('single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua',
+            names+=('pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua',
                     'collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua')
     if plan['flight'].get('has_ip_schedule'): names += ('native_drive.lua',)
     if plan['flight'].get('oa_focus_runtime') is not None: names += ('oa_focus_observer.lua',)
     if plan['flight'].get('has_hs1'): names += ('collision_hs1_gas.lua','rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua')
     if plan.get('scalar_field_basis') is not None:
         composer = ('split_scalar_field.lua' if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
-                    else 'generic_scalar_field.lua' if plan['flight'].get('tracking_kind') in {'ip_mr', 'neutral_sampled'} else 'sfi_scalar_field.lua')
+                    else 'generic_scalar_field.lua' if plan['flight'].get('tracking_kind') in {'ip_mr', 'neutral_sampled'} else 'carrier_rf_pulse_scalar_field.lua')
         names += ('scalar_field_adapter.lua', composer)
     names += ('native_terminal_recording.lua',)
     resources = {name:hashlib.sha256(native_resource_path(name).read_bytes()).hexdigest() for name in names}
@@ -90,7 +90,7 @@ def tracking_applicability(plan):
         scalar_modules = (('split_scalar_binding.py', 'scalar_sample_binding.py', 'split_scalar_workbench.py', 'native_plans.py') if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding'
             else ('ip_mr_tracking_admission.py', 'ip_mr_scalar_binding.py', 'scalar_sample_binding.py', 'ip_mr_collision_priority.py') if plan['flight'].get('tracking_kind') == 'ip_mr'
             else ('generic_scalar_binding.py', 'scalar_sample_binding.py', 'neutral_sampled_field.py', 'ip_mr_collision_lineage.py') if plan['flight'].get('tracking_kind') == 'neutral_sampled'
-            else ('sfi_scalar_binding.py', 'tracking_field_observation.py'))
+            else ('carrier_rf_pulse_scalar_binding.py', 'tracking_field_observation.py'))
         for name in scalar_modules:
             resources[name] = hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
     resources['tracking_execution.py'] = hashlib.sha256(Path(__file__).with_name('tracking_execution.py').read_bytes()).hexdigest()

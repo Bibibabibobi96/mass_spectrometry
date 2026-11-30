@@ -252,8 +252,8 @@
           ]
         },
         {
-          "id": "msplatform_single_flight_pulse_hook",
-          "source_repo_path": "src/msplatform/backends/simion/resources/single_flight_pulse_hook.lua",
+          "id": "msplatform_pulse_timing_hook",
+          "source_repo_path": "src/msplatform/backends/simion/resources/pulse_timing_hook.lua",
           "consumers": [
             "paired_accelerator_pulse"
           ]

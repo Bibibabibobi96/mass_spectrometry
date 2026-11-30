@@ -72,7 +72,7 @@ class IpMrNativeModelTests(unittest.TestCase):
                     bootstrap_paths=[str(root/f'iob_seed_placeholder_{i:02}.pa0') for i in range(1,len(instances)+1)],
                     empty_particle_control=str(control),model=dict(configuration=str(config),report=str(report),
                         consumer=str(resources/'model_drive.lua'),rf_drive=str(resources/'rf_drive.lua'),
-                        pulse_hook=str(resources/'single_flight_pulse_hook.lua'),waveforms=str(resources/'voltage_waveforms.lua'),
+                        pulse_hook=str(resources/'pulse_timing_hook.lua'),waveforms=str(resources/'voltage_waveforms.lua'),
                         native_drive=str(resources/'native_drive.lua')))
                 request=root/'spec.lua';request.write_text('return '+lua_value(spec),encoding='utf8')
                 native_path=root/'path.lua';native_path.write_text('return function(path)return path end')

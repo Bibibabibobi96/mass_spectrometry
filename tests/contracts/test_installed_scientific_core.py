@@ -1603,7 +1603,7 @@ import csv as dual_source_csv_reader
 with (dual_source_only/'input/cylindrical_particle_source.csv').open(newline='') as stream:
     dual_source_rows=list(dual_source_csv_reader.DictReader(stream))
 assert len(dual_source_rows)==100 and [int(row['particle_id']) for row in dual_source_rows]==list(range(1,101))
-for name in ('model_drive.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua'):
+for name in ('model_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua'):
     record=dual_source_receipt['inputs']['model_resource_'+name]
     assert pathlib.Path(record['source_path']).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
     assert pathlib.Path(record['frozen_path']).read_bytes()==pathlib.Path(record['source_path']).read_bytes()
@@ -1991,8 +1991,8 @@ for name, count, digest in (
     ('scientific_event_csv.lua', 1688, '0f74fcbec8cf1a9035dfdd57c43bef85bf4af2a76a65c2813e8f2f02b3cf71c4'),
     ('voltage_waveforms.lua', 1052, '09290616fab0677bdea12d194ae49e4dbe9e2e5f6a2199d7c811b67046965b2d'),
     ('rf_drive.lua', 6741, '29955e8c9e00cec75d773446eae011d93990068bf2c5a45b6236aac35e86774c'),
-    ('single_flight_frontend_hook.lua', 7918, 'aef4acfb520ae2cd73b66d43bf2e9369a049a66478e0d3dd8b4696ef3c85a24a'),
-    ('single_flight_pulse_hook.lua', 3913, 'e3ef5a0b08b73e23c566df23f84102052b9f2d45f0ada9ae768094cc6c287d37'),
+    ('rf_oatof_frontend_hook.lua', 7918, 'aef4acfb520ae2cd73b66d43bf2e9369a049a66478e0d3dd8b4696ef3c85a24a'),
+    ('pulse_timing_hook.lua', 3913, 'e3ef5a0b08b73e23c566df23f84102052b9f2d45f0ada9ae768094cc6c287d37'),
     ('audit_frontend_working_fields.lua', 5910, 'a3c07078e53a22cf741f3c3d1a415373c7b261b39dc3b89f7c3a345e8a63845f'),
     ('audit_downstream_fields.lua', 2910, '04612af248950f7bbde490c51a3c46a0a18a4acb8119f0e59201572c9fac81fa'),
     ('build_iob.lua', 1260, 'ea609486410f5d8a388cc51a9df193625b8f00356b8a78ce354c222d9eff35d6'),
@@ -8136,7 +8136,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             static_probe_bytes = static_probe_source.read_bytes()
             shutil.copyfile(static_probe_source, root / 'installed_static_field_probe.py')
             self.assertEqual((root / 'installed_static_field_probe.py').read_bytes(), static_probe_bytes)
-            for name in ('sfi_scalar_owner_fixture.py', 'terminal_evidence_fixture.py'):
+            for name in ('carrier_rf_pulse_scalar_owner_fixture.py', 'terminal_evidence_fixture.py'):
                 helper_source = source / 'tests/contracts/test_support' / name
                 shutil.copyfile(helper_source, root / name)
                 self.assertEqual((root / name).read_bytes(), helper_source.read_bytes())
@@ -8255,9 +8255,9 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/contracts/test_support/installed_workbench_seed_probe.py',
                     'tests/contracts/test_support/installed_static_field_probe.py',
                     'tests/contracts/test_support/installed_rf_continuation_probe.py',
-                    'tests/contracts/test_support/sfi_scalar_owner_fixture.py',
+                    'tests/contracts/test_support/carrier_rf_pulse_scalar_owner_fixture.py',
                     'tests/contracts/test_support/terminal_evidence_fixture.py',
-                    'tests/contracts/test_sfi_scalar_binding.py',
+                    'tests/contracts/test_carrier_rf_pulse_scalar_binding.py',
                     'tests/contracts/test_simion_tracking_execution.py',
                     'tests/contracts/test_public_recorded_birth.py',
                     'tests/workflows/single_reflection/test_single_reflection_geometry.py',

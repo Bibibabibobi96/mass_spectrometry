@@ -211,7 +211,7 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
     def rf_model_has_pulse(doc):
         return any(row['kind'] == 'pulse' for row in doc['native_drive_rows'])
     if oa or joint or (neutral_sampled and (rf_model_has_pulse(document) or scheduled)):
-        prefix+='local oa_pulse_hook=(function()\n'+resource('single_flight_pulse_hook.lua')+'\nend)()\n'
+        prefix+='local oa_pulse_hook=(function()\n'+resource('pulse_timing_hook.lua')+'\nend)()\n'
         prefix+='local oa_waveforms=(function()\n'+resource('voltage_waveforms.lua')+'\nend)()\n'
         ip_native=",(function(...)\n"+resource('native_drive.lua')+"\nend)" if joint or scheduled else ''
         prefix+='local rf_consumer=(function()\n'+resource('model_drive.lua')+'\nend)().new(rf_model_config,rf_kernel,oa_pulse_hook,oa_waveforms'+ip_native+')\n'

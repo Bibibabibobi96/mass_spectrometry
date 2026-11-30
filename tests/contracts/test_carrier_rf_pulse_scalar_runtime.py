@@ -11,7 +11,7 @@ RESOURCES = ROOT / 'src/msplatform/backends/simion/resources'
 
 
 @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
-class SfiScalarRuntimeTests(unittest.TestCase):
+class CarrierRfPulseScalarRuntimeTests(unittest.TestCase):
     def test_real_waveforms_selected_slots_and_full_support(self):
         script = r'''
 local compose=assert(loadfile(arg[1]))()
@@ -59,13 +59,13 @@ local missing,message=pcall(field,nil,0,0,0,1)
 assert(not missing and string.find(message,'selected instance required',1,true))
 local invalid,msg=pcall(compose.new,adapter,rf,pulse,args,{waveform='cosine',frequency_hz=250000,phase_rad=0,phase_reference_instrument_time_us=1})
 assert(not invalid and string.find(msg,'phase reference',1,true))
-print('SFI_SCALAR_BASIS=PASS')
+print('CARRIER_RF_PULSE_SCALAR_BASIS=PASS')
 '''
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'scalar_test.lua'
             path.write_text(script, encoding='utf-8')
-            args = [LUA, path, *(RESOURCES / name for name in ('sfi_scalar_field.lua', 'rf_drive.lua',
-                    'single_flight_pulse_hook.lua', 'voltage_waveforms.lua'))]
+            args = [LUA, path, *(RESOURCES / name for name in ('carrier_rf_pulse_scalar_field.lua', 'rf_drive.lua',
+                    'pulse_timing_hook.lua', 'voltage_waveforms.lua'))]
             result = subprocess.run([str(value) for value in args], capture_output=True, text=True, encoding='utf-8', cwd=directory, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('SFI_SCALAR_BASIS=PASS', result.stdout)
+        self.assertIn('CARRIER_RF_PULSE_SCALAR_BASIS=PASS', result.stdout)

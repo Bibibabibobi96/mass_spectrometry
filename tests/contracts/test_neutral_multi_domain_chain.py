@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_neutral_multi_domain as two_rf
-from tests.contracts.test_sfi_scalar_binding import SOLUTION
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+from tests.contracts.test_carrier_rf_pulse_scalar_binding import SOLUTION
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion import operations

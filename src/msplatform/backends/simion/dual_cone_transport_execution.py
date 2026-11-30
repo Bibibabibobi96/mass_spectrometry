@@ -465,7 +465,7 @@ def _prepare_execution_inputs(session, *, request, selected_plan=None, model_pro
         for name in (
             "model_drive_configuration.lua",
             "model_drive.lua",
-            "single_flight_pulse_hook.lua",
+            "pulse_timing_hook.lua",
             "voltage_waveforms.lua",
         ):
             session.declare_file(prepared / "solver/simion" / name, "required_evidence")

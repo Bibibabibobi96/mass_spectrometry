@@ -96,10 +96,10 @@ class JointIpModelTests(unittest.TestCase):
                (6750.,[500,-500,505,-495,2500,2500,1500,1500,25,2005,1999,0,2050,2000,5]),
                (7500.,[500,-500,505,-495,4000,4000,3500,3500,25,4005,3999,0,4050,4000,5]),
                (7500.+.5/3.7,[-500,500,-495,505,3100,4900,3100,4900,25,4005,3999,0,4050,3100,5])]
-        resources={name:str(native_resource_path(name)).replace('\\','/') for name in ('model_drive.lua','rf_drive.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua')}
+        resources={name:str(native_resource_path(name)).replace('\\','/') for name in ('model_drive.lua','rf_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')}
         script='local config=(function() '+render_model_configuration(model)+' end)()\n'
         script+='local m=assert(loadfile('+json.dumps(resources['model_drive.lua'])+'))().new(config,'
-        script+='assert(loadfile('+json.dumps(resources['rf_drive.lua'])+'))(),assert(loadfile('+json.dumps(resources['single_flight_pulse_hook.lua'])+'))(),'
+        script+='assert(loadfile('+json.dumps(resources['rf_drive.lua'])+'))(),assert(loadfile('+json.dumps(resources['pulse_timing_hook.lua'])+'))(),'
         script+='assert(loadfile('+json.dumps(resources['voltage_waveforms.lua'])+'))(),assert(loadfile('+json.dumps(resources['native_drive.lua'])+')))\n'
         script+='local cases='+lua_value([list(case) for case in cases])+'\n'
         script+="for _,case in ipairs(cases) do local values=m.evaluate_at(case[1]);local seen=0;for i,row in ipairs(config.groups) do if row.kind=='ip_schedule' then seen=seen+1;assert(math.abs(values[i].voltage_v-case[2][row.schedule_index])<1e-6,'IP native drive mismatch '..row.schedule_index) end end;assert(seen==15) end\nprint('IP_MODEL_NATIVE_DRIVE=PASS')\n"
@@ -199,7 +199,7 @@ class JointIpModelTests(unittest.TestCase):
             spec=dict(schema_version=1,role='rf_ip_geometry_iob_build',instances=[row],seed_iob=str(seed),output_iob=str(output),
                 bootstrap_paths=[str(root/'iob_seed_placeholder_01.pa0')],empty_particle_control=str(control),model=dict(
                     configuration=str(config),report=str(report),consumer=str(resources/'model_drive.lua'),rf_drive=str(resources/'rf_drive.lua'),
-                    pulse_hook=str(resources/'single_flight_pulse_hook.lua'),waveforms=str(resources/'voltage_waveforms.lua'),native_drive=str(resources/'native_drive.lua')))
+                    pulse_hook=str(resources/'pulse_timing_hook.lua'),waveforms=str(resources/'voltage_waveforms.lua'),native_drive=str(resources/'native_drive.lua')))
             request=root/'spec.lua';request.write_text('return '+lua_value(spec),encoding='utf-8')
             native_path=root/'path.lua';native_path.write_text('return function(path)return path end')
             code=(HARNESS.replace('arg={arg[1],mode,arg[5]}',"local resources=arg[5];arg={arg[1],mode,arg[4]}")

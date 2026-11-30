@@ -9,7 +9,7 @@ from msplatform.execution.capacity_ledger import initialize_capacity_ledger
 from msplatform.execution.owner import standalone_native_store
 from msplatform.results.artifacts import open_artifact
 from msplatform.storage import ArtifactStore
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context, publish_fixture
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 
 
 class NeutralStoreSourceGuardTests(unittest.TestCase):

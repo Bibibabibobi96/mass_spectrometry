@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.backends.simion.resources import native_resource_path
-from msplatform.backends.simion.sfi_scalar_binding import _ideal_sheet_projection
+from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _ideal_sheet_projection
 from msplatform.backends.simion.tracking_program import _instrument_common_scalar, _lua_value
 
 root = Path(__file__).resolve().parents[2]
@@ -159,7 +159,7 @@ f=adapter(binding,'raw_sample');ok,err=pcall(f,3,3,3);check(ok,err,'V_UNREPRESEN
     def test_sfi_identity_mask_pool_and_query_support(self):
         if not LUA.is_file(): self.skipTest('plain Lua unavailable')
         adapter = native_resource_path('scalar_field_adapter.lua').read_text(encoding='utf8')
-        composer = native_resource_path('sfi_scalar_field.lua').read_text(encoding='utf8')
+        composer = native_resource_path('carrier_rf_pulse_scalar_field.lua').read_text(encoding='utf8')
         lua = """simion={pas={},experimental={}}; function simion.early_access() end
 local opens={};local invalid={};local checks={}
 function simion.pas:open(path)
@@ -189,7 +189,7 @@ local ok,err=pcall(other,inst,3,3,3,0);assert(not ok and string.find(err,'V_SUPP
     def test_composed_three_basis_and_shared_mask_support(self):
         if not LUA.is_file(): self.skipTest('plain Lua unavailable')
         adapter = native_resource_path('scalar_field_adapter.lua').read_text(encoding='utf-8')
-        composer = native_resource_path('sfi_scalar_field.lua').read_text(encoding='utf-8')
+        composer = native_resource_path('carrier_rf_pulse_scalar_field.lua').read_text(encoding='utf-8')
         common = dict(mode='comsol_static_scalar_v', valid_pa='mask',
                       origin_mm=[-4.,-4.,-4.], pitch_mm=[1.,1.,1.], dimensions=[11,11,11])
         sheet = member(dict(kind='box', center_mm=[0.,0.,.5], size_mm=[2.,2.,0.]))

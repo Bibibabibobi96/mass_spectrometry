@@ -1,8 +1,8 @@
 """Focused published-product tests of explicit SFI scalar refinement."""
 import copy,json,subprocess,unittest
 from pathlib import Path
-from tests.contracts import test_sfi_scalar_binding as admission
-from msplatform.backends.simion.sfi_scalar_binding import resolve_sfi_scalar_basis
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as admission
+from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import resolve_carrier_rf_pulse_scalar_basis
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_prepared_model import LUA
@@ -11,10 +11,10 @@ from msplatform.backends.simion.tracking_program import _lua_value
 
 class RefinementBindingTests(unittest.TestCase):
     # Reuse fixture construction without rediscovering the admission test suite.
-    setUp = admission.SfiScalarAdmissionTests.setUp
-    publish = admission.SfiScalarAdmissionTests.publish
-    make_geometry = admission.SfiScalarAdmissionTests.make_geometry
-    make_sample = admission.SfiScalarAdmissionTests.make_sample
+    setUp = admission.CarrierRfPulseScalarAdmissionTests.setUp
+    publish = admission.CarrierRfPulseScalarAdmissionTests.publish
+    make_geometry = admission.CarrierRfPulseScalarAdmissionTests.make_geometry
+    make_sample = admission.CarrierRfPulseScalarAdmissionTests.make_sample
     def test_real_adapter_first_match_and_no_mask_fallback(self):
         if not LUA.is_file(): self.skipTest('plain Lua unavailable')
         def binding(path):
@@ -53,7 +53,7 @@ bad=true; local ok,err=pcall(sample,.25,.25,.25); assert(not ok and string.find(
             linked={'field_solution_manifest':item.data_records['field_solution_manifest'],
                     'field_solution_model':json.loads(item.manifest_location.read_text(encoding='utf8'))['inputs']['field_solution_model']})
     def resolve_windows(self,windows):
-        return resolve_sfi_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,
+        return resolve_carrier_rf_pulse_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,
             flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs,refinement_windows=windows)
     def test_ordered_overlap_and_invalid_definitions(self):
         levels={name:self.sample_level('window-'+name,ref) for name,ref in self.sample_refs.items()}

@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
-from tests.contracts.test_support.sfi_scalar_owner_fixture import publish_fixture
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
 from msplatform.backends.simion import operations as subject
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.results.artifacts import OpenedArtifact, open_artifact

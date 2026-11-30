@@ -36,7 +36,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         import sys
         import tempfile
         from unittest.mock import patch
-        from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+        from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.backends.simion.operations import build_geometry
         from msplatform.backends.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession

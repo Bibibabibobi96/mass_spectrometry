@@ -25,7 +25,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
                    neutral_sampled_field, rf_tracking_program, tracking_execution, tracking_units,
                    tracking_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
-    names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracking.lua', 'single_flight_pulse_hook.lua',
+    names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracking.lua', 'pulse_timing_hook.lua',
              'voltage_waveforms.lua', 'scalar_field_adapter.lua', 'generic_scalar_field.lua')
     paths = {name: resources.native_resource_path(name).resolve(strict=True) for name in names}
     assert all(path.is_relative_to(purelib) for path in paths.values())
@@ -283,7 +283,7 @@ def run_neutral_ip(root, lua_provider):
     except ValueError: pass
     else: raise AssertionError('incomplete IP basis accepted')
     names = ('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua',
-             'single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua')
+             'pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
     paths = {name: resources.native_resource_path(name).resolve(strict=True) for name in names}
     assert all(path.is_relative_to(purelib) for path in paths.values())
     native_sources = {name: path.read_text(encoding='utf8') for name, path in paths.items()}

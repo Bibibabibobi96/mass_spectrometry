@@ -248,7 +248,7 @@ class PreparedModelTests(unittest.TestCase):
             config = root/'model.lua'
             config.write_text(render_model_configuration(model), encoding='utf-8')
             paths = [native_resource_path(name).as_posix() for name in
-                     ('model_drive.lua', 'rf_drive.lua', 'single_flight_pulse_hook.lua', 'voltage_waveforms.lua')]
+                     ('model_drive.lua', 'rf_drive.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua')]
             script = root/'readback.lua'
             script.write_text('local config=dofile('+json.dumps(config.as_posix())+')\n'+
                 '\n'.join(f'local m{i}=dofile({json.dumps(path)})' for i, path in enumerate(paths)) + '''
@@ -281,7 +281,7 @@ print('MODEL_CONSUMER=PASS NOT_SOLVED=True SOURCE=False')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             resources = [native_resource_path(name).as_posix() for name in
-                         ('rf_drive.lua', 'single_flight_pulse_hook.lua', 'voltage_waveforms.lua')]
+                         ('rf_drive.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua')]
             script = root/'kernel.lua'
             script.write_text('\n'.join(f'local m{i}=dofile({json.dumps(path)})' for i, path in enumerate(resources)) + '''
 for _,wave in ipairs{'sine','cosine'} do

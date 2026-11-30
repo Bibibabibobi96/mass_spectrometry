@@ -132,7 +132,7 @@ print("COLD_MODEL="+json.dumps(m.document,sort_keys=True))
         import os
         from unittest.mock import patch
         import msplatform
-        from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+        from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.backends.simion import operations
         from msplatform.execution.run_session import RunSession
         _inert_simion_leaf.original = RunSession.run_process

@@ -11,7 +11,7 @@ from msplatform.backends.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, project_resolved_drive
 from msplatform.backends.simion.native_plans import plan_solve_fields
-from msplatform.backends.simion.sfi_scalar_binding import _group_vectors, resolve_sfi_scalar_basis
+from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
@@ -20,7 +20,7 @@ from msplatform.results.artifacts import open_artifact
 SOLUTION={'study_tag':'std1','solution_tag':'sol1','dataset_tag':'dset1','dataset_solution':'sol1',
           'solution_empty':False,'solution_count':1,'stored_main_solutions':1,'solution_dofs':7}
 
-class SfiScalarAdmissionTests(unittest.TestCase):
+class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
         case=example_api.load_example('rf_oatof_functional_v1')
@@ -84,7 +84,7 @@ class SfiScalarAdmissionTests(unittest.TestCase):
         result=self.publish(name,'scalar_field_samples',sample_data,{'backend':'comsol','scope':'assembly_world_scalar_samples','field_status':'sampled','frame_id':grid['frame_id']},linked=linked)
         return result
     def resolve(self):
-        return resolve_sfi_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs)
+        return resolve_carrier_rf_pulse_scalar_basis(model=self.model,geometry=self.geometry,field_design=self.design,flight=self.flight,geometry_artifact=self.geometry_ref,samples=self.sample_refs)
 
     def test_real_compiled_model_and_published_artifacts(self):
         actual=self.resolve();self.assertEqual(set(actual['bases']),{'carrier','rf_reference','pulse_delta'});self.assertEqual(actual['scope'],'identity_admission_only_not_coverage_or_qualification');self.assertNotEqual(actual['bases']['carrier']['grid']['origin_mm'],actual['bases']['rf_reference']['grid']['origin_mm']);self.assertEqual(actual['carrier_exterior_voltage_v'],7.)

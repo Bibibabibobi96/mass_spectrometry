@@ -240,7 +240,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+        from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
         from msplatform.backends.simion.native_plans import plan_geometry_build
         from msplatform.backends.simion.operations import build_geometry

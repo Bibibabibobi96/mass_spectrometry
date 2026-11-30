@@ -128,7 +128,7 @@ class DynamicWorldTests(unittest.TestCase):
                     for n in (
                         "model_drive.lua",
                         "rf_drive.lua",
-                        "single_flight_pulse_hook.lua",
+                        "pulse_timing_hook.lua",
                         "voltage_waveforms.lua",
                     )
                 }
@@ -138,7 +138,7 @@ class DynamicWorldTests(unittest.TestCase):
                     + ");local rf=dofile("
                     + repr(resources["rf_drive.lua"])
                     + ");local p=dofile("
-                    + repr(resources["single_flight_pulse_hook.lua"])
+                    + repr(resources["pulse_timing_hook.lua"])
                     + ");local w=dofile("
                     + repr(resources["voltage_waveforms.lua"])
                     + ");local x=model.new(c,rf,p,w);for _,t in ipairs({0,.25,.75}) do for _,r in ipairs(x.evaluate_at(t)) do print(t,r.instance_id,r.voltage_v) end end"

@@ -42,15 +42,15 @@ def compile_case(obj, members):
 def sample_fixture(context, budget, retention, obj, members, groups):
     """Publish inert, full-domain test samples using the existing SFI fixture publisher."""
     import struct
-    from tests.contracts.test_sfi_scalar_binding import SfiScalarAdmissionTests, SOLUTION
-    from tests.contracts.test_support.sfi_scalar_owner_fixture import publish_fixture
+    from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests, SOLUTION
+    from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
     from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
     from msplatform.backends.simion.standalone_pa_composition import PaHeader
     from msplatform.results.artifacts import open_artifact
     snap=dict(composition_plan=obj.composition_plan,components_resolved=obj.components_resolved,components_source=obj.components_source)
     projection=project_assembly_geometry(snap,outer_box_mm={'min':[-20,-20,-10],'max':[20,20,175]})
-    fixture=SfiScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snap
+    fixture=CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snap
     fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None: publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
     geometry=fixture.make_geometry();keys=sorted((i,g) for i,rows in groups.items() for g in rows)
     values={(i,g):groups[i][g]['polarity']*groups[i][g]['rf_amplitude_v'] for i,g in keys}

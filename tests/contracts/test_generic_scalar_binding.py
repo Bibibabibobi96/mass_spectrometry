@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from tests.contracts import test_static_world_model as toy_fixture
-from tests.contracts import test_sfi_scalar_binding as fixtures
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion.generic_scalar_binding import (
@@ -94,7 +94,7 @@ class GenericScalarTests(unittest.TestCase):
         )
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.fixture = fixtures.SfiScalarAdmissionTests(methodName="runTest")
+        self.fixture = fixtures.CarrierRfPulseScalarAdmissionTests(methodName="runTest")
         self.fixture.root = Path(self.temp.name)
         self.fixture.projection = self.projection
         self.fixture.snapshot = self.snapshot
@@ -357,7 +357,7 @@ class GenericScalarTests(unittest.TestCase):
             config.write_text(render_model_configuration(self.model), encoding="utf8")
             script = r"""
 local dir=arg[1]; local config=dofile(arg[2]);local bindings=BINDINGS
-local model=dofile(dir..'/model_drive.lua');local rf=dofile(dir..'/rf_drive.lua');local pulse=dofile(dir..'/single_flight_pulse_hook.lua');local waves=dofile(dir..'/voltage_waveforms.lua')
+local model=dofile(dir..'/model_drive.lua');local rf=dofile(dir..'/rf_drive.lua');local pulse=dofile(dir..'/pulse_timing_hook.lua');local waves=dofile(dir..'/voltage_waveforms.lua')
 local bad=nil
 simion={early_access=function()end,pas={},experimental={}}
 function simion.pas:open(path)

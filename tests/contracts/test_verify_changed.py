@@ -34,7 +34,7 @@ FROZEN_INPUT_CONTRACT_TESTS = {
         "test_generic_scalar_tracking_managed.py", "test_generic_scalar_tracking_recovery.py",
         "test_generic_scalar_tracking_renamed.py", "test_neutral_sampled_iob.py",
         "test_neutral_sampled_renamed_managed.py", "test_scalar_pa_reinit.py",
-        "test_sfi_scalar_binding.py", "test_simion_tracking_units.py", "test_static_world_model.py",
+        "test_carrier_rf_pulse_scalar_binding.py", "test_simion_tracking_units.py", "test_static_world_model.py",
     )
 } - {"tests/contracts/test_dual_cone_iob.py"} | {
     "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
@@ -50,11 +50,11 @@ def contract_test_path(value: str) -> str:
 class ChangedGateContractTests(unittest.TestCase):
     def test_scalar_windows_select_admission_program_and_owner_consumers(self):
         required = {
-            'tests.contracts.test_sfi_scalar_refinement',
+            'tests.contracts.test_carrier_rf_pulse_scalar_refinement',
             'tests.contracts.test_ip_mr_scalar_windows',
             'tests.contracts.test_ip_mr_tracking_program',
         }
-        for name in ('scalar_sample_binding', 'sfi_scalar_binding', 'ip_mr_scalar_binding',
+        for name in ('scalar_sample_binding', 'carrier_rf_pulse_scalar_binding', 'ip_mr_scalar_binding',
                      'tracking_program', 'rf_tracking_program', 'tracking_execution', 'operations'):
             with self.subTest(path=name):
                 request, _ = self.plan('-ChangedPath', 'src/msplatform/backends/simion/' + name + '.py')

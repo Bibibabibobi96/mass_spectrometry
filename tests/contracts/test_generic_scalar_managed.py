@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_generic_scalar_binding as fixture
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.generic_scalar_binding import admit_linear_samples
 from msplatform.backends.simion.model import RF_PHYSICS

@@ -1719,12 +1719,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:scalar_sample_binding|sfi_scalar_binding|ip_mr_scalar_binding|tracking_program|rf_tracking_program|tracking_execution|operations)\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:scalar_sample_binding|carrier_rf_pulse_scalar_binding|ip_mr_scalar_binding|tracking_program|rf_tracking_program|tracking_execution|operations)\\.py$",
                 "reason": "scalar_refinement_consumer_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_sfi_scalar_refinement.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_refinement.py",
               "tests/contracts/test_ip_mr_scalar_windows.py",
               "tests/contracts/test_ip_mr_tracking_program.py"
             ],
@@ -2109,7 +2109,7 @@
                 "reason": "independent_oa_tracking_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracking_iob|model_drive|single_flight_pulse_hook|voltage_waveforms|rf_tracking)\\.lua$",
+                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracking_iob|model_drive|pulse_timing_hook|voltage_waveforms|rf_tracking)\\.lua$",
                 "reason": "independent_oa_tracking_resources_changed"
               },
               {
@@ -2223,12 +2223,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:sfi_scalar_binding|operations|tracking_(?:execution|units|program|field_observation))\\.py$",
-                "reason": "sfi_scalar_actual_consumer_changed"
+                "regex": "^src/msplatform/backends/simion/(?:carrier_rf_pulse_scalar_binding|operations|tracking_(?:execution|units|program|field_observation))\\.py$",
+                "reason": "carrier_rf_pulse_scalar_actual_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:sfi_scalar_field|scalar_field_adapter)\\.lua$",
-                "reason": "sfi_scalar_runtime_changed"
+                "regex": "^src/msplatform/backends/simion/resources/(?:carrier_rf_pulse_scalar_field|scalar_field_adapter)\\.lua$",
+                "reason": "carrier_rf_pulse_scalar_runtime_changed"
               },
               {
                 "regex": "^src/msplatform/(?:particle_release/authoring\\.py|workflows/native_tracing\\.py|backends/simion/compiler\\.py)$",
@@ -2236,10 +2236,10 @@
               }
             ],
             "modules": [
-              "tests/contracts/test_sfi_scalar_binding.py",
-              "tests/contracts/test_sfi_scalar_runtime.py",
-              "tests/contracts/test_sfi_scalar_sheets.py",
-              "tests/contracts/test_sfi_scalar_tracking.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_binding.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_runtime.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_sheets.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_tracking.py",
               "tests/contracts/test_sfi_recorded_birth_entry.py",
               "tests/contracts/test_public_recorded_birth.py"
             ],
@@ -2360,7 +2360,7 @@
                 "reason": "generic_sampled_source_resolution_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracking|single_flight_pulse_hook|voltage_waveforms|iob_core|build_tracking_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
+                "regex": "^src/msplatform/backends/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracking|pulse_timing_hook|voltage_waveforms|iob_core|build_tracking_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
                 "reason": "generic_sampled_runtime_changed"
               },
               {
@@ -2380,7 +2380,7 @@
                 "reason": "canonical_rf_assembly_request_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracking|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracking_managed|generic_scalar_tracking_renamed|generic_scalar_tracking_recovery|generic_scalar_derived_tracking_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|sfi_scalar_binding|static_world_model|dual_cone_iob)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|sfi_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracking_fixture))\\.py$",
+                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracking|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracking_managed|generic_scalar_tracking_renamed|generic_scalar_tracking_recovery|generic_scalar_derived_tracking_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model|dual_cone_iob)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracking_fixture))\\.py$",
                 "reason": "generic_sampled_fixture_or_consumer_changed"
               }
             ],
@@ -2397,7 +2397,7 @@
               "tests/contracts/test_simion_tracking_units.py",
               "tests/contracts/test_generic_scalar_derived_tracking_managed.py",
               "tests/contracts/test_neutral_sampled_iob.py",
-              "tests/contracts/test_sfi_scalar_binding.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_binding.py",
               "tests/contracts/test_static_world_model.py",
               "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py"
             ],
@@ -2672,11 +2672,11 @@
           "test_scalar_pa_reinit": 0.043689,
           "test_scientific_core_boundaries": 10.447943,
           "test_sfi_recorded_birth_entry": 303.775984,
-          "test_sfi_scalar_binding": 9.163098,
-          "test_sfi_scalar_refinement": 54.983852,
-          "test_sfi_scalar_runtime": 0.012883,
-          "test_sfi_scalar_sheets": 0.103668,
-          "test_sfi_scalar_tracking": 51.03036,
+          "test_carrier_rf_pulse_scalar_binding": 9.163098,
+          "test_carrier_rf_pulse_scalar_refinement": 54.983852,
+          "test_carrier_rf_pulse_scalar_runtime": 0.012883,
+          "test_carrier_rf_pulse_scalar_sheets": 0.103668,
+          "test_carrier_rf_pulse_scalar_tracking": 51.03036,
           "test_shape_query": 0.509799,
           "test_simion_birth_admission": 0.569099,
           "test_simion_field_guards": 2.376303,

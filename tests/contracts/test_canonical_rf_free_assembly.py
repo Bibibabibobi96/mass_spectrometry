@@ -64,7 +64,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
         from unittest.mock import patch
         from tests.contracts.test_support.canonical_rf_fixture import sample_fixture
         from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
-        from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context, retained_owner_directory
+        from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, retained_owner_directory
         from tests.contracts.test_simion_rf_tracking import rf_tracking_case
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
         from msplatform.backends.simion import operations

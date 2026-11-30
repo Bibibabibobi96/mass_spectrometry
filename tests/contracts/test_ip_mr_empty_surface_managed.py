@@ -3,7 +3,7 @@ import copy,json,os,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from tests.contracts import test_ip_mr_model as fixture
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_IP_PHYSICS
 from msplatform.backends.simion.native_plans import plan_geometry_build

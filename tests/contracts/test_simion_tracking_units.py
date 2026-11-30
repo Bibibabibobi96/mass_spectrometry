@@ -109,7 +109,7 @@ class TrackingUnitPlanTests(unittest.TestCase):
                 # SFI retains its separate existing composer identity.
                 names.clear();plan['flight']['tracking_kind']='independent_rf'
                 tracking_units.tracking_applicability(plan)
-                self.assertIn('sfi_scalar_field.lua',names)
+                self.assertIn('carrier_rf_pulse_scalar_field.lua',names)
                 self.assertNotIn('generic_scalar_field.lua',names)
 
     def test_recovery_rejects_same_directory_sidecar_before_reading_manifest(self):

@@ -25,7 +25,7 @@ class RfIpProgramTests(unittest.TestCase):
         # RF-IP has no downstream TOF detector; retain its original observation scope.
         plan['observations']={'plane_observations':[]}
         plan['flight']['tracking_kind']='rf_ip';plan['flight']['grouped']=0
-        names=('rf_drive.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua','model_drive.lua','native_drive.lua',
+        names=('rf_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua','model_drive.lua','native_drive.lua',
                'rf_tracking.lua','rf_ip_gas_selection.lua','collision_hs1_gas.lua','rf_ip_tracking_hs1.lua')
         resources={name:(RES/name).read_text(encoding='utf-8') for name in names}
         record={'path':str((ROOT/'inert.pa0').resolve()),'bytes':1,'sha256':'A'*64}

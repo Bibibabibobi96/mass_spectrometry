@@ -443,8 +443,8 @@ class TrackingExecutionPlanTests(unittest.TestCase):
         numerical.pop('downstream_convergence_v')
         design=plan_solve_fields(self.model,numerics=numerical)['field_design']
         domains=[row['domain_id'] for row in design['domains']]
-        names=dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='single_flight_pulse_hook.lua',
-            frontend_hook_source='single_flight_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
+        names=dict(analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='pulse_timing_hook.lua',
+            frontend_hook_source='rf_oatof_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',voltage_waveforms_source='voltage_waveforms.lua')
         sources={key:native_resource_path(value).read_text(encoding='utf-8') for key,value in names.items()}
         sources['native_path_source']=resource_path('native_run_path.lua').read_text(encoding='utf-8')
         with tempfile.TemporaryDirectory() as directory:
@@ -738,8 +738,8 @@ class PublicObservationTests(unittest.TestCase):
         numerical.pop('downstream_convergence_v')
         design = plan_solve_fields(self.case.model, numerics=numerical)['field_design']
         domains = [row['domain_id'] for row in design['domains']]
-        names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='single_flight_pulse_hook.lua',
-                     frontend_hook_source='single_flight_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
+        names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='pulse_timing_hook.lua',
+                     frontend_hook_source='rf_oatof_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
                      voltage_waveforms_source='voltage_waveforms.lua')
         sources = {key:native_resource_path(value).read_text(encoding='utf-8') for key,value in names.items()}
         sources['native_path_source'] = resource_path('native_run_path.lua').read_text(encoding='utf-8')
@@ -781,8 +781,8 @@ class PublicObservationTests(unittest.TestCase):
         numerical.pop('downstream_convergence_v')
         design = plan_solve_fields(self.case.model, numerics=numerical)['field_design']
         domains = [row['domain_id'] for row in design['domains']]
-        names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='single_flight_pulse_hook.lua',
-                     frontend_hook_source='single_flight_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
+        names = dict(analyzer_component_source='oatof_analyzer_component.lua', pulse_hook_source='pulse_timing_hook.lua',
+                     frontend_hook_source='rf_oatof_frontend_hook.lua', rf_drive_kernel_source='rf_drive.lua',
                      voltage_waveforms_source='voltage_waveforms.lua')
         sources = {key:native_resource_path(value).read_text(encoding='utf-8') for key,value in names.items()}
         sources['native_path_source'] = resource_path('native_run_path.lua').read_text(encoding='utf-8')

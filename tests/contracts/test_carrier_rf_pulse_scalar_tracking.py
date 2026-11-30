@@ -6,13 +6,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from tests.contracts import test_sfi_scalar_binding as fixture
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixture
 from msplatform.backends.simion import tracking_execution, tracking_program, tracking_units
 
 
-class SfiScalarTrackingTests(unittest.TestCase):
+class CarrierRfPulseScalarTrackingTests(unittest.TestCase):
     def setUp(self):
-        self.basis_case = fixture.SfiScalarAdmissionTests(methodName='runTest')
+        self.basis_case = fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest')
         self.basis_case.setUp()
         self.addCleanup(self.basis_case.doCleanups)
 

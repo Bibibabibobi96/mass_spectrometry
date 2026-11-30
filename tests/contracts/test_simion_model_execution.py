@@ -446,7 +446,7 @@ class ModelExecutionTests(unittest.TestCase):
                     path.write_bytes(Path(row['source_record']['path']).read_bytes())
                 frozen = case/'run/inputs/native_sources'
                 frozen.mkdir()
-                for name in ('model_drive.lua', 'rf_drive.lua', 'single_flight_pulse_hook.lua', 'voltage_waveforms.lua'):
+                for name in ('model_drive.lua', 'rf_drive.lua', 'pulse_timing_hook.lua', 'voltage_waveforms.lua'):
                     (frozen/name).write_bytes(native_resource_path(name).read_bytes())
                 (case/'run/results').mkdir(exist_ok=True)
                 spec = case/'run/inputs/geometry_iob.lua'

@@ -146,7 +146,7 @@ class DualConeIobTests(unittest.TestCase):
                         configuration=str(configuration),
                         consumer=str(native_resource_path("model_drive.lua")),
                         rf_drive=str(native_resource_path("rf_drive.lua")),
-                        pulse_hook=str(native_resource_path("single_flight_pulse_hook.lua")),
+                        pulse_hook=str(native_resource_path("pulse_timing_hook.lua")),
                         waveforms=str(native_resource_path("voltage_waveforms.lua")),
                         report=str(root / "model_readback.txt"),
                     )

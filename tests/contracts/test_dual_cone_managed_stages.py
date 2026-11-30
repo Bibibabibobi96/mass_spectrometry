@@ -496,7 +496,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             values = native_request()
             selected = model(amplitude=123)
             (root / "model_drive_configuration.lua").write_text(render_model_stage_configuration(selected))
-            for name in ("model_drive.lua", "rf_drive.lua", "single_flight_pulse_hook.lua", "voltage_waveforms.lua"):
+            for name in ("model_drive.lua", "rf_drive.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua"):
                 (root / name).write_bytes(native_resource_path(name).read_bytes())
             (root / "simion_rf_drive.lua").write_bytes(native_resource_path("rf_drive.lua").read_bytes())
             config = root / "run_config.lua"

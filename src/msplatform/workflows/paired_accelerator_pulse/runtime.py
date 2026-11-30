@@ -97,7 +97,7 @@ print('PAIRED_ACCELERATOR_PULSE_IOB_'..mode:upper()..'=PASS INSTANCES=1 FLY=Fals
 def _program(config: dict, particle_ids: list[int], source_time: float, code_root: Path) -> str:
     components = {
         "pulse_math": code_root / "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
-        "pulse_hook": code_root / "src/msplatform/backends/simion/resources/single_flight_pulse_hook.lua",
+        "pulse_hook": code_root / "src/msplatform/backends/simion/resources/pulse_timing_hook.lua",
         "oa_adapter": code_root / "src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua",
     }
     embedded = "\n".join(f"local {name}=(function()\n{path.read_text(encoding='utf-8')}\nend)()"
@@ -623,7 +623,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
     code={name:_fingerprint(file_record(code_root/name)) for name in (
         "src/msplatform/workflows/paired_accelerator_pulse/runtime.py","src/msplatform/backends/simion/source.py",
         "src/msplatform/results/single_reflection_source.py",
-        "src/msplatform/backends/simion/resources/single_flight_pulse_hook.lua","src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+        "src/msplatform/backends/simion/resources/pulse_timing_hook.lua","src/msplatform/backends/simion/resources/voltage_waveforms.lua",
         "src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua")}
     request=dict(solver="SIMION",field_kind="electrostatic",independent_particles=True,
                  particle_count=plan["particle_count"],trajectory_quality=plan["numerics"]["simion_trajectory_quality"],

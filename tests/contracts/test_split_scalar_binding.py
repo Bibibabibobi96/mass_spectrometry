@@ -16,14 +16,14 @@ from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.recipes import load_recipe
 from msplatform.results.artifacts import open_artifact
-from tests.contracts import test_sfi_scalar_binding as fixtures
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
 
 
 class SplitScalarBindingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.helper = fixtures.SfiScalarAdmissionTests()
+        self.helper = fixtures.CarrierRfPulseScalarAdmissionTests()
         self.helper.root = Path(self.tmp.name)
         root = Path(__file__).resolve().parents[2] / "src/msplatform/examples"
         result = load_recipe(root / "oa_split_tof_native_small_v1.toml").to_dict()

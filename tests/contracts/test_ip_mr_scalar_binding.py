@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from tests.contracts import test_ip_mr_model as model_fixture
-from tests.contracts import test_sfi_scalar_binding as scalar_fixture
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from msplatform.assembly.factory import assemble
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
@@ -33,7 +33,7 @@ class IpMrScalarAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         # Reuse the existing real manifest publisher and report fixture without inheriting its test class.
-        self.fixture=scalar_fixture.SfiScalarAdmissionTests(methodName='runTest')
+        self.fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest')
         self.fixture.root=Path(self.temp.name);self.fixture.projection=self.projection;self.fixture.snapshot=self.snapshot
         self.geometry_ref=self.fixture.make_geometry()
         self.requests={'carrier':self.plan['carrier']}

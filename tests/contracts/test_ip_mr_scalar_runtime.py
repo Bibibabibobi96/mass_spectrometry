@@ -97,7 +97,7 @@ local noid=binding('legacy');noid.mask_identity=nil;adapter(noid);assert(masks==
 local resources=arg[1]
 local model=assert(loadfile(resources..'/model_drive.lua'))()
 local rf=assert(loadfile(resources..'/rf_drive.lua'))()
-local pulse=assert(loadfile(resources..'/single_flight_pulse_hook.lua'))()
+local pulse=assert(loadfile(resources..'/pulse_timing_hook.lua'))()
 local waveforms=assert(loadfile(resources..'/voltage_waveforms.lua'))()
 local native=assert(loadfile(resources..'/native_drive.lua'))
 local composer=assert(loadfile(arg[2]))()

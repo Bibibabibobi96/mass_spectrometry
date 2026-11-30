@@ -270,7 +270,7 @@ def _render_run_config(
                 else [
                     f"  model_configuration={_lua_string(solver / 'model_drive_configuration.lua')},",
                     f"  model_consumer={_lua_string(solver / 'model_drive.lua')},",
-                    f"  pulse_hook={_lua_string(solver / 'single_flight_pulse_hook.lua')},",
+                    f"  pulse_hook={_lua_string(solver / 'pulse_timing_hook.lua')},",
                     f"  waveforms={_lua_string(solver / 'voltage_waveforms.lua')},",
                 ]
             ),
@@ -628,7 +628,7 @@ def prepare_transport(
         configuration = solver / "model_drive_configuration.lua"
         configuration.write_text(render_model_stage_configuration(model_projection), encoding="utf-8")
         inputs["model_drive_configuration"] = {"path": str(configuration), "sha256": file_sha256(configuration)}
-        for name in ("model_drive.lua", "single_flight_pulse_hook.lua", "voltage_waveforms.lua"):
+        for name in ("model_drive.lua", "pulse_timing_hook.lua", "voltage_waveforms.lua"):
             inputs["model_resource_" + name] = freeze_file(native_resource_path(name), solver / name)
     if mode == "c0_gem_smoke":
         source = science["ion"]

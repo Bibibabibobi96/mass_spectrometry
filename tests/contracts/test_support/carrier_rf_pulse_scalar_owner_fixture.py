@@ -39,7 +39,7 @@ def retained_owner_directory():
             if record.get("status") != "success" or record.get("exception") is not None or not isinstance(record.get("writer_completion"), dict):
                 raise ValueError("fixture writer completion is not confirmed")
     except BaseException:
-        print("RETAINED_SFI_OWNER_FIXTURE", root, flush=True)
+        print("RETAINED_CARRIER_RF_PULSE_SCALAR_OWNER_FIXTURE", root, flush=True)
         raise
     else:
         shutil.rmtree(root)
@@ -163,9 +163,9 @@ def publish_fixture(context, budget, retention, *, name, kind, data, metadata, i
 
 def registered_scalar_fixture(context, budget, retention):
     """Reuse the canonical admission fixture but give each producer a real owner."""
-    from tests.contracts.test_sfi_scalar_binding import SfiScalarAdmissionTests
+    from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests
 
-    class Registered(SfiScalarAdmissionTests):
+    class Registered(CarrierRfPulseScalarAdmissionTests):
         def publish(self, name, kind, data, metadata, inputs=None, linked=None):
             return publish_fixture(
                 context,

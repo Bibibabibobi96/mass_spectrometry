@@ -330,9 +330,9 @@ end
                 for index,name in ((1,"flight_tube"),(2,"reflectron"),(4,"detector"))])
         self.sources = dict(
             analyzer_component_source=native_resource_path("oatof_analyzer_component.lua").read_bytes().decode("utf-8-sig"),
-            pulse_hook_source=native_resource_path("single_flight_pulse_hook.lua").read_bytes().decode("utf-8-sig"),
+            pulse_hook_source=native_resource_path("pulse_timing_hook.lua").read_bytes().decode("utf-8-sig"),
             voltage_waveforms_source=native_resource_path("voltage_waveforms.lua").read_bytes().decode("utf-8-sig"),
-            frontend_hook_source=native_resource_path("single_flight_frontend_hook.lua").read_bytes().decode("utf-8-sig"),
+            frontend_hook_source=native_resource_path("rf_oatof_frontend_hook.lua").read_bytes().decode("utf-8-sig"),
             rf_drive_kernel_source=native_resource_path("rf_drive.lua").read_bytes().decode("utf-8-sig"))
     def test_current_model_less_program_rejects_missing_physical_detector(self):
         geometry = copy.deepcopy(self.geometry)
@@ -541,7 +541,7 @@ assert(not pcall(hook.cap_timestep_at,0,-1),'negative native step accepted')
 print('INJECTED_PUBLIC_EDGE_CAP=PASS')
 """, encoding='utf-8', newline='\n')
         result = subprocess.run([str(LUA),str(script),str(ROOT/'src/msplatform/backends/simion/resources/voltage_waveforms.lua'),
-            str(ROOT/'src/msplatform/backends/simion/resources/single_flight_pulse_hook.lua')], cwd=self.root,
+            str(ROOT/'src/msplatform/backends/simion/resources/pulse_timing_hook.lua')], cwd=self.root,
             capture_output=True, text=True, timeout=20, check=False)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('INJECTED_PUBLIC_EDGE_CAP=PASS',result.stdout)

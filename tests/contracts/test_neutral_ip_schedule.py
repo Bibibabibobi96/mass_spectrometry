@@ -78,7 +78,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         import ast,subprocess,tempfile
         from msplatform.backends.simion.rf_tracking_program import render_rf_controls
         from msplatform.backends.simion.resources import native_resource_path
-        names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','single_flight_pulse_hook.lua','voltage_waveforms.lua','native_drive.lua')
+        names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
         resources={n:native_resource_path(n).read_text(encoding='utf8') for n in names}
         items={};weights={}
         for name,item in samples.items():

@@ -158,7 +158,7 @@ def _sourcefree_model(session, *, geometry, raw_records, sources, model, limits,
             configuration=str(configuration),
             consumer=str(sources["model_drive.lua"]),
             rf_drive=str(sources["rf_drive.lua"]),
-            pulse_hook=str(sources["single_flight_pulse_hook.lua"]),
+            pulse_hook=str(sources["pulse_timing_hook.lua"]),
             waveforms=str(sources["voltage_waveforms.lua"]),
             report=str(readback),
         )

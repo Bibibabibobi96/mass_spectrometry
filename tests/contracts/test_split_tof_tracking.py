@@ -139,8 +139,8 @@ class SplitTofTrackingTests(unittest.TestCase):
                 family = [record(role+s) for s in ('.pa#','.pa0','.pa1','.pa-surf')] if role != 'reflectron' else []
                 downstream[role] = dict(carrier_record=family[1] if family else record(role+'.pa'), family_records=family)
             sources = {key:native_resource_path(name).read_text(encoding='utf8') for key,name in dict(
-                analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='single_flight_pulse_hook.lua',
-                frontend_hook_source='single_flight_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',
+                analyzer_component_source='oatof_analyzer_component.lua',pulse_hook_source='pulse_timing_hook.lua',
+                frontend_hook_source='rf_oatof_frontend_hook.lua',rf_drive_kernel_source='rf_drive.lua',
                 voltage_waveforms_source='voltage_waveforms.lua',scalar_adapter_source='scalar_field_adapter.lua',
                 scalar_composer_source='split_scalar_field.lua').items()}
             sources['native_path_source'] = resource_path('native_run_path.lua').read_text(encoding='utf8')

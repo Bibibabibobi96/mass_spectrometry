@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_static_world_model as static_fixture
 from tests.contracts.test_simion_rf_tracking import rf_tracking_case
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.native_plans import plan_geometry_build

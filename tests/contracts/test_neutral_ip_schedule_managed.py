@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from tests.contracts import test_neutral_ip_primitives as ip_fixture
 from tests.contracts.test_ip_mr_tracking_producer_admission import retained_on_failure
-from tests.contracts import test_sfi_scalar_binding as scalar_fixture
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context, publish_fixture
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
@@ -49,7 +49,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
    from msplatform.storage import ArtifactStore
    store=ArtifactStore(Path(directory)/'store')
    with standalone_native_store(store,task_key='neutral-ip-inert-chain',budget=2*1024**3):
-    fixture=scalar_fixture.SfiScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
+    fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
     fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
     geometry=fixture.make_geometry();samples={};window_samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
     prepared=fixture.publish('ip-prepared','prepared_model',dict(geometry_manifest=Path(geometry['manifest']['path']).read_bytes()),dict(backend='comsol',scope='assembly_electrostatic_unsolved',geometry_source_reference=geometry))

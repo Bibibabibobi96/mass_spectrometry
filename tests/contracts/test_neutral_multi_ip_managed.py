@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from tests.contracts import test_neutral_ip_primitives as ip_fixture
 from tests.contracts.test_ip_mr_tracking_producer_admission import retained_on_failure
-from tests.contracts import test_sfi_scalar_binding as scalar_fixture
-from tests.contracts.test_support.sfi_scalar_owner_fixture import make_context, publish_fixture
+from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
+from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
@@ -62,7 +62,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
    from msplatform.storage import ArtifactStore
    store=ArtifactStore(Path(directory)/'store')
    with standalone_native_store(store,task_key='neutral-multi-ip-fixture',budget=2*1024**3):
-    fixture=scalar_fixture.SfiScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
+    fixture=scalar_fixture.CarrierRfPulseScalarAdmissionTests(methodName='runTest');fixture.projection=projection;fixture.snapshot=snapshot
     fixture.publish=lambda name,kind,data,metadata,inputs=None,linked=None:publish_fixture(context,budget,retention,name=name,kind=kind,data=data,metadata=metadata,inputs=inputs,linked=linked)
     geometry=fixture.make_geometry();samples={};operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
     grid=dict(frame_id=frame,origin_mm=[-12.,-400.,-9.],pitch_mm=[10.,100.,6.],dimensions=[5,5,5],block_points=125,study_tag='std1',solution_tag='sol1',dataset_tag='dset1',point_count=125,maximum_mm=[28.,0.,15.],coordinate_sanity_mm=1e-6)

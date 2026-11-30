@@ -43,7 +43,7 @@ def _group_vectors(drive: Mapping[str, Any]) -> tuple[dict[str, dict[tuple[str, 
     return vectors, dict(frequency_hz=frequency, phase_rad=phase, waveform=waveform)
 
 
-def resolve_sfi_scalar_basis(*, model: Any, geometry: Mapping[str, Any], field_design: Mapping[str, Any],
+def resolve_carrier_rf_pulse_scalar_basis(*, model: Any, geometry: Mapping[str, Any], field_design: Mapping[str, Any],
                              flight: Mapping[str, Any], geometry_artifact: Mapping[str, Any] | OpenedArtifact,
                              samples: Mapping[str, Mapping[str, Any] | OpenedArtifact],
                              refinement_windows: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
@@ -94,7 +94,7 @@ def resolve_sfi_scalar_basis(*, model: Any, geometry: Mapping[str, Any], field_d
             if shared_request is not None and shared_request != other: raise ValueError('scalar BVP operator or mesh differs')
             shared_request = other
         bindings[name] = verify_scalar_sample(samples[name], projection, check_workpoint=check_workpoint, allow_partial_sheets=True)
-    attach_refinement_windows(bindings, refinement_windows, admit_level=lambda level: resolve_sfi_scalar_basis(
+    attach_refinement_windows(bindings, refinement_windows, admit_level=lambda level: resolve_carrier_rf_pulse_scalar_basis(
         model=model, geometry=geometry, field_design=field_design, flight=flight,
         geometry_artifact=geometry_artifact, samples=level))
     return dict(model_identity_sha256=document['model_identity_sha256'], clock=copy.deepcopy(document['drive']['clock']),

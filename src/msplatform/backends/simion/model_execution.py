@@ -28,7 +28,7 @@ from .resources import native_resource_path
 
 
 MODEL_RESOURCES = ('build_model_iob.lua', 'iob_core.lua', 'model_drive.lua', 'rf_drive.lua',
-                   'single_flight_pulse_hook.lua', 'voltage_waveforms.lua')
+                   'pulse_timing_hook.lua', 'voltage_waveforms.lua')
 
 
 def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
