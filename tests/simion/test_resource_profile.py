@@ -7,10 +7,13 @@ from pathlib import Path
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.resource_profile import (
+    PROFILE_FILENAME,
     discover_case_resource_profiles,
     discover_resource_profiles,
+    discover_store_resource_profiles,
     publish_resource_profile,
 )
+from msplatform.storage import ArtifactStore
 
 
 class ResourceProfileTests(unittest.TestCase):
@@ -39,6 +42,14 @@ class ResourceProfileTests(unittest.TestCase):
         }
         (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         return run
+
+    def write_store_run(self, store: ArtifactStore, name: str = "run", *,
+                        registered_name: str | None = None) -> tuple[str, Path]:
+        with store.inplace_asset("native_stage", "test:" + name,
+                                 run_id=registered_name or name) as (asset_id, asset, _claim, seal):
+            run = self.write_bootstrap_run(asset / "runs", name)
+            seal()
+        return asset_id, run
 
     def test_publish_and_discover_completed_single_process_bootstrap(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -241,13 +252,50 @@ class ResourceProfileTests(unittest.TestCase):
             summary.write_text("{}", encoding="utf-8")
             self.assertEqual(discover_case_resource_profiles(root), [])
 
-    def test_cli_discovers_only_verified_profiles(self) -> None:
+    def test_store_discovery_uses_only_registered_native_run_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            _asset, valid = self.write_store_run(store, "valid")
+            self.write_store_run(store, "different", registered_name="wrong-run")
+            _asset, missing = self.write_store_run(store, "missing")
+            (missing / "run_manifest.json").unlink()
+            _asset, tampered = self.write_store_run(store, "tampered")
+            profile_path = tampered / "results" / PROFILE_FILENAME
+            profile = json.loads(profile_path.read_text(encoding="utf-8"))
+            profile["per_batch_peak_working_set_bytes"] = 1
+            profile_path.write_text(json.dumps(profile), encoding="utf-8")
+            cross_id, _cross_run = self.write_store_run(store, "cross")
+            foreign = ArtifactStore(root / "foreign")
+            _foreign_id, foreign_run = self.write_store_run(foreign, "foreign-run")
+            with store._db() as db:
+                db.execute("UPDATE assets SET path=? WHERE id=?",
+                           (str(foreign_run.parent.parent), cross_id))
+            profiles = discover_store_resource_profiles(store)
+            self.assertEqual([profile["source"]["run_id"] for profile in profiles], ["valid"])
+            self.assertEqual(discover_store_resource_profiles(foreign),
+                             [json.loads((foreign_run / "results" / PROFILE_FILENAME).read_text(encoding="utf-8"))])
+
+    def test_cli_retains_explicit_runs_root_for_other_workflows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_bootstrap_run(root)
             output = root / "profiles.json"
             result = subprocess.run(
                 [sys.executable, "-m", "msplatform.execution.resource_profile", "discover", "--runs-root", str(root), "--output", str(output)],
+                cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(json.loads(output.read_text(encoding="utf-8"))), 1)
+
+    def test_cli_discovers_only_verified_store_profiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = ArtifactStore(root / "store")
+            self.write_store_run(store)
+            output = root / "profiles.json"
+            result = subprocess.run(
+                [sys.executable, "-m", "msplatform.execution.resource_profile", "discover", "--store-root", str(store.root), "--output", str(output)],
                 cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)

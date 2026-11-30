@@ -479,7 +479,7 @@ try{
       TrajectoryProfileId='trajectory_profile_id';TrajectoryStepScale='trajectory_step_scale';AcceleratorSourceYOffsetMm='accelerator_source_y_offset_mm'
       NativeRuntimeCheckpoint='native_runtime_checkpoint';RetainGuiWorkbench='retain_gui_workbench'
     }
-    $request=[ordered]@{run_id=$cohortRunId;repository_root=$workspaceRoot;legacy_artifact_root=$artifactWorkspaceRoot}
+    $request=[ordered]@{run_id=$cohortRunId;repository_root=$workspaceRoot}
     foreach($entry in $optionMap.GetEnumerator()){
       if(-not$cohortArguments.Contains($entry.Key)){continue}
       $value=$cohortArguments[$entry.Key]

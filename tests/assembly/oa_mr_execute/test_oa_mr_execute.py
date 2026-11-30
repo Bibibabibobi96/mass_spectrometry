@@ -661,7 +661,7 @@ foreach($record in @($first,$second)){
             workspace.mkdir()
             python = selected_python(root, package_root)
             request = dict(run_id="20261128_120000__test__simion__oa-mr-external",
-                repository_root=str(root / "author"), legacy_artifact_root=str(root / "legacy"),
+                repository_root=str(root / "author"),
                 accelerator_component_contract_path=str(root / "oa.json"),
                 accelerator_geometry_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm",
                 geometry_review_run_path=str(root / "geometry"),
@@ -1176,6 +1176,12 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(json.loads(target.read_text(encoding="utf-8-sig")), value)
+
+    def test_bunch_profiles_use_only_the_current_artifact_store(self):
+        self.assertIn("MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT", self.source)
+        self.assertIn("'--store-root',$artifactStoreRoot", self.source)
+        self.assertNotIn("MASS_SPECTROMETRY_OA_MR_LEGACY_ARTIFACT_ROOT", self.source)
+        self.assertNotIn("'--runs-root'", self.source)
 
     def test_no_legacy_five_region_public_inputs_remain(self):
         for name in ("LocalWorkbenchRunPath", "LocalResponseFamilyRunPath",

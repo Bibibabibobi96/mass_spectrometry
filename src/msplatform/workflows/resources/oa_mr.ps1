@@ -232,9 +232,8 @@ $packageRootText=& $python -I -B -c 'import sys;from pathlib import Path;sys.pat
 if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
 $selectedPackageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
 if(-not[string]::Equals($selectedPackageRoot,[IO.Path]::GetFullPath($packageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
-$artifactRoot=[string]$env:MASS_SPECTROMETRY_OA_MR_LEGACY_ARTIFACT_ROOT
-if(-not[IO.Path]::IsPathFullyQualified($artifactRoot)){throw 'OA-MR requires its explicit legacy artifact discovery root.'}
-$projectArtifacts=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind assembly -OwnerId $projectId -Python $python
+$artifactStoreRoot=[string]$env:MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT
+if(-not[IO.Path]::IsPathFullyQualified($artifactStoreRoot)){throw 'OA-MR requires its explicit ArtifactStore root.'}
 $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 $simion=if($SimionExe){[IO.Path]::GetFullPath($SimionExe)}else{Join-Path $env:ProgramFiles 'SIMION-2020\simion.exe'}
@@ -626,7 +625,7 @@ try{
     $runtimeDispatchPlanPath=Join-Path $resultDir 'simion_repository_dispatch_plan.json'
     $batchPlanPath=Join-Path $resultDir 'simion_execution_batch_plan.json'
     $batchResourceUsagePath=Join-Path $logDir 'simion_batch_resource_usage.json'
-    Invoke-ProjectPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',(Join-Path $projectArtifacts 'runs'),'--output',$resourceProfilesPath)
+    Invoke-ProjectPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--store-root',$artifactStoreRoot,'--output',$resourceProfilesPath)
     Write-RunJson -Path $dispatchRequestPath -Depth 10 -Value ([ordered]@{
       solver='SIMION';field_kind='electrostatic';particle_count=[int]$trial.source_particle_count;independent_particles=$true
       frontend_grid_profile_id=$(if($staticFieldRequested){if($staticFieldMode-eq'native_static_pa'){'mrtof_native_static_pa_four_collision_instances'}else{'mrtof_static_comsol_four_collision_instances'}}else{'mrtof_native_corridor_four_instance__bank_'+[string]$nativeBankCache.generation_sha256})

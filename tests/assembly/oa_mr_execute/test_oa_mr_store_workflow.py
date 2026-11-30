@@ -49,7 +49,6 @@ if($env:INERT_FAILURE){exit 7}
         contract.write_text('{"simion": {}}', encoding="utf-8")
         self.request_path = self.root / "request.json"
         self.request = dict(run_id=RUN_ID, repository_root=str(self.root / "author"),
-            legacy_artifact_root=str(self.root / "legacy"),
             accelerator_component_contract_path=str(self.root / "oa.json"),
             accelerator_geometry_profile_id="closed_two_zone_compact_mr_axial_r3_gap1_4mm",
             geometry_review_run_path=str(self.root / "geometry"),
@@ -74,6 +73,8 @@ if($env:INERT_FAILURE){exit 7}
             if tamper_request:
                 self.request_path.write_text(json.dumps(dict(self.request, prism1_voltage_v=191.0)), encoding="utf-8")
             environment = dict(kwargs.get("environment", {}))
+            self.assertEqual(environment["MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT"], str(self.store.root))
+            self.assertNotIn("MASS_SPECTROMETRY_OA_MR_LEGACY_ARTIFACT_ROOT", environment)
             if failure:
                 environment["INERT_FAILURE"] = "1"
             return real_run(session, operation_id, **dict(kwargs, arguments=arguments, environment=environment))
@@ -172,8 +173,9 @@ if($env:INERT_FAILURE){exit 7}
             self.invoke()
         self.assertEqual(self.calls, 0)
 
-    def test_legacy_owner_parameters_are_not_a_compatibility_entry(self) -> None:
-        for name in ("CapacityWorkflowSession", "NativeCorridorRuntimeSession", "ResumeFinalization"):
+    def test_retired_owner_parameters_are_not_a_compatibility_entry(self) -> None:
+        for name in ("CapacityWorkflowSession", "NativeCorridorRuntimeSession", "ResumeFinalization",
+                     "legacy_artifact_root"):
             with self.subTest(name=name):
                 self.request[name] = {} if name != "ResumeFinalization" else True
                 self.request_path.write_text(json.dumps(self.request), encoding="utf-8")

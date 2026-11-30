@@ -571,7 +571,7 @@ function Invoke-OaMrStoreTrial {
     TrajectoryProfileId='trajectory_profile_id';TrajectoryStepScale='trajectory_step_scale';AcceleratorSourceYOffsetMm='accelerator_source_y_offset_mm'
     AcceleratorYAnchorMm='accelerator_y_anchor_mm';NativeRuntimeCheckpoint='native_runtime_checkpoint';InheritedHostResourceLease='inherited_host_resource_lease';RetainGuiWorkbench='retain_gui_workbench'
   }
-  $request=[ordered]@{run_id=[string]$Arguments.RunId;repository_root=$repoRoot;legacy_artifact_root=$artifactWorkspaceRoot}
+  $request=[ordered]@{run_id=[string]$Arguments.RunId;repository_root=$repoRoot}
   foreach($entry in $optionMap.GetEnumerator()){
     if(-not$Arguments.Contains($entry.Key)){continue}
     $value=$Arguments[$entry.Key]

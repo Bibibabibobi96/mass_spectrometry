@@ -210,6 +210,39 @@ def discover_resource_profiles(runs_root: Path) -> list[dict[str, Any]]:
     return profiles
 
 
+def discover_store_resource_profiles(artifact_store: Any) -> list[dict[str, Any]]:
+    """Return verified profiles only from native runs registered in this Store."""
+    with artifact_store._db() as db:
+        table = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_run_ids'"
+        ).fetchone()
+        rows = [] if table is None else db.execute(
+            """SELECT n.run_id,n.asset_id,a.path FROM native_run_ids n
+               JOIN assets a ON a.id=n.asset_id WHERE a.state='ready' ORDER BY n.run_id"""
+        ).fetchall()
+    native_root = (artifact_store.root / "assets" / "native_stage").resolve()
+    profiles = []
+    for run_id, asset_id, stored_path in rows:
+        if not all(isinstance(value, str) and value for value in (run_id, asset_id, stored_path)):
+            continue
+        relative = Path(stored_path)
+        if relative.is_absolute():
+            continue
+        asset_dir = (artifact_store.root / relative).resolve()
+        try:
+            asset_dir.relative_to(native_root)
+            run_dir = (asset_dir / "runs" / run_id).resolve()
+            run_dir.relative_to(asset_dir / "runs")
+        except ValueError:
+            continue
+        if asset_dir.name != asset_id or run_dir.parent.name != "runs":
+            continue
+        profile = _profile_from_verified_run(run_dir)
+        if profile is not None and profile["source"]["run_id"] == run_id:
+            profiles.append(profile)
+    return profiles
+
+
 def _profiles_from_manifest_summary(run_dir: Path) -> list[dict[str, Any]]:
     """Read case profiles only from a successful manifest-covered summary."""
     manifest_path = run_dir / "run_manifest.json"
@@ -285,7 +318,9 @@ def main() -> int:
     publish.add_argument("--dispatch-plan-relative-path", default="inputs/simion_repository_dispatch_plan.json")
     publish.add_argument("--output", type=Path, required=True)
     discover = subparsers.add_parser("discover")
-    discover.add_argument("--runs-root", type=Path, required=True)
+    source = discover.add_mutually_exclusive_group(required=True)
+    source.add_argument("--runs-root", type=Path)
+    source.add_argument("--store-root", type=Path)
     discover.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "publish":
@@ -297,7 +332,11 @@ def main() -> int:
         )
         message = "SIMION_RESOURCE_PROFILE=PASS"
     else:
-        document = discover_resource_profiles(args.runs_root)
+        if args.store_root is not None:
+            from msplatform.storage import ArtifactStore
+            document = discover_store_resource_profiles(ArtifactStore(args.store_root))
+        else:
+            document = discover_resource_profiles(args.runs_root)
         message = f"SIMION_RESOURCE_PROFILES=PASS COUNT={len(document)}"
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")

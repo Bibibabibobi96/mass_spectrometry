@@ -3653,6 +3653,23 @@
           {
             "matches": [
               {
+                "exact": "src/msplatform/execution/resource_profile.py",
+                "reason": "oa_mr_store_resource_profiles_changed"
+              },
+              {
+                "exact": "src/msplatform/workflows/oa_mr/store_workflow.py",
+                "reason": "oa_mr_store_resource_profiles_changed"
+              }
+            ],
+            "modules": [
+              "tests/assembly/oa_mr_execute/test_oa_mr_execute.py",
+              "tests/assembly/oa_mr_execute/test_oa_mr_store_workflow.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "exact": "src/msplatform/components/rf_multipole/event_table.py",
                 "reason": "rf_event_or_axis_actual_consumer_changed"
               }
@@ -3940,6 +3957,10 @@
         {
           "exact": "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1",
           "reason": "mr_workpoint_runner_changed"
+        },
+        {
+          "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
+          "reason": "mr_bunch_screening_runner_changed"
         },
         {
           "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|mirror_l0_l1_candidate|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
@@ -4418,6 +4439,18 @@
               "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_static_workpoint_iteration.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
+                "reason": "mr_bunch_screening_actual_consumer_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_bunch_screening_runner.py"
             ],
             "dependency_profile": "locked"
           },

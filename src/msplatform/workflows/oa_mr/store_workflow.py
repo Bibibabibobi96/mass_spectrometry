@@ -28,7 +28,7 @@ MODE = "oa_mr"
 OPERATION_ID = "oa_mr"
 
 _REQUIRED = (
-    "run_id", "repository_root", "legacy_artifact_root",
+    "run_id", "repository_root",
     "accelerator_component_contract_path", "accelerator_geometry_profile_id",
     "geometry_review_run_path", "mirror_run_path", "stripe_run_path",
     "accelerator_provider_receipt_path", "composition_plan_path",
@@ -280,9 +280,9 @@ def _declare_payload(session: RunSession) -> list[Path]:
             and path.resolve() not in inputs]
 
 
-def _execute(session: RunSession, *, request: Mapping[str, Any], request_record: Mapping[str, Any],
-             controller_record: Mapping[str, Any], retention: Mapping[str, Any],
-             committed_new_bytes: int) -> dict[str, Any]:
+def _execute(session: RunSession, *, artifact_store: Any, request: Mapping[str, Any],
+             request_record: Mapping[str, Any], controller_record: Mapping[str, Any],
+             retention: Mapping[str, Any], committed_new_bytes: int) -> dict[str, Any]:
     try:
         frozen_request = freeze_file(Path(request_record["path"]),
             session.input_dir / "oa_mr_request.json", retention_role="required_evidence")
@@ -298,7 +298,7 @@ def _execute(session: RunSession, *, request: Mapping[str, Any], request_record:
         arguments.extend(_controller_arguments(request))
         environment = {
             "MASS_SPECTROMETRY_OA_MR_CAPACITY_JSON": json.dumps(session.capacity_session, default=str),
-            "MASS_SPECTROMETRY_OA_MR_LEGACY_ARTIFACT_ROOT": request["legacy_artifact_root"],
+            "MASS_SPECTROMETRY_OA_MR_ARTIFACT_STORE_ROOT": str(artifact_store.root),
             "MASS_SPECTROMETRY_OA_MR_RETENTION_JSON": json.dumps(retention),
         }
         receipt = session.run_process(OPERATION_ID,
@@ -380,7 +380,7 @@ def run_oa_mr(*, context: ExecutionContext, artifact_store: Any, request_path: P
                         committed_new_bytes=committed, commitment_inputs=commitment,
                         retention=retention, expected_operation_ids=(OPERATION_ID,),
                         operation_dependencies={},
-                        action=partial(_execute, request=request, request_record=request_record,
+                        action=partial(_execute, artifact_store=artifact_store, request=request, request_record=request_record,
                             controller_record=controller_record, retention=retention,
                             committed_new_bytes=committed),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
