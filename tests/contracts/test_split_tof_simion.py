@@ -5,7 +5,7 @@ from pathlib import Path
 
 from msplatform.backends.simion.downstream import compile_downstream_specs, split_downstream_targets
 from msplatform.backends.simion.frontend import split_frontend_instances
-from msplatform.components.single_reflection_tof.legacy_projection import project_legacy_downstream
+from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 
 
@@ -24,7 +24,7 @@ class SplitTofSimionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assembly, _, _ = compiler_inputs(Path(directory))
             original = assembly["components_resolved"]["oatof"]
-            split = project_legacy_downstream(original)
+            split = project_oatof_resolved_downstream(original)
             split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
                          simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
             targets = split_downstream_targets(split)
@@ -59,7 +59,7 @@ class SplitTofSimionTests(unittest.TestCase):
                                             side_opening=old["mechanical_side_opening"])
             source = resolve_oa_provider(old, projection=projection, geometry_profile_id=None)["source"]
             oa = components.resolve_component({"provider_id": "orthogonal_accelerator", "design": {"instrument_geometry": source}})
-            tof = components.resolve_component({"provider_id": "single_reflection_tof", "design": project_legacy_downstream(old)})
+            tof = components.resolve_component({"provider_id": "single_reflection_tof", "design": project_oatof_resolved_downstream(old)})
             def pose(frame):
                 return {"schema_version": 1, "role": "rigid_transform", "from_frame_id": frame,
                         "to_frame_id": "oatof_global", "rotation": [[1,0,0],[0,1,0],[0,0,1]], "translation_mm": [0,0,0]}
@@ -282,7 +282,7 @@ class SplitTofSimionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             assembly, _, _ = compiler_inputs(Path(directory))
             original = assembly["components_resolved"]["oatof"]
-            split = project_legacy_downstream(original)
+            split = project_oatof_resolved_downstream(original)
             split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
                          simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
             split["simion_detector_marker"]["active_plane_z_mm"] += 1

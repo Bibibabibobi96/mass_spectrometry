@@ -6,7 +6,7 @@ from typing import Any, Mapping
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
     apply_side_opening, resolve_accelerator_geometry, resolve_oa_provider,
 )
-from msplatform.components.single_reflection_tof.legacy_projection import project_legacy_downstream
+from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
 
 
 def project_split_component_requests(resolved: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -21,7 +21,7 @@ def project_split_component_requests(resolved: Mapping[str, Any]) -> dict[str, d
                                   side_opening=resolved["mechanical_side_opening"])
     oa = resolve_oa_provider(resolved, projection=physical, geometry_profile_id=None)
     return {"oa": {"provider_id": "orthogonal_accelerator", "design": {"instrument_geometry": oa["source"]}},
-            "tof": {"provider_id": "single_reflection_tof", "design": project_legacy_downstream(resolved)}}
+            "tof": {"provider_id": "single_reflection_tof", "design": project_oatof_resolved_downstream(resolved)}}
 
 
 def validate_split_study_physical_author(resolved: Mapping[str, Any], study: Mapping[str, Any], *,

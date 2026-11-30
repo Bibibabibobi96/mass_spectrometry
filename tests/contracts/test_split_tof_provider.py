@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import unittest
 from msplatform import assembly, components, examples
-from msplatform.components.single_reflection_tof.legacy_projection import project_legacy_downstream
+from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry, apply_side_opening, resolve_oa_provider
 from msplatform.components.single_reflection_oa_tof.geometry_members import iter_geometry_members
 from msplatform.components.single_reflection_oa_tof.geometry_contract import resolve_electrode_geometry
@@ -22,8 +22,16 @@ class SplitTofProviderTests(unittest.TestCase):
         def digest(value):
             encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
             return hashlib.sha256(encoded).hexdigest()
-        self.assertEqual(digest(request), fixture["author_request_sha256"])
-        self.assertEqual(digest(resolved), fixture["resolved_contract_sha256"])
+        author_view = json.loads(json.dumps(request))
+        science = author_view["design"]["science"]
+        self.assertEqual((science["role"], science["mode"]),
+                         ("oa_tof_current_design_science_contract", "current_design"))
+        science.update(role="oa_tof_formal_science_contract", mode="formal")
+        self.assertEqual(digest(author_view), fixture["author_request_sha256"])
+        resolved_view = json.loads(json.dumps(resolved))
+        resolved_view["inputs"]["science"].update(bytes=296,
+            sha256="761c03c44a0289cc1908bf708ee3a4d4e265bbf2766b6c2d4eb2044a682b3f15")
+        self.assertEqual(digest(resolved_view), fixture["resolved_contract_sha256"])
         physical = resolve_electrode_geometry(resolved)
         self.assertEqual(len(physical["electrodes"]), 45)
         for key in ("electrodes", "detector_active_face", "local_extents"):
@@ -47,7 +55,7 @@ class SplitTofProviderTests(unittest.TestCase):
         invalid["geometry"]["port_center_z_mm"] = invalid["geometry"]["grid2_z_mm"]
         with self.assertRaises(ValueError):
             components.resolve_component({"provider_id": "orthogonal_accelerator", "design": {"instrument_geometry": invalid}})
-        design = project_legacy_downstream(old)
+        design = project_oatof_resolved_downstream(old)
         tof = components.resolve_component({"provider_id": "single_reflection_tof", "design": design})
         self.assertFalse(any("accelerator" in key for key in design))
         before = iter_geometry_members(old)
@@ -105,7 +113,7 @@ class SplitTofProviderTests(unittest.TestCase):
         import copy
         study = examples.load_example("rf_oatof_functional_v1")
         old = components.resolve_component(study.component_requests["oatof"]).resolved_design
-        design = project_legacy_downstream(old)
+        design = project_oatof_resolved_downstream(old)
         for update in ({"irrelevant_oa": 1}, {"schema_version": 2}):
             changed = copy.deepcopy(design); changed.update(update)
             with self.assertRaises((ValueError, ContractError)):

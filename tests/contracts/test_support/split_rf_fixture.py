@@ -4,7 +4,7 @@ from msplatform import assembly, components, examples
 from msplatform.backends import simion
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry, apply_side_opening, resolve_oa_provider
-from msplatform.components.single_reflection_tof.legacy_projection import project_legacy_downstream
+from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
 from msplatform.components.single_reflection_tof.geometry import resolve_downstream_geometry
 from msplatform.backends.simion.electrode_contract import scientific_multipole_drive
 
@@ -16,7 +16,7 @@ def split_case(clock, pulse):
     projection = apply_side_opening(resolve_accelerator_geometry(olddesign, variant_id='three_zone_square'), side_opening=olddesign['mechanical_side_opening'])
     source = resolve_oa_provider(olddesign, projection=projection, geometry_profile_id=None)['source']
     oa = components.resolve_component({'provider_id':'orthogonal_accelerator','design':{'instrument_geometry':source}})
-    tof = components.resolve_component({'provider_id':'single_reflection_tof','design':project_legacy_downstream(olddesign)})
+    tof = components.resolve_component({'provider_id':'single_reflection_tof','design':project_oatof_resolved_downstream(olddesign)})
     def instance(name, component):
         return {'instance_id':name,'project_id':component.assembly_interface['project_id'], 'transform':{'schema_version':1,'role':'rigid_transform','from_frame_id':component.assembly_interface['local_frame_id'],'to_frame_id':'oatof_global','rotation':[[1,0,0],[0,1,0],[0,0,1]],'translation_mm':[0,0,0]}}
     recipe=copy.deepcopy(case.recipe);recipe['schema_version']=2
