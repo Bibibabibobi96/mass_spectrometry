@@ -9,7 +9,7 @@ from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.comsol.assembly_field_export import _check_report, _validate_field_solution_source
 from msplatform.backends.comsol.assembly_field_solution import validate_solution_readback
-from msplatform.backends.comsol.assembly_geometry import _world_bounds
+from msplatform.assembly.geometry_primitives import world_bounds
 from msplatform.components.shape_query import shape_relation
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact, open_artifact
@@ -21,7 +21,7 @@ def _ideal_sheet_projection(projection: Mapping[str, Any], grid: Mapping[str, An
     for member in projection['members']:
         if member['representation_role'] != 'ideal_surface':
             continue
-        lo, hi = _world_bounds(member)
+        lo, hi = world_bounds(member)
         if any(hi[a] < origin[a] or lo[a] > origin[a] + (dims[a]-1)*pitch[a] for a in range(3)):
             continue
         shape, pose = member['shape'], member['transform']

@@ -737,6 +737,8 @@ Agent 210 的OA分析归属主题经审查整合并普通push为 `a62d1411`（�
 
 SIMION原生完成行解析已从 `analysis.native_completion` 合并进既有 `backends.simion.native_completion`，不再新建同义backend模块。`FlyCompletion`、解析及单项完成校验与原有批日志恢复共用同一实现，所有Python消费者和RF PowerShell探针直接引用backend，分析层模块删除并有缺席负例。原生完成／前端恢复／双棱镜分析组合 **78/78 PASS（12.249s，0 skip）**，日志 `simion-native-completion-owner.log`；PowerShell AST、Ruff／diff PASS。`74c86500→WORKTREE` CLOC 2.10为total／production code +1／-4、files -1，tests code +5，unclassified=0，详见 `simion-native-completion-cloc.log`。解析语法、科学终态口径和原生行为不变；未启动商业native。
 
+通用形状 `local_bounds` 与位姿变换 `world_bounds` 已从COMSOL backend迁至现有 `assembly.geometry_primitives`；COMSOL投影和两个SIMION消费者直接调用中性owner，无私有跨backend回退。COMSOL几何、双RF Assembly、provider注册、generic scalar、IP–MR binding/basis及碰撞优先级共 **26/26 PASS（205.128+9.224s，0 skip）**，日志 `assembly-bounds-owner.log`、`assembly-bounds-collision.log`。Ruff／diff PASS；`6e95b1af→WORKTREE` CLOC 2.10 total／production code +2／+2、tests不变，files不变，unclassified=0，见 `assembly-bounds-cloc.log`。几何数值、单位和科学身份不变；无商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

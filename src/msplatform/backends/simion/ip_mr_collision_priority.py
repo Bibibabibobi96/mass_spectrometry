@@ -63,18 +63,18 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
     if type(tol) not in (int,float) or not math.isfinite(tol) or tol<=0:
         raise ValueError('explicit positive CAD bound required')
     by_id={(m['instance_id'],m['member_id']):m for m in members}
-    from msplatform.backends.comsol.assembly_geometry import _world_bounds
+    from msplatform.assembly.geometry_primitives import world_bounds
     def box_world(box):
         bounds=box['bounds'];pose=box['pose'];center=[(b[0]+b[1])/2 for b in bounds];size=[b[1]-b[0] for b in bounds]
         if any(not math.isfinite(x) or x<=0 for x in size):raise ValueError('invalid numerical box')
         # Reuse canonical transformed conservative-bound owner for the numerical box.
-        return _world_bounds(dict(shape=dict(kind='box',center_mm=center,size_mm=size),transform=pose))
+        return world_bounds(dict(shape=dict(kind='box',center_mm=center,size_mm=size),transform=pose))
     world_boxes={name:box_world(boxes['assets'][name]) for name in (ip,detector)}
     for row in rows:
         member=by_id[(row['instance_id'],row['member_id'])]
         if row['source_refs']!=member['source_refs'] or row['electrode_group_id']!=member['electrode_group_id'] or row['classification']!='broadphase_clear':
             raise ValueError('clearance member evidence differs or is unresolved')
-        lo,hi=_world_bounds(member);a,b=world_boxes[detector if row['comparison']=='detector_box_vs_analyzer' else ip]
+        lo,hi=world_bounds(member);a,b=world_boxes[detector if row['comparison']=='detector_box_vs_analyzer' else ip]
         lower=math.sqrt(sum(max(0.,lo[i]-b[i],a[i]-hi[i])**2 for i in range(3)))
         if not math.isfinite(lower) or lower<=2*tol:raise ValueError('foreign member numerical-box clearance is not established')
     ordered=[roles[k] for k in ('background','rf','ip','analyzer','detector')]
@@ -101,7 +101,7 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
         if (type(n) is not int or n<2 or type(pitch) not in (int,float) or not math.isfinite(pitch) or pitch<=0 or type(start) not in (int,float) or not math.isfinite(start) or [start,start+(n-1)*pitch]!=list(b)):
             raise ValueError('background actual grid and bounds differ')
     for member in members:
-        lo,hi=_world_bounds(member)
+        lo,hi=world_bounds(member)
         if any(lo[i]<background_bounds_mm[i][0] or hi[i]>background_bounds_mm[i][1] for i in range(3)):
             raise ValueError('world background does not cover complete physical members')
     return dict(role='ip_mr_collision_priority',roles=copy.deepcopy(dict(roles)),instances=copy.deepcopy(sorted(instances,key=lambda row:row['instance_index'])),analyzer_slot=by_role[analyzer]['instance_index'],

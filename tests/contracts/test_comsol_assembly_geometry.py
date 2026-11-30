@@ -80,14 +80,14 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
             _supported(shape, ideal=True)
 
     def test_polygon_signed_pose_and_clipping_refusal(self):
-        from msplatform.backends.comsol.assembly_geometry import _world_bounds
+        from msplatform.assembly.geometry_primitives import world_bounds
         shape = {'kind': 'extruded_yz_polygon', 'x': [-2, 3], 'polygon_yz_mm': [[-1, 2], [4, 2], [0, 7]]}
         member = {'shape': shape, 'transform': {'rotation': [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
                                                  'translation_mm': [10, 20, 30]},
                   'representation_role': 'physical_solid', 'instance_id': 'mr',
                   'electrode_group_id': 'g', 'member_id': 'p'}
         before = copy.deepcopy(member)
-        self.assertEqual(_world_bounds(member), ([12, 18, 29], [17, 23, 34]))
+        self.assertEqual(world_bounds(member), ([12, 18, 29], [17, 23, 34]))
         self.assertEqual(member, before)
         snapshot = {'composition_plan': {'assembly_frame_id': 'world'}}
         with patch('msplatform.backends.comsol.assembly_geometry.assembly_geometry_members', return_value=[member]):

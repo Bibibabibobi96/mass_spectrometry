@@ -41,9 +41,9 @@ class RegisteredProviderTests(unittest.TestCase):
         renamed_product=assembly.assemble(renamed,{'renamed_first':a,'renamed_second':b})
         renamed_snapshot=dict(composition_plan=renamed_product.composition_plan,
             components_resolved=renamed_product.components_resolved,components_source=renamed_product.components_source)
-        from msplatform.backends.comsol.assembly_geometry import _world_bounds
+        from msplatform.assembly.geometry_primitives import world_bounds
         def physical(rows):
-            return sorted((tuple(tuple(x) for x in _world_bounds(row)),row['electrode_group_id'],
+            return sorted((tuple(tuple(x) for x in world_bounds(row)),row['electrode_group_id'],
                            row['representation_role'],row['shape']['parts'][0]['size_mm'][0]) for row in rows)
         self.assertEqual(physical(members),physical(assembly_geometry_members(renamed_snapshot)))
         invalid=copy.deepcopy(recipe)

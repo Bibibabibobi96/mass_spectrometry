@@ -2,7 +2,7 @@
 import copy,unittest
 from msplatform import assembly
 from msplatform.backends.simion.operations import compile_geometry
-from msplatform.backends.comsol.assembly_geometry import _world_bounds
+from msplatform.assembly.geometry_primitives import world_bounds
 from tests.contracts.test_support.canonical_rf_fixture import make_assembly,compile_case
 
 class CanonicalFreeAssemblyTests(unittest.TestCase):
@@ -11,7 +11,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
         check=obj.composition_plan['connection_checks'][0]
         self.assertEqual(check['upstream_center_mm'],[0.,0.,79.6]);self.assertEqual(check['downstream_center_mm'],[0.,0.,80.6]);self.assertEqual(check['gap_mm'],1.0)
         self.assertEqual(check['upstream_outward_normal'],[0.,0.,1.]);self.assertEqual(check['downstream_outward_normal'],[0.,0.,-1.])
-        bounds=[_world_bounds(m) for m in members]
+        bounds=[world_bounds(m) for m in members]
         self.assertTrue(all(-15<lo[0] and hi[0]<15 and -15<lo[1] and hi[1]<15 and -5<lo[2] and hi[2]<170 for lo,hi in bounds))
         first,nums=compile_case(obj,members);self.assertEqual(len(first.frontend_geometry['members']),64);self.assertEqual(len(first.frontend_geometry['electrode_mapping']),16)
         renamed,other=make_assembly(('alpha','beta'),True);second,_=compile_case(renamed,other)

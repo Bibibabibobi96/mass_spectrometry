@@ -2,7 +2,46 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Any
+
+
+def local_bounds(shape: Mapping) -> tuple[list[float], list[float]]:
+    """Return canonical shape-local axis-aligned bounds in millimetres."""
+    kind = shape["kind"]
+    if kind == "difference":
+        return local_bounds(shape["base"])
+    if kind == "union":
+        boxes = [local_bounds(part) for part in shape["parts"]]
+        return ([min(b[0][i] for b in boxes) for i in range(3)],
+                [max(b[1][i] for b in boxes) for i in range(3)])
+    if kind.startswith("ip_"):
+        from msplatform.components.ion_processor.convex_geometry import shape_bounds
+        return shape_bounds({"shape": kind[3:], **{k: v for k, v in shape.items() if k != "kind"}})
+    if kind == "extruded_yz_polygon":
+        points = shape["polygon_yz_mm"]
+        return ([shape["x"][0], min(p[0] for p in points), min(p[1] for p in points)],
+                [shape["x"][1], max(p[0] for p in points), max(p[1] for p in points)])
+    if kind in {"box", "cylinder"}:
+        center = shape["center_mm"]
+        size = shape["size_mm"] if kind == "box" else [2*shape["radius_mm"], 2*shape["radius_mm"], shape["height_mm"]]
+        return ([c-v/2 for c,v in zip(center,size,strict=True)], [c+v/2 for c,v in zip(center,size,strict=True)])
+    radius = shape["radius_mm"] if kind == "rod" else shape["outer_radius_mm"]
+    x,y = shape["center_xy_mm"]
+    return ([x-radius,y-radius,shape["z_min_mm"]], [x+radius,y+radius,shape["z_max_mm"]])
+
+
+def world_bounds(member: Mapping) -> tuple[list[float], list[float]]:
+    """Transform local bounds through the member's explicit rigid pose."""
+    lo,hi = local_bounds(member["shape"])
+    pose = member["transform"]
+    rotation, translation = pose["rotation"], pose["translation_mm"]
+    lower, upper = [], []
+    for i in range(3):
+        contributions = [(rotation[i][j]*lo[j],rotation[i][j]*hi[j]) for j in range(3)]
+        lower.append(translation[i]+sum(min(a,b) for a,b in contributions))
+        upper.append(translation[i]+sum(max(a,b) for a,b in contributions))
+    return lower,upper
 
 
 def _finite(value: Any) -> float:
