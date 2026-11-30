@@ -442,8 +442,9 @@ write_json_atomic(run/'run_config.json',config)
 
     def test_handoff_freezing_preserves_raw_owner_result_and_binds_receipt_projection(self):
         from msplatform.execution.retention import file_record
+        from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
         from msplatform.workflows.oa_candidate.prepare_candidate_run import (
-            freeze_pa_producer_handoffs, load_pa_producer_handoffs, plan_pa_producer_handoffs,
+            freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
         )
 
         fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()

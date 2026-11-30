@@ -753,6 +753,8 @@ Agent 213 的专用历史来源主题经审查整合并普通push为 `2aad06f8`�
 
 MR backend 的保护投影已改为直接调用既有 `results.mr_batch_continuation.continuation_protection_projection`，不再绕道 `workflows.mr_design.batch_continuation` CLI。选定来源、导入闭包、非零退出和父记录不变校验保留。runtime-support／native-path组合18项为 **16 PASS／2个既有skip（19.023s）**，日志 `mr-corridor-projection-owner-03.log`；前两轮替身未实现公共函数／旧计数期望的失败均保留并逐项修正。PowerShell AST、Ruff／diff PASS；`99858e9f→WORKTREE` CLOC 2.10 total／production／tests code +3／+1／+2，files不变，unclassified=0，见 `mr-corridor-projection-cloc.log`。未启动商业native。
 
+冻结PA producer交接读取器已从 `workflows.oa_candidate.prepare_candidate_run.load_pa_producer_handoffs` 迁至 `results.pa_producer_handoffs`，SIMION运行时构建器直接消费results owner，Candidate只保留plan/freeze编排；旧函数无alias或转发。真实Store／租约、PA完成与篡改负例组合 **8/8 PASS（164.731s，0 skip）**，日志 `pa-producer-handoffs-owner.log`；PowerShell AST、Ruff和diff PASS。`825a6479→WORKTREE` CLOC 2.10 total／production／tests code +6／+5／+1，total／production files +1，unclassified=0，逐语言与完整过滤口径见 `pa-producer-handoffs-cloc.log`。未启动商业native，完整门禁与双安装仍未执行。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

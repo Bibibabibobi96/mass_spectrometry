@@ -1,5 +1,7 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-12-01：冻结PA producer交接的证据读取与校验迁至 `msplatform.results.pa_producer_handoffs`；Candidate继续拥有plan/freeze编排，SIMION运行时构建器不再反向导入Candidate。旧函数无alias；真实Store／租约及完成、篡改负例8项通过，0 skip。只改变软件owner，不新增商业native或科学资格。
+
 2026-12-01：OA Candidate／COMSOL失败历史run的专用读取合同迁至
 `msplatform.results.historical_comsol_source`；中性manifest绑定文件选择与公共停写读取基础位于
 `msplatform.results.historical_run`。保存状态、context／模型字节绑定、native/public完成凭证、失败分类和

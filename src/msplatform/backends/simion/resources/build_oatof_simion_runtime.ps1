@@ -129,7 +129,7 @@ if($ProducerHandoffPath){
 import json,sys
 from pathlib import Path
 from msplatform.execution.retention import verify_record
-from msplatform.workflows.oa_candidate.prepare_candidate_run import load_pa_producer_handoffs
+from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
 path,run,plan,store_session=map(Path,sys.argv[1:])
 record=json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))['pa_producer_handoffs']
 assert Path(record['path']).resolve()==path.resolve(), 'PA handoff index differs from the run input'
