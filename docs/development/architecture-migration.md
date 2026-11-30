@@ -672,6 +672,10 @@ machine03其余完整模块在主线 **41/41 PASS、1328.573s**（`machine03-rem
 
 Agent 197 主题已整合并普通push为 `3d3b93e2`：实际删除无生产消费者的 `write_formal_asset_manifest.py`、CLI、专属测试、timing和活动写命令；campaign统一按科学目的、唯一参数权威、声明变化轴和因果不变量治理，具体科学声明可独立预登记阈值／证据但无Candidate/Formal特殊参数等级。LIFECYCLE中的既有 `formal/` 只作历史只读身份，新生产由Store及具名发布／保留合同负责；未改历史manifest或资产。主线六模块 **99/99 PASS（22.943s）**，覆盖通用文件身份、开发标准、历史manifest、release evidence、跨求解记录和布局只读核验；作者另验旧writer不可导入、历史guard及文档结构。`765bc2d0→76db603f` CLOC 2.10 PASS：total code -224、production -152、tests -72，unclassified=0。Agent 198 的OA活动链仍在独立worktree，未把本主题当作CA19全部闭合。
 
+Agent 199 按用户追加要求完成SFI／其它旧命名只读审查，确认还有活动残留：SFI实际混合连续组合、通用标量场和脉冲控制，不是应继续采用的科学术语；`sfi_scalar_*` 应改为 `carrier_rf_pulse_scalar_*`，通用 `single_flight_pulse_hook.lua` 应改为 `pulse_timing_hook.lua`，RF–OA–TOF专用frontend应改为 `rf_oatof_frontend_hook.lua`，并同步运行时身份、资源、fixtures和安装，不只改显示名。公共调度 `formal_*` 实际只是初始／最大缺失单元资源观测；Store新输出仍写 `capacity_ledger_lifecycle.enabled=false`，MR仍运输 `legacy_artifact_root`，均需按真实owner退出。另有失效 `multipole_ip_through_exit_plan`、重复 `gui_source_protection`、活动v1不可执行campaign及现行文档旧命令。`legacy_projection` 实为当前OA→单反射投影，应改名而非删除；容量backfill只剩只读审计可改准确名，calibration仍有显式历史写入用途，须保留退出条件。历史schema／科学ID／精确reader和普通数学术语不机械清零。
+
+本主线已先修P0 `refresh_repository_bindings.py`：从不存在的 `projects/...` 改到真实Component端口，并新增当前仓库实际编译／新鲜度测试，不再只用临时旧布局。`test_repository_bindings` **3/3 PASS（0.063s）**，真实 `python -m tools.repository.refresh_repository_bindings --check` 输出 `REPOSITORY_BINDINGS=PASS`，Ruff／diff PASS。`001335ed→WORKTREE` CLOC 2.10 PASS：total／tests code +7、production不变，unclassified=0。Agent 200 正以独立worktree迁移公共调度 `formal_*` 协议；SFI、Store旧字段、MR旧根和其余清单尚未关闭。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

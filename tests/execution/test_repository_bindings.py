@@ -43,6 +43,13 @@ class RepositoryBindingsTests(unittest.TestCase):
             write_publications(root)
             provider.write_text('{"geometry_mm":[4,5,6]}\n', encoding="utf-8", newline="\n")
             self.assertEqual(publication_differences(root), [port])
+    def test_current_repository_binding_uses_component_owner_and_is_fresh(self):
+        root = Path(__file__).resolve().parents[2]
+        port = root / _PORT
+        self.assertFalse(_PORT.startswith("projects/"))
+        self.assertTrue(port.is_file(), port)
+        self.assertEqual(compile_publications(root), {port: port.read_bytes()})
+        self.assertEqual(publication_differences(root), [])
 
 
 if __name__ == "__main__":
