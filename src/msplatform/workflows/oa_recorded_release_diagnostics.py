@@ -134,7 +134,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
     session.add_input("recorded_release_simion_runtime_receipt", file_record(receipt, "required_evidence"))
     output, logs = session.result_dir, session.log_dir
     pairing = output / "particle_pairing"
-    _run_python(session, "particle_pairing", "msplatform.analysis.single_reflection_analysis",
+    _run_python(session, "particle_pairing", "msplatform.workflows.oa_tof_design.single_reflection_analysis",
         ["compare", formal["comsol_csv"], formal["simion_csv"], "--mass", "524", "--output", str(pairing),
          "--left-label", "COMSOL", "--right-label", "SIMION", "--require-paired-particle-ids"],
         stage_limits, [Path(formal["comsol_csv"]), Path(formal["simion_csv"])])

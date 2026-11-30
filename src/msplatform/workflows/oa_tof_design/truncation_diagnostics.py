@@ -23,7 +23,7 @@ from msplatform.analysis.peak_metrics import (
 )
 from msplatform.io.file_identity import file_sha256 as _sha256
 from msplatform.results.single_reflection_particle_table import read_particle_table
-from msplatform.analysis.single_reflection_analysis import (
+from msplatform.workflows.oa_tof_design.single_reflection_analysis import (
     DEFAULT_DETECTOR_CENTER_X_MM,
     DEFAULT_DETECTOR_CENTER_Y_MM,
 )

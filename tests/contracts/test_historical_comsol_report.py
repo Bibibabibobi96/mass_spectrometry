@@ -62,7 +62,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
             metrics = json.loads((published / "results/metrics.json").read_text(encoding="utf-8"))
             self.assertEqual(metrics["metrics"]["particles"], 100)
             self.assertTrue((published / "results/peak_overview.png").is_file())
-            from msplatform.analysis.single_reflection_analysis import analyze_single
+            from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_single
             original = analyze_single(source / "results/events.csv", root / "baseline", 524,
                                       label="sealed fixture", result_schema_version=4)
             self.assertEqual(metrics["metrics"], original["metrics"])

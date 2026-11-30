@@ -770,6 +770,9 @@ PA handoff results reader已改为由workflow／backend调用方显式注入 `ve
 MR原生读取与CLI已退出analysis：`read_scientific_events` 归 `backends.simion.mr_observations`，`main()` 归 `backends.simion.mr_event_analysis`；事件schema校验、统计、碰撞与轨迹比较仍归analysis。`analyze_log`／结构化轨迹比较显式消费调用方注入的 `event_reader`，缺reader负例保留；生产workflow、backend消费者、测试及现行命令同步，无转发。两轮 **75/75 PASS（18.939s／16.648s，0 skip）**，覆盖真实日志字节、CSV类型、合并、缺件／篡改与CLI，日志 `mr-native-reader-owner*.log`。科学边界其余15项PASS，既有单一失败中的诊断降至6条；Ruff／diff PASS。
 `79bdc128→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+24／+16／+8**，total／production files +2，unclassified=0；逐语言和过滤口径见 `mr-native-reader-cloc.log`。未启动商业native或完整门禁。
 
+OA单反射文件／运行时分析和COMSOL请求适配器已分别迁至 `workflows.oa_tof_design.single_reflection_analysis`、`comsol_detector_events`；纯数值峰算法、绘图和粒子表reader仍归原analysis/results owner。新workflow可合法消费execution／results，依赖方向不再反转。真实CLI、Candidate子进程与冻结source IDs、recorded-release、truncation、安装探针和当前文档同步；旧模块无转发，安装缺席负例明确保留。
+相关60个唯一测试均取得通过证据；原60项中57项首轮PASS，闭包／安装探针修复及3项定向复验闭合，日志 `oa-analysis-workflow-owner.log`、`oa-analysis-workflow-fixes*.log`。完整科学边界 **16/16 PASS（7.826s）**，见 `oa-analysis-workflow-boundaries-final.log`。Ruff／diff／321文档结构PASS。`32570c1e→WORKTREE` CLOC 2.10 total／production／tests code **+5／+5／0**，files不变，unclassified=0，见 `oa-analysis-workflow-cloc.log`。未启动商业native或完整Repository／双安装。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

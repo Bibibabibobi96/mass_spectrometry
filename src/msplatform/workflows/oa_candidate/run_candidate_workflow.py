@@ -43,8 +43,8 @@ REUSABLE_STAGES = ("comsol_candidate", "simion_candidate", "cad_candidate")
 STAGE_SOURCE_PREFIXES = {
     "comsol_candidate": (
         "src/msplatform/backends/comsol/",
-        "src/msplatform/analysis/comsol_detector_events.py",
-        "src/msplatform/analysis/single_reflection_analysis.py",
+        "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
+        "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
         "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py",

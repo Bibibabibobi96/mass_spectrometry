@@ -106,6 +106,8 @@ RELATIVE_PATHS = (
     "src/msplatform/backends/simion/resources/verify_iob_runtime_contract.ps1",
     "src/msplatform/backends/comsol/matlab/run_candidate_cad_sync.m",
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
+    "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
+    "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
     "src/msplatform/analysis/particle_state_comparison.py",
     "src/msplatform/analysis/detector_census.py",
 )
@@ -509,6 +511,9 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     analysis_names += tuple(name for name in sources if (
         name == "src/msplatform/__init__.py"
         or name.startswith(("src/msplatform/analysis/", "src/msplatform/io/"))))
+    analysis_names += tuple(name for name in sources if name in {
+        "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
+        "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py"})
     # Preserve the actual selected package and reader records without backfilling old closures.
     analysis_names += tuple(name for name in sources if name in (
         "src/msplatform/results/__init__.py", "src/msplatform/results/single_reflection_particle_table.py",

@@ -33,8 +33,8 @@ sys.path.insert(0, str(install_root))
 from msplatform.execution import native_source_guard, owner as store_owner, retention as store_retention
 from msplatform.execution.context import execution_context_from_record
 from msplatform.workflows.oa_candidate import radial_compaction as radial
-from msplatform.analysis import single_reflection_analysis as reference
-from msplatform.analysis import comsol_detector_events as detector_events
+from msplatform.workflows.oa_tof_design import single_reflection_analysis as reference
+from msplatform.workflows.oa_tof_design import comsol_detector_events as detector_events
 from msplatform.workflows import reflectron_compensation as compensation
 from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
 from msplatform.results import historical_comsol_source, historical_joint_source
@@ -60,6 +60,8 @@ for retired in (
     "msplatform.workflows.oa_candidate.reference_analysis_core",
     "msplatform.workflows.oa_candidate.analyze_comsol_detector_events",
     "msplatform.analysis.radial_compaction",
+    "msplatform.analysis.single_reflection_analysis",
+    "msplatform.analysis.comsol_detector_events",
 ):
     try:
         __import__(retired)

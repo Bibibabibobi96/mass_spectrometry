@@ -4,7 +4,7 @@ Examples
 --------
 Analyze one CSV or GUI-exported XLSX::
 
-    python -m msplatform.analysis.single_reflection_analysis single INPUT --mass 524 --output OUTPUT
+    python -m msplatform.workflows.oa_tof_design.single_reflection_analysis single INPUT --mass 524 --output OUTPUT
 
 """
 
@@ -42,7 +42,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.results import single_reflection_particle_table as particle_table
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_DIR = REPO_ROOT / "components/single_reflection_oa_tof"
 ANALYSIS_DIR = PROJECT_DIR / "analysis"
 DEFAULT_CONTRACT = PROJECT_DIR / "config" / "analysis_contract.json"

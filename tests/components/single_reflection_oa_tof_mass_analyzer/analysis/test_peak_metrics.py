@@ -24,7 +24,7 @@ from msplatform.analysis.peak_metrics import (
     compute_paired_tof_delta_source_metrics,
     compute_source_mapping_metrics,
 )
-from msplatform.analysis.single_reflection_analysis import (
+from msplatform.workflows.oa_tof_design.single_reflection_analysis import (
     DEFAULT_DETECTOR_CENTER_X_MM,
     analyze_comparison,
     analyze_single,
