@@ -749,6 +749,8 @@ Agent 212 的内容身份主题经审查整合并普通push为 `019df5a9`（作�
 
 `analysis.radial_compaction` 已迁至 `workflows.oa_tof_design.radial_analysis`：它是OA单器件研究且需组合SIMION reader，不应占据通用分析名。radial编排、分析source IDs、测试及安装缺席负例同步，算法、524 Da／40 mm研究参数和科学结果不变。首轮57项暴露15个无效ION夹具错误／失败；夹具改供合法ION11行后同组 **57/57 PASS（343.996s，0 skip）**，原失败与复验日志 `oa-radial-workflow-owner*.log` 均保留。Ruff／diff PASS；`a20dc697→WORKTREE` CLOC 2.10 files与code不变，仅测试comment +1，unclassified=0，见 `oa-radial-workflow-cloc.log`。无商业native新增。
 
+Agent 213 的专用历史来源主题经审查整合并普通push为 `2aad06f8`（作者提交 `22fe9f0c`）：OA Candidate/COMSOL失败run规则及固定Joint/IP身份从execution迁至 `results.historical_comsol_source`／`historical_joint_source`；中性 `results.historical_run` 负责manifest绑定文件选择与OS只读保护，writer validator显式注入，results不反向依赖execution。真实消费者与测试切换，无旧函数alias；`guard_formal_v1` 作为通用版本化资产reader保留。作者历史COMSOL17、joint6、Candidate4、通用guard9、安装1均PASS，0 skip。主线24项为21 PASS／3个既有外部证据skip，日志 `historical-source-main.log`。Ruff、开发标准、diff和321文档PASS；`a20dc697→22fe9f0c` CLOC 2.10 total／production／tests code +33／+29／+4，total／production files +2，unclassified=0。其他既有科学边界失败未在本主题扩大处理；无商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
