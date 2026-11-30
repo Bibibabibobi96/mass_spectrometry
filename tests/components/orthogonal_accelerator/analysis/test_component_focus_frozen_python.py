@@ -42,7 +42,7 @@ New-Item -ItemType Directory -Path (Join-Path $Root inputs),(Join-Path $Root res
 $dataFiles=Get-Content $Data -Raw|ConvertFrom-Json -AsHashtable
 foreach($pair in $dataFiles.GetEnumerator()){Copy-VerifiedRunInput $pair.Value (Join-Path $Root ('inputs/'+$pair.Key))|Out-Null}
 $config=Join-Path $Root 'run_config.json'
-@{schema_version=2;project='orthogonal_accelerator';run_id='20261031_010000__test__python__focus-snapshot';mode='component_focus_flight';inputs=@{};parameters=@{sentinel='preserve'};paths=@{artifact_root='sentinel-frozen-root'};artifact_retention=@{policy_version=1;class='compact';reason=$null};capacity_ledger_lifecycle=@{enabled=$true;light_evidence_budget_bytes=26214400}}|ConvertTo-Json -Depth 20|Set-Content $config -Encoding utf8
+@{schema_version=2;project='orthogonal_accelerator';run_id='20261031_010000__test__python__focus-snapshot';mode='component_focus_flight';inputs=@{};parameters=@{sentinel='preserve'};paths=@{artifact_root='sentinel-frozen-root'};artifact_retention=@{policy_version=1;class='compact';reason=$null}}|ConvertTo-Json -Depth 20|Set-Content $config -Encoding utf8
 $oldPath=$env:PYTHONPATH;$env:PYTHONPATH=$Repo
 try{
  $sourceAlias=Join-Path (Split-Path -Parent $Root) '中文源码/msplatform'
@@ -176,7 +176,7 @@ class FocusFrozenPythonTests(unittest.TestCase):
             self.assertEqual(config["schema_version"], 2)
             self.assertEqual(config["parameters"]["sentinel"], "preserve")
             self.assertEqual(config["paths"]["artifact_root"], "sentinel-frozen-root")
-            self.assertEqual(config["capacity_ledger_lifecycle"]["light_evidence_budget_bytes"], 26214400)
+            self.assertNotIn("capacity_ledger_lifecycle", config)
             code = (run / "inputs/code").resolve()
             copied = list(code.rglob("*.py")) + list(code.rglob("*.json"))
             helper = code / "src/msplatform/backends/simion/resources/focus_python.ps1"

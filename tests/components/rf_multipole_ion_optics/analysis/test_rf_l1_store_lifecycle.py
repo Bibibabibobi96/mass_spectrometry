@@ -282,9 +282,7 @@ class RfL1StoreLifecycleTests(unittest.TestCase):
                 config = run / 'run_config.json'
                 config.write_text(json.dumps({'schema_version': 1, 'run_id': run_id,
                     'project': 'rf_multipole_ion_optics', 'mode': 'mass_filter_reference', 'inputs': inputs,
-                    'parameters': {'lifecycle_stage': 'complete'}, 'capacity_ledger_lifecycle': {
-                        'schema_version': 1, 'enabled': False, 'artifact_root': str(store.root),
-                        'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+                    'parameters': {'lifecycle_stage': 'complete'}}), encoding='utf-8')
                 manifest = run / 'run_manifest.json'
                 manifest.write_text(json.dumps(build_run_manifest(config, 'success', output_paths=[response, summary])), encoding='utf-8')
                 seal()

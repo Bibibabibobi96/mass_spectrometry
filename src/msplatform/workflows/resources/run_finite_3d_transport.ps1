@@ -1113,9 +1113,7 @@ $comsolRunFailure=$null
   foreach($key in @($configDocument.inputs.Keys)){
     if($configDocument.inputs[$key]-is[string]){$configDocument.inputs[$key]=Convert-RfStoreWorkerPath $workerPackage $configDocument.inputs[$key]}
   }
-  # Scientific metadata must retain the lifecycle authority created by the package.
-  $packageConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  $configDocument.capacity_ledger_lifecycle=$packageConfig.capacity_ledger_lifecycle
+  # Scientific metadata must retain the Store path authority created by the package.
   $configDocument.paths=$package.path_context
   $configDocument.inputs.execution_request=$workerPackage.request_path
   Write-RunJson -Atomic -Path (Join-Path $workerPackage.run_directory 'run_config.json') -Value $configDocument -Depth 100

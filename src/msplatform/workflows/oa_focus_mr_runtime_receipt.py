@@ -421,24 +421,30 @@ def _owner_run_directory(output_path: Path) -> Path:
     config_path, manifest_path = run_dir / "run_config.json", run_dir / "run_manifest.json"
     config = _load_json(config_path, "owner run config")
     manifest = _load_json(manifest_path, "owner run manifest")
-    capacity_path = run_dir/'logs/capacity_session.json'
-    capacity = _load_json(capacity_path, 'owner Store capacity session') if capacity_path.is_file() else {}
-    store_owned = (config.get('capacity_ledger_lifecycle', {}).get('enabled') is False
-        and capacity.get('role') == 'store_native_stage_capacity' and capacity.get('status') == 'active'
-        and capacity.get('artifact_root') == config.get('paths', {}).get('artifact_root'))
-    legacy_owned = config.get('capacity_ledger_lifecycle', {}).get('enabled') is True
+    capacity_path = run_dir / "logs/capacity_session.json"
+    capacity = _load_json(capacity_path, "owner Store capacity session")
+    paths = config.get("paths")
+    try:
+        store_root = Path(capacity["artifact_root"]).resolve(strict=True)
+        path_root = Path(paths["artifact_root"]).resolve(strict=True)
+    except (KeyError, TypeError, OSError) as error:
+        raise MrRuntimeReceiptError("MR runtime receipt owner lacks the required Store lifecycle envelope") from error
+    store_owned = (
+        capacity.get("role") == "store_native_stage_capacity" and capacity.get("status") == "active"
+        and store_root == path_root and run_dir.is_relative_to(store_root)
+    )
     if (config.get("schema_version") != 2 or config.get("project") != "orthogonal_accelerator"
             or config.get("mode") != "component_focus_workflow"
-            or not isinstance(config.get("run_id"), str)
-            or not (legacy_owned or store_owned)
+            or config.get("run_id") != run_dir.name or not store_owned
+            or "capacity_ledger_lifecycle" in config
             or not isinstance(config.get("artifact_retention"), dict)):
-        raise MrRuntimeReceiptError("MR runtime receipt owner lacks the required lifecycle envelope")
+        raise MrRuntimeReceiptError("MR runtime receipt owner lacks the required Store lifecycle envelope")
     record = manifest.get("run_config")
     if (manifest.get("role") != "simulation_run_manifest" or manifest.get("status") != "checkpoint"
+            or manifest.get("run_id") != config["run_id"]
             or manifest.get("project") != config["project"] or manifest.get("mode") != config["mode"]
-            or not isinstance(record, dict) or _record_path(record, run_dir) != config_path.resolve()
-            or (legacy_owned and not _record_matches(config_path, record))):
-        raise MrRuntimeReceiptError("MR runtime receipt owner manifest is not an active matching lifecycle checkpoint")
+            or not isinstance(record, dict) or _record_path(record, run_dir) != config_path.resolve()):
+        raise MrRuntimeReceiptError("MR runtime receipt owner manifest is not an active matching Store checkpoint")
     if output.exists():
         raise MrRuntimeReceiptError("MR runtime receipt already exists; immutable owner output cannot be replaced")
     return run_dir

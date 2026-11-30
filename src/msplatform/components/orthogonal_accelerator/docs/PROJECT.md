@@ -554,9 +554,12 @@ retirement does not add native Refine/Fly, GUI/CAD or scientific qualification.
 ### OA to MR runtime receipt ownership
 
 The component-focus workflow invokes `msplatform.workflows.oa_focus_mr_runtime_receipt`
-for its existing manifest-bound, read-only PA metadata projection. Its active owner,
-output path, gate and historical receipts retain their original meaning. This move
-alone grants no native Fly or system qualification.
+for its existing manifest-bound, read-only PA metadata projection. A new receipt requires the
+owner's active `store_native_stage_capacity` session, exactly matching Store `paths.artifact_root`,
+and matching run/project/mode/manifest identity. It no longer accepts legacy
+`capacity_ledger_lifecycle.enabled=true` or writes an `enabled=false` identity marker.
+Missing or invalid Store evidence fails before output creation. Historical receipts retain their
+original meaning. This contract change alone grants no native Fly or system qualification.
 
 ### Recorded-analysis workflow boundary correction
 

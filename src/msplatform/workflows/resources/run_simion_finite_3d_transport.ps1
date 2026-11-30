@@ -921,12 +921,11 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       $runInputs[$key]=Join-Path $physicalRunDir ([IO.Path]::GetRelativePath($runDir,$value))
     }
   }
-  $initialLifecycle=(Get-Content -LiteralPath $runConfig -Raw -Encoding UTF8|ConvertFrom-Json).capacity_ledger_lifecycle
   [ordered]@{schema_version=2;role='multipole_resolved_simion_run_config';run_id=$RunId;project=$ProjectId;
     mode='resolved_design_transport';project_root=$profile.project_root;
     artifact_retention=[ordered]@{policy_version=1;class=$RetentionClass;
       reason=$(if($RetentionClass-eq'compact'){$null}else{$RetentionReason})};
-    capacity_ledger_lifecycle=$initialLifecycle;provenance=$provenance;inputs=$runInputs;
+    provenance=$provenance;inputs=$runInputs;
     parameters=[ordered]@{model_level='L3';runtime_profile_id=$RuntimeProfileId;design_profile_id=$DesignProfileId;
       experiment_id=$(if($campaignSelection){[string]$campaignSelection.experiment_id}else{$null});
       case_set=$CaseSet;stop_stage=$StopStage;

@@ -473,6 +473,9 @@ current GUI 收据的显式来源保护，但该投影不授权删除，也不�
 `writing`的owner、recovery、review和consumer记录不得被解释为自动删除授权，当前Store不维护这套旧状态机。
 
 当前 ArtifactStore 在run／stage创建时登记容量与来源保护，终态retention完成后按实际保留文件和角色发布；
+新 Store run config 不写 `capacity_ledger_lifecycle`，其 native-stage 身份由 `paths.artifact_root` 与
+`logs/capacity_session.json` 中 `role=store_native_stage_capacity`、`status=active` 及同一根共同证明。
+旧 schema 1 `capacity_ledger_lifecycle.enabled=true` 只由精确历史 reader 解释，不是当前 Store 正例。
 旧PowerShell `New-RunPackage`、`CapacityLedgerLifecycleEnabled`和
 `Enter/Update/Exit-ArtifactWorkflowCapacitySession`已删除，不再维护第二条run写账或压力维护状态机。
 公共缓存发布入口负责把唯一缓存代际登记为`published_cache/ready`，run只保存身份和轻量结果。

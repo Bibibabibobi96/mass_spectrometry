@@ -198,9 +198,7 @@ if($failed){exit 7}
         config = dict(schema_version=2, run_id=run.name, project="multi_reflection_tof", mode=mode,
             project_root=str(run), inputs=inputs or {}, parameters=parameters or {},
             paths={"artifact_root": str(self.root)},
-            artifact_retention={"policy_version": 1, "class": "compact"},
-            capacity_ledger_lifecycle={"schema_version": 1, "enabled": False,
-                "artifact_root": str(self.root), "light_evidence_budget_bytes": 16777216})
+            artifact_retention={"policy_version": 1, "class": "compact"})
         (run / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
         manifest = run / "run_manifest.json"
         if manifest.exists():

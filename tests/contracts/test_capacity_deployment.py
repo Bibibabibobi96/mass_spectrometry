@@ -75,7 +75,8 @@ class CapacityDeploymentTests(unittest.TestCase):
             self.assertEqual(frozen_record["bytes"], len(frozen_bytes))
             self.assertEqual(frozen_record["sha256"], hashlib.sha256(frozen_bytes).hexdigest().upper())
             run_config = json.loads((stage / "run_config.json").read_text())
-            self.assertFalse(run_config["capacity_ledger_lifecycle"]["enabled"])
+            self.assertNotIn("capacity_ledger_lifecycle", run_config)
+            self.assertEqual(run_config["paths"]["artifact_root"], str(store.root))
 
             run, work = store.begin_run()
             (work / "payload").write_bytes(b"original evidence")

@@ -225,32 +225,33 @@ def _validate_governed_freeze_scope(
             "corridor freeze requires a pre-registered response-bank run"
         ) from exc
     owner = configuration.get("project")
-    if owner == PROJECT_ID:
-        owner_root = run_directory.parent.parent
-        valid_owner_root = (
-            owner_root.name == PROJECT_ID
-            and owner_root.parent.name == "components"
-            and owner_root.parent.parent.name == "artifacts"
+    try:
+        capacity = json.loads(
+            (run_directory / "logs/capacity_session.json").read_text(encoding="utf-8-sig")
         )
-    elif owner == "instrument_assembly":
-        owner_root = run_directory.parent.parent
-        valid_owner_root = (
-            owner_root.name == owner
-            and owner_root.parent.name == "assemblies"
-            and owner_root.parent.parent.name == "artifacts"
-        )
-    else:
-        valid_owner_root = False
-    if run_directory.parent.name != "runs" or not valid_owner_root:
+        store_root = Path(capacity["artifact_root"]).resolve(strict=True)
+        path_root = Path(configuration["paths"]["artifact_root"]).resolve(strict=True)
+        relative_run = run_directory.relative_to(store_root)
+    except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
         raise CandidateContractError(
-            "corridor freeze requires a governed component or Assembly artifact run"
-        )
+            "corridor freeze requires its active Store native-stage identity"
+        ) from exc
+    valid_store_run = (
+        len(relative_run.parts) == 6
+        and relative_run.parts[:2] == ("assets", "native_stage")
+        and relative_run.parts[4] == "runs"
+    )
     if (
-        configuration.get("run_id") != run_directory.name
+        owner not in {PROJECT_ID, "instrument_assembly"}
+        or configuration.get("run_id") != run_directory.name
         or configuration.get("mode") != RESPONSE_BANK_MODE
         or not isinstance(configuration.get("artifact_retention"), dict)
-        or configuration.get("capacity_ledger_lifecycle", {}).get("enabled") is not True
         or not isinstance(configuration.get("inputs"), dict)
+        or "capacity_ledger_lifecycle" in configuration
+        or capacity.get("role") != "store_native_stage_capacity"
+        or capacity.get("status") != "active"
+        or store_root != path_root
+        or not valid_store_run
         or manifest.get("role") != "simulation_run_manifest"
         or manifest.get("status") != "checkpoint"
         or manifest.get("run_id") != run_directory.name
@@ -258,8 +259,16 @@ def _validate_governed_freeze_scope(
         or manifest.get("mode") != RESPONSE_BANK_MODE
     ):
         raise CandidateContractError(
-            "corridor freeze requires owner, lifecycle, and checkpoint closure evidence"
+            "corridor freeze requires owner, Store lifecycle, and checkpoint closure evidence"
         )
+    config_record = manifest.get("run_config")
+    if not isinstance(config_record, dict):
+        raise CandidateContractError("corridor freeze manifest lacks its run config identity")
+    record_path = Path(str(config_record.get("path", "")))
+    if not record_path.is_absolute():
+        record_path = run_directory / record_path
+    if record_path.resolve() != config_path:
+        raise CandidateContractError("corridor freeze manifest binds a different run config")
     return run_directory, configuration
 
 

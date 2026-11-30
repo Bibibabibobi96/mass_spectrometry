@@ -344,7 +344,7 @@ def _restore_owner_bindings(session: RunSession, original: Mapping[str, Any], re
     for name in ("run_id", "project", "mode"):
         if current.get(name) != original[name]:
             raise ValueError(f"RF worker changed its managed {name}")
-    for name in ("artifact_retention", "capacity_ledger_lifecycle", "paths"):
+    for name in ("artifact_retention", "paths"):
         if name in current and current[name] != original.get(name):
             raise ValueError(f"RF worker changed its managed {name}")
         current[name] = original.get(name)

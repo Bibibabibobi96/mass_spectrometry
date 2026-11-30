@@ -135,7 +135,6 @@ try{
     foreach($key in $cfg.inputs.Keys){$mergedInputs[$key]=$cfg.inputs[$key]}
     foreach($key in $frozen.Keys){$mergedInputs[$key]=$frozen[$key]}
     $cfg.inputs=$mergedInputs
-    $cfg.capacity_ledger_lifecycle.enabled=$false
     $providerParameters=@{workflow='native_static_field_provider';operation=$plan.operation;refine_stopping=$plan.refine_stopping;automatic_retry_count=0;fly_performed=$false;qualification_passed=$false;collision_role1='new C0 parent; other three sealed collision roles unchanged';resource_limit_semantics='Resource measurements warning-only; public artifact capacity hard.'}
     foreach($key in $providerParameters.Keys){$cfg.parameters[$key]=$providerParameters[$key]}
     if(-not$isCollisionOverlay-and$plan.levels.parent.ContainsKey('reuse_source')){

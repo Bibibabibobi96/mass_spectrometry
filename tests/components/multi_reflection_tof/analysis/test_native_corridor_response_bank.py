@@ -292,32 +292,18 @@ class ResponseBankStoreVerticalTests(unittest.TestCase):
             python = venv / 'Scripts/python.exe'
             package = venv / 'Lib/site-packages/msplatform'
             shutil.copytree(repository / 'src/msplatform', package, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
-            (package / 'backends/simion/native_corridor_geometry.py').write_text(
-                'import argparse,pathlib\np=argparse.ArgumentParser();p.add_argument("--output",required=True);'
-                'a,_=p.parse_known_args();pathlib.Path(a.output).write_bytes(b"INERT-GEM\\n")\n', encoding='utf-8')
-            (package / 'backends/simion/native_corridor_freeze.py').write_text(r'''
-import argparse,hashlib,json
-from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--coarse-generation-manifest',required=True);p.add_argument('--output-directory',required=True)
-p.add_argument('--accelerator-component-contract',required=True);p.add_argument('--accelerator-geometry-profile-id',required=True)
-a,_=p.parse_known_args();out=Path(a.output_directory);out.mkdir(parents=True,exist_ok=True)
-coarse=json.loads(Path(a.coarse_generation_manifest).read_text(encoding='utf-8-sig'))
-identity=dict(geometry={},gem={'sha256':hashlib.sha256(b'INERT-GEM\n').hexdigest().upper()},basis_namespace={},mesh=coarse['identity']['mesh'],grid_phase=coarse['identity']['grid_phase'],surface='none',simion_identity={},refine_policy={},builder_identity={})
-plan={'role':'mrtof_analyzer_full_flight_native_corridor','response_ids':list(range(1,9)),'family_bytes':80,'native_family_members':10,'peak_additional_bytes':80,'box_project_mm':[0,0,0],'physical_to_local_electrode_id':{str(i):i for i in range(1,9)},'surface_mode':'none'}
-recipe={'role':'mrtof_native_corridor_response_recipe','coarse_raw_generation_identity':{'cache_key':coarse['cache_key'],'generation_sha256':coarse['generation_sha256']},'coarse_raw_member':{'name':'mrtof_analyzer.pa#'},'response_recipes':[{'local_id':i,'physical_ids':[i],'scratch_basis_names':[f'mrtof_analyzer.pa{i}']} for i in range(1,9)]}
-documents={'native_corridor_identity.json':identity,'native_corridor_plan.json':plan,'native_corridor_response_recipe.json':recipe}
-for name,value in documents.items():(out/name).write_text(json.dumps(value,sort_keys=True),encoding='utf-8')
-records=[{'name':name,'bytes':(out/name).stat().st_size,'sha256':hashlib.sha256((out/name).read_bytes()).hexdigest().upper()} for name in documents]
-oa=Path(a.accelerator_component_contract)
-manifest={'role':'mrtof_native_corridor_frozen_inputs','status':'frozen','files':records,'inputs':{'accelerator_geometry_authority':{'geometry_profile_id':a.accelerator_geometry_profile_id,'source_refs':[{'path':str(oa.resolve()),'bytes':oa.stat().st_size,'sha256':hashlib.sha256(oa.read_bytes()).hexdigest().upper()}]}}}
-(out/'native_corridor_freeze_manifest.json').write_text(json.dumps(manifest,sort_keys=True),encoding='utf-8')
-''', encoding='utf-8')
             calls = root / 'native-calls.txt'
             simion = root / 'inert-simion.ps1'
             simion.write_text(r'''
 $nativeArgs=@($args)
 Add-Content -LiteralPath (Join-Path $PSScriptRoot 'native-calls.txt') -Value ($nativeArgs-join' ')
-if($nativeArgs-contains'gem2pa'){[IO.File]::WriteAllBytes($nativeArgs[-1],[Text.Encoding]::UTF8.GetBytes('INERT-RAW'));return}
+if($nativeArgs-contains'gem2pa'){
+$nativeOutput=[string]$nativeArgs[-1]
+[IO.File]::WriteAllBytes($nativeOutput,[Text.Encoding]::UTF8.GetBytes('INERT-RAW'))
+$surfaceOutput=$nativeOutput-replace'\.pa#$','.pa-surf'
+[IO.File]::WriteAllBytes($surfaceOutput,[Text.Encoding]::UTF8.GetBytes('INERT-SURFACE'))
+return
+}
 $index=[Array]::IndexOf($nativeArgs,'lua');if($index-lt0){return}
 $scriptName=Split-Path -Leaf $nativeArgs[$index+1];$rest=@($nativeArgs[($index+2)..($nativeArgs.Count-1)])
 Write-Output "INERT_LUA=$scriptName"
@@ -328,7 +314,8 @@ elseif($scriptName-eq'export_standalone_pa.lua'){Set-Content -LiteralPath $rest[
 elseif($scriptName-eq'verify_native_corridor_response_bank.lua'){Write-Output 'MRTOF_NATIVE_CORRIDOR_RESPONSE_BANK_VERIFY=PASS responses=8 detached_runtime_only=true'}
 elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NATIVE_CORRIDOR_FAMILY_VERIFY=PASS members=pa0..pa8 fast_adjust=verified'}
 ''', encoding='utf-8')
-            accelerator = root / 'accelerator.json';accelerator.write_text('{}\n', encoding='utf-8')
+            accelerator = repository / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
+            accelerator_profile = 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
             store = ArtifactStore(root / 'store')
             coarse_source = root / 'coarse-source';coarse_source.mkdir();(coarse_source / 'mrtof_analyzer.pa#').write_bytes(b'COARSE')
             coarse_identity = {'geometry':{},'gem':{},'basis_namespace':{},'mesh':{'mm_per_gu':[1,1,1]},
@@ -341,7 +328,7 @@ elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NA
             coarse = pa_family_cache.publish_store_pa_family_cache(store, coarse_identity, coarse_source, ['mrtof_analyzer.pa#'], coarse_evidence)
             script = package / 'backends/simion/resources/run_native_corridor_response_bank.ps1'
             common = [str(script),'-CoarseRawGenerationManifest',str(coarse.generation_directory/'cache_manifest.json'),
-                '-AcceleratorComponentContractPath',str(accelerator),'-AcceleratorGeometryProfileId','fixture',
+                '-AcceleratorComponentContractPath',str(accelerator),'-AcceleratorGeometryProfileId',accelerator_profile,
                 '-WorkspaceRoot',str(root),'-ArtifactRoot',str(root/'payload'),'-StoreRoot',str(root/'store'),
                 '-PythonExe',str(python),'-SimionExe',str(simion)]
             environment = dict(os.environ);environment['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'] = str(root/'host.sqlite3');environment['SIMULATION_COMPLETION_SOUND']='off'

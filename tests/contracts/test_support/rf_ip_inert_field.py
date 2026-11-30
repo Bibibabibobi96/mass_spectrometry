@@ -60,8 +60,7 @@ def prepare_inert_field(root, model, compiled):
                 bindings[name][label] = key
         config = source_root / 'run_config.json'
         config.write_text(json.dumps(dict(schema_version=1,run_id=source_root.name,project='software_fixture',
-            mode='inert_joint_model',inputs={},capacity_ledger_lifecycle=dict(schema_version=1,enabled=False,
-            artifact_root=str(store.root),light_evidence_budget_bytes=1024))),encoding='utf-8')
+            mode='inert_joint_model',inputs={})),encoding='utf-8')
         manifest = dict(
             schema_version=2,
             role="simulation_run_manifest",

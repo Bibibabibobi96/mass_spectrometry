@@ -29,8 +29,7 @@ class RfFamilyGuardTests(unittest.TestCase):
             with store.inplace_asset('native_stage','reused-rf-family',run_id='20261127_130000__test__python__reused-rf') as (selected_id,asset,_,seal):
                 run=asset/'runs'/'20261127_130000__test__python__reused-rf';run.mkdir(parents=True)
                 config=run/'run_config.json';config.write_text(json.dumps({'schema_version':1,'run_id':run.name,
-                    'project':'fixture','mode':'software','inputs':{},'capacity_ledger_lifecycle':{
-                    'schema_version':1,'enabled':False,'artifact_root':str(store.root),'light_evidence_budget_bytes':1024}}),encoding='utf-8')
+                    'project':'fixture','mode':'software','inputs':{}}),encoding='utf-8')
                 data={};outputs=[]
                 for key, record in original.data_records.items():
                     if key in keys: data[key]=record
@@ -57,8 +56,7 @@ class RfFamilyGuardTests(unittest.TestCase):
             with store.inplace_asset('native_stage','wrong-rf-family',run_id=bad_id) as (_,asset,_,seal):
                 bad_run=asset/'runs'/bad_id;bad_run.mkdir(parents=True)
                 config=bad_run/'run_config.json';config.write_text(json.dumps({'schema_version':1,'run_id':bad_id,
-                    'project':'fixture','mode':'software','inputs':{},'capacity_ledger_lifecycle':{
-                    'schema_version':1,'enabled':False,'artifact_root':str(store.root),'light_evidence_budget_bytes':1024}}),encoding='utf-8')
+                    'project':'fixture','mode':'software','inputs':{}}),encoding='utf-8')
                 bad=build_run_manifest(config,'success',output_paths=[])
                 bad['products']={'fields':{'schema_version':1,'kind':'field_bundle','status':'complete',
                     'metadata':dict(metadata,native_assets={'wrong':next(iter(bindings.values()))}), 'data':data}}

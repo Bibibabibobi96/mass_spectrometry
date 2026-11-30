@@ -164,9 +164,7 @@ def _publish_geometry(store, records, names, *, wrong_profile=False):
             published[key] = file_record(target)
         config = run/'run_config.json'
         config.write_text(json.dumps({'schema_version': 1, 'run_id': run.name,
-            'project': 'software_fixture', 'mode': 'inert_geometry_contract', 'inputs': {},
-            'capacity_ledger_lifecycle': {'schema_version': 1, 'enabled': False,
-                'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+            'project': 'software_fixture', 'mode': 'inert_geometry_contract', 'inputs': {}}), encoding='utf-8')
         manifest = build_run_manifest(config, 'success', output_paths=list(payload.iterdir()), extra_fields={'products': {
             'geometry': {'schema_version': 1, 'kind': 'geometry_artifact', 'status': 'complete',
                 'metadata': {'native_assets': names, 'backend': 'simion', 'geometry_materialized': True,

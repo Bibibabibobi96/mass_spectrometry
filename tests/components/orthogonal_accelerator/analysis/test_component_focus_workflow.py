@@ -503,20 +503,28 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
                             campaign_path=workflow, plan_path=workflow)
 
     def _write_active_owner(self, root: Path) -> Path:
-        results = root / "results"
-        results.mkdir()
-        config = root / "run_config.json"
-        value = {"schema_version": 2, "run_id": "20260923_120000__sim__simion__component-focus-workflow",
+        store_root = root / "store"
+        run = (store_root / "assets/native_stage/aa" / ("a" * 32) / "runs"
+               / "20260923_120000__sim__simion__component-focus-workflow")
+        results = run / "results"
+        logs = run / "logs"
+        results.mkdir(parents=True)
+        logs.mkdir()
+        config = run / "run_config.json"
+        value = {"schema_version": 2, "run_id": run.name,
                  "project": "orthogonal_accelerator", "mode": "component_focus_workflow",
                  "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "test"},
-                 "capacity_ledger_lifecycle": {"enabled": True}}
+                 "paths": {"artifact_root": str(store_root)}}
         config.write_text(json.dumps(value), encoding="utf-8")
-        manifest = root / "run_manifest.json"
+        (logs / "capacity_session.json").write_text(json.dumps({
+            "role": "store_native_stage_capacity", "status": "active", "artifact_root": str(store_root),
+        }), encoding="utf-8")
+        manifest = run / "run_manifest.json"
         config_record = self._record(config)
         config_record["sha256"] = config_record["sha256"].upper()
         manifest.write_text(json.dumps({"role": "simulation_run_manifest", "status": "checkpoint",
-                                        "project": value["project"], "mode": value["mode"],
-                                        "run_config": config_record}), encoding="utf-8")
+                                        "run_id": value["run_id"], "project": value["project"],
+                                        "mode": value["mode"], "run_config": config_record}), encoding="utf-8")
         return results / "mrtof_runtime_receipt.json"
 
     def test_mr_runtime_receipt_output_requires_active_owner_lifecycle_envelope(self) -> None:
@@ -530,16 +538,29 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(MrRuntimeReceiptError, "owner run results"):
                 write_receipt({"role": "test"}, root / "unowned.json")
 
-    def test_mr_runtime_receipt_output_rejects_owner_without_lifecycle(self) -> None:
+    def test_mr_runtime_receipt_output_rejects_owner_without_store_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             output = self._write_active_owner(root)
-            config = root / "run_config.json"
-            value = json.loads(config.read_text(encoding="utf-8"))
-            value.pop("capacity_ledger_lifecycle")
-            config.write_text(json.dumps(value), encoding="utf-8")
-            with self.assertRaisesRegex(MrRuntimeReceiptError, "lifecycle envelope"):
+            run = output.parent.parent
+            (run / "logs/capacity_session.json").unlink()
+            with self.assertRaisesRegex(MrRuntimeReceiptError, "Store capacity session"):
                 write_receipt({"role": "test"}, output)
+            self.assertFalse(output.exists())
+
+    def test_mr_runtime_receipt_output_rejects_invalid_store_receipt_or_root(self) -> None:
+        cases = (("status", "inactive"), ("role", "artifact_workflow_capacity_session"),
+                 ("artifact_root", "different-store"))
+        for name, value in cases:
+            with self.subTest(field=name), tempfile.TemporaryDirectory() as directory:
+                output = self._write_active_owner(Path(directory))
+                receipt = output.parent.parent / "logs/capacity_session.json"
+                document = json.loads(receipt.read_text(encoding="utf-8"))
+                document[name] = value
+                receipt.write_text(json.dumps(document), encoding="utf-8")
+                with self.assertRaisesRegex(MrRuntimeReceiptError, "Store lifecycle envelope"):
+                    write_receipt({"role": "test"}, output)
+                self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

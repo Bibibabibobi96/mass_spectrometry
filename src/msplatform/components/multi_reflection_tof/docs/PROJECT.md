@@ -182,6 +182,14 @@ refusals and one header mismatch; both writers exited and the capacity lease
 released. This qualifies those API cases, not Fly, field accuracy, full MR or
 Repository acceptance. The original frozen Repository failure remains recorded.
 
+Native response-bank input freezing now admits only the current Store native-stage run shape,
+with an active `store_native_stage_capacity` receipt exactly matching `paths.artifact_root` and
+manifest-bound run/project/mode/config identity. It no longer infers owners from legacy
+`artifacts/components|assemblies/<owner>/runs` directories or accepts the historical enabled flag
+as a new-run credential. Missing/mismatched evidence and arbitrary directories fail without output;
+explicit historical frozen-input manifests remain read-only. New corridor/provider configs and
+native workers no longer write or transport `capacity_ledger_lifecycle`.
+
 The native corridor runtime, Fast Adjust family builder and assembler now live only in
 `msplatform/backends/simion/resources`. OA–MR and prepared-joint load that installed
 owner directly; MR supplies its research parameters and geometry, while guards,

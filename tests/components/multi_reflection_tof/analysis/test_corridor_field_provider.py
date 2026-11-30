@@ -579,7 +579,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
                 (local / name).write_bytes(b"fake")
         return run, plan
 
-    def test_managed_store_prepare_merges_owner_metadata_and_disables_legacy_capacity(self):
+    def test_managed_store_prepare_preserves_owner_metadata_without_legacy_capacity(self):
         request_path = self.root / "managed-request.json"
         self.write(request_path, self.request)
         run = self.root / "store/native-stage/runs/20261007_000020__test__python__managed-provider"
@@ -589,16 +589,16 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.write(run / "run_config.json", dict(schema_version=2, run_id=run.name,
             project="multi_reflection_tof", mode="same_mesh_ps_field_provider",
             inputs={"execution_request": str(execution_request)}, parameters={"store_managed": True},
-            artifact_retention={"policy_version": 1, "class": "compact"},
-            capacity_ledger_lifecycle={"schema_version": 1, "enabled": True, "artifact_root": "owner-root"}))
+            paths={"artifact_root": "owner-root"},
+            artifact_retention={"policy_version": 1, "class": "compact"}))
         repo = Path(__file__).resolve().parents[4]
         prepare(request_path, run, repository_root=repo,
             runner_path=repo / "src/msplatform/backends/comsol/launcher/run_corridor_field_provider.ps1")
         config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["inputs"]["execution_request"], str(execution_request))
         self.assertTrue(config["parameters"]["store_managed"])
-        self.assertFalse(config["capacity_ledger_lifecycle"]["enabled"])
-        self.assertEqual(config["capacity_ledger_lifecycle"]["artifact_root"], "owner-root")
+        self.assertNotIn("capacity_ledger_lifecycle", config)
+        self.assertEqual(config["paths"]["artifact_root"], "owner-root")
         self.assertEqual(config["artifact_retention"], self.retention)
         window_config = json.loads((run / "windows/window-001/run_config.json").read_text(encoding="utf-8"))
         self.assertEqual(window_config["project"], "multi_reflection_tof")

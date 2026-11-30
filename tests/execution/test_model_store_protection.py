@@ -22,8 +22,7 @@ class ModelStoreProtectionTests(unittest.TestCase):
                 (run/'.run_terminal_publication.lock').touch()
                 payload=run/'geometry.pa0';payload.write_bytes(b'inert geometry')
                 config=run/'run_config.json';config.write_text(json.dumps({'schema_version':1,'run_id':run.name,
-                    'project':'fixture','mode':'software','inputs':{},'capacity_ledger_lifecycle':{'schema_version':1,
-                    'enabled':False,'artifact_root':str(store.root),'light_evidence_budget_bytes':1024}}),encoding='utf-8')
+                    'project':'fixture','mode':'software','inputs':{}}),encoding='utf-8')
                 manifest=run/'run_manifest.json'
                 document=build_run_manifest(config,'success',output_paths=[payload],extra_fields={'products':{
                     'geometry':{'schema_version':1,'kind':'geometry_artifact','status':'complete','metadata':{},
@@ -54,8 +53,7 @@ class ModelStoreProtectionTests(unittest.TestCase):
                 (run/'.run_terminal_publication.lock').touch()
                 payload=run/'geometry.pa0';payload.write_bytes(b'inert historical geometry')
                 config=run/'run_config.json';config.write_text(json.dumps({'schema_version':1,'run_id':run.name,
-                    'project':'fixture','mode':'software','inputs':{},'capacity_ledger_lifecycle':{'schema_version':1,
-                    'enabled':False,'artifact_root':str(root/'external'),'light_evidence_budget_bytes':1024}}),encoding='utf-8')
+                    'project':'fixture','mode':'software','inputs':{}}),encoding='utf-8')
                 document=build_run_manifest(config,'success',output_paths=[payload])
                 if case=='wrong_owner':document['run_id']='different-owner'
                 manifest=run/'run_manifest.json';manifest.write_text(json.dumps(document),encoding='utf-8')

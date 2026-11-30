@@ -283,11 +283,6 @@ def prepare(
     config.update(schema_version=2, run_id=run.name, project="multi_reflection_tof",
                   mode="same_mesh_ps_field_provider", artifact_retention=plan["artifact_retention"])
     config["parameters"] = dict(config.get("parameters", {}), **plan)
-    lifecycle = dict(config.get("capacity_ledger_lifecycle", {}), enabled=False,
-                     light_evidence_budget_bytes=plan["artifact_budget_bytes"])
-    lifecycle.setdefault("schema_version", 1)
-    lifecycle.setdefault("artifact_root", str(repository_root / "artifacts"))
-    config["capacity_ledger_lifecycle"] = lifecycle
     config["inputs"] = dict(config.get("inputs", {}), **{
         p.relative_to(inputs).as_posix(): str(p) for p in inputs.rglob("*") if p.is_file()})
     write_json_atomic(run / "run_config.json", config)

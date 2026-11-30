@@ -496,7 +496,7 @@ Write-RfSimionPreparedFlyIdentity -CoreConfig $coreConfig -CaseName 'interface_r
         'src/msplatform/backends/simion/source.py','src/msplatform/contracts/particle_physics.py',
         'src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
 $lifecycle=Get-Content -LiteralPath $runConfigPath -Raw|ConvertFrom-Json -AsHashtable
-foreach($key in @('artifact_retention','capacity_ledger_lifecycle')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}
+foreach($key in @('artifact_retention')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}
 $runConfig.schema_version=$lifecycle.schema_version
 $runConfig | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runConfigPath -Encoding UTF8
 if($ContinuationPredecessorManifestPath){

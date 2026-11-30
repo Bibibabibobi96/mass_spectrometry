@@ -9,6 +9,8 @@ RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatfor
 五个活动 execution-profile 原生步骤及三个原 standalone RF worker 现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
 interface COMSOL／SIMION、SIMION／COMSOL mass-filter、同求解器数值比较和三源质量响应比较。
 Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。
+新 run config 不再写 `capacity_ledger_lifecycle`，SIMION/COMSOL worker 及 continuation 也不再运输该字段；
+`paths`、`artifact_retention`、来源保护和 Store capacity receipt 保持现有合同。历史 schema 1 记录仍只读。
 旧 `project_transport_launcher_support.ps1` 已删除，八 worker 不再调用 `New-RunPackage`、capacity session 或私有
 finalization／recovery。campaign 的只读状态、diff 和 dry-run 保留直接检查，实际执行经 `campaign` 子命令；
 campaign analysis 使用 `campaign-analysis`，跨求解器比较使用 `cross-solver`。这些变化不重写历史 owner 证据。

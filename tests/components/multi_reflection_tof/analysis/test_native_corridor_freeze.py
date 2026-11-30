@@ -26,6 +26,7 @@ from msplatform.backends.simion.native_corridor_identity import (
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
 )
+from msplatform.io.manifest_records import file_record
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -86,35 +87,34 @@ class NativeCorridorFreezeTest(unittest.TestCase):
     def _governed_output(
         self, owner_kind: str = "component", legacy: bool = False
     ) -> tuple[Path, Path]:
+        owner = "instrument_assembly" if owner_kind == "assembly" else "multi_reflection_tof"
+        store = self.root / "store"
+        run_id = "20260923_120000__build__simion__mrtof-native-corridor-response-bank"
         if legacy:
-            collection = "projects"
-            owner = "multi_reflection_tof"
-        elif owner_kind == "assembly":
-            collection = "assemblies"
-            owner = "instrument_assembly"
+            run = self.root / "artifacts/projects" / owner / "runs" / run_id
         else:
-            collection = "components"
-            owner = "multi_reflection_tof"
-        run = (
-            self.root
-            / "artifacts"
-            / collection
-            / owner
-            / "runs"
-            / "20260923_120000__build__simion__mrtof-native-corridor-response-bank"
-        )
+            run = store / "assets/native_stage/aa" / ("a" * 32) / "runs" / run_id
         inputs = run / "inputs"
+        logs = run / "logs"
         inputs.mkdir(parents=True, exist_ok=True)
+        logs.mkdir(exist_ok=True)
         config = {
             "schema_version": 2,
             "run_id": run.name,
             "project": owner,
             "mode": "native_corridor_detached_response_bank",
             "inputs": {},
+            "paths": {"artifact_root": str(store)},
             "artifact_retention": {"policy_version": 1, "class": "compact", "reason": None},
-            "capacity_ledger_lifecycle": {"schema_version": 1, "enabled": True},
         }
-        (run / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
+        if legacy:
+            config["capacity_ledger_lifecycle"] = {"schema_version": 1, "enabled": True}
+        config_path = run / "run_config.json"
+        config_path.write_text(json.dumps(config), encoding="utf-8")
+        if not legacy:
+            (logs / "capacity_session.json").write_text(json.dumps({
+                "role": "store_native_stage_capacity", "status": "active", "artifact_root": str(store),
+            }), encoding="utf-8")
         manifest = {
             "schema_version": 2,
             "role": "simulation_run_manifest",
@@ -122,9 +122,10 @@ class NativeCorridorFreezeTest(unittest.TestCase):
             "run_id": run.name,
             "project": owner,
             "mode": "native_corridor_detached_response_bank",
+            "run_config": file_record(config_path),
         }
         (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        return run / "run_config.json", inputs / "native_corridor_freeze"
+        return config_path, inputs / "native_corridor_freeze"
 
     def _freeze(
         self, output: Path | None = None, run_config: Path | None = None
@@ -303,10 +304,8 @@ class NativeCorridorFreezeTest(unittest.TestCase):
                 with self.assertRaisesRegex(CandidateContractError, message):
                     self._freeze(target, run_config)
                 self.assertFalse(target.exists())
-        config = json.loads(run_config.read_text(encoding="utf-8"))
-        config.pop("capacity_ledger_lifecycle")
-        run_config.write_text(json.dumps(config), encoding="utf-8")
-        with self.assertRaisesRegex(CandidateContractError, "owner, lifecycle, and checkpoint closure"):
+        (run_config.parent / "logs/capacity_session.json").unlink()
+        with self.assertRaisesRegex(CandidateContractError, "active Store native-stage identity"):
             self._freeze(output, run_config)
         self.assertFalse(output.exists())
 
@@ -319,7 +318,28 @@ class NativeCorridorFreezeTest(unittest.TestCase):
 
     def test_legacy_project_run_is_not_a_new_freeze_owner(self) -> None:
         run_config, output = self._governed_output(legacy=True)
-        with self.assertRaisesRegex(CandidateContractError, "governed component or Assembly"):
+        with self.assertRaisesRegex(CandidateContractError, "active Store native-stage identity"):
+            self._freeze(output, run_config)
+        self.assertFalse(output.exists())
+
+    def test_invalid_store_receipt_root_or_legacy_field_fails_without_output(self) -> None:
+        cases = (("status", "inactive"), ("role", "artifact_workflow_capacity_session"),
+                 ("artifact_root", str(self.root / "other-store")))
+        for field, value in cases:
+            with self.subTest(field=field):
+                run_config, output = self._governed_output()
+                receipt = run_config.parent / "logs/capacity_session.json"
+                document = json.loads(receipt.read_text(encoding="utf-8"))
+                document[field] = value
+                receipt.write_text(json.dumps(document), encoding="utf-8")
+                with self.assertRaisesRegex(CandidateContractError, "Store"):
+                    self._freeze(output, run_config)
+                self.assertFalse(output.exists())
+        run_config, output = self._governed_output()
+        config = json.loads(run_config.read_text(encoding="utf-8"))
+        config["capacity_ledger_lifecycle"] = {"schema_version": 1, "enabled": True}
+        run_config.write_text(json.dumps(config), encoding="utf-8")
+        with self.assertRaisesRegex(CandidateContractError, "Store lifecycle"):
             self._freeze(output, run_config)
         self.assertFalse(output.exists())
 

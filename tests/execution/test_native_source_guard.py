@@ -45,8 +45,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 (run / TERMINAL_LOCK_NAME).touch()
                 config = run / 'run_config.json'
                 config.write_text(json.dumps({'schema_version': 1, 'run_id': run.name, 'project': 'fixture',
-                    'mode': 'software', 'inputs': {}, 'capacity_ledger_lifecycle': {'schema_version': 1,
-                    'enabled': False, 'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+                    'mode': 'software', 'inputs': {}}), encoding='utf-8')
                 own = run / 'filled.pa'; own.write_bytes(b'filled')
                 manifest = build_run_manifest(config, 'success', output_paths=[own])
                 local = manifest['outputs'][0]
@@ -152,8 +151,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 model.write_bytes(b'synthetic model')
                 config = run / 'run_config.json'
                 config.write_text(json.dumps({'schema_version': 1, 'run_id': run.name, 'project': 'fixture',
-                    'mode': 'software', 'inputs': {}, 'capacity_ledger_lifecycle': {'schema_version': 1,
-                    'enabled': False, 'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+                    'mode': 'software', 'inputs': {}}), encoding='utf-8')
                 product = {'schema_version': 1, 'kind': 'prepared_model', 'status': 'complete',
                     'metadata': {'geometry_source_reference': geometry_ref},
                     'data': {'geometry_manifest': file_record(copied), 'model': file_record(model)}}
@@ -173,8 +171,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 payload.write_bytes(b'synthetic field')
                 config = field_run / 'run_config.json'
                 config.write_text(json.dumps({'schema_version': 1, 'run_id': field_run.name, 'project': 'fixture',
-                    'mode': 'software', 'inputs': {}, 'capacity_ledger_lifecycle': {'schema_version': 1,
-                    'enabled': False, 'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+                    'mode': 'software', 'inputs': {}}), encoding='utf-8')
                 product = {'schema_version': 1, 'kind': 'field_solution', 'status': 'complete',
                     'metadata': {'backend': 'comsol', 'scope': 'single_stationary_workpoint',
                                  'stationary_source': {'reference': reference, 'kind': 'prepared_model'}},
@@ -193,8 +190,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 payload.write_bytes(b'synthetic scalar')
                 config = raw_run / 'run_config.json'
                 config.write_text(json.dumps({'schema_version': 1, 'run_id': raw_run.name, 'project': 'fixture',
-                    'mode': 'software', 'inputs': {}, 'capacity_ledger_lifecycle': {'schema_version': 1,
-                    'enabled': False, 'artifact_root': str(store.root), 'light_evidence_budget_bytes': 1024}}), encoding='utf-8')
+                    'mode': 'software', 'inputs': {}}), encoding='utf-8')
                 document = build_run_manifest(config, 'success', output_paths=[payload])
                 document['inputs']['field_solution_manifest'] = field_reference['manifest']
                 document['products'] = {'samples': {'schema_version': 1, 'kind': 'scalar_field_samples',
