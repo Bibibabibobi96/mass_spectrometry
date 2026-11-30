@@ -483,7 +483,7 @@ maintenance，也不降低水位。旧 capacity session 字段只用于冻结收
 session/ledger writer，失败与释放事实由 Store reservation/claim 记录。
 
 旧根 startup／maintenance 入口已删除。显式一次性历史校准仍使用
-`legacy_capacity_calibration.py --workspace-root <simulation_repo>`；`legacy_capacity_backfill.py`
+`legacy_capacity_calibration.py --workspace-root <simulation_repo>`；`historical_capacity_audit.py`
 只提供`--snapshot-published-pa-cache-keys`与`--audit-checkpoint-terminalization`两项只读操作，
 不接受plan/apply、pending resume、cache/run删除或租约mutation，也不能作为新Store的准入或回收入口。
 

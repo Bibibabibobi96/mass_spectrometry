@@ -696,6 +696,8 @@ Agent 202 的SFI活动命名主题经审查整合为 `98c37855`：`sfi_scalar_bi
 
 无生产或测试消费者的 `workflows/config/multipole_ip_through_exit_plan.json` 及其唯一 `gate_catalog` 路由已删除；这是孤立旧配置退役，其它Assembly recipe和科学资产不变。依赖／布局合同 **20/20 PASS（203.744s）**，catalog JSON／diff PASS，日志 `orphan-multipole-plan.log`。`287268ec→WORKTREE` CLOC 2.10 PASS：total／production files -1、code -311，tests不变，unclassified=0，详见 `orphan-multipole-plan-cloc.log`。
 
+只读历史容量工具 `legacy_capacity_backfill.py` 已改准确名 `historical_capacity_audit.py`，对应测试和测试类同步迁移，无旧模块alias；两个只读动作、历史run字节、拒绝plan/apply/恢复/删除/租约mutation的边界不变。首轮4项中一个测试局部变量遮蔽模块名的ERROR已修复，最终 **4/4 PASS（1.557s）**，Ruff／diff PASS。`0f011ff8→WORKTREE` CLOC 2.10 PASS，total／production／tests所有代码计数不变，unclassified=0，见 `historical-capacity-audit-cloc.log`。共享tools文档将在Store在途主题整合时串行更新，不夹带其改动。
+
 当前 `single_reflection_tof/legacy_projection.py` 已实际更名为 `from_oatof_resolved.py`，`project_legacy_downstream` 更名为 `project_oatof_resolved_downstream`；OA split、平台能力、SIMION和测试fixture全部直连新owner，无旧模块壳。旧 `split_tof_legacy_projection.json` 原字节保留。路径整改后的两轮首错分别暴露作者请求与resolved来源记录变化；以765旧实现独立运行证明：作者请求仅science role/mode不同，映回后复现 `86913c…`；resolved仅science bytes/SHA不同，旧实现复现 `10026d…`。测试只在历史比较视图映射这些已证实字段，实际解析和物理投影仍用当前输入，未改fixture或科学期望。最终21/21 PASS（8.844s），Ruff／diff PASS；`767c9ecf→WORKTREE` CLOC 2.10 PASS：total／tests code +8、production不变，unclassified=0。
 
 OA Component端口及其示例内冻结副本已切换到 schema 2 和 `recorded_release_reference`，当前 `component_port.schema.json` 不再接受旧 `formal_reference`；活动装配夹具同步到当前版本，无兼容分支。用现有 `refresh_repository_bindings` 刷新真实resolved来源SHA为 `EF693B…80C5`，并同步示例副本；实跑 `--check` 为PASS。新增旧scope拒绝负例，端口／连接／投影／SIMION／平台能力共 **61/61 PASS（12.546s）**，Ruff／diff PASS；`bfcbea00→WORKTREE` CLOC 2.10 PASS：total／tests code +17、blank +1、production不变，unclassified=0。历史fixture仍未改，端口迁移的比较视图只映射已核实的版本、scope和来源SHA。

@@ -1,4 +1,4 @@
-"""Read-only historical backfill snapshots, audits, receipts, and CLI boundaries."""
+"""Read-only historical capacity snapshots, audits, receipts, and CLI boundaries."""
 from __future__ import annotations
 
 import importlib.util
@@ -11,14 +11,14 @@ import tempfile
 import unittest
 
 from msplatform.io.file_identity import file_sha256
-from tools.repository import legacy_capacity_backfill as backfill
+from tools.repository import historical_capacity_audit as audit
 
 
 REPO = Path(__file__).resolve().parents[2]
-ENTRY = REPO/'tools/repository/legacy_capacity_backfill.py'
+ENTRY = REPO/'tools/repository/historical_capacity_audit.py'
 
 
-class LegacyCapacityBackfillTests(unittest.TestCase):
+class HistoricalCapacityAuditTests(unittest.TestCase):
     def test_snapshot_and_checkpoint_audit_preserve_historical_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -33,11 +33,11 @@ class LegacyCapacityBackfillTests(unittest.TestCase):
             run.mkdir(parents=True)
             (run/'summary.json').write_text('{"status":"failed"}', encoding='utf-8')
             before = {path: path.read_bytes() for path in root.rglob('*') if path.is_file()}
-            snapshot = backfill.snapshot_published_pa_cache_keys(root)
+            snapshot = audit.snapshot_published_pa_cache_keys(root)
             self.assertEqual(snapshot['protected_cache_keys'], [key])
-            audit = backfill.audit_checkpoint_terminalization(root)
-            self.assertEqual(audit['finding_count'], 1)
-            self.assertEqual(audit['findings'][0]['status'], 'explicit_terminalization_required')
+            audit_result = audit.audit_checkpoint_terminalization(root)
+            self.assertEqual(audit_result['finding_count'], 1)
+            self.assertEqual(audit_result['findings'][0]['status'], 'explicit_terminalization_required')
             self.assertEqual(before, {path: path.read_bytes() for path in root.rglob('*') if path.is_file()})
 
     def test_historical_receipt_validation_and_negatives(self):
@@ -47,20 +47,20 @@ class LegacyCapacityBackfillTests(unittest.TestCase):
             original = json.dumps({'role': 'artifact_capacity_gate', 'measured_after_bytes': 17}).encode()
             receipt.write_bytes(original)
             digest = file_sha256(receipt)
-            self.assertEqual(backfill.read_capacity_baseline_measurement(receipt, digest), 17)
+            self.assertEqual(audit.read_capacity_baseline_measurement(receipt, digest), 17)
             for mutation in ('role', 'digest', 'bytes'):
                 with self.subTest(mutation=mutation):
                     if mutation == 'role':
                         receipt.write_text('{"role":"other","measured_after_bytes":17}', encoding='utf-8')
                         with self.assertRaisesRegex(ValueError, 'role differs'):
-                            backfill.read_capacity_baseline_measurement(receipt, file_sha256(receipt))
+                            audit.read_capacity_baseline_measurement(receipt, file_sha256(receipt))
                     elif mutation == 'digest':
                         with self.assertRaisesRegex(ValueError, 'identity differs'):
-                            backfill.read_capacity_baseline_measurement(receipt, '0'*64)
+                            audit.read_capacity_baseline_measurement(receipt, '0'*64)
                     else:
                         receipt.write_text(json.dumps({'role': 'artifact_capacity_gate', 'measured_after_bytes': True}), encoding='utf-8')
                         with self.assertRaisesRegex(ValueError, 'valid measured byte count'):
-                            backfill.read_capacity_baseline_measurement(receipt, file_sha256(receipt))
+                            audit.read_capacity_baseline_measurement(receipt, file_sha256(receipt))
                     receipt.write_bytes(original)
             self.assertEqual(receipt.read_bytes(), original)
 
@@ -91,7 +91,7 @@ class LegacyCapacityBackfillTests(unittest.TestCase):
                 'msplatform.execution.capacity_lease_cli', 'msplatform.execution.capacity_lease_maintenance'):
             self.assertIsNone(importlib.util.find_spec(name))
         for name in ('plan', 'apply', 'resume_pending_disposals'):
-            self.assertFalse(hasattr(backfill, name))
+            self.assertFalse(hasattr(audit, name))
         from msplatform.execution import execution_aliases
         self.assertFalse(hasattr(execution_aliases, 'reconcile_execution_alias_root'))
         self.assertTrue(callable(execution_aliases.execution_alias_root_is_valid))
