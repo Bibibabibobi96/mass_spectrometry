@@ -27,6 +27,13 @@ class SplitTofProviderTests(unittest.TestCase):
         self.assertEqual((science["role"], science["mode"]),
                          ("oa_tof_current_design_science_contract", "current_design"))
         science.update(role="oa_tof_formal_science_contract", mode="formal")
+        historical_port = author_view["design"]["base_port"]
+        historical_port["schema_version"] = 1
+        historical_port["profile_scope"] = {
+            "scope_id": "formal_reference", "scope_kind": "formal_reference",
+            "family_experiment_port": False,
+        }
+        historical_port["authority"]["source_sha256"] = "F9C2152E5B1216242D6605A990BA40DC4586D5A278DFE3B1B3D59ABD9DC941A3"
         self.assertEqual(digest(author_view), fixture["author_request_sha256"])
         resolved_view = json.loads(json.dumps(resolved))
         resolved_view["inputs"]["science"].update(bytes=296,

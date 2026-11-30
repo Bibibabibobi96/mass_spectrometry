@@ -1,17 +1,17 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "role": "component_port",
   "project_id": "single_reflection_oa_tof_mass_analyzer",
   "port_id": "oatof_accelerator_entry",
   "direction": "required",
   "profile_scope": {
-    "scope_id": "formal_reference",
-    "scope_kind": "formal_reference",
+    "scope_id": "recorded_release_reference",
+    "scope_kind": "recorded_release_reference",
     "family_experiment_port": false
   },
   "authority": {
     "source_contract": "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
-    "source_sha256": "44F2EE672BB988648A0428351B93ED05957F7795320880EEE06ED83EB08822F6",
+    "source_sha256": "EF693B3B3F8C7216B429CEEEFD3D40FBCF77DCA30D4BD9E6AAD73635921880C5",
     "bindings": [
       {
         "port_json_pointer": "/coordinate_frame/frame_id",

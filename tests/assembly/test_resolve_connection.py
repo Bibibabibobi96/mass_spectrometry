@@ -227,7 +227,7 @@ class ResolveConnectionTests(unittest.TestCase):
         normal: list[float],
     ) -> dict:
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "role": "component_port",
             "project_id": project_id,
             "port_id": port_id,

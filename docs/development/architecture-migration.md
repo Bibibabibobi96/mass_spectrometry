@@ -686,6 +686,8 @@ Agent 198 的OA主题经审查整合并普通push为 `b24f1cf9`：活动profile�
 
 当前 `single_reflection_tof/legacy_projection.py` 已实际更名为 `from_oatof_resolved.py`，`project_legacy_downstream` 更名为 `project_oatof_resolved_downstream`；OA split、平台能力、SIMION和测试fixture全部直连新owner，无旧模块壳。旧 `split_tof_legacy_projection.json` 原字节保留。路径整改后的两轮首错分别暴露作者请求与resolved来源记录变化；以765旧实现独立运行证明：作者请求仅science role/mode不同，映回后复现 `86913c…`；resolved仅science bytes/SHA不同，旧实现复现 `10026d…`。测试只在历史比较视图映射这些已证实字段，实际解析和物理投影仍用当前输入，未改fixture或科学期望。最终21/21 PASS（8.844s），Ruff／diff PASS；`767c9ecf→WORKTREE` CLOC 2.10 PASS：total／tests code +8、production不变，unclassified=0。
 
+OA Component端口及其示例内冻结副本已切换到 schema 2 和 `recorded_release_reference`，当前 `component_port.schema.json` 不再接受旧 `formal_reference`；活动装配夹具同步到当前版本，无兼容分支。用现有 `refresh_repository_bindings` 刷新真实resolved来源SHA为 `EF693B…80C5`，并同步示例副本；实跑 `--check` 为PASS。新增旧scope拒绝负例，端口／连接／投影／SIMION／平台能力共 **61/61 PASS（12.546s）**，Ruff／diff PASS；`bfcbea00→WORKTREE` CLOC 2.10 PASS：total／tests code +17、blank +1、production不变，unclassified=0。历史fixture仍未改，端口迁移的比较视图只映射已核实的版本、scope和来源SHA。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 from typing import Any
 
-from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
+from msplatform.contracts.machine_contracts import ContractError, load_json, sha256, validate_schema
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -44,11 +45,21 @@ class RequiredComponentPortTests(unittest.TestCase):
         self.assertEqual(
             self.port["profile_scope"],
             {
-                "scope_id": "formal_reference",
-                "scope_kind": "formal_reference",
+                "scope_id": "recorded_release_reference",
+                "scope_kind": "recorded_release_reference",
                 "family_experiment_port": False,
             },
         )
+
+    def test_retired_reference_scope_is_rejected_for_current_port(self) -> None:
+        invalid = json.loads(json.dumps(self.port))
+        invalid["profile_scope"] = {
+            "scope_id": "formal_reference",
+            "scope_kind": "formal_reference",
+            "family_experiment_port": False,
+        }
+        with self.assertRaises(ContractError):
+            validate_schema(invalid, "component_port.schema.json")
 
     def test_authority_hash_and_direct_bindings_are_fresh(self) -> None:
         self.assertEqual(sha256(self.source_path), self.port["authority"]["source_sha256"])

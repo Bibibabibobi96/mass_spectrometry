@@ -10,7 +10,7 @@
     "field_boundary"
   ],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "role": {"const": "component_port"},
     "project_id": {"$ref": "#/$defs/identifier"},
     "port_id": {"$ref": "#/$defs/identifier"},
@@ -22,7 +22,7 @@
       "properties": {
         "scope_id": {"$ref": "#/$defs/identifier"},
         "scope_kind": {
-          "enum": ["design_profile", "formal_reference", "integration_oracle"]
+          "enum": ["design_profile", "recorded_release_reference", "integration_oracle"]
         },
         "family_experiment_port": {"type": "boolean"}
       }
