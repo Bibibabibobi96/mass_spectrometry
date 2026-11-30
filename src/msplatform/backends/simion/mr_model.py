@@ -8,8 +8,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.components.multi_reflection_tof.drive import scientific_group_voltages
+from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
-from .compiler import CompiledSimionGeometry, _content_sha256
+from .compiler import CompiledSimionGeometry
 
 
 def _validated_mr_voltages(authority: Mapping[str, Any], resolved: dict, mapping: Mapping) -> dict:
@@ -35,8 +36,8 @@ def compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[st
         raise ValueError('OA–MR selected component scope differs')
     for name in selected:
         if compiled.provider_content_identities.get(name) != dict(
-            resolved_content_sha256=_content_sha256(components[name]),
-            component_interface_sha256=_content_sha256(plan['components'][name])):
+            resolved_content_sha256=canonical_json_sha256(components[name]).lower(),
+            component_interface_sha256=canonical_json_sha256(plan['components'][name]).lower()):
             raise ValueError(f'{name}: stale model provider identity')
     asset_components = geo['asset_components']
     oa = next((name for name in selected if plan['components'][name]['project_id'] == 'orthogonal_accelerator'), None)
@@ -67,5 +68,5 @@ def compile_oa_mr_model(compiled: CompiledSimionGeometry, components: Mapping[st
                     geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
                     drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=native_rows)
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document['model_identity_sha256'] = _content_sha256(document)
+    document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))

@@ -356,7 +356,7 @@ end
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.tracing_program import build_successor_program as canonical_build
         from msplatform.backends.simion.artifacts import CompiledPreparedModel
-        from msplatform.backends.simion.compiler import _content_sha256
+        from msplatform.io.file_identity import canonical_json_sha256
 
         from tests.contracts.test_support.split_rf_fixture import split_case
         from msplatform.backends.simion.frontend import split_frontend_instances
@@ -435,7 +435,7 @@ end
                 extra=copy.deepcopy(document['native_drive_rows'][0]);extra['electrode_group_id']='unbound_extra'
                 document['native_drive_rows'].append(extra)
             document.pop('model_identity_sha256')
-            document['model_identity_sha256']=_content_sha256(document)
+            document['model_identity_sha256']=canonical_json_sha256(document).lower()
             forged=CompiledPreparedModel(json.dumps(document))
             with self.subTest(change=change),self.assertRaisesRegex(ValueError,'compiler-bound'):
                 canonical_build(providers,design,components[tof],**dict(kwargs,prepared_model=forged))

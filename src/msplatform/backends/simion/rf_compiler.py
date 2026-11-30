@@ -8,7 +8,8 @@ from typing import Any
 
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-from .compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
+from .compiler import CompiledSimionGeometry
 from .numerics import normalize_cell_mm_xyz
 from .rf_electrode_mapping import build_simion_electrode_map
 from .rf_geometry import render_standalone_physical_gem
@@ -64,8 +65,8 @@ def compile_independent_multipoles(assembly: Mapping[str, Any], *,
                            z_min=z_min, z_max=z_max),
         )
         samples[name] = standalone_rf_samples(design, mapping, compiled_domains[name])
-        identities[name] = dict(resolved_content_sha256=_content_sha256(design),
-                                component_interface_sha256=_content_sha256(plan["components"][name]))
+        identities[name] = dict(resolved_content_sha256=canonical_json_sha256(design).lower(),
+                                component_interface_sha256=canonical_json_sha256(plan["components"][name]).lower())
     frontend = dict(role="simion_independent_rf_geometry", composition_plan=plan,
                     numerical_domains=compiled_domains, electrode_bindings=bindings,
                     raw_physical_samples=samples)

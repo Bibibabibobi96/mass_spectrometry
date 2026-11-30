@@ -8,7 +8,8 @@ from typing import Any, Mapping, Sequence
 
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.io.manifest_records import verify_record
-from .compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
+from .compiler import CompiledSimionGeometry
 from .native_plans import rigid_iob_placement
 
 
@@ -40,7 +41,7 @@ def compile_ip_mr_priority(geometry: CompiledSimionGeometry, *, instances: Seque
     if snapshot['composition_plan']!=geo['composition_plan'] or snapshot['components_resolved']!=geometry.components_resolved:
         raise ValueError('clearance physical composition differs from compiled geometry')
     for name in geo['composition_plan']['scope']['instance_ids']:
-        if _content_sha256(snapshot['components_source'][name])!=geometry.provider_content_identities[name]['source_content_sha256']:
+        if canonical_json_sha256(snapshot['components_source'][name]).lower()!=geometry.provider_content_identities[name]['source_content_sha256']:
             raise ValueError('clearance component source identity differs')
     assets=geo['asset_components']; ip,rf=roles['ip'],roles['rf'];analyzer,detector=roles['analyzer'],roles['detector']
     if set(assets)!={ip,rf,analyzer,detector} or assets[ip]!=ip or assets[rf]!=rf or assets[analyzer]!=assets[detector]:

@@ -1,5 +1,6 @@
 """Pure explicit IP–MR stationary requests; no COMSOL or field qualification."""
 import copy
+import hashlib
 import json
 import unittest
 from importlib.resources import files
@@ -8,7 +9,7 @@ from tests.contracts import test_ip_mr_model as fixtures
 from msplatform.assembly.model import Assembly
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
-from msplatform.backends.simion.compiler import _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.artifacts import CompiledPreparedModel
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
 from msplatform.components.catalog import resolve_component
@@ -33,6 +34,16 @@ class IpMrScalarBasisTests(unittest.TestCase):
         cls.operator=dict(relative_permittivity=1.,exterior={'kind':'potential','voltage_v':0.},
                           mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
 
+    def test_legacy_lowercase_digest_and_removed_private_owner(self):
+        from msplatform.backends.simion import compiler
+
+        document = {'z': '离子', 'a': [1, {'b': True}]}
+        legacy = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(',', ':'),
+            ensure_ascii=False, allow_nan=False).encode('utf-8')).hexdigest()
+        self.assertEqual(canonical_json_sha256(document).lower(), legacy)
+        self.assertEqual(canonical_json_sha256(document), legacy.upper())
+        self.assertFalse(hasattr(compiler, '_content_sha256'))
+
     def test_exact_group_vectors_and_immutability(self):
         for assembly,model,projection in self.cases:
             before=copy.deepcopy((assembly,model.document,projection,self.operator))
@@ -42,6 +53,7 @@ class IpMrScalarBasisTests(unittest.TestCase):
             self.assertEqual(len(result['ip_unit_volt']),15)
             self.assertEqual(len(keys),45 if 'multipole' in assembly.components else 37)
             self.assertEqual(result['status'],'not_solved_not_qualified')
+            self.assertEqual(result['projection_sha256'],canonical_json_sha256(projection).lower())
             carrier={(r['instance_id'],r['electrode_group_id']):r['voltage_v'] for r in result['carrier']['group_voltages']}
             by={(r['instance_id'],r['electrode_group_id']):r for r in rows}
             for key in keys:
@@ -74,7 +86,7 @@ class IpMrScalarBasisTests(unittest.TestCase):
             if change=='clock':doc['drive']['ip_schedule']['clock']['authority_sha256']='0'*64
             elif change=='source':doc['geometry']['provider_content_identities']['ion_processor']['source_content_sha256']='0'*64
             else:next(r for r in doc['native_drive_rows'] if r['kind']=='rf')['phase_rad']+=.1
-            doc['model_identity_sha256']=_content_sha256(doc)
+            doc['model_identity_sha256']=canonical_json_sha256(doc).lower()
             forged=CompiledPreparedModel(json.dumps(doc,sort_keys=True,separators=(',',':'),allow_nan=False))
             with self.subTest(change=change),self.assertRaises((ValueError,KeyError)):
                 project_ip_mr_scalar_basis(forged,assembly=assembly,projection=projection,operator=self.operator)

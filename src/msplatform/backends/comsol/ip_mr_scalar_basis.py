@@ -11,7 +11,7 @@ from typing import Any
 from msplatform.assembly.model import Assembly
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.simion.compiler import _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.ip_model import compile_ip_mr_model
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 
@@ -35,9 +35,9 @@ def project_ip_mr_scalar_basis(model: Any, *, assembly: Assembly, projection: Ma
         raise ValueError('model and Assembly physical geometry differ')
     for name, component in assembly.components.items():
         identity=geometry.provider_content_identities[name]
-        expected=dict(resolved_content_sha256=_content_sha256(component.resolved_design),
-                      component_interface_sha256=_content_sha256(component.assembly_interface),
-                      source_content_sha256=_content_sha256(component.source_design))
+        expected=dict(resolved_content_sha256=canonical_json_sha256(component.resolved_design).lower(),
+                      component_interface_sha256=canonical_json_sha256(component.assembly_interface).lower(),
+                      source_content_sha256=canonical_json_sha256(component.source_design).lower())
         if identity != expected: raise ValueError('model and Assembly component source identities differ: '+name)
     source_drive=copy.deepcopy(document['drive'])
     # Model compilation derives this field; compare its re-derived value below.
@@ -48,7 +48,7 @@ def project_ip_mr_scalar_basis(model: Any, *, assembly: Assembly, projection: Ma
     if not isinstance(projection,Mapping) or 'outer_box_mm' not in projection:
         raise ValueError('explicit COMSOL Assembly projection required')
     snapshot=dict(composition_plan=plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
-    if _content_sha256(dict(projection)) != _content_sha256(project_assembly_geometry(snapshot,outer_box_mm=projection['outer_box_mm'])):
+    if canonical_json_sha256(dict(projection)).lower() != canonical_json_sha256(project_assembly_geometry(snapshot,outer_box_mm=projection['outer_box_mm'])).lower():
         raise ValueError('COMSOL projection differs from the canonical Assembly')
     if not isinstance(operator,Mapping) or set(operator) != {'relative_permittivity','exterior','mesh','study'}:
         raise ValueError('explicit material, exterior, mesh and study required')
@@ -98,4 +98,4 @@ def project_ip_mr_scalar_basis(model: Any, *, assembly: Assembly, projection: Ma
                       coefficient='dimensionless_rf_waveform',request=request(vector))
     return dict(schema_version=1,role='ip_mr_stationary_basis_requests',status='not_solved_not_qualified',
         model_identity_sha256=document['model_identity_sha256'],clock=copy.deepcopy(document['drive']['clock']),
-        projection_sha256=_content_sha256(projection),carrier=request(carrier),ip_unit_volt=ip_bases,rf_reference=rf_basis)
+        projection_sha256=canonical_json_sha256(projection).lower(),carrier=request(carrier),ip_unit_volt=ip_bases,rf_reference=rf_basis)

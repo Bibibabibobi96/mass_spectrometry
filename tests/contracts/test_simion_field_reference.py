@@ -47,10 +47,9 @@ def fixture(root, mutation=None):
         records[key]=file_record(path,'required_evidence')
     stored_model=copy.deepcopy(model.document)
     if mutation=='drive':
-        from msplatform.backends.simion.compiler import _content_sha256
         stored_model['drive']['pulse']['time_us'] += 1.
         stored_model.pop('model_identity_sha256')
-        stored_model['model_identity_sha256']=_content_sha256(stored_model)
+        stored_model['model_identity_sha256']=canonical_json_sha256(stored_model).lower()
     put('compiled_model','model.json',stored_model)
     actual_numerics=copy.deepcopy(field_numerics)
     if mutation=='numerics': actual_numerics['downstream_convergence_v']['detector'] *= 2
@@ -233,9 +232,8 @@ class SimionFieldReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             recipe,model,numerics,records,path=fixture(Path(directory))
             changed=copy.deepcopy(model.document);changed['drive']['clock']['clock_epoch_id']='different'
-            from msplatform.backends.simion.compiler import _content_sha256
             from msplatform.backends.simion.artifacts import CompiledPreparedModel
-            changed.pop('model_identity_sha256');changed['model_identity_sha256']=_content_sha256(changed)
+            changed.pop('model_identity_sha256');changed['model_identity_sha256']=canonical_json_sha256(changed).lower()
             other=CompiledPreparedModel(json.dumps(changed))
             with self.assertRaisesRegex(ValueError,'expected model differs'):
                 admit_simion_field_reference(recipe,expected_model=other,field_numerics=numerics)

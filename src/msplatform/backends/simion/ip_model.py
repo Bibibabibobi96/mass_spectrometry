@@ -8,7 +8,8 @@ from dataclasses import asdict
 from typing import Any
 
 from .artifacts import CompiledPreparedModel
-from .compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
+from .compiler import CompiledSimionGeometry
 from .model import (RF_IP_PHYSICS, _exact, _validate_groups, _validate_timing,
                     _validated_ip_schedule, scientific_multipole_drive)
 from .mr_model import _validated_mr_voltages
@@ -78,5 +79,5 @@ def compile_ip_mr_model(compiled: CompiledSimionGeometry, components: Mapping[st
         native_frame_id=plan['assembly_frame_id'],geometry=asdict(compiled),components_resolved=copy.deepcopy(dict(components)),
         drive=full_drive,physics=copy.deepcopy(dict(physics)),native_drive_rows=rows)
     document=json.loads(json.dumps(document,sort_keys=True,allow_nan=False))
-    document['model_identity_sha256']=_content_sha256(document)
+    document['model_identity_sha256']=canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document,sort_keys=True,separators=(',',':'),allow_nan=False))

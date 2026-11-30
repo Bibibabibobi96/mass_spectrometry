@@ -9,7 +9,8 @@ from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.components.orthogonal_accelerator.provider import resolve_component as resolve_oa
 from msplatform.components.single_reflection_tof.provider import resolve_component as resolve_tof
-from .compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
+from .compiler import CompiledSimionGeometry
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
 from .geometry import _numerical_box, render_frontend_domain
@@ -146,8 +147,8 @@ def compile_split_geometry(assembly, *, numerics):
         native_frame_id=plan["components"][oa]["local_frame_id"],
         local={key: copy.deepcopy(face[key]) for key in ("center_mm", "normal", "radius_mm")},
         native={key: copy.deepcopy(face[key]) for key in ("center_mm", "normal", "radius_mm")})
-    identities = {name: dict(resolved_content_sha256=_content_sha256(components[name]),
-                             component_interface_sha256=_content_sha256(plan["components"][name])) for name in (oa, tof, *rf)}
+    identities = {name: dict(resolved_content_sha256=canonical_json_sha256(components[name]).lower(),
+                             component_interface_sha256=canonical_json_sha256(plan["components"][name]).lower()) for name in (oa, tof, *rf)}
     geometry = dict(role="simion_split_oa_tof_geometry", composition_plan=plan,
         native_frame_id=plan["components"][oa]["local_frame_id"], oa_instance_id=oa, tof_instance_id=tof,
         numerical_domains={"parent": domain}, accelerator_projection=copy.deepcopy(oa_design["geometry"]),

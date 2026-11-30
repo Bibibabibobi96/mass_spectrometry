@@ -8,7 +8,8 @@ import math
 from collections.abc import Mapping
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.simion.compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.backends.simion.geometry import _numerical_box
 from msplatform.backends.simion.native_plans import rigid_iob_placement
@@ -211,9 +212,9 @@ def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> Compiled
     ]
     identities = {
         n: dict(
-            resolved_content_sha256=_content_sha256(components[n]),
-            component_interface_sha256=_content_sha256(plan["components"][n]),
-            source_content_sha256=_content_sha256(sources[n]),
+            resolved_content_sha256=canonical_json_sha256(components[n]).lower(),
+            component_interface_sha256=canonical_json_sha256(plan["components"][n]).lower(),
+            source_content_sha256=canonical_json_sha256(sources[n]).lower(),
         )
         for n in names
     }

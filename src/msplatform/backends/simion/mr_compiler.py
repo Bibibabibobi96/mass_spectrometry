@@ -16,7 +16,8 @@ from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.components.orthogonal_accelerator.geometry_members import (
     iter_geometry_members,
 )
-from msplatform.backends.simion.compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.mr_geometry import (
     _analyzer_geometry_lines,
     _polygon_bands,
@@ -542,14 +543,14 @@ def compile_complete_mr_geometry(
         raise ValueError("asset identities collide")
     identities = {
         name: {
-            "resolved_content_sha256": _content_sha256(components[name]),
-            "component_interface_sha256": _content_sha256(plan["components"][name]),
+            "resolved_content_sha256": canonical_json_sha256(components[name]).lower(),
+            "component_interface_sha256": canonical_json_sha256(plan["components"][name]).lower(),
         }
         for name in selected
     }
     if is_ip:
         for name in selected:
-            identities[name]['source_content_sha256'] = _content_sha256(assembly.components[name].source_design)
+            identities[name]['source_content_sha256'] = canonical_json_sha256(assembly.components[name].source_design).lower()
     frontend = {
         "role": "simion_ip_mr_complete_geometry" if is_ip else "simion_oa_mr_complete_geometry",
         "composition_plan": plan,

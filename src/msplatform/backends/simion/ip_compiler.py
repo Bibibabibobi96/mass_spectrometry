@@ -8,7 +8,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.simion.compiler import CompiledSimionGeometry, _content_sha256
+from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.backends.simion.geometry import MULTIPOLE_ROTATION, _numerical_box
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
@@ -181,9 +182,9 @@ def compile_ip_assembly_geometry(assembly: Assembly, *, numerics: Mapping[str, A
              f"  locate({translate(poses[ip].translation_mm)}) {{", ip_body, "  }", "  e(0) { ; numerical grounded faces"]
     lines.extend(grounded_pa_face_lines(box))
     lines.extend(["  }", "}", ""])
-    identities = {n: dict(resolved_content_sha256=_content_sha256(components[n]),
-                          component_interface_sha256=_content_sha256(plan["components"][n]),
-                          source_content_sha256=_content_sha256(sources[n])) for n in names}
+    identities = {n: dict(resolved_content_sha256=canonical_json_sha256(components[n]).lower(),
+                          component_interface_sha256=canonical_json_sha256(plan["components"][n]).lower(),
+                          source_content_sha256=canonical_json_sha256(sources[n]).lower()) for n in names}
     samples = _joint_physical_samples(components[rf], components[ip], rf_map, ip_map, poses[rf].translation_mm,
                                       poses[ip].translation_mm, box, cells, dimensions)
     geometry = dict(role="simion_rf_ip_geometry", composition_plan=plan, parent_domain=copy.deepcopy(dict(domain)),

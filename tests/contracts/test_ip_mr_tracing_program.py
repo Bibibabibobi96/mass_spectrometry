@@ -128,13 +128,13 @@ class IpMrProgramTests(unittest.TestCase):
             if 'rf_reference' in bindings['bases']:
                 import json
                 from msplatform.backends.simion.artifacts import CompiledPreparedModel
-                from msplatform.backends.simion.compiler import _content_sha256
+                from msplatform.io.file_identity import canonical_json_sha256
                 changed_document = self.model.document
                 rf_rows = [row for row in changed_document['native_drive_rows'] if row['kind'] == 'rf']
                 self.assertGreater(len(rf_rows), 1)
                 rf_rows[1]['phase_rad'] += 0.25
                 changed_document.pop('model_identity_sha256')
-                changed_document['model_identity_sha256'] = _content_sha256(changed_document)
+                changed_document['model_identity_sha256'] = canonical_json_sha256(changed_document).lower()
                 changed_model = CompiledPreparedModel(json.dumps(changed_document))
                 changed_binding = copy.deepcopy(bindings)
                 changed_binding['model_identity_sha256'] = changed_document['model_identity_sha256']

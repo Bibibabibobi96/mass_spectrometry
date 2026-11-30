@@ -151,7 +151,7 @@ class OaFieldTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.backends.simion import model as model_api
         from msplatform.backends.simion.artifacts import CompiledPreparedModel
-        from msplatform.backends.simion.compiler import _content_sha256
+        from msplatform.io.file_identity import canonical_json_sha256
         with tempfile.TemporaryDirectory() as directory:
             source=field_closure.load_field_model(produced_model(Path(directory)/'source'))
             kwargs=dict(numerics=dict(refine_policy='vendor_default'),tool_identity=dict(sha256='A'*64),auditor_identity='B'*64)
@@ -171,7 +171,7 @@ class OaFieldTests(unittest.TestCase):
             invalid=source.model.document
             invalid.pop('model_identity_sha256')
             invalid['physics']['field_model']='self_consistent_space_charge'
-            invalid['model_identity_sha256']=_content_sha256(invalid)
+            invalid['model_identity_sha256']=canonical_json_sha256(invalid).lower()
             with self.assertRaisesRegex(ValueError,'linear external'):
                 field_execution.plan_fields_execution(CompiledPreparedModel(json.dumps(invalid)),numerics=dict(refine_policy='vendor_default'))
             with self.assertRaises(ValueError):

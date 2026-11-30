@@ -10,7 +10,7 @@ from pathlib import Path
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry, _polygon_mirror_witness
-from msplatform.backends.simion.compiler import _content_sha256
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.operations import compile_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.backends.simion.resources import structural_seed_path
@@ -107,8 +107,8 @@ class IpMrGeometryTests(unittest.TestCase):
                                                    'mrtof_analyzer':'mrtof','mrtof_detector':'mrtof'})
         for name in components:
             identity=result.provider_content_identities[name]
-            self.assertEqual(identity['source_content_sha256'],_content_sha256(components[name].source_design))
-            self.assertEqual(identity['resolved_content_sha256'],_content_sha256(components[name].resolved_design))
+            self.assertEqual(identity['source_content_sha256'],canonical_json_sha256(components[name].source_design).lower())
+            self.assertEqual(identity['resolved_content_sha256'],canonical_json_sha256(components[name].resolved_design).lower())
         self.assertEqual(set(meta['electrode_bindings']['multipole']),{row['electrode_group_id'] for row in rf.assembly_interface['component_electrodes']})
         self.assertEqual(meta['field_status'],'not_solved');self.assertEqual((recipe,components,example),before)
         wrong=copy.deepcopy(recipe);wrong['connections'][0]['upstream']['port_id']='mechanical_entrance'

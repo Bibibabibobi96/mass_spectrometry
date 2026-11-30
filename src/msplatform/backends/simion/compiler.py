@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-import hashlib
-import json
 from typing import Any, Mapping
 
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
+from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 from msplatform.components.single_reflection_oa_tof.electrode_topology import resolve_frontend_field_domain
@@ -33,11 +32,6 @@ class CompiledSimionGeometry:
     downstream_specs: tuple[dict[str, Any], ...]
     provider_content_identities: dict[str, dict[str, str]]
     components_resolved: dict[str, dict[str, Any]]
-
-
-def _content_sha256(document: Mapping[str, Any]) -> str:
-    return hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":"),
-        ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
 
 
 def compile_geometry(assembly: Mapping[str, Any], *, numerics: Mapping[str, Any]) -> CompiledSimionGeometry:
@@ -95,8 +89,8 @@ def compile_geometry(assembly: Mapping[str, Any], *, numerics: Mapping[str, Any]
             next_id += len(groups[instance])
     elif not isinstance(maps, Mapping) or set(maps) != selected:
         raise ValueError("expert native mappings must cover exactly the selected assembly instances")
-    identities = {instance:dict(resolved_content_sha256=_content_sha256(components[instance]),
-                                component_interface_sha256=_content_sha256(plan["components"][instance]))
+    identities = {instance:dict(resolved_content_sha256=canonical_json_sha256(components[instance]).lower(),
+                                component_interface_sha256=canonical_json_sha256(plan["components"][instance]).lower())
                   for instance in selected}
     gems, geometry = compile_frontend_geometry({instance:components[instance] for instance in multipoles}, tof,
         composition_plan=plan, accelerator_variant=variant,

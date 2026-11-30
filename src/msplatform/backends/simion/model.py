@@ -16,8 +16,9 @@ from msplatform.contracts.ip_schedule import resolve_ip_schedule_authorities
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import ResolvedAcceleratorGeometry
 from msplatform.components.single_reflection_oa_tof.electrode_topology import build_electrode_topology
+from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
-from .compiler import CompiledSimionGeometry, _content_sha256
+from .compiler import CompiledSimionGeometry
 from msplatform.contracts.electrode_sources import physical_voltage_value
 from .electrode_contract import scientific_multipole_drive
 from .frontend import frontend_electrode_maps, native_frontend_instances
@@ -80,8 +81,8 @@ def _authorities(compiled: CompiledSimionGeometry, components: Mapping[str, dict
     if not isinstance(components, Mapping) or set(components) != set(plan['scope']['instance_ids']):
         raise ValueError('model providers differ from selected geometry scope')
     for instance, document in components.items():
-        expected = dict(resolved_content_sha256=_content_sha256(document),
-            component_interface_sha256=_content_sha256(plan['components'][instance]))
+        expected = dict(resolved_content_sha256=canonical_json_sha256(document).lower(),
+            component_interface_sha256=canonical_json_sha256(plan['components'][instance]).lower())
         if compiled.provider_content_identities.get(instance) != expected:
             raise ValueError(f'{instance}: stale model provider identity')
     frontend_electrode_maps(geometry)
@@ -263,19 +264,19 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
     actual = select_physical_design(baseline, selection_grid_mm=choice['native_grid_mm'],
                                           auxiliary_segments=choice['native_aux_segments'])
     if neutral:
-        if actual != components[ip] or _content_sha256({'baseline': baseline}) != _content_sha256(snapshot['components_source'][ip]):
+        if actual != components[ip] or canonical_json_sha256({'baseline': baseline}).lower() != canonical_json_sha256(snapshot['components_source'][ip]).lower():
             raise ValueError('IP schedule baseline differs from selected physical authority')
         for name in selected:
             value = {'source': snapshot['components_source'][name], 'resolved': components[name],
                      'interface': plan['components'][name]}
-            if compiled.provider_content_identities[name] != {'content_sha256': _content_sha256(value)}:
+            if compiled.provider_content_identities[name] != {'content_sha256': canonical_json_sha256(value).lower()}:
                 raise ValueError('joint model provider identity differs')
     else:
-        if actual != components[ip] or _content_sha256({'baseline':baseline}) != compiled.provider_content_identities[ip]['source_content_sha256']:
+        if actual != components[ip] or canonical_json_sha256({'baseline':baseline}).lower() != compiled.provider_content_identities[ip]['source_content_sha256']:
             raise ValueError('IP schedule baseline differs from selected physical authority')
         for name in selected:
             identity = compiled.provider_content_identities[name]
-            if identity['resolved_content_sha256'] != _content_sha256(components[name]) or identity['component_interface_sha256'] != _content_sha256(plan['components'][name]):
+            if identity['resolved_content_sha256'] != canonical_json_sha256(components[name]).lower() or identity['component_interface_sha256'] != canonical_json_sha256(plan['components'][name]).lower():
                 raise ValueError('joint model provider identity differs')
     point_fields = set('schema_version capture_hp_offset_v capture_lp_offset_v guide_offset_v hp_aux_capture_relative_v hp_aux_transfer_relative_v hp_transfer_offset_v lp_outer_relative_v lp_inner_relative_v entrance_lens_v end_lens_relative_v extraction_push_relative_v extraction_pull_relative_v extraction_shield_relative_v lift_v'.split())
     _exact(point, point_fields, 'IP native operating point')
@@ -329,7 +330,7 @@ def _compile_rf_ip_model(compiled: CompiledSimionGeometry, components: Mapping[s
                     geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components)),
                     drive=full_drive, physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document['model_identity_sha256'] = _content_sha256(document)
+    document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
 
 def _compile_static_world_model(compiled, components, *, drive, physics):
@@ -439,7 +440,7 @@ def _finish_static_world_model(compiled, components, *, drive, physics):
         components_resolved=copy.deepcopy(dict(components)), drive=normalized_drive,
         physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document['model_identity_sha256'] = _content_sha256(document)
+    document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), ensure_ascii=False))
 
 
@@ -516,7 +517,7 @@ def _compile_split_model(compiled, components, *, drive, physics):
         drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows,
         electrical_projection=dict(carrier=carrier, rf_groups=rf_groups, accelerator_on=on), downstream_geometry=asdict(downstream))
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document["model_identity_sha256"] = _content_sha256(document)
+    document["model_identity_sha256"] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved: Mapping[str, dict], *,
@@ -563,7 +564,7 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
             geometry=asdict(compiled), components_resolved=copy.deepcopy(dict(components_resolved)),
             drive=copy.deepcopy(dict(drive)), physics=copy.deepcopy(dict(physics)), native_drive_rows=rows)
         document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-        document['model_identity_sha256'] = _content_sha256(document)
+        document['model_identity_sha256'] = canonical_json_sha256(document).lower()
         return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
     if not isinstance(physics, Mapping) or dict(physics) != PHYSICS:
         raise ValueError('model physics/boundary policy is unsupported')
@@ -608,7 +609,7 @@ def compile_prepared_model(compiled: CompiledSimionGeometry, components_resolved
     # and array representation. Sorting pre-JSON integer labels numerically and
     # post-read string labels lexically otherwise gives different identities.
     document = json.loads(json.dumps(document, sort_keys=True, allow_nan=False))
-    document['model_identity_sha256'] = _content_sha256(document)
+    document['model_identity_sha256'] = canonical_json_sha256(document).lower()
     return CompiledPreparedModel(json.dumps(document, sort_keys=True, separators=(',', ':'), allow_nan=False))
 
 
@@ -618,7 +619,7 @@ def require_prepared_model(model: CompiledPreparedModel) -> dict:
         raise TypeError('field preparation requires a CompiledPreparedModel')
     document = model.document
     identity = document.pop('model_identity_sha256', None)
-    if _content_sha256(document) != identity:
+    if canonical_json_sha256(document).lower() != identity:
         raise ValueError('prepared model identity differs')
     if document.get('role') != 'compiled_prepared_simion_model' or document.get('field_status') != 'not_solved':
         raise ValueError('prepared model kind/status differs')
