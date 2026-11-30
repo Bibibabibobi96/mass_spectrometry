@@ -131,7 +131,7 @@ class GasFlowTests(unittest.TestCase):
 
 class GasModelResumeTests(unittest.TestCase):
     def test_failed_export_model_requires_positive_writer_and_source_identity(self):
-        from msplatform.results.gas_field import read_gas_model
+        from msplatform.backends.comsol.gas_flow import read_gas_model
 
         request = gas_flow.resolve_gas_flow_request(*input_paths())
         for scenario in (
@@ -396,7 +396,7 @@ class GasFlowOwnerTests(unittest.TestCase):
         from dataclasses import replace
         from unittest.mock import patch
         from msplatform.execution.processes import ProcessExecutionError
-        from msplatform.results.gas_field import read_gas_model
+        from msplatform.backends.comsol.gas_flow import read_gas_model
         from tests.contracts import test_execution_runtime as runtime
 
         for failure, author_change in ((False, False), (True, False), (False, True)):

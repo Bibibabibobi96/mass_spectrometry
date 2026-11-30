@@ -29,10 +29,10 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.io.manifest_records import file_record, verify_record
+from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
 from msplatform.contracts.particle_physics import REFERENCE_DATASET_SHA256
 from msplatform.results.artifacts import OpenedArtifact
-from msplatform.results.gas_field import read_gas_field, read_gas_model
+from msplatform.results.gas_field import read_gas_field
 from .native_execution import (
     declare_runtime_files,
     freeze_native_sources,
@@ -352,6 +352,81 @@ def _execute(session, *, request, limits, parent):
         except BaseException as secondary:
             failure.add_note(f"Gas model recovery identity preservation failed: {secondary!r}")
         raise
+
+
+def read_gas_model(reference: Mapping[str, Any], expected_contracts: Mapping[str, Mapping[str, Any]]) -> dict:
+    """Verify a published gas model and its stopped writer before re-export."""
+    if set(reference) != {"manifest", "model", "completion"}:
+        raise ValueError("Gas model resume requires explicit manifest, model and writer-completion records")
+    if any(not Path(record["path"]).is_absolute() for record in reference.values()):
+        raise ValueError("Gas model resume records require explicit absolute paths")
+    manifest_record, model = dict(reference["manifest"]), dict(reference["model"])
+    verify_record("gas model producer", manifest_record)
+    location = Path(manifest_record["path"])
+    require_completed_terminal_publication(location)
+    manifest = json.loads(location.read_text(encoding="utf-8-sig"))
+    if (
+        type(manifest.get("schema_version")) is not int
+        or manifest.get("schema_version") not in (1, 2)
+        or manifest.get("role") != "simulation_run_manifest"
+        or manifest.get("project") != "dual_cone_tandem_quadrupole"
+        or manifest.get("mode") != "axisymmetric_gas_flow_screening"
+        or manifest.get("status") not in {"success", "failed", "interrupted", "superseded"}
+        or manifest.get("lifecycle_state") == "provisional"
+    ):
+        raise ValueError("Gas model resume requires a published terminal producer")
+    if model not in manifest.get("outputs", []):
+        raise ValueError("Gas model is not an exact published producer output")
+    completion_record = dict(reference["completion"])
+    if completion_record not in manifest.get("outputs", []):
+        raise ValueError("Gas model writer completion is not a published producer output")
+    verify_record("gas model writer completion", completion_record)
+    completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
+    if (
+        completion.get("role") != "run_artifact_workflow_completion"
+        or completion.get("schema_version") != 1
+        or any(completion.get(name) != manifest.get(name) for name in ("project", "run_id", "status"))
+    ):
+        raise ValueError("Gas model writer completion differs from its producer")
+    writer = completion.get("writer_completion", {})
+    operations, releases = writer.get("operations"), writer.get("resource_releases")
+    if not isinstance(operations, list) or not operations or not isinstance(releases, list):
+        raise ValueError("Gas model lacks actual native writer closure")
+    released = set()
+    for row in releases:
+        release = row.get("completion_receipt", {}).get("host_release", {})
+        if (
+            isinstance(release.get("token"), str)
+            and release["token"]
+            and release.get("error") is None
+            and release.get("inherited") is False
+            and release.get("result") == {"status": "released", "token": release["token"]}
+        ):
+            released.add(row["release_id"])
+    for operation in operations:
+        observation = operation.get("observation", {})
+        if (
+            observation.get("exit_confirmed") is not True
+            or any(
+                type(observation.get(name)) is not int
+                for name in ("returncode", "process_id", "process_started_at_utc_ticks")
+            )
+            or observation["process_id"] <= 0
+            or observation["process_started_at_utc_ticks"] <= 0
+            or operation.get("resource_release_id") not in released
+        ):
+            raise ValueError("Gas model has an unknown native writer or unconfirmed release")
+    for name in ("science", "numerics", "geometry", "environment", "species_data", "constants_data", "transport_data"):
+        expected = expected_contracts[name]
+        if not any(
+            isinstance(record, dict)
+            and record.get("exists") is True
+            and all(record.get(key) == expected[key] for key in ("bytes", "sha256"))
+            for record in manifest.get("inputs", {}).values()
+        ):
+            raise ValueError("Resume gas model lacks the current source contract: " + name)
+    verify_record("gas resume model", model)
+    return dict(model=model, manifest=manifest_record, completion=completion_record)
 
 
 def compiled_gas_flow_paths(path: Path) -> tuple[Path, Path, Path, Path, Path]:
