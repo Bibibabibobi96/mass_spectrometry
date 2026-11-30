@@ -26,14 +26,14 @@ PowerShell `Resolve-RunArtifactRoot -ArtifactRoot ... -OwnerKind ... -OwnerId ..
 也可用既有`MASS_SPECTROMETRY_EXECUTION_ROOT`指定。主机库默认位于默认产物根的`platform/host_resources.sqlite3`；
 `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH`保持显式部署身份，不随产物根或源码快照位置新建调度器。
 四字段上下文交现有run配置冻结；后续消费完整冻结上下文，不重新解释当前环境默认。
-`New-RunPackage`的`-ArtifactRoot`必须是上述解析器返回的owner根，不能传全局artifacts根、`runs/`或旧`projects/common`路径；
-`-Project`继续保存现有机器身份，`instrument_assembly`自动选择Assembly根，其他ID选择组件根。
+当前Store／准备入口只消费上述解析器返回的owner根，不能传全局artifacts根、`runs/`或旧`projects/common`路径；
+`owner_kind`与`owner_id`继续保存组件或Assembly机器身份，`instrument_assembly`选择Assembly根，其他ID选择组件根。
 迁移调用者只替换根的计算，不改run ID、manifest字段或历史字节。旧run由manifest绑定的显式路径只读打开，没有旧根fallback。
 PowerShell与Python路径桥的JSON管道及Python诊断显式使用UTF-8；输入、输出不随系统locale或
 `PYTHONIOENCODING`改变，中文路径在解析、冻结根和执行路径投影中保持原值。PowerShell bridge以`-I -B`
 启动调用方选择的解释器，只把当前资源树对应的`src`置于导入根，并断言实际`run_paths.py`来自该根；
 外部`PYTHONPATH`不能替换公共实现。
-`Remove-RunPackageExecutionAlias`成功移除junction后，将Package恢复为持久run位置并清除旧执行表示；
+`Remove-ManagedExecutionAlias`成功移除junction后，将Package恢复为持久run位置并清除旧执行表示；
 `Get-RunNativeExecutionContext`也处理从冻结记录恢复、但登记alias已不存在的Package，依据本次明确的
 持久路径和冻结执行根重新准备。它不迁移载荷、不搜索其他根，也不修改旧manifest。
 
@@ -41,7 +41,7 @@ PowerShell与Python路径桥的JSON管道及Python诊断显式使用UTF-8；输�
 外部输入原样保留；身份、锁、容量和长期引用仍用`artifact_run_dir`。
 原生物化可显式调用`project_native_run_path`读取公共owner传入的成对进程环境，缺项拒绝；
 它不用于身份或持久receipt。`native_run_path.lua`执行同一run内的显式投影，供冻结Lua及生成Program使用；
-IP、prepared_joint、local/cooled、单反射与paired实际入口已接线。当前软件行为测试不替代
+IP、局部／冷却研究、单反射与paired实际入口已接线。当前软件行为测试不替代
 全部受影响工具的原生保存／移除alias后重开验收。既有SIMION小型探针已使用正式单反射
 IOB builder/core完成保存、删除原alias、由公共入口新建不同alias并冷重开，四个原生操作成功；
 随后公共收尾从持久进程与释放事实恢复，零新增原生调用并移除新alias。该探针无Refine／Fly，
@@ -49,7 +49,7 @@ IOB builder/core完成保存、删除原alias、由公共入口新建不同alias
 
 冻结源码在快照中执行时，`workspace_paths(projectName,ArtifactRoot=...)`可显式接收绝对的全局产物根；
 源码路径仍从实际函数位置解析。调用者从受管run配置传递该上下文，不从模型输出路径反推许可根；
-提供者入口仍负责run／scratch边界及Formal写保护。
+提供者入口仍负责run／scratch边界及历史发布输出的只读保护。
 `common_artifact_paths(runDir,ArtifactRoot=...)`将同一显式根传给解析器；未显式指定时，
 两者使用`MASS_SPECTROMETRY_ARTIFACT_ROOT`，最后才使用默认根。运行owner须向子进程传递
 本次冻结根，不能依赖后来改变的部署环境重新选择位置。
@@ -70,7 +70,7 @@ paired pulse、local、cooled与single_reflection调用同步迁移；field/help
 显式PA/report环境定位一并投影。Program中的standalone查找使用同一冻结Lua运输实现，
 IOB wrapper只投影声明路径，原物理core保留；路径文本不独立定义科学复用身份。
 local与cooled、single_reflection不再强制每run建alias；后两者必要已声明路径仍可提前触发条件准备。
-paired pulse为前段MATLAB／COMSOL保留其必要early alias；IP、prepared_joint及公共Python prepared owner
+paired pulse为前段MATLAB／COMSOL保留其必要early alias；IP及公共Python prepared owner
 也已按实际计划消费公共执行上下文。Python owner投影本run的argv、日志和cwd，冻结import_root仍使用
 持久路径，实际模块身份校验不从cwd回退；来源原生输入只沿显式SourceReferences保护与声明路径投影。
 相关参数与恢复边界见[公共生命周期owner](../tools/repository/README.md#python工作流的公共生命周期owner)。
