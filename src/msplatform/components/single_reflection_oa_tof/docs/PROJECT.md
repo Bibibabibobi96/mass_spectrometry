@@ -1,5 +1,7 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-12-01：OA专用诊断及CLI迁至 `msplatform.workflows.oa_tof_design.solver_diagnostics`；通用逐ID粒子导出比较归 `msplatform.analysis.particle_state_comparison`。Candidate/radial冻结闭包、SIMION PowerShell入口和真实CLI同步，旧模块无转发。20项诊断、2项冻结子进程及3项radial消费者测试通过；科学算法、输入输出和冻结字节不变，未运行商业native。
+
 2026-12-01：冻结PA producer交接的证据读取与校验迁至 `msplatform.results.pa_producer_handoffs`；Candidate继续拥有plan/freeze编排，SIMION运行时构建器不再反向导入Candidate。旧函数无alias；真实Store／租约及完成、篡改负例8项通过，0 skip。只改变软件owner，不新增商业native或科学资格。
 
 2026-12-01：OA Candidate／COMSOL失败历史run的专用读取合同迁至

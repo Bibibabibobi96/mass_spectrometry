@@ -759,6 +759,9 @@ SIMION producer-owned family闭包已从 `execution.native_source_guard` 迁至 
 迁移中helper提前释放句柄和两个局部导入遗漏由真实正例／静态检查捕获并修复，原失败日志保留。最终50个唯一测试均取得PASS：guard／恢复当前组合16项（58.230s）、含中性场景长组17项（632.550s）、field-action 1项（345.142s）、双锥18项（96.128s）、补偿1项（134.133s）及公开recorded-birth／field-reference组合中其余13项；补偿组合曾有一次宿主回执权限错误，单独复验未复现且未记为源码修复。日志前缀 `simion-family-guard-*`；受影响依赖边界、Ruff、diff和321文档结构PASS，完整科学边界套件仍有16条既有其他模块诊断。
 `63ef7c13→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+53／+38／+15**，total／production Python files +1，unclassified=0；逐语言与完整过滤口径见 `simion-family-guard-cloc-final-02.log`。未启动商业native，完整Repository和最终双安装仍未执行。
 
+OA solver diagnostics已拆分归属：通用 `compare_particle_exports` 并入现有 `analysis.particle_state_comparison`，OA脉冲／benchmark／质量标度、PA-local场报告及组合CLI迁至 `workflows.oa_tof_design.solver_diagnostics`。SIMION PowerShell、Candidate/radial冻结source IDs、测试与当前文档同步，旧 `analysis.solver_diagnostics` 删除且无alias。诊断 **20/20 PASS（13.030s）**、真实冻结子进程／闭包 **2/2 PASS（13.674s）**、radial实际CLI／worker／分析 **3/3 PASS（11.356s，0 skip）**，日志前缀 `oa-solver-diagnostics-*`。PowerShell AST、Ruff／diff PASS；完整科学边界套件其余15项通过，既有单一测试内诊断由16条降至14条，未新增本主题错误。
+`9ade36ec→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+5／+5／0**，files不变，unclassified=0；逐语言和过滤口径见 `oa-solver-diagnostics-cloc.log`。未启动商业native或完整门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

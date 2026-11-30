@@ -15,11 +15,11 @@ from msplatform.backends.simion.ion_table import read_ion_table
 from msplatform.backends.simion import detector_census as simion_detector_census
 from msplatform.analysis import detector_census
 
-from msplatform.analysis.solver_diagnostics import (
+from msplatform.analysis.particle_state_comparison import compare_particle_exports
+from msplatform.workflows.oa_tof_design.solver_diagnostics import (
     build_benchmark_metrics,
     calculate_pulse_timing,
     compare_field_reports,
-    compare_particle_exports,
     mass_spectrum_max_tof_us,
 )
 
@@ -63,7 +63,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ion.write_text("0,524,1.5,0,0,0,0,0,5,1,0\n", encoding="ascii")
             log.write_text("", encoding="utf-8")
             result = subprocess.run([
-                sys.executable, "-B", "-m", "msplatform.analysis.solver_diagnostics",
+                sys.executable, "-B", "-m", "msplatform.workflows.oa_tof_design.solver_diagnostics",
                 "analyze-simion-log", "--log", str(log), "--ion-file", str(ion),
                 "--mode", "test", "--distribution", "fixed", "--allow-incomplete-census", "--particle-csv", str(output),
             ], cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=60)
@@ -256,7 +256,7 @@ class SolverDiagnosticsTest(unittest.TestCase):
             ion.write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
             log.write_text("", encoding="utf-8")
             result = subprocess.run([
-                sys.executable, "-B", "-m", "msplatform.analysis.solver_diagnostics",
+                sys.executable, "-B", "-m", "msplatform.workflows.oa_tof_design.solver_diagnostics",
                 "analyze-simion-log", "--log", str(log), "--ion-file", str(ion),
                 "--mode", "test", "--distribution", "fixed", "--allow-incomplete-census",
             ], cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True, timeout=60, check=True)

@@ -209,7 +209,7 @@ ID解析统一在`msplatform.results.single_reflection_particle_table`：CSV仅�
 `birth_relative_sample_sigma_gaussian_proxy_v1`、`ddof=1`、等ID单位权重、单位与出生相对时钟。
 命中、实录穿面、完整源和非命中（含未观测源）分别记录样本数、权重和及有效数；主峰摘要的N仅对应命中。
 空群／单样本宽度为null，零方差宽度为0且比值为null；这些状态均保留方法与观测声明。Gaussian proxy
-标量算法不变，不是直接半高宽或脉冲相对质量分辨率。`tests/analysis/test_solver_diagnostics.py`验证四状态、
+标量算法不变，不是直接半高宽或脉冲相对质量分辨率。`tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_solver_diagnostics.py`验证四状态、
 出生时钟整体平移及实际CLI JSON。
 
 ## 自动理想场比较

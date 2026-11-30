@@ -7,6 +7,9 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import pandas as pd
+
 
 EventKey = tuple[int, str]
 EventTable = dict[EventKey, dict[str, str]]
@@ -291,3 +294,57 @@ def write_census(
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(serialized)
+
+
+def compare_particle_exports(
+    reference_path: Path,
+    candidate_path: Path,
+    *,
+    max_tof_difference_us: float,
+    max_landing_difference_mm: float,
+) -> dict[str, Any]:
+    """Compare one-to-one particle exports by original ID, not CSV row order."""
+    reference = pd.read_csv(reference_path)
+    candidate = pd.read_csv(candidate_path)
+    required = {"Ion", "TofUs", "XMm", "YMm"}
+    for label, frame in (("reference", reference), ("candidate", candidate)):
+        missing = required - set(frame.columns)
+        if missing:
+            raise ValueError(f"{label} CSV misses columns: {sorted(missing)}")
+        if frame["Ion"].duplicated().any():
+            raise ValueError(f"{label} CSV contains duplicate Ion values")
+    if set(reference["Ion"]) != set(candidate["Ion"]):
+        raise ValueError("Particle ID coverage differs between exports")
+    merged = reference.merge(
+        candidate,
+        on="Ion",
+        suffixes=("_reference", "_candidate"),
+        validate="one_to_one",
+    )
+    delta_tof = (
+        merged["TofUs_candidate"].to_numpy()
+        - merged["TofUs_reference"].to_numpy()
+    )
+    landing = np.hypot(
+        merged["XMm_candidate"] - merged["XMm_reference"],
+        merged["YMm_candidate"] - merged["YMm_reference"],
+    ).to_numpy()
+    max_tof = float(np.max(np.abs(delta_tof)))
+    max_landing = float(np.max(landing))
+    passed = (
+        max_tof <= max_tof_difference_us
+        and max_landing <= max_landing_difference_mm
+    )
+    return {
+        "reference_csv": str(reference_path.resolve()),
+        "candidate_csv": str(candidate_path.resolve()),
+        "particles": int(len(merged)),
+        "mean_delta_tof_us": float(np.mean(delta_tof)),
+        "rms_delta_tof_us": float(np.sqrt(np.mean(delta_tof**2))),
+        "max_abs_delta_tof_us": max_tof,
+        "rms_landing_delta_mm": float(np.sqrt(np.mean(landing**2))),
+        "max_landing_delta_mm": max_landing,
+        "max_allowed_tof_difference_us": max_tof_difference_us,
+        "max_allowed_landing_difference_mm": max_landing_difference_mm,
+        "status": "PASS" if passed else "FAIL",
+    }

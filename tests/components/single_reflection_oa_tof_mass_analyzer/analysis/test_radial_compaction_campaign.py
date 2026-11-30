@@ -1185,7 +1185,7 @@ def run(case_root, run_id, context, managed):
             managed.assert_not_called()
             cli_csv = root / "cli.csv"
             cli = subprocess.run([
-                sys.executable, "-B", "-m", "msplatform.analysis.solver_diagnostics",
+                sys.executable, "-B", "-m", "msplatform.workflows.oa_tof_design.solver_diagnostics",
                 "analyze-simion-log", "--log", str(log), "--ion-file", str(ion), "--mode", "actual",
                 "--distribution", "fixedN3", "--detector-radius-mm", "40", "--particle-csv", str(cli_csv),
                 "--allow-incomplete-census",

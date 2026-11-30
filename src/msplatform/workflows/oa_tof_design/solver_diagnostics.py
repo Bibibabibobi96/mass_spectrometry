@@ -1,4 +1,4 @@
-"""Solver-neutral oa-TOF diagnostics invoked by orchestration scripts."""
+"""OA-TOF solver diagnostics and their public orchestration CLI."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from msplatform.analysis import detector_census
+from msplatform.analysis.particle_state_comparison import compare_particle_exports
 from msplatform.backends.simion.detector_census import read_detector_census
 
 
@@ -20,59 +21,6 @@ FIELD_PATTERN = re.compile(
     r"^FIELD_(.+)_PA_LOCAL_E_V_PER_MM="
     r"([-+0-9.eE]+),([-+0-9.eE]+),([-+0-9.eE]+)$"
 )
-
-
-def compare_particle_exports(
-    reference_path: Path,
-    candidate_path: Path,
-    *,
-    max_tof_difference_us: float,
-    max_landing_difference_mm: float,
-) -> dict[str, Any]:
-    reference = pd.read_csv(reference_path)
-    candidate = pd.read_csv(candidate_path)
-    required = {"Ion", "TofUs", "XMm", "YMm"}
-    for label, frame in (("reference", reference), ("candidate", candidate)):
-        missing = required - set(frame.columns)
-        if missing:
-            raise ValueError(f"{label} CSV misses columns: {sorted(missing)}")
-        if frame["Ion"].duplicated().any():
-            raise ValueError(f"{label} CSV contains duplicate Ion values")
-    if set(reference["Ion"]) != set(candidate["Ion"]):
-        raise ValueError("Particle ID coverage differs between exports")
-    merged = reference.merge(
-        candidate,
-        on="Ion",
-        suffixes=("_reference", "_candidate"),
-        validate="one_to_one",
-    )
-    delta_tof = (
-        merged["TofUs_candidate"].to_numpy()
-        - merged["TofUs_reference"].to_numpy()
-    )
-    landing = np.hypot(
-        merged["XMm_candidate"] - merged["XMm_reference"],
-        merged["YMm_candidate"] - merged["YMm_reference"],
-    ).to_numpy()
-    max_tof = float(np.max(np.abs(delta_tof)))
-    max_landing = float(np.max(landing))
-    passed = (
-        max_tof <= max_tof_difference_us
-        and max_landing <= max_landing_difference_mm
-    )
-    return {
-        "reference_csv": str(reference_path.resolve()),
-        "candidate_csv": str(candidate_path.resolve()),
-        "particles": int(len(merged)),
-        "mean_delta_tof_us": float(np.mean(delta_tof)),
-        "rms_delta_tof_us": float(np.sqrt(np.mean(delta_tof**2))),
-        "max_abs_delta_tof_us": max_tof,
-        "rms_landing_delta_mm": float(np.sqrt(np.mean(landing**2))),
-        "max_landing_delta_mm": max_landing,
-        "max_allowed_tof_difference_us": max_tof_difference_us,
-        "max_allowed_landing_difference_mm": max_landing_difference_mm,
-        "status": "PASS" if passed else "FAIL",
-    }
 
 
 def calculate_pulse_timing(
