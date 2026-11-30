@@ -153,7 +153,7 @@ try {
     runtime_structure_verified = $true
     program_executed = $false
     particle_fly_executed = $false
-    formal_modified = $false
+    recorded_release_modified = $false
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' `
     --run-config $runConfigPath --manifest $manifestPath --status success `
@@ -174,7 +174,7 @@ try {
     failure_stage = 'layout_structure_verification'
     error = $message
     particle_fly_executed = $false
-    formal_modified = $false
+    recorded_release_modified = $false
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   try {
     & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' `

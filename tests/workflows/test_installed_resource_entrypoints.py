@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -167,6 +168,10 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
             ],
         )
         self.assert_boundary(result, "INSTALLED_CANDIDATE_VERIFIER")
+        run_config = (self.artifacts / "candidate/runs/20261124_120000__build__simion__template-registration/run_config.json")
+        document = json.loads(run_config.read_text(encoding="utf-8-sig"))
+        self.assertTrue(document["source_is_user_created_layout"])
+        self.assertNotIn("source_is_user_created_nonformal_layout", document)
 
     def test_multipole_registration_uses_isolated_installed_python(self) -> None:
         result = self.invoke(

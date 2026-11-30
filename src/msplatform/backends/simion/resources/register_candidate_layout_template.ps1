@@ -1,6 +1,6 @@
 <#!
 .SYNOPSIS
-Registers a user-created, non-Formal SIMION four-slot layout for oa-TOF Candidate runs.
+Registers a user-created SIMION four-slot layout for oa-TOF Candidate runs.
 
 .DESCRIPTION
 This entrypoint never creates, copies, refines, or flies a SIMION binary.  It
@@ -47,13 +47,13 @@ function Test-ProhibitedTemplatePath([string]$Path) {
   return @('formal', 'archive', 'history') | Where-Object { $segments -contains $_ }
 }
 
-function Assert-NonFormalSource([string]$Path, [string]$Label) {
+function Assert-UserCreatedSource([string]$Path, [string]$Label) {
   if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
     throw "$Label is missing: $Path"
   }
   $resolved = (Resolve-Path -LiteralPath $Path).Path
   if (Test-ProhibitedTemplatePath $resolved) {
-    throw "$Label must not be sourced from Formal, archive, or history: $resolved"
+    throw "$Label must be a user-created layout, not a recorded release, archive, or history source: $resolved"
   }
   return $resolved
 }
@@ -62,8 +62,8 @@ function Assert-NonFormalSource([string]$Path, [string]$Label) {
 & $python -I -B -m msplatform.execution.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid template-build RunId: $RunId" }
 
-$sourceIob = Assert-NonFormalSource $SourceIobPath 'SourceIobPath'
-$sourceCon = Assert-NonFormalSource $SourceConPath 'SourceConPath'
+$sourceIob = Assert-UserCreatedSource $SourceIobPath 'SourceIobPath'
+$sourceCon = Assert-UserCreatedSource $SourceConPath 'SourceConPath'
 if ([IO.Path]::GetExtension($sourceIob).ToLowerInvariant() -ne '.iob') { throw 'SourceIobPath must use the .iob extension.' }
 if ([IO.Path]::GetExtension($sourceCon).ToLowerInvariant() -ne '.con') { throw 'SourceConPath must use the .con extension.' }
 if ([IO.Path]::GetFileNameWithoutExtension($sourceIob) -cne [IO.Path]::GetFileNameWithoutExtension($sourceCon)) {
@@ -91,7 +91,7 @@ $runConfig = [ordered]@{
     source_con = (Get-FileHash -LiteralPath $sourceCon -Algorithm SHA256).Hash
   }
   template_role = 'oa_tof_candidate_simion_layout_template'
-  source_is_user_created_nonformal_layout = $true
+  source_is_user_created_layout = $true
 }
 
 New-Item -ItemType Directory -Path $runRoot -ErrorAction Stop | Out-Null
@@ -122,7 +122,7 @@ try {
     source_con_sha256 = $runConfig.input_sha256.source_con
     runtime_structure_verified = $true
     particle_fly_executed = $false
-    formal_modified = $false
+    recorded_release_modified = $false
   } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   $manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
   $manifestVerifier = 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
@@ -142,7 +142,7 @@ catch {
   [ordered]@{
     schema_version = 1; role = 'oa_tof_simion_candidate_layout_template_build_summary'; status = 'failed'
     template_role = 'oa_tof_candidate_simion_layout_template'; failure_stage = 'layout_structure_verification'
-    error = $message; particle_fly_executed = $false; formal_modified = $false
+    error = $message; particle_fly_executed = $false; recorded_release_modified = $false
   } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   try {
     & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $runConfigPath `

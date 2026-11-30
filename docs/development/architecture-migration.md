@@ -680,6 +680,10 @@ Agent 199 按用户追加要求完成SFI／其它旧命名只读审查，确认�
 
 EI当前PROJECT删除Candidate／Formal BLOCKED总表和晋升任务，改列功能粒子、GUI Compute、实际输出数与发布验收的具体缺项；Wehnelt README和正交加速器状态表同样改为具体科学／GUI／CAD／发布边界，不改变任何已完成或未完成事实。`PLOTTING_STANDARDS.md` 的图形等级不再对应旧生命周期，新图归run results或Store具名发布，历史 `formal/results/` 只读，图形合规不推定具体科学声明验收。再次StructureOnly PASS（321 files，0 errors），docs-only。
 
+Agent 198 的OA主题经审查整合并普通push为 `b24f1cf9`：活动profile改为 `recorded_release_cross_solver_diagnostics`，science/numerics改为 `current_design.json`／`solver_numerics.json`，SIMION builder/IOB/runtime与诊断workflow按职责改名；`oatof_verify.ps1` 删除 `-Level` 总轴并保留四个具名活动，历史release写入不再接受晋升事务授权。作者231项Python和8项MATLAB CAD测试通过；同一总MATLAB runner另有89个非CAD失败，不能宣称完整MATLAB套件通过。主线关键七模块 **109/109 PASS（269.812s）**，日志 `oa-formal-retirement-main-b24f1cf9.log`。科学粒子、COMSOL19项、SIMION完整数值树、Program/Fly2及三个冻结文件SHA不变。`765bc2d0→54d2a802` CLOC 2.10 PASS：total code -51、production -42、tests -9，unclassified=0。
+
+后续清理两个布局注册器的新输出：`formal_modified` 改为 `recorded_release_modified`，候选模板改记 `source_is_user_created_layout`，helper与错误文本不再使用non-Formal总等级概念；历史formal/archive/history路径禁止作为新模板来源的保护不变。真实安装资源边界 **5/5 PASS（35.920s）**，新增run config新旧字段断言，两份PowerShell AST PASS。组合另跑11项时，唯一失败为既有RF `build_simion_runtime_iob.lua` 测试期待 `pa:load(pa_path)` 而实现使用 `pa_load_path`，本次未改该Lua，保留为独立未关闭项，不计本主题FAIL或PASS。`b24f1cf9→WORKTREE` CLOC 2.10 PASS：total／tests code +5、production不变，unclassified=0。`oatof_verify`／`verify_geometry_contract` 内部变量与错误文本、SFI、公共调度、Store旧字段和MR旧根仍待继续清理。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
