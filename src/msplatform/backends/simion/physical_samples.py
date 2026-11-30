@@ -113,6 +113,7 @@ def standalone_rf_samples(design: dict, mapping: dict, domain: dict) -> list[dic
             primary = min(range(2), key=lambda k: ranges[k][1]-ranges[k][0])
             secondary = 1-primary
             found = None
+            best_clearance = -math.inf
             for i in range(ranges[primary][0], ranges[primary][1]+1):
                 u = origin['xy'[primary]]+i*pitch['xy'[primary]]-(cx,cy)[primary]
                 aa, cc = (C,A) if primary == 0 else (A,C)
@@ -133,10 +134,15 @@ def standalone_rf_samples(design: dict, mapping: dict, domain: dict) -> list[dic
                     xy = [u+cx,v+cy] if primary == 0 else [v+cx,u+cy]
                     if not annulus and not points_inside_rods(np.array([xy]), {'rods':[body]}, include_boundary=False)[0]:
                         continue
-                    found = [i,j,iz] if primary==0 else [j,i,iz]
-                    break
-                if found is not None:
-                    break
+                    radius=math.hypot(u,v)
+                    radial_clearance=(min(1-radius/body['outer_radius_mm'],radius/body['inner_radius_mm']-1)
+                        if annulus else 1-(A*u*u+2*B*u*v+C*v*v))
+                    z_value=origin['z']+iz*pitch['z']
+                    axial_clearance=min(z_value-body['z_min_mm'],body['z_max_mm']-z_value)/(body['z_max_mm']-body['z_min_mm'])
+                    clearance=min(radial_clearance,axial_clearance)
+                    if clearance>best_clearance:
+                        found = [i,j,iz] if primary==0 else [j,i,iz]
+                        best_clearance=clearance
             if found is None:
                 raise ValueError('physical body has no represented interior metal node: '+pointer)
             samples.append(dict(label=pointer, electrode_id=mapping[group['electrode_group_id']], gu=found, metal=True))

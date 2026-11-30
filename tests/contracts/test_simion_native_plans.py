@@ -431,6 +431,7 @@ class IndependentRFPlanTests(unittest.TestCase):
         expected=sum(len(row['member_refs']) for row in topology)
         self.assertEqual(len(samples),expected+1)
         self.assertFalse(samples[-1]['metal'])
+        self.assertEqual(samples[0]['gu'],[74,35,50])
         for sample in samples[:-1]:
             body=source
             for token in sample['label'].split('/')[1:]:

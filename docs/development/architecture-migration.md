@@ -793,6 +793,8 @@ RF布局模板的安装资源位置与只读历史证据位置已分离：`resol
 
 `d2f879ca` 双发行首臂已通过OA–MR回执、冻结executor、RF convergence和IP continuation等后续段，但整段探针在RF owner changed负例之后触及900秒外层上限（总测试1392.030s）；没有残留探针进程。既有同覆盖历史单臂约631s，本轮同时运行Repository与真实SIMION求场。为保留后续MR／恢复负例，外层探针预算改为1800秒；各阶段120秒限制、逐段计时和科学断言均不变，不宣称这是性能优化或门禁提速。Ruff／diff PASS；`d2f879ca→WORKTREE` CLOC 2.10所有用途／语言净变化为零，unclassified=0，见 `installed-probe-budget-cloc.log`。双臂尚无PASS终态。
 
+RF原生见证采样已改为在真实杆件／环壳的所有合法离散候选中选择径向与轴向最小余量最大的节点，不再接受第一个边缘节点。`d2f879ca` 的RF recorded-birth→OA→TOF普通安装小例实际完成geometry/model及多个PA Refine后，在字段组合检查因8个分段杆见证点缺少相邻完整金属单元而失败关闭，未进入Fly；writers_stopped=true。只读重开已生成IOB证实源整数节点为金属、但 `find_at` 不认可该边缘点，杆件内部点则为 `electrode=true`。修复不改几何、驱动、母群或碰撞规则。真实组件上的原失败见证由旧 `[71,35,50]` 改为新 `[74,35,50]`，实际组件反例另通过；相关native-plan／split／RF–OA组合 **22/22 PASS（8.268s）**，Ruff／diff PASS。日志前缀 `rf-centered-witness-*`，原失败与只读诊断保留。`bda7b45b→WORKTREE` CLOC 2.10 total／production／tests code **+7／+6／+1**，files不变，unclassified=0，见 `rf-centered-witness-cloc.log`。完整链仍待新普通安装候选复验，不授科学精度或收集率资格。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
