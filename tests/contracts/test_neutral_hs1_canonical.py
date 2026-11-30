@@ -7,7 +7,7 @@ from pathlib import Path
 from tests.contracts import test_neutral_ip_primitives as fixture
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model
-from msplatform.backends.simion.rf_tracking_execution import prepare_neutral_ip_hs1
+from msplatform.backends.simion.rf_tracing_execution import prepare_neutral_ip_hs1
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
 from msplatform.io.file_identity import file_sha256
@@ -54,7 +54,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
                 prepare_neutral_ip_hs1(model,too_small,basis=routed)
             from unittest.mock import patch
             from msplatform import examples, particle_release
-            from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+            from msplatform.backends.simion.tracing_execution import plan_tracing_execution
             packet=particle_release.sample_release(examples.load_example('rf_oatof_functional_v1').release).to_dict()
             for source_row in packet['rows']:
                 source_row['source_component_id']=source_row['target_component_id']='ion_processor'
@@ -63,24 +63,24 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
                 mother['source_component_id']=mother['target_component_id']='ion_processor';mother['frame_id']=source_row['frame_id']
             clocks={name:file_record(SOURCE/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
             propagation={'schema_version':1,'scope':'continuous_assembly','dynamics':{'kinematics':'nonrelativistic','collisions':'hs1','space_charge':'none'},'end_policy':{'maximum_particle_age_us':200.},'consumed_plane_events':[],'stop':None}
-            with patch('msplatform.backends.simion.rf_tracking_execution.admit_neutral_sampled_tracking_fields',return_value={'model':model,'basis':{'grid':grid},'code_records':{}}):
-                planned=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},hs1_request=request,neutral_sampled_field_reference={'test_only':True})
+            with patch('msplatform.backends.simion.rf_tracing_execution.admit_neutral_sampled_tracing_fields',return_value={'model':model,'basis':{'grid':grid},'code_records':{}}):
+                planned=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},hs1_request=request,neutral_sampled_field_reference={'test_only':True})
                 self.assertTrue(planned['flight']['has_hs1'])
                 self.assertEqual(planned['hs1_identity'],result['identity'])
                 self.assertEqual(planned['propagation']['dynamics']['collisions'],'hs1')
                 no_collision=dict(propagation,dynamics=dict(propagation['dynamics'],collisions='none'))
-                plain=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=no_collision,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
+                plain=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=no_collision,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
                 self.assertNotIn('has_hs1',plain['flight'])
                 with self.assertRaises(ValueError):
-                    plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
+                    plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,observations={'plane_observations':[]},numerics={'maximum_step_us':.001,'trajectory_quality':17,'rf_steps_per_period':80,'grouped':0},neutral_sampled_field_reference={'test_only':True})
             self.assertEqual(result['query_frame_id'],domain['frame_id'])
             self.assertEqual(result['identity']['common_world_domain']['minimum_mm'],tuple(domain['minimum_mm']))
             self.assertIn('pressure',result['bath_runtime'])
-            from msplatform.backends.simion.rf_tracking_program import render_rf_controls
+            from msplatform.backends.simion.rf_tracing_program import render_rf_controls
             from msplatform.backends.simion.resources import native_resource_path
-            names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracking_hs1.lua',
+            names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracing_hs1.lua',
                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','model_drive.lua','rf_drive.lua',
-                   'rf_tracking.lua','native_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua')
+                   'rf_tracing.lua','native_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua')
             resources={name:native_resource_path(name).read_text(encoding='utf8') for name in names}
             group_keys=[(row['instance_id'],row['electrode_group_id']) for row in model.document['native_drive_rows']]
             bases={};weights={}
@@ -99,7 +99,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             self.assertIn('joint_saved_segments.initialize',rendered['program'])
             # Execute the generated callbacks with the existing SIMION API double.
             import ast, os, shutil, subprocess
-            tree=ast.parse((SOURCE/'tests/contracts/test_ip_mr_tracking_program.py').read_text(encoding='utf8'))
+            tree=ast.parse((SOURCE/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))
             prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
             prefix=prefix.replace('function hs.segment.other_actions() end','local collisions=0; function hs.segment.other_actions() collisions=collisions+1 end')
             Path(plan['hs1']['bath_path']).write_text(result['bath_runtime'],encoding='utf8')

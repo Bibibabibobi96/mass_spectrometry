@@ -19,7 +19,7 @@ class OaPreparedModelCapabilitiesTests(unittest.TestCase):
         assembly, _, compiled, drive = oa_model_inputs()
         arguments = dict(compiled=compiled, components_resolved=assembly.components_resolved,
                          drive=drive, physics=RF_PHYSICS)
-        with patch('subprocess.Popen', side_effect=AssertionError('no native')), \
+        with patch('subprocess.Popen', side_effect=AssertionError('no native')),\
              patch.object(Path, 'mkdir', side_effect=AssertionError('no workspace')):
             accepted = capability_api.capabilities(dict(schema_version=1, operation='prepare_model', arguments=arguments))
         self.assertEqual(accepted['contract_status'], 'accepted', accepted)
@@ -43,9 +43,9 @@ class EIBuildCapabilitiesTests(unittest.TestCase):
 
     def test_ei_query_uses_actual_operation_validator_without_native_or_writes(self):
         before = copy.deepcopy(self.arguments)
-        with patch("subprocess.Popen", side_effect=AssertionError("native process")), \
-             patch("shutil.which", side_effect=AssertionError("tool discovery")), \
-             patch.object(Path, "mkdir", side_effect=AssertionError("workspace")), \
+        with patch("subprocess.Popen", side_effect=AssertionError("native process")),\
+             patch("shutil.which", side_effect=AssertionError("tool discovery")),\
+             patch.object(Path, "mkdir", side_effect=AssertionError("workspace")),\
              patch.object(Path, "write_text", side_effect=AssertionError("write")):
             result = self.query(self.arguments)
         self.assertEqual(result["contract_status"], "accepted", result)
@@ -78,9 +78,9 @@ class WehneltBuildCapabilitiesTests(unittest.TestCase):
 
     def test_actual_wehnelt_request_does_not_start_or_discover_commercial_tools(self):
         original = copy.deepcopy(self.arguments)
-        with patch("subprocess.Popen", side_effect=AssertionError("native process")), \
-             patch("shutil.which", side_effect=AssertionError("host discovery")), \
-             patch.object(Path, "mkdir", side_effect=AssertionError("workspace")), \
+        with patch("subprocess.Popen", side_effect=AssertionError("native process")),\
+             patch("shutil.which", side_effect=AssertionError("host discovery")),\
+             patch.object(Path, "mkdir", side_effect=AssertionError("workspace")),\
              patch.object(Path, "write_text", side_effect=AssertionError("write")):
             result = self.query(self.arguments)
         self.assertEqual(result["contract_status"], "accepted", result)
@@ -117,10 +117,10 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
         from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
         from msplatform.execution.owner import run_managed_stage
         before = copy.deepcopy(self.assembly.composition_plan)
-        with patch("subprocess.Popen", side_effect=AssertionError("native")), \
-             patch("shutil.which", side_effect=AssertionError("discovery")), \
-             patch.object(Path, "mkdir", side_effect=AssertionError("write")), \
-             patch.object(Path, "write_text", side_effect=AssertionError("write")), \
+        with patch("subprocess.Popen", side_effect=AssertionError("native")),\
+             patch("shutil.which", side_effect=AssertionError("discovery")),\
+             patch.object(Path, "mkdir", side_effect=AssertionError("write")),\
+             patch.object(Path, "write_text", side_effect=AssertionError("write")),\
              patch("msplatform.backends.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
             result = self.query(self.arguments)
             resolved = resolve_geometry_request(**self.arguments)
@@ -145,8 +145,8 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
                         dict(self.arguments, outer_box_mm={"min": [0]*3, "max": [1]*3}),
                         dict(self.arguments, geometry_validation={"position_mm": -1, "normal_abs": 0}),
                         dict(self.arguments, assembly=None)):
-            with self.subTest(changed=changed), \
-                 patch("msplatform.backends.comsol.geometry_execution.read_stage_policy", side_effect=AssertionError("stage")), \
+            with self.subTest(changed=changed),\
+                 patch("msplatform.backends.comsol.geometry_execution.read_stage_policy", side_effect=AssertionError("stage")),\
                  patch("msplatform.backends.comsol.geometry_execution.run_managed_stage", side_effect=AssertionError("owner")):
                 self.assertEqual(self.query(changed)["contract_status"], "rejected")
                 with self.assertRaises((ValueError, TypeError)):
@@ -204,7 +204,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertEqual(result["contract_status"], "accepted", result)
         self.assertEqual(result["native_qualification"], "not_granted")
 
-    def test_real_model_field_and_tracking_planners_are_distinct_from_execution(self):
+    def test_real_model_field_and_tracing_planners_are_distinct_from_execution(self):
         packet = particle_release_api.sample_release(self.case.release).to_dict()
         clock = packet["clock"]
         clocks = {key:dict(path="C:/explicit-declaration-only/"+key+".json",exists=True,bytes=32,
@@ -263,7 +263,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         bad[0]['representation_role'] = 'physical_solid'
         arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
         self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'accepted')
-        with patch('msplatform.components.geometry_members.assembly_geometry_members', return_value=bad), \
+        with patch('msplatform.components.geometry_members.assembly_geometry_members', return_value=bad),\
              patch('msplatform.execution.owner.run_managed_stage') as owner:
             result = self.query('export_cad', arguments)
         self.assertEqual(result['contract_status'], 'rejected', result)
@@ -273,9 +273,9 @@ class PlatformCapabilitiesTests(unittest.TestCase):
     def test_explicit_environment_is_separate_and_no_discovery_or_writes(self):
         args = dict(assembly=self.assembly,numerics=self.geometry_numerics)
         environment = dict(schema_version=1,tools=dict(simion=dict(available=False,release="SIMION 2020")))
-        with patch("subprocess.Popen",side_effect=AssertionError("tool")), \
-             patch("shutil.which",side_effect=AssertionError("host discovery")), \
-             patch.object(Path,"mkdir",side_effect=AssertionError("mkdir")), \
+        with patch("subprocess.Popen",side_effect=AssertionError("tool")),\
+             patch("shutil.which",side_effect=AssertionError("host discovery")),\
+             patch.object(Path,"mkdir",side_effect=AssertionError("mkdir")),\
              patch.object(Path,"write_text",side_effect=AssertionError("write")):
             result = self.query("compile_geometry",args,environment=environment)
         self.assertEqual(result["contract_status"], "accepted")

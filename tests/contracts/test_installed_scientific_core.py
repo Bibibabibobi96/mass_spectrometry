@@ -1193,9 +1193,9 @@ for retired_module in (
     "msplatform.backends.simion.ip_frontend_geometry",
 ):
     assert installed_find_spec(retired_module) is None, retired_module
-from msplatform.backends.simion import tracking_program as installed_tracking_program
-assert not hasattr(installed_tracking_program, "build_local_frontend_program")
-assert callable(installed_tracking_program._resolve_standalone_dynamic_field_bank)
+from msplatform.backends.simion import tracing_program as installed_tracing_program
+assert not hasattr(installed_tracing_program, "build_local_frontend_program")
+assert callable(installed_tracing_program._resolve_standalone_dynamic_field_bank)
 from msplatform.backends.simion.resources import NATIVE_RESOURCES as installed_native_resources
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
 from importlib.resources import files as installed_resource_files
@@ -2309,8 +2309,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     import msplatform
     for name in ['refine_rf_field_family.lua','audit_rf_field_family.lua']:
         assert native_resource_path(name).is_file() and native_resource_path(name).is_relative_to(pathlib.Path(msplatform.__file__).parent)
-    from msplatform.backends.simion.tracking_execution import plan_tracking_execution
-    from msplatform.backends.simion.rf_tracking_program import render_rf_controls
+    from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+    from msplatform.backends.simion.rf_tracing_program import render_rf_controls
     rf_state=copy.deepcopy(state_row)
     rf_state.update(parent_particle_id=None,source_component_id='multipole',target_component_id='multipole',
         frame_id=rf_geometry.frontend_geometry['composition_plan']['components']['multipole']['local_frame_id'],
@@ -2327,13 +2327,13 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         end_policy=dict(maximum_particle_age_us=2.),consumed_plane_events=[],stop=None,
         dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none')),
         observations=dict(plane_observations=[]),numerics=dict(maximum_step_us=.01,trajectory_quality=5,rf_steps_per_period=32,grouped=1))
-    rf_tracking_plan=plan_tracking_execution(rf_model,**rf_tracking_args)
+    rf_tracking_plan=plan_tracing_execution(rf_model,**rf_tracking_args)
     assert rf_tracking_plan['flight']['tracking_kind']=='independent_rf' and 'pulse' not in rf_tracking_plan['flight']
     assert rf_tracking_plan['absolute_deadlines_us_by_particle_id']=={rf_state['particle_id']:3.25}
     rf_tracking_query=query_capabilities(dict(schema_version=1,operation='track',arguments=dict(model=rf_model,**rf_tracking_args)))
     assert rf_tracking_query['contract_status']=='accepted' and rf_tracking_query['native_qualification']=='not_granted'
     assert 'RF_DYNAMICS_V1' in render_rf_controls(rf_model,rf_tracking_plan,assets={},native_sources={})['program']
-    assert native_resource_path('rf_tracking.lua').is_relative_to(pathlib.Path(msplatform.__file__).parent)
+    assert native_resource_path('rf_tracing.lua').is_relative_to(pathlib.Path(msplatform.__file__).parent)
     oa_packet=copy.deepcopy(rf_packet)
     oa_packet['clock']={key:oa_drive['clock'][key] for key in ('clock_epoch_id','authority_sha256')}
     oa_state=oa_packet['rows'][0]
@@ -2341,7 +2341,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         frame_id=oa_geometry.frontend_geometry['composition_plan']['components']['two']['local_frame_id'])
     oa_packet['mother']['records']={oa_state['particle_id']:dict(oa_state,source_component_entry_time_us=1.25)}
     oa_args=dict(rf_tracking_args,particles=oa_packet,numerics=dict(maximum_step_us=.01,trajectory_quality=0))
-    oa_tracking=plan_tracking_execution(oa_model,**oa_args)
+    oa_tracking=plan_tracing_execution(oa_model,**oa_args)
     assert oa_tracking['flight']['tracking_kind']=='independent_oa'
     assert oa_tracking['source_provenance']['mother_particle_ids']==[oa_state['particle_id']]
     oa_controls=render_rf_controls(oa_model,oa_tracking,assets={},native_sources={})
@@ -2472,7 +2472,7 @@ assert scalar_fill_path.read_bytes()==scalar_fill_bytes
 assert len(actual_components['oatof'].assembly_interface['component_electrodes']) == 42
 assert len(actual_geometry.downstream_specs) == 3 and all(actual_geometry.frontend_gems.values())
 # Explicit inert RF wire fixture exercises the installed parser, not SIMION.
-from msplatform.backends.simion.rf_tracking_collection import collect_rf_tracking_logs
+from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
 wire_source=rf_tracking_plan['rows'][0]
 rf_control=render_rf_controls(rf_model,rf_tracking_plan,assets={},native_sources={})
 wire_birth=dict(event='source_release',reason='none',particle_id=wire_source['particle_id'],ion=1,
@@ -2487,13 +2487,13 @@ def rf_wire_text(terminal):
 wire_path.write_text(rf_wire_text(wire_terminal),encoding='utf-8')
 rf_wire_args=dict(source_rows={wire_source['particle_id']:wire_source},source_provenance=rf_tracking_plan['source_provenance'],
     flight=rf_tracking_plan['flight'],batches=[dict(source_row_range=[1,1],expected_particle_ids=[wire_source['particle_id']],build_metadata=rf_control['build_metadata'])])
-wire_collection=collect_rf_tracking_logs([wire_path],**rf_wire_args)
+wire_collection=collect_rf_tracing_logs([wire_path],**rf_wire_args)
 assert wire_collection['native_terminals'][0]['instance']==0
 assert wire_collection['census']['terminal_taxonomy']['particle_outcomes'][0]['category']=='unknown_native_terminal'
 assert wire_collection['census']['unknown_is_loss'] is False
 wire_path.write_text(rf_wire_text(dict(wire_terminal,raw_ion_splat=4)),encoding='utf-8')
 try:
-    collect_rf_tracking_logs([wire_path],**rf_wire_args)
+    collect_rf_tracing_logs([wire_path],**rf_wire_args)
 except ValueError as error:
     assert 'wire fields differ' in str(error), str(error)
 else:
@@ -2914,7 +2914,7 @@ rf_ip_probe = runpy.run_path(str(root / 'rf_ip_installed_probe.py'))
 rf_ip_leaf = runpy.run_path(str(root / 'rf_ip_inert_leaf.py'))
 with section_timing('rf_ip_continuous_owner', sys.argv[2]):
     rf_ip_probe['run'](fixture['rf_ip_inert_fixtures'][int(sys.argv[2])], rf_ip_leaf['inert_native_leaf'])
-ip_mr_probe=runpy.run_path(str(root/'installed_ip_mr_tracking_probe.py'))
+ip_mr_probe=runpy.run_path(str(root/'installed_ip_mr_tracing_probe.py'))
 with section_timing('ip_mr_sampled_public_planning',sys.argv[2]):
     ip_mr_probe['run'](dict(fixture['ip_mr_installed_fixture'],arm=sys.argv[2]))
 # Exercise the installed offline owner twice using the same published raw carrier.
@@ -3041,9 +3041,9 @@ finally:
 
 # Consume an explicit external native-log fixture through the installed collector.
 collection_case = fixture['single_reflection_collection']
-from msplatform.backends.simion.tracking_collection import collect_tracking_logs
+from msplatform.backends.simion.tracing_collection import collect_tracing_logs
 collection_source_rows = {int(pid):row for pid,row in collection_case['source_rows'].items()}
-actual_collection = collect_tracking_logs([pathlib.Path(collection_case['log'])],
+actual_collection = collect_tracing_logs([pathlib.Path(collection_case['log'])],
     source_rows=collection_source_rows, source_provenance=collection_case['source_provenance'],
     flight=collection_case['flight'], batches=collection_case['batches'])
 assert actual_collection == collection_case['expected']
@@ -3058,7 +3058,7 @@ incomplete_log = root/('installed-collection-incomplete-'+sys.argv[2]+'.log')
 incomplete_log.write_text(pathlib.Path(collection_case['log']).read_text(encoding='utf-8').replace(
     'status,Fly completed. 100 splats', 'status,Fly incomplete'), encoding='utf-8')
 try:
-    collect_tracking_logs([incomplete_log], source_rows=collection_source_rows,
+    collect_tracing_logs([incomplete_log], source_rows=collection_source_rows,
         source_provenance=collection_case['source_provenance'], flight=collection_case['flight'],
         batches=collection_case['batches'])
 except ValueError as error:
@@ -3067,12 +3067,12 @@ else:
     raise AssertionError('installed collector accepted missing native completion')
 
 # Reuse complete current tracking units from one explicit external predecessor.
-from msplatform.backends.simion.tracking_units import inspect_tracking_recovery, prepare_tracking_recovery
+from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, prepare_tracing_recovery
 from msplatform.backends.simion import particle_batching
 continuation_case=fixture['single_reflection_continuation'][int(sys.argv[2])]
-inspected=inspect_tracking_recovery(continuation_case['plan'],continuation_case['reference'])
+inspected=inspect_tracing_recovery(continuation_case['plan'],continuation_case['reference'])
 assert inspected['reused_unit_keys'] == ['unit_0001','unit_0002']
-_, continuation=prepare_tracking_recovery(continuation_case['plan'],continuation_case['reference'],
+_, continuation=prepare_tracing_recovery(continuation_case['plan'],continuation_case['reference'],
     output_dir=root/('installed-recovery-'+sys.argv[2]))
 assert continuation['reusable_unit_count'] == 2 and continuation['replay_unit_count'] == 0
 assert [row['action'] for row in continuation['units']] == ['reuse','reuse']
@@ -3080,7 +3080,7 @@ assert len(continuation['predecessor']['manifest_sha256']) == 64
 changed_plan=copy.deepcopy(continuation_case['plan'])
 changed_plan['numerics']['maximum_step_us'] *= 2
 try:
-    inspect_tracking_recovery(changed_plan,continuation_case['reference'])
+    inspect_tracing_recovery(changed_plan,continuation_case['reference'])
 except ValueError as error:
     assert 'applicability' in str(error)
 else:
@@ -3090,7 +3090,7 @@ original=tampered.read_bytes()
 try:
     tampered.write_bytes(original+b'tamper')
     try:
-        inspect_tracking_recovery(continuation_case['plan'],continuation_case['reference'])
+        inspect_tracing_recovery(continuation_case['plan'],continuation_case['reference'])
     except (ValueError,AssertionError):
         pass
     else:
@@ -6558,7 +6558,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 decode(records)
 
     @staticmethod
-    def _write_current_tracking_log(path: Path, rows: list[dict]) -> None:
+    def _write_current_tracing_log(path: Path, rows: list[dict]) -> None:
         lines = []
         for ion, row in enumerate(rows, 1):
             pid, birth = row['particle_id'], row['instrument_time_us']
@@ -6575,8 +6575,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         path.write_text('\n'.join(lines)+'\n', encoding='utf-8')
 
     def single_reflection_continuation_probe_fixture(self) -> list[dict]:
-        from tests.contracts.test_simion_tracking_execution import TrackingExecutionPlanTests
-        from msplatform.backends.simion.tracking_units import prepare_tracking_recovery, tracking_applicability
+        from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
+        from msplatform.backends.simion.tracing_units import prepare_tracing_recovery, tracing_applicability
         from msplatform.io.manifest_records import file_record
 
         cases=[]
@@ -6584,7 +6584,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             temporary = tempfile.TemporaryDirectory(prefix='installed-current-recovery-fixture-')
             self.addCleanup(temporary.cleanup)
             root = Path(temporary.name)
-            case=TrackingExecutionPlanTests(methodName='runTest')
+            case=TracingExecutionPlanTests(methodName='runTest')
             case.setUp()
             self.addCleanup(case.doCleanups)
             plan=case.plan(unit_size=50)
@@ -6595,7 +6595,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 rows=plan['rows'][low-1:high]
                 stdout=root/'logs'/(unit['key']+'.stdout.log')
                 process=root/'logs'/(unit['key']+'.process.json')
-                self._write_current_tracking_log(stdout,rows)
+                self._write_current_tracing_log(stdout,rows)
                 process.write_text(json.dumps(dict(observation=dict(exit_code=0,root_process_id=17,
                     root_process_started_at_utc_ticks=1),error=None,host_release=dict(inherited=False,
                     token='installed-fixture',result=dict(status='released',token='installed-fixture'),error=None))),
@@ -6610,7 +6610,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             immutable=file_record(frozen)
             index=root/'logs/tracking_units.json'
             index.write_text(json.dumps(dict(schema_version=1,role='simion_tracking_units',
-                applicability_sha256=tracking_applicability(plan),units=units,immutable_inputs=[immutable])),
+                applicability_sha256=tracing_applicability(plan),units=units,immutable_inputs=[immutable])),
                 encoding='utf-8')
             config=root/'run_config.json'
             config.write_text('{}',encoding='utf-8')
@@ -6620,7 +6620,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                 run_id='installed-current-recovery-'+str(arm),project='instrument_assembly',mode='inert',
                 status='success',inputs={},outputs=records,run_config=file_record(config))),encoding='utf-8')
             reference=file_record(manifest)
-            inspected,replay=prepare_tracking_recovery(plan,reference,output_dir=root/'expected')
+            inspected,replay=prepare_tracing_recovery(plan,reference,output_dir=root/'expected')
             cases.append(dict(plan=plan,reference=reference,
                 reused_unit_keys=inspected['reused_unit_keys'],reusable_unit_count=replay['reusable_unit_count'],
                 replay_unit_count=replay['replay_unit_count']))
@@ -6649,21 +6649,21 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         return result
 
     def single_reflection_collection_probe_fixture(self) -> dict:
-        from tests.contracts.test_simion_tracking_execution import TrackingExecutionPlanTests
-        from msplatform.backends.simion.tracking_collection import collect_tracking_logs
+        from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
+        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
 
-        case = TrackingExecutionPlanTests(methodName='runTest')
+        case = TracingExecutionPlanTests(methodName='runTest')
         case.setUp()
         self.addCleanup(case.doCleanups)
         plan = case.plan()
         root = Path(tempfile.mkdtemp(prefix='installed-current-collection-fixture-'))
         self.addCleanup(shutil.rmtree,root)
         log = root/'native.log'
-        self._write_current_tracking_log(log,plan['rows'])
+        self._write_current_tracing_log(log,plan['rows'])
         source_rows = {row['particle_id']:row for row in plan['rows']}
         batches = [dict(source_row_range=[1,len(plan['rows'])],
             expected_particle_ids=[row['particle_id'] for row in plan['rows']],build_metadata={})]
-        expected = collect_tracking_logs([log],source_rows=source_rows,
+        expected = collect_tracing_logs([log],source_rows=source_rows,
             source_provenance=plan['source_provenance'],flight=plan['flight'],batches=batches)
         payload = json.dumps(expected,allow_nan=False,sort_keys=True).encode('utf-8')
         return dict(log=str(log),source_rows=source_rows,source_provenance=plan['source_provenance'],
@@ -8015,7 +8015,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             rf_ip_author = runpy.run_path(str(rf_ip_author_path))
             import importlib
             for module_name in ('tests.contracts.test_joint_ip_model', 'tests.contracts.test_simion_rf_fields',
-                                'tests.contracts.test_simion_rf_prepared_model', 'tests.contracts.test_simion_rf_tracking',
+                                'tests.contracts.test_simion_rf_prepared_model', 'tests.contracts.test_simion_rf_tracing',
                                 'tests.contracts.test_simion_geometry_compiler', 'tests.contracts.test_simion_model_execution',
                                 'tests.contracts.test_simion_prepared_model', 'tests.contracts.test_component_particle_state',
                                 'tests.assembly.rf_ip.test_ip_compiler',
@@ -8158,15 +8158,15 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ip_recipe=copy.deepcopy(ip_requests['recipe']);ip_recipe['instances']=ip_recipe['instances'][:1];ip_recipe['connections']=[]
             ip_numerics={k:copy.deepcopy(ip_geometry[k]) for k in ('domain','pitch_mm','boundary','metal_witnesses','void_witnesses')}
             ip_numerics['representation']='neutral_world_collision'
-            ip_tree=ast.parse((source/'tests/contracts/test_ip_mr_tracking_program.py').read_text(encoding='utf8'))
+            ip_tree=ast.parse((source/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'))
             ip_prefix=next(ast.literal_eval(n.value) for n in ast.walk(ip_tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
             ip_input=dict(request=ip_requests['component_requests']['ion_processor'],recipe=ip_recipe,numerics=ip_numerics,
                 operating_point=json.loads((source/'src/msplatform/components/ion_processor/config/native_operating_point.json').read_text(encoding='utf8')),
                 clock=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(source/'src/msplatform/examples/instrument_epoch_v1.json')),lua_prefix=ip_prefix)
             (root/'installed_neutral_ip_fixture.json').write_text(json.dumps(ip_input),encoding='utf8')
-            ip_mr_probe_source=source/'tests/contracts/test_support/installed_ip_mr_tracking_probe.py'
-            shutil.copyfile(ip_mr_probe_source,root/'installed_ip_mr_tracking_probe.py')
-            self.assertEqual((root/'installed_ip_mr_tracking_probe.py').read_bytes(),ip_mr_probe_source.read_bytes())
+            ip_mr_probe_source=source/'tests/contracts/test_support/installed_ip_mr_tracing_probe.py'
+            shutil.copyfile(ip_mr_probe_source,root/'installed_ip_mr_tracing_probe.py')
+            self.assertEqual((root/'installed_ip_mr_tracing_probe.py').read_bytes(),ip_mr_probe_source.read_bytes())
             for name in ('rf_ip_installed_probe.py', 'rf_ip_inert_leaf.py'):
                 selected = source / 'tests/contracts/test_support' / name
                 shutil.copyfile(selected, root / name)
@@ -8177,10 +8177,10 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             self.assertEqual((root / 'installed_observation_probe.py').read_bytes(), observation_bytes)
             # Generate the existing public-track fixture from its actual author tests
             # before either source tree is moved offline; installed children only read JSON.
-            for relative in ('tests/contracts/test_simion_tracking_execution.py',
+            for relative in ('tests/contracts/test_simion_tracing_execution.py',
                              'tests/workflows/single_reflection/test_single_reflection_program.py'):
                 self.assertEqual((source / relative).read_bytes(), (REPO_ROOT / relative).read_bytes())
-            from tests.contracts.test_simion_tracking_execution import PublicObservationTests
+            from tests.contracts.test_simion_tracing_execution import PublicObservationTests
             observation_case = PublicObservationTests()
             try:
                 observation_case.setUp()
@@ -8258,14 +8258,14 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/contracts/test_support/carrier_rf_pulse_scalar_owner_fixture.py',
                     'tests/contracts/test_support/terminal_evidence_fixture.py',
                     'tests/contracts/test_carrier_rf_pulse_scalar_binding.py',
-                    'tests/contracts/test_simion_tracking_execution.py',
+                    'tests/contracts/test_simion_tracing_execution.py',
                     'tests/contracts/test_public_recorded_birth.py',
                     'tests/workflows/single_reflection/test_single_reflection_geometry.py',
                     'tests/contracts/test_support/installed_observation_probe.py',
                     'tests/contracts/test_support/rf_ip_inert_field.py',
                     'tests/contracts/test_support/rf_ip_inert_leaf.py',
                     'tests/contracts/test_support/rf_ip_installed_probe.py',
-                    'tests/contracts/test_support/installed_ip_mr_tracking_probe.py',
+                    'tests/contracts/test_support/installed_ip_mr_tracing_probe.py',
                     'tests/contracts/test_support/installed_generic_geometry_probe.py',
                     'tests/contracts/test_support/registered_component.py',
                     'tests/contracts/test_support/ip_mr_sampled_field_fixture.py',
@@ -8273,14 +8273,14 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                     'tests/contracts/test_joint_ip_model.py',
                     'tests/contracts/test_simion_rf_fields.py',
                     'tests/contracts/test_simion_rf_prepared_model.py',
-                    'tests/contracts/test_simion_rf_tracking.py',
+                    'tests/contracts/test_simion_rf_tracing.py',
                     'tests/contracts/test_simion_geometry_compiler.py',
                     'tests/contracts/test_simion_model_execution.py',
                     'tests/contracts/test_simion_prepared_model.py',
                     'tests/contracts/test_component_particle_state.py',
                     'tests/assembly/rf_ip/test_ip_compiler.py',
                     'tests/components/ion_processor/test_functional.py',
-                    'tests/contracts/test_simion_tracking_execution.py',
+                    'tests/contracts/test_simion_tracing_execution.py',
                     'tests/workflows/single_reflection/test_single_reflection_program.py',
                     'tests/contracts/test_installed_scientific_core.py',
                     'recipes/reference/uniform_e.toml'))

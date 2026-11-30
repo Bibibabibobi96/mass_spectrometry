@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts import test_static_world_model as static_fixture
-from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
@@ -47,19 +47,19 @@ class StaticWorldManagedTests(unittest.TestCase):
     def _exercise_public_chain(self, empty_surface):
         case=static_fixture.StaticWorldModelTests();case.setUp()
         compiled=operations.compile_geometry(case.assembly,numerics=case.numerics)
-        _,_,packet,_,propagation,numerics=rf_tracking_case()
+        _,_,packet,_,propagation,numerics=rf_tracing_case()
         numerics.pop('rf_steps_per_period')
         for row in packet['rows']:row['frame_id']='toy_local'
         for row in packet['mother']['records'].values():row['frame_id']='toy_local'
         prior_process=RunSession.run_process
-        fail_refine=[False]; calls=[]; tracking_guards={}; export_requests=[]
+        fail_refine=[False]; calls=[]; tracing_guards={}; export_requests=[]
         def inert_process(session,operation_id,*,immutable_input_records=(),**kwargs):
             if kwargs['role'] != 'SIMION':
                 return prior_process(session,operation_id,immutable_input_records=immutable_input_records,**kwargs)
             calls.append(operation_id);run=session.run_dir
             guards=[str(record['path']) for record in immutable_input_records]
             if operation_id.startswith(('build_tracking_iob','verify_tracking_iob','track_fly')):
-                tracking_guards[operation_id]=set(guards)
+                tracing_guards[operation_id]=set(guards)
             code='from pathlib import Path\nimport json\n'
             if guards:
                 code+='for p in '+repr(guards)+':\n try:\n  f=open(p,"ab");f.close()\n except PermissionError: pass\n else: raise AssertionError("immutable input was writable")\n'
@@ -197,11 +197,11 @@ class StaticWorldManagedTests(unittest.TestCase):
                 self.assertIn('local rf_static_operating=true',program)
                 self.assertIn('if not rf_static_operating then\nfunction segment.fast_adjust()',program)
                 self.assertEqual(original,{name:field.data_path(name).read_bytes() for name in native_names})
-                tracking_names=[name for name in tracking_guards if name.startswith(('build_tracking_iob','verify_tracking_iob','track_fly'))]
-                self.assertEqual(len(tracking_names),3)
-                for name in tracking_names:self.assertTrue(native_paths <= tracking_guards[name],name)
+                tracing_names=[name for name in tracing_guards if name.startswith(('build_tracking_iob','verify_tracking_iob','track_fly'))]
+                self.assertEqual(len(tracing_names),3)
+                for name in tracing_names:self.assertTrue(native_paths <= tracing_guards[name],name)
                 family_paths={str(path) for path in (field.manifest_location.parent/'simion/fields/world').glob('world.pa[0-9]')}
-                for name in tracking_names:self.assertTrue(tracking_guards[name].isdisjoint(family_paths),name)
+                for name in tracing_names:self.assertTrue(tracing_guards[name].isdisjoint(family_paths),name)
 
                 fail_refine[0]=True
                 with self.assertRaisesRegex(ProcessExecutionError, '7'):operations.solve_fields(model,numerics=dict(refine_policy='vendor_default'),context=context,artifact_store=store)

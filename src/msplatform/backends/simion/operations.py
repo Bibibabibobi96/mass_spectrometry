@@ -86,7 +86,7 @@ def _scalar_binding_sources(binding):
 @contextmanager
 def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None):
     from contextlib import ExitStack, nullcontext
-    from msplatform.execution.native_source_guard import guard_native_source, guard_tracking_recovery
+    from msplatform.execution.native_source_guard import guard_native_source, guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
     from msplatform.io.file_identity import guarded_file_identity
 
@@ -105,7 +105,7 @@ def _native_store_scope(context, artifact_store, *, task_key, budget, sources=()
             stack.enter_context(guarded_file_identity(Path(record['path']), expected_bytes=record['bytes'],
                 expected_sha256=record['sha256']))
         if recovery is not None:
-            stack.enter_context(guard_tracking_recovery(store, recovery,
+            stack.enter_context(guard_tracing_recovery(store, recovery,
                 raw_root=context.workspace / 'artifacts', asset_ids=assets))
         scope = (standalone_native_store(store, task_key=task_key, budget=budget,
                     required_assets=tuple(sorted(assets))) if parent is None else nullcontext())
@@ -647,7 +647,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
     return artifact_reader.open_artifact({"manifest": result["manifest"], "product_id": "fields"}, expected_kind="field_bundle")
 
 
-def _guard_focus_tracking_authority(focus, document, scope):
+def _guard_focus_tracing_authority(focus, document, scope):
     """Independently authenticate both original author records for one focus flight."""
     import json
     from msplatform.io.file_identity import guarded_file_identity
@@ -735,8 +735,8 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     from msplatform.assembly.handoff import HandoffResult
     from msplatform.backends.simion.artifacts import CompiledPreparedModel
     from msplatform.backends.simion.model import require_prepared_model
-    from msplatform.backends.simion.tracking_execution import execute_tracking, plan_tracking_execution, validate_birth_authority
-    from msplatform.backends.simion.tracking_units import inspect_tracking_recovery, tracking_applicability
+    from msplatform.backends.simion.tracing_execution import execute_tracing, plan_tracing_execution, validate_birth_authority
+    from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, tracing_applicability
     from msplatform.backends.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record
@@ -758,7 +758,7 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
         from msplatform.execution.owner import current_managed_native_store
         from msplatform.io.file_identity import guarded_file_identity
         scope = current_managed_native_store()
-        focus_records = _guard_focus_tracking_authority(focus, document, scope)
+        focus_records = _guard_focus_tracing_authority(focus, document, scope)
         executable = context.tools.get('simion')
         if executable is None or not Path(executable).is_file():
             raise ContractError('OA focus requires the explicit SIMION executable and its TestPlane library')
@@ -772,13 +772,13 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     _reject_legacy_composite_execution(document['geometry']['frontend_geometry'])
     if meta.get("model_identity_sha256") != document["model_identity_sha256"] or meta.get("clock") != document["drive"]["clock"]:
         raise ContractError("tracking field model/clock identity differs")
-    tracking_geometry = document["geometry"]["frontend_geometry"]
-    tracking_plan = tracking_geometry.get("composition_plan", {})
-    selected = tracking_plan.get("scope", {}).get("instance_ids", [])
-    interfaces = tracking_plan.get("components", {})
+    tracing_geometry = document["geometry"]["frontend_geometry"]
+    tracing_plan = tracing_geometry.get("composition_plan", {})
+    selected = tracing_plan.get("scope", {}).get("instance_ids", [])
+    interfaces = tracing_plan.get("components", {})
     legacy_oa_tof = any(interfaces.get(name, {}).get("project_id") == "single_reflection_oa_tof_mass_analyzer"
                         for name in selected)
-    if (tracking_geometry.get("role") == "simion_split_oa_tof_geometry" or legacy_oa_tof) and (
+    if (tracing_geometry.get("role") == "simion_split_oa_tof_geometry" or legacy_oa_tof) and (
             isinstance(particles, HandoffResult) or
             (isinstance(propagation, Mapping) and propagation.get("scope") in {"segmented_upstream", "state_relaunch"})):
         raise ContractError("OA–TOF requires original births and continuous_assembly; cross-component relaunch is retired")
@@ -787,8 +787,8 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     if sampled_neutral:
         if scalar_field_basis is not None:
             raise ContractError('neutral sampled tracking uses the basis published in its FieldBundle')
-        from msplatform.backends.simion.rf_tracking_execution import admit_neutral_sampled_tracking_fields
-        neutral_admission = admit_neutral_sampled_tracking_fields(source.reference)
+        from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
+        neutral_admission = admit_neutral_sampled_tracing_fields(source.reference)
     if (document['geometry']['frontend_geometry'].get('role') in {'simion_neutral_world_collision_geometry','simion_neutral_multi_domain_collision_geometry'}
             and meta.get('field_representation') not in {'producer_owned_static_world_standalone_operating_pa', 'neutral_sampled_basis_with_collision_geometry','neutral_multi_sampled_basis_with_collision_geometry'}):
         raise ContractError('static world tracking requires its published standalone operating field; fractional families must be finalized before publication')
@@ -797,8 +797,8 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     if sampled_ip_mr:
         if scalar_field_basis is not None:
             raise ContractError('sampled IP-MR tracking uses the basis already published in its FieldBundle')
-        from msplatform.backends.simion.ip_mr_tracking_admission import admit_ip_mr_tracking_fields
-        ip_mr_admission = admit_ip_mr_tracking_fields(source.reference)
+        from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+        ip_mr_admission = admit_ip_mr_tracing_fields(source.reference)
     packet = particles.to_dict() if isinstance(particles, ReleaseRealization) else copy.deepcopy(particles)
     birth_authority = None if birth_source_authority is None else validate_birth_authority(birth_source_authority, packet)
     clocks = {name: dict(source.data_records[name], path=str(source.data_path(name)))
@@ -822,18 +822,18 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
                     **({'neutral_sampled_field_reference': source.reference} if sampled_neutral else {}),
                     **({'field_product_id': source.reference['product_id']} if 'pulse_discovery' in observations else {}),
                     **({'focus_testplane_record': focus_testplane_record} if focus_testplane_record is not None else {}))
-    graph = plan_tracking_execution(model, **planning)
+    graph = plan_tracing_execution(model, **planning)
     if scalar_field_basis is not None:
         if isinstance(packet, HandoffResult) or hs1_request is not None:
             raise ContractError('scalar basis requires an original-birth SFI flight')
-        from msplatform.backends.simion.tracking_execution import _resolve_scalar_basis
+        from msplatform.backends.simion.tracing_execution import _resolve_scalar_basis
         graph['scalar_field_basis'] = _resolve_scalar_basis(source, model, graph, scalar_field_basis)
-    planned_applicability = tracking_applicability(graph) if (hs1_request is not None or scalar_field_basis is not None
+    planned_applicability = tracing_applicability(graph) if (hs1_request is not None or scalar_field_basis is not None
         or sampled_neutral or observations.get('pulse_discovery') is not None
         or observations.get('oa_focus_authority') is not None) else None
     if recovery is not None:
-        inspected = inspect_tracking_recovery(graph, recovery)
-        graph = plan_tracking_execution(model, **planning, reused_unit_keys=inspected["reused_unit_keys"])
+        inspected = inspect_tracing_recovery(graph, recovery)
+        graph = plan_tracing_execution(model, **planning, reused_unit_keys=inspected["reused_unit_keys"])
         if scalar_field_basis is not None:
             graph['scalar_field_basis'] = _resolve_scalar_basis(source, model, graph, scalar_field_basis)
     predecessor = None
@@ -875,9 +875,9 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
                     scalar_manifests[key] = identity
                     references.append({'manifest_record': manifest})
     if meta.get('field_representation') == 'producer_owned_oa_mirror_empty_surface_family':
-        if (tracking_geometry.get('role') != 'simion_independent_oa_geometry'
+        if (tracing_geometry.get('role') != 'simion_independent_oa_geometry'
                 or not any(row.get('symmetry') == 'mirror_x' and row.get('surface') == 'none'
-                           for row in tracking_geometry.get('numerical_domains', {}).values())
+                           for row in tracing_geometry.get('numerical_domains', {}).values())
                 or meta.get('family_producer_reference') is not None):
             raise ContractError('OA mirror tracking requires its protected original producer and exact geometry')
         references.append({'manifest_record': source.reference['manifest']})
@@ -971,16 +971,16 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
             commitment_inputs=commitment_inputs, retention=stage["artifact_retention"],
             expected_operation_ids=tuple(graph["expected_operation_ids"]),
             operation_dependencies=graph["operation_dependencies"],
-            action=partial(execute_tracking, fields_reference=source, particles=packet,
+            action=partial(execute_tracing, fields_reference=source, particles=packet,
                 propagation=graph["propagation"], observations=graph["observations"], numerics=graph["numerics"],
                 limits=stage["limits"], source_reference=predecessor.reference if predecessor else None,
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=profiles,
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'focus_testplane_record': focus_testplane_record} if focus_testplane_record is not None else {}),
-                hs1_request=hs1_request, expected_tracking_applicability=planned_applicability,
+                hs1_request=hs1_request, expected_tracing_applicability=planned_applicability,
                 **({'scalar_field_basis': scalar_field_basis, 'expected_scalar_basis': graph['scalar_field_basis']} if scalar_field_basis is not None else {}),
                 allow_asynchronous_io=runtime.get("simion_allow_asynchronous_io")),
-            action_record=file_record(Path(execute_tracking.__code__.co_filename).resolve(), "required_evidence"),
+            action_record=file_record(Path(execute_tracing.__code__.co_filename).resolve(), "required_evidence"),
             source_references=references, use_short_execution_path=True, completion_api=lambda: native_completion,
             artifact_store=store)
     return artifact_reader.open_artifact({"manifest": result["manifest"], "product_id": "trajectory"}, expected_kind="trajectory_result")

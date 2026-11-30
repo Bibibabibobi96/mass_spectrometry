@@ -12,7 +12,7 @@ from typing import Any
 
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances
-from msplatform.backends.simion.tracking_program import _bound_tracking_model, validate_native_flight
+from msplatform.backends.simion.tracing_program import _bound_tracing_model, validate_native_flight
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
 from .scalar_sample_binding import _ideal_sheet_projection as _ideal_sheet_projection
@@ -57,7 +57,7 @@ def resolve_carrier_rf_pulse_scalar_basis(*, model: Any, geometry: Mapping[str, 
     flight = validate_native_flight(flight, requires_rf=True)
     upstream, tof = native_frontend_instances(geometry['composition_plan'])
     doc0 = model.document
-    document = _bound_tracking_model(model, {k: doc0['components_resolved'][k] for k in upstream},
+    document = _bound_tracing_model(model, {k: doc0['components_resolved'][k] for k in upstream},
                                      doc0['components_resolved'][tof], geometry, field_design, flight)
     vectors, rf = _group_vectors(document['drive'])
     producer, geo, geo_manifest = _small_product(geometry_artifact, 'geometry_artifact', ('projection',))

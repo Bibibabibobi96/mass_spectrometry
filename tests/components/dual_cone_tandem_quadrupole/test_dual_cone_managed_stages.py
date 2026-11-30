@@ -157,10 +157,10 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                         '{"status":"success","checked_domains":["dual_cone"]}'
                     )
                     stdout += "INDEPENDENT_RF_FIELDS_READBACK=PASS\n"
-                elif "build_tracking_iob.lua" in " ".join(args):
-                    tracking = run / "transport/solver/simion"
+                elif "build_tracing_iob.lua" in " ".join(args):
+                    tracing = run / "transport/solver/simion"
                     if "verify" not in args:
-                        (tracking / "transport.iob").write_bytes(b"INERT_SAVED_FIELD_IOB")
+                        (tracing / "transport.iob").write_bytes(b"INERT_SAVED_FIELD_IOB")
                     stdout += "DUAL_CONE_TRACKING_IOB=PASS\nDUAL_CONE_TRACKING_IOB_REOPEN=PASS\n"
                 elif "fly" in args:
                     from tests.simion.test_analyze_terminal_plane import HEADER
@@ -248,14 +248,14 @@ class ManagedIndependentStagesTests(unittest.TestCase):
 
             changed_drive = copy.deepcopy(values["science"]["electric_field"])
             changed_drive["stage_1"]["rf_amplitude_v_zero_to_peak_per_group"] = 123
-            tracking_placement = copy.deepcopy(placement)
+            tracing_placement = copy.deepcopy(placement)
             if placed:
-                tracking_placement["translation_mm"][0] += 10
+                tracing_placement["translation_mm"][0] += 10
             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
                 changed_model = prepare_model(
                     geometry,
                     electric_field=changed_drive,
-                    placement=tracking_placement,
+                    placement=tracing_placement,
                     clock=CLOCK,
                     physics=RF_PHYSICS,
                     clock_authority_reference=clockrows,
@@ -351,8 +351,8 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             self.assertEqual(trajectory.metadata["execution_count"], 100)
             if placed:
                 self.assertEqual(geometry.metadata["placement"], placement)
-                self.assertEqual(trajectory.metadata["frame_id"], tracking_placement["to_frame_id"])
-                self.assertEqual(json.loads(trajectory.data_path("placement").read_text()), tracking_placement)
+                self.assertEqual(trajectory.metadata["frame_id"], tracing_placement["to_frame_id"])
+                self.assertEqual(json.loads(trajectory.data_path("placement").read_text()), tracing_placement)
                 self.assertEqual(json.loads(trajectory.data_path("source_to_device").read_text()), source_registration)
             for name in (
                 "family_raw",

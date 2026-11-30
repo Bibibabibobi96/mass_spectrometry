@@ -170,7 +170,7 @@ class SimionGeometryTests(unittest.TestCase):
             self.assertEqual(stage["frequency_hz"], 570000.0)
             self.assertEqual(stage["rf_amplitude_v_zero_to_peak_per_group"], 300.0)
 
-    def test_program_composes_shared_rf_and_official_sds_without_python_tracking(self) -> None:
+    def test_program_composes_shared_rf_and_official_sds_without_python_tracing(self) -> None:
         program = native_resource_path("dual_cone_gas_assisted_transport.lua").read_text(
             encoding="utf-8"
         )

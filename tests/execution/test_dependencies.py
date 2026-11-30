@@ -142,9 +142,9 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{author}
                             | dict(id=("python:" if path.endswith(".py") else "resource:") + path,
                                    source_repo_path=path, consumers=sorted(consumers)))
                     output = io.StringIO()
-                    with mock.patch.object(sys, "argv", ["enumerator", str(REPO_ROOT)]), \
-                         mock.patch.object(sys, "stdin", io.StringIO(json.dumps(request))), \
-                         contextlib.redirect_stdout(output), \
+                    with mock.patch.object(sys, "argv", ["enumerator", str(REPO_ROOT)]),\
+                         mock.patch.object(sys, "stdin", io.StringIO(json.dumps(request))),\
+                         contextlib.redirect_stdout(output),\
                          mock.patch("msplatform.execution.inputs.enumerate_python_sources", wraps=enumerate_python_sources) as enumerate_sources:
                         exec(compile(body, "dependency-enumerator", "exec"), {})
                     self.assertEqual(json.loads(output.getvalue()), expected)
@@ -169,8 +169,8 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{author}
                                          for value in package_paths],
                         python_modules=[dict(source_repo_path=value, consumers=["first"]) for value in module_paths])
                     request = dict(source_root=str(root), providers=[group])
-                    with mock.patch.object(sys, "argv", ["enumerator", str(REPO_ROOT)]), \
-                         mock.patch.object(sys, "stdin", io.StringIO(json.dumps(request))), \
+                    with mock.patch.object(sys, "argv", ["enumerator", str(REPO_ROOT)]),\
+                         mock.patch.object(sys, "stdin", io.StringIO(json.dumps(request))),\
                          contextlib.redirect_stdout(io.StringIO()), self.assertRaises(error):
                         exec(compile(body, "dependency-enumerator", "exec"), {})
 
@@ -322,25 +322,25 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                 capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_tracking_reuse_ignores_unrelated_report_but_binds_actual_collector(self) -> None:
-        from msplatform.backends.simion.tracking_units import tracking_applicability
-        from tests.contracts.test_simion_tracking_execution import TrackingExecutionPlanTests
-        case = TrackingExecutionPlanTests()
+    def test_tracing_reuse_ignores_unrelated_report_but_binds_actual_collector(self) -> None:
+        from msplatform.backends.simion.tracing_units import tracing_applicability
+        from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
+        case = TracingExecutionPlanTests()
         case.setUp()
         self.addCleanup(case.doCleanups)
         plan = case.plan(unit_size=27)
         with tempfile.TemporaryDirectory() as directory:
             unrelated = Path(directory) / 'report_only.py'
             unrelated.write_text('value = 1\n', encoding='utf-8')
-            before = tracking_applicability(plan)
+            before = tracing_applicability(plan)
             unrelated.write_text('value = 2\n', encoding='utf-8')
-            self.assertEqual(tracking_applicability(plan), before)
+            self.assertEqual(tracing_applicability(plan), before)
             original = Path.read_bytes
             def changed_collector(path):
                 data = original(path)
-                return data + b'\n# changed collector\n' if path.name == 'tracking_collection.py' else data
+                return data + b'\n# changed collector\n' if path.name == 'tracing_collection.py' else data
             with mock.patch.object(Path, 'read_bytes', new=changed_collector):
-                self.assertNotEqual(tracking_applicability(plan), before)
+                self.assertNotEqual(tracing_applicability(plan), before)
 
     def test_shared_dependency_fixture_expands_each_current_consumer_seed_closure(self) -> None:
         from tests.workflows.single_reflection.test_support.single_reflection_execute_fixture import declared_dependency_paths
@@ -401,11 +401,11 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                 cwd=snapshot,env=environment,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 
-    def test_current_field_and_tracking_owners_form_a_dag(self) -> None:
+    def test_current_field_and_tracing_owners_form_a_dag(self) -> None:
         """Include deferred and relative imports among actual current owners."""
         import importlib.util
         names = ('field_identity', 'field_bank', 'field_execution', 'native_plans',
-                 'tracking_units', 'tracking_execution', 'tracking_collection', 'particle_data')
+                 'tracing_units', 'tracing_execution', 'tracing_collection', 'particle_data')
         paths = {'msplatform.backends.simion.' + name:
                  REPO_ROOT / 'src/msplatform/backends/simion' / (name + '.py') for name in names}
         paths['msplatform.results.particle_data'] = REPO_ROOT / 'src/msplatform/results/particle_data.py'
@@ -687,11 +687,11 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
             statement = """
 import importlib.util,json,sys
 from pathlib import Path
-from msplatform.backends.simion import field_worker,native_plans,tracking_collection,tracking_execution
+from msplatform.backends.simion import field_worker,native_plans,tracing_collection,tracing_execution
 from msplatform.workflows import native_tracing
 root=Path.cwd()
 assert all(Path(module.__file__).resolve().is_relative_to(root) for module in (
-    field_worker,native_plans,tracking_collection,tracking_execution,native_tracing))
+    field_worker,native_plans,tracing_collection,tracing_execution,native_tracing))
 assert importlib.util.find_spec('msplatform.workflows.single_reflection_flight') is None
 assert importlib.util.find_spec('msplatform.workflows.local_frontend') is None
 print(json.dumps(dict(status='FROZEN_CURRENT_BACKENDS_PASS',native_executed=False)))

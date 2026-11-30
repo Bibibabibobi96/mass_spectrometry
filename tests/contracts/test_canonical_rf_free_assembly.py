@@ -65,7 +65,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
         from tests.contracts.test_support.canonical_rf_fixture import sample_fixture
         from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, retained_owner_directory
-        from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+        from tests.contracts.test_simion_rf_tracing import rf_tracing_case
         from msplatform.components.rf_multipole.drive import scientific_multipole_drive
         from msplatform.backends.simion import operations
         from msplatform.backends.simion.model import RF_PHYSICS
@@ -87,14 +87,14 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                 fixture_scope['reported_status']='success'
             drive=dict(groups=groups,clock=dict(phase_reference_instrument_time_us=0.),clock_authority=dict(example_resource='instrument_clock_authority_v1.json'))
             operator=dict(relative_permittivity=1.0,exterior={'kind':'potential','voltage_v':0.},mesh={'global_automatic_level':9,'electrode_hmax_mm':5.},study={'kind':'stationary'})
-            calls=[];field_guards=[];tracking_guards=[];original=RunSession.run_process
-            inert=make_inert(self,compiled,original,calls,field_guards,tracking_guards,[False],[],[],directory,context)
+            calls=[];field_guards=[];tracing_guards=[];original=RunSession.run_process
+            inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,[False],[],[],directory,context)
             with patch.object(RunSession,'run_process',new=inert):
                 geometry=operations.build_geometry(compiled,context=context,artifact_store=store)
                 model=operations.prepare_model(geometry,drive=drive,physics=RF_PHYSICS,context=context,artifact_store=store)
                 field=operations.solve_fields(model,numerics={},context=context,artifact_store=store,scalar_field_basis=dict(geometry_artifact=scalar_geometry,operator=operator,samples=samples))
                 self.assertEqual(field.metadata['field_representation'],'neutral_sampled_basis_with_collision_geometry')
-                _,_,packet,_,propagation,numerics=rf_tracking_case()
+                _,_,packet,_,propagation,numerics=rf_tracing_case()
                 clock=model.data_path('compiled_model');document=json.loads(clock.read_text(encoding='utf8'))
                 packet['clock']={k:document['drive']['clock'][k] for k in ('clock_epoch_id','authority_sha256')}
                 for index,row in enumerate(packet['rows']):

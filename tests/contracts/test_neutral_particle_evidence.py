@@ -6,14 +6,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from msplatform.backends.simion.rf_tracking_collection import collect_rf_tracking_logs
+from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
 
 
 class NeutralEvidenceTests(unittest.TestCase):
     @unittest.skipUnless(Path('C:/Program Files/SIMION-2020/lua.exe').is_file(), 'standalone Lua unavailable')
     def test_actual_lua_committed_callbacks_emit_auditable_selected_sample(self):
         # Real shared callback source with API doubles; no FieldBundle or vendor Fly.
-        runtime = Path('src/msplatform/backends/simion/resources/rf_tracking.lua').read_text(encoding='utf-8')
+        runtime = Path('src/msplatform/backends/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
         prefix = r"""
 segment={};local rf_committed_observations=true;local rf_static_operating=true
 local rf_trajectory_quality=8;local rf_grouped=0;local rf_step_cap_us=.1
@@ -49,12 +49,12 @@ print('status,Fly completed. 1 splats')
             batch = dict(source_row_range=[1, 1], expected_particle_ids=[7], build_metadata=dict(
                 source_clock=dict(original_birth_times_us=[0.], absolute_deadlines_us=[5.]),
                 plane_observations=[], propagation_stop=None, consumed_plane_events=[]))
-            result = collect_rf_tracking_logs([log], source_rows={7: source}, source_provenance=provenance,
+            result = collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
                 flight=dict(tracking_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
             self.assertTrue(result['observation_complete'])
             self.assertEqual([(row['instrument_time_us'], row['x_mm'], row['reason']) for row in result['native_shared_states']],
                              [(0., 0., 'actual_birth'), (1., 1., 'accepted_step_linear_interpolation')])
-            ip_mr = collect_rf_tracking_logs([log], source_rows={7: source}, source_provenance=provenance,
+            ip_mr = collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
                 flight=dict(tracking_kind='ip_mr', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
             self.assertTrue(ip_mr['observation_complete'])
             tampered = []
@@ -67,7 +67,7 @@ print('status,Fly completed. 1 splats')
                 tampered.append(line)
             log.write_text('\n'.join(tampered)+'\n', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'actual birth observation differs'):
-                collect_rf_tracking_logs([log], source_rows={7: source}, source_provenance=provenance,
+                collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
                     flight=dict(tracking_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
 
     def test_complete_original_birth_and_incomplete_observation_are_distinct(self):
@@ -95,14 +95,14 @@ print('status,Fly completed. 1 splats')
             log = Path(directory) / 'native-fixture.log'
             log.write_text('\n'.join(lines)+'\n', encoding='utf-8')
             args = dict(source_rows={7: source}, source_provenance=provenance, flight=flight, batches=[batch])
-            result = collect_rf_tracking_logs([log], **args)
+            result = collect_rf_tracing_logs([log], **args)
             self.assertTrue(result['observation_complete'])
             self.assertEqual(len(result['native_shared_states']), 1)
             marker = 'RF_OBSERVATION_INCOMPLETE_V1: ion=1 particle_id=7 reason=terminal_before_retained_history'
             log.write_text('\n'.join([*lines[:3], marker, *lines[3:]])+'\n', encoding='utf-8')
-            incomplete = collect_rf_tracking_logs([log], **args)
+            incomplete = collect_rf_tracing_logs([log], **args)
             self.assertFalse(incomplete['observation_complete'])
             self.assertEqual(incomplete['native_shared_states'], [])
             bad = copy.deepcopy(provenance); bad['state_kind'] = 'handoff'
             with self.assertRaisesRegex(ValueError, 'original birth cohort'):
-                collect_rf_tracking_logs([log], **dict(args, source_provenance=bad))
+                collect_rf_tracing_logs([log], **dict(args, source_provenance=bad))

@@ -536,11 +536,11 @@ def _prepare_execution_inputs(session, *, request, selected_plan=None, model_pro
         "gem2pa_geometry.lua",
         "refine_rf_field_family.lua",
         "audit_rf_field_family.lua",
-        "build_tracking_iob.lua",
+        "build_tracing_iob.lua",
         "iob_core.lua",
     )
     if selected_plan is not None:
-        names = ("build_tracking_iob.lua", "iob_core.lua")
+        names = ("build_tracing_iob.lua", "iob_core.lua")
     for name in names:
         target = session.declare_file(frozen / name, "required_evidence")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -624,7 +624,7 @@ def _build_and_audit_fields(session, *, prepared, values, plan, sources, limits,
     return raw, grid, samples, witnesses, guards, audit
 
 
-def build_transport_tracking_model(
+def build_transport_tracing_model(
     session,
     *,
     solver,
@@ -718,7 +718,7 @@ def build_transport_tracking_model(
                 "--nogui",
                 "--noprompt",
                 "lua",
-                str(sources["build_tracking_iob.lua"]),
+                str(sources["build_tracing_iob.lua"]),
                 str(iob_spec),
                 mode,
                 str(path_helper),
@@ -868,7 +868,7 @@ def execute_transport(session, *, request, limits, allow_asynchronous_io=None):
         allow_asynchronous_io=allow_asynchronous_io,
     )
     solver = raw.parent
-    iob, native_guards = build_transport_tracking_model(
+    iob, native_guards = build_transport_tracing_model(
         session,
         solver=solver,
         raw=raw,

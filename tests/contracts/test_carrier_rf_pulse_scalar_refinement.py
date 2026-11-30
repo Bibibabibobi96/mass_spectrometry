@@ -7,7 +7,7 @@ from msplatform.backends.simion.standalone_pa_composition import PaHeader
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.backends.simion.resources import native_resource_path
-from msplatform.backends.simion.tracking_program import _lua_value
+from msplatform.backends.simion.tracing_program import _lua_value
 
 class RefinementBindingTests(unittest.TestCase):
     # Reuse fixture construction without rediscovering the admission test suite.

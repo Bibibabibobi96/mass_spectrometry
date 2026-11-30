@@ -895,7 +895,7 @@ foreach($scope in @('Owner','Repository')){
     def test_single_reflection_workflow_changes_select_actual_owner_consumers(self) -> None:
         consumers = {
             'src/msplatform/backends/simion/field_validation.py': 'tests/contracts/test_simion_field_workbench.py',
-            'src/msplatform/backends/simion/tracking_execution.py': 'tests/contracts/test_simion_tracking_execution.py',
+            'src/msplatform/backends/simion/tracing_execution.py': 'tests/contracts/test_simion_tracing_execution.py',
             'src/msplatform/workflows/native_tracing.py': 'tests/contracts/test_public_recorded_birth.py',
         }
         for path, module in consumers.items():
@@ -2104,7 +2104,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         self.assertCountEqual(selected["Modules"], [
             "tests/simion/test_native_completion.py",
             "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
-            "tests/contracts/test_simion_tracking_units.py",
+            "tests/contracts/test_simion_tracing_units.py",
         ])
 
     def test_support_file_matches_exact_path(self) -> None:
@@ -2765,8 +2765,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                          'tests/contracts/test_ip_step_projection.py',
                          'tests/contracts/test_mr_step_projection.py',
                          'tests/contracts/test_generic_scalar_managed.py',
-                         'tests/contracts/test_generic_scalar_tracking_recovery.py'} <= set(selected[0]['Modules']))
-        self.assertIn('tests/contracts/test_generic_scalar_tracking_recovery.py', selected[-2]['Modules'])
+                         'tests/contracts/test_generic_scalar_tracing_recovery.py'} <= set(selected[0]['Modules']))
+        self.assertIn('tests/contracts/test_generic_scalar_tracing_recovery.py', selected[-2]['Modules'])
 
     def test_neutral_polygon_and_inert_grouping_select_actual_consumers(self) -> None:
         paths = [
@@ -2778,14 +2778,14 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         for row in selected[:2]:
             self.assertIn('tests/contracts/test_neutral_mr_primitives.py', row['Modules'])
         self.assertTrue({
-            'tests/contracts/test_inert_tracking_grouping.py',
+            'tests/contracts/test_inert_tracing_grouping.py',
             'tests/contracts/test_neutral_ip_schedule_managed.py',
-            'tests/contracts/test_generic_scalar_tracking_recovery.py',
+            'tests/contracts/test_generic_scalar_tracing_recovery.py',
         } <= set(selected[2]['Modules']))
 
     def test_rf_ip_consumer_and_birth_admission_select_actual_consumers(self) -> None:
         source = 'src/msplatform/workflows/native_tracing.py'
-        backend = 'src/msplatform/backends/simion/tracking_execution.py'
+        backend = 'src/msplatform/backends/simion/tracing_execution.py'
         public = 'tests/contracts/test_public_rf_ip_recipe.py'
         selected = self.selections(REPO_ROOT, [
             dict(stage='machine_contracts', paths=[source]),
@@ -2795,7 +2795,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                          'tests/contracts/test_public_rf_ip_recipe.py',
                          'tests/contracts/test_public_rf_ip_store.py',
                          'tests/contracts/test_installed_scientific_core.py'} <= set(selected[0]['Modules']))
-        self.assertIn('tests/contracts/test_simion_tracking_execution.py', selected[1]['Modules'])
+        self.assertIn('tests/contracts/test_simion_tracing_execution.py', selected[1]['Modules'])
         self.assertEqual(selected[2]['Modules'], [public])
         with tempfile.TemporaryDirectory() as directory:
             request = Path(directory) / 'plan.json'

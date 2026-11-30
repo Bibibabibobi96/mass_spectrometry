@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion.tracking_collection import read_native_events
+from msplatform.backends.simion.tracing_collection import read_native_events
 from msplatform.backends.simion.particle_data import adapt_native_results
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
 from msplatform.results.particle_data import read_particle_data, write_particle_data, summarize_particle_data
@@ -21,7 +21,7 @@ def source_line(ion, pid, velocity):
 class SimionParticleDataTests(unittest.TestCase):
     def test_split_publisher_uses_fixture_evidence_and_cold_reads(self):
         # Synthetic native logs: this exercises publication, not a SIMION Fly.
-        from msplatform.backends.simion.tracking_execution import _publish_split_particle_data
+        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
         from msplatform.io.manifest_records import file_record
         source, collection, _ = self.collected_fixture()
         with TemporaryDirectory() as folder:
@@ -37,7 +37,7 @@ class SimionParticleDataTests(unittest.TestCase):
                 observation_times_us=[1.5], plane_observations=[dict(observation_id='d',
                 source_instance_id='tof', surface_id='detector')]))
             records = {}
-            with patch('msplatform.backends.simion.tracking_execution.windows_binary_version', return_value='fixture-version'):
+            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version', return_value='fixture-version'):
                 result, version = _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                     dict(drive=dict(clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64,
                                                phase_reference_instrument_time_us=12.))), identity, records)
@@ -99,7 +99,7 @@ class SimionParticleDataTests(unittest.TestCase):
         self.assertEqual(len(result.terminal_states), 3)
         self.assertFalse(result.events)
         self.assertTrue(all(row['physical_outcome'] == 'unknown' for row in result.terminal_states))
-        from msplatform.backends.simion.tracking_execution import _publish_split_particle_data
+        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
         from msplatform.io.manifest_records import file_record
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -112,7 +112,7 @@ class SimionParticleDataTests(unittest.TestCase):
                 species=fixture_ion_species_from_amu(source.values()), flight=dict(tracking_kind='neutral_sampled'),
                 observations=dict(observation_times_us=[1.5], plane_observations=[]))
             clock = dict(clock_epoch_id='epoch', authority_sha256='a'*64)
-            with patch('msplatform.backends.simion.tracking_execution.windows_binary_version', return_value='fixture-version'):
+            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version', return_value='fixture-version'):
                 _, version = _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                     dict(drive=dict(clock=clock)), identity, {})
             self.assertEqual(version, 'fixture-version')

@@ -129,30 +129,30 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                          ["background_build", "background_verify", "collision_iob_build", "collision_iob_verify"])
         self.assertTrue(all(row["stage"] == "prepare" for row in stage.operations))
         self.assertIn("split_scalar_world_iob_build", stage.materializations[str(run / "inputs/world_iob.lua")])
-        from msplatform.backends.simion.native_plans import plan_split_scalar_world_tracking
+        from msplatform.backends.simion.native_plans import plan_split_scalar_world_tracing
         source_row = {"position_x_mm": "0", "position_y_mm": "0", "position_z_mm": "0",
                       "velocity_x_m_s": "0", "velocity_y_m_s": "0", "velocity_z_m_s": "1",
                       "mass_amu": "100", "charge_state": "1"}
-        tracking = plan_split_scalar_world_tracking(planned,
+        tracing = plan_split_scalar_world_tracing(planned,
             world_iob_record={"path": str(run / "simion/world/world.iob"), "bytes": 1, "sha256": "0" * 64},
             program="return {}", native_source_rows=[source_row], run_directory=run / "flight",
             native_path_resource=resource_path("native_run_path.lua"))
-        self.assertEqual([row["operation_id"] for row in tracking.operations], ["build_tracking_iob", "verify_tracking_iob"])
-        self.assertEqual(len(tracking.input_copies), 1)
-        canonical_tracking = plan_split_scalar_world_tracking(planned,
+        self.assertEqual([row["operation_id"] for row in tracing.operations], ["build_tracking_iob", "verify_tracking_iob"])
+        self.assertEqual(len(tracing.input_copies), 1)
+        canonical_tracing = plan_split_scalar_world_tracing(planned,
             world_iob_record={"path": str(run / "simion/world/world.iob"), "bytes": 1, "sha256": "0" * 64},
             program="return {}", native_source_rows=[source_row], run_directory=run / "flight",
             native_path_resource=resource_path("native_run_path.lua"), canonical_run_directory=canonical)
-        tracking_spec = canonical_tracking.materializations[str(run / "flight/inputs/tracking_world_iob.lua")]
-        self.assertIn("preserve_canonical_output=true", tracking_spec)
-        self.assertIn("preserve_canonical_instances=true", tracking_spec)
-        self.assertEqual(canonical_tracking.input_copies[0]["source_record"]["sha256"], digest)
-        self.assertEqual(tracking.input_copies[0]["source_record"]["bytes"], size)
-        self.assertIn("split_scalar_world_tracking_iob", tracking.materializations[str(run / "flight/inputs/tracking_world_iob.lua")])
+        tracing_spec = canonical_tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")]
+        self.assertIn("preserve_canonical_output=true", tracing_spec)
+        self.assertIn("preserve_canonical_instances=true", tracing_spec)
+        self.assertEqual(canonical_tracing.input_copies[0]["source_record"]["sha256"], digest)
+        self.assertEqual(tracing.input_copies[0]["source_record"]["bytes"], size)
+        self.assertIn("split_scalar_world_tracking_iob", tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")])
         invalid_slots = copy.deepcopy(planned)
         invalid_slots["slots"][0]["priority_number"] = 2
         with self.assertRaisesRegex(ValueError, "priority"):
-            plan_split_scalar_world_tracking(invalid_slots,
+            plan_split_scalar_world_tracing(invalid_slots,
                 world_iob_record={"path": str(run / "simion/world/world.iob"), "bytes": 1, "sha256": "0" * 64},
                 program="return {}", native_source_rows=[source_row], run_directory=run / "flight",
                 native_path_resource=resource_path("native_run_path.lua"))
@@ -198,9 +198,9 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         selection = {"geometry_artifact": geometry, "samples": {"off": reference("off"), "on": reference("on")}}
         from msplatform.storage import ArtifactStore
         store = ArtifactStore(self.helper.root / "store")
-        with patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})), \
-             patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *a, **k: nullcontext(source)), \
-             patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)), \
+        with patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})),\
+             patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *a, **k: nullcontext(source)),\
+             patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)),\
              patch("msplatform.execution.owner.run_managed_stage", side_effect=RuntimeError("INERT_WORLD_OWNER")) as owner:
             with self.assertRaisesRegex(RuntimeError, "INERT_WORLD_OWNER"):
                 simion.prepare_split_scalar_world(field, scalar_field_basis=selection, context=context, artifact_store=store)
@@ -262,11 +262,11 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             work = current_native_artifact_scope()['work_directory']
             (Path(work) / 'result.json').write_text('{}', encoding='utf8')
             return {'manifest':{'path':'inert'}}
-        with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})), \
-             patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *a,**k:nullcontext(source)), \
-             patch('msplatform.backends.simion.split_scalar_workbench._admit_world',return_value=(source,self.model,binding,carriers)), \
-             patch('msplatform.backends.simion.split_scalar_workbench._basis_original_owner_refs',return_value=records), \
-             patch('msplatform.execution.owner.run_managed_stage',side_effect=run_owner), \
+        with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})),\
+             patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *a,**k:nullcontext(source)),\
+             patch('msplatform.backends.simion.split_scalar_workbench._admit_world',return_value=(source,self.model,binding,carriers)),\
+             patch('msplatform.backends.simion.split_scalar_workbench._basis_original_owner_refs',return_value=records),\
+             patch('msplatform.execution.owner.run_managed_stage',side_effect=run_owner),\
              patch('msplatform.results.artifacts.open_artifact',return_value='inert published'):
             with self.assertRaisesRegex(RuntimeError,'inert owner failure'):
                 simion.prepare_split_scalar_world(field,scalar_field_basis=selection,context=context,artifact_store=store)
@@ -392,8 +392,8 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                 if operation == "collision_iob_build":
                     (root / "simion/world/world.iob").write_bytes(b"inert")
                     (root / "simion/world/world.fly2").write_bytes(b"inert")
-        with patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)), \
-             patch("msplatform.results.artifacts.open_artifact", return_value=source), \
+        with patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)),\
+             patch("msplatform.results.artifacts.open_artifact", return_value=source),\
              patch("msplatform.backends.simion.model_execution._protected_source"):
             result = execute_split_scalar_world(InertSession(), fields_reference=reference, scalar_field_basis={}, limits={})
         product = result["manifest_extra_fields"]["products"]["fields"]

@@ -57,7 +57,7 @@ def run_leaf(actual_process, context, **kwargs):
     elif 'audit_rf_field_family.lua' in joined:
         (run/'results/rf_field_audit.json').write_text(json.dumps(dict(role='simion_rf_fractional_field_audit',status='success',checked_domains=['oa'],fixture='INERT_ONLY')))
         output+='INDEPENDENT_RF_FIELDS_READBACK=PASS\n'
-    elif 'build_tracking_iob.lua' in joined:
+    elif 'build_tracing_iob.lua' in joined:
         mode=args[-2];native_root=Path(args[-3]).parent.parent
         if mode=='build':
             (native_root/'simion/tracking/instrument.iob').write_bytes(b'INERT_IOB')

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_neutral_ip_primitives as ip_fixture
-from tests.contracts.test_ip_mr_tracking_producer_admission import retained_on_failure
+from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_failure
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
@@ -25,7 +25,7 @@ ROOT=Path(__file__).resolve().parents[2]
 @unittest.skipUnless(os.name=='nt','Windows owner required')
 class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
  @patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''})
- def test_public_schedule_field_and_original_birth_tracking(self):
+ def test_public_schedule_field_and_original_birth_tracing(self):
   ip_fixture.CanonicalIpNeutralTests.setUpClass();case=ip_fixture.CanonicalIpNeutralTests(methodName='runTest');assembly=case.assembly
   large=case.compile_complete(assembly);g=large.frontend_geometry;offset=[9960,7745,9990]
   witnesses=[dict(instance_id=x['instance_id'],electrode_group_id=x['electrode_group_id'],gu=[n-d for n,d in zip(x['gu'],offset,strict=True)]) for x in g['metal_witnesses']]
@@ -70,8 +70,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      window_report=dict(report,**window_grid)
      window_data=dict(sample_data,grid=window_grid,report=window_report,field_v=window_header+bytes(1000),field_valid=window_header+struct.pack('<125d',*([1.]*125)))
      window_samples[str(index)]=fixture.publish('ip-window-sample-'+str(index),'scalar_field_samples',window_data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame,field_solution_product_id=solution_ref['product_id']),linked={'field_solution_manifest':solution_ref['manifest'],'field_solution_model':source.data_records['model']})
-    original=RunSession.run_process;calls=[];field_guards=[];tracking_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
-    inert=make_inert(self,compiled,original,calls,field_guards,tracking_guards,fail_verify,live_refs,live_checks,directory,context)
+    original=RunSession.run_process;calls=[];field_guards=[];tracing_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
+    inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,fail_verify,live_refs,live_checks,directory,context)
     from msplatform.io.file_identity import file_sha256
     identity=dict(clock_epoch_id='instrument_clock_epoch_v1',authority_sha256=file_sha256(ROOT/'src/msplatform/examples/instrument_epoch_v1.json'))
     drive=dict(groups={'ion_processor':rows},clock={'phase_reference_instrument_time_us':0.},clock_authority={'example_resource':'instrument_clock_authority_v1.json'},ip_schedule=dict(baseline=assembly.components_source['ion_processor']['baseline'],native_operating_point=point,clock=identity))
@@ -84,14 +84,14 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      built=operations.build_geometry(compiled,context=context)
      model=operations.prepare_model(built,drive=drive,physics=RF_PHYSICS,context=context)
      field=operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples,refinement_windows=[dict(name='outside_base',active_box_mm=[[4.25,4.75],[-200,-150],[0,6]],samples=window_samples)]))
-     from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+     from tests.contracts.test_simion_rf_tracing import rf_tracing_case
      from tests.contracts.test_component_particle_state import valid_row
      from msplatform.assembly.handoff import HandoffMother
      from msplatform.backends.simion.source import project_source_states
      from msplatform.contracts.clock import ClockIdentity
      from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_charge_th
      from msplatform.io.manifest_records import file_record
-     _,_,_,_,propagation,numerics=rf_tracking_case()
+     _,_,_,_,propagation,numerics=rf_tracing_case()
      rows=[];records={}
      for pid,mass,charge,weight in [(7,100.,1,2.5),(91,100.,1,4.)]:
       row=valid_row(pid)
@@ -116,7 +116,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
       with self.assertRaises(ValueError):operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,recovery_reference={'path':'relative'})
       blocked.assert_not_called()
      trajectory=operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
-     self.assertEqual(len(tracking_guards),3)
+     self.assertEqual(len(tracing_guards),3)
      from msplatform.contracts.gas import BoxDomain
      from tests.contracts.test_support.ip_hs1_author import environment_record
      from msplatform.io.manifest_records import file_record
@@ -125,8 +125,8 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      vendor=Path(directory)/'hs1_vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8')
      hs1={'bath_domain':box((0,-10,-10),(211,10,10)),'outer_domain':box((-10000,-10000,-10000),(10000,10000,10000)),'vendor_record':file_record(vendor),'numerics':{'seed':42,'hs1_steps_per_mfp':20},'environment_record':environment_record(directory,pressure_pa=0,temperature_k=300,bulk_velocity_m_s=[0,0,0]),'environment_instance_id':'ion_processor'}
      hs1_propagation=copy.deepcopy(propagation);hs1_propagation['dynamics']['collisions']='hs1'
-     from msplatform.backends.simion.rf_tracking_execution import admit_neutral_sampled_tracking_fields, prepare_neutral_ip_hs1
-     actual_admission=admit_neutral_sampled_tracking_fields(field.reference)
+     from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields, prepare_neutral_ip_hs1
+     actual_admission=admit_neutral_sampled_tracing_fields(field.reference)
      self.assertEqual(actual_admission['basis']['bases']['0']['refinement_windows'][0]['active_box_mm'],[[4.25,4.75],[-200,-150],[0,6]])
      gas=prepare_neutral_ip_hs1(actual_admission['model'],hs1,basis=actual_admission['basis'])
      self.assertEqual(gas['identity']['common_world_domain']['maximum_mm'][0],4.75)
@@ -140,7 +140,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
        operations.trace_particles(field,wrong_clock,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
       blocked.assert_not_called()
      hs1_trajectory=operations.trace_particles(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
-     self.assertEqual(len(tracking_guards),6)
+     self.assertEqual(len(tracing_guards),6)
      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
      self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
      self.assertEqual(len(hs1_collection['original_mother']['mother_records']),2)
@@ -150,7 +150,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      hs1_manifest=json.loads(manifest_path.read_text(encoding='utf8'))
      inputs=hs1_manifest['inputs']
      names=('hs1_vendor_original','hs1_vendor','hs1_bath','hs1_outer','hs1_identity',
-            'resource_collision_hs1_gas.lua','resource_rf_ip_gas_selection.lua','resource_rf_ip_tracking_hs1.lua')
+            'resource_collision_hs1_gas.lua','resource_rf_ip_gas_selection.lua','resource_rf_ip_tracing_hs1.lua')
      self.assertTrue(set(names) <= set(inputs))
      paths={name:record_path(inputs[name],base_dir=manifest_path.parent).resolve() for name in names}
      for name,path in paths.items():
@@ -162,7 +162,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
       self.assertEqual(file_sha256(paths[name]).lower(),identity[key].lower())
      for name in names[-3:]:
       self.assertEqual(file_sha256(paths[name]).lower(),file_sha256(native_resource_path(name.removeprefix('resource_'))).lower())
-     for guard in tracking_guards[3:6]:self.assertTrue({str(path) for path in paths.values()} <= guard)
+     for guard in tracing_guards[3:6]:self.assertTrue({str(path) for path in paths.values()} <= guard)
      from msplatform.execution.processes import ProcessExecutionError
      fail_fly[0]=True
      with standalone_native_store(store,task_key='neutral-ip-expected-failed-fly',budget=512*1024**2) as failed_scope:
@@ -171,10 +171,10 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
     self.assertEqual(calls[-2:],['build_tracking_iob','verify_tracking_iob'])
-    self.assertEqual(len(tracking_guards),8)
+    self.assertEqual(len(tracing_guards),8)
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
     selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))
-    for guard in tracking_guards:self.assertTrue(selected_paths <= guard)
+    for guard in tracing_guards:self.assertTrue(selected_paths <= guard)
     from msplatform.execution.native_source_guard import guard_native_source
     with guard_native_source(field.reference, expected_kind='field_bundle',
                              expected_artifact_root=context.workspace/'artifacts', artifact_store=store) as held:
@@ -186,7 +186,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     with patch.object(RunSession,'run_process',new=guarded_inert):
      keyed_model=operations.prepare_model(built,drive=keyed_drive,physics=RF_PHYSICS,context=context)
      keyed_field=operations.solve_fields(keyed_model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples,refinement_windows=[dict(name='outside_base',active_box_mm=[[4.25,4.75],[-200,-150],[0,6]],samples=window_samples)]))
-     keyed_admission=admit_neutral_sampled_tracking_fields(keyed_field.reference)
+     keyed_admission=admit_neutral_sampled_tracing_fields(keyed_field.reference)
      keyed_gas=prepare_neutral_ip_hs1(keyed_admission['model'],hs1,basis=keyed_admission['basis'])
      self.assertEqual(keyed_gas['identity'],gas['identity'])
      keyed_trajectory=operations.trace_particles(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)

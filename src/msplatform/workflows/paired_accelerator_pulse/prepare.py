@@ -5,7 +5,7 @@ belong to the executing owner; no solver or particle propagation occurs here.
 """
 from __future__ import annotations
 
-from msplatform.backends.simion.tracking_program import validate_program_trajectory_quality
+from msplatform.backends.simion.tracing_program import validate_program_trajectory_quality
 
 import json
 import math

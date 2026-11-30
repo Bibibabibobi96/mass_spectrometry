@@ -95,14 +95,14 @@ def split_example():
 
 
 class PlatformApiTests(unittest.TestCase):
-    def test_recorded_sfi_births_reach_real_tracking_planner_without_sampling(self):
+    def test_recorded_sfi_births_reach_real_tracing_planner_without_sampling(self):
         import csv
         from importlib.resources import files
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.io.manifest_records import file_record
         from msplatform.particle_release.authoring import load_recorded_release
         from msplatform.particle_release.cylinder import CANONICAL_COLUMNS
-        from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         from msplatform.recipes import load_recipe
         from msplatform.workflows.native_tracing import compile_simion_model
 
@@ -137,7 +137,7 @@ class PlatformApiTests(unittest.TestCase):
                     relative_weights=request['relative_weights'], instrument_origin_us=request['instrument_origin_us'],
                     expected_particle_ids=ids)
                 model = compile_simion_model(recipe)
-                plan = plan_tracking_execution(model, particles=packet, clock_records=clock_records,
+                plan = plan_tracing_execution(model, particles=packet, clock_records=clock_records,
                     propagation=dict(schema_version=1, scope='continuous_assembly',
                         end_policy=dict(maximum_particle_age_us=200.), consumed_plane_events=[], stop=None),
                     observations=dict(plane_observations=[dict(schema_version=2, observation_id='detector',
@@ -163,11 +163,11 @@ class PlatformApiTests(unittest.TestCase):
             altered = copy.deepcopy(packet)
             altered['rows'][0]['particle_birth_time_us'] += 1
             with self.assertRaisesRegex(ValueError, 'differs from its bound source'):
-                plan_tracking_execution(model, particles=altered, clock_records=clock_records,
+                plan_tracing_execution(model, particles=altered, clock_records=clock_records,
                     propagation=plan['propagation'], observations=plan['observations'], numerics=plan['numerics'])
             source_path.write_bytes(b'tampered')
             with self.assertRaises(AssertionError):
-                plan_tracking_execution(model, particles=packet, clock_records=clock_records,
+                plan_tracing_execution(model, particles=packet, clock_records=clock_records,
                     propagation=plan['propagation'], observations=plan['observations'], numerics=plan['numerics'])
 
     def test_public_trajectory_comparison_opens_explicit_references_and_existing_products_read_only(self):
@@ -177,9 +177,9 @@ class PlatformApiTests(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         left, right = [fixture.opened(value) for value in fixture.fixtures]
         selection, method = copy.deepcopy(fixture.selection), copy.deepcopy(fixture.method)
-        with patch("subprocess.Popen", side_effect=AssertionError("tool")), \
-             patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")), \
-             patch.object(Path, "write_text", side_effect=AssertionError("write")), \
+        with patch("subprocess.Popen", side_effect=AssertionError("tool")),\
+             patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")),\
+             patch.object(Path, "write_text", side_effect=AssertionError("write")),\
              patch("msplatform.execution.owner.run_managed_stage", side_effect=AssertionError("owner")):
             result = compare_published_trajectories(
                 open_artifact(left.reference, expected_kind='trajectory_result'),
@@ -260,7 +260,7 @@ class PlatformApiTests(unittest.TestCase):
                 tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), solidworks=exe),
                 policy=dict(host_state_path=root / "state.sqlite3", stage_policy_path=policy))
             sentinel = {"software_fixture": True}
-            with patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner, \
+            with patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
                  patch("subprocess.Popen", side_effect=AssertionError("transport test launched a tool")):
                 self.assertIs(applications_api.open_model(source, application="solidworks", context=context, artifact_store=store), sentinel)
                 call = owner.call_args.kwargs
@@ -332,8 +332,8 @@ class PlatformApiTests(unittest.TestCase):
             sentinel = {"software_transport_fixture": True}
             # Real provider/model/seed and stage policy; source admission and
             # owner transport are separately tested, not claimed native here.
-            with patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source), \
-                 patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner, \
+            with patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source),\
+                 patch("msplatform.execution.owner.run_managed_stage", return_value=sentinel) as owner,\
                  patch("subprocess.Popen", side_effect=AssertionError("API transport must not launch a tool")):
                 for value, application in ((artifact, None), (artifact.reference, "simion")):
                     with self.subTest(application=application):
@@ -382,12 +382,12 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual(list((store.root / 'work').iterdir()), [])
             self.assertEqual(list((other.root / 'work').iterdir()), [])
 
-    def test_tracking_dispatch_preserves_real_source_clock_graph_and_zero_handoff(self):
+    def test_tracing_dispatch_preserves_real_source_clock_graph_and_zero_handoff(self):
         from dataclasses import replace
         import hashlib
         from msplatform.assembly.handoff import HandoffClock, HandoffMother, HandoffResult
         from msplatform.backends.simion.model import compile_prepared_model
-        from msplatform.backends.simion.tracking_execution import execute_tracking
+        from msplatform.backends.simion.tracing_execution import execute_tracing
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record
@@ -440,18 +440,18 @@ class PlatformApiTests(unittest.TestCase):
             sentinel = object()
             # Real provider/model/source/clock planning; only owner/publication
             # transport is substituted. This is not a native or full-owner test.
-            with managed_store_fixture(root), \
-                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()), \
-                 patch("msplatform.execution.native_source_guard.guard_tracking_recovery", side_effect=lambda *args, **kwargs: nullcontext()), \
-                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner, \
-                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel), \
+            with managed_store_fixture(root),\
+                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
+                 patch("msplatform.execution.native_source_guard.guard_tracing_recovery", side_effect=lambda *args, **kwargs: nullcontext()),\
+                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
+                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel),\
                  patch("subprocess.Popen", side_effect=AssertionError("planning launched a process")):
                 result = simion_api.trace_particles(fields, release, propagation=propagation, observations=observations, numerics=numerics, context=context)
                 self.assertIs(result, sentinel)
                 call = owner.call_args.kwargs
                 self.assertEqual(call["expected_operation_ids"], ("build_tracking_iob", "verify_tracking_iob", "track_fly"))
                 self.assertEqual(call["operation_dependencies"], dict(verify_tracking_iob=["build_tracking_iob"], track_fly=["verify_tracking_iob"]))
-                self.assertIs(call["action"].func, execute_tracking)
+                self.assertIs(call["action"].func, execute_tracing)
                 self.assertIs(call["action"].keywords["fields_reference"], fields)
                 self.assertEqual(call["payload"]["particles"], packet)
                 self.assertEqual(call["source_references"], [{"manifest_record": reference["manifest"]}])
@@ -468,7 +468,7 @@ class PlatformApiTests(unittest.TestCase):
                 recovery_manifest = root / "run_manifest.json"
                 recovery_manifest.write_text("{}", encoding="utf-8")
                 recovery = file_record(recovery_manifest, "required_evidence")
-                with patch("msplatform.backends.simion.tracking_units.inspect_tracking_recovery",
+                with patch("msplatform.backends.simion.tracing_units.inspect_tracing_recovery",
                            return_value=dict(reused_unit_keys=["unit_0001", "unit_0003"])) as inspect_recovery:
                     self.assertIs(simion_api.trace_particles(fields, release, unit_size=27, recovery_reference=recovery, **common), sentinel)
                     resumed = owner.call_args.kwargs
@@ -636,10 +636,10 @@ class PlatformApiTests(unittest.TestCase):
             reference = {'manifest':{'fixture':True},'product_id':'geometry'}
             source = SimpleNamespace(reference=reference,data_path=lambda name:compiled_path)
             sentinel = object()
-            with managed_store_fixture(root), \
-                 patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()), \
-                 patch('msplatform.results.artifacts.open_artifact',side_effect=[source,sentinel]), \
-                 patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{'new':True}}) as owner, \
+            with managed_store_fixture(root),\
+                 patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),\
+                 patch('msplatform.results.artifacts.open_artifact',side_effect=[source,sentinel]),\
+                 patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{'new':True}}) as owner,\
                  patch('subprocess.Popen',side_effect=AssertionError('no native in dispatch fixture')):
                 self.assertIs(simion_api.prepare_model(reference,drive=drive,physics=RF_PHYSICS,context=context),sentinel)
             call = owner.call_args.kwargs
@@ -655,7 +655,7 @@ class PlatformApiTests(unittest.TestCase):
             self.assertFalse(context.workspace.exists())
             for missing in ('groups','clock_authority'):
                 invalid=copy.deepcopy(drive);invalid.pop(missing)
-                with self.subTest(missing=missing), patch('msplatform.results.artifacts.open_artifact',return_value=source), \
+                with self.subTest(missing=missing), patch('msplatform.results.artifacts.open_artifact',return_value=source),\
                      patch('msplatform.execution.owner.run_managed_stage') as refused:
                     with self.assertRaises(ContractError):
                         simion_api.prepare_model(reference,drive=invalid,physics=RF_PHYSICS,context=context)
@@ -682,8 +682,8 @@ class PlatformApiTests(unittest.TestCase):
                 with self.assertRaisesRegex(ContractError, "ArtifactStore"):
                     exporters_api.export_cad(assembly, format="step", options=options, context=context)
                 unowned.assert_not_called()
-            with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner, \
-                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader, \
+            with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
+                 patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader,\
                  patch("subprocess.Popen", side_effect=AssertionError("hidden solver or GUI")):
                 self.assertIs(exporters_api.export_cad(assembly, format="step", options=options, context=context, artifact_store=store), sentinel)
             call = owner.call_args.kwargs
@@ -694,7 +694,7 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual(call["action"].keywords["snapshot"]["components_source"], assembly.components_source)
             reader.assert_called_once_with({"manifest": {"fixture": True}, "product_id": "cad_geometry"}, expected_kind="cad_geometry")
             self.assertFalse(context.workspace.exists())
-            with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as named_owner, \
+            with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as named_owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value=sentinel):
                 exporters_api.export_cad(assembly, format="step", options=dict(options,name="RF O'Brien"),context=context,artifact_store=store)
             named = named_owner.call_args.kwargs
@@ -746,10 +746,10 @@ class PlatformApiTests(unittest.TestCase):
             sentinel = object()
             # Only publication/transport are substituted. Planning uses the real
             # public example/model; this is not a field or native acceptance.
-            with managed_store_fixture(root), \
-                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()), \
-                 patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source), \
-                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner, \
+            with managed_store_fixture(root),\
+                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
+                 patch("msplatform.backends.simion.field_closure.load_field_model", return_value=source),\
+                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader:
                 self.assertIs(simion_api.solve_fields(reference, numerics=numerics, context=context), sentinel)
                 call = owner.call_args.kwargs
@@ -851,8 +851,8 @@ class PlatformApiTests(unittest.TestCase):
             species_id="test_ion",source_component_id="multipole",particle_ids=[11,101,1009],
             relative_weights={"11":.5,"101":2.,"1009":3.})
         before = copy.deepcopy(request)
-        with patch("subprocess.Popen",side_effect=AssertionError("native source action")), \
-             patch.object(Path,"mkdir",side_effect=AssertionError("source workspace")), \
+        with patch("subprocess.Popen",side_effect=AssertionError("native source action")),\
+             patch.object(Path,"mkdir",side_effect=AssertionError("source workspace")),\
              patch.object(Path,"write_text",side_effect=AssertionError("source file")):
             source = particle_release_api.sample_release(request)
         self.assertEqual(request,before)
@@ -877,8 +877,8 @@ class PlatformApiTests(unittest.TestCase):
             particle_release_api.sample_release(invalid)
 
     def test_real_example_full_geometry_without_source_or_side_effects(self):
-        with patch("subprocess.Popen", side_effect=AssertionError("native launch")), \
-             patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")), \
+        with patch("subprocess.Popen", side_effect=AssertionError("native launch")),\
+             patch.object(Path, "mkdir", side_effect=AssertionError("workspace creation")),\
              patch.object(Path, "write_text", side_effect=AssertionError("file write")):
             case, components, assembly, compiled = compile_example()
         self.assertNotIn("source", case.to_dict())
@@ -944,7 +944,7 @@ class PlatformApiTests(unittest.TestCase):
                                source_design=component.source_design)
             direct = component_api.ResolvedComponent(component.provider_id, component.resolved_design, interface,
                                                       source_design=component.source_design)
-            with self.subTest(instance=name, boundary="public_assembly"), \
+            with self.subTest(instance=name, boundary="public_assembly"),\
                     self.assertRaisesRegex(ContractError, "interface differs"):
                 assembly_api.assemble(case.recipe, {**components, name: direct})
         stale = components["multipole"].resolved_design
@@ -1012,7 +1012,7 @@ class PlatformApiTests(unittest.TestCase):
             path, document, original = deployment_fixture(base)
             workspace = base / "new study \u4e2d\u6587"
             overrides = dict(export_cad=dict(limits=dict(wall_clock_seconds=900)))
-            with patch("subprocess.Popen", side_effect=AssertionError("process probe")), \
+            with patch("subprocess.Popen", side_effect=AssertionError("process probe")),\
                  patch.object(Path, "mkdir", side_effect=AssertionError("directory creation")):
                 context = execution_api.load_environment(path, workspace=workspace,
                     profile="standard", overrides=overrides)

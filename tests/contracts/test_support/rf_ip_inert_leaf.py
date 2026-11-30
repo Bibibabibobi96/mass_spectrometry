@@ -29,7 +29,7 @@ def inert_native_leaf(actual_process, observed):
                 run / "inputs/native_sources" / name
                 for name in (
                     "rf_ip_gas_selection.lua",
-                    "rf_ip_tracking_hs1.lua",
+                    "rf_ip_tracing_hs1.lua",
                     "collision_hs1_gas.lua",
                 )
             ),

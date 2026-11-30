@@ -15,7 +15,7 @@ def inert_dynamics_code(numerics_path):
             "print('RF_DYNAMICS_V1: '+json.dumps(dict(grouped=grouped,repulsion='none',relativity=0,segment_global=1)))\n")
 
 
-def make_inert(self, compiled, original, calls, field_guards, tracking_guards, fail_verify, live_refs, live_checks, directory, context):
+def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fail_verify, live_refs, live_checks, directory, context):
     def inert(session, operation_id, *, immutable_input_records=(), **kwargs):
         if kwargs["role"] != "SIMION":
             return original(
@@ -26,7 +26,7 @@ def make_inert(self, compiled, original, calls, field_guards, tracking_guards, f
             )
         calls.append(operation_id)
         if operation_id in ('build_tracking_iob', 'verify_tracking_iob', 'track_fly'):
-            tracking_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})
+            tracing_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})
         run = session.run_dir
         if operation_id in ('collision_build_01','collision_verify_01','background_build','background_verify','collision_iob_build','collision_iob_verify'):
             field_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})

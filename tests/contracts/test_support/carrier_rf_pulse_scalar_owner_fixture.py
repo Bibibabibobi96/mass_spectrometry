@@ -319,7 +319,7 @@ def publish_sfi_fields(context, budget, retention, artifact):
 def make_fixture(root: Path, *, refinement_windows: bool = False):
     """Construct current native-preflight, fields and registered scalar producers."""
     from importlib.resources import files
-    from tests.contracts import test_simion_tracking_execution as tracking_test
+    from tests.contracts import test_simion_tracing_execution as tracing_test
     from msplatform.execution.owner import run_managed_stage
     from msplatform.io.manifest_records import file_record
     from msplatform.recipes import load_recipe
@@ -360,15 +360,15 @@ def make_fixture(root: Path, *, refinement_windows: bool = False):
             action=preflight_action,
             action_record=file_record(Path(__file__), "required_evidence"),
         )
-        tracking = tracking_test.TrackingExecutionPlanTests(methodName="runTest")
-        tracking.setUp()
+        tracing = tracing_test.TracingExecutionPlanTests(methodName="runTest")
+        tracing.setUp()
         try:
             field_root = root / "field-author"
             field_root.mkdir()
-            artifact, _, _ = tracking_test.tracking_action_fixture(tracking, field_root)
+            artifact, _, _ = tracing_test.tracing_action_fixture(tracing, field_root)
             field_ref = publish_sfi_fields(context, budget, retention, artifact)
         finally:
-            tracking.doCleanups()
+            tracing.doCleanups()
         from msplatform.results.artifacts import open_artifact
         carrier = open_artifact(scalar.sample_refs["carrier"], expected_kind="scalar_field_samples")
         selection = dict(geometry_artifact=scalar.geometry_ref, samples=scalar.sample_refs)

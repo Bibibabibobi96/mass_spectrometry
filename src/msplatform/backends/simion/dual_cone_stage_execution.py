@@ -544,7 +544,7 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, limits
             raise ValueError("canonical SDS results require the admitted gas and SDS source closure")
     from .dual_cone_transport_execution import (
         _prepare_execution_inputs,
-        build_transport_tracking_model,
+        build_transport_tracing_model,
         _fly_and_collect_transport,
     )
 
@@ -597,7 +597,7 @@ def execute_saved_fly(session, *, fields, producer, plan, request, model, limits
     raw = producer.data_path("family_raw")
     solver = prepared / "solver/simion"
     spec = native_geometry_specification(model["geometry"]["resolved"], model["geometry"]["numerics"], solver)
-    iob, native_guards = build_transport_tracking_model(
+    iob, native_guards = build_transport_tracing_model(
         session,
         solver=solver,
         raw=raw,

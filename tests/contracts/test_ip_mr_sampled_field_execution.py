@@ -102,7 +102,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             # Reuse the same already-published 17 samples for the derived carrier.
             from msplatform.backends.comsol.assembly_field_export import derive_world_scalar_support
             from msplatform.backends.simion.ip_mr_field_execution import prepare_ip_mr_field_inputs
-            from msplatform.backends.simion.ip_mr_tracking_admission import admit_ip_mr_tracking_fields, protect_ip_mr_tracking_fields
+            from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields, protect_ip_mr_tracing_fields
             from msplatform.execution.capacity_protection import load_capacity_protection_leases
             context=selected['context'];policy=context.stage_policy_path
             def assert_store_claim(manifest_path):
@@ -206,7 +206,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 self.assertEqual(reused.data_records[key],derived_fields.data_records[key])
             self.assertNotEqual(reused.data_path('sampled_basis'),derived_fields.data_path('sampled_basis'))
             from msplatform.io import manifest_records
-            from msplatform.backends.simion import ip_mr_tracking_admission as tracking_admission
+            from msplatform.backends.simion import ip_mr_tracing_admission as tracing_admission
             collision_key=next(key for key in derived_fields.data_records if key.endswith('_collision'))
             collision_path=derived_fields.data_locations[collision_key].resolve()
             real_file_record=manifest_records.file_record
@@ -214,13 +214,13 @@ class SampledFieldExecutionTests(unittest.TestCase):
             def count_records(path,*args,**kwargs):
                 if Path(path).resolve()==collision_path:collision_reads.append(str(path))
                 return real_file_record(path,*args,**kwargs)
-            with patch.object(manifest_records,'file_record',side_effect=count_records), \
-                 patch.object(tracking_admission,'_verify_original_collision_producer',
-                              wraps=tracking_admission._verify_original_collision_producer) as verify_producer:
-                admission=admit_ip_mr_tracking_fields(reused.reference)
+            with patch.object(manifest_records,'file_record',side_effect=count_records),\
+                 patch.object(tracing_admission,'_verify_original_collision_producer',
+                              wraps=tracing_admission._verify_original_collision_producer) as verify_producer:
+                admission=admit_ip_mr_tracing_fields(reused.reference)
             self.assertEqual(verify_producer.call_count,1)
             self.assertEqual(len(collision_reads),2)
-            original_small=tracking_admission._small_product
+            original_small=tracing_admission._small_product
             def mutated_reader(reference,kind,names):
                 owner,product,path=original_small(reference,kind,names)
                 if kind!='field_bundle' or reference!=derived_fields.reference:return owner,product,path
@@ -247,19 +247,19 @@ class SampledFieldExecutionTests(unittest.TestCase):
                         owner['inputs']={k:(record if row==prior else row) for k,row in owner['inputs'].items()}
                 return owner,product,path
             for mutation in ('status','model','clock','flattened','path','relative_wrong','bytes','hash','role','unbound'):
-                with self.subTest(collision_producer_mutation=mutation), patch.object(tracking_admission,'_small_product',side_effect=mutated_reader):
+                with self.subTest(collision_producer_mutation=mutation), patch.object(tracing_admission,'_small_product',side_effect=mutated_reader):
                     with self.assertRaises((ValueError,AssertionError)):
-                        tracking_admission._verify_original_collision_producer(reused,derived_fields.reference)
+                        tracing_admission._verify_original_collision_producer(reused,derived_fields.reference)
             mutation='equivalent'
-            with patch.object(tracking_admission,'_small_product',side_effect=mutated_reader):
-                self.assertIsNone(tracking_admission._verify_original_collision_producer(reused,derived_fields.reference))
+            with patch.object(tracing_admission,'_small_product',side_effect=mutated_reader):
+                self.assertIsNone(tracing_admission._verify_original_collision_producer(reused,derived_fields.reference))
             self.assertEqual(admission['collision_reference'],derived_fields.reference)
             self.assertIn(str(derived_fields.manifest_location.resolve()),[str(Path(x['path']).resolve()) for x in admission['source_manifests']])
 
             self.assertEqual(len(admission['basis']['bases']),17)
             self.assertTrue(any(Path(x['path']).resolve()==original_path for x in admission['source_manifests']))
-            def check_tracking(session):
-                protect_ip_mr_tracking_fields(session,admission)
+            def check_tracing(session):
+                protect_ip_mr_tracing_fields(session,admission)
                 assert_store_claim(derived.manifest_location);lease_checks.append('track')
                 return dict(status='success',summary={},output_paths=[],required_output_paths=[],retention_preserve_paths=[],manifest_extra_fields={})
             unique={str(Path(x['path']).resolve()):x for x in admission['source_manifests']}
@@ -267,7 +267,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='test',software=[]),
                     run_id='20261114_000109__test__python__derived-track-protection',payload={'action':'sampled_protection'},
                     committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],
-                    expected_operation_ids=(),operation_dependencies={},action=check_tracking,
+                    expected_operation_ids=(),operation_dependencies={},action=check_tracing,
                     action_record=file_record(Path(__file__),'required_evidence'),
                     source_references=[dict(manifest_record=x) for x in unique.values()],completion_api=no_particle_batch_completion_api,
                     artifact_store=store)

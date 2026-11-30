@@ -9,7 +9,7 @@ from unittest.mock import patch
 from tests.particle_release.test_mt19937_disk_cone_rf_phase import _spec
 from msplatform import examples, particle_release
 from msplatform.assembly.handoff import HandoffMother
-from msplatform.backends.simion.tracking_execution import validate_birth_source
+from msplatform.backends.simion.tracing_execution import validate_birth_source
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.io.manifest_records import file_record
 from msplatform.particle_release.authoring import load_recorded_release

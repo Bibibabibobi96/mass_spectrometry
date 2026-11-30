@@ -9,7 +9,7 @@ from msplatform.io.manifest_records import record_path,verify_record as _verify_
 from msplatform.execution.retention import classify_file
 from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key,validate_pa_family_cache_generation
 from msplatform.backends.simion.field_identity import frontend_field_identity,working_point_member_id,_member_projection
-from msplatform.backends.simion.tracking_program import (validate_native_field_observation,
+from msplatform.backends.simion.tracing_program import (validate_native_field_observation,
  STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,STANDALONE_DYNAMIC_FIELD_BANK_ROLE,STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION)
 from msplatform.backends.simion.frontend import native_frontend_instances
 verify_record=partial(_verify_record,retention_classifier=classify_file)

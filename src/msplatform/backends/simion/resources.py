@@ -11,7 +11,7 @@ GEM_TEMPLATES = {
 
 NATIVE_RESOURCES = frozenset({
     "native_terminal_recording.lua",
-    "collision_hs1_gas.lua", "collision_sds_binding.lua", "rf_ip_gas_selection.lua", "rf_ip_tracking_hs1.lua",
+    "collision_hs1_gas.lua", "collision_sds_binding.lua", "rf_ip_gas_selection.lua", "rf_ip_tracing_hs1.lua",
     "mrtof_measured_source_runtime.lua", "mrtof_candidate.lua", "run_iob_flight.lua", "build_native_corridor_iob.lua",
     "mirror_cycle_counter.lua",
     "export_axis_basis.lua",
@@ -22,11 +22,11 @@ NATIVE_RESOURCES = frozenset({
     "audit_rf_field_family.lua", "refine_rf_field_family.lua", "audit_static_operating_pa.lua",
     "export_stationary_field_samples.lua",
     "oatof_analyzer_component.lua",
-    "model_drive.lua", "rf_tracking.lua", "oa_focus_observer.lua",
+    "model_drive.lua", "rf_tracing.lua", "oa_focus_observer.lua",
     "build_model_iob.lua",
     "build_field_iob.lua",
     "raw_collision_pa.lua", "create_numerical_background.lua", "reopen_numerical_background.lua",
-    "build_tracking_iob.lua",
+    "build_tracing_iob.lua",
     "voltage_waveforms.lua", "rf_drive.lua", "pulse_timing_hook.lua", "rf_oatof_frontend_hook.lua",
     'build_dirichlet_patch_operating_pa.lua', 'build_dirichlet_patch_basis.lua', 'export_detached_standalone_pa.lua', 'export_standalone_pa.lua', 'audit_frontend_working_fields.lua', 'audit_downstream_fields.lua',
     "gem2pa_geometry.lua", "build_frontend_geometry.lua", "build_geometry_iob.lua", "iob_core.lua", "build_iob.lua",

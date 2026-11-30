@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from msplatform.execution.resources import resource_path
 from msplatform.backends.simion.resources import native_resource_path
-from msplatform.backends.simion.tracking_program import (
+from msplatform.backends.simion.tracing_program import (
     build_successor_program, _upstream_rod_drive, validate_native_flight,
     STANDALONE_DYNAMIC_FIELD_BANK_ROLE, STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION,
     STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,
@@ -72,7 +72,7 @@ def instance_rows(geometry, metadata, carriers):
 
 
 def field_observation_spec(*, anchor=11, clock='test-clock', source_instance='multipole'):
-    from msplatform.backends.simion.tracking_program import FIELD_OBSERVATION_BUCKETS
+    from msplatform.backends.simion.tracing_program import FIELD_OBSERVATION_BUCKETS
     windows = ((-5.,-4.,-4.5,None),(-3.,-2.,-2.5,0.),(-1.,0.,-.5,math.pi/2),
                (1.,2.,1.5,math.pi),(9.,10.,10.,None),(10.,11.,10.,None),
                (12.,13.,13.,None),(13.,14.,13.,None))
@@ -85,7 +85,7 @@ def field_observation_spec(*, anchor=11, clock='test-clock', source_instance='mu
 
 class SingleReflectionProgramTests(unittest.TestCase):
     def test_versioned_event_reader_accepts_current_and_historical_markers(self):
-        from msplatform.backends.simion.tracking_collection import _versioned_event_payload
+        from msplatform.backends.simion.tracing_collection import _versioned_event_payload
         current = "TRACING_OBSERVATION_INCOMPLETE_V1:"
         historical = "SFI_OBSERVATION_INCOMPLETE_V1:"
         for marker in (current, historical):
@@ -97,7 +97,7 @@ class SingleReflectionProgramTests(unittest.TestCase):
 
     def test_installed_serializers_and_neutral_lua_validator_keep_exact_legacy_protocol(self):
         from msplatform.backends.simion.source import canonical_clock_lua, lua_number, lua_value, render_restart_fly2
-        from msplatform.backends.simion.tracking_program import BoundaryContractError, validate_pure_lua_component_source
+        from msplatform.backends.simion.tracing_program import BoundaryContractError, validate_pure_lua_component_source
         from msplatform.backends.simion.source import canonical_clock_lua as old_clock, render_restart_fly2 as old_fly
         self.assertIs(old_clock, canonical_clock_lua)
         self.assertIs(old_fly, render_restart_fly2)
@@ -114,8 +114,8 @@ class SingleReflectionProgramTests(unittest.TestCase):
                 validate_pure_lua_component_source(source, name)
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_plane_wire_keeps_directions_occurrences_nonmonotonic_guard_and_cap(self):
-        from msplatform.backends.simion.tracking_program import _instrument_plane_observations
-        from msplatform.backends.simion.tracking_collection import read_plane_observations
+        from msplatform.backends.simion.tracing_program import _instrument_plane_observations
+        from msplatform.backends.simion.tracing_collection import read_plane_observations
         geometry = dict(native_frame_id="world", composition_plan=dict(scope=dict(instance_ids=["rf"]),
             components=dict(rf=dict(local_frame_id="world", ports=dict(exit=dict(center_mm=[0,0,0], outward_normal=[1,0,0])))),
             recipe=dict(instances=[dict(instance_id="rf", transform=dict(schema_version=1, role="rigid_transform", from_frame_id="world", to_frame_id="world", rotation=[[1,0,0],[0,1,0],[0,0,1]], translation_mm=[0,0,0]))])))
@@ -157,7 +157,7 @@ cross(7,-1);cross(9,1)
                 _instrument_plane_observations(skeleton, [bad], geometry)
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_explicit_cut_stop_only_stops_unsplatted_current_ion_at_endpoint(self):
-        from msplatform.backends.simion.tracking_program import validate_propagation_stop
+        from msplatform.backends.simion.tracing_program import validate_propagation_stop
         definition=dict(schema_version=1,observation_id="cut",source_instance_id="rf",port_id="exit",max_records=10)
         policy=dict(schema_version=1,scope="segmented_upstream",observation_id="cut",direction="outward",occurrence=1)
         for case in ('cut','cut_contact','cut_unknown'):
@@ -224,8 +224,8 @@ print('absolute_deadline_oracle_ok')
             with self.subTest(updates=updates),self.assertRaises(ValueError): self.build(**kwargs)
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_consumed_boundary_never_hides_reverse_or_relabels_initial_state_as_crossing(self):
-        from msplatform.backends.simion.tracking_program import _instrument_plane_observations
-        from msplatform.backends.simion.tracking_collection import read_plane_observations
+        from msplatform.backends.simion.tracing_program import _instrument_plane_observations
+        from msplatform.backends.simion.tracing_collection import read_plane_observations
         geometry = dict(native_frame_id="world",composition_plan=dict(scope=dict(instance_ids=["rf"]),
             components=dict(rf=dict(local_frame_id="world",ports=dict(exit=dict(center_mm=[10,0,0],outward_normal=[1,0,0])))),
             recipe=dict(instances=[dict(instance_id="rf",transform=dict(schema_version=1,role="rigid_transform",from_frame_id="world",to_frame_id="world",rotation=[[1,0,0],[0,1,0],[0,0,1]],translation_mm=[0,0,0]))])))
@@ -351,10 +351,10 @@ end
         del detector["physical_detector"]
         with self.assertRaisesRegex(ValueError, "canonical physical detector body is required"):
             self.build(frontend_geometry=geometry)
-    def test_prepared_model_real_public_example_is_the_only_tracking_drive(self):
+    def test_prepared_model_real_public_example_is_the_only_tracing_drive(self):
         from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
         from msplatform.backends.simion.native_plans import plan_solve_fields
-        from msplatform.backends.simion.tracking_program import build_successor_program as canonical_build
+        from msplatform.backends.simion.tracing_program import build_successor_program as canonical_build
         from msplatform.backends.simion.artifacts import CompiledPreparedModel
         from msplatform.backends.simion.compiler import _content_sha256
 
@@ -387,7 +387,7 @@ end
             downstream_static_fields=self.static,**self.sources,build_metadata=metadata,
             native_path_source=resource_path('native_run_path.lua').read_text(encoding='utf-8'),prepared_model=model)
         before = copy.deepcopy((components,drive,model.document,design))
-        with patch('msplatform.backends.simion.tracking_program.derive_simion_geometry',side_effect=AssertionError('legacy source-derived projection called')):
+        with patch('msplatform.backends.simion.tracing_program.derive_simion_geometry',side_effect=AssertionError('legacy source-derived projection called')):
             program = canonical_build(providers,design,components[tof],**kwargs)
         self.assertIn('frequency_hz=1700000',program)
         self.assertIn('phase_rad=0.625',program)
@@ -1766,7 +1766,7 @@ print('NATIVE_FULL_PROGRAM=PASS')
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_actual_dynamic_glue_held_off_opens_only_rf_or_no_responses(self):
         # Synthetic PA vectors exercise emitted callbacks, not a numerical field.
-        from msplatform.backends.simion.tracking_program import (
+        from msplatform.backends.simion.tracing_program import (
             _resolve_standalone_dynamic_field_bank,_bind_standalone_dynamic_field_paths,_standalone_dynamic_field_lua)
         for count in (0,2,3):
             row=dict(role='accelerator_main',instance_index=3,carrier_pa_basename='carrier.pa')
@@ -1862,7 +1862,7 @@ print('RESULT '..body_calls..' '..carrier_reads..' '..ion_dvoltsx_gu..' '..ion_d
         self.assertNotIn('pa_gu', row)
         self.assertNotIn('rf_members', row)
         self.assertNotIn('carrier_native_field_gu', row)
-        from msplatform.backends.simion.tracking_field_observation import _validate_field_observation_row
+        from msplatform.backends.simion.tracing_field_observation import _validate_field_observation_row
         context = dict(eligible_batch_particle_ids=[11,77], instance_index=4, world_frame_id='oatof_global',
             observation_basis='native_entry_gradient_no_extra_query', static_carrier_record=observation['evidence_context']['static_carrier_record'])
         def validate(value, selected_context=context):
@@ -1880,7 +1880,7 @@ print('RESULT '..body_calls..' '..carrier_reads..' '..ion_dvoltsx_gu..' '..ion_d
         summary = next(json.loads(line.split(' ',2)[2]) for line in outputs[True].splitlines()
                        if line.startswith('TRACE: applied_field_observation_summary '))
         self.assertFalse(summary['coverage_complete'])
-        from msplatform.backends.simion.tracking_field_observation import collect_native_field_observations
+        from msplatform.backends.simion.tracing_field_observation import collect_native_field_observations
         header = next(json.loads(line.split(' ',2)[2]) for line in outputs[True].splitlines()
                       if line.startswith('TRACE: applied_field_observation_header '))
         log = self.root / 'static-observation.log'
@@ -1971,7 +1971,7 @@ print('OBSERVATION_READ_COUNTS '..carrier_reads..' '..rf_reads..' '..pulse_reads
         rows = [json.loads(line.split(' ',2)[2]) for line in text.splitlines()
                 if line.startswith('TRACE: applied_field_observation ')]
         self.assertEqual(len(rows),16)
-        from msplatform.backends.simion.tracking_field_observation import _validate_field_observation_row
+        from msplatform.backends.simion.tracing_field_observation import _validate_field_observation_row
         parser_context = dict(eligible_batch_particle_ids=[11,77],instance_index=3,world_frame_id='oatof_global',
             rf_sources=[{'instance_id':'multipole'}],field_records={'parent':{
                 'carrier_off':{'path':'C:/inert/front.pa'},'rf_reference':{'path':'C:/inert/rf.pa'},
@@ -2074,7 +2074,7 @@ ion_px_mm=tonumber(arg[5]);ion_instance=5;segment.instance_adjust();assert(ion_i
         self.assertEqual([(row['candidate_instance'],row['output_instance']) for row in rows],[(5,5),(5,0)])
         self.assertTrue(all(row['particle_id']==11 for row in rows))
 
-class TrackingProgramImportBoundaryTests(unittest.TestCase):
+class TracingProgramImportBoundaryTests(unittest.TestCase):
     def test_cold_canonical_renderer_requires_selected_module_and_helper(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -2084,7 +2084,7 @@ class TrackingProgramImportBoundaryTests(unittest.TestCase):
             helper.write_bytes(resource_path("native_run_path.lua").read_bytes())
             code = """import sys, pathlib
 sys.path.insert(0, sys.argv[1])
-from msplatform.backends.simion import tracking_program as renderer
+from msplatform.backends.simion import tracing_program as renderer
 assert pathlib.Path(renderer.__file__).is_relative_to(pathlib.Path(sys.argv[1]))
 assert not any(k.split('.')[0] in ('common','projects','integrations') for k in sys.modules)
 helper=pathlib.Path(sys.argv[2]).read_text(encoding='utf-8-sig')
@@ -2103,7 +2103,7 @@ else:raise AssertionError('missing explicit frozen helper accepted')
             self.assertNotEqual(missing_helper.returncode, 0)
             self.assertIn("FileNotFoundError", missing_helper.stderr)
             helper.write_bytes(resource_path("native_run_path.lua").read_bytes())
-            (source / "msplatform/backends/simion/tracking_program.py").unlink()
+            (source / "msplatform/backends/simion/tracing_program.py").unlink()
             missing_module = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(missing_module.returncode, 0)
             self.assertIn("ImportError", missing_module.stderr)

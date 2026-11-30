@@ -109,9 +109,9 @@ class PublicSdsStoreTests(unittest.TestCase):
                     out+='INDEPENDENT_RF_REFINE=PASS\n'
                 elif 'audit_rf_field_family.lua' in ' '.join(args):
                     (run/'results/field_audit.json').write_text('{"status":"success","checked_domains":["dual_cone"]}');out+='INDEPENDENT_RF_FIELDS_READBACK=PASS\n'
-                elif 'build_tracking_iob.lua' in ' '.join(args):
-                    tracking=run/'transport/solver/simion'
-                    if 'verify' not in args:(tracking/'transport.iob').write_bytes(b'inert')
+                elif 'build_tracing_iob.lua' in ' '.join(args):
+                    tracing=run/'transport/solver/simion'
+                    if 'verify' not in args:(tracing/'transport.iob').write_bytes(b'inert')
                     out+='DUAL_CONE_TRACKING_IOB=PASS\nDUAL_CONE_TRACKING_IOB_REOPEN=PASS\n'
                 elif 'fly' in args:
                     from msplatform.workflows.native_tracing import compile_sds_inputs, _assembly
@@ -140,7 +140,7 @@ class PublicSdsStoreTests(unittest.TestCase):
                 calls.append(args)
                 for name in ('stdout_path','stderr_path','usage_path'):kw[name].write_text(out if name=='stdout_path' else '{}')
                 return dict(observation=dict(exit_code=0,root_process_id=os.getpid(),root_process_started_at_utc_ticks=12345),host_release=dict(inherited=False,token='inert',error=None,result=dict(status='released',token='inert')))
-            with patch('msplatform.execution.run_session.run_observed_process',side_effect=observed), \
+            with patch('msplatform.execution.run_session.run_observed_process',side_effect=observed),\
                     patch('msplatform.execution.executable_identity.windows_binary_version',return_value='inert'):
                 result=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 first_calls=len(calls)

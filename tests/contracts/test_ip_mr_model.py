@@ -132,12 +132,12 @@ class RfIpMrModelTests(unittest.TestCase):
                     compile_prepared_model(geometry,geometry.components_resolved,drive=drive,physics=RF_IP_PHYSICS)
 
 
-    def test_tracking_refuses_before_source_or_field_inputs(self):
-        from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+    def test_tracing_refuses_before_source_or_field_inputs(self):
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS)
         with self.assertRaisesRegex(ValueError,'IP–MR tracking requires a published common-field binding'):
-            plan_tracking_execution(model,particles=None,clock_records=None,propagation=None,
+            plan_tracing_execution(model,particles=None,clock_records=None,propagation=None,
                 observations=None,numerics=None)
 
     def test_saved_models_recompile_with_identical_rows_and_identity(self):

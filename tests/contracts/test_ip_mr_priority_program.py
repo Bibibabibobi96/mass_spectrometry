@@ -6,8 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from msplatform.backends.simion import rf_tracking_program as subject
-from msplatform.backends.simion.rf_tracking_execution import plan_ip_mr_tracking_workbench
+from msplatform.backends.simion import rf_tracing_program as subject
+from msplatform.backends.simion.rf_tracing_execution import plan_ip_mr_tracing_workbench
 
 class PriorityProgramTests(unittest.TestCase):
     def test_priority_world_pose_boundary_and_refusals(self):
@@ -43,11 +43,11 @@ check(5,-3,-224,1,5)
     def test_sampled_workbench_refuses_missing_priority_metadata(self):
         for metadata in (None,{},dict(collision_priority_applied=False)):
             with self.subTest(metadata=metadata),self.assertRaisesRegex(ValueError,'priority Program'):
-                plan_ip_mr_tracking_workbench(None,admission=None,run_directory=Path('unused'),
+                plan_ip_mr_tracing_workbench(None,admission=None,run_directory=Path('unused'),
                     program='-- inert',program_metadata=metadata,native_source_rows=[{}],native_path_resource=Path('unused'))
 
     def test_actual_program_reports_applied_priority(self):
-        from tests.contracts.test_ip_mr_tracking_program import IpMrProgramTests
+        from tests.contracts.test_ip_mr_tracing_program import IpMrProgramTests
         IpMrProgramTests.setUpClass()
         self.addCleanup(IpMrProgramTests.tearDownClass)
         with tempfile.TemporaryDirectory() as directory:
@@ -71,13 +71,13 @@ check(5,-3,-224,1,5)
             self.assertIs(result['build_metadata']['collision_priority_applied'],True)
             self.assertEqual(result['program'].count('function segment.instance_adjust()'),1)
             self.assertIn('ip_mr_priority_adjust()',result['program'])
-            from msplatform.backends.simion.tracking_execution import _render_tracking_controls
-            controls=_render_tracking_controls(instance.model,plan,field_design=None,stored_bank=None,
+            from msplatform.backends.simion.tracing_execution import _render_tracing_controls
+            controls=_render_tracing_controls(instance.model,plan,field_design=None,stored_bank=None,
                 frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources)
             self.assertEqual(controls['program'],result['program'])
             self.assertIs(controls['build_metadata']['collision_priority_applied'],True)
             from unittest.mock import patch
             with patch.object(subject,'render_rf_controls',return_value={'build_metadata':{'collision_priority_applied':False}}):
                 with self.assertRaisesRegex(ValueError,'priority Program'):
-                    _render_tracking_controls(instance.model,plan,field_design=None,stored_bank=None,
+                    _render_tracing_controls(instance.model,plan,field_design=None,stored_bank=None,
                         frontend_records={},downstream_assets={},downstream_receipt=None,native_sources=resources)

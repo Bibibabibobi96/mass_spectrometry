@@ -91,8 +91,8 @@ def admit_simion_field_reference(study: Mapping[str, Any], *, reference: Mapping
         if (field_numerics != {'mode': 'frozen_sampled_field'}
                 or meta.get('field_representation') != 'neutral_sampled_basis_with_collision_geometry'):
             raise ValueError('neutral world requires its explicit frozen sampled field')
-        from msplatform.backends.simion.rf_tracking_execution import admit_neutral_sampled_tracking_fields
-        admitted = admit_neutral_sampled_tracking_fields(selected.reference)
+        from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
+        admitted = admit_neutral_sampled_tracing_fields(selected.reference)
         if _json(require_prepared_model(admitted['model'])) != _json(expected):
             raise ValueError('admitted neutral field model differs from the frozen study')
         return selected
@@ -101,8 +101,8 @@ def admit_simion_field_reference(study: Mapping[str, Any], *, reference: Mapping
             raise ValueError('IP-MR sampled fields require explicit frozen_sampled_field numerics')
         if meta.get('field_representation') != 'assembly_sampled_basis_with_collision_geometry':
             raise ValueError('IP-MR requires its explicit sampled-basis field representation')
-        from msplatform.backends.simion.ip_mr_tracking_admission import admit_ip_mr_tracking_fields
-        admitted = admit_ip_mr_tracking_fields(selected)
+        from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
+        admitted = admit_ip_mr_tracing_fields(selected)
         if _json(require_prepared_model(admitted['model'])) != _json(expected):
             raise ValueError('admitted IP-MR field model differs from the frozen study')
         return selected

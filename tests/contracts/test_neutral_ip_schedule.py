@@ -76,9 +76,9 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
 
         # Actual neutral Program with real canonical schedule/model and inert Lua PA API.
         import ast,subprocess,tempfile
-        from msplatform.backends.simion.rf_tracking_program import render_rf_controls
+        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
         from msplatform.backends.simion.resources import native_resource_path
-        names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
+        names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
         resources={n:native_resource_path(n).read_text(encoding='utf8') for n in names}
         items={};weights={}
         for name,item in samples.items():
@@ -88,7 +88,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         row=dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
         plan=dict(flight=dict(tracking_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),rows=[row],absolute_deadlines_us_by_particle_id={7:200.},observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
         rendered=render_rf_controls(model,plan,assets={},native_sources=resources,scalar_bindings=admission,slot_domains=[None,'world'])
-        tree=ast.parse((V/'tests/contracts/test_ip_mr_tracking_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+        tree=ast.parse((V/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
         baseline=doc['drive']['ip_schedule']['baseline'];timing=doc['drive']['ip_schedule']['native_timing'];edges=sorted(set([baseline['schedule'][k] for k in ('capture_end_us','transfer_end_us','lift_end_us','terminal_us')]+[timing['primary_quench_us'],timing['pulse_start_us']]))
         cap=1e6/baseline['electric']['rf_frequency_hz']/80;edge=next(x for x in edges if x>cap);epsilon=cap/4
         suffix=("\nsegment.initialize_run();segment.initialize();ion_time_step=1;segment.tstep_adjust();assert(math.abs(ion_time_step-%.17g)<1e-12);" % cap
@@ -103,28 +103,28 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         # Real original release and public planning, no field read or owner.
         from msplatform import examples as example_api,particle_release as release_api
         from msplatform.io.manifest_records import file_record
-        from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         packet=release_api.sample_release(example_api.load_example('rf_oatof_functional_v1').release).to_dict()
         clock_records={name:file_record(V/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
         prop=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
         common=dict(model=joined_model,particles=packet,clock_records=clock_records,propagation=prop,observations={'plane_observations':[]})
         from unittest.mock import patch
-        try:plan_tracking_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80))
+        try:plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80))
         except ValueError as exc:assert 'requires published sampled field' in str(exc)
         else:raise AssertionError('unpublished sampled field accepted')
         # Test-only admission double: actual sampled product publication is still open.
-        with patch('msplatform.backends.simion.rf_tracking_execution.admit_neutral_sampled_tracking_fields',return_value={'model':joined_model,'basis':{},'code_records':{}}):
-         try:plan_tracking_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17),neutral_sampled_field_reference={'test_only':True})
+        with patch('msplatform.backends.simion.rf_tracing_execution.admit_neutral_sampled_tracing_fields',return_value={'model':joined_model,'basis':{},'code_records':{}}):
+         try:plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17),neutral_sampled_field_reference={'test_only':True})
          except ValueError as exc:assert 'numerics' in str(exc)
          else:raise AssertionError('IP schedule accepted missing RF steps')
-         actual_plan=plan_tracking_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80),neutral_sampled_field_reference={'test_only':True})
+         actual_plan=plan_tracing_execution(**common,numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80),neutral_sampled_field_reference={'test_only':True})
          assert actual_plan['flight']['has_ip_schedule'] and actual_plan['flight']['rf_steps_per_period']==80
-         from msplatform.backends.simion import tracking_units
+         from msplatform.backends.simion import tracing_units
          with tempfile.TemporaryDirectory() as directory:
           changed=Path(directory)/'native_drive.lua';changed.write_bytes(native_resource_path('native_drive.lua').read_bytes())
           def resource_for_identity(name):return changed if name=='native_drive.lua' else native_resource_path(name)
           with patch('msplatform.backends.simion.resources.native_resource_path',side_effect=resource_for_identity):
-           first=tracking_units.tracking_applicability(actual_plan)
+           first=tracing_units.tracing_applicability(actual_plan)
            changed.write_bytes(changed.read_bytes()+b'-- altered identity\n')
-           self.assertNotEqual(first,tracking_units.tracking_applicability(actual_plan))
+           self.assertNotEqual(first,tracing_units.tracing_applicability(actual_plan))
         print('REAL_SOURCE_SCHEDULE_PLAN_WITH_ADMISSION_DOUBLE=PASS',flush=True)

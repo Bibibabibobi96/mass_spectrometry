@@ -77,7 +77,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 elif 'audit_rf_field_family.lua' in joined:
                     (run/'results/rf_field_audit.json').write_text(json.dumps(dict(role='simion_rf_fractional_field_audit',status='success',checked_domains=['parent'],fixture='INERT_ONLY')))
                     out+='INDEPENDENT_RF_FIELDS_READBACK=PASS\n'
-                elif 'build_tracking_iob.lua' in joined:
+                elif 'build_tracing_iob.lua' in joined:
                     mode=args[-2]
                     native_root=Path(args[-3]).parent.parent
                     if mode=='build':
@@ -100,7 +100,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 else:
                     raise AssertionError('inert test leaf has not implemented '+joined)
                 calls.append(args)
-                if 'build_tracking_iob.lua' in joined:
+                if 'build_tracing_iob.lua' in joined:
                     return actual_process(_context, **dict(kw, executable=Path(sys.executable),
                         arguments=['-I','-c','print('+repr(out)+')']))
                 for name in ('stdout_path','stderr_path','usage_path'):kw[name].write_text(out if name=='stdout_path' else '{}')
@@ -131,7 +131,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 calls.append(['inert_real_process_group'])
                 group_sizes.append(len(prepared))
                 return actual_group(actual_context,**dict(kw,specifications=prepared))
-            with patch('msplatform.backends.simion.tracking_execution.windows_binary_version',return_value='inert'), \
+            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert'), \
                     patch('msplatform.execution.run_session.run_observed_process',side_effect=observed), \
                     patch('msplatform.execution.run_session.run_observed_process_group',side_effect=inert_group):
                 result=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)

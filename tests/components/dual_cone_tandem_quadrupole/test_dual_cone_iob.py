@@ -75,7 +75,7 @@ function simion.command(command)
 end
 arg={arg[1],mode,arg[5]}
 if mode=='build'or mode=='verify'then
- assert(loadfile(arg[3]..'/build_tracking_iob.lua'))()
+ assert(loadfile(arg[3]..'/build_tracing_iob.lua'))()
 elseif mode=='build_model'or mode=='verify_model'then
  assert(loadfile(arg[3]..'/build_model_iob.lua'))()
 else
@@ -86,7 +86,7 @@ end
 
 @unittest.skipUnless(LUA.is_file(), "plain Lua unavailable; no native fallback")
 class DualConeIobTests(unittest.TestCase):
-    def test_actual_shared_writer_build_reopen_source_free_and_tracking_and_rf_control(self):
+    def test_actual_shared_writer_build_reopen_source_free_and_tracing_and_rf_control(self):
         for role in (
             "dual_cone_tracking_iob",
             "dual_cone_geometry_iob",
@@ -173,7 +173,7 @@ class DualConeIobTests(unittest.TestCase):
                     # native path is transported as arg3 by the dispatcher below.
                     code = (
                         HARNESS.replace("arg={arg[1],mode,arg[5]}", "local resources=arg[5];arg={arg[1],mode,arg[4]}")
-                        .replace("arg[3]..'/build_tracking_iob.lua'", "resources..'/build_tracking_iob.lua'")
+                        .replace("arg[3]..'/build_tracing_iob.lua'", "resources..'/build_tracing_iob.lua'")
                         .replace("arg[3]..'/iob_core.lua'", "resources..'/iob_core.lua'")
                         .replace("arg[3]..'/build_model_iob.lua'", "resources..'/build_model_iob.lua'")
                     )

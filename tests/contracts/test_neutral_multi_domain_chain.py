@@ -25,9 +25,9 @@ from msplatform.io.manifest_records import file_record
 
 @unittest.skipUnless(os.name=='nt','Windows owner process guard required')
 class NeutralMultiDomainChainTests(unittest.TestCase):
-    def test_public_two_rf_geometry_model_field_and_tracking(self):
+    def test_public_two_rf_geometry_model_field_and_tracing(self):
         from tests.contracts import test_execution_runtime as owner_fixture
-        from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+        from tests.contracts.test_simion_rf_tracing import rf_tracing_case
         from msplatform.execution.owner import run_managed_stage, standalone_native_store
         from msplatform.execution.completion import no_particle_batch_completion_api
         from msplatform.results.artifacts import open_artifact
@@ -127,7 +127,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  self.assertEqual(len(calls),prior)
                  field_result=operations.solve_fields(model,numerics={},context=context,artifact_store=store,scalar_field_basis=selection)
                  self.assertEqual(field_result.metadata['field_representation'],'neutral_multi_sampled_basis_with_collision_geometry');self.assertEqual(set(field_result.metadata['collision_assets']),{'left','right'})
-                 _,_,packet,_,propagation,numerics=rf_tracking_case()
+                 _,_,packet,_,propagation,numerics=rf_tracing_case()
                  document=json.loads(model.data_path('compiled_model').read_text());packet['clock']={k:document['drive']['clock'][k] for k in ('clock_epoch_id','authority_sha256')}
                  for row,name in zip(packet['rows'],('left','right'),strict=True):
                      for item in (row,packet['mother']['records'][row['particle_id']]):item.update(clock_epoch_id=packet['clock']['clock_epoch_id'],source_component_id=name,target_component_id=name,frame_id='multipole.cartesian.z_axis.v1')

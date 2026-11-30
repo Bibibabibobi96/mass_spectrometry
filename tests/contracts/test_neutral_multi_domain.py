@@ -67,13 +67,13 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         for row in model.document['native_drive_rows']:
             self.assertEqual(row['native_targets'][0]['domain'], 'domain_01' if row['instance_id']=='left' else 'domain_02')
         self.assertEqual(len(model.document['native_drive_rows']),16)
-        from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         with self.assertRaisesRegex(ValueError,'published sampled FieldBundle'):
-            plan_tracking_execution(model,particles=None,clock_records={},propagation={},observations={},numerics={})
+            plan_tracing_execution(model,particles=None,clock_records={},propagation={},observations={},numerics={})
         from types import SimpleNamespace
         from pathlib import Path
         from msplatform.backends.simion.neutral_sampled_field import neutral_multi_background_grid
-        from msplatform.backends.simion.rf_tracking_execution import plan_neutral_sampled_tracking_workbench
+        from msplatform.backends.simion.rf_tracing_execution import plan_neutral_sampled_tracing_workbench
         grid=dict(frame_id='world',origin_mm=[-30,-30,-10],dimensions=[261,61,101],pitch_mm=[1,1,1])
         binding=dict(grid=grid);self.assertEqual(neutral_multi_background_grid(model,binding),grid)
         bad_grid=copy.deepcopy(binding);bad_grid['grid']['dimensions'][0]=100
@@ -84,7 +84,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         source=SimpleNamespace(data_records=records,data_path=lambda key:Path(records[key]['path']),metadata={'collision_assets':{'left':{'collision':'collision_01'},'right':{'collision':'collision_02'}}})
         admission=dict(source=source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
         birth=dict(position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0',mass_amu='1',charge_state='1')
-        workbench=plan_neutral_sampled_tracking_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
+        workbench=plan_neutral_sampled_tracing_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
         spec=workbench.materializations[str(root/'inputs/tracking_iob.lua')]
         self.assertIn('neutral_multi_sampled_tracking_iob',spec);self.assertIn('3_instance_seed.iob',spec)
         self.assertIn('domain_01',spec);self.assertIn('domain_02',spec)
@@ -216,9 +216,9 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
                 compile_geometry(design,numerics=numerics)
 
     def test_generated_program_preserves_three_slots_and_sample_grid(self):
-        from tests.contracts.test_simion_rf_tracking import plan_case
+        from tests.contracts.test_simion_rf_tracing import plan_case
         from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
-        from msplatform.backends.simion.rf_tracking_program import render_rf_controls
+        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
         from msplatform.backends.simion.resources import native_resource_path
         source=product();compiled=compile_geometry(source,numerics=declaration(source));geo=compiled.frontend_geometry
         drive=dict(groups={name:{group:dict(kind='static',voltage_v=0.) for group in geo['domains'][name]['electrode_groups']} for name in geo['domain_order']},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))

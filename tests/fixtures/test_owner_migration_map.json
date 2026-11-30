@@ -50,7 +50,7 @@
     "tests/integration/test_single_reflection_zero_gap.py": "tests/workflows/single_reflection/test_single_reflection_zero_gap.py",
     "tests/integration/test_support/__init__.py": "tests/workflows/single_reflection/__init__.py",
     "tests/integration/test_support/single_reflection_execute_fixture.py": "tests/workflows/single_reflection/test_support/single_reflection_execute_fixture.py",
-    "tests/integration/test_tracking_collection.py": "tests/execution/test_tracking_collection.py",
+    "tests/integration/test_tracking_collection.py": "tests/execution/test_tracing_collection.py",
     "tests/integration/test_workflow_finalization_recovery.py": "tests/execution/test_workflow_finalization_recovery.py",
     "tests/projects/__init__.py": "tests/components/__init__.py",
     "tests/projects/apertured_tube_electron_impact_ion_source/comsol/eiSourceContractTest.m": "tests/components/apertured_tube_electron_impact_ion_source/comsol/eiSourceContractTest.m",

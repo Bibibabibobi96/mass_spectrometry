@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
-from msplatform.backends.simion.tracking_collection import collect_tracking_logs
-from msplatform.backends.simion.tracking_execution import _publish_split_particle_data
+from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
 from msplatform.io.manifest_records import file_record
 from msplatform.results.particle_data import read_particle_data
 from tests.contracts.test_support.species import fixture_ion_species_from_amu
@@ -39,7 +39,7 @@ ion_time_of_flight=1.5;ion_px_mm=1.5;segment.other_actions()
 ion_time_of_flight=2;ion_px_mm=2;segment.terminate()
 print('status,Fly completed. 1 splats')
 '''
-        runtime = Path('src/msplatform/backends/simion/resources/rf_tracking.lua').read_text(encoding='utf-8')
+        runtime = Path('src/msplatform/backends/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
         recorder = Path('src/msplatform/backends/simion/resources/native_terminal_recording.lua').read_text(encoding='utf-8')
         program = append_terminal_recorder(prefix+runtime, recorder_source=recorder, native_run='fixture-unit')+suffix
         source = dict(particle_id=7,species_id='ion',parent_particle_id=None,generation=0,particle_weight=1.,
@@ -61,7 +61,7 @@ print('status,Fly completed. 1 splats')
             self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
             log=root/'callbacks.log'; log.write_text(completed.stdout,encoding='utf-8')
             def collect(prov=provenance):
-                return collect_tracking_logs([log],source_rows={7:source},source_provenance=prov,
+                return collect_tracing_logs([log],source_rows={7:source},source_provenance=prov,
                     flight=flight,batches=[batch])
             collection=collect()
             self.assertTrue(collection['native_complete'] and collection['observation_complete'])
@@ -71,11 +71,11 @@ print('status,Fly completed. 1 splats')
             whole=copy.deepcopy(provenance)
             whole['mother_particle_ids']=[7,8];whole['execution_particle_ids']=[7,8]
             whole['mother_records'].append(dict(particle_id=8,particle_birth_time_us=0.))
-            unit=collect_tracking_logs([log],source_rows={7:source},source_provenance=whole,
+            unit=collect_tracing_logs([log],source_rows={7:source},source_provenance=whole,
                 flight=flight,batches=[batch],cohort_scope='partition')
             self.assertFalse(unit['native_complete'])
             self.assertEqual(unit['census']['mother_particle_ids'],[7,8])
-            from msplatform.backends.simion.tracking_units import _validate_completed_unit
+            from msplatform.backends.simion.tracing_units import _validate_completed_unit
             receipt=root/'inert_process.json'
             receipt.write_text(json.dumps(dict(observation=dict(exit_code=0,resource_budget_exceeded=False,
                 root_process_id=1,root_process_started_at_utc_ticks=1),
@@ -93,7 +93,7 @@ print('status,Fly completed. 1 splats')
             foreign=copy.deepcopy(whole);foreign['execution_particle_ids']=[8,9];foreign['mother_particle_ids']=[8,9]
             foreign['mother_records']=[dict(particle_id=8,particle_birth_time_us=0.),dict(particle_id=9,particle_birth_time_us=0.)]
             with self.assertRaises(ValueError):
-                collect_tracking_logs([log],source_rows={7:source},source_provenance=foreign,
+                collect_tracing_logs([log],source_rows={7:source},source_provenance=foreign,
                     flight=flight,batches=[batch],cohort_scope='partition')
             bad=copy.deepcopy(provenance);bad['mother_particle_ids']=[7,8]
             with self.assertRaisesRegex(ValueError,'original birth cohort'):
@@ -121,7 +121,7 @@ print('status,Fly completed. 1 splats')
             plan=dict(expected_operation_ids=['track_fly'],rows=[source],species=fixture_ion_species_from_amu([source]),
                 flight=flight,observations=dict(plane_observations=[],observation_times_us=[0.,1.]))
             clock=dict(clock_epoch_id='epoch',authority_sha256='a'*64)
-            with patch('msplatform.backends.simion.tracking_execution.windows_binary_version',return_value='inert-fixture'):
+            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert-fixture'):
                 result,_=_publish_split_particle_data(session,plan,collection,dict(native_frame_id='world'),
                     dict(drive=dict(clock=clock)),identity,{})
             data=read_particle_data(root/'particle_data')

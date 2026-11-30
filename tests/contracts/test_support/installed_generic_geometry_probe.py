@@ -12,7 +12,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     import sysconfig
     from msplatform.backends.comsol import assembly_geometry, assembly_electrostatic_model
     from msplatform.backends.simion import (model, generic_scalar_binding, neutral_sampled_field,
-        rf_tracking_program, tracking_execution, tracking_units, tracking_collection, resources)
+        rf_tracing_program, tracing_execution, tracing_units, tracing_collection, resources)
     from msplatform.backends.simion.source import lua_value
 
     from msplatform.io.manifest_records import verify_record
@@ -22,10 +22,10 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly_geometry, assembly_electrostatic_model, model, generic_scalar_binding,
-                   neutral_sampled_field, rf_tracking_program, tracking_execution, tracking_units,
-                   tracking_collection, resources):
+                   neutral_sampled_field, rf_tracing_program, tracing_execution, tracing_units,
+                   tracing_collection, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
-    names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracking.lua', 'pulse_timing_hook.lua',
+    names = ('model_drive.lua', 'rf_drive.lua', 'rf_tracing.lua', 'pulse_timing_hook.lua',
              'voltage_waveforms.lua', 'scalar_field_adapter.lua', 'generic_scalar_field.lua')
     paths = {name: resources.native_resource_path(name).resolve(strict=True) for name in names}
     assert all(path.is_relative_to(purelib) for path in paths.values())
@@ -74,16 +74,16 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     admission = dict(role='generic_linear_scalar_admission', schema_version=1,
         model_identity_sha256=document['model_identity_sha256'], bases=bases, weights=weights)
     numerics = dict(maximum_step_us=.01, trajectory_quality=5, grouped=0, rf_steps_per_period=20)
-    plan = tracking_execution.plan_tracking_execution(dynamic, particles=packet, clock_records=clocks,
+    plan = tracing_execution.plan_tracing_execution(dynamic, particles=packet, clock_records=clocks,
         propagation=propagation, observations=dict(plane_observations=[]), numerics=numerics)
     # The real public sampled FieldBundle admission is deliberately not fabricated here.
     plan['flight']['tracking_kind'] = 'neutral_sampled'
-    rendered = rf_tracking_program.render_rf_controls(dynamic, plan, assets={}, native_sources=native_sources,
+    rendered = rf_tracing_program.render_rf_controls(dynamic, plan, assets={}, native_sources=native_sources,
         scalar_bindings=admission, slot_domains=[None, 'world'])
     changed = copy.deepcopy(admission)
     changed['model_identity_sha256'] = '0'*64
     try:
-        rf_tracking_program.render_rf_controls(dynamic, plan, assets={}, native_sources=native_sources,
+        rf_tracing_program.render_rf_controls(dynamic, plan, assets={}, native_sources=native_sources,
             scalar_bindings=changed, slot_domains=[None, 'world'])
     except ValueError as error:
         assert 'matching admitted' in str(error), error
@@ -185,13 +185,13 @@ def run(root, lua_provider):
     assert capability['contract_status']=='rejected',capability
     # Exercise the installed static scientific and tracking planners; no solver or Fly.
     from msplatform import examples, particle_release
-    from msplatform.backends.simion import model, field_execution, tracking_execution, rf_tracking_program
+    from msplatform.backends.simion import model, field_execution, tracing_execution, rf_tracing_program
     from msplatform.backends.simion.resources import native_resource_path
     from msplatform.io.manifest_records import file_record
     from importlib.resources import files
-    for selected_module in (model,field_execution,tracking_execution,rf_tracking_program,examples,particle_release):
+    for selected_module in (model,field_execution,tracing_execution,rf_tracing_program,examples,particle_release):
         assert Path(selected_module.__file__).resolve().is_relative_to(purelib), selected_module.__file__
-    for name in ('model_drive.lua','rf_drive.lua','rf_tracking.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
+    for name in ('model_drive.lua','rf_drive.lua','rf_tracing.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
     release=copy.deepcopy(examples.load_example('rf_oatof_functional_v1').release)
     release['source_component_id']='first'
@@ -215,19 +215,19 @@ def run(root, lua_provider):
     clocks={'instrument_epoch':file_record(epoch),'clock_authority':file_record(authority)}
     propagation=dict(schema_version=1,scope='continuous_assembly',end_policy=dict(maximum_particle_age_us=200.),
         consumed_plane_events=[],stop=None,dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none'))
-    tracking_numerics=dict(maximum_step_us=.01,trajectory_quality=5,grouped=0)
+    tracing_numerics=dict(maximum_step_us=.01,trajectory_quality=5,grouped=0)
     options=dict(particles=packet,clock_records=clocks,propagation=propagation,
-                 observations=dict(plane_observations=[]),numerics=tracking_numerics)
-    tracking=tracking_execution.plan_tracking_execution(prepared,**options)
-    assert tracking['flight']['tracking_kind']=='static_world' and len(tracking['rows'])==2
-    controls=rf_tracking_program.render_rf_controls(prepared,tracking,assets={},native_sources={})
+                 observations=dict(plane_observations=[]),numerics=tracing_numerics)
+    tracing=tracing_execution.plan_tracing_execution(prepared,**options)
+    assert tracing['flight']['tracking_kind']=='static_world' and len(tracing['rows'])==2
+    controls=rf_tracing_program.render_rf_controls(prepared,tracing,assets={},native_sources={})
     assert 'local rf_static_operating=true' in controls['program']
     assert controls['build_metadata']['static_operating_voltages']==sorted(
         [dict(electrode_id=row['native_targets'][0]['electrode_id'],voltage_v=row['voltage_v'])
          for row in doc['native_drive_rows']],key=lambda row:row['electrode_id'])
     outside=copy.deepcopy(packet)
     outside['rows'][0]['position_x_mm']=1000.
-    try: tracking_execution.plan_tracking_execution(prepared,**dict(options,particles=outside))
+    try: tracing_execution.plan_tracing_execution(prepared,**dict(options,particles=outside))
     except ValueError as exc: assert 'outside' in str(exc),exc
     else: raise AssertionError('outside-domain original birth was accepted')
     run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provider)
@@ -240,13 +240,13 @@ def run_neutral_ip(root, lua_provider):
     import subprocess
     from msplatform import assembly, components
     from msplatform.backends.comsol import assembly_geometry, assembly_electrostatic_model
-    from msplatform.backends.simion import model, generic_scalar_binding, rf_tracking_program, resources
+    from msplatform.backends.simion import model, generic_scalar_binding, rf_tracing_program, resources
 
     from msplatform.io.manifest_records import verify_record
 
     purelib = Path(sysconfig.get_paths()['purelib']).resolve()
     for module in (assembly, components, assembly_geometry, assembly_electrostatic_model, model,
-                   generic_scalar_binding, rf_tracking_program, resources):
+                   generic_scalar_binding, rf_tracing_program, resources):
         assert Path(module.__file__).resolve().is_relative_to(purelib), module.__file__
     fixture = json.loads((Path(root) / 'installed_neutral_ip_fixture.json').read_text(encoding='utf8'))
     component = components.resolve_component(fixture['request'])
@@ -282,7 +282,7 @@ def run_neutral_ip(root, lua_provider):
     try: generic_scalar_binding.compile_linear_terms(projection, document['drive'], dict(list(samples.items())[1:]))
     except ValueError: pass
     else: raise AssertionError('incomplete IP basis accepted')
-    names = ('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua',
+    names = ('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua',
              'pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
     paths = {name: resources.native_resource_path(name).resolve(strict=True) for name in names}
     assert all(path.is_relative_to(purelib) for path in paths.values())
@@ -291,15 +291,15 @@ def run_neutral_ip(root, lua_provider):
     row = dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
     plan = dict(flight=dict(tracking_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),
         rows=[row], absolute_deadlines_us_by_particle_id={7:200.}, observations=dict(plane_observations=[]), propagation=dict(consumed_plane_events=[],stop=None))
-    program = rf_tracking_program.render_rf_controls(prepared, plan, assets={}, native_sources=native_sources,
+    program = rf_tracing_program.render_rf_controls(prepared, plan, assets={}, native_sources=native_sources,
         scalar_bindings=admission, slot_domains=[None,'world'])['program']
     # Renderer falls back to its installed resource loader when a frozen entry is absent.
     # Simulate a missing installed resource without mutating either installation or checkout.
     from unittest.mock import patch
     missing_sources = dict(native_sources); missing_sources.pop('native_drive.lua')
-    with patch.object(rf_tracking_program, 'native_resource_path', side_effect=FileNotFoundError('native_drive.lua')):
+    with patch.object(rf_tracing_program, 'native_resource_path', side_effect=FileNotFoundError('native_drive.lua')):
         try:
-            rf_tracking_program.render_rf_controls(prepared, plan, assets={}, native_sources=missing_sources,
+            rf_tracing_program.render_rf_controls(prepared, plan, assets={}, native_sources=missing_sources,
                 scalar_bindings=admission, slot_domains=[None,'world'])
         except FileNotFoundError as error:
             assert 'native_drive.lua' in str(error), error

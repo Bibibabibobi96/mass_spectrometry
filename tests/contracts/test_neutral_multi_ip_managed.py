@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_neutral_ip_primitives as ip_fixture
-from tests.contracts.test_ip_mr_tracking_producer_admission import retained_on_failure
+from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_failure
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
@@ -19,7 +19,7 @@ from msplatform.backends.comsol.assembly_electrostatic_model import validate_req
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
-from msplatform.backends.simion.rf_tracking_execution import admit_neutral_sampled_tracking_fields
+from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256
 from msplatform.results.artifacts import open_artifact
@@ -76,8 +76,8 @@ class MultiIpPublicFieldTests(unittest.TestCase):
      data=dict(projection=projection,grid=grid,request=request,reopen_solution={'solution':scalar_fixture.SOLUTION},geometry_validation={'position_mm':1e-6},reopen_geometry={'vacuum_domains':[1]},report=report,field_v=zero,field_valid=valid)
      ref=fixture.publish('multi-sample-'+str(index),'scalar_field_samples',data,dict(backend='comsol',scope='assembly_world_scalar_samples',field_status='sampled',frame_id=frame),linked={'field_solution_manifest':solution['manifest'],'field_solution_model':source.data_records['model']})
      samples[str(index)]=dict(reference=ref,request=request,weights=[dict(instance_id=i,electrode_group_id=k,weight=float((i,k)==key)) for i,k in groups])
-    original=RunSession.run_process;calls=[];field_guards=[];tracking_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
-    inert=make_inert(self,compiled,original,calls,field_guards,tracking_guards,fail_verify,live_refs,live_checks,directory,context)
+    original=RunSession.run_process;calls=[];field_guards=[];tracing_guards=[];fail_verify=[False];live_refs=[];live_checks=[]
+    inert=make_inert(self,compiled,original,calls,field_guards,tracing_guards,fail_verify,live_refs,live_checks,directory,context)
     with patch.object(RunSession,'run_process',new=inert):
      built=operations.build_geometry(compiled,context=context)
      wrong=copy.deepcopy(drive);wrong['ip_schedules']['renamed_second']['clock']['authority_sha256']='0'*64
@@ -94,7 +94,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
       with self.assertRaisesRegex(ValueError,'span'):operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=missing))
       blocked.assert_not_called()
      field=operations.solve_fields(model,numerics={},context=context,scalar_field_basis=dict(geometry_artifact=geometry,operator=operator,samples=samples))
-     admitted=admit_neutral_sampled_tracking_fields(field.reference)
+     admitted=admit_neutral_sampled_tracing_fields(field.reference)
      self.assertEqual(set(admitted['basis']['bases']),set(samples));self.assertEqual(len(admitted['model'].document['native_drive_rows']),30)
      self.assertEqual(set(admitted['model'].document['drive']['ip_schedules']),{'ion_processor','renamed_second'})
      self.assertEqual(admitted['model'].document['drive']['ip_schedules']['renamed_second']['baseline']['schedule']['capture_end_us'],1510)

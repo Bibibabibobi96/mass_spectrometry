@@ -160,8 +160,8 @@ class SplitTofSimionTests(unittest.TestCase):
                                      data_path=lambda _: compiled_path)
             context = SimpleNamespace(tools={"simion": Path(sys.executable)}, execution_root=root / "execution", workspace=root)
             stage = {"limits": {"transient_run_directory_bytes": 1}, "artifact_retention": {}}
-            with patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})), \
-                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {}}) as build_owner, \
+            with patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, {})),\
+                 patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {}}) as build_owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value="INERT_GEOMETRY"):
                 with self.assertRaisesRegex(ContractError, "requires an ArtifactStore"):
                     simion.build_geometry(triple_result, context=context)
@@ -177,10 +177,10 @@ class SplitTofSimionTests(unittest.TestCase):
             from msplatform.execution.owner import managed_native_store
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(root / "store")
-            with ExitStack() as lifetime, managed_native_store(store, task_key="split-model-fixture", lifetime=lifetime, account=lambda _: None), \
-                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()), \
-                 patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=source), \
-                 patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, file_record(manifest, "required_evidence"))), \
+            with ExitStack() as lifetime, managed_native_store(store, task_key="split-model-fixture", lifetime=lifetime, account=lambda _: None),\
+                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
+                 patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=source),\
+                 patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, file_record(manifest, "required_evidence"))),\
                  patch("msplatform.execution.owner.run_managed_stage", side_effect=RuntimeError("INERT_OWNER")) as managed:
                 with self.assertRaisesRegex(RuntimeError, "INERT_OWNER"):
                     simion.prepare_model(source.reference, drive=authored_drive, physics=PHYSICS, context=context)
@@ -206,12 +206,12 @@ class SplitTofSimionTests(unittest.TestCase):
                     "source_status": "not_requested", "model_identity_sha256": actual_model.document["model_identity_sha256"],
                     "clock": actual_model.document["drive"]["clock"]}, data_path=lambda _key: model_path)
                 for particle, scope in ((empty_handoff, "continuous_assembly"), ({}, "state_relaunch"), ({}, "segmented_upstream")):
-                    with self.subTest(model=label, scope=scope), \
-                         patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=field_source), \
-                         patch("msplatform.execution.owner.run_managed_stage") as tracking_owner, \
+                    with self.subTest(model=label, scope=scope),\
+                         patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=field_source),\
+                         patch("msplatform.execution.owner.run_managed_stage") as tracing_owner,\
                          self.assertRaisesRegex(ContractError, "historical read-only" if label == "legacy" else "continuous_assembly"):
                         simion.trace_particles({}, particle, propagation={"scope": scope}, observations={}, numerics={}, context=context)
-                    tracking_owner.assert_not_called()
+                    tracing_owner.assert_not_called()
 
 
             from msplatform.backends.simion.fields import prepare_split_field_design
@@ -234,10 +234,10 @@ class SplitTofSimionTests(unittest.TestCase):
             field_numerics = {"frontend_domains": {"parent": {"refine_convergence_v":
                 {"carrier_off": .1, "rf_reference": .1, "pulse_delta": .1}}}, "rf_reference_voltage_v": 100.,
                 "downstream_convergence_v": {"flight_tube": .1, "reflectron": .1, "detector": .1}}
-            with ExitStack() as field_lifetime, managed_native_store(store, task_key="split-fields-fixture", lifetime=field_lifetime, account=lambda _: None), \
-                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()), \
-                 patch("msplatform.backends.simion.field_closure.load_field_model", return_value=SimpleNamespace(model=triple_model, artifact=source)), \
-                 patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, file_record(manifest, "required_evidence"))), \
+            with ExitStack() as field_lifetime, managed_native_store(store, task_key="split-fields-fixture", lifetime=field_lifetime, account=lambda _: None),\
+                 patch("msplatform.execution.native_source_guard.guard_native_source", side_effect=lambda *args, **kwargs: nullcontext()),\
+                 patch("msplatform.backends.simion.field_closure.load_field_model", return_value=SimpleNamespace(model=triple_model, artifact=source)),\
+                 patch("msplatform.execution.stage_policy.read_stage_policy", return_value=(stage, file_record(manifest, "required_evidence"))),\
                  patch("msplatform.execution.owner.run_managed_stage", side_effect=RuntimeError("INERT_FIELDS_OWNER")) as fields_owner:
                 with self.assertRaisesRegex(RuntimeError, "INERT_FIELDS_OWNER"):
                     simion.solve_fields(source.reference, numerics=field_numerics, context=context)

@@ -33,15 +33,15 @@ class PublicOaFocusAuthorityTests(unittest.TestCase):
                 authority = _guarded_focus_authority(recipe, model, resource_root=frozen, stack=stack)
                 self.assertEqual(authority["role"], "oa_focus_plane_authority")
                 self.assertEqual(authority["model_sha256"], canonical_json_sha256(model.document))
-                from msplatform.backends.simion.operations import _guard_focus_tracking_authority
+                from msplatform.backends.simion.operations import _guard_focus_tracing_authority
                 with ExitStack() as operation_stack:
-                    records = _guard_focus_tracking_authority(authority, model.document, {"lifetime": operation_stack})
+                    records = _guard_focus_tracing_authority(authority, model.document, {"lifetime": operation_stack})
                     self.assertEqual({record["path"] for record in records},
                                      {authority["campaign"]["path"], authority["component_contract"]["path"]})
                     forged = copy.deepcopy(authority)
                     forged["focus_z_mm"] += 1
                     with self.assertRaises(ValueError):
-                        _guard_focus_tracking_authority(forged, model.document, {"lifetime": operation_stack})
+                        _guard_focus_tracing_authority(forged, model.document, {"lifetime": operation_stack})
                 if os.name == "nt":
                     with self.assertRaises(PermissionError):
                         campaign.unlink()

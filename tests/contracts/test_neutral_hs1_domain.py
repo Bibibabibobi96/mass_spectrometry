@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion import rf_tracking_execution as subject
+from msplatform.backends.simion import rf_tracing_execution as subject
 
 
 class NeutralHs1DomainTests(unittest.TestCase):
@@ -13,7 +13,7 @@ class NeutralHs1DomainTests(unittest.TestCase):
             'maximum_mm': [3, 4, 5]}})
         basis = {'grid': {'frame_id': 'world', 'origin_mm': [-2, -9, -3],
                           'pitch_mm': [2, 2.75, 1.75], 'dimensions': [5, 5, 5]}}
-        with patch.object(subject, 'model_geometry', return_value=geometry), \
+        with patch.object(subject, 'model_geometry', return_value=geometry),\
              patch.object(subject, '_prepare_ip_hs1', return_value={'ok': True}) as prepare:
             self.assertEqual(subject.prepare_neutral_ip_hs1(object(), {}, basis=basis), {'ok': True})
             domain = prepare.call_args.kwargs['common_world_domain']
@@ -25,7 +25,7 @@ class NeutralHs1DomainTests(unittest.TestCase):
         geometry = SimpleNamespace(frontend_geometry={'domain': {
             'frame_id': 'world', 'minimum_mm': [-1, -1, -1],
             'maximum_mm': [1, 1, 1]}})
-        with patch.object(subject, 'model_geometry', return_value=geometry), \
+        with patch.object(subject, 'model_geometry', return_value=geometry),\
              patch.object(subject, '_prepare_ip_hs1') as prepare:
             for grid in ({'frame_id': 'other', 'origin_mm': [0]*3, 'pitch_mm': [1]*3, 'dimensions': [2]*3},
                          {'frame_id': 'world', 'origin_mm': [2]*3, 'pitch_mm': [1]*3, 'dimensions': [2]*3}):

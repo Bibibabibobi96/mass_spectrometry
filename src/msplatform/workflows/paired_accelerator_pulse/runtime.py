@@ -5,7 +5,7 @@ identity is created here. Every batch shares the selected original ordinary PA.
 """
 from __future__ import annotations
 
-from msplatform.backends.simion.tracking_program import validate_program_trajectory_quality
+from msplatform.backends.simion.tracing_program import validate_program_trajectory_quality
 
 import argparse
 import csv

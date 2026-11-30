@@ -214,11 +214,11 @@ run `20261116_154959__sim__simion__track-a884e2660313` repeats the same state.
 Thus the retained outcome is an RF-region native splat, not an MR arrival.
 
 At `86bbe69d`, the real public recovery planner and
-`inspect_tracking_recovery` re-read this N100 manifest for 168.099 seconds and
+`inspect_tracing_recovery` re-read this N100 manifest for 168.099 seconds and
 refused `tracking predecessor scientific applicability or partition differs`.
 The predecessor and current renderer bytes are not identical: at least
-`build_tracking_iob.lua`, `rf_tracking_program.py` and
-`rf_tracking_execution.py` changed, and the current applicability also includes
+`build_tracing_iob.lua`, `rf_tracing_program.py` and
+`rf_tracing_execution.py` changed, and the current applicability also includes
 `native_terminal_recording.lua`. This is an explicit renderer-version refusal,
 not evidence of a damaged parent or a successful current-SHA reuse. No assertion
 was relaxed; a new matching-renderer native result is still required for final
@@ -670,7 +670,7 @@ one optional frozen-source case skipped. No solver, native model or field
 qualification was run by this migration. The unused
 `integrations/runtime/pure_boundary_validator.py` compatibility bridge was also
 removed after checking direct, dynamic and frozen references; the unique
-`msplatform.backends.simion.tracking_program` validator remains unchanged and
+`msplatform.backends.simion.tracing_program` validator remains unchanged and
 passed all 44 single-reflection Program tests in 30.168 seconds. The paired
 static native preparation/reuse module now has its sole owner at
 `msplatform.workflows.paired_accelerator_static_field.runtime`; the real
@@ -1303,7 +1303,7 @@ through the planner and source freezing before recovery; this does not establish
 recorded pre-pulse verification or native acceptance.
 
 可选原生场观测由已绑定`validation_contract`中的`native_field_observation`显式请求；
-规格校验见[`validate_native_field_observation`](../src/msplatform/backends/simion/tracking_program.py)，
+规格校验见[`validate_native_field_observation`](../src/msplatform/backends/simion/tracing_program.py)，
 实际冻结与批次选择见[`field_evidence._field_observation`](../src/msplatform/backends/simion/field_evidence.py)。
 省略时不插入观测；请求时只记录实际查询，不改变源、场控制或积分步。软件测试不代替真实Fly读数与GUI验收。
 
@@ -2788,7 +2788,7 @@ Standalone OA consumers now import canonical installed two-zone and bare three-z
 
 ### 当前单反射原出生与追踪入口
 
-当前科学输入从公共 Recipe／`particle_release` 进入 `workflows.native_tracing`；几何、Program、事件和终态由 SIMION backend 的 `native_plans`、`tracking_program`、`tracking_execution`、`tracking_collection` 及 `results` 承担。记录型出生表保留原始 ID、完整母群、出生时钟和来源身份；恢复使用公共 execution／Store，不重新释放跨组件幸存者。
+当前科学输入从公共 Recipe／`particle_release` 进入 `workflows.native_tracing`；几何、Program、事件和终态由 SIMION backend 的 `native_plans`、`tracing_program`、`tracing_execution`、`tracing_collection` 及 `results` 承担。记录型出生表保留原始 ID、完整母群、出生时钟和来源身份；恢复使用公共 execution／Store，不重新释放跨组件幸存者。
 
 旧 `msplatform.workflows.single_reflection_flight` 的 prepare／collect／continuation／runtime 包及其私有 owner 已删除，不能由模块名或 PowerShell 别名启动。`results/historical_schemas/` 和历史请求字节仍是只读见证，不接回生产。现有 native 资格只以各实际运行的证据为准，不因公共入口存在而自动成立。
 
@@ -2954,7 +2954,7 @@ build/cold reopen/Fly for this successor remains pending; software tests do not
 grant propagation or scientific qualification.
 
 The retired Program wrapper has no active import compatibility entry. Scientific
-rendering uses `msplatform.backends.simion.tracking_program`; every projected
+rendering uses `msplatform.backends.simion.tracing_program`; every projected
 Program receives its explicitly selected frozen native-path helper bytes.
 
 ### Standalone Lua discovery for frontend software checks

@@ -83,7 +83,7 @@ print('RF_IP_GAS_SELECTOR=PASS')
 class ContinuousIpHs1CompositionTests(unittest.TestCase):
     def test_inert_hs1_single_particle_activation_and_no_reentry_seed(self):
         import re
-        source = (ROOT/'src/msplatform/backends/simion/resources/rf_ip_tracking_hs1.lua').read_text(encoding='utf-8')
+        source = (ROOT/'src/msplatform/backends/simion/resources/rf_ip_tracing_hs1.lua').read_text(encoding='utf-8')
         source, count = re.subn(r'(?m)^(\s*)adjustable ', r'\1', source)
         self.assertEqual(count, 9)
         with tempfile.TemporaryDirectory() as directory:

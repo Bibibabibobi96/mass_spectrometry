@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from msplatform.backends.simion.tracking_execution import _birth_states
+from msplatform.backends.simion.tracing_execution import _birth_states
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.particle_release.authoring import sample_release
 from msplatform.recipes import load_recipe

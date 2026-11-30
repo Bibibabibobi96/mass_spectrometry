@@ -16,10 +16,10 @@ class DenyAuthor(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0,DenyAuthor())
 from msplatform.backends.simion.artifacts import CompiledPreparedModel
 from msplatform.backends.simion import operations
-from msplatform.backends.simion.tracking_execution import plan_tracking_execution,_render_tracking_controls
-from msplatform.backends.simion.tracking_units import slice_tracking_plan,tracking_applicability
-from msplatform.backends.simion.tracking_execution import _collect_unit_field_observation
-from msplatform.backends.simion import tracking_field_observation as observation_parser
+from msplatform.backends.simion.tracing_execution import plan_tracing_execution,_render_tracing_controls
+from msplatform.backends.simion.tracing_units import slice_tracing_plan,tracing_applicability
+from msplatform.backends.simion.tracing_execution import _collect_unit_field_observation
+from msplatform.backends.simion import tracing_field_observation as observation_parser
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.backends.simion.field_bank import field_bank
 from msplatform.backends.simion.field_identity import working_point_member_id
@@ -32,8 +32,8 @@ from msplatform.storage import ArtifactStore
 from contextlib import ExitStack,nullcontext
 
 purelib=Path(__import__('sysconfig').get_path('purelib')).resolve()
-import msplatform.backends.simion.tracking_execution as te
-import msplatform.backends.simion.tracking_program as tp
+import msplatform.backends.simion.tracing_execution as te
+import msplatform.backends.simion.tracing_program as tp
 for module in (operations,te,tp,observation_parser): assert Path(module.__file__).resolve().is_relative_to(purelib)
 f=json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')); model=CompiledPreparedModel(json.dumps(f['model'],allow_nan=False)); packet=f['packet']; obs=f['observations']
 clockfiles={k:Path(str(files('msplatform.examples').joinpath(n))) for k,n in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
@@ -45,8 +45,8 @@ with tempfile.TemporaryDirectory() as directory:
  context=SimpleNamespace(tools={'simion':Path(sys.executable)},workspace=root)
  common=dict(particles=packet,clock_records=clocks,propagation=f['policy'],numerics=f['numerics'])
  plain_obs={'plane_observations':copy.deepcopy(obs['plane_observations'])}
- observed=plan_tracking_execution(model,observations=obs,unit_size=50,**common); plain=plan_tracking_execution(model,observations=plain_obs,unit_size=50,**common)
- assert observed['observations']==obs and tracking_applicability(observed)!=tracking_applicability(plain)
+ observed=plan_tracing_execution(model,observations=obs,unit_size=50,**common); plain=plan_tracing_execution(model,observations=plain_obs,unit_size=50,**common)
+ assert observed['observations']==obs and tracing_applicability(observed)!=tracing_applicability(plain)
  before=copy.deepcopy((packet,obs))
  with ExitStack() as lifetime, managed_native_store(ArtifactStore(root/'store'),task_key='installed-public-observation',lifetime=lifetime,account=lambda _:None),patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),patch('msplatform.execution.stage_policy.read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{}}) as owner,patch('msplatform.results.artifacts.open_artifact',return_value='published'):
   assert operations.trace_particles(artifact,packet,propagation=f['policy'],observations=obs,numerics=f['numerics'],context=context)=='published'
@@ -72,12 +72,12 @@ with tempfile.TemporaryDirectory() as directory:
   family=[record(role+s) for s in ('.pa#','.pa0','.pa1','.pa-surf')] if role!='reflectron' else []
   downstream[role]={'carrier_record':family[1] if family else record(role+'.pa'),'family_records':family}
  kwargs={'field_design':design,'stored_bank':field_bank(design,domains),'frontend_records':front,'downstream_assets':downstream,'downstream_receipt':record('audit.json'),'native_sources':sources}
- first=_render_tracking_controls(model,slice_tracking_plan(observed,observed['units'][0]),**kwargs);second=_render_tracking_controls(model,slice_tracking_plan(observed,observed['units'][1]),**kwargs)
+ first=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][0]),**kwargs);second=_render_tracing_controls(model,slice_tracing_plan(observed,observed['units'][1]),**kwargs)
  assert 'applied_field_observation_header' in first['program'] and first['build_metadata']['native_field_observation']['specification']==obs['native_field_observation']
  assert 'applied_field_observation_header' not in second['program'] and 'native_field_observation' not in second['build_metadata']
  assert 'instance_adjust_observation_header' in first['program'] and 'candidate_callback_not_accepted_field_selection' in first['program']
  assert 'instance_adjust_observation_header' not in second['program']
- plain_program=_render_tracking_controls(model,slice_tracking_plan(plain,plain['units'][0]),**kwargs)['program']
+ plain_program=_render_tracing_controls(model,slice_tracing_plan(plain,plain['units'][0]),**kwargs)['program']
  assert 'instance_adjust_observation_header' not in plain_program
  # Inert callback values exercise the installed collection route; they are not native measurements.
  bound=first['build_metadata']['native_field_observation'];spec=bound['specification'];context=bound['context']
@@ -113,9 +113,9 @@ with tempfile.TemporaryDirectory() as directory:
  assert collected['candidate_observations']['status']=='INCONCLUSIVE' and not collected['candidate_observations']['rows']
  # Explicitly synthetic static-detector trace; no native PA query or measured RF/pulse value.
  static_obs=copy.deepcopy(obs);static_obs['native_field_observation']['domain_id']='detector'
- static_plan=plan_tracking_execution(model,observations=static_obs,unit_size=50,**common)
- static_first=_render_tracking_controls(model,slice_tracking_plan(static_plan,static_plan['units'][0]),**kwargs)
- static_second=_render_tracking_controls(model,slice_tracking_plan(static_plan,static_plan['units'][1]),**kwargs)
+ static_plan=plan_tracing_execution(model,observations=static_obs,unit_size=50,**common)
+ static_first=_render_tracing_controls(model,slice_tracing_plan(static_plan,static_plan['units'][0]),**kwargs)
+ static_second=_render_tracing_controls(model,slice_tracing_plan(static_plan,static_plan['units'][1]),**kwargs)
  static_bound=static_first['build_metadata']['native_field_observation'];static_spec=static_bound['specification'];static_context=static_bound['context']
  assert static_context['instance_index']==4 and static_context['observation_basis']=='native_entry_gradient_no_extra_query'
  assert static_context['static_carrier_record']==downstream['detector']['carrier_record']
@@ -142,9 +142,9 @@ with tempfile.TemporaryDirectory() as directory:
  if parser_backup.exists(): raise FileExistsError(parser_backup)
  parser_bytes=parser_path.read_bytes();parser_path.rename(parser_backup)
  try:
-  code="import json,sys;from msplatform.backends.simion.tracking_execution import _collect_unit_field_observation;d=json.load(open(sys.argv[1],encoding='utf-8'));_collect_unit_field_observation(d['plan'],d['cases'],d['logs'],lambda unit:d['metadata'])"
+  code="import json,sys;from msplatform.backends.simion.tracing_execution import _collect_unit_field_observation;d=json.load(open(sys.argv[1],encoding='utf-8'));_collect_unit_field_observation(d['plan'],d['cases'],d['logs'],lambda unit:d['metadata'])"
   missing_parser=subprocess.run([sys.executable,'-I','-B','-c',code,str(collection_input)],cwd=root,capture_output=True,text=True,timeout=30)
-  assert missing_parser.returncode!=0 and 'ModuleNotFoundError' in missing_parser.stderr and 'msplatform.backends.simion.tracking_field_observation' in missing_parser.stderr,missing_parser.stderr
+  assert missing_parser.returncode!=0 and 'ModuleNotFoundError' in missing_parser.stderr and 'msplatform.backends.simion.tracing_field_observation' in missing_parser.stderr,missing_parser.stderr
  finally:
   parser_backup.rename(parser_path)
  assert parser_path.read_bytes()==parser_bytes
@@ -152,8 +152,8 @@ with tempfile.TemporaryDirectory() as directory:
  if backup.exists(): raise FileExistsError(backup)
  original=module_path.read_bytes(); module_path.rename(backup)
  try:
-  missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.backends.simion.tracking_program'],cwd=root,capture_output=True,text=True,timeout=30)
-  assert missing.returncode!=0 and 'ModuleNotFoundError' in missing.stderr and 'msplatform.backends.simion.tracking_program' in missing.stderr,missing.stderr
+  missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.backends.simion.tracing_program'],cwd=root,capture_output=True,text=True,timeout=30)
+  assert missing.returncode!=0 and 'ModuleNotFoundError' in missing.stderr and 'msplatform.backends.simion.tracing_program' in missing.stderr,missing.stderr
  finally:
   backup.rename(module_path)
  assert module_path.read_bytes()==original

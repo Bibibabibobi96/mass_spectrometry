@@ -57,10 +57,10 @@ class StaticWorldModelTests(unittest.TestCase):
                 plan_fields_execution(model,numerics=dict(refine_policy='explicit_convergence',convergence_v={'world':value}))
         with self.assertRaises(ValueError):plan_fields_execution(model,numerics=dict(refine_policy='vendor_default',convergence_v=1))
 
-    def test_tracking_refuses_changed_operating_identity_before_reuse(self):
+    def test_tracing_refuses_changed_operating_identity_before_reuse(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.simion.rf_tracking_execution import execute_rf_tracking
+        from msplatform.backends.simion.rf_tracing_execution import execute_rf_tracing
         from msplatform.io.file_identity import canonical_json_sha256
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         vector=sorted((dict(electrode_id=row['native_targets'][0]['electrode_id'],voltage_v=row['voltage_v']) for row in model.document['native_drive_rows']),key=lambda row:row['electrode_id'])
@@ -71,13 +71,13 @@ class StaticWorldModelTests(unittest.TestCase):
         with patch('msplatform.backends.simion.rf_field_execution.static_world_voltage_vector',return_value=vector,create=True), patch('msplatform.backends.simion.rf_field_execution.require_static_world_reuse',side_effect=ReachedReuse,create=True) as loader:
             wrong=copy.deepcopy(identity);wrong['voltages'][0]['voltage_v']+=1;wrong['identity_sha256']=canonical_json_sha256({key:value for key,value in wrong.items() if key!='identity_sha256'})
             source.metadata['spatial_identity']=wrong
-            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracking(None,source=source,model=model,document=model.document)
+            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracing(None,source=source,model=model,document=model.document)
             loader.assert_not_called()
             source.metadata['spatial_identity']=dict(identity,identity_sha256='0'*64)
-            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracking(None,source=source,model=model,document=model.document)
+            with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracing(None,source=source,model=model,document=model.document)
             loader.assert_not_called()
             source.metadata['spatial_identity']=identity
-            with self.assertRaises(ReachedReuse):execute_rf_tracking(None,source=source,model=model,document=model.document)
+            with self.assertRaises(ReachedReuse):execute_rf_tracing(None,source=source,model=model,document=model.document)
             loader.assert_called_once()
 
     def test_public_model_plan_binds_world_assets(self):
@@ -120,11 +120,11 @@ class StaticWorldModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'ambiguous fractional surface'):
             plan_model_preparation(model,geometry_assets=invalid,run_directory=root,seed_record=seed,native_path_resource=root/'path.lua')
 
-    def test_static_empty_surface_tracking_plan_binds_proof(self):
+    def test_static_empty_surface_tracing_plan_binds_proof(self):
         import json, tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from msplatform.backends.simion.rf_tracking_execution import plan_rf_tracking_workbench
+        from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
         from msplatform.io.manifest_records import file_record
         labels=sorted(row['native_id'] for row in self.compiled.frontend_geometry['electrode_mapping'])
         grid=self.compiled.frontend_geometry
@@ -138,37 +138,37 @@ class StaticWorldModelTests(unittest.TestCase):
             values=[dict(electrode_id=n,voltage_v=0) for n in labels]
             args=dict(carriers=assets,run_directory=root,program='-- test',native_source_rows=[dict()],native_path_resource=root/'native.lua',
                       program_metadata=dict(static_operating_voltages=values))
-            with patch('msplatform.backends.simion.rf_tracking_execution.render_restart_fly2',return_value='particles{}'):
-                plan=plan_rf_tracking_workbench(self.compiled,**args)
+            with patch('msplatform.backends.simion.rf_tracing_execution.render_restart_fly2',return_value='particles{}'):
+                plan=plan_rf_tracing_workbench(self.compiled,**args)
             spec=plan.materializations[str(root/'inputs/tracking_iob.lua')]
             self.assertIn('.surface_state=',spec);self.assertIn(str(state).replace('\\','\\\\'),spec)
             self.assertIn('.fractional_surface=',spec)
             state.write_text('tampered')
             with self.assertRaises((ValueError,AssertionError)):
-                plan_rf_tracking_workbench(self.compiled,**args)
+                plan_rf_tracing_workbench(self.compiled,**args)
 
-    def test_original_birth_tracking_plan_and_program(self):
+    def test_original_birth_tracing_plan_and_program(self):
         from pathlib import Path
-        from tests.contracts.test_simion_rf_tracking import rf_tracking_case
-        from msplatform.backends.simion.tracking_execution import plan_tracking_execution
-        from msplatform.backends.simion.rf_tracking_program import render_rf_controls
-        _,rf_model,packet,clocks,policy,numerics=rf_tracking_case()
+        from tests.contracts.test_simion_rf_tracing import rf_tracing_case
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+        _,rf_model,packet,clocks,policy,numerics=rf_tracing_case()
         drive=copy.deepcopy(self.drive);drive['clock']=rf_model.document['drive']['clock'];drive['clock']['phase_reference_instrument_time_us']=12.5
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=drive,physics=RF_PHYSICS)
         for row in packet['rows']:row['frame_id']='toy_local'
         for row in packet['mother']['records'].values():row['frame_id']='toy_local'
         numerics.pop('rf_steps_per_period')
-        plan=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
+        plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
         self.assertEqual([row['particle_id'] for row in plan['rows']],[7,91])
         self.assertEqual(plan['flight']['tracking_kind'],'static_world')
         on_face=copy.deepcopy(packet);on_face['rows'][0]['position_x_mm']=-5
         on_face['mother']['records'][7]['position_x_mm']=-5
-        face_plan=plan_tracking_execution(model,particles=on_face,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
+        face_plan=plan_tracing_execution(model,particles=on_face,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
         self.assertEqual(face_plan['rows'][0]['position_x_mm'],-5)
         outside=copy.deepcopy(packet);outside['rows'][0]['position_x_mm']=-5.01
         outside['mother']['records'][7]['position_x_mm']=-5.01
         with self.assertRaisesRegex(ValueError,'outside the explicit field domain'):
-            plan_tracking_execution(model,particles=outside,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
+            plan_tracing_execution(model,particles=outside,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         state_asset=dict(carrier_record={'path':'world.pa'},witness_record={'path':'witness.csv'},state_record={'path':'state.json'})
         state_controls=render_rf_controls(model,plan,assets={'world':state_asset},native_sources={})
@@ -179,15 +179,15 @@ class StaticWorldModelTests(unittest.TestCase):
                          {'world.pa','witness.csv','state.json','world.pa-surf'})
         program=controls['program']
         self.assertIn('world',program);self.assertIn('1.25',program);self.assertIn('12.5',program)
-        from msplatform.backends.simion.rf_tracking_execution import plan_rf_tracking_workbench
+        from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
         base=Path.cwd()/'static-tracking-plan-only'
         carrier=dict(path=str(base/'world.pa'))
         assets={'world':dict(carrier_record=carrier,surface_record=dict(path=str(base/'world.pa-surf')),witness_record=dict(path=str(base/'witness.csv')))}
-        workbench=plan_rf_tracking_workbench(self.compiled,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
+        workbench=plan_rf_tracing_workbench(self.compiled,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
         spec=workbench.materializations[str(base/'inputs/tracking_iob.lua')]
         self.assertIn('static_world_tracking_iob',spec);self.assertIn('world.pa',spec);self.assertIn('operating_voltages',spec)
         self.assertEqual(workbench.operations[0]['success_marker'],'STATIC_WORLD_TRACKING_IOB=PASS')
-        with self.assertRaises(ValueError):plan_rf_tracking_workbench(self.compiled,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')
+        with self.assertRaises(ValueError):plan_rf_tracing_workbench(self.compiled,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')
         import subprocess, tempfile
         from tests.contracts.test_simion_prepared_model import LUA as lua
         if not lua.is_file(): self.skipTest('verified Lua interpreter unavailable')
@@ -202,7 +202,7 @@ class StaticWorldModelTests(unittest.TestCase):
             path.write_text(coverage,encoding='utf-8');child=subprocess.run([str(lua),str(path)],cwd=directory,capture_output=True,text=True,timeout=30)
             self.assertEqual(child.returncode,0,child.stderr);self.assertIn('COVERAGE_PASS',child.stdout)
         import json
-        from msplatform.backends.simion.tracking_collection import collect_tracking_logs
+        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
         lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
         for ion,state in enumerate(plan['rows'],1):
             row=dict(event='source_release',reason='none',particle_id=state['particle_id'],ion=ion,instrument_time_us=state['instrument_time_us'],mass_amu=state['mass_amu'],charge_state=state['charge_state'],instance=1)
@@ -213,10 +213,10 @@ class StaticWorldModelTests(unittest.TestCase):
         lines.append('status,Fly completed. 2 splats')
         with tempfile.TemporaryDirectory() as directory:
             log=Path(directory)/'inert.log';log.write_text('\n'.join(lines)+'\n')
-            result=collect_tracking_logs([log],source_rows={r['particle_id']:r for r in plan['rows']},source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[dict(source_row_range=[1,2],expected_particle_ids=[7,91],build_metadata=controls['build_metadata'])])
+            result=collect_tracing_logs([log],source_rows={r['particle_id']:r for r in plan['rows']},source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[dict(source_row_range=[1,2],expected_particle_ids=[7,91],build_metadata=controls['build_metadata'])])
             self.assertEqual([row['particle_id'] for row in result['native_terminals']],[7,91])
             self.assertEqual(result['original_mother']['mother_records'],plan['source_provenance']['mother_records'])
         wrong_scope=copy.deepcopy(policy);wrong_scope['scope']='segmented_upstream'
-        with self.assertRaises(ValueError):plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=wrong_scope,observations=dict(plane_observations=[]),numerics=numerics)
+        with self.assertRaises(ValueError):plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=wrong_scope,observations=dict(plane_observations=[]),numerics=numerics)
         policy=copy.deepcopy(policy);policy['dynamics']['collisions']='hs1'
-        with self.assertRaises(ValueError):plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
+        with self.assertRaises(ValueError):plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)

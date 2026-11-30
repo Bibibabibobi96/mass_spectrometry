@@ -487,7 +487,7 @@ def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selec
 
 
 @contextmanager
-def guard_tracking_recovery(store, manifest_record: Mapping[str, Any], *, raw_root: Path,
+def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_root: Path,
                             asset_ids: set[str] | None = None):
     """Hold a complete trajectory or exact stopped-unit inputs for recovery."""
     manifest = json.loads(Path(manifest_record['path']).read_text(encoding='utf-8-sig'))

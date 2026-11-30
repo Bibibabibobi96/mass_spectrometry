@@ -33,7 +33,7 @@ class MultiIpScheduleTests(unittest.TestCase):
   drive={'groups':drives,'clock':dict(clock,phase_reference_instrument_time_us=0.),'ip_schedules':schedules}
   model=compile_prepared_model(geometry,assembly.components_resolved,drive=drive,physics=RF_PHYSICS);document=require_prepared_model(model)
   self.assertEqual(len(document['native_drive_rows']),30);self.assertEqual(set(document['drive']['ip_schedules']),set(drives))
-  from msplatform.backends.simion.rf_tracking_execution import prepare_neutral_ip_hs1
+  from msplatform.backends.simion.rf_tracing_execution import prepare_neutral_ip_hs1
   from msplatform.contracts.gas import BoxDomain
   from tests.contracts.test_support.ip_hs1_author import environment_record
   from msplatform.io.manifest_records import file_record
@@ -82,18 +82,18 @@ class MultiIpScheduleTests(unittest.TestCase):
 
   # Generated Program executes both distinct schedules through the shared Lua drive.
   import ast,os,shutil,subprocess,tempfile
-  from msplatform.backends.simion.rf_tracking_program import render_rf_controls
+  from msplatform.backends.simion.rf_tracing_program import render_rf_controls
   from msplatform.backends.simion.resources import native_resource_path
   from msplatform.backends.simion.source import lua_value
   private=Path(__file__).resolve().parents[2]/'src/msplatform/backends/simion/resources/model_drive.lua'
-  names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracking.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
+  names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
   resources={name:(private if name=='model_drive.lua' else native_resource_path(name)).read_text(encoding='utf8') for name in names}
   bases={name:dict(grid=dict(frame_id='world',origin_mm=[0,0,0],pitch_mm=[1,1,1],dimensions=[3,3,3]),records={'field_v':{'path':'basis_'+name},'field_valid':{'path':'basis_'+name+'_field_valid'}},ideal_sheet_projection=[]) for name in samples}
   binding=dict(role='generic_linear_scalar_admission',model_identity_sha256=document['model_identity_sha256'],bases=bases,weights={name:item['weights'] for name,item in samples.items()})
   row=dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
   flight=dict(flight=dict(tracking_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),rows=[row],absolute_deadlines_us_by_particle_id={7:8000.},observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
   rendered=render_rf_controls(model,flight,assets={},native_sources=resources,scalar_bindings=binding,slot_domains=[None,'world'])
-  tree=ast.parse((ROOT/'tests/contracts/test_ip_mr_tracking_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
+  tree=ast.parse((ROOT/'tests/contracts/test_ip_mr_tracing_program.py').read_text(encoding='utf8'));prefix=next(ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets)).replace('BG_INDEX','2')
   edges=[document['drive']['ip_schedules'][x]['baseline']['schedule']['capture_end_us'] for x in ('ion_processor','second_ip')];self.assertNotEqual(*edges)
   cap=1e6/document['drive']['ip_schedules']['ion_processor']['baseline']['electric']['rf_frequency_hz']/80;epsilon=cap/4
   suffix="\nsegment.initialize_run();segment.initialize();local values=rf_consumer.evaluate_at(1505);local a,b={},{};for _,r in ipairs(values) do if r.instance_id=='ion_processor' then a[r.electrode_group_id]=r.voltage_v else b[r.electrode_group_id]=r.voltage_v end end;local diff=false;for k,v in pairs(a) do if v~=b[k] then diff=true end end;assert(diff);"

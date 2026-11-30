@@ -31,7 +31,7 @@ class NeutralSampledIobTests(unittest.TestCase):
     .replace(" local row=spec.instances[1]\n local path=mode:match('^verify')and row.path or spec.bootstrap_paths[1]", " for i,row in ipairs(spec.instances) do\n local path=mode:match('^verify')and row.path or spec.bootstrap_paths[i]")
     .replace(' slots[1]=item\nend'," if failure=='foreign_path' and i==3 then item.pa.path=item.pa.path..'.foreign' end\n slots[i]=item\n end\nend")
     .replace("arg={arg[1],mode,arg[5]}","local resources=arg[5];arg={arg[1],mode,arg[4]}")
-    .replace("arg[3]..'/build_tracking_iob.lua'", "resources..'/build_tracking_iob.lua'")
+    .replace("arg[3]..'/build_tracing_iob.lua'", "resources..'/build_tracing_iob.lua'")
     .replace("arg[3]..'/build_model_iob.lua'", "resources..'/build_model_iob.lua'")
     .replace("arg[3]..'/iob_core.lua'", "resources..'/iob_core.lua'"))
    # Model a readable file whose end-position query overflows native Lua's offset.
@@ -67,9 +67,9 @@ end
    out.with_suffix('.lua').write_text('-- inert Program',encoding='utf8')
    out.with_suffix('.fly2').write_text('particles{coordinates=0,}',encoding='utf8')
    binding=root/'binding.json';binding.write_text('{}',encoding='utf8')
-   tracking=copy.deepcopy(spec);tracking.update(role='neutral_sampled_tracking_iob',field_representation='neutral_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[])
+   tracing=copy.deepcopy(spec);tracing.update(role='neutral_sampled_tracking_iob',field_representation='neutral_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[])
    for mode in ('build','verify'):
-    p=run(mode,tracking);self.assertEqual(p.returncode,0,p.stderr)
-   swapped=copy.deepcopy(tracking);swapped['instances'][1]['priority_number']=1
+    p=run(mode,tracing);self.assertEqual(p.returncode,0,p.stderr)
+   swapped=copy.deepcopy(tracing);swapped['instances'][1]['priority_number']=1
    p=run('verify',swapped);self.assertNotEqual(p.returncode,0);self.assertIn('actual slot order differs',p.stderr)
-   binding.unlink();p=run('verify',tracking);self.assertNotEqual(p.returncode,0);self.assertIn('scalar binding missing',p.stderr)
+   binding.unlink();p=run('verify',tracing);self.assertNotEqual(p.returncode,0);self.assertIn('scalar binding missing',p.stderr)

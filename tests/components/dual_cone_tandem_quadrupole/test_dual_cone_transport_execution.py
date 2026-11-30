@@ -228,7 +228,7 @@ dofile(%s)
                     self.assertTrue((root / "surface.csv").read_text().strip())
 
 
-class TrackingBoundaryTests(unittest.TestCase):
+class TracingBoundaryTests(unittest.TestCase):
     def test_fly_requires_closed_writer_completion_and_full_census(self):
         from msplatform.backends.simion.dual_cone_transport_execution import track_transport
         from tests.simion.test_analyze_terminal_plane import HEADER
@@ -489,7 +489,7 @@ class ManagedTransportTests(unittest.TestCase):
                         )
                         self.assertEqual(len(row["guards"]), 11)
                         stdout = "INDEPENDENT_RF_FIELDS_READBACK=PASS\n"
-                    elif "build_tracking_iob.lua" in " ".join(args):
+                    elif "build_tracing_iob.lua" in " ".join(args):
                         self.assertEqual(
                             kwargs["environment"]["DUAL_CONE_SIMION_RUN_CONFIG_LUA"], str(solver / "run_config.lua")
                         )
@@ -499,7 +499,7 @@ class ManagedTransportTests(unittest.TestCase):
                             from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_iob import HARNESS
 
                             index = next(
-                                i for i, value in enumerate(args) if str(value).endswith("build_tracking_iob.lua")
+                                i for i, value in enumerate(args) if str(value).endswith("build_tracing_iob.lua")
                             )
                             specification, mode, path_helper = args[index + 1 : index + 4]
                             code = HARNESS[: HARNESS.index("arg={arg[1],mode,arg[5]}")]

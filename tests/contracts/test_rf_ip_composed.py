@@ -7,16 +7,16 @@ import unittest
 from pathlib import Path
 
 from tests.contracts import test_joint_ip_model as joint_ip_fixture
-from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+from tests.contracts.test_simion_rf_tracing import rf_tracing_case
 from tests.contracts.test_simion_native_plans import LUA
 from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 from msplatform.assembly.factory import assemble
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSICS
-from msplatform.backends.simion.rf_tracking_execution import prepare_rf_ip_hs1
-from msplatform.backends.simion.rf_tracking_program import render_rf_controls
-from msplatform.backends.simion.tracking_execution import plan_tracking_execution
-from msplatform.backends.simion.tracking_units import tracking_applicability
+from msplatform.backends.simion.rf_tracing_execution import prepare_rf_ip_hs1
+from msplatform.backends.simion.rf_tracing_program import render_rf_controls
+from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+from msplatform.backends.simion.tracing_units import tracing_applicability
 from msplatform.backends.simion.resources import native_resource_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.contracts.gas import BoxDomain
@@ -40,7 +40,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
         bounds['parent_domain']['pa_bounds_mm']['x_max'] += 5
         compiled = operations.compile_geometry(assembly, numerics=bounds)
         model = compile_prepared_model(compiled, compiled.components_resolved, drive=fixture.drive, physics=RF_IP_PHYSICS)
-        _, _, packet, clocks, propagation, numerics = rf_tracking_case()
+        _, _, packet, clocks, propagation, numerics = rf_tracing_case()
         first=packet['rows'][0]
         packet['realization']['spec']['species']=dict(species_kind='ion',mass_amu=first['mass_amu'],charge_state=first['charge_state'])
         from msplatform.contracts.particle_physics import kinetic_energy_ev
@@ -64,27 +64,27 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
             root=Path(directory).resolve(); vendor=root/'original.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf-8')
             request=dict(bath_domain=bath,outer_domain=box((-200,-40,-40),(300,40,40)),vendor_record=file_record(vendor),numerics=dict(seed=40,hs1_steps_per_mfp=20),environment_record=environment_record(root,pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3]),environment_instance_id='ion_processor')
             prepared=prepare_rf_ip_hs1(model,request)
-            plan=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
+            plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
                 observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
             self.assertEqual(plan['hs1_identity'],prepared['identity']); self.assertEqual(plan['flight']['tracking_kind'],'rf_ip')
             public_propagation=dict(propagation,publication_contract='original_birth_si_v1')
-            public_plan=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
+            public_plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
                 observations=dict(plane_observations=[],observation_times_us=[1.75]),numerics=numerics,hs1_request=request)
             self.assertTrue(public_plan['flight']['original_birth_si'])
-            self.assertNotEqual(tracking_applicability(plan),tracking_applicability(public_plan))
+            self.assertNotEqual(tracing_applicability(plan),tracing_applicability(public_plan))
             self.assertEqual(public_plan['hs1_identity'],prepared['identity'])
             with self.assertRaisesRegex(ValueError,'empty plane'):
-                plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
+                plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
                     observations=dict(plane_observations=[{'observation_id':'unbound'}]),numerics=numerics,hs1_request=request)
             with self.assertRaisesRegex(ValueError,'continuous original-birth'):
-                plan_tracking_execution(model,particles=packet,clock_records=clocks,
+                plan_tracing_execution(model,particles=packet,clock_records=clocks,
                     propagation=dict(public_propagation,scope='state_relaunch'),
                     observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
             with self.assertRaisesRegex(ValueError,'sequential'):
-                plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
+                plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
                     observations=dict(plane_observations=[]),numerics={k:v for k,v in numerics.items() if k!='grouped'},hs1_request=request)
-            identity=tracking_applicability(plan);changed=copy.deepcopy(plan);changed['hs1_identity']['numerics']['seed']+=1
-            self.assertNotEqual(identity,tracking_applicability(changed))
+            identity=tracing_applicability(plan);changed=copy.deepcopy(plan);changed['hs1_identity']['numerics']['seed']+=1
+            self.assertNotEqual(identity,tracing_applicability(changed))
             files={}
             for key in ('bath_runtime','outer_runtime','vendor_adapted'):
                 files[key]=root/(key+'.lua');files[key].write_text(prepared[key],encoding='utf-8')
@@ -124,7 +124,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             self.assertEqual(callback_result.returncode,0,callback_result.stderr)
             self.assertIn('ACTUAL_PROGRAM_PLACED_GAS=PASS',callback_result.stdout)
             self.assertIn('"grouped":0',callback_result.stdout)
-            for name in ('rf_ip_gas_selection.lua','rf_ip_tracking_hs1.lua'):
+            for name in ('rf_ip_gas_selection.lua','rf_ip_tracing_hs1.lua'):
                 self.assertTrue(native_resource_path(name).is_file())
             script=root/'sample.lua';script.write_text('local b=assert(loadfile('+lua_value(str(files['bath_runtime']))+'))()\n'
                 +'local o=assert(loadfile('+lua_value(str(files['outer_runtime']))+'))()\n'
@@ -148,8 +148,8 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         from types import SimpleNamespace
         from unittest.mock import patch
         from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
-        from msplatform.backends.simion.tracking_collection import collect_tracking_logs
-        from msplatform.backends.simion.tracking_execution import _publish_split_particle_data
+        from msplatform.backends.simion.tracing_collection import collect_tracing_logs
+        from msplatform.backends.simion.tracing_execution import _publish_split_particle_data
         from msplatform.results.particle_data import read_particle_data
         controls=render_rf_controls(model,plan,assets={},native_sources={})
         self.assertIn('local rf_committed_observations=true',controls['program'])
@@ -168,7 +168,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         log=root/'public_rf_ip.log';log.write_text(child.stdout,encoding='utf-8')
         metadata=copy.deepcopy(controls['build_metadata']);metadata['terminal_evidence']=dict(schema_version=1,native_run='public-fixture')
         batch=dict(source_row_range=[1,2],expected_particle_ids=[7,91],build_metadata=metadata)
-        collection=collect_tracking_logs([log],source_rows={row['particle_id']:row for row in plan['rows']},
+        collection=collect_tracing_logs([log],source_rows={row['particle_id']:row for row in plan['rows']},
             source_provenance=plan['source_provenance'],flight=plan['flight'],batches=[batch])
         self.assertTrue(collection['observation_complete'])
         self.assertEqual([(row['particle_id'],row['instrument_time_us']) for row in collection['native_shared_states']],[(7,1.75),(91,1.75)])
@@ -177,7 +177,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         output=root/'public_si';output.mkdir()
         session=SimpleNamespace(result_dir=output,context=SimpleNamespace(tools={'simion':str(binary)}),
             declare_file=lambda path,role:path,canonical_path=lambda path:path)
-        with patch('msplatform.backends.simion.tracking_execution.windows_binary_version',return_value='inert-fixture'):
+        with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert-fixture'):
             _publish_split_particle_data(session,plan,collection,dict(native_frame_id=model.document['native_frame_id']),
                 model.document,identity,{})
         data=read_particle_data(output/'particle_data')
@@ -188,15 +188,15 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         self.assertTrue(all(row['physical_outcome']=='unknown' for row in data['terminal_states']))
 
     def _g13_rendered_samples(self, root, model, packet, clocks, propagation, numerics, request, base_plan, stub, re):
-        from msplatform.backends.simion.tracking_units import partition_tracking_units, slice_tracking_plan
-        from msplatform.backends.simion.rf_tracking_collection import collect_rf_tracking_logs
-        unit_plan=copy.deepcopy(base_plan);unit_plan.update(partition_tracking_units(unit_plan,unit_size=1))
-        reversed_units=[slice_tracking_plan(unit_plan,unit) for unit in reversed(unit_plan['units'])]
+        from msplatform.backends.simion.tracing_units import partition_tracing_units, slice_tracing_plan
+        from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
+        unit_plan=copy.deepcopy(base_plan);unit_plan.update(partition_tracing_units(unit_plan,unit_size=1))
+        reversed_units=[slice_tracing_plan(unit_plan,unit) for unit in reversed(unit_plan['units'])]
         self.assertEqual([[row['particle_id'] for row in part['rows']] for part in reversed_units],[[91],[7]])
         self.assertEqual([part['source_provenance']['mother_particle_ids'] for part in reversed_units],[[7,91],[7,91]])
         plane=dict(schema_version=1,observation_id='rf_exit',source_instance_id='multipole',port_id='mechanical_exit',max_records=1)
         observations=dict(plane_observations=[plane],observation_times_us=[1.5,2.5])
-        sampled=plan_tracking_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
+        sampled=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
             observations=observations,numerics=numerics,hs1_request=request)
         sampled['hs1']=copy.deepcopy(base_plan['hs1'])
         controls=render_rf_controls(model,sampled,assets={},native_sources={})
@@ -218,7 +218,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         process=subprocess.run([str(LUA),str(script)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
         self.assertEqual(process.returncode,0,process.stderr)
         log=root/'g13.log';log.write_text(process.stdout,encoding='utf-8')
-        result=collect_rf_tracking_logs([log],source_rows={row['particle_id']:row for row in sampled['rows']},
+        result=collect_rf_tracing_logs([log],source_rows={row['particle_id']:row for row in sampled['rows']},
             source_provenance=sampled['source_provenance'],flight=sampled['flight'],
             batches=[dict(source_row_range=[1,2],expected_particle_ids=[7,91],build_metadata=controls['build_metadata'])])
         self.assertEqual([(row['particle_id'],row['instrument_time_us']) for row in result['native_shared_states']],[(7,1.5),(7,2.5),(91,1.5)])
@@ -305,8 +305,8 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             missing = isolated_package/'resources/rf_ip_gas_selection.lua'
             self.assertFalse(missing.exists())
             self.assertTrue((original_package/'resources/rf_ip_gas_selection.lua').is_file())
-            self.assertEqual((isolated_package/'resources/rf_ip_tracking_hs1.lua').read_bytes(),
-                             (original_package/'resources/rf_ip_tracking_hs1.lua').read_bytes())
+            self.assertEqual((isolated_package/'resources/rf_ip_tracing_hs1.lua').read_bytes(),
+                             (original_package/'resources/rf_ip_tracing_hs1.lua').read_bytes())
             before_missing = len(observed)
             with standalone_native_store(store, task_key='rf-ip-inert-tracking-missing-resource', budget=512*1024**2) as refused:
                 with patch.object(simion_resources, 'files', return_value=isolated_package):

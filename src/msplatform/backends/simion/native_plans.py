@@ -223,7 +223,7 @@ def plan_split_scalar_world_build(projection: Mapping[str, Any], *, run_director
         tuple(path for row in operations for path in row["outputs"]))
 
 
-def plan_split_scalar_world_tracking(projection: Mapping[str, Any], *, world_iob_record: Mapping[str, Any],
+def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_record: Mapping[str, Any],
                                      program: str, native_source_rows: list[dict], run_directory: Path,
                                      native_path_resource: Path, canonical_run_directory: Path | None = None) -> NativeStagePlan:
     """Plan a source-bearing copy of the verified five-slot world workbench."""
@@ -258,7 +258,7 @@ def plan_split_scalar_world_tracking(projection: Mapping[str, Any], *, world_iob
         world_source_iob=dict(world_iob_record),
         bootstrap_paths=[str(structural_seed.parent / f"iob_seed_placeholder_{index:02d}.pa0") for index in range(1,6)])) + "\n",
         str(output.with_suffix(".lua")): program, str(output.with_suffix(".fly2")): render_restart_fly2(native_source_rows)}
-    wrapper = native_resource_path("build_tracking_iob.lua")
+    wrapper = native_resource_path("build_tracing_iob.lua")
     operations = tuple(_operation(name, "prepare", ["lua",str(wrapper),str(spec),mode,str(path_resource)],
         [str(output)] if mode == "build" else [], marker)
         for name, mode, marker in (("build_tracking_iob", "build", "SPLIT_SCALAR_WORLD_TRACKING=PASS"),

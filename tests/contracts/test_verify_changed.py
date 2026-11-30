@@ -30,11 +30,11 @@ FROZEN_INPUT_CONTRACT_TESTS = {
         "test_execution_module_sources.py", "test_dual_cone_iob.py",
         "test_canonical_rf_free_assembly.py",
         "test_generic_dynamic_model.py", "test_generic_scalar_binding.py",
-        "test_generic_scalar_derived_tracking_managed.py", "test_generic_scalar_managed.py",
-        "test_generic_scalar_tracking_managed.py", "test_generic_scalar_tracking_recovery.py",
-        "test_generic_scalar_tracking_renamed.py", "test_neutral_sampled_iob.py",
+        "test_generic_scalar_derived_tracing_managed.py", "test_generic_scalar_managed.py",
+        "test_generic_scalar_tracing_managed.py", "test_generic_scalar_tracing_recovery.py",
+        "test_generic_scalar_tracing_renamed.py", "test_neutral_sampled_iob.py",
         "test_neutral_sampled_renamed_managed.py", "test_scalar_pa_reinit.py",
-        "test_carrier_rf_pulse_scalar_binding.py", "test_simion_tracking_units.py", "test_static_world_model.py",
+        "test_carrier_rf_pulse_scalar_binding.py", "test_simion_tracing_units.py", "test_static_world_model.py",
     )
 } - {"tests/contracts/test_dual_cone_iob.py"} | {
     "tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py",
@@ -52,10 +52,10 @@ class ChangedGateContractTests(unittest.TestCase):
         required = {
             'tests.contracts.test_carrier_rf_pulse_scalar_refinement',
             'tests.contracts.test_ip_mr_scalar_windows',
-            'tests.contracts.test_ip_mr_tracking_program',
+            'tests.contracts.test_ip_mr_tracing_program',
         }
         for name in ('scalar_sample_binding', 'carrier_rf_pulse_scalar_binding', 'ip_mr_scalar_binding',
-                     'tracking_program', 'rf_tracking_program', 'tracking_execution', 'operations'):
+                     'tracing_program', 'rf_tracing_program', 'tracing_execution', 'operations'):
             with self.subTest(path=name):
                 request, _ = self.plan('-ChangedPath', 'src/msplatform/backends/simion/' + name + '.py')
                 modules = [value.removesuffix('.py').replace('/', '.')
@@ -207,8 +207,8 @@ class ChangedGateContractTests(unittest.TestCase):
                    for value in row['command']['arguments'][2:]}
         self.assertTrue({
             'tests.contracts.test_release_authoring', 'tests.contracts.test_platform_api',
-            'tests.contracts.test_simion_tracking_execution',
-            'tests.contracts.test_simion_tracking_units',
+            'tests.contracts.test_simion_tracing_execution',
+            'tests.contracts.test_simion_tracing_units',
         } <= modules)
     def test_installed_tof_design_preserves_full_owner_and_host_entry_consumers(self):
         prefix = "src/msplatform/workflows/oa_tof_design/"
@@ -1396,7 +1396,7 @@ exit 0
             self.assertIn("rf_multipole_generated_publications", selected_stages)
 
 
-    def test_tracking_backend_dependency_uses_actual_selected_consumers_without_duplicates(self):
+    def test_tracing_backend_dependency_uses_actual_selected_consumers_without_duplicates(self):
         source = 'src/msplatform/backends/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
         roots = ('tests/assembly', 'tests/workflows', 'tests/execution')
@@ -1410,8 +1410,8 @@ exit 0
         source_expected = expected | {'tests.assembly.rf_oa_compiler.test_rf_oa_compiler'}
         cases = [(('-ChangedPath', source), source_expected)]
         for parent, name in (
-                ('src/msplatform/backends/simion/', 'tracking_execution.py'),
-                ('src/msplatform/backends/simion/', 'tracking_collection.py'),
+                ('src/msplatform/backends/simion/', 'tracing_execution.py'),
+                ('src/msplatform/backends/simion/', 'tracing_collection.py'),
                 ('src/msplatform/contracts/schemas/', 'component_geometry_interface.schema.json')):
             cases.append((('-ChangedPath', parent + name), full if name.endswith('.schema.json') else expected))
         path = 'tests/assembly/oa_mr_execute/test_oa_mr_execute.py'
@@ -1454,7 +1454,7 @@ exit 0
         source = 'src/msplatform/backends/simion/native_plans.py'
         route = next(row for row in self.routes if row['stage'] == 'instrument_assembly')
         dependency = next(row for row in route['test_selection']['dependencies']
-                          if any(match.get('reason') == 'current_tracking_backend_changed'
+                          if any(match.get('reason') == 'current_tracing_backend_changed'
                                  for match in row['matches']))
         expected = set(dependency['modules'])
         expected.add('tests/assembly/rf_oa_compiler/test_rf_oa_compiler.py')
@@ -1499,19 +1499,19 @@ $result|ConvertTo-Json -Compress
                      "tools/repository/verify_integration.ps1",
                      "src/msplatform/execution/resources/dependencies.ps1",
                      "src/msplatform/workflows/native_tracing.py",
-                     "src/msplatform/backends/simion/tracking_collection.py"):
+                     "src/msplatform/backends/simion/tracing_collection.py"):
             with self.subTest(path=path):
                 expected = {"instrument_assembly"}
                 if path in {
                     "src/msplatform/workflows/config/runtime_dependencies.json",
                     "src/msplatform/workflows/native_tracing.py",
-                    "src/msplatform/backends/simion/tracking_collection.py",
+                    "src/msplatform/backends/simion/tracing_collection.py",
                 }:
                     expected.add("machine_contracts")
                 elif path == "src/msplatform/execution/resources/dependencies.ps1":
                     expected.update(("machine_contracts", "host_resource_adapter_tests",
                                      "host_resource_scheduler_tests"))
-                if path == "src/msplatform/backends/simion/tracking_collection.py":
+                if path == "src/msplatform/backends/simion/tracing_collection.py":
                     expected.update(("simion_backend", "single_reflection_oa_tof_mass_analyzer_static",
                         "rf_multipole_domain_tests", "rf_multipole_generated_publications",
                         "rf_multipole_quadrupole_static", "rf_multipole_hexapole_static",
@@ -2517,9 +2517,9 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
 
     def test_continuous_rf_ip_public_changed_plan_selects_actual_consumers(self):
         required = {'test_rf_ip_' + name for name in
-                    ('composed', 'gas_selection', 'tracking_iob', 'tracking_plan', 'tracking_program')}
+                    ('composed', 'gas_selection', 'tracing_iob', 'tracing_plan', 'tracing_program')}
         for path in ('src/msplatform/backends/simion/operations.py',
-                     'src/msplatform/backends/simion/resources/rf_ip_tracking_hs1.lua',
+                     'src/msplatform/backends/simion/resources/rf_ip_tracing_hs1.lua',
                      'src/msplatform/components/ion_processor/gas_regions.py'):
             with self.subTest(path=path):
                 request, _ = self.plan('-ChangedPath', path)

@@ -1619,11 +1619,11 @@
                 "reason": "retired_rf_ip_entry_deleted"
               },
               {
-                "exact": "src/msplatform/backends/simion/tracking_execution.py",
+                "exact": "src/msplatform/backends/simion/tracing_execution.py",
                 "reason": "birth_admission_changed"
               },
               {
-                "regex": "^src/msplatform/(?:workflows/native_tracing|recipes/native|backends/simion/rf_tracking_execution)\\.py$",
+                "regex": "^src/msplatform/(?:workflows/native_tracing|recipes/native|backends/simion/rf_tracing_execution)\\.py$",
                 "reason": "public_rf_ip_dispatch_changed"
               },
               {
@@ -1638,8 +1638,8 @@
               "tests/contracts/test_public_rf_ip_field_reference.py",
               "tests/contracts/test_public_rf_ip_store.py",
               "tests/contracts/test_public_hs1_authority.py",
-              "tests/contracts/test_tracking_execution_controls.py",
-              "tests/contracts/test_tracking_recovery_protection.py"
+              "tests/contracts/test_tracing_execution_controls.py",
+              "tests/contracts/test_tracing_recovery_protection.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1719,14 +1719,14 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:scalar_sample_binding|carrier_rf_pulse_scalar_binding|ip_mr_scalar_binding|tracking_program|rf_tracking_program|tracking_execution|operations)\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:scalar_sample_binding|carrier_rf_pulse_scalar_binding|ip_mr_scalar_binding|tracing_program|rf_tracing_program|tracing_execution|operations)\\.py$",
                 "reason": "scalar_refinement_consumer_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_carrier_rf_pulse_scalar_refinement.py",
               "tests/contracts/test_ip_mr_scalar_windows.py",
-              "tests/contracts/test_ip_mr_tracking_program.py"
+              "tests/contracts/test_ip_mr_tracing_program.py"
             ],
             "dependency_profile": "locked"
           },
@@ -1786,8 +1786,8 @@
               "tests/contracts/test_simion_field_worker.py",
               "tests/contracts/test_simion_field_transport.py",
               "tests/contracts/test_simion_field_guards.py",
-              "tests/contracts/test_simion_tracking_execution.py",
-              "tests/contracts/test_simion_tracking_units.py",
+              "tests/contracts/test_simion_tracing_execution.py",
+              "tests/contracts/test_simion_tracing_units.py",
               "tests/contracts/test_simion_trajectory_analysis.py",
               "tests/contracts/test_simion_trajectory_comparison.py",
               "tests/contracts/test_native_io.py"
@@ -2031,7 +2031,7 @@
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/build_tracking_iob.lua",
+                "exact": "src/msplatform/backends/simion/resources/build_tracing_iob.lua",
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
@@ -2105,21 +2105,21 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:rf_tracking_(?:execution|program|collection)|tracking_(?:execution|collection|units)|operations)\\.py$",
-                "reason": "independent_oa_tracking_changed"
+                "regex": "^src/msplatform/backends/simion/(?:rf_tracing_(?:execution|program|collection)|tracing_(?:execution|collection|units)|operations)\\.py$",
+                "reason": "independent_oa_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracking_iob|model_drive|pulse_timing_hook|voltage_waveforms|rf_tracking)\\.lua$",
-                "reason": "independent_oa_tracking_resources_changed"
+                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracing_iob|model_drive|pulse_timing_hook|voltage_waveforms|rf_tracing)\\.lua$",
+                "reason": "independent_oa_tracing_resources_changed"
               },
               {
-                "exact": "tests/contracts/test_simion_rf_tracking.py",
-                "reason": "shared_tracking_protocol_fixture_changed"
+                "exact": "tests/contracts/test_simion_rf_tracing.py",
+                "reason": "shared_tracing_protocol_fixture_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_oa_tracking.py",
-              "tests/contracts/test_simion_rf_tracking.py"
+              "tests/contracts/test_oa_tracing.py",
+              "tests/contracts/test_simion_rf_tracing.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2181,29 +2181,29 @@
             "matches": [
               {
                 "exact": "src/msplatform/particle_release/authoring.py",
-                "reason": "recorded_birth_tracking_consumer_changed"
+                "reason": "recorded_birth_tracing_consumer_changed"
               },
               {
                 "exact": "src/msplatform/particle_release/__init__.py",
-                "reason": "recorded_birth_tracking_consumer_changed"
+                "reason": "recorded_birth_tracing_consumer_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_release_authoring.py",
               "tests/contracts/test_platform_api.py",
-              "tests/contracts/test_simion_tracking_execution.py",
-              "tests/contracts/test_simion_tracking_units.py"
+              "tests/contracts/test_simion_tracing_execution.py",
+              "tests/contracts/test_simion_tracing_units.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:operations|resources|rf_tracking_(?:execution|program|collection)|tracking_(?:execution|collection|units))\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:operations|resources|rf_tracing_(?:execution|program|collection)|tracing_(?:execution|collection|units))\\.py$",
                 "reason": "continuous_rf_ip_hs1_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracking_iob|model_drive|native_drive|rf_tracking|collision_hs1_gas|rf_ip_gas_selection|rf_ip_tracking_hs1|voltage_waveforms)\\.lua$",
+                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracing_iob|model_drive|native_drive|rf_tracing|collision_hs1_gas|rf_ip_gas_selection|rf_ip_tracing_hs1|voltage_waveforms)\\.lua$",
                 "reason": "continuous_rf_ip_hs1_resources_changed"
               },
               {
@@ -2214,16 +2214,16 @@
             "modules": [
               "tests/contracts/test_rf_ip_composed.py",
               "tests/contracts/test_rf_ip_gas_selection.py",
-              "tests/contracts/test_rf_ip_tracking_iob.py",
-              "tests/contracts/test_rf_ip_tracking_plan.py",
-              "tests/contracts/test_rf_ip_tracking_program.py"
+              "tests/contracts/test_rf_ip_tracing_iob.py",
+              "tests/contracts/test_rf_ip_tracing_plan.py",
+              "tests/contracts/test_rf_ip_tracing_program.py"
             ],
             "dependency_profile": "locked"
           },
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:carrier_rf_pulse_scalar_binding|operations|tracking_(?:execution|units|program|field_observation))\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:carrier_rf_pulse_scalar_binding|operations|tracing_(?:execution|units|program|field_observation))\\.py$",
                 "reason": "carrier_rf_pulse_scalar_actual_consumer_changed"
               },
               {
@@ -2239,7 +2239,7 @@
               "tests/contracts/test_carrier_rf_pulse_scalar_binding.py",
               "tests/contracts/test_carrier_rf_pulse_scalar_runtime.py",
               "tests/contracts/test_carrier_rf_pulse_scalar_sheets.py",
-              "tests/contracts/test_carrier_rf_pulse_scalar_tracking.py",
+              "tests/contracts/test_carrier_rf_pulse_scalar_tracing.py",
               "tests/contracts/test_sfi_recorded_birth_entry.py",
               "tests/contracts/test_public_recorded_birth.py"
             ],
@@ -2260,11 +2260,11 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:assembly_geometry|ip_geometry|model|model_execution|native_plans|generic_scalar_binding|operations|rf_tracking_execution|rf_tracking_program|tracking_execution|tracking_units|collision_hs1)\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:assembly_geometry|ip_geometry|model|model_execution|native_plans|generic_scalar_binding|operations|rf_tracing_execution|rf_tracing_program|tracing_execution|tracing_units|collision_hs1)\\.py$",
                 "reason": "neutral_ip_geometry_schedule_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:build_model_iob|native_drive|voltage_waveforms|rf_ip_tracking_hs1|rf_ip_gas_selection|collision_hs1_gas|model_drive|rf_tracking)\\.lua$",
+                "regex": "^src/msplatform/backends/simion/resources/(?:build_model_iob|native_drive|voltage_waveforms|rf_ip_tracing_hs1|rf_ip_gas_selection|collision_hs1_gas|model_drive|rf_tracing)\\.lua$",
                 "reason": "neutral_ip_schedule_runtime_changed"
               },
               {
@@ -2324,12 +2324,12 @@
           {
             "matches": [
               {
-                "regex": "^tests/contracts/(?:test_inert_tracking_grouping\\.py|test_support/generic_scalar_owner_harness\\.py)$",
-                "reason": "inert_tracking_grouping_contract_changed"
+                "regex": "^tests/contracts/(?:test_inert_tracing_grouping\\.py|test_support/generic_scalar_owner_harness\\.py)$",
+                "reason": "inert_tracing_grouping_contract_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_inert_tracking_grouping.py"
+              "tests/contracts/test_inert_tracing_grouping.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2341,7 +2341,7 @@
               },
               {
                 "exact": "src/msplatform/backends/simion/operations.py",
-                "reason": "continuous_tracking_public_operation_changed"
+                "reason": "continuous_tracing_public_operation_changed"
               }
             ],
             "modules": [
@@ -2352,7 +2352,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracking_execution|rf_tracking_program|rf_tracking_collection|tracking_execution|tracking_collection|tracking_units|resources|native_plans|ip_mr_collision_lineage|scalar_sample_binding|native_surface_state|collision_overlay|source|standalone_pa_composition)\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|resources|native_plans|ip_mr_collision_lineage|scalar_sample_binding|native_surface_state|collision_overlay|source|standalone_pa_composition)\\.py$",
                 "reason": "generic_sampled_simion_consumer_changed"
               },
               {
@@ -2360,7 +2360,7 @@
                 "reason": "generic_sampled_source_resolution_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracking|pulse_timing_hook|voltage_waveforms|iob_core|build_tracking_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
+                "regex": "^src/msplatform/backends/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracing|pulse_timing_hook|voltage_waveforms|iob_core|build_tracing_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
                 "reason": "generic_sampled_runtime_changed"
               },
               {
@@ -2380,7 +2380,7 @@
                 "reason": "canonical_rf_assembly_request_changed"
               },
               {
-                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracking|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracking_managed|generic_scalar_tracking_renamed|generic_scalar_tracking_recovery|generic_scalar_derived_tracking_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model|dual_cone_iob)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracking_fixture))\\.py$",
+                "regex": "^tests/contracts/(?:test_(?:canonical_rf_free_assembly|simion_rf_tracing|generic_dynamic_model|generic_scalar_binding|generic_scalar_managed|generic_scalar_tracing_managed|generic_scalar_tracing_renamed|generic_scalar_tracing_recovery|generic_scalar_derived_tracing_managed|neutral_sampled_iob|neutral_sampled_renamed_managed|scalar_pa_reinit|carrier_rf_pulse_scalar_binding|static_world_model|dual_cone_iob)|test_support/(?:canonical_rf_fixture|generic_scalar_owner_harness|carrier_rf_pulse_scalar_owner_fixture|generic_other_provider|generic_scalar_renamed|grouped_tracing_fixture))\\.py$",
                 "reason": "generic_sampled_fixture_or_consumer_changed"
               }
             ],
@@ -2390,12 +2390,12 @@
               "tests/contracts/test_generic_scalar_binding.py",
               "tests/contracts/test_generic_scalar_managed.py",
               "tests/contracts/test_neutral_sampled_renamed_managed.py",
-              "tests/contracts/test_generic_scalar_tracking_managed.py",
-              "tests/contracts/test_generic_scalar_tracking_renamed.py",
-              "tests/contracts/test_generic_scalar_tracking_recovery.py",
+              "tests/contracts/test_generic_scalar_tracing_managed.py",
+              "tests/contracts/test_generic_scalar_tracing_renamed.py",
+              "tests/contracts/test_generic_scalar_tracing_recovery.py",
               "tests/contracts/test_scalar_pa_reinit.py",
-              "tests/contracts/test_simion_tracking_units.py",
-              "tests/contracts/test_generic_scalar_derived_tracking_managed.py",
+              "tests/contracts/test_simion_tracing_units.py",
+              "tests/contracts/test_generic_scalar_derived_tracing_managed.py",
               "tests/contracts/test_neutral_sampled_iob.py",
               "tests/contracts/test_carrier_rf_pulse_scalar_binding.py",
               "tests/contracts/test_static_world_model.py",
@@ -2406,12 +2406,12 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:ip_mr_(?:field_execution|collision_lineage|collision_priority|scalar_binding|tracking_admission)|rf_tracking_execution|field_closure|operations|resources)\\.py$",
+                "regex": "^src/msplatform/backends/simion/(?:ip_mr_(?:field_execution|collision_lineage|collision_priority|scalar_binding|tracing_admission)|rf_tracing_execution|field_closure|operations|resources)\\.py$",
                 "reason": "sampled_ip_mr_field_consumer_changed"
               },
               {
-                "exact": "tests/contracts/test_ip_mr_tracking_surface_inputs.py",
-                "reason": "sampled_ip_mr_surface_tracking_changed"
+                "exact": "tests/contracts/test_ip_mr_tracing_surface_inputs.py",
+                "reason": "sampled_ip_mr_surface_tracing_changed"
               },
               {
                 "regex": "^src/msplatform/backends/simion/resources/(?:raw_collision_pa|create_numerical_background|reopen_numerical_background|iob_core|build_geometry_iob)\\.lua$",
@@ -2423,7 +2423,7 @@
               "tests/contracts/test_ip_mr_sampled_field_execution.py",
               "tests/contracts/test_ip_mr_collision_priority.py",
               "tests/contracts/test_ip_mr_collision_iob.py",
-              "tests/contracts/test_ip_mr_tracking_surface_inputs.py",
+              "tests/contracts/test_ip_mr_tracing_surface_inputs.py",
               "tests/contracts/test_raw_collision_pa.py",
               "tests/contracts/test_numerical_background.py",
               "tests/contracts/test_ip_mr_inert_transport.py"
@@ -2581,17 +2581,17 @@
           "test_generic_dynamic_model": 0.34675,
           "test_generic_registered_collision": 31.271531,
           "test_generic_scalar_binding": 2.189609,
-          "test_generic_scalar_derived_tracking_managed": 206.243136,
+          "test_generic_scalar_derived_tracing_managed": 206.243136,
           "test_generic_scalar_managed": 153.893518,
-          "test_generic_scalar_tracking_managed": 180.295276,
-          "test_generic_scalar_tracking_recovery": 621.503918,
-          "test_generic_scalar_tracking_renamed": 190.911115,
+          "test_generic_scalar_tracing_managed": 180.295276,
+          "test_generic_scalar_tracing_recovery": 621.503918,
+          "test_generic_scalar_tracing_renamed": 190.911115,
           "test_geometry_execution": 1.486279,
           "test_geometry_members": 2.745068,
           "test_handoff": 0.67181,
           "test_host_context_transport": 1.358922,
           "test_immutable_input_process": 79.906717,
-          "test_inert_tracking_grouping": 0.011374,
+          "test_inert_tracing_grouping": 0.011374,
           "test_installed_workspace_retention": 0.009768,
           "test_ip_comsol_projection": 52.514796,
           "test_ip_field_reference": 1.396847,
@@ -2608,15 +2608,15 @@
           "test_ip_mr_priority_program": 101.065886,
           "test_ip_mr_sampled_dispatch": 153.669135,
           "test_ip_mr_sampled_field_execution": 1169.763762,
-          "test_ip_mr_sampled_tracking_iob": 0.917368,
+          "test_ip_mr_sampled_tracing_iob": 0.917368,
           "test_ip_mr_scalar_basis": 131.409371,
           "test_ip_mr_scalar_binding": 234.386153,
           "test_ip_mr_scalar_runtime": 0.043422,
           "test_ip_mr_scalar_windows": 371.145483,
-          "test_ip_mr_tracking_dispatch": 0.004253,
-          "test_ip_mr_tracking_producer_admission": 622.023271,
-          "test_ip_mr_tracking_program": 2.385399,
-          "test_ip_mr_tracking_surface_inputs": 0.017612,
+          "test_ip_mr_tracing_dispatch": 0.004253,
+          "test_ip_mr_tracing_producer_admission": 622.023271,
+          "test_ip_mr_tracing_program": 2.385399,
+          "test_ip_mr_tracing_surface_inputs": 0.017612,
           "test_ip_preparation": 0.611897,
           "test_ip_step_projection": 2.887538,
           "test_joint_geometry_iob": 0.132236,
@@ -2646,7 +2646,7 @@
           "test_oa_fields": 5.345607,
           "test_oa_geometry_compiler": 2.96037,
           "test_oa_mr_model": 1.310355,
-          "test_oa_tracking": 12.543636,
+          "test_oa_tracing": 12.543636,
           "test_offline_scalar_managed": 40.549947,
           "test_open_model_execution": 40.969015,
           "test_owner_action_freeze": 5.713944,
@@ -2663,9 +2663,9 @@
           "test_rf_component_drive": 0.202061,
           "test_rf_ip_composed": 29.232504,
           "test_rf_ip_gas_selection": 0.029391,
-          "test_rf_ip_tracking_iob": 0.042106,
-          "test_rf_ip_tracking_plan": 1.311752,
-          "test_rf_ip_tracking_program": 1.422937,
+          "test_rf_ip_tracing_iob": 0.042106,
+          "test_rf_ip_tracing_plan": 1.311752,
+          "test_rf_ip_tracing_program": 1.422937,
           "test_rf_oa_geometry_iob": 0.070674,
           "test_scalar_pa_fill": 0.165276,
           "test_scalar_pa_payload": 0.032916,
@@ -2676,7 +2676,7 @@
           "test_carrier_rf_pulse_scalar_refinement": 54.983852,
           "test_carrier_rf_pulse_scalar_runtime": 0.012883,
           "test_carrier_rf_pulse_scalar_sheets": 0.103668,
-          "test_carrier_rf_pulse_scalar_tracking": 51.03036,
+          "test_carrier_rf_pulse_scalar_tracing": 51.03036,
           "test_shape_query": 0.509799,
           "test_simion_birth_admission": 0.569099,
           "test_simion_field_guards": 2.376303,
@@ -2690,9 +2690,9 @@
           "test_simion_prepared_model": 1.845202,
           "test_simion_rf_fields": 54.369465,
           "test_simion_rf_prepared_model": 3.800345,
-          "test_simion_rf_tracking": 79.83266,
-          "test_simion_tracking_execution": 20.834632,
-          "test_simion_tracking_units": 198.063039,
+          "test_simion_rf_tracing": 79.83266,
+          "test_simion_tracing_execution": 20.834632,
+          "test_simion_tracing_units": 198.063039,
           "test_simion_trajectory_analysis": 1.084604,
           "test_simion_trajectory_comparison": 0.894463,
           "test_solidworks_application": 0.623919,
@@ -2706,7 +2706,7 @@
           "test_step_probe_culling_kernel": 4.6e-05,
           "test_surface_validator_source": 0.012406,
           "test_terminal_evidence": 0.031578,
-          "test_tracking_field_observation": 0.546296,
+          "test_tracing_field_observation": 0.546296,
           "test_trajectory_analysis": 0.790884
         }
       }
@@ -2884,7 +2884,7 @@
             "modules": [
               "tests/simion/test_native_completion.py",
               "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
-              "tests/contracts/test_simion_tracking_units.py"
+              "tests/contracts/test_simion_tracing_units.py"
             ],
             "dependency_profile": "locked"
           },
@@ -3721,8 +3721,8 @@
                 "reason": "current_public_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/(?:native_plans|tracking_execution|tracking_program|tracking_collection|downstream_fields_worker)\\.py$",
-                "reason": "current_tracking_backend_changed"
+                "regex": "^src/msplatform/backends/simion/(?:native_plans|tracing_execution|tracing_program|tracing_collection|downstream_fields_worker)\\.py$",
+                "reason": "current_tracing_backend_changed"
               }
             ],
             "modules": [
@@ -6551,7 +6551,7 @@
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_tracking_iob.lua",
+          "exact": "src/msplatform/backends/simion/resources/build_tracing_iob.lua",
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {

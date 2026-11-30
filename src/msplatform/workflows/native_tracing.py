@@ -502,7 +502,7 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
     from msplatform.backends.simion.field_execution import plan_fields_execution
     study = recipe["study"]["document"]
     model = compile_simion_model(recipe)
-    from msplatform.backends.simion.tracking_execution import plan_tracking_execution
+    from msplatform.backends.simion.tracing_execution import plan_tracing_execution
     # Admission protects the selected field throughout planning; no native process is started.
     with ExitStack() as stack:
         _guard_compensation_sources(recipe, stack=stack, context=context, artifact_store=artifact_store,
@@ -547,7 +547,7 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
                 author = copy.deepcopy(study["drive"]["pulse"])
                 observations["observation_times_us"] = author["candidate_times_us"]
                 observations["pulse_discovery"] = {"phase": "discovery", "author": author}
-            plan_tracking_execution(model, particles=_particle_document(particles), clock_records=clocks,
+            plan_tracing_execution(model, particles=_particle_document(particles), clock_records=clocks,
                 propagation=propagation, observations=observations, numerics=study["numerics"]["tracing"]["simion"],
                 **({'hs1_request': hs1, 'ip_mr_field_reference': selected_field.reference} if ip_mr else
                    {'hs1_request': hs1} if rf_ip else {}),
@@ -872,8 +872,8 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         recovery = None if tracing_execution is None else tracing_execution.get("recovery_reference")
         if recovery is not None:
             recovery_assets = set()
-            from msplatform.execution.native_source_guard import guard_tracking_recovery
-            stack.enter_context(guard_tracking_recovery(store, recovery,
+            from msplatform.execution.native_source_guard import guard_tracing_recovery
+            stack.enter_context(guard_tracing_recovery(store, recovery,
                 raw_root=context.workspace / "artifacts", asset_ids=recovery_assets))
             required_assets.extend(sorted(recovery_assets))
         if "compensation_provenance.json" in recipe["resource_snapshots"]:
@@ -983,7 +983,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         if focus_authority is not None:
             if len(cohort) != 1:
                 raise ValueError("OA focus requires one original-birth realization")
-            from msplatform.backends.simion.tracking_execution import _birth_states
+            from msplatform.backends.simion.tracing_execution import _birth_states
             focus_model = focus_compiled_model.document
             focus_geometry = dict(focus_model["geometry"]["frontend_geometry"],
                                   native_frame_id=focus_model["native_frame_id"])

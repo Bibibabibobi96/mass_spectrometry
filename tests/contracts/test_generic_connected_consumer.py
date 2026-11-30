@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from tests.contracts import test_generic_scalar_tracking_managed as managed
+from tests.contracts import test_generic_scalar_tracing_managed as managed
 from tests.contracts.test_support import generic_scalar_renamed as fixture
 from msplatform import assembly, components
 from msplatform.backends.simion.operations import compile_geometry
@@ -22,11 +22,11 @@ class ConnectedConsumerTests(unittest.TestCase):
             made.append(case)
             return case
 
-        parent = managed.GenericScalarTrackingManagedTests(methodName="runTest")
+        parent = managed.GenericScalarTracingManagedTests(methodName="runTest")
         self.addCleanup(parent.doCleanups)
         # Replace only the test fixture factory; public production dispatch remains real.
         with patch.object(managed.fixture, "GenericScalarTests", side_effect=make_fixture):
-            parent.test_public_sampled_tracking()
+            parent.test_public_sampled_tracing()
         self.assertEqual(len(made), 1)
         case = made[0]
         recipe = case.assembly.composition_plan["recipe"]

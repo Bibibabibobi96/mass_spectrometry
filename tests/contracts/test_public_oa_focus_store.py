@@ -53,7 +53,7 @@ class PublicOaFocusStoreTests(unittest.TestCase):
             author.write_text(re.sub(r'(?m)^sha256 = "[a-fA-F0-9]{64}"',
                 'sha256 = "'+hashlib.sha256(study_bytes).hexdigest()+'"',text,count=1))
             actual=run_session.run_observed_process
-            with patch('msplatform.backends.simion.tracking_execution.windows_binary_version',return_value='inert'), \
+            with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert'), \
                  patch('msplatform.execution.run_session.run_observed_process',side_effect=partial(run_leaf,actual)) as observed:
                 result=run_recipe(author,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 before=observed.call_count

@@ -220,7 +220,7 @@ def prepare_inert_field(root, model, compiled):
 def make_installed_fixture(root):
     """Create one author-side field producer and explicit child inputs."""
     from tests.contracts.test_joint_ip_model import JointIpModelTests
-    from tests.contracts.test_simion_rf_tracking import rf_tracking_case
+    from tests.contracts.test_simion_rf_tracing import rf_tracing_case
     from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
     from tests.components.ion_processor.test_functional import (
         HS1_SOURCE_FIXTURE,
@@ -236,7 +236,7 @@ def make_installed_fixture(root):
             drive=case.drive,
             physics=RF_IP_PHYSICS,
         )
-        _, _, packet, _, propagation, numerics = rf_tracking_case()
+        _, _, packet, _, propagation, numerics = rf_tracing_case()
         frame = compiled.frontend_geometry["composition_plan"]["components"][
             "multipole"
         ]["local_frame_id"]

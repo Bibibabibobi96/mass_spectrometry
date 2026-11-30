@@ -1,6 +1,6 @@
 """The existing dynamic standalone field-bank protocol projection, without execution."""
 from .field_identity import working_point_member_id
-from .tracking_program import (
+from .tracing_program import (
     STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,
     STANDALONE_DYNAMIC_FIELD_BANK_ROLE,
     STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION,

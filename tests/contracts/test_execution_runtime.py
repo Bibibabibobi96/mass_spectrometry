@@ -106,7 +106,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
             root = Path(directory)
             records = [(f"source{index}", self._record(root, f"source{index}.txt")) for index in range(4)]
             session = self._session(root)
-            with patch.object(run_session, "write_json_atomic", wraps=run_session.write_json_atomic) as writer, \
+            with patch.object(run_session, "write_json_atomic", wraps=run_session.write_json_atomic) as writer,\
                  patch.object(run_session, "verify_record", wraps=run_session.verify_record) as verifier:
                 session.add_inputs(iter(records))
             self.assertEqual(writer.call_count, 1)
@@ -228,7 +228,7 @@ class RunSessionInputBindingTests(unittest.TestCase):
                     visited.append("last-consumed")
                     yield "last", last
 
-                with patch.object(run_session, "verify_record", wraps=run_session.verify_record) as verifier, \
+                with patch.object(run_session, "verify_record", wraps=run_session.verify_record) as verifier,\
                      patch.object(run_session, "write_json_atomic", wraps=run_session.write_json_atomic) as writer:
                     with self.assertRaisesRegex(RuntimeError, "cannot be nested"):
                         session.add_inputs(records())
@@ -471,7 +471,7 @@ Write-Output 'PRIVATE_STATE_ISOLATED'
                 powershell_executable=Path(shutil.which('pwsh')), tools={}, host_state_path=private,
                 policy_path=resource_path('host_resource_policy.json'))
             with patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': 'inherited-explicit-owner',
-                    'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH': str(outer)}), \
+                    'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH': str(outer)}),\
                     patch('msplatform.execution.processes.subprocess.Popen') as launched:
                 with self.assertRaisesRegex(ValueError, 'differs from the inherited lease owner'):
                     run_observed_process(context, executable=Path(sys.executable), arguments=['-V'],
@@ -712,7 +712,7 @@ Write-Output "REJECTED=$count"
             self.assertTrue(raised.exception.observed_process_exit_confirmed)
             self.assertEqual(raised.exception.observed_process_returncode, 7)
             self.assertIn('original-failure', (root/'err.log').read_text(encoding='utf-8'))
-            with patch('msplatform.execution.processes.resource_path', side_effect=FileNotFoundError('required resource missing')), \
+            with patch('msplatform.execution.processes.resource_path', side_effect=FileNotFoundError('required resource missing')),\
                  patch('msplatform.execution.processes.subprocess.Popen') as launch:
                 with self.assertRaisesRegex(FileNotFoundError, 'required resource missing'):
                     run_observed_process(context, executable=Path(sys.executable), arguments=['-V'], **parameters)
@@ -859,8 +859,8 @@ class NormalOwnerTests(unittest.TestCase):
                         role="GATE", stage="software_tests", limits=limits, immutable_input_records=records)
                 arguments = self._arguments(root, action); arguments["expected_operation_ids"] = ["fixture"]
                 arguments["completion_api"] = lambda: native_completion
-                with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
-                     patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()), \
+                with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}),\
+                     patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()),\
                      patch("msplatform.execution.run_session.run_observed_process") as launch:
                     with self.assertRaises(ValueError) as caught:
                         owner.run_managed_stage(context, **arguments)
@@ -885,8 +885,8 @@ class NormalOwnerTests(unittest.TestCase):
                 session.run_process("fixture", executable=Path(sys.executable), arguments=["-V"],
                     role="GATE", stage="software_tests", limits=None)
             arguments = self._arguments(root, action); arguments["expected_operation_ids"] = ["fixture"]
-            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}), \
-                 patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()), \
+            with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}),\
+                 patch("msplatform.execution.capacity_policy.load_capacity_policy", return_value=self._policy()),\
                  patch("msplatform.execution.run_session.run_observed_process",
                        side_effect=ProcessExecutionError("AFTER_BRIDGE_UNKNOWN", receipt)):
                 with self.assertRaisesRegex(ProcessExecutionError, "AFTER_BRIDGE_UNKNOWN"):
@@ -996,7 +996,7 @@ class NormalOwnerTests(unittest.TestCase):
 
     def test_recorded_birth_authority_uses_store_claim_and_preserves_parent(self):
         from msplatform.backends.simion.model_execution import _protected_source
-        from msplatform.backends.simion.tracking_execution import validate_birth_authority
+        from msplatform.backends.simion.tracing_execution import validate_birth_authority
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.execution import owner
         from msplatform.io.manifest_records import file_record
