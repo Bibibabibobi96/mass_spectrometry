@@ -204,21 +204,21 @@ elseif ($RecordedReleaseVerification) {
   Assert-OaTofFormalAssetsReadable -ProjectRoot $projectRoot
   & $python -m msplatform.execution.verify_artifact_layout `
     (Join-Path $workspaceRoot 'artifacts\components') --formal-only --repository-root $repoRoot
-  if ($LASTEXITCODE -ne 0) { throw 'Formal asset-manifest structure gate failed.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Recorded release asset-manifest structure verification failed.' }
   & (Join-Path $repoRoot 'tools\repository\verify_toolchain.ps1')
   if ($LASTEXITCODE -ne 0) { throw 'Toolchain gate failed.' }
 
-  $formalModel = Join-Path $componentArtifactRoot 'formal\comsol\single_reflection_oa_tof_mass_analyzer__model.mph'
-  $formalStamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-  $formalRunId = "${formalStamp}__gate__comsol__recorded-release-sync"
-  $formalRunDir = Join-Path $componentArtifactRoot "runs\$formalRunId"
-  $formalLogDir = Join-Path $formalRunDir 'logs'
-  New-Item -ItemType Directory -Path $formalLogDir -Force | Out-Null
-  $comsolReport = Join-Path $formalLogDir 'comsol_sync_report.txt'
+  $recordedReleaseModel = Join-Path $componentArtifactRoot 'formal\comsol\single_reflection_oa_tof_mass_analyzer__model.mph'
+  $recordedReleaseStamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+  $recordedReleaseRunId = "${recordedReleaseStamp}__gate__comsol__recorded-release-sync"
+  $recordedReleaseRunDir = Join-Path $componentArtifactRoot "runs\$recordedReleaseRunId"
+  $recordedReleaseLogDir = Join-Path $recordedReleaseRunDir 'logs'
+  New-Item -ItemType Directory -Path $recordedReleaseLogDir -Force | Out-Null
+  $comsolReport = Join-Path $recordedReleaseLogDir 'comsol_sync_report.txt'
   $oldModelPath = $env:OATOF_COMSOL_MODEL_PATH
   $oldContractPath = $env:OATOF_CONTRACT_PATH
   try {
-    $env:OATOF_COMSOL_MODEL_PATH = $formalModel
+    $env:OATOF_COMSOL_MODEL_PATH = $recordedReleaseModel
     Remove-Item Env:OATOF_CONTRACT_PATH -ErrorAction SilentlyContinue
     # Standalone orchestration yields to the child lifecycle; inherited grants stay owned by the parent.
     if ($null -ne $hostExecutionLease -and -not $hostExecutionLease.inherited) {
@@ -230,7 +230,7 @@ elseif ($RecordedReleaseVerification) {
     & (Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
       -TaskScript (Join-Path $repoRoot 'src/msplatform/backends/comsol/matlab/verify_oatof_comsol_sync.m') `
       -ReportPath $comsolReport
-    if ($LASTEXITCODE -ne 0) { throw 'Formal COMSOL GUI-equivalent MPH gate failed.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Recorded release COMSOL GUI-equivalent MPH verification failed.' }
     if ($null -eq $hostExecutionLease) {
       $hostExecutionLease = Enter-HostExecutionLease -Role $hostRole -Stage prepare
     }
@@ -241,21 +241,21 @@ elseif ($RecordedReleaseVerification) {
     if ($null -eq $oldContractPath) { Remove-Item Env:OATOF_CONTRACT_PATH -ErrorAction SilentlyContinue }
     else { $env:OATOF_CONTRACT_PATH = $oldContractPath }
   }
-  $formalRunConfig = Join-Path $formalRunDir 'run_config.json'
-  [ordered]@{schema_version=1;run_id=$formalRunId;project='single_reflection_oa_tof_mass_analyzer';mode='comsol_recorded_release_sync';project_root=$projectRoot;inputs=[ordered]@{formal_model=$formalModel}} |
-    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $formalRunConfig -Encoding UTF8
-  $formalSummary = Join-Path $formalRunDir 'summary.json'
+  $recordedReleaseRunConfig = Join-Path $recordedReleaseRunDir 'run_config.json'
+  [ordered]@{schema_version=1;run_id=$recordedReleaseRunId;project='single_reflection_oa_tof_mass_analyzer';mode='comsol_recorded_release_sync';project_root=$projectRoot;inputs=[ordered]@{recorded_release_model=$recordedReleaseModel}} |
+    ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $recordedReleaseRunConfig -Encoding UTF8
+  $recordedReleaseSummary = Join-Path $recordedReleaseRunDir 'summary.json'
   [ordered]@{schema_version=1;role='oa_tof_comsol_recorded_release_sync_summary';status='success'} |
-    ConvertTo-Json | Set-Content -LiteralPath $formalSummary -Encoding UTF8
-  & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $formalRunConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $comsolReport --output $formalSummary
-  if ($LASTEXITCODE -ne 0) { throw 'COMSOL formal gate manifest failed.' }
+    ConvertTo-Json | Set-Content -LiteralPath $recordedReleaseSummary -Encoding UTF8
+  & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $recordedReleaseRunConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $comsolReport --output $recordedReleaseSummary
+  if ($LASTEXITCODE -ne 0) { throw 'Recorded release COMSOL manifest publication failed.' }
 
   & (Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_geometry_contract.ps1') -SimionExe $SimionExe
-  if ($LASTEXITCODE -ne 0) { throw 'Formal runtime/CAD/COMSOL gate failed.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Recorded release runtime/CAD/COMSOL verification failed.' }
 
   & (Join-Path $packageRoot 'workflows/resources/verify_reference_analysis.ps1') `
     -WorkspaceRoot $workspaceRoot -ArtifactRootPath $artifactRootPath -ScienceRoot $projectRoot -PythonExe $python
-  if ($LASTEXITCODE -ne 0) { throw 'Formal Python reference-analysis gate failed.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Recorded release Python analysis consistency check failed.' }
 }
 
 $gateTimer.Stop()
