@@ -678,7 +678,7 @@ Agent 199 按用户追加要求完成SFI／其它旧命名只读审查，确认�
 
 同主题另删除OA focus schema-2新writer的 `loss_particle_count`／semantics旧别名：未到达焦点只由 `not_reached_focus_particle_count` 和原ID表达，不把未确认状态命名为物理损失；原母群分母、传输分数、能量／时钟分析不变。正例与部分命中测试显式断言旧字段缺席，`test_component_focus_analysis` **18/18 PASS（2.556s）**，Ruff／diff PASS，当前PROJECT同步删除兼容别名说明。`d89479d7→WORKTREE` CLOC 2.10 PASS：total／production code -2、tests不变，unclassified=0。现行 `docs/PATHS.md` 同步去除已删除 `New-RunPackage`／`Remove-RunPackageExecutionAlias` 命令及prepared_joint活动消费者描述，改指当前Store／准备入口和 `Remove-ManagedExecutionAlias`；文档StructureOnly **PASS（321 files，0 errors）**，本项docs-only CLOC N/A。
 
-EI当前PROJECT删除Candidate／Formal BLOCKED总表和晋升任务，改列功能粒子、GUI Compute、实际输出数与发布验收的具体缺项；Wehnelt README和正交加速器状态表同样改为具体科学／GUI／CAD／发布边界，不改变任何已完成或未完成事实。再次StructureOnly PASS（321 files，0 errors），docs-only。
+EI当前PROJECT删除Candidate／Formal BLOCKED总表和晋升任务，改列功能粒子、GUI Compute、实际输出数与发布验收的具体缺项；Wehnelt README和正交加速器状态表同样改为具体科学／GUI／CAD／发布边界，不改变任何已完成或未完成事实。`PLOTTING_STANDARDS.md` 的图形等级不再对应旧生命周期，新图归run results或Store具名发布，历史 `formal/results/` 只读，图形合规不推定具体科学声明验收。再次StructureOnly PASS（321 files，0 errors），docs-only。
 
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
