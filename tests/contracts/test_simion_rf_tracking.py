@@ -208,7 +208,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         from tests.contracts.test_simion_rf_fields import model_source,session_for,execute,store_scope
         from msplatform.execution import owner,run_session,capacity_policy
         from msplatform.execution.context import ExecutionContext
-        from msplatform.backends.simion import track
+        from msplatform.backends.simion import trace_particles
         from msplatform.results.artifacts import open_artifact
         from msplatform.storage import ArtifactStore
         with tempfile.TemporaryDirectory() as directory:
@@ -280,7 +280,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 return actual_process(actual_context,**dict(options,executable=Path(sys.executable),arguments=['-I','-c',code],role='GATE',stage='inert_rf_tracking'))
             private=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
-                current=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                current=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 reread=open_artifact(current.reference,expected_kind='trajectory_result')
                 collection=json.loads(reread.data_path('collection').read_text())
                 self.assertEqual(collection['native_calls'],3);self.assertEqual(len(observed),3)
@@ -294,12 +294,12 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual(len(observed),3)  # Read-only analysis launches no supplier.
                 actual_clock=ClockIdentity(**packet['clock']);mother=HandoffMother({r['particle_id']:r for r in collection['original_mother']['mother_records']},collection['original_mother']['mother_fates'])
                 empty=HandoffResult((),(),(7,91),mother,HandoffClock(actual_clock,actual_clock),'time_snapshot')
-                zero=track(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
+                zero=trace_particles(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
                 zero_collection=json.loads(zero.data_path('collection').read_text())
                 self.assertEqual(len(observed),3);self.assertEqual(zero_collection['native_calls'],0)
                 self.assertEqual(zero_collection['original_mother']['mother_records'],collection['original_mother']['mother_records'])
                 remove_bootstrap[0]=True
-                removed=track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                removed=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 open_artifact(removed.reference,expected_kind='trajectory_result')
                 self.assertEqual(len(observed),6)
                 self.assertFalse((removed.manifest_location.parent/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').exists())
@@ -337,10 +337,10 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 wrong = copy.deepcopy(authority)
                 wrong['records']['source']['sha256'] = '0'*64
                 with self.assertRaises(ValueError):
-                    track(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
+                    trace_particles(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
                           numerics=numerics,context=context,birth_source_authority=wrong,artifact_store=store)
                 self.assertEqual(len(observed),6)
-                recorded_run = track(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
+                recorded_run = trace_particles(reference,recorded,propagation=propagation,observations=dict(plane_observations=[]),
                     numerics=numerics,context=context,birth_source_authority=authority,artifact_store=store)
                 self.assertEqual(len(observed),9)
                 self.assertEqual(recorded_run.data_path('recorded_birth_source').read_bytes(), raw)

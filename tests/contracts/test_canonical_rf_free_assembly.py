@@ -101,12 +101,12 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
                     name=('first','second')[index]
                     for record in (row,packet['mother']['records'][row['particle_id']]):
                         record.update(source_component_id=name,target_component_id=name,frame_id='multipole.cartesian.z_axis.v1',clock_epoch_id=packet['clock']['clock_epoch_id'],position_x_mm=0.,position_y_mm=0.,position_z_mm=10.)
-                trajectory=operations.track(field,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                trajectory=operations.trace_particles(field,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'],2)
                 collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
                 self.assertEqual([x['particle_id'] for x in collection['native_terminals']],[7,91])
                 self.assertEqual(collection['original_mother']['mother_records'],list(packet['mother']['records'].values()))
                 bad=copy.deepcopy(packet);bad['rows'][0]['position_x_mm']=1000.;bad['mother']['records'][7]['position_x_mm']=1000.
                 with self.assertRaisesRegex(ValueError,'(?i)(coverage|domain|outside)'):
-                    operations.track(field,bad,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                    operations.trace_particles(field,bad,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
             self.assertEqual(calls[:5],['geometry_world','build_geometry','verify_geometry','build_model','verify_model'])

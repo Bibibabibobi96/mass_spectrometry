@@ -53,17 +53,17 @@ class NativeToolsCliTests(unittest.TestCase):
         self.assertFalse(hasattr(research, "main"))
         self.assertFalse(hasattr(research, "_build_parser"))
 
-    def test_tracking_controls_use_strict_json_and_reach_public_dispatch(self):
+    def test_tracing_controls_use_strict_json_and_reach_public_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "tracking.json"
+            path = Path(directory) / "tracing.json"
             controls = {"unit_size": 1, "dispatch_profiles": ["small_native"]}
             path.write_text(json.dumps(controls), encoding="utf-8")
             args = ["run", "recipe.toml", "--artifact-root", str(Path(directory) / "store"),
-                    "--tracking-execution", str(path)]
+                    "--tracing-execution", str(path)]
             with patch("msplatform.workflows.tracing.run_recipe", return_value={}) as run, \
                  redirect_stdout(io.StringIO()):
                 self.assertEqual(main(args), 0)
-            self.assertEqual(run.call_args.kwargs["tracking_execution"], controls)
+            self.assertEqual(run.call_args.kwargs["tracing_execution"], controls)
             for invalid in ('{"unit_size":1,"unit_size":2}', '[1]', '{"unit_size":NaN}'):
                 with self.subTest(invalid=invalid):
                     path.write_text(invalid, encoding="utf-8")
@@ -73,6 +73,13 @@ class NativeToolsCliTests(unittest.TestCase):
                             main(args)
                     self.assertEqual(rejected.exception.code, 2)
                     run.assert_not_called()
+            with patch("msplatform.workflows.tracing.run_recipe") as run, \
+                 redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as rejected:
+                    main(["run", "recipe.toml", "--artifact-root", str(Path(directory) / "store"),
+                          "--tracking-execution", str(path)])
+            self.assertEqual(rejected.exception.code, 2)
+            run.assert_not_called()
 
     def test_public_run_keeps_interrupted_execution_unsuccessful(self):
         with patch("msplatform.workflows.tracing.run_recipe", return_value={

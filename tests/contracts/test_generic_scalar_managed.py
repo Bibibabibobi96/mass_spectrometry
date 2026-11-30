@@ -221,7 +221,7 @@ class GenericScalarManagedTests(unittest.TestCase):
                 self.assertEqual(field.metadata['field_representation'],'neutral_sampled_basis_with_collision_geometry')
                 self.assertEqual((field.metadata['refine_calls'],field.metadata['compute_calls'],field.metadata['fly_calls']),(0,0,0))
                 with self.assertRaisesRegex(ValueError, 'static world tracking requires original births'):
-                    operations.track(field,None,propagation={},observations={},numerics={},context=context, artifact_store=store)
+                    operations.trace_particles(field,None,propagation={},observations={},numerics={},context=context, artifact_store=store)
                 sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
                 self.assertEqual(len(field_guards),6)
                 for guarded in field_guards:self.assertTrue(sample_paths <= guarded)

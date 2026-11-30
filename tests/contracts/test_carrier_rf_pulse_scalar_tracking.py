@@ -85,7 +85,7 @@ class CarrierRfPulseScalarTrackingTests(unittest.TestCase):
         selection=dict(geometry_artifact=self.basis_case.geometry_ref,samples=self.basis_case.sample_refs)
         with patch('msplatform.execution.owner.run_managed_stage') as owner:
             with self.assertRaisesRegex(ValueError,'only OA and TOF without RF'):
-                operations.track(source,case.packet,propagation=case.policy,observations=case.observations,
+                operations.trace_particles(source,case.packet,propagation=case.policy,observations=case.observations,
                     numerics=case.numerics,context=session_type().context,scalar_field_basis=selection)
             owner.assert_not_called()
 
@@ -119,7 +119,7 @@ class CarrierRfPulseScalarTrackingTests(unittest.TestCase):
         self.assertEqual(selected_derived.metadata['original_samples_reference'],raw.reference)
         with patch('msplatform.execution.owner.run_managed_stage') as owner:
             with self.assertRaisesRegex(ValueError,'only OA and TOF without RF'):
-                operations.track(source,case.packet,propagation=case.policy,observations=case.observations,
+                operations.trace_particles(source,case.packet,propagation=case.policy,observations=case.observations,
                     numerics=case.numerics,context=session.context,
                     scalar_field_basis=dict(geometry_artifact=self.basis_case.geometry_ref,samples=samples))
             owner.assert_not_called()

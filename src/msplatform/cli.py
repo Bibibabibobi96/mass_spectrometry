@@ -285,8 +285,8 @@ def _build_parser() -> argparse.ArgumentParser:
         run.add_argument("--" + name, type=int)
     run.add_argument("--safety-bytes", type=int, default=0)
     run.add_argument("--reserve-bytes", type=int, default=0)
-    run.add_argument("--tracking-execution", type=Path,
-                     help="explicit JSON engineering controls for supported native tracking")
+    run.add_argument("--tracing-execution", type=Path,
+                     help="explicit JSON engineering controls for supported native tracing")
     for command in (validate, run):
         command.add_argument("--execution-environment", help="explicit native machine deployment JSON")
         command.add_argument("--profile", help="named native engineering profile")
@@ -341,9 +341,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "run":
             from msplatform.workflows.tracing import run_recipe
             controls = {}
-            if args.tracking_execution is not None:
+            if args.tracing_execution is not None:
                 from msplatform.io.strict_json import load_json_object
-                controls["tracking_execution"] = load_json_object(args.tracking_execution)
+                controls["tracing_execution"] = load_json_object(args.tracing_execution)
             output = run_recipe(args.recipe, artifact_root=args.artifact_root,
                                 high_water_bytes=args.high_water_bytes, low_water_bytes=args.low_water_bytes,
                                 safety_bytes=args.safety_bytes, reserve_bytes=args.reserve_bytes,

@@ -190,8 +190,10 @@ Study 必须明确源到器件的刚体变换、原出生母群、驱动、网�
 
 ## 原生追踪的工程执行控制
 
-Python `run_recipe(..., tracking_execution={...})` 可显式提供 `unit_size`、
-`recovery_reference` 和 `dispatch_profiles`；这些是执行与恢复声明，不写入科学 Study。
+Python `run_recipe(..., tracing_execution={...})` 可显式提供 `unit_size`、
+`recovery_reference` 和 `dispatch_profiles`；CLI 对应 `--tracing-execution <json>`。
+旧 `--tracking-execution`、`tracking_execution=` 和 SIMION `track()` 公开名已退出，不能启动新运行。
+这些是执行与恢复声明，不写入科学 Study。
 `recovery_reference` 是明确的历史轨迹 manifest 文件记录，运行时会在来源保护下验证；
 失败或中断 predecessor 的单位索引与所需记录须由封存停止证据保护；短进程 guard 和 RF→IP 公共 Store 惰性部分重放已验证；
 跨资产且缺独立来源保护的输入明确拒绝，商业原生重放未验证；

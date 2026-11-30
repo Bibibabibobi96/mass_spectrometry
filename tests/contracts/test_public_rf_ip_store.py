@@ -162,7 +162,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 fail_unit[0]=True
                 with self.assertRaises(Exception) as failure:
                     run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
-                                      tracking_execution={'unit_size':1,'dispatch_profiles':[]})
+                                      tracing_execution={'unit_size':1,'dispatch_profiles':[]})
                 fail_unit[0]=False
                 new_manifests=set(root.rglob('run_manifest.json'))-prior_manifests
                 failed=[p for p in new_manifests if json.loads(p.read_text(encoding='utf-8-sig')).get('status')=='failed']
@@ -174,7 +174,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 self.assertEqual([row['complete'] for row in index['units']],[True,True,False])
                 before_recovery=len(calls)
                 partitioned=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
-                    tracking_execution={'unit_size':1,'dispatch_profiles':[],
+                    tracing_execution={'unit_size':1,'dispatch_profiles':[],
                                         'recovery_reference':file_record(failed[0],'required_evidence')})
                 self.assertEqual(sum(call==['inert_real_process_group'] for call in calls[before_recovery:]),1)
                 self.assertEqual(group_sizes[-1],1)

@@ -158,7 +158,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             return {path for path in store.root.glob('assets/native_stage/*/*/runs/*__sim__simion__track-*') if path.is_dir()}
         before = tracking_runs()
         def track(recovery=None):
-            return operations.track(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
+            return operations.trace_particles(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
                                     numerics=numerics, context=context, unit_size=1, recovery_reference=recovery,
                                     artifact_store=store)
         with patch.object(RunSession, 'run_process', new=single), patch.object(RunSession, 'run_process_group', new=group), \
@@ -236,7 +236,7 @@ def cold_recovery_child(transport, repo):
     payload['packet']['mother']['records'] = restored
     field = open_artifact(payload['field'], expected_kind='field_bundle')
     try:
-        operations.track(field, payload['packet'], propagation=payload['propagation'],
+        operations.trace_particles(field, payload['packet'], propagation=payload['propagation'],
                          observations=dict(plane_observations=[]), numerics=payload['numerics'],
                          context=context, unit_size=1, artifact_store=ArtifactStore(Path(payload['directory'])/'store'))
     except ContractError as error:

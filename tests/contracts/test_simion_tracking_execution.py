@@ -191,7 +191,7 @@ class TrackingExecutionPlanTests(unittest.TestCase):
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})), \
                  patch('msplatform.execution.owner.run_managed_stage', return_value={'manifest': {}}) as owner, \
                  patch('msplatform.results.artifacts.open_artifact', return_value='published'):
-                self.assertEqual(simion_api.track(fields, packet, propagation=self.policy,
+                self.assertEqual(simion_api.trace_particles(fields, packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, context=session.context,
                     birth_source_authority=authority), 'published')
                 call = owner.call_args.kwargs
@@ -200,7 +200,7 @@ class TrackingExecutionPlanTests(unittest.TestCase):
                 self.assertEqual(call['action'].keywords['birth_source_authority'], authority)
             evidence.write_text('tampered', encoding='utf-8')
             with patch('msplatform.execution.owner.run_managed_stage') as owner, self.assertRaises(AssertionError):
-                simion_api.track(fields, packet, propagation=self.policy, observations=self.observations,
+                simion_api.trace_particles(fields, packet, propagation=self.policy, observations=self.observations,
                     numerics=self.numerics, context=session.context, birth_source_authority=authority)
             owner.assert_not_called()
 
@@ -695,14 +695,14 @@ class PublicObservationTests(unittest.TestCase):
                  patch('msplatform.execution.stage_policy.read_stage_policy', return_value=(stage, {})), \
                  patch('msplatform.execution.owner.run_managed_stage', return_value={'manifest': {}}) as owner, \
                  patch('msplatform.results.artifacts.open_artifact', return_value='published'):
-                result = operations.track(fields, self.case.packet, propagation=self.case.policy,
+                result = operations.trace_particles(fields, self.case.packet, propagation=self.case.policy,
                     observations=self.observations, numerics=self.case.numerics, context=session.context)
                 self.assertEqual(result, 'published')
                 actual = owner.call_args.kwargs
                 self.assertEqual(actual['payload']['observations'], self.observations)
                 self.assertEqual(actual['action'].keywords['observations'], self.observations)
                 plain = copy.deepcopy(self.case.observations)
-                operations.track(fields, self.case.packet, propagation=self.case.policy,
+                operations.trace_particles(fields, self.case.packet, propagation=self.case.policy,
                     observations=plain, numerics=self.case.numerics, context=session.context)
                 self.assertEqual(owner.call_args.kwargs['payload']['observations'], plain)
         self.assertEqual((self.case.packet, self.observations), before)
@@ -720,7 +720,7 @@ class PublicObservationTests(unittest.TestCase):
                 bad['native_field_observation'][key] = value
                 with self.subTest(key=key), patch('msplatform.execution.owner.run_managed_stage') as owner:
                     with self.assertRaises(ValueError):
-                        operations.track(fields, self.case.packet, propagation=self.case.policy,
+                        operations.trace_particles(fields, self.case.packet, propagation=self.case.policy,
                             observations=bad, numerics=self.case.numerics, context=Session().context)
                     owner.assert_not_called()
 

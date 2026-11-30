@@ -261,15 +261,15 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         inert_native = inert_native_leaf(actual_process, observed)
         with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
             with standalone_native_store(store, task_key='rf-ip-inert-tracking', budget=512*1024**2):
-                result=operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                result=operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                     numerics=numerics,context=context,hs1_request=request)
-                reused=operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                reused=operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                     numerics=numerics,context=context,hs1_request=request,recovery_reference=result.reference['manifest'])
                 self.assertEqual(len(observed),3)
                 self.assertEqual(reused.metadata['reused_unit_count'],1)
                 wrong_seed=dict(request,numerics=dict(request['numerics'],seed=request['numerics']['seed']+1))
                 with self.assertRaisesRegex(ValueError,'scientific applicability or partition differs'):
-                    operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                    operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                         numerics=numerics,context=context,hs1_request=wrong_seed,recovery_reference=result.reference['manifest'])
                 self.assertEqual(len(observed),3)
             frozen_bath=result.manifest_location.parent/'inputs/hs1/bath.lua'
@@ -278,7 +278,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
                 frozen_bath.write_bytes(bytes([original_bath[0]^1])+original_bath[1:])
                 with standalone_native_store(store, task_key='rf-ip-inert-tracking-bath-tamper', budget=512*1024**2) as refused:
                     with self.assertRaisesRegex((AssertionError,ValueError),'(SHA-256 changed|immutable input)'):
-                        operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                        operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                             numerics=numerics,context=context,hs1_request=request,recovery_reference=result.reference['manifest'])
                     refused['reported_status']='failed'
             finally:
@@ -289,7 +289,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
                 vendor_path.write_bytes(bytes([vendor_bytes[0]^1])+vendor_bytes[1:])
                 with standalone_native_store(store, task_key='rf-ip-inert-tracking-vendor-tamper', budget=512*1024**2) as refused:
                     with self.assertRaisesRegex(AssertionError,'SHA-256 changed'):
-                        operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                        operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                             numerics=numerics,context=context,hs1_request=request)
                     refused['reported_status']='failed'
             finally:
@@ -311,7 +311,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             with standalone_native_store(store, task_key='rf-ip-inert-tracking-missing-resource', budget=512*1024**2) as refused:
                 with patch.object(simion_resources, 'files', return_value=isolated_package):
                     with self.assertRaisesRegex(FileNotFoundError, 'installed SIMION native resource is missing: rf_ip_gas_selection.lua'):
-                        operations.track(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
+                        operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                             numerics=numerics,context=context,hs1_request=request)
                 refused['reported_status']='failed'
             self.assertEqual(len(observed), before_missing)

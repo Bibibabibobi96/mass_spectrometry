@@ -188,7 +188,7 @@ class StaticWorldManagedTests(unittest.TestCase):
                 packet['clock']={key:document['drive']['clock'][key] for key in ('clock_epoch_id','authority_sha256')}
                 for row in packet['rows']:row['clock_epoch_id']=packet['clock']['clock_epoch_id']
                 for row in packet['mother']['records'].values():row['clock_epoch_id']=packet['clock']['clock_epoch_id']
-                trajectory=operations.track(reused,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                trajectory=operations.trace_particles(reused,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 reopened=open_artifact(trajectory.reference,expected_kind='trajectory_result')
                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])

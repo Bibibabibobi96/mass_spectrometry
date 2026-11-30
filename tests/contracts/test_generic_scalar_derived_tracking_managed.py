@@ -353,7 +353,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                     expected_track_paths.update(*selected_paths.values())
                     self.assertEqual(len(tracking_refs), 6)
                     self.assertEqual(len(expected_track_paths), 10)
-                trajectory = operations.track(field, packet, propagation=propagation,
+                trajectory = operations.trace_particles(field, packet, propagation=propagation,
                     observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'], 2)
                 self.assertEqual(trajectory.metadata['execution_count'], 2)
@@ -379,7 +379,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                     basis_path.write_bytes(original_basis + b' ')
                     with patch('msplatform.execution.owner.run_managed_stage') as blocked:
                         with self.assertRaisesRegex(AssertionError, "manifest sampled_basis byte count changed"):
-                            operations.track(field, packet, propagation=propagation,
+                            operations.trace_particles(field, packet, propagation=propagation,
                                 observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                         blocked.assert_not_called()
                 finally:
@@ -396,7 +396,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                 from msplatform.execution.processes import ProcessExecutionError
                 fail_fly[0] = True
                 with self.assertRaises(ProcessExecutionError):
-                    operations.track(field, packet, propagation=propagation,
+                    operations.trace_particles(field, packet, propagation=propagation,
                         observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual([row[0] for row in tracking_checks[-3:]],
                                  ['build_tracking_iob', 'verify_tracking_iob', 'track_fly'])

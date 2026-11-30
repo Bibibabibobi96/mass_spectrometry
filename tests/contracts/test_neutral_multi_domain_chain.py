@@ -136,7 +136,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  outside['mother']['records'][outside['rows'][0]['particle_id']]['position_x_mm']=10000.
                  prior=len(calls)
                  with self.assertRaisesRegex(ValueError,'outside the explicit field domain'):
-                     operations.track(field_result,outside,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                     operations.trace_particles(field_result,outside,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                  self.assertEqual(len(calls),prior)
                  mask_path=sample.data_path('field_valid'); original_mask=mask_path.read_bytes(); prior=len(calls)
                  try:
@@ -144,11 +144,11 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                      except PermissionError:pass
                      else:
                          with self.assertRaises((AssertionError,ValueError)):
-                             operations.track(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                             operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                      self.assertEqual(len(calls),prior)
                  finally:
                      if mask_path.read_bytes()!=original_mask:mask_path.write_bytes(original_mask)
-                 result=operations.track(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
+                 result=operations.trace_particles(field_result,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                  collection=json.loads(result.data_path('collection').read_text());self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(collection['clock_epoch_id'],packet['clock']['clock_epoch_id'])
                  self.assertEqual(collection['terminal_evidence']['status'],'recorded_v1')
                  self.assertEqual([row['particle_id'] for row in collection['terminal_evidence']['particle_evidence']],[7,91])

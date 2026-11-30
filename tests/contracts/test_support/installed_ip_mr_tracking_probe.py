@@ -53,18 +53,18 @@ def run(fixture):
         assert kwargs['expected_operation_ids']==('build_tracking_iob','verify_tracking_iob','track_fly')
         raise ReachedOwner()
     with patch('msplatform.execution.owner.run_managed_stage',side_effect=planned) as owner:
-        try:operations.track(reference,packet,**options)
+        try:operations.trace_particles(reference,packet,**options)
         except ReachedOwner:pass
         else:raise AssertionError('installed public tracking did not reach owner')
         assert owner.call_count==1
         bad=copy.deepcopy(reference);bad['manifest']['sha256']='0'*64
-        try:operations.track(bad,packet,**options)
+        try:operations.trace_particles(bad,packet,**options)
         except AssertionError as exc:assert 'SHA-256 changed' in str(exc)
         else:raise AssertionError('tampered field manifest accepted')
-        try:operations.track(reference,packet,scalar_field_basis={},**options)
+        try:operations.trace_particles(reference,packet,scalar_field_basis={},**options)
         except ValueError as exc:assert 'already published' in str(exc)
         else:raise AssertionError('replacement sampled basis accepted')
-        try:operations.track(reference,packet,recovery_reference={'path':'relative'},**options)
+        try:operations.trace_particles(reference,packet,recovery_reference={'path':'relative'},**options)
         except ValueError as exc:assert 'absolute predecessor' in str(exc)
         else:raise AssertionError('relative recovery accepted')
         assert owner.call_count==1

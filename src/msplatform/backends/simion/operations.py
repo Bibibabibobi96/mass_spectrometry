@@ -671,7 +671,7 @@ def _guard_focus_tracking_authority(focus, document, scope):
     return records
 
 
-def track(fields: OpenedArtifact | Mapping[str, Any],
+def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
           particles: ReleaseRealization | HandoffResult | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
@@ -680,7 +680,7 @@ def track(fields: OpenedArtifact | Mapping[str, Any],
           dispatch_profiles: Sequence[Mapping[str, Any]] = (),
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
-    """Track a complete source while protecting any published discovery pilot."""
+    """Trace a complete source while protecting any published discovery pilot."""
     from contextlib import ExitStack
     options = dict(propagation=propagation, observations=observations, numerics=numerics, context=context,
         source_reference=source_reference, unit_size=unit_size, recovery_reference=recovery_reference,
@@ -748,7 +748,7 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     meta = source.metadata
     if (source.kind != "field_bundle" or meta.get("backend") != "simion"
             or meta.get("field_status") != "available" or meta.get("source_status") != "not_requested"):
-        raise ContractError("track requires a published source-independent SIMION FieldBundle")
+        raise ContractError("trace_particles requires a published source-independent SIMION FieldBundle")
     model = CompiledPreparedModel(source.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     document = require_prepared_model(model)
     focus = observations.get('oa_focus_authority') if isinstance(observations, Mapping) else None

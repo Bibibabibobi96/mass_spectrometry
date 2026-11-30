@@ -49,15 +49,15 @@ with tempfile.TemporaryDirectory() as directory:
  assert observed['observations']==obs and tracking_applicability(observed)!=tracking_applicability(plain)
  before=copy.deepcopy((packet,obs))
  with ExitStack() as lifetime, managed_native_store(ArtifactStore(root/'store'),task_key='installed-public-observation',lifetime=lifetime,account=lambda _:None),patch('msplatform.execution.native_source_guard.guard_native_source',side_effect=lambda *args,**kwargs:nullcontext()),patch('msplatform.execution.stage_policy.read_stage_policy',return_value=({'limits':{'transient_run_directory_bytes':1},'artifact_retention':{}},{})),patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{}}) as owner,patch('msplatform.results.artifacts.open_artifact',return_value='published'):
-  assert operations.track(artifact,packet,propagation=f['policy'],observations=obs,numerics=f['numerics'],context=context)=='published'
+  assert operations.trace_particles(artifact,packet,propagation=f['policy'],observations=obs,numerics=f['numerics'],context=context)=='published'
   assert owner.call_args.kwargs['payload']['observations']==obs and owner.call_args.kwargs['action'].keywords['observations']==obs
-  operations.track(artifact,packet,propagation=f['policy'],observations=plain_obs,numerics=f['numerics'],context=context)
+  operations.trace_particles(artifact,packet,propagation=f['policy'],observations=plain_obs,numerics=f['numerics'],context=context)
   assert owner.call_args.kwargs['payload']['observations']==plain_obs
  assert (packet,obs)==before
  for k,v in [('clock_epoch_id','wrong'),('source_instance_id','wrong'),('eligible_batch_anchor_particle_id',999999),('max_rows',17)]:
   bad=copy.deepcopy(obs);bad['native_field_observation'][k]=v
   with patch('msplatform.execution.owner.run_managed_stage') as owner:
-   try: operations.track(artifact,packet,propagation=f['policy'],observations=bad,numerics=f['numerics'],context=context)
+   try: operations.trace_particles(artifact,packet,propagation=f['policy'],observations=bad,numerics=f['numerics'],context=context)
    except ValueError: pass
    else: raise AssertionError('invalid accepted '+k)
    owner.assert_not_called()

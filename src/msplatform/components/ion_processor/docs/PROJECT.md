@@ -726,7 +726,7 @@ acceptance remain open. The successor adds a software continuous RF–IP track
 consumer through the same public owner, with explicit finite bath and outer gas
 coverage, selected IP pose, original vendor/seed identity and sequential HS1 state.
 Original particles retain IDs, clock and collision stream across gas transitions.
-The API contract is documented at `msplatform.backends.simion.operations.track`;
+The API contract is documented at `msplatform.backends.simion.operations.trace_particles`;
 no implicit vacuum, second geometry source or new gas-property catalog is added.
 The integrated affected successor passed 39 parents / 81 records, including actual
 managed-owner/frozen-input and rendered-Lua checks with inert native substitutes.

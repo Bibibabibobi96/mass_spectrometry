@@ -15,21 +15,21 @@ def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
                safety_bytes: int = 0, reserve_bytes: int = 0,
                source_revision: str | None = None,
                cancelled: Callable[[], bool] | None = None, context=None,
-               tracking_execution: dict[str, Any] | None = None) -> dict[str, Any]:
+               tracing_execution: dict[str, Any] | None = None) -> dict[str, Any]:
     """Snapshot one author, then execute the selected validated recipe exactly once."""
     loaded = load_recipe(recipe_path)
     schema = loaded.to_dict()["schema_version"]
     if schema == 2:
         from .native_tracing import run_loaded_recipe
     else:
-        if tracking_execution is not None:
+        if tracing_execution is not None:
             raise ValueError("tracking execution controls require a native SIMION recipe")
         from .reference_tracing import run_loaded_recipe
     return run_loaded_recipe(loaded, artifact_root=artifact_root,
         high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,
         safety_bytes=safety_bytes, reserve_bytes=reserve_bytes,
         source_revision=source_revision, cancelled=cancelled, context=context,
-        **({"tracking_execution": tracking_execution} if tracking_execution is not None else {}))
+        **({"tracing_execution": tracing_execution} if tracing_execution is not None else {}))
 
 
 def inspect_results(run_id: str, *, artifact_root: str | Path) -> dict[str, Any]:

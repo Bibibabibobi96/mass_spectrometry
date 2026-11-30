@@ -48,7 +48,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
                     simion.solve_fields({}, numerics={}, context=context)
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
-                    simion.track({}, {}, propagation={}, observations={}, numerics={}, context=context)
+                    simion.trace_particles({}, {}, propagation={}, observations={}, numerics={}, context=context)
                 owner.assert_not_called()
 
     def test_legacy_mass_producers_are_absent(self):

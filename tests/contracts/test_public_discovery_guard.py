@@ -34,9 +34,9 @@ class PublicDiscoveryGuardTests(unittest.TestCase):
         with patch('msplatform.execution.owner.current_managed_native_store', return_value={'store': store}), \
              patch('msplatform.execution.native_source_guard.guard_native_source', guard), \
              patch('msplatform.backends.simion.operations._track', side_effect=action):
-            self.assertEqual(operations.track({}, {}, propagation={}, observations=observations,
+            self.assertEqual(operations.trace_particles({}, {}, propagation={}, observations=observations,
                                               numerics={}, context=context), 'complete')
         self.assertEqual(active, [])
         with patch('msplatform.execution.owner.current_managed_native_store', return_value=None):
             with self.assertRaisesRegex(ContractError, 'managed native Store'):
-                operations.track({}, {}, propagation={}, observations=observations, numerics={}, context=context)
+                operations.trace_particles({}, {}, propagation={}, observations=observations, numerics={}, context=context)

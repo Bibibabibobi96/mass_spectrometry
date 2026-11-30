@@ -58,7 +58,7 @@ def run(fixture, leaf):
         side_effect=AssertionError("unexpected process"),
     ):
         try:
-            operations.track(
+            operations.trace_particles(
                 bad_reference,
                 fixture["packet"],
                 propagation=fixture["propagation"],
@@ -84,7 +84,7 @@ def run(fixture, leaf):
         standalone_native_store(ArtifactStore(Path(fixture["artifact_root"])),
                                 task_key="installed-rf-ip-inert", budget=512*1024**2),
     ):
-        result = operations.track(
+        result = operations.trace_particles(
             fixture["reference"],
             fixture["packet"],
             propagation=fixture["propagation"],

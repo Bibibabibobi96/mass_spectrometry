@@ -7,7 +7,7 @@ import hashlib
 import json
 
 from msplatform.backends.simion.oa_focus_model_projection import build_focus_model, focus_model_facts, validate_focus_authority
-from msplatform.backends.simion.tracking_execution import _birth_states
+from msplatform.backends.simion.tracing_execution import _birth_states
 from msplatform.components.orthogonal_accelerator.focus_result import analyze_focus_result
 from msplatform.execution.owner import store_growth_accountant
 from msplatform.io.file_identity import guarded_file_identity
@@ -163,7 +163,7 @@ def guard_focus_analysis(*, store, run_id: str):
 
 
 def run_focus_recipe(recipe_path, *, artifact_store, context, analysis_budget_bytes: int,
-                     reserve_bytes=0, source_revision=None, tracking_execution=None) -> dict:
+                     reserve_bytes=0, source_revision=None, tracing_execution=None) -> dict:
     """Run the public native Recipe once, then publish its cold-read focus analysis."""
     from .tracing import run_recipe
 
@@ -171,7 +171,7 @@ def run_focus_recipe(recipe_path, *, artifact_store, context, analysis_budget_by
         raise ValueError('analysis_budget_bytes must be a positive integer')
     run=run_recipe(recipe_path,artifact_root=artifact_store.root,context=context,
         high_water_bytes=artifact_store.high,low_water_bytes=artifact_store.low,safety_bytes=artifact_store.safety,
-        reserve_bytes=reserve_bytes,source_revision=source_revision,tracking_execution=tracking_execution)
+        reserve_bytes=reserve_bytes,source_revision=source_revision,tracing_execution=tracing_execution)
     result=publish_focus_analysis(store=artifact_store,source_run_id=run['run_id'],budget_bytes=analysis_budget_bytes,
         exit_surface_id='oa_focus_exit',focus_surface_id='oa_focus_plane')
     return dict(source_run=run,focus_analysis=result)

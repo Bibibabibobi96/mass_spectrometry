@@ -575,11 +575,11 @@ lib.import_module('.helper', __package__)
                 with self.subTest(source=source):
                     self.assertEqual(core_boundary_errors(source, module, dependencies=set()), [])
         rejected = (
-            "import msplatform.backends.simion.model; track = msplatform.backends.simion.track; solve_fields = msplatform.backends.simion.solve_fields",
-            "import msplatform.backends.simion.model; msplatform.backends.simion.track()",
+            "import msplatform.backends.simion.model; track = msplatform.backends.simion.trace_particles; solve_fields = msplatform.backends.simion.solve_fields",
+            "import msplatform.backends.simion.model; msplatform.backends.simion.trace_particles()",
             "import msplatform.backends.simion.model; backend = msplatform.backends.simion; backend.solve_fields()",
             "import msplatform.backends.simion.model as preparation; import msplatform.backends.simion.resources; operation = msplatform.backends.simion.solve_fields",
-            "import msplatform.backends.simion.model; operation = msplatform.backends.simion.track; operation()",
+            "import msplatform.backends.simion.model; operation = msplatform.backends.simion.trace_particles; operation()",
         )
         for source in rejected:
             with self.subTest(source=source):
@@ -646,11 +646,11 @@ lib.import_module('.helper', __package__)
             ("msplatform.applications.solidworks_worker", "import multiprocessing"),
             ("msplatform.applications.solidworks_worker", "import sys; sys.path.append(author_checkout)"),
             ("msplatform.applications.solidworks_worker", "from msplatform.backends.simion.field_execution import execute_fields"),
-            ("msplatform.applications.operations", "from msplatform.backends.simion.operations import track"),
+            ("msplatform.applications.operations", "from msplatform.backends.simion.operations import trace_particles"),
             ("msplatform.applications.operations", "import importlib; importlib.import_module('msplatform.backends.simion.operations')"),
-            ("msplatform.applications.operations", "import msplatform.backends.simion as simion; simion.track()"),
+            ("msplatform.applications.operations", "import msplatform.backends.simion as simion; simion.trace_particles()"),
             ("msplatform.applications.operations", "import msplatform.backends.simion as simion; simion.solve_fields()"),
-            ("msplatform.applications.operations", "from msplatform.backends.simion import track"),
+            ("msplatform.applications.operations", "from msplatform.backends.simion import trace_particles"),
             ("msplatform.applications.operations", "import importlib; importlib.import_module('msplatform.backends.simion')"),
             ("msplatform.applications.operations", "__import__('msplatform.backends.simion', fromlist=['model'])"),
         )

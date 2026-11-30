@@ -173,7 +173,7 @@ class GenericScalarTrackingManagedTests(unittest.TestCase):
                     mother['source_component_id'] = name
                     mother['target_component_id'] = name
                     mother['frame_id'] = 'toy_local'
-                trajectory = operations.track(field, packet, propagation=propagation,
+                trajectory = operations.trace_particles(field, packet, propagation=propagation,
                     observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual(trajectory.metadata['mother_count'], 2)
                 self.assertEqual(trajectory.metadata['execution_count'], 2)
@@ -231,7 +231,7 @@ print('NEUTRAL_SAMPLED_GENERATED_PROGRAM=PASS')
                     basis_path.write_bytes(original_basis + b' ')
                     with patch('msplatform.execution.owner.run_managed_stage') as blocked:
                         with self.assertRaisesRegex(AssertionError, "manifest sampled_basis byte count changed"):
-                            operations.track(field, packet, propagation=propagation,
+                            operations.trace_particles(field, packet, propagation=propagation,
                                 observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                         blocked.assert_not_called()
                 finally:

@@ -571,7 +571,7 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
                              "native qualification requires a recorded actual run"])}
 
 
-def _trace_cache_key(*, field_key, particles, propagation, observations, numerics, recipe, implementation, tracking_execution=None):
+def _trace_cache_key(*, field_key, particles, propagation, observations, numerics, recipe, implementation, tracing_execution=None):
     """Bind trajectory reuse to actual cohort, observation and gas authorities."""
     scientific_observations = copy.deepcopy(observations)
     focus = scientific_observations.get("oa_focus_authority")
@@ -585,15 +585,15 @@ def _trace_cache_key(*, field_key, particles, propagation, observations, numeric
         "gas_resources": {name: value["sha256"] for name, value in recipe["resource_snapshots"].items()
                           if name.startswith("hs1_")},
         "numerics": numerics, "implementation": implementation}
-    if tracking_execution is not None:
+    if tracing_execution is not None:
         execution_key = {}
-        if tracking_execution.get("unit_size") is not None:
-            execution_key["unit_size"] = tracking_execution["unit_size"]
-        predecessor = tracking_execution.get("recovery_reference")
+        if tracing_execution.get("unit_size") is not None:
+            execution_key["unit_size"] = tracing_execution["unit_size"]
+        predecessor = tracing_execution.get("recovery_reference")
         if predecessor is not None:
             execution_key["recovery_reference"] = {"bytes": predecessor["bytes"], "sha256": predecessor["sha256"].upper()}
         if execution_key:
-            identity["tracking_execution"] = execution_key
+            identity["tracing_execution"] = execution_key
     return canonical_json_sha256(identity)
 
 
@@ -661,25 +661,25 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
 
 def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
                       high_water_bytes=None, low_water_bytes=None, safety_bytes=0,
-                      reserve_bytes=0, source_revision=None, cancelled=None, tracking_execution=None) -> dict:
+                      reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None) -> dict:
     """Run one already-read author input through native owners without rereading it."""
     if context is None:
         raise ValueError("native execution requires an explicit ExecutionContext")
     if cancelled is not None:
         raise ValueError("native callback cancellation is not implemented; managed owner cancellation applies")
     recipe = loaded.to_dict()
-    if tracking_execution is not None:
-        if (not isinstance(tracking_execution, dict)
-                or set(tracking_execution) - {"unit_size", "recovery_reference", "dispatch_profiles"}):
-            raise ValueError("tracking_execution permits only unit_size, recovery_reference and dispatch_profiles")
-        tracking_execution = copy.deepcopy(tracking_execution)
-        unit_size = tracking_execution.get("unit_size")
+    if tracing_execution is not None:
+        if (not isinstance(tracing_execution, dict)
+                or set(tracing_execution) - {"unit_size", "recovery_reference", "dispatch_profiles"}):
+            raise ValueError("tracing_execution permits only unit_size, recovery_reference and dispatch_profiles")
+        tracing_execution = copy.deepcopy(tracing_execution)
+        unit_size = tracing_execution.get("unit_size")
         if unit_size is not None and (type(unit_size) is not int or unit_size <= 0):
             raise ValueError("tracking execution unit_size must be a positive integer")
-        profiles = tracking_execution.get("dispatch_profiles", [])
+        profiles = tracing_execution.get("dispatch_profiles", [])
         if not isinstance(profiles, list) or any(not isinstance(row, dict) for row in profiles):
             raise ValueError("tracking execution dispatch_profiles must be an explicit list of objects")
-        recovery = tracking_execution.get("recovery_reference")
+        recovery = tracing_execution.get("recovery_reference")
         if recovery is not None:
             if (not isinstance(recovery, dict) or not isinstance(recovery.get("path"), str)
                     or not Path(recovery["path"]).is_absolute() or type(recovery.get("bytes")) is not int
@@ -711,8 +711,8 @@ def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
         raise ValueError("selected native execution tools are unavailable")
     run_id, work = store.begin_run()
     (work / "author.toml").write_bytes(loaded.source_bytes)
-    if tracking_execution is not None:
-        _write(work / "tracking_execution.json", tracking_execution)
+    if tracing_execution is not None:
+        _write(work / "tracing_execution.json", tracing_execution)
     _write(work / "resolved.json", recipe)
     _write(work / "preflight.json", report)
     with store.run_writer(run_id):
@@ -720,7 +720,7 @@ def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
             with store.reserve(reserve_bytes) as reservation:
                 store.mark_running(run_id)
                 _execute(store, recipe, context, run_id, work, reservation, source_revision, reserve_bytes,
-                         **({"tracking_execution": tracking_execution} if tracking_execution is not None else {}))
+                         **({"tracing_execution": tracing_execution} if tracing_execution is not None else {}))
         except BaseException as error:
             status = store.run_status(run_id)["execution_status"]
             if status == "queued":
@@ -810,7 +810,7 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
                           provenance_assets=[input_id, *(row["asset_id"] for row in receipts.values() if row["asset_id"])])
 
 
-def _execute(store, recipe, context, run_id, work, reservation, source_revision, budget, *, tracking_execution=None):
+def _execute(store, recipe, context, run_id, work, reservation, source_revision, budget, *, tracing_execution=None):
     if recipe["gas_environment"]["status"] == "sds":
         return _execute_sds(store, recipe, context, run_id, work, reservation, source_revision, budget)
     account = _growth_accountant(store, reservation, budget, work)
@@ -869,7 +869,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
     with ExitStack() as stack:
         compensation = None
         required_assets = []
-        recovery = None if tracking_execution is None else tracking_execution.get("recovery_reference")
+        recovery = None if tracing_execution is None else tracing_execution.get("recovery_reference")
         if recovery is not None:
             recovery_assets = set()
             from msplatform.execution.native_source_guard import guard_tracking_recovery
@@ -1054,7 +1054,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                             propagation=propagation, observations=pilot_observations, numerics=study["numerics"]["tracing"]["simion"],
                             recipe=case_recipe, implementation=implementation)
                         pilot, receipts[case_prefix + "discovery_" + str(ordinal)] = _native_reference(store, stack, pilot_key,
-                            lambda: invoke(lambda: simion.track(field, particles, propagation=propagation,
+                            lambda: invoke(lambda: simion.trace_particles(field, particles, propagation=propagation,
                                 observations=pilot_observations, numerics=study["numerics"]["tracing"]["simion"], context=context)),
                             kind="trajectory_result", raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account)
                         pilot_receipt = receipts[case_prefix + "discovery_" + str(ordinal)]
@@ -1073,12 +1073,12 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                     trace_key = _trace_cache_key(field_key=field_key,
                         particles=(study["release"] if isinstance(particles, dict) else particles.to_dict()),
                         propagation=propagation, observations=observations, numerics=study["numerics"]["tracing"]["simion"],
-                        recipe=case_recipe, implementation=implementation, tracking_execution=tracking_execution)
+                        recipe=case_recipe, implementation=implementation, tracing_execution=tracing_execution)
                     trajectory, receipts[case_prefix + "trace_" + str(ordinal)] = _native_reference(store, stack, trace_key,
-                        lambda: invoke(lambda: simion.track(field, particles, propagation=propagation, observations=observations,
+                        lambda: invoke(lambda: simion.trace_particles(field, particles, propagation=propagation, observations=observations,
                             numerics=study["numerics"]["tracing"]["simion"], context=context,
                             **({"hs1_request": hs1} if hs1 is not None else {}),
-                            **(tracking_execution or {}))), kind="trajectory_result",
+                            **(tracing_execution or {}))), kind="trajectory_result",
                         raw_root=context.workspace / "artifacts", claims=control_ids, calls=calls, account=account,
                         **({"detector_required": False} if not observations["plane_observations"] else {}))
                 if not comsol and study["drive"].get("pulse", {}).get("mode") == "discover":

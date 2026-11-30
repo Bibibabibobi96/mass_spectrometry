@@ -110,12 +110,12 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      wrong_clock=copy.deepcopy(packet);wrong_clock['clock']['authority_sha256']='0'*64
      with patch('msplatform.execution.owner.run_managed_stage') as blocked:
       with self.assertRaisesRegex(ValueError,'handoff clock epoch or authority differs'):
-       operations.track(field,wrong_clock,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+       operations.trace_particles(field,wrong_clock,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
       blocked.assert_not_called()
      with patch('msplatform.execution.owner.run_managed_stage') as blocked:
-      with self.assertRaises(ValueError):operations.track(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,recovery_reference={'path':'relative'})
+      with self.assertRaises(ValueError):operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,recovery_reference={'path':'relative'})
       blocked.assert_not_called()
-     trajectory=operations.track(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+     trajectory=operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
      self.assertEqual(len(tracking_guards),3)
      from msplatform.contracts.gas import BoxDomain
      from tests.contracts.test_support.ip_hs1_author import environment_record
@@ -132,14 +132,14 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      self.assertEqual(gas['identity']['common_world_domain']['maximum_mm'][0],4.75)
      too_small=dict(hs1,outer_domain=box((-1,-1,-1),(1,1,1)))
      with self.assertRaisesRegex(ValueError,'complete parent box'):
-      operations.track(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=too_small)
+      operations.trace_particles(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=too_small)
      with patch('msplatform.execution.owner.run_managed_stage') as blocked:
       with self.assertRaises((ValueError,TypeError,KeyError)):
-       operations.track({},packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+       operations.trace_particles({},packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
       with self.assertRaisesRegex(ValueError,'handoff clock epoch or authority differs'):
-       operations.track(field,wrong_clock,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+       operations.trace_particles(field,wrong_clock,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
       blocked.assert_not_called()
-     hs1_trajectory=operations.track(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+     hs1_trajectory=operations.trace_particles(field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
      self.assertEqual(len(tracking_guards),6)
      hs1_collection=json.loads(hs1_trajectory.data_path('collection').read_text(encoding='utf8'))
      self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
@@ -166,7 +166,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      from msplatform.execution.processes import ProcessExecutionError
      fail_fly[0]=True
      with standalone_native_store(store,task_key='neutral-ip-expected-failed-fly',budget=512*1024**2) as failed_scope:
-      with self.assertRaises(ProcessExecutionError):operations.track(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
+      with self.assertRaises(ProcessExecutionError):operations.trace_particles(field,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context)
       failed_scope['reported_status']='failed'
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
@@ -189,7 +189,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      keyed_admission=admit_neutral_sampled_tracking_fields(keyed_field.reference)
      keyed_gas=prepare_neutral_ip_hs1(keyed_admission['model'],hs1,basis=keyed_admission['basis'])
      self.assertEqual(keyed_gas['identity'],gas['identity'])
-     keyed_trajectory=operations.track(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
+     keyed_trajectory=operations.trace_particles(keyed_field,packet,propagation=hs1_propagation,observations={'plane_observations':[]},numerics=dict(numerics,grouped=0),context=context,hs1_request=hs1)
      keyed_collection=json.loads(keyed_trajectory.data_path('collection').read_text(encoding='utf8'))
      self.assertEqual([r['particle_id'] for r in keyed_collection['native_terminals']],[7,91])
     with guard_native_source(keyed_field.reference, expected_kind='field_bundle',

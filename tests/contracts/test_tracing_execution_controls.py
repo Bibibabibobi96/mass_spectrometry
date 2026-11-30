@@ -6,23 +6,31 @@ from msplatform.workflows.native_tracing import _trace_cache_key
 from msplatform.workflows.tracing import run_recipe
 
 
-class TrackingExecutionControlsTests(unittest.TestCase):
+class TracingExecutionControlsTests(unittest.TestCase):
+    def test_retired_public_tracking_names_cannot_start_execution(self):
+        import msplatform.backends.simion as simion
+
+        self.assertTrue(callable(simion.trace_particles))
+        self.assertFalse(hasattr(simion, "track"))
+        with self.assertRaises(TypeError):
+            run_recipe("unused", artifact_root="unused", tracking_execution={"unit_size": 2})
+
     def test_partition_and_recovery_change_trace_key_but_dispatch_does_not(self):
         base = dict(field_key="field", particles={"rows": []}, propagation={}, observations={}, numerics={},
                     recipe={"gas_environment": {"status": "vacuum"}, "gas_data": {}, "resource_snapshots": {}},
                     implementation={})
         original = _trace_cache_key(**base)
-        self.assertEqual(original, _trace_cache_key(**base, tracking_execution={"dispatch_profiles": [{"name": "a"}]}))
-        first = _trace_cache_key(**base, tracking_execution={"unit_size": 2, "dispatch_profiles": [{"name": "a"}]})
-        second = _trace_cache_key(**base, tracking_execution={"unit_size": 2, "dispatch_profiles": [{"name": "b"}]})
+        self.assertEqual(original, _trace_cache_key(**base, tracing_execution={"dispatch_profiles": [{"name": "a"}]}))
+        first = _trace_cache_key(**base, tracing_execution={"unit_size": 2, "dispatch_profiles": [{"name": "a"}]})
+        second = _trace_cache_key(**base, tracing_execution={"unit_size": 2, "dispatch_profiles": [{"name": "b"}]})
         self.assertEqual(first, second)
         self.assertNotEqual(first, original)
         gas_changed = dict(base)
         gas_changed["recipe"] = {"gas_environment": {"status": "hs1"},
                                  "gas_data": {"seed": 41}, "resource_snapshots": {}}
-        self.assertNotEqual(first, _trace_cache_key(**gas_changed, tracking_execution={"unit_size": 2}))
+        self.assertNotEqual(first, _trace_cache_key(**gas_changed, tracing_execution={"unit_size": 2}))
         previous = {"path": "C:/source/run_manifest.json", "bytes": 12, "sha256": "A" * 64}
-        self.assertNotEqual(first, _trace_cache_key(**base, tracking_execution={"unit_size": 2, "recovery_reference": previous}))
+        self.assertNotEqual(first, _trace_cache_key(**base, tracing_execution={"unit_size": 2, "recovery_reference": previous}))
 
     def test_focus_source_location_is_not_scientific_identity(self):
         from copy import deepcopy
@@ -44,4 +52,4 @@ class TrackingExecutionControlsTests(unittest.TestCase):
                 return {"schema_version": 3}
         with patch("msplatform.workflows.tracing.load_recipe", return_value=Reference()):
             with self.assertRaisesRegex(ValueError, "native SIMION"):
-                run_recipe("unused", artifact_root="unused", tracking_execution={"unit_size": 2})
+                run_recipe("unused", artifact_root="unused", tracing_execution={"unit_size": 2})
