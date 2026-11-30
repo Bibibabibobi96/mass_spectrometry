@@ -10,8 +10,8 @@ from msplatform.components.ion_processor.convex_geometry import (
     contains_shape,
     convex_planes,
     convex_section,
-    shape_bounds,
 )
+from msplatform.components.shape_query import shape_bounds
 
 
 def _wedge() -> dict:

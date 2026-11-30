@@ -764,6 +764,9 @@ OA solver diagnostics已拆分归属：通用 `compare_particle_exports` 并入�
 
 PA handoff results reader已改为由workflow／backend调用方显式注入 `verify_record` 与 `validate_run_id`，消除results→execution反向依赖；无默认回退。PA行为 **8/8 PASS（165.141s，0 skip）**，日志 `pa-producer-handoffs-injection.log`；完整科学边界其余15项通过，单一既有失败中的诊断由14条降至10条。Ruff、PowerShell AST／diff PASS。`00e71e61→WORKTREE` CLOC 2.10 total／production／tests code **+5／+1／+4**，files不变，unclassified=0，见 `pa-producer-handoffs-injection-cloc.log`。未启动商业native。
 
+通用 `shape_bounds` 及其数值／convex-hull辅助函数已从Ion Processor私有 `convex_geometry` 迁至组件基础设施 `shape_query`；凸平面、截面和包含谓词仍归组件。Assembly不再导入具体provider，COMSOL／SIMION／CAD／workflow实际消费者均直连新owner，无旧函数alias。几何核心 **38/38 PASS（9.151s）**、COMSOL／SIMION装配与注册 **17/17 PASS（142.025s）**，日志 `shape-bounds-owner.log`、`shape-bounds-consumers.log`。边界检查曾经过宽豁免infrastructure，已由registry/catalog负例捕获并收窄为仅 `shape_query`；最终套件其余15项PASS，仅剩既有单一失败中的8条其他模块诊断。Ruff／diff PASS。
+`b5eb0f51→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+7／+5／+2**，files不变，unclassified=0，逐语言与过滤口径见 `shape-bounds-cloc.log`。未启动商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

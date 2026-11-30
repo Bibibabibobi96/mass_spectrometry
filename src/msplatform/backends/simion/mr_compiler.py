@@ -31,7 +31,7 @@ from msplatform.backends.simion.geometry import _numerical_box
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
 from msplatform.backends.simion.ip_compiler import _ip_physical_samples
-from msplatform.components.ion_processor.convex_geometry import shape_bounds
+from msplatform.components.shape_query import shape_bounds
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.multi_reflection_tof.assembly_interface import (
     _component_electrodes,

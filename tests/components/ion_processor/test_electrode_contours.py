@@ -9,7 +9,8 @@ import numpy as np
 
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.backends.simion.ip_geometry import render_gem
-from msplatform.components.ion_processor.convex_geometry import contains_shape, shape_bounds, convex_planes, convex_section
+from msplatform.components.ion_processor.convex_geometry import contains_shape, convex_planes, convex_section
+from msplatform.components.shape_query import shape_bounds
 
 ROOT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
 

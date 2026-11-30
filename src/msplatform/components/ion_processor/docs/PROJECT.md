@@ -1,5 +1,7 @@
 # 双压力区矩形射频离子处理器项目状态
 
+2026-12-01：通用box／cylinder_x／convex shape bounds及数值辅助函数归 `msplatform.components.shape_query`；Ion Processor只保留凸平面、截面与包含规则。Assembly、COMSOL、SIMION和实际workflow均直连公共owner，无旧函数转发。55项几何／装配消费者测试通过，未改变坐标、单位或科学几何，未启动商业native。
+
 ## C 生命周期切片：standalone IP Store
 
 `native_functional`现编译到既有`python -m msplatform.cli ion-processor-native-functional run`，显式消费

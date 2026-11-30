@@ -24,7 +24,7 @@ def _finite(value: Any) -> float:
 
 def _bounds(shape: dict) -> list:
     if shape["shape"] == "convex_polyhedron":
-        from msplatform.components.ion_processor.convex_geometry import shape_bounds
+        from msplatform.components.shape_query import shape_bounds
 
         lower, upper = shape_bounds(shape)
         return lower + upper

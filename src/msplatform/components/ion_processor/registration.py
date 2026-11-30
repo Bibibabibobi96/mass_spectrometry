@@ -29,7 +29,7 @@ def _ip_members(resolved):
         if set(row) != {'electrode_id', 'name', 'solids', 'cutouts'} or not row['solids']:
             raise ValueError('IP STEP electrode source is incomplete')
         def convert(shape):
-            from msplatform.components.ion_processor.convex_geometry import shape_bounds
+            from msplatform.components.shape_query import shape_bounds
             shape_bounds(shape)
             return dict(kind='ip_'+shape['shape'], **{k: copy.deepcopy(v) for k,v in shape.items() if k != 'shape'})
         parts = [convert(shape) for shape in row['solids']]

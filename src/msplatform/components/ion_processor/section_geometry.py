@@ -6,7 +6,7 @@ This pure geometry boundary neither renders figures nor reads run data.
 import math
 
 def world_bounds(shape, origin_z_mm: float):
-    from msplatform.components.ion_processor.convex_geometry import shape_bounds
+    from msplatform.components.shape_query import shape_bounds
     a, b = shape_bounds(shape)
     return ([-b[2], a[0], origin_z_mm - b[1]], [-a[2], b[0], origin_z_mm - a[1]])
 

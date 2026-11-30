@@ -16,7 +16,8 @@ from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_b
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
 from msplatform.backends.simion.rf_geometry import render_physical_gem
-from msplatform.components.ion_processor.convex_geometry import contains_shape, convex_planes, shape_bounds
+from msplatform.components.ion_processor.convex_geometry import contains_shape, convex_planes
+from msplatform.components.shape_query import shape_bounds
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.contracts.rigid_transform import RigidTransform
 

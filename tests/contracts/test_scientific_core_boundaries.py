@@ -326,7 +326,8 @@ def component_dependency_errors(sources: dict[str, str], declarations: dict[str,
             if target in neutral:
                 continue
             path = target.split(".")
-            if len(path) > 2 and path[:2] == ["msplatform", "components"] and path[2] != provider:
+            if (len(path) > 2 and path[:2] == ["msplatform", "components"] and path[2] != provider
+                    and path[2] != "shape_query"):
                 if path[2] not in declarations[provider]:
                     errors.append(f"{module}: undeclared provider dependency {provider} -> {path[2]}")
     return sorted(set(errors))

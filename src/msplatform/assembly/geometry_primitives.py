@@ -16,7 +16,7 @@ def local_bounds(shape: Mapping) -> tuple[list[float], list[float]]:
         return ([min(b[0][i] for b in boxes) for i in range(3)],
                 [max(b[1][i] for b in boxes) for i in range(3)])
     if kind.startswith("ip_"):
-        from msplatform.components.ion_processor.convex_geometry import shape_bounds
+        from msplatform.components.shape_query import shape_bounds
         return shape_bounds({"shape": kind[3:], **{k: v for k, v in shape.items() if k != "kind"}})
     if kind == "extruded_yz_polygon":
         points = shape["polygon_yz_mm"]

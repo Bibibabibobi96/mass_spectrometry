@@ -1,11 +1,84 @@
-"""Query selected canonical SFI geometry; never infer a conductor voltage."""
+"""Query canonical component geometry and bounds without inferring voltage."""
 from __future__ import annotations
 import math
 import copy
 import json
 from collections.abc import Mapping, Sequence
+from numbers import Real
+from typing import Any
+
+import numpy as np
+from scipy.spatial import ConvexHull, QhullError
+
 from msplatform.assembly.geometry_primitives import polygon_membership
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
+
+
+def _number(value: Any, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        raise ValueError(f"{label} must be a finite real number")
+    return float(value)
+
+
+def _vector(value: Any, label: str) -> list[float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError(f"{label} must contain three coordinates in mm")
+    return [_number(item, label) for item in value]
+
+
+def _kind(shape: dict[str, Any]) -> str:
+    if not isinstance(shape, dict):
+        raise ValueError("shape must be a dictionary")
+    fields = {"box": {"shape", "min_mm", "max_mm"},
+              "cylinder_x": {"shape", "x_min_mm", "x_max_mm", "center_y_mm", "center_z_mm", "radius_mm"},
+              "convex_polyhedron": {"shape", "vertices_mm"}}
+    kind = shape.get("shape")
+    if not isinstance(kind, str) or kind not in fields or set(shape) != fields[kind]:
+        raise ValueError("Unknown shape or missing/extra geometry fields")
+    return kind
+
+
+def _convex_hull(shape: dict[str, Any]) -> ConvexHull:
+    if _kind(shape) != "convex_polyhedron":
+        raise ValueError("This operation requires convex_polyhedron")
+    raw = shape["vertices_mm"]
+    if not isinstance(raw, list) or len(raw) < 4:
+        raise ValueError("vertices_mm requires at least four xyz vertices")
+    vertices = np.array([_vector(row, "vertices_mm") for row in raw])
+    if len(np.unique(vertices, axis=0)) != len(vertices):
+        raise ValueError("vertices_mm must not duplicate vertices")
+    try:
+        # No QJ/joggling: a degenerate input must not be silently perturbed.
+        return ConvexHull(vertices)
+    except QhullError as error:
+        raise ValueError("vertices_mm must define a nondegenerate three-dimensional convex solid") from error
+
+
+def _roundoff_mm(points: np.ndarray) -> float:
+    # Floating-point geometric predicates only; not a physical clearance.
+    return 64 * np.finfo(float).eps * max(1.0, float(np.max(np.abs(points))))
+
+
+def shape_bounds(shape: dict[str, Any]) -> tuple[list[float], list[float]]:
+    """Return exact axis-aligned lower/upper xyz bounds in mm.
+
+    Accept box, cylinder_x and vertices-only convex_polyhedron. Reject unknown
+    fields, nonfinite values, inverted extents and degenerate convex solids.
+    """
+    kind = _kind(shape)
+    if kind == "box":
+        lower, upper = _vector(shape["min_mm"], "min_mm"), _vector(shape["max_mm"], "max_mm")
+        if any(a > b for a, b in zip(lower, upper)):
+            raise ValueError("box extents are inverted")
+        return lower, upper
+    if kind == "cylinder_x":
+        left, right = (_number(shape[key], key) for key in ("x_min_mm", "x_max_mm"))
+        y, z, radius = (_number(shape[key], key) for key in ("center_y_mm", "center_z_mm", "radius_mm"))
+        if left > right or radius <= 0:
+            raise ValueError("cylinder_x requires ordered x extents and positive radius")
+        return [left, y - radius, z - radius], [right, y + radius, z + radius]
+    hull = _convex_hull(shape)
+    return hull.points.min(axis=0).tolist(), hull.points.max(axis=0).tolist()
 
 
 def oa_witness_extent(shape: Mapping) -> list[tuple[float, float]]:

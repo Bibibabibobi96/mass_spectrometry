@@ -24,7 +24,7 @@ def _supported(shape: Mapping, *, ideal: bool) -> None:
     elif kind in {"ip_box", "ip_cylinder_x", "ip_convex_polyhedron"}:
         if ideal:
             raise ValueError("COMSOL IP ideal surface is unsupported")
-        from msplatform.components.ion_processor.convex_geometry import shape_bounds
+        from msplatform.components.shape_query import shape_bounds
         original = {"shape": kind[3:], **{k: v for k, v in shape.items() if k != "kind"}}
         lower, upper = shape_bounds(original)
         if any(a >= b for a, b in zip(lower, upper, strict=True)):
