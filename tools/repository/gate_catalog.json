@@ -3515,10 +3515,6 @@
           "reason": "integration_repository_gate_changed"
         },
         {
-          "exact": "src/msplatform/workflows/config/multipole_ip_through_exit_plan.json",
-          "reason": "installed_assembly_recipe_changed"
-        },
-        {
           "exact": "src/msplatform/workflows/config/guide_oa_three_zone_functional_plan.json",
           "reason": "installed_assembly_recipe_changed"
         }
