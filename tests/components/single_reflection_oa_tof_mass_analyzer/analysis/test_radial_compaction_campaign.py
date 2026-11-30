@@ -109,7 +109,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
         })
         radial._write_json(template / "summary.json", {
             "role": "oa_tof_simion_candidate_layout_template_build_summary", "status": "success",
-            "runtime_structure_verified": True, "particle_fly_executed": False, "formal_modified": False,
+            "runtime_structure_verified": True, "particle_fly_executed": False, "recorded_release_modified": False,
         })
         radial._write_json(template / "run_manifest.json", {"status": "success", "run_id": template.name,
             "inputs": {key: radial.file_record(Path(path)) for key, path in template_inputs.items()}})
@@ -1373,7 +1373,7 @@ def run(case_root, run_id, context, managed):
             simion.mkdir(parents=True)
             for name in ("reflectron.pa#", "reflectron.pa0", "reflectron.pa1"):
                 (simion / name).write_text("incomplete native fixture", encoding="utf-8")
-            source_id = "src/msplatform/backends/simion/resources/build_formal_delivery.ps1"
+            source_id = "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1"
             closure = root / "inputs" / "closure.json"
             radial._write_json(closure, {"schema_version": 2,
                 "role": "oa_tof_candidate_execution_source_closure", "code_root": str(root / "frozen"),

@@ -9,8 +9,8 @@ from msplatform.backends.simion.tof_geometry import resolve_oatof_contract_docum
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2] / "components/single_reflection_oa_tof"
 BASELINE_PATH = PROJECT_ROOT / "config/baseline.json"
-MODE_PATH = PROJECT_ROOT / "config/modes/formal.json"
-NUMERICS_PATH = PROJECT_ROOT / "config/formal_solver_numerics.json"
+MODE_PATH = PROJECT_ROOT / "config/modes/current_design.json"
+NUMERICS_PATH = PROJECT_ROOT / "config/solver_numerics.json"
 RESOLVED_PATH = PROJECT_ROOT / "config/resolved_geometry.json"
 
 

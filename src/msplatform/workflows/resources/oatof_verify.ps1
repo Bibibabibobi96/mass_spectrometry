@@ -1,11 +1,14 @@
+[CmdletBinding()]
 param(
-  [ValidateSet('Static','Candidate','Formal')][string]$Level = 'Static',
   [string]$SimionExe = 'C:\Program Files\SIMION-2020\simion.exe',
   [string]$PythonExe = '',
   [string[]]$SelectedTestModules = @(),
   [switch]$PreflightOnly,
   [switch]$PreflightValidated,
-  [ValidateSet('SIMION','COMSOL','CAD')][string]$CandidateTarget = 'SIMION',
+  [switch]$ParameterizedGeometrySmoke,
+  [switch]$CandidateComsolSync,
+  [switch]$CandidateCadReport,
+  [switch]$RecordedReleaseVerification,
   [string]$CandidateModelPath,
   [string]$CandidateContractPath,
   [string]$CandidateCadAssemblyPath,
@@ -22,10 +25,13 @@ $packageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $projectRoot = Join-Path $repoRoot 'src/msplatform/components/single_reflection_oa_tof'
 $testRoot = Join-Path $repoRoot 'tests/components/single_reflection_oa_tof_mass_analyzer'
 $partitionOptions = @('SelectedTestModules','PreflightOnly','PreflightValidated')
-if (($Level -ne 'Static' -and @($partitionOptions | Where-Object { $PSBoundParameters.ContainsKey($_) }).Count) -or
+$activitySwitches = @('ParameterizedGeometrySmoke','CandidateComsolSync','CandidateCadReport','RecordedReleaseVerification')
+$requestedActivities = @($activitySwitches | Where-Object { $PSBoundParameters.ContainsKey($_) })
+if ($requestedActivities.Count -gt 1) { throw 'Select at most one explicitly named OA activity.' }
+if (($requestedActivities.Count -and @($partitionOptions | Where-Object { $PSBoundParameters.ContainsKey($_) }).Count) -or
     ($PreflightOnly -and ($PreflightValidated -or $SelectedTestModules.Count)) -or
     ($PreflightValidated -and -not $SelectedTestModules.Count)) {
-  throw 'Static preflight and selected test modules are incompatible with other qualification modes.'
+  throw 'Static Owner preflight and selected test modules require the default Static activity.'
 }
 $testModules = @($SelectedTestModules | Sort-Object -Unique)
 if ($testModules.Count -ne $SelectedTestModules.Count -or @($testModules | Where-Object {
@@ -34,9 +40,9 @@ if ($testModules.Count -ne $SelectedTestModules.Count -or @($testModules | Where
 }).Count) { throw 'SFI test partition contains duplicate, foreign or missing modules.' }
 $savedPythonPath = $env:PYTHONPATH
 $hostExecutionLease = $null
-$hostRole = if ($Level -eq 'Formal' -or ($Level -eq 'Candidate' -and $CandidateTarget -eq 'COMSOL')) {
+$hostRole = if ($RecordedReleaseVerification -or $CandidateComsolSync) {
   'COMSOL'
-} elseif ($Level -eq 'Candidate' -and $CandidateTarget -eq 'SIMION') {
+} elseif ($ParameterizedGeometrySmoke) {
   'SIMION'
 } else {
   'GATE'
@@ -94,8 +100,8 @@ if ($SelectedTestModules.Count) {
   return
 }
 
-if ($Level -eq 'Candidate') {
-  if ($CandidateTarget -eq 'SIMION') {
+if ($ParameterizedGeometrySmoke -or $CandidateComsolSync -or $CandidateCadReport) {
+  if ($ParameterizedGeometrySmoke) {
     if (-not $StoreRoot -or -not $HostContextPath -or $SmokeReserveBytes -le 0) {
       throw 'Candidate SIMION geometry requires explicit StoreRoot, HostContextPath and positive SmokeReserveBytes.'
     }
@@ -116,7 +122,7 @@ if ($Level -eq 'Candidate') {
       $hostExecutionLease = Enter-HostExecutionLease -Role $hostRole -Stage prepare
     }
   }
-  elseif ($CandidateTarget -eq 'COMSOL') {
+  elseif ($CandidateComsolSync) {
     if (-not $CandidateModelPath) { throw 'COMSOL Candidate requires -CandidateModelPath.' }
     $candidateModel = [IO.Path]::GetFullPath($CandidateModelPath)
     if (-not (Test-Path -LiteralPath $candidateModel -PathType Leaf) -or
@@ -194,7 +200,7 @@ if ($Level -eq 'Candidate') {
     "CAD_CANDIDATE_STATUS=PASS COMPONENTS=$($cad.solidWorks.assembly.componentCount)"
   }
 }
-elseif ($Level -eq 'Formal') {
+elseif ($RecordedReleaseVerification) {
   Assert-OaTofFormalAssetsReadable -ProjectRoot $projectRoot
   & $python -m msplatform.execution.verify_artifact_layout `
     (Join-Path $workspaceRoot 'artifacts\components') --formal-only --repository-root $repoRoot
@@ -204,7 +210,7 @@ elseif ($Level -eq 'Formal') {
 
   $formalModel = Join-Path $componentArtifactRoot 'formal\comsol\single_reflection_oa_tof_mass_analyzer__model.mph'
   $formalStamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-  $formalRunId = "${formalStamp}__gate__comsol__formal-sync"
+  $formalRunId = "${formalStamp}__gate__comsol__recorded-release-sync"
   $formalRunDir = Join-Path $componentArtifactRoot "runs\$formalRunId"
   $formalLogDir = Join-Path $formalRunDir 'logs'
   New-Item -ItemType Directory -Path $formalLogDir -Force | Out-Null
@@ -236,10 +242,10 @@ elseif ($Level -eq 'Formal') {
     else { $env:OATOF_CONTRACT_PATH = $oldContractPath }
   }
   $formalRunConfig = Join-Path $formalRunDir 'run_config.json'
-  [ordered]@{schema_version=1;run_id=$formalRunId;project='single_reflection_oa_tof_mass_analyzer';mode='comsol_formal_sync_gate';project_root=$projectRoot;inputs=[ordered]@{formal_model=$formalModel}} |
+  [ordered]@{schema_version=1;run_id=$formalRunId;project='single_reflection_oa_tof_mass_analyzer';mode='comsol_recorded_release_sync';project_root=$projectRoot;inputs=[ordered]@{formal_model=$formalModel}} |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $formalRunConfig -Encoding UTF8
   $formalSummary = Join-Path $formalRunDir 'summary.json'
-  [ordered]@{schema_version=1;role='oa_tof_comsol_formal_gate_summary';status='success'} |
+  [ordered]@{schema_version=1;role='oa_tof_comsol_recorded_release_sync_summary';status='success'} |
     ConvertTo-Json | Set-Content -LiteralPath $formalSummary -Encoding UTF8
   & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $formalRunConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $comsolReport --output $formalSummary
   if ($LASTEXITCODE -ne 0) { throw 'COMSOL formal gate manifest failed.' }
@@ -253,7 +259,8 @@ elseif ($Level -eq 'Formal') {
 }
 
 $gateTimer.Stop()
-"PROJECT_GATE=PASS PROJECT=single_reflection_oa_tof_mass_analyzer LEVEL=$Level ELAPSED_SECONDS=$([Math]::Round($gateTimer.Elapsed.TotalSeconds, 3))"
+$activity = if ($requestedActivities.Count) { $requestedActivities[0] } else { 'StaticOwner' }
+"PROJECT_ACTIVITY=PASS PROJECT=single_reflection_oa_tof_mass_analyzer ACTIVITY=$activity ELAPSED_SECONDS=$([Math]::Round($gateTimer.Elapsed.TotalSeconds, 3))"
 } finally {
   $env:PYTHONPATH = $savedPythonPath
   if ($null -ne $hostExecutionLease) {

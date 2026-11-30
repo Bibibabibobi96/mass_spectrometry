@@ -146,7 +146,7 @@ for name in ("msplatform.backends.simion.formal_runtime", "msplatform.workflows.
                 "New-OaTofFormalSimionRuntime",
                 scripts[name].read_text(encoding="utf-8"),
             )
-        for name in ("ideal_field_diagnostic.py", "oa_formal_diagnostics.py"):
+        for name in ("ideal_field_diagnostic.py", "oa_recorded_release_diagnostics.py"):
             source = (root / "src/msplatform/workflows" / name).read_text(encoding="utf-8")
             self.assertIn("stage_verified_simion_runtime", source)
 

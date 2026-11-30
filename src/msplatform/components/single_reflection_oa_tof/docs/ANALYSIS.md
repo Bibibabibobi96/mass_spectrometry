@@ -10,7 +10,7 @@
 | 运行理想场残差、束宽或长度对照 | [自动理想场比较](#自动理想场比较) |
 | 理论及候选编译 | [理论与候选编译](#理论与候选编译) |
 | 查看可复用分析模块 | [核心分析](#核心分析) |
-| 复核冻结 Formal 或跨求解器结果 | [Formal 与跨求解器](#formal与跨求解器) |
+| 复核冻结历史发布或跨求解器结果 | [历史发布与跨求解器](#历史发布与跨求解器) |
 
 ## 环境与权威
 
@@ -20,8 +20,8 @@ Python版本、虚拟环境和依赖重建只认仓库根
 
 输入权威分层为：
 
-- 科学：`../config/baseline.json`、`../config/modes/formal.json`；
-- 求解器数值：`../config/formal_solver_numerics.json`；
+- 科学：`../config/baseline.json`、`../config/modes/current_design.json`；
+- 求解器数值：`../config/solver_numerics.json`；
 - 变量与包络：`../config/design_variables.json`、`../config/optimization_envelope.json`；
 - 派生几何：`../config/resolved_geometry.json`，只读且不可反写；
 - 分析定义与Formal结果：`../config/analysis_contract.json`、`../config/formal_validation.json`。
@@ -96,7 +96,7 @@ PA/IOB、COMSOL、SIMION、CAD和跨软件验收证据；不是“只生成Lua/F
 ```
 
 生产seed必须来自`run_config.run_instance.particle_source_seed`。success的`candidate_decision`只表示结构合同接受；
-manifest不写总等级或晋升授权字段，晋升由独立Formal事务完成。
+manifest不写总等级或晋升授权字段；候选结果与历史 release 资产保持隔离。
 
 阶段复用由既有stage context绑定实际合同、生成器、求解参数及`candidate_stage_execution.py`；完整入口仍冻结作来源。日志／收尾修改不使无关科学阶段失效，真实执行实现变化仍拒绝。旧阶段只在现有具名迁移器取得充分冻结证据时于新run派生，不改父receipt或用当前默认追认，范围见[已知旧Candidate阶段](../docs/PROJECT.md#已知旧-candidate-阶段的派生复用)。
 
@@ -355,13 +355,13 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 全局极限。该模式暂不支持`--resume-from`，失败会输出具体阶段及完整日志，修正后用新run自动重算；
 原残差/束宽比较模式的断点复用行为不变。所有新增实现是维护中的正式分析功能，结果仍为理想场探索证据。
 
-## Formal与跨求解器
+## 历史发布与跨求解器
 
 历史资产可通过 `msplatform.execution.owner.publish_historical_release_evidence` 以显式 manifest、项目和所需资产角色登记至 ArtifactStore；`read_historical_release_evidence` 重读并验证来源。该证据只记录历史身份，不授予新的科学资格，也不改写历史配置。几何合同与参考分析分别使用 `verify_geometry_contract.ps1` 和 `verify_reference_analysis.ps1`，后者需要显式指定工作区、资产根和科学项目根。
 
 跨求解器诊断入口为
 [`run_cross_solver_diagnostics.ps1`](../../../workflows/resources/run_cross_solver_diagnostics.ps1)。
-它只读当前Formal资产，通过 `msplatform.workflows.oa_formal_diagnostics` 在 ArtifactStore 受管运行中冻结身份后调用相同求解器适配器；本目录算法不直接启动商业软件。
+它只读当前Formal资产，通过 `msplatform.workflows.oa_recorded_release_diagnostics` 在 ArtifactStore 受管运行中冻结身份后调用相同求解器适配器；本目录算法不直接启动商业软件。
 诊断PASS只说明saved-asset导出、配对、分析和Store发布成功，不代表场或轨迹等价。
 
 ## 门禁与维护

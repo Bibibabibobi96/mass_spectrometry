@@ -1,4 +1,4 @@
--- Production audit of Formal IOB geometry, priority, and static fields.
+-- Audit of an OA-TOF IOB's geometry, priority, and static fields.
 local report_path = assert(arg[1], 'report path is required')
 local iob_path = assert(arg[2], 'IOB path is required')
 local resolved_path = assert(arg[3], 'resolved Lua contract is required')
@@ -13,7 +13,7 @@ end
 
 simion.command('"' .. iob_path .. '"')
 local wb = simion.wb
-assert(#wb.instances == 4, 'formal IOB must contain exactly four PA instances')
+assert(#wb.instances == 4, 'runtime IOB must contain exactly four PA instances')
 local expected = contract.derived.simion_instances
 local role_index = {}
 for index, target in ipairs(expected) do

@@ -16,7 +16,7 @@ assert(isfile(formalModel), 'Formal COMSOL model is missing: %s', formalModel);
 previousTransaction = getenv('OATOF_PROMOTION_TRANSACTION');
 cleanupEnvironment = onCleanup(@() setenv( ...
     'OATOF_PROMOTION_TRANSACTION', previousTransaction));
-setenv('OATOF_PROMOTION_TRANSACTION', '');
+setenv('OATOF_PROMOTION_TRANSACTION', 'transaction-content-is-not-an-authorization');
 
 comsolRejected = catches_error( ...
     @() run_oatof_model(OutputModelPath=string(formalModel), ...
@@ -25,49 +25,29 @@ comsolRejected = catches_error( ...
 cadRejected = catches_error( ...
     @() export_oatof_cad_step( ...
         string(formalModel), string(formalCad), "export"), ...
-    'Formal writes require OATOF_PROMOTION_TRANSACTION');
-assert(comsolRejected, 'Normal COMSOL entry accepted a Formal destination.');
-assert(cadRejected, 'Normal CAD entry accepted a Formal destination.');
+    'Historical release outputs are read-only');
+assert(comsolRejected, 'Normal COMSOL entry accepted a historical release destination.');
+assert(cadRejected, 'CAD entry accepted a historical release destination with a transaction present.');
 
-transactionPath = string(tempname) + ".json";
-cleanupTransaction = onCleanup(@() delete_if_present(transactionPath));
-transaction = struct( ...
-    'schema_version', 1, ...
-    'role', 'oa_tof_formal_promotion_transaction', ...
-    'project', 'single_reflection_oa_tof_mass_analyzer', ...
-    'status', 'authorized', ...
-    'authorization_id', 'matlab_contract_test', ...
-    'destinations', struct( ...
-        'comsol_model', formalModel, ...
-        'cad_root', formalCad));
-fid = fopen(transactionPath, 'w');
-assert(fid >= 0, 'Could not create promotion transaction fixture.');
-fwrite(fid, jsonencode(transaction), 'char');
-fclose(fid);
-setenv('OATOF_PROMOTION_TRANSACTION', transactionPath);
-
-authorizedComsol = oatof_assert_formal_write_authorized( ...
-    formalModel, 'comsol_model');
-authorizedCad = oatof_assert_formal_write_authorized(formalCad, 'cad_root');
-assert(strcmp(authorizedComsol.authorization_id, 'matlab_contract_test'));
-assert(strcmp(authorizedCad.authorization_id, 'matlab_contract_test'));
-destinationMismatchRejected = catches_error( ...
-    @() oatof_assert_formal_write_authorized( ...
-        fullfile(paths.comsolFormalDir, 'other.mph'), 'comsol_model'), ...
-    'Promotion destination differs from the authorized exact path');
-assert(destinationMismatchRejected, ...
-    'Promotion transaction authorized a non-exact destination.');
+cadRootRejected = catches_error( ...
+    @() oatof_assert_historical_output_protected(formalCad, paths.cadFormalDir), ...
+    'Historical release outputs are read-only');
+cadChildRejected = catches_error( ...
+    @() oatof_assert_historical_output_protected(fullfile(formalCad,'child'), paths.cadFormalDir), ...
+    'Historical release outputs are read-only');
+assert(cadRootRejected && cadChildRejected, 'Historical CAD root or descendant was writable.');
+ordinaryDirectory = string(tempname);
+oatof_assert_historical_output_protected(ordinaryDirectory, paths.cadFormalDir);
 
 fid = fopen(reportPath, 'w');
 assert(fid >= 0, 'Could not open report: %s', reportPath);
 cleanupReport = onCleanup(@() fclose(fid));
-fprintf(fid, 'NORMAL_COMSOL_FORMAL_WRITE_REJECTED=1\n');
-fprintf(fid, 'NORMAL_CAD_FORMAL_WRITE_REJECTED=1\n');
-fprintf(fid, 'PROMOTION_COMSOL_EXACT_DESTINATION_AUTHORIZED=1\n');
-fprintf(fid, 'PROMOTION_CAD_EXACT_DESTINATION_AUTHORIZED=1\n');
-fprintf(fid, 'PROMOTION_DESTINATION_MISMATCH_REJECTED=1\n');
+fprintf(fid, 'NORMAL_COMSOL_HISTORICAL_WRITE_REJECTED=1\n');
+fprintf(fid, 'TRANSACTION_CAD_HISTORICAL_WRITE_REJECTED=1\n');
+fprintf(fid, 'HISTORICAL_ROOT_AND_DESCENDANT_REJECTED=1\n');
+fprintf(fid, 'ORDINARY_OUTPUT_ALLOWED=1\n');
 fprintf(fid, 'STATUS=PASS\n');
-clear cleanupReport cleanupTransaction cleanupEnvironment
+clear cleanupReport cleanupEnvironment
 
 function matched = catches_error(operation, messageFragment)
 matched = false;
@@ -76,8 +56,4 @@ try
 catch exception
     matched = contains(exception.message, messageFragment);
 end
-end
-
-function delete_if_present(path)
-if isfile(path), delete(path); end
 end

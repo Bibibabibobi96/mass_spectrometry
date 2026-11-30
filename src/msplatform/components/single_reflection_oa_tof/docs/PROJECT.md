@@ -1,5 +1,17 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-11-30：活动科学配置为 `config/modes/current_design.json`，数值配置为
+`config/solver_numerics.json`；原 `formal_current_design_validation` 总等级式profile改为
+`recorded_release_cross_solver_diagnostics`，只声明几何合同检查与已记录release的跨求解器诊断。
+诊断实现为 `msplatform.workflows.oa_recorded_release_diagnostics`，九项导出／配对／分析操作、
+历史guard和Store发布保持。SIMION运行时构建、IOB构建和运行时核验分别使用
+`build_oatof_simion_runtime.ps1`、`build_oatof_iob.lua`、`verify_oatof_runtime.lua`；
+Candidate运行时不再提供历史release模板回退。`oatof_verify.ps1`默认只承担Static Owner，
+参数化几何smoke、Candidate COMSOL同步、Candidate CAD报告和历史release复核由四个具名开关进入，
+旧`-Level`在启动工作前拒绝。MATLAB/CAD历史输出保护不再读取或接受promotion transaction，
+普通读取保留。`formal_validation.json`、`formal_assets.json`和retired `experiment_campaign.json`
+字节不变，精确历史reader继续保留。
+
 2026-11-27：paired OA 静态场改由已安装的
 `msplatform.workflows.paired_accelerator_static_field.store_workflow` 管理，旧静态场
 PowerShell 和私有事务 runtime 已退役。新入口支持新求解、同物理边界的成功保存模型原位
@@ -55,7 +67,7 @@ installed-path探针直接验证`store_execution`和radial Store入口；已删�
 
 2026-11-29：Candidate后处理父选择不再查询`run_capacity_lifecycle`或旧容量owner。旧成功/失败来源及Store native-stage来源分别沿现有只读guard认证，saved-model最终保存完成复用historical detector extraction的公共校验；四阶段`cold_selection`/`csv_selection`形状、changed-export零重求解冷提取、PA handoff和父字节保护保持。后处理14项通过；因果/历史组合轮15项通过，另1项因测试期间继续修改冻结源码而拒绝，后在静止源码上定向复验通过。未运行商业native。
 
-2026-11-29：Formal cross-solver诊断的profile-backed saved-asset导出和比较改由`msplatform.workflows.oa_formal_diagnostics`经ArtifactStore拥有。原3个COMSOL saved-MPH导出、2个SIMION导出、粒子配对和3个比较器保持；Formal/source由原只读guard保护，PowerShell只运输显式Store、HostContext和预算。软件fixture实际运行3个比较器并核对Store身份和父字节，未启动商业COMSOL/SIMION。
+2026-11-29：Formal cross-solver诊断的profile-backed saved-asset导出和比较改由`msplatform.workflows.oa_recorded_release_diagnostics`经ArtifactStore拥有。原3个COMSOL saved-MPH导出、2个SIMION导出、粒子配对和3个比较器保持；Formal/source由原只读guard保护，PowerShell只运输显式Store、HostContext和预算。软件fixture实际运行3个比较器并核对Store身份和父字节，未启动商业COMSOL/SIMION。
 
 2026-11-29：正常24-case理想场矩阵由`ideal_field_diagnostic`经Store拥有，AnalyzeOnly由扩展后的`historical_field_diagnostic`读取原24份日志和4份ION发布；旧PowerShell私有run-package、直接Start-Process和手工manifest退出。正常原生argv、母群、几何验证、24份CSV及Gaussian proxy保持。9项历史/正常Store行为测试通过，另有正常产物→AnalyzeOnly闭环定向复验通过；均为软件原生夹具，未运行商业SIMION。
 
@@ -111,7 +123,7 @@ and frozen-import tests (3), the real geometry `--check`, Ruff and development
 checks passed. No dependency installation, commercial native process, complete
 OA suite or full repository gate was run.
 
-Candidate PA construction now publishes cacheable component families and detached responses to the workspace-level `artifact_store/oa_candidate` ArtifactStore. `build_formal_delivery.ps1` uses Store probe/advance and pinned schema-3 assets; its active Store stage authorizes the exact candidate run, while native build verification, producer handoff evidence, and private Fast Adjust assembly remain unchanged. Producer handoffs accept either the exact Store journal or the precise legacy transaction path, and prepared Store verification is rebound through the frozen predecessor manifest. Field audit and native response runtime consume copied Store evidence under exact asset validation; legacy generation readers remain versioned historical paths. Direct verification passed 145 PA-cache, eight managed Candidate PA, 58 radial campaign, and nine runtime/formal-layout tests. No commercial solver or scientific qualification follows. `field_worker.py` retains the only four legacy PA transaction writers for its provider owner's immediate follow-up.
+Candidate PA construction now publishes cacheable component families and detached responses to the workspace-level `artifact_store/oa_candidate` ArtifactStore. `build_oatof_simion_runtime.ps1` uses Store probe/advance and pinned schema-3 assets; its active Store stage authorizes the exact candidate run, while native build verification, producer handoff evidence, and private Fast Adjust assembly remain unchanged. Producer handoffs accept either the exact Store journal or the precise legacy transaction path, and prepared Store verification is rebound through the frozen predecessor manifest. Field audit and native response runtime consume copied Store evidence under exact asset validation; legacy generation readers remain versioned historical paths. Direct verification passed 145 PA-cache, eight managed Candidate PA, 58 radial campaign, and nine runtime/formal-layout tests. No commercial solver or scientific qualification follows. `field_worker.py` retains the only four legacy PA transaction writers for its provider owner's immediate follow-up.
 
 ## Installed component PA-plan owner
 
@@ -1016,11 +1028,11 @@ ION分数电荷被截断。修后两求解器退化质心与真实CLI均在写�
 
 统一Formal跨求解器诊断已完成真实只读验收，覆盖轴场、同坐标三维场和冻结代表轨迹。它没有预注册
 场差接受阈值，成功只表示导出、坐标配对、分析和manifest闭合，不表示场或轨迹等价，也不改变Formal
-资格。精确采样数和差异只查run `20260801_011500__analysis__cross__formal-diagnostics`。
+资格。精确采样数和差异只查run `20260801_011500__analysis__cross__recorded-release-diagnostics`。
 
 Candidate唯一公开入口为`../workflows/design_candidate/run_candidate.py`；必须提供获批request、run ID和
 显式seed，依次执行粒子表、COMSOL、SIMION、CAD和结构验收。成功结果固定为
-`candidate_accepted_not_promoted`，不含晋升。晋升必须由独立事务完成。
+`candidate_accepted_not_promoted`，不含晋升；该结构研究结果不修改历史 release。
 
 首个声明式midgrid campaign以同seed、N=100完成COMSOL、SIMION、SolidWorks与结构验收。诊断电压
 显著破坏时间聚焦而未明显改变最大命中半径，支持保留理论名义值；它不含COMSOL粒子级比较、统计重复
@@ -1466,7 +1478,7 @@ Root补充在实际公共freezer生成的150源闭包中，以冻结comsol目录
 
 Candidate 编译器可显式接收 solver_numerics_contract（编译 CLI 为 --solver-numerics-contract）；省略时仍使用原项目数值合同。选择的纯 JSON 原字节只冻结一次到 candidate_solver_numerics.json，现 resolved 输入身份及实际消费者继续绑定该副本，后续不重读外部源或默认值；物理 baseline、源、粒子数及现 profile 支持域不因此改变。唯一数值层校验检查原 role／顶层键／求解采样 policy，并拒绝非真实整数1的版本及现五个网格／时间步键的非有限、非正数和 bool。粗网格属于明确功能验收配置，不授予精度、收敛或 Formal 资格；正常 workflow 的公开参数运输随其真实 consumer 接线验证，不能仅凭编译器 API 宣称完整原生链已通过。
 
-差异报告的 provenance.formal_solver_numerics 是原 Formal 数值比较基准，provenance.solver_numerics 才是本次选入的实际数值源；执行仍绑定冻结副本。zero_change_reference_reproduction 仅在物理设计未变且实际冻结数值身份也等于该比较基准时为 true，显式粗网格不能误标为原数值复现。
+差异报告的 provenance.reference_solver_numerics 是原 Formal 数值比较基准，provenance.solver_numerics 才是本次选入的实际数值源；执行仍绑定冻结副本。zero_change_reference_reproduction 仅在物理设计未变且实际冻结数值身份也等于该比较基准时为 true，显式粗网格不能误标为原数值复现。
 
 Root 验证显式数值编译主题：正式 common/verify.ps1 对完整 test_candidate_design 模块及必要前置 PASS，25 项测试 4.269 秒；冻结外部字节、默认物理不变、真实编译 CLI、非法版本和网格／采样值拒绝均覆盖。该范围不代表完整 Owner／Repository 或原生求解验收；最新 1a428 CI 的五项 Candidate 失败仍独立处理。
 

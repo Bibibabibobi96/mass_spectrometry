@@ -1,5 +1,5 @@
 -- Rebind a structure-only one-PA template to the run-local PA and Program.
--- This is the single-instance counterpart of oa-TOF build_formal_iob.lua.
+-- This is the single-instance counterpart of oa-TOF build_oatof_iob.lua.
 
 local iob_path = assert(arg[1], 'runtime IOB path is required')
 local program_source = assert(arg[2], 'runtime Program source path is required')

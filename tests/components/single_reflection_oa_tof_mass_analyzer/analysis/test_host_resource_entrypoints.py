@@ -156,15 +156,16 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
             return output
 
     def test_gate_selects_role_before_work_and_releases_on_failure(self) -> None:
-        for level, candidate, role in (
-            ("Static", "SIMION", "GATE"),
-            ("Candidate", "SIMION", "SIMION"),
-            ("Candidate", "COMSOL", "COMSOL"),
-            ("Candidate", "CAD", "GATE"),
-            ("Formal", "SIMION", "COMSOL"),
+        for activity, role in (
+            ("", "GATE"),
+            ("-ParameterizedGeometrySmoke", "SIMION"),
+            ("-CandidateComsolSync", "COMSOL"),
+            ("-CandidateCadReport", "GATE"),
+            ("-RecordedReleaseVerification", "COMSOL"),
         ):
-            with self.subTest(level=level, candidate=candidate):
-                output = self.run_failure("verify_project.ps1", ["-Level", level, "-CandidateTarget", candidate])
+            with self.subTest(activity=activity):
+                arguments = activity.split() if activity else []
+                output = self.run_failure("verify_project.ps1", arguments)
                 self.assertEqual(output.count(f"TEST_LEASE_ENTER={role}"), 1, output)
                 self.assertEqual(output.count(f"TEST_LEASE_EXIT={role}"), 1, output)
                 self.assertIn("oatof_lifecycle_preflight.ps1", output)
@@ -235,7 +236,7 @@ if(-not$rejected-or$null-ne$script:codeExecutionAlias){throw 'External code was 
 """
         with tempfile.TemporaryDirectory(prefix="oa-lua-path-") as directory:
             environment = dict(os.environ, TEMP=directory, OA_TEST_REPO=str(PROJECT.parents[3]),
-                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1"))
+                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1"))
             environment.pop("MASS_SPECTROMETRY_HOST_CONTEXT_JSON", None)
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     cwd=PROJECT, env=environment, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
@@ -286,7 +287,7 @@ foreach($fail in @($false,$true)) {
 }
 'BUILDER_STAGES=PASS'
 """
-        for name, function in (("build_formal_delivery.ps1", "Invoke-SimionLua"),):
+        for name, function in (("build_oatof_simion_runtime.ps1", "Invoke-SimionLua"),):
             with self.subTest(builder=name), tempfile.TemporaryDirectory() as directory:
                 environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / name),
                                    OA_TEST_FUNCTION=function, TEMP=directory)
@@ -341,12 +342,12 @@ foreach($nested in @($false,$true)) {
         self.assertIn('role="SIMION", stage="flight"', smoke)
         self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
         self.assertNotIn("Start-Process", smoke)
-        builder = (PROJECT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         for name in ("build_two_zone_pa.lua", "build_reflectron_variant.lua",
                      "build_flight_tube_variant.lua", "build_detector_variant.lua"):
             line = next(line for line in builder.splitlines() if "Invoke-SimionLua -Refines" in line and name in line)
             self.assertIn("-Refines", line)
-        iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_formal_iob.lua" in line)
+        iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_oatof_iob.lua" in line)
         self.assertNotIn("-Refines", iob_line)
         transport = (PROJECT.parents[1] / "backends/simion/resources" / "run_n100_transport.ps1").read_text(encoding="utf-8")
         self.assertNotIn("Start-Process", transport)

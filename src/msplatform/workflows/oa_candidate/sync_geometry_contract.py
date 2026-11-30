@@ -3,7 +3,7 @@
 MATLAB and PowerShell can read JSON directly. SIMION Workbench files must
 remain portable, so their GUI-visible numeric declarations are generated from
 the same contract and committed. ``--check`` is the stale-file gate and
-``--write`` is called by the formal delivery builder.
+``--write`` refreshes the generated authorities and ``--check`` is used by Static Owner preflight.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ CONTRACT_PATH = PROJECT_ROOT / "config" / "baseline.json"
 RESOLVED_LUA_PATH = REPO_ROOT / "backends/simion/resources/oatof_resolved.lua"
 PROGRAM_PATH = REPO_ROOT / "backends/simion/resources/oatof_ideal_grounded.lua"
 FLY2_PATH = REPO_ROOT / "backends/simion/resources/oatof_ideal_grounded.fly2"
-NUMERICS_PATH = PROJECT_ROOT / "config" / "formal_solver_numerics.json"
+NUMERICS_PATH = PROJECT_ROOT / "config" / "solver_numerics.json"
 OPTIMIZATION_ENVELOPE_PATH = PROJECT_ROOT / "config" / "optimization_envelope.json"
 AUTHORITY_DOCUMENTS = (
     PROJECT_ROOT / "config" / "experiment_campaign.json",
@@ -106,7 +106,7 @@ def render_authority_document(path: Path, optimization_envelope: str) -> str:
     bindings = {
         "baseline": ("config/baseline.json", CONTRACT_PATH.read_bytes()),
         "solver_numerics": (
-            "config/formal_solver_numerics.json",
+            "config/solver_numerics.json",
             NUMERICS_PATH.read_bytes(),
         ),
         "optimization_envelope": (

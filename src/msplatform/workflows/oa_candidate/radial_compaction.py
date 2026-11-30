@@ -23,8 +23,8 @@ PROJECT_ROOT = REPO_ROOT / "components/single_reflection_oa_tof"
 WORKSPACE_ROOT = REPO_ROOT.parent
 CONFIG_PATH = PROJECT_ROOT / "config" / "radial_compaction_campaign.json"
 BASELINE_PATH = PROJECT_ROOT / "config" / "baseline.json"
-NUMERICS_PATH = PROJECT_ROOT / "config" / "formal_solver_numerics.json"
-MODE_PATH = PROJECT_ROOT / "config" / "modes" / "formal.json"
+NUMERICS_PATH = PROJECT_ROOT / "config" / "solver_numerics.json"
+MODE_PATH = PROJECT_ROOT / "config" / "modes" / "current_design.json"
 CANDIDATE_RUNTIME_PATH = PROJECT_ROOT / "config" / "candidate_runtime.json"
 ARTIFACT_ROOT = resolve_run_artifact_root(
     WORKSPACE_ROOT / "artifacts", owner_kind="component", owner_id="single_reflection_oa_tof_mass_analyzer"
@@ -671,7 +671,7 @@ def _build_case(
     run_config = load_json(case["case_root"].parents[1] / "run_config.json")
     builder = Path(frozen_source_path(
         load_json(Path(run_config["inputs"]["execution_source_closure"])),
-        "src/msplatform/backends/simion/resources/build_formal_delivery.ps1",
+        "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1",
     ))
     logs = case["case_root"] / "logs"
     command = [

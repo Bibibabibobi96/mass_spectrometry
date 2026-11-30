@@ -78,7 +78,7 @@ STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.oa_mr.store_workflow",
     "msplatform.workflows.rf_field_checkpoint_smoke",
     "msplatform.workflows.rf_campaign_status",
-    "msplatform.workflows.oa_formal_diagnostics",
+    "msplatform.workflows.oa_recorded_release_diagnostics",
     "msplatform.workflows.oa_tof_design.run_campaign",
     "msplatform.workflows.oa_tof_design.source_comparison",
 }

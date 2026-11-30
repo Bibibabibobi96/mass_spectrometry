@@ -96,7 +96,7 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
         arguments.extend(["-ProducerHandoffPath", plan["producer_handoff_path"]])
     _run_managed_stage_command(
         _powershell(
-            frozen_source_path(closure, "src/msplatform/backends/simion/resources/build_formal_delivery.ps1"), arguments
+            frozen_source_path(closure, "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1"), arguments
         ),
         logs / "simion_build.log",
         plan, logs / "simion_build_completion.json", "oatof_component_build_completion",

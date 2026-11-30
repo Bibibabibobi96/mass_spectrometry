@@ -1,6 +1,6 @@
 function contract = load_oatof_contract(contractPath)
 %LOAD_OATOF_CONTRACT Load the generated oa-TOF resolved machine contract.
-% Humans edit baseline.json and modes/formal.json; programs consume only
+% Humans edit baseline.json and modes/current_design.json; programs consume only
 % resolved_geometry.json so every language sees the same derived values.
 
 assert(nargin >= 1 && strlength(string(contractPath)) > 0, ...

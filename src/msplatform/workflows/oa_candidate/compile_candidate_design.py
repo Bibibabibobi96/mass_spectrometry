@@ -75,10 +75,10 @@ def compile_proposal(proposal_path: Path, *, science_root: Path) -> tuple[dict[s
             "proposal": {"path": str(proposal_path), "sha256": sha256(proposal_path)},
             "request": {"path": str(request_path), "sha256": sha256(request_path)},
             "design_variable_catalog": {"path": str(CATALOG_PATH), "sha256": sha256(CATALOG_PATH)},
-            "formal_solver_numerics": {"path": str(NUMERICS_PATH), "sha256": sha256(NUMERICS_PATH)},
+            "reference_solver_numerics": {"path": str(NUMERICS_PATH), "sha256": sha256(NUMERICS_PATH)},
         },
         "optimization_envelope": {"envelope_id": envelope["envelope_id"], "sha256": sha256(ENVELOPE_PATH)},
-        "formal_baseline_sha256": sha256(BASELINE_PATH),
+        "reference_baseline_sha256": sha256(BASELINE_PATH),
         "changed_variables": changes,
         "derived_changes": derived_changes,
         "zero_change_reference_reproduction": not changes,
@@ -113,7 +113,7 @@ def write_candidate(proposal_path: Path, output_dir: Path, *,
     report["zero_change_reference_reproduction"] = (
         report["zero_change_reference_reproduction"] and
         resolved["inputs"]["solver_numerics_sha256"].upper() ==
-        report["provenance"]["formal_solver_numerics"]["sha256"].upper())
+        report["provenance"]["reference_solver_numerics"]["sha256"].upper())
     resolved_path.write_text(serialized(resolved), encoding="utf-8")
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return baseline_path, resolved_path, report_path

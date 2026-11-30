@@ -28,7 +28,7 @@
     },
     {
       "descriptor": "src/msplatform/components/single_reflection_oa_tof/config/project.json",
-      "sha256": "615731C45C80704CC16A5B748134FD9BE7616F7E7FA54DD95148AA19F4B29755"
+      "sha256": "FF317D435333AC4B4E3409D12EDC87ECE60E37B5A917CF8E70EA535FD6C8EC87"
     },
     {
       "descriptor": "src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/config/project.json",
@@ -713,7 +713,7 @@
       ],
       "family_id": "tof_mass_analyzers",
       "display_name": "单次反射正交加速飞行时间质量分析器",
-      "purpose": "单次折返oa-TOF的质量分析、离子传输和正式跨求解器设计",
+      "purpose": "单次折返oa-TOF的质量分析、离子传输和当前设计跨求解器研究",
       "toolchains": [
         "comsol",
         "simion",
@@ -723,8 +723,8 @@
       ],
       "contracts": {
         "baseline": "config/baseline.json",
-        "science": "config/modes/formal.json",
-        "solver_numerics": "config/formal_solver_numerics.json",
+        "science": "config/modes/current_design.json",
+        "solver_numerics": "config/solver_numerics.json",
         "resolved": "config/resolved_geometry.json",
         "analysis": "config/analysis_contract.json",
         "interface": null,
@@ -737,7 +737,8 @@
           "capability_id": "single_reflection_mass_analysis",
           "function": "mass_analysis",
           "modes": [
-            "formal",
+            "current_design",
+            "recorded_release_cross_solver_diagnostics",
             "mass_spectrum",
             "design_candidate",
             "ideal_source_comparison"

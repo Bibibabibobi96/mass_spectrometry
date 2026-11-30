@@ -7,7 +7,7 @@ param(
   [Parameter(Mandatory = $true)][string]$HostContext,
   [Parameter(Mandatory = $true)][long]$ReserveBytes,
   [string]$PythonExe = '',
-  [string]$RunId = ((Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__cross__formal-diagnostics'),
+  [string]$RunId = ((Get-Date -Format 'yyyyMMdd_HHmmss') + '__analysis__cross__recorded-release-diagnostics'),
   [string]$SimionExe = 'C:\Program Files\SIMION-2020\simion.exe'
 )
 
@@ -26,7 +26,7 @@ $packageRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $artifactProjectRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactRootPath -OwnerKind component -OwnerId single_reflection_oa_tof_mass_analyzer -Python $python
 Push-Location -LiteralPath $workspaceRoot
 try {
-  & $python -I -B -m msplatform.workflows.oa_formal_diagnostics `
+  & $python -I -B -m msplatform.workflows.oa_recorded_release_diagnostics `
     --artifact-project-root $artifactProjectRoot --science-root $projectRoot `
     --store-root $storeRoot --host-context $hostContextPath --run-id $RunId `
     --simion-exe $SimionExe --reserve-bytes $ReserveBytes

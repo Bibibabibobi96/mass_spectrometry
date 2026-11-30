@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import importlib
 import json
 from pathlib import Path
 from unittest.mock import patch
@@ -238,26 +239,19 @@ class SyncGeometryContractTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 frozen_fly2_seed(fly2)
 
-    def test_campaign_authorities_are_compiled_by_the_same_sync_chain(self) -> None:
+    def test_authority_sync_preserves_retired_and_refreshes_active_campaign(self) -> None:
         campaign = PROJECT_ROOT / "config" / "experiment_campaign.json"
         envelope_source = render_optimization_envelope()
         rendered = json.loads(render_authority_document(campaign, envelope_source))
-        self.assertEqual(
-            rendered["authorities"]["baseline"]["sha256"],
-            sha256(PROJECT_ROOT / "config" / "baseline.json"),
-        )
-        self.assertEqual(
-            rendered["authorities"]["solver_numerics"]["sha256"],
-            sha256(PROJECT_ROOT / "config" / "formal_solver_numerics.json"),
-        )
-        self.assertEqual(
-            rendered["authorities"]["optimization_envelope"]["sha256"],
-            sha256(PROJECT_ROOT / "config" / "optimization_envelope.json"),
-        )
-        self.assertEqual(
-            rendered["authorities"]["candidate_runtime"]["sha256"],
-            sha256(PROJECT_ROOT / "config" / "candidate_runtime.json"),
-        )
+        self.assertEqual(rendered, json.loads(campaign.read_text(encoding="utf-8")))
+        self.assertEqual(rendered["authorities"]["solver_numerics"]["path"],
+                         "config/formal_solver_numerics.json")
+        active = json.loads(render_authority_document(
+            PROJECT_ROOT / "config/radial_compaction_campaign.json", envelope_source))
+        self.assertEqual(active["authorities"]["solver_numerics"]["path"],
+                         "config/solver_numerics.json")
+        self.assertEqual(active["authorities"]["solver_numerics"]["sha256"],
+                         sha256(PROJECT_ROOT / "config/solver_numerics.json"))
 
     def test_runtime_authority_drift_is_detected_and_only_its_binding_is_refreshed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -267,6 +261,7 @@ class SyncGeometryContractTests(unittest.TestCase):
             runtime = root / "config" / "candidate_runtime.json"
             campaign_document = json.loads((PROJECT_ROOT / "config" / campaign.name).read_text(encoding="utf-8"))
             campaign_document.update(status="authorized", execution_authorized=True)
+            campaign_document["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
             campaign.write_text(json.dumps(campaign_document, indent=2) + "\n", encoding="utf-8")
             runtime.write_bytes((PROJECT_ROOT / "config" / runtime.name).read_bytes())
             execution = root / "config" / "execution_profiles.json"
@@ -285,6 +280,21 @@ class SyncGeometryContractTests(unittest.TestCase):
                 expected["authorities"]["candidate_runtime"]["sha256"] = sha256(runtime)
                 self.assertEqual(json.loads(campaign.read_text()), expected)
                 self.assertFalse(sync_geometry_contract.update(campaign, rendered, False))
+    def test_retired_activity_contract_names_fail_closed(self) -> None:
+        baseline, mode, numerics = [json.loads(path.read_text(encoding="utf-8"))
+                                    for path in (BASELINE_PATH, MODE_PATH, NUMERICS_PATH)]
+        old_mode = {**mode, "role": "oa_tof_formal_science_contract", "mode": "formal"}
+        with self.assertRaisesRegex(ValueError, "unsupported current-design science contract"):
+            resolve_contract_documents(baseline, old_mode, numerics, input_identity={})
+        old_numerics = {**numerics, "role": "oa_tof_formal_solver_numerics"}
+        with self.assertRaisesRegex(ValueError, "unsupported solver numerics contract"):
+            resolve_contract_documents(baseline, mode, old_numerics, input_identity={})
+        self.assertFalse((PROJECT_ROOT / "config/modes/formal.json").exists())
+        self.assertFalse((PROJECT_ROOT / "config/formal_solver_numerics.json").exists())
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module("msplatform.workflows.oa_formal_diagnostics")
+        profiles = json.loads((PROJECT_ROOT / "config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"]
+        self.assertNotIn("formal_current_design_validation", {profile["profile_id"] for profile in profiles})
 
 
 if __name__ == "__main__":

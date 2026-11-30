@@ -86,7 +86,7 @@ def _run_operation(session, operation: str, *, executable: Path, arguments: list
 
 def _geometry_request(science_root: Path) -> tuple[dict, dict, dict, dict, dict]:
     contract = _json(science_root / "config/resolved_geometry.json")
-    numerics = _json(science_root / "config/formal_solver_numerics.json")
+    numerics = _json(science_root / "config/solver_numerics.json")
     geometry = contract["geometry_mm"]
     accelerator = contract["geometry_derivation"]["accelerator"]
     accelerator_build = numerics["simion"]["geometry_build"]["accelerator"]
@@ -114,8 +114,8 @@ def _geometry_request(science_root: Path) -> tuple[dict, dict, dict, dict, dict]
         "reflectron": {"axial": float(reflectron_build["cell_axial_mm"]), "radial": float(reflectron_build["cell_radial_mm"])},
     }
     budget = {
-        "authority_path": "config/formal_solver_numerics.json",
-        "authority_sha256": file_record(science_root / "config/formal_solver_numerics.json")["sha256"],
+        "authority_path": "config/solver_numerics.json",
+        "authority_sha256": file_record(science_root / "config/solver_numerics.json")["sha256"],
         "accelerator": {"max_gib": float(accelerator_build["max_gib"]), "estimated_gib": accelerator_gib, "dimensions": [nx, nx, nz]},
         "reflectron": {"max_gib": float(reflectron_build["max_gib"]), "estimated_gib": reflectron_gib, "dimensions": [reflectron_nx, reflectron_ny, 1]},
     }
@@ -136,9 +136,9 @@ def _action_impl(session, *, science_root: Path, artifact_project_root: Path, si
     session.smoke_output = output
     session.smoke_stage_wall_seconds = {}
     resolved = _freeze(session, science_root / "config/resolved_geometry.json", "resolved_geometry.json")
-    numerics = _freeze(session, science_root / "config/formal_solver_numerics.json", "formal_solver_numerics.json")
+    numerics = _freeze(session, science_root / "config/solver_numerics.json", "solver_numerics.json")
     baseline = _freeze(session, science_root / "config/baseline.json", "baseline.json")
-    mode = _freeze(session, science_root / "config/modes/formal.json", "formal_mode.json")
+    mode = _freeze(session, science_root / "config/modes/current_design.json", "current_design_mode.json")
     session.add_input("simion_executable", file_record(simion_executable, "required_evidence"))
     accelerator_script = _resource("build_two_zone_pa.lua")
     accelerator_gem = _resource("two_zone_accelerator.gem")
@@ -202,7 +202,7 @@ def _action_impl(session, *, science_root: Path, artifact_project_root: Path, si
     formal_dir = artifact_project_root / "formal/simion"
     formal_iob, formal_fly2 = formal_dir / "oatof_ideal_grounded.iob", formal_dir / "oatof_ideal_grounded.fly2"
     formal_n100 = formal_dir / "oatof_comsol_524amu_gaussian_N100.ion"
-    program, iob_builder = _resource("oatof_ideal_grounded.lua"), _resource("build_formal_iob.lua")
+    program, iob_builder = _resource("oatof_ideal_grounded.lua"), _resource("build_oatof_iob.lua")
     for required in (formal_iob, formal_fly2, formal_n100, program, resolved_lua, iob_builder):
         if not required.is_file():
             raise FileNotFoundError("Native crossing smoke input is missing: " + str(required))
@@ -307,7 +307,7 @@ def run_parameterized_geometry_smoke(context: ExecutionContext, *, artifact_stor
     _geometry_request(science_root)
     stage, policy = read_stage_policy(context, MODE, required_roles=("required_evidence",))
     science_records = [file_record(science_root / relative, "required_evidence") for relative in
-        ("config/baseline.json", "config/resolved_geometry.json", "config/formal_solver_numerics.json", "config/modes/formal.json")]
+        ("config/baseline.json", "config/resolved_geometry.json", "config/solver_numerics.json", "config/modes/current_design.json")]
     formal_record = file_record(artifact_project_root / "formal/asset_manifest.json", "required_evidence")
     with ExitStack() as guards:
         for record in science_records:

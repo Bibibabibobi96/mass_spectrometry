@@ -5,10 +5,10 @@ return {
   inputs={
     baseline="config/baseline.json",
     baseline_sha256="4248B3D34CF3784F3F00FF6E64B0EB734CD20ECF1D82DEDF9A7BA11C7EF98B67",
-    mode="config/modes/formal.json",
-    mode_sha256="40842C72515AB70AC0C848AA87CACEB91FBB437E4EAEB7F92FBDBAA47DC88446",
-    solver_numerics="config/formal_solver_numerics.json",
-    solver_numerics_sha256="1399A47EE8CD54EBC7F2A0B6E83BA7130B969B26E1E194D4C78CC8EECF81B7E6"
+    mode="config/modes/current_design.json",
+    mode_sha256="4E068292E199188E3959848988D53CFCB082252DB875C0D548BFBBC77F910DEB",
+    solver_numerics="config/solver_numerics.json",
+    solver_numerics_sha256="F1D2A004A57A45479C3CE1ED1596AEF79DC144CC537E10A0127E4C687EE7A534"
   },
   coordinate_convention={
     frame_id="oatof_global",

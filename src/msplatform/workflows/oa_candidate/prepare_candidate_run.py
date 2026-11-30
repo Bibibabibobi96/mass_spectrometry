@@ -452,7 +452,7 @@ def _registered_candidate_template(template_run: Path, artifact_project_root: Pa
         or summary.get("status") != "success"
         or not summary.get("runtime_structure_verified")
         or summary.get("particle_fly_executed")
-        or summary.get("formal_modified")
+        or summary.get("recorded_release_modified")
         or manifest.get("status") != "success"
         or manifest.get("run_id") != run_root.name
     ):

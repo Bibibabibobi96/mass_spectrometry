@@ -21,12 +21,12 @@
 
 版本与启动采用[仓库操作指南](../../../../../docs/OPERATIONS.md)，连接复用、重试和失败分类见
 [公共 COMSOL 入口](../../../../../docs/COMSOL_BACKEND.md)。项目任务不自行
-`mphstart`。普通构建不得写Formal路径；只有获批promotion事务中角色与目标精确匹配时才允许。
+`mphstart`。普通构建和历史发布复核均不得写入历史 release 路径；不存在事务授权例外。
 
 ## 模型与合同
 
 生产入口只消费`../config/resolved_geometry.json`或上层显式冻结的Candidate resolved；
-`../config/formal_solver_numerics.json`是网格、分段时间输出和solver设置的唯一权威。Candidate
+`../config/solver_numerics.json`是网格、分段时间输出和solver设置的唯一权威。Candidate
 `ContractPath`必须贯穿顶层入口、底层构建器和时间窗口，不能由理论默认值覆盖。
 
 冻结源码执行可显式传`ArtifactRoot`，其含义为run_config生命周期声明的全局`artifacts`根。

@@ -130,7 +130,7 @@ def update_candidate_progress(run_root: Path, stage_results: list[dict[str, Any]
         "schema_version": 1, "role": "oa_tof_candidate_run_summary", "status": "running",
         "candidate_decision": "no_candidate_decision", "acceptance_scope": None,
         "performance_claim_allowed": False, "failure_stage": None, "stages": ordered,
-        "formal_modified": False, "recorded_at_utc": _utc_now(),
+        "recorded_release_modified": False, "recorded_at_utc": _utc_now(),
     }
     write_json_atomic(run_root.resolve() / "summary.json", summary)
     return summary
@@ -238,7 +238,7 @@ def _candidate_summary(status: str, stage_results: list[dict[str, Any]],
         "candidate_decision": decision,
         "acceptance_scope": "structural_build_and_contract" if status == "success" else None,
         "performance_claim_allowed": False, "failure_stage": failure_stage,
-        "stages": stage_results, "formal_modified": False, "recorded_at_utc": _utc_now(),
+        "stages": stage_results, "recorded_release_modified": False, "recorded_at_utc": _utc_now(),
     }
 
 
@@ -564,7 +564,7 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
             "status": "success",
             "scope": stage["acceptance_scope"],
             "performance_claim_allowed": bool(stage["performance_claim_allowed"]),
-            "formal_modified": False,
+            "recorded_release_modified": False,
             "shared_particle_table_sha256": sha256(comsol_ion),
             "simion_transport_particles": 100,
             "simion_transport_evidence_only": True,

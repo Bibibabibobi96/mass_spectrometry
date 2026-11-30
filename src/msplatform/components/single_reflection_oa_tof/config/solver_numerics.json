@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "role": "oa_tof_formal_solver_numerics",
+  "role": "oa_tof_solver_numerics",
   "comsol": {
     "routine_reflectron_hmax_mm": 15.0,
     "routine_accelerator_hmax_mm": 1.0,

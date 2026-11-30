@@ -105,7 +105,7 @@ original_print('FORMAL_RETURN_OBSERVATION=PASS')
         import json
         from msplatform.workflows.oa_candidate.sync_geometry_contract import PROJECT_ROOT
         resolved = PROJECT_ROOT.parents[1] / 'backends/simion/resources/oatof_resolved.lua'
-        verifier = PROJECT_ROOT.parents[1] / 'backends/simion/resources/verify_formal_runtime.lua'
+        verifier = PROJECT_ROOT.parents[1] / 'backends/simion/resources/verify_oatof_runtime.lua'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for physical_depth, success in ((1.0, True), (.1, False)):

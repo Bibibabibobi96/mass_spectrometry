@@ -1,0 +1,9 @@
+function oatof_assert_historical_output_protected(destination, historicalRoot)
+% Reject every write into the immutable historical release output tree.
+resolvedDestination = string(java.io.File(char(destination)).getCanonicalPath());
+resolvedRoot = string(java.io.File(char(historicalRoot)).getCanonicalPath());
+assert(~strcmpi(resolvedDestination,resolvedRoot) && ...
+    ~startsWith(lower(resolvedDestination),lower(resolvedRoot+filesep)), ...
+    'oatofHistoricalOutput:Protected', ...
+    'Historical release outputs are read-only and cannot be overwritten.');
+end

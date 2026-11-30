@@ -79,7 +79,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             runtime.write_text(json.dumps({"role": "oa_tof_candidate_runtime",
                 "simion_template_run_id": registration.name}), encoding="utf-8")
             numerics = root / "numerics.json"
-            values = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+            values = load_json(PROJECT_ROOT / "config/solver_numerics.json")
             values["comsol"].update(routine_reflectron_hmax_mm=30.0,
                 fine_output_step_ns=0.4, field_free_output_step_ns=100.0)
             numerics.write_text(json.dumps(values), encoding="utf-8")
@@ -1024,7 +1024,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             }.issubset(source_ids))
             self.assertIn("src/msplatform/execution/resources/require_powershell7.ps1", source_ids)
             self.assertIn("src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1", source_ids)
-            self.assertIn("src/msplatform/backends/simion/resources/build_formal_iob.lua", source_ids)
+            self.assertIn("src/msplatform/backends/simion/resources/build_oatof_iob.lua", source_ids)
             code_root = Path(closure["code_root"]).resolve()
             for stage in plan["stages"]:
                 for key in ("entrypoint", "task_script"):
@@ -1192,7 +1192,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             root = Path(directory)
             source, _, project, runtime = self._entry_preview_inputs(root)
             numerics = root / "explicit_numerics.json"
-            numerics.write_bytes((PROJECT_ROOT / "config/formal_solver_numerics.json").read_bytes())
+            numerics.write_bytes((PROJECT_ROOT / "config/solver_numerics.json").read_bytes())
             campaign = root / "campaign.json"
             campaign.write_text('{"campaign_id":"fixture_campaign"}', encoding="utf-8")
             selection = root / "selection.json"
@@ -1572,7 +1572,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             _, run_root, plan = self.materialize_candidate_run(Path(root))
             summary = candidate_workflow._finalize_candidate_summary(run_root, "success", self.stage_results(plan))
             self.assertEqual(summary["candidate_decision"], "candidate_accepted_not_promoted")
-            self.assertFalse(summary["formal_modified"])
+            self.assertFalse(summary["recorded_release_modified"])
             self.assertNotIn("safe_to_promote", summary)
             self.assertFalse((run_root / "run_manifest.json").exists())
             config = load_json(run_root / "run_config.json")
@@ -1900,14 +1900,14 @@ print('FROZEN_ION_CONSUMER_PASS')
         self.assertLess(preflight, first_asset, script.name)
 
     def test_shared_builder_requires_explicit_seed_and_candidate_template(self):
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         self.assertIn("ParticleSeed is required", builder)
-        self.assertIn("Candidate build requires an explicit frozen non-Formal TemplateIob", builder)
-        self.assertIn("Candidate TemplateIob must not reference a Formal path", builder)
+        self.assertIn("Runtime build requires an explicit frozen non-release TemplateIob", builder)
+        self.assertIn("Runtime TemplateIob must not reference a historical release path", builder)
 
 
     def test_frozen_candidate_builder_receives_runtime_artifact_root(self):
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         self.assertIn("[string]$ArtifactProjectRoot = ''", builder)
         self.assertIn(
             "$artifactRoot = if ([string]::IsNullOrWhiteSpace($ArtifactProjectRoot)) { '' } else { [IO.Path]::GetFullPath($ArtifactProjectRoot) }",
@@ -1966,7 +1966,7 @@ print('FROZEN_ION_CONSUMER_PASS')
 
 
     def test_shared_builder_negative_contracts_fail_before_output_creation(self):
-        builder = PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1"
+        builder = PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1"
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
             contract = root_path / "candidate.json"
@@ -1980,8 +1980,8 @@ print('FROZEN_ION_CONSUMER_PASS')
             nonformal_template.write_bytes(b"template")
             cases = [
                 (shared + ["-TemplateIob", str(nonformal_template)], "ParticleSeed is required", True),
-                (shared + ["-ParticleSeed", "7"], "Candidate build requires an explicit frozen non-Formal TemplateIob", True),
-                (shared + ["-ParticleSeed", "7", "-TemplateIob", str(root_path / "formal_template.iob")], "Candidate TemplateIob must not reference a Formal path", True),
+                (shared + ["-ParticleSeed", "7"], "Runtime build requires an explicit frozen non-release TemplateIob", True),
+                (shared + ["-ParticleSeed", "7", "-TemplateIob", str(root_path / "formal_template.iob")], "Runtime TemplateIob must not reference a historical release path", True),
                 (shared + ["-ParticleSeed", "7", "-TemplateIob", str(nonformal_template)],
                  "PA construction requires the managed Candidate workflow and its active Store stage", False),
             ]

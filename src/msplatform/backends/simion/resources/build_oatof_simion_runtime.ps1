@@ -21,7 +21,6 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..\..')).Path
-$projectRoot = Join-Path $repoRoot 'src/msplatform/components/single_reflection_oa_tof'
 function Copy-ComponentFrozenIon {
   [CmdletBinding()]
   param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination,
@@ -56,14 +55,10 @@ assert all(math.isfinite(float(v)) for row in path.read_text(encoding='ascii').s
   } finally {$guard.Dispose()}
 }
 $workspaceRoot = Split-Path -Parent $repoRoot
-# Candidate execution freezes this script below runs/<run_id>/inputs/code.  In
+# Candidate execution freezes this script below runs/<run_id>/inputs/code. In
 # that layout PSScriptRoot no longer identifies the workspace, so the caller
-# supplies the already-frozen artifact project root.  Formal/default callers
-# retain the repository-relative resolution below.
+# supplies the already-frozen artifact project root.
 $artifactRoot = if ([string]::IsNullOrWhiteSpace($ArtifactProjectRoot)) { '' } else { [IO.Path]::GetFullPath($ArtifactProjectRoot) }
-$formalBaselinePath = Join-Path $projectRoot 'config\baseline.json'
-$modePath = Join-Path $projectRoot 'config\modes\formal.json'
-$formalContractPath = Join-Path $projectRoot 'config\resolved_geometry.json'
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $python = if ($env:SIMULATION_PYTHON_EXE) { [IO.Path]::GetFullPath($env:SIMULATION_PYTHON_EXE) } else { throw 'Explicit SIMULATION_PYTHON_EXE is required' }
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
@@ -80,35 +75,26 @@ if(-not$CompletionPath.StartsWith(($expectedRunRoot+[IO.Path]::DirectorySeparato
 }
 if(Test-Path -LiteralPath $CompletionPath){throw 'Build completion already exists; use a fresh run.'}
 try {
-$candidateMode = -not [string]::IsNullOrWhiteSpace($ContractPath)
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1')
-if (-not $candidateMode) { Assert-OaTofFormalAssetsReadable -ProjectRoot $projectRoot }
-if ($candidateMode -and [string]::IsNullOrWhiteSpace($TemplateIob)) { throw 'Candidate build requires an explicit frozen non-Formal TemplateIob.' }
-if ($candidateMode -and $TemplateIob -match '(?i)formal') { throw 'Candidate TemplateIob must not reference a Formal path.' }
-if (-not $candidateMode -or -not $DeferRunFinalization) {
+if ([string]::IsNullOrWhiteSpace($TemplateIob)) { throw 'Runtime build requires an explicit frozen non-release TemplateIob.' }
+if ($TemplateIob -match '(?i)formal') { throw 'Runtime TemplateIob must not reference a historical release path.' }
+if (-not $DeferRunFinalization) {
   throw 'PA construction requires the managed Candidate workflow and its active Store stage.'
 }
 if ($ParticleSeed -notmatch '^-?\d+$') { throw 'ParticleSeed is required and must be an explicit integer run-instance input.' }
 $particleSeedValue = [int]$ParticleSeed
-if ($candidateMode) {
-  $contractPath = [IO.Path]::GetFullPath($ContractPath)
-  if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) { throw "Candidate ContractPath is missing: $contractPath" }
-  if ([string]::IsNullOrWhiteSpace($CandidateBaselinePath) -or [string]::IsNullOrWhiteSpace($CandidateTextDir)) {
-    throw 'Candidate build requires CandidateBaselinePath and CandidateTextDir with ContractPath.'
-  }
-  $baselinePath = [IO.Path]::GetFullPath($CandidateBaselinePath)
-  $textDir = [IO.Path]::GetFullPath($CandidateTextDir)
-  if (-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw "Candidate baseline is missing: $baselinePath" }
-  foreach ($name in @('oatof_resolved.lua','oatof_ideal_grounded.lua','oatof_ideal_grounded.fly2')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $textDir $name) -PathType Leaf)) {
-      throw "Candidate text input is missing: $name"
-    }
-  }
+if ([string]::IsNullOrWhiteSpace($ContractPath)) { throw 'Runtime build requires an explicit resolved ContractPath.' }
+$contractPath = [IO.Path]::GetFullPath($ContractPath)
+if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) { throw "Runtime ContractPath is missing: $contractPath" }
+if ([string]::IsNullOrWhiteSpace($CandidateBaselinePath) -or [string]::IsNullOrWhiteSpace($CandidateTextDir)) {
+  throw 'Runtime build requires CandidateBaselinePath and CandidateTextDir with ContractPath.'
 }
-else {
-  $contractPath = $formalContractPath
-  $baselinePath = $formalBaselinePath
-  $textDir = Join-Path $projectRoot 'simion\workbench\formal'
+$baselinePath = [IO.Path]::GetFullPath($CandidateBaselinePath)
+$textDir = [IO.Path]::GetFullPath($CandidateTextDir)
+if (-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw "Runtime baseline is missing: $baselinePath" }
+foreach ($name in @('oatof_resolved.lua','oatof_ideal_grounded.lua','oatof_ideal_grounded.fly2')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $textDir $name) -PathType Leaf)) {
+    throw "Runtime text input is missing: $name"
+  }
 }
 
 $executionResources = Join-Path $repoRoot 'src/msplatform/execution/resources'
@@ -163,14 +149,14 @@ $script:codeExecutionAlias=$null
 try {
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
   if ([string]::IsNullOrWhiteSpace($RunId)) {
-    $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__build__simion__formal-delivery__n1000'
+    $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__build__simion__oatof-runtime'
   }
   $OutputDir = Join-Path $artifactRoot "runs\$RunId\simion"
 }
 $outputFull = [IO.Path]::GetFullPath($OutputDir)
 $runsRoot = [IO.Path]::GetFullPath((Join-Path $artifactRoot 'runs'))
 if (-not $outputFull.StartsWith(([IO.Path]::GetFullPath($runRoot)+[IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) {
-  throw 'OutputDir must remain under runs; promotion to formal is a separate gate.'
+  throw 'OutputDir must remain under the exact managed run.'
 }
 if (Test-Path -LiteralPath $outputFull) {
   $existing = @(Get-ChildItem -LiteralPath $outputFull -Force)
@@ -605,9 +591,6 @@ $ionGenerator = Join-Path $PSScriptRoot 'generate_comsol_consistent_particles.ps
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SIMION_DELIVERY_CHECKLIST.md') `
   -Destination (Join-Path $outputFull 'SIMION_DELIVERY_CHECKLIST.md')
 Copy-Item -LiteralPath $baselinePath -Destination (Join-Path $outputFull 'baseline.json')
-if (-not $candidateMode) {
-  Copy-Item -LiteralPath $modePath -Destination (Join-Path $outputFull 'formal_mode.json')
-}
 Copy-Item -LiteralPath $contractPath -Destination (Join-Path $outputFull 'resolved_geometry.json')
 $resolvedLua = Join-Path $textDir 'oatof_resolved.lua'
 Copy-Item -LiteralPath $resolvedLua -Destination (Join-Path $outputFull 'oatof_resolved.lua')
@@ -615,10 +598,7 @@ Copy-Item -LiteralPath $resolvedLua -Destination (Join-Path $outputFull 'oatof_r
 & $python -m msplatform.execution.artifact_naming run $RunId
 if ($LASTEXITCODE -ne 0) { throw "Invalid run_id: $RunId" }
 
-$template = $TemplateIob
-if ([string]::IsNullOrWhiteSpace($template)) {
-  $template = Join-Path $artifactRoot 'formal\simion\oatof_ideal_grounded.iob'
-}
+$template = [IO.Path]::GetFullPath($TemplateIob)
 if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
   throw "Four-instance template IOB is unavailable: $template"
 }
@@ -635,7 +615,7 @@ $iobOutput = Join-Path $outputFull 'oatof_ideal_grounded.iob'
 # deletion-free.
 Copy-Item -LiteralPath $template -Destination $iobOutput
 Copy-Item -LiteralPath $templateCon -Destination ([IO.Path]::ChangeExtension($iobOutput, '.con'))
-Invoke-SimionLua (Join-Path $PSScriptRoot 'build_formal_iob.lua') @(
+Invoke-SimionLua (Join-Path $PSScriptRoot 'build_oatof_iob.lua') @(
   (Join-Path $runtimeOutput 'oatof_resolved.lua'), (Join-Path $runtimeOutput 'oatof_ideal_grounded.iob'), (Join-Path $runtimeOutput 'oatof_ideal_grounded.iob'),
   (Join-Path $textDir 'oatof_ideal_grounded.lua'),
   (Join-Path $textDir 'oatof_ideal_grounded.fly2'),

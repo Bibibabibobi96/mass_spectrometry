@@ -8,8 +8,8 @@
 ## 活动入口与资产
 
 - 文本入口：`../simion/workbench/formal/oatof_ideal_grounded.lua/.fly2`
-- 交付构建：`../simion/workbench/build_formal_delivery.ps1`
-- 参数化几何Candidate门禁：公开`oatof_verify.ps1 -Level Candidate -CandidateTarget SIMION`，科学owner为
+- 交付构建：`../simion/workbench/build_oatof_simion_runtime.ps1`
+- 参数化几何Candidate门禁：公开`oatof_verify.ps1 -ParameterizedGeometrySmoke`，科学owner为
   `msplatform.workflows.parameterized_geometry_smoke`（显式Store/HostContext/预算）
 - 径向压缩与环数补偿：`../workflows/radial_compaction/run_campaign.py`，合同为
   `../config/radial_compaction_campaign.json`
@@ -35,7 +35,7 @@
 ## 几何与数值合同
 
 正式/候选文本由resolved生成；物理参数只来自`../config/baseline.json`与resolved，数值只来自
-`../config/formal_solver_numerics.json`。四个GUI可见实例和优先级必须为：
+`../config/solver_numerics.json`。四个GUI可见实例和优先级必须为：
 
 1. flight tube；
 2. reflectron；
@@ -75,7 +75,7 @@ Candidate SIMION门禁通过`msplatform.workflows.parameterized_geometry_smoke`�
 两PA family校验、raw审计、IOB构建和单粒子Fly共7个操作。原argv、网格、receipt、穿越判据、compact保留和失败关闭保持；
 旧独立PowerShell package/capacity/finalization脚本已删除，无转发壳。恢复只重放Store stage和外层发布，不重跑科学操作。
 
-反射器为二维轴对称PA；网格只查`../config/formal_solver_numerics.json`，制造约束只查
+反射器为二维轴对称PA；网格只查`../config/solver_numerics.json`，制造约束只查
 `../config/design_variables.json`。包含理想栅的加速器和反射器PA均使用SIMION官方ideal-grid示例采用的
 默认非fractional surface语义，本项目在PA级显式声明`surface=none`；四个零宽栅必须严格落在raw节点，
 普通厚环、背板和屏蔽罩边缘不对齐时，加速器记录`accelerator_geometry_edge_not_on_grid_node`、反射器
@@ -95,7 +95,7 @@ Candidate文本由`workflows/design_candidate/prepare_candidate_consumers.py`生
 `../../backends/simion/resources/register_candidate_layout_template.ps1`登记的四槽IOB/CON；登记要求显式工作区和Python选择，
 结构验证器来自所选安装包。placeholder PA仅用于GUI布局，必须在Fly前被真实Candidate PA替换。
 
-`build_formal_delivery.ps1`只输出到run；晋升为独立事务。交付必须包含同basename Program/Fly2、四套
+`build_oatof_simion_runtime.ps1`只输出到受管run，不提供历史 release 写入路径。交付必须包含同basename Program/Fly2、四套
 完整PA家族、固定ION、manifest和SHA清单。移动或重建后必须重新加载IOB并验证四实例、优先级、
 trajectory quality和资产哈希。
 

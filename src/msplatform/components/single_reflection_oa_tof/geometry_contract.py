@@ -20,10 +20,10 @@ def _validate_science(baseline: dict[str, Any], science: dict[str, Any]) -> None
     if "seed" in baseline.get("particle_source", {}):
         raise ValueError("science baseline must not contain particle_source.seed; freeze it in the run instance")
     _require_exact_keys(science, {"schema_version", "role", "mode", "contract_layers", "particle"}, "science contract")
-    if science.get("role") != "oa_tof_formal_science_contract" or science.get("mode") != "formal":
-        raise ValueError("unsupported formal science contract")
+    if science.get("role") != "oa_tof_current_design_science_contract" or science.get("mode") != "current_design":
+        raise ValueError("unsupported current-design science contract")
     if science.get("contract_layers") != ["science", "solver_numerics", "run_instance"]:
-        raise ValueError("formal science contract has an invalid layer declaration")
+        raise ValueError("current-design science contract has an invalid layer declaration")
 
 def resolve_electrode_geometry(
     contract: dict[str, Any], *, accelerator_projection: Any = None,

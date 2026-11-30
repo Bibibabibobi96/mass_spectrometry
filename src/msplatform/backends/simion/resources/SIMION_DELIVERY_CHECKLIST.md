@@ -8,7 +8,7 @@
 ## 包内与仓库输入
 
 在独立交付包中，先读取同目录的 `baseline.json`、`resolved_geometry.json`；Formal 构建还包含
-`formal_mode.json`。其余精确数值、资产身份与验收记录由交付来源的 run／asset manifest 定位。
+`current_design_mode.json`。其余精确数值、资产身份与验收记录由交付来源的 run／asset manifest 定位。
 下面的相对链接仅适用于源码仓库；独立包中不得把失效的仓库链接当作文件已随包交付。
 如缺少来源清单或所需合同，应先补齐交接，不能按文档摘要重建或验收。
 
@@ -17,8 +17,8 @@
 | 职责 | 机器合同 |
 |---|---|
 | 物理设计 | [`baseline.json`](../../../components/single_reflection_oa_tof/config/baseline.json) |
-| Formal科学模式 | [`modes/formal.json`](../../../components/single_reflection_oa_tof/config/modes/formal.json) |
-| 求解器数值 | [`formal_solver_numerics.json`](../../../components/single_reflection_oa_tof/config/formal_solver_numerics.json) |
+| 当前设计科学模式 | [`modes/current_design.json`](../../../components/single_reflection_oa_tof/config/modes/current_design.json) |
+| 求解器数值 | [`solver_numerics.json`](../../../components/single_reflection_oa_tof/config/solver_numerics.json) |
 | resolved几何 | [`resolved_geometry.json`](../../../components/single_reflection_oa_tof/config/resolved_geometry.json) |
 | Formal资产清单 | [`formal_assets.json`](../../../components/single_reflection_oa_tof/config/formal_assets.json) |
 | SIMION稳定入口 | [`simion_stable_entry.json`](../../../components/single_reflection_oa_tof/config/simion_stable_entry.json) |
@@ -58,7 +58,7 @@ PA家族必须包含`pa#`和`pa0..paN`，不得要求或生成`.pa-surf`。Refin
 Lua Fast Adjust 仍依赖完整电极基函数数组；旧 Formal 验证按其冻结数值身份解释，不能把重建自动视为原资格复验。
 
 任何源宽、加速器、无场长度或反射器变量变化都属于隔离Candidate。候选编译器根据变量目录自动重算
-理论派生量和rebuild plan，只重建run-local受影响PA；通过Candidate、GUI和独立晋升前，不得覆盖Formal。
+理论派生量和rebuild plan，只重建run-local受影响PA；历史 release 始终只读，候选与GUI结果不得覆盖它。
 
 ## 复现完成条件
 

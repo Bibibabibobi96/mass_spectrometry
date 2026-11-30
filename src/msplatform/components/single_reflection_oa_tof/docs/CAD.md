@@ -31,7 +31,7 @@ CAD不直接解析候选JSON：
 `candidate contract → candidate MPH → dynamic CAD manifest → STEP → SLDPRT/SLDASM`
 
 候选MPH不存在或未通过同步门禁时，CAD必须阻塞。Candidate只写本次
-`runs/<run_id>/cad/`；普通运行不能写Formal。Formal CAD只有独立晋升事务可以原子更新。
+`runs/<run_id>/cad/`；历史 release CAD 始终只读，任何事务或环境变量都不能授权覆盖。
 
 导出器从实际COMSOL几何动态发现实体，不能用固定数量白名单。加速器屏蔽若新增侧孔、法兰或连接件，
 必须先进入候选MPH，再由同一链导出；不能只在SolidWorks手工修改形成第二几何真值。
@@ -47,7 +47,7 @@ CAD不直接解析候选JSON：
 - SIMION detector数值终止层不是机械厚度，不触发CAD同步。
 - Python冻结源码不得产生`__pycache__`或`.pyc`。
 
-## 转正验收
+## 历史发布证据验收
 
 1. COMSOL与SIMION几何合同通过。
 2. STEP数量、名称和坐标与当前resolved几何一致。
@@ -55,7 +55,7 @@ CAD不直接解析候选JSON：
 4. SLDASM引用有效且组件完整。
 5. 组件世界中心满足坐标容差。
 6. 零件和装配保存错误/警告均为0。
-7. 报告、资产和SHA进入run manifest，并由独立Formal发布消费。
+7. 报告、资产和SHA进入run manifest；历史发布证据由精确只读reader复核。
 
 任一项缺失时，`PROJECT.md`必须保持候选或阻塞状态。
 

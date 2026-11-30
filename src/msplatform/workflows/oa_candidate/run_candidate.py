@@ -196,7 +196,7 @@ def _consume_preview(
         if Path(selected["path"]).resolve() != numerics or selected["sha256"].upper() != sha256(numerics):
             raise ValueError("Candidate preview explicit solver numerics differ; use a new run identity")
     else:
-        original_default = diff["provenance"]["formal_solver_numerics"]
+        original_default = diff["provenance"]["reference_solver_numerics"]
         if (Path(selected["path"]).resolve() != Path(original_default["path"]).resolve()
                 or selected["sha256"].upper() != original_default["sha256"].upper()):
             raise ValueError("Candidate preview selected explicit numerics; repeat that original argument or use a new run identity")

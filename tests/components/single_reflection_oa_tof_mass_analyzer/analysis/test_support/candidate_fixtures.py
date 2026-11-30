@@ -109,7 +109,7 @@ class CandidateFixtures:
         summary = {
             "role": "oa_tof_simion_candidate_layout_template_build_summary",
             "status": "success", "runtime_structure_verified": True,
-            "particle_fly_executed": False, "formal_modified": False,
+            "particle_fly_executed": False, "recorded_release_modified": False,
         }
         report = "INSTANCE_COUNT=4\nTEMPLATE_STRUCTURE_ONLY=true\nSTATUS=PASS\n"
         (run_root / "run_config.json").write_text(json.dumps(config), encoding="utf-8")
@@ -163,7 +163,7 @@ class CandidateFixtures:
         request = root_path / "design_request.json"
         proposal = root_path / "candidate_proposal.json"
         baseline.write_text((PROJECT_ROOT / "config" / "baseline.json").read_text(encoding="utf-8"), encoding="utf-8")
-        numerics.write_text((PROJECT_ROOT / "config" / "formal_solver_numerics.json").read_text(encoding="utf-8"), encoding="utf-8")
+        numerics.write_text((PROJECT_ROOT / "config" / "solver_numerics.json").read_text(encoding="utf-8"), encoding="utf-8")
         resolved_contract = load_json(PROJECT_ROOT / "config" / "resolved_geometry.json")
         resolved_contract["inputs"]["baseline"] = str(baseline.resolve())
         resolved_contract["inputs"]["baseline_sha256"] = sha256(baseline)

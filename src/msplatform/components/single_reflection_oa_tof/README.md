@@ -25,8 +25,8 @@
 |---|---|
 | 项目身份与生命周期 | [`config/project.json`](config/project.json) |
 | 人工物理设计 | [`config/baseline.json`](config/baseline.json) |
-| Formal科学合同 | [`config/modes/formal.json`](config/modes/formal.json) |
-| 求解器数值合同 | [`config/formal_solver_numerics.json`](config/formal_solver_numerics.json) |
+| 当前设计科学合同 | [`config/modes/current_design.json`](config/modes/current_design.json) |
+| 求解器数值合同 | [`config/solver_numerics.json`](config/solver_numerics.json) |
 | 候选仪器布局 | [`config/single_flight_layout_profiles.json`](config/single_flight_layout_profiles.json) |
 | 程序几何发布 | [`config/resolved_geometry.json`](config/resolved_geometry.json) |
 | 下游集成required port | [`config/interfaces/required/oatof_accelerator_entry.json`](config/interfaces/required/oatof_accelerator_entry.json) |
@@ -38,7 +38,7 @@
 
 参数不在文档复制：可调性、类型与约束只查[`config/design_variables.json`](config/design_variables.json)，
 默认值只查[`config/baseline.json`](config/baseline.json)，数值设置只查
-[`config/formal_solver_numerics.json`](config/formal_solver_numerics.json)；执行入口见下表。
+[`config/solver_numerics.json`](config/solver_numerics.json)；执行入口见下表。
 
 ## 活动入口
 
@@ -46,19 +46,19 @@
 |---|---|---|
 | 理想场残差、仿射斜率与束宽设计比较 | [统一分析入口](docs/ANALYSIS.md#自动理想场比较) | 同一 workflow 按科学配置选择比较；配置角色、运行方法及声明边界在分析说明维护 |
 | COMSOL生产 | [`run_oatof_model.m`](../../../../src/msplatform/backends/comsol/matlab/run_oatof_model.m) | `config/baseline.json`与显式Candidate合同 |
-| SIMION交付构建 | [`simion/workbench/build_formal_delivery.ps1`](../../backends/simion/resources/build_formal_delivery.ps1) | Formal只读；Candidate输出不得反写Formal |
+| SIMION运行时构建 | [`build_oatof_simion_runtime.ps1`](../../backends/simion/resources/build_oatof_simion_runtime.ps1) | 仅写受管Candidate run；历史release只读 |
 | 单个结构Candidate | [`workflows/design_candidate/run_candidate.py`](../../workflows/oa_candidate/run_candidate.py) | 获批request、显式seed、执行的 `--host-context`、完整COMSOL/SIMION/CAD链 |
 | 已封存 COMSOL detector 数据分析 | `msplatform.workflows.historical_comsol_detector` | 显式历史清单与 Store；失败来源保留原失败状态，未确认探测不推断为物理丢失 |
 | 预注册Candidate campaign | [`workflows/experiment_campaign/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 默认合同已完成并retired；新campaign须使用新的合同与run ID，执行时显式选择实验或`--all` |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
 | 历史质量谱重分析 | `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
-| Formal跨求解器诊断 | [`run_cross_solver_diagnostics.ps1`](../../workflows/resources/run_cross_solver_diagnostics.ps1) / `msplatform.workflows.oa_formal_diagnostics` | 只读冻结场与轨迹，saved-asset 导出和比较经 ArtifactStore 发布 diagnostic 结果 |
+| 已记录release跨求解器诊断 | [`run_cross_solver_diagnostics.ps1`](../../workflows/resources/run_cross_solver_diagnostics.ps1) / `msplatform.workflows.oa_recorded_release_diagnostics` | 只读冻结场与轨迹，saved-asset 导出和比较经 ArtifactStore 发布 diagnostic 结果 |
 | 加速器横向场均匀性 | [`workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1`](../../workflows/resources/run_accelerator_transverse_field_uniformity.ps1) | 只读Formal COMSOL保存场，不重求粒子 |
 | oaTOF径向紧凑化 | [`radial_compaction.py`](../../workflows/oa_candidate/radial_compaction.py) | 默认[`campaign合同`](config/radial_compaction_campaign.json)，新建可显式`--campaign`；续跑用新run ID与`--resume-from`，范围见[项目状态](docs/PROJECT.md)；SIMION-only Candidate，不自动推广Formal |
 | 反射器电压场补偿 | `msplatform.workflows.reflectron_compensation.run_compensation_study` | 显式轴响应、固定端点和同母群三臂；经公共Recipe与ArtifactStore运行；真实原生全链尚待验证 |
 | CAD导出 | [`cad/ms_export_oatof_to_solidworks.m`](../../exporters/solidworks/resources/ms_export_oatof_to_solidworks.m) | 读取指定模型与合同 |
 | 项目软件验证 | [`tools/repository/verify.ps1`](../../../../tools/repository/verify.ps1) `-Scope Owner -Owner single_reflection_oa_tof_mass_analyzer` | 一次前置检查及完整测试的计权分片；不代表物理资格 |
-| 既有资格适配 | [`verify_project.ps1`](../../workflows/resources/oatof_verify.ps1) `-Level Candidate`／`Formal` | 保留原明确请求的原生／发布动作，不是软件验证新等级 |
+| 专项验证与历史发布复核 | [`verify_project.ps1`](../../workflows/resources/oatof_verify.ps1) 的 `-ParameterizedGeometrySmoke`、`-CandidateComsolSync`、`-CandidateCadReport`、`-RecordedReleaseVerification` | 各开关只执行具名能力；默认入口仅承担 Static Owner 软件验证 |
 
 软件验证通过公共计时runner即时报告失败和逐测试耗时。完整Owner／Repository及源码影响范围保持原freshness与理论前置，并沿公共计权机制执行完整tests范围；candidate设计／工作流／旧证据复用按职责拆为独立模块，公共目录计权为4片，预算由现host准入决定实际并发。单独选定现存测试模块的Changed请求按真实影响执行。详见[项目状态](docs/PROJECT.md#完整软件验证分片)。
 

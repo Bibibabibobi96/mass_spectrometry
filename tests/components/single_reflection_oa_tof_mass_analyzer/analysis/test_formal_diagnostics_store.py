@@ -16,7 +16,7 @@ from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.oa_formal_diagnostics import run_cross_solver_diagnostics
+from msplatform.workflows.oa_recorded_release_diagnostics import run_cross_solver_diagnostics
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
 ROOT = Path(__file__).resolve().parents[4]
@@ -79,7 +79,7 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
             "compact_final_retained_bytes": 80_000_000, "automatic_retry_count": 0}
         policy = root / "stage.json"
         policy.write_text(json.dumps({"schema_version": 1, "role": "execution_stage_policy",
-            "stages": {"formal_cross_solver_diagnostics": {"limits": limits,
+            "stages": {"recorded_release_cross_solver_diagnostics": {"limits": limits,
                 "artifact_retention": {"policy_version": 1, "class": "solver_review",
                                        "reason": "inert saved-asset fixture"}}}}), encoding="utf-8")
         context = ExecutionContext(workspace=root, python_executable=Path(sys.executable),
@@ -150,7 +150,7 @@ else:
                     role="GATE", stage="inert_saved_asset", limits=kwargs["limits"],
                     immutable_input_records=kwargs["immutable_input_records"])
             with mock.patch.object(RunSession, "run_process", transport), \
-                    mock.patch("msplatform.workflows.oa_formal_diagnostics.require_launcher_completion"):
+                    mock.patch("msplatform.workflows.oa_recorded_release_diagnostics.require_launcher_completion"):
                 result = run_cross_solver_diagnostics(context, artifact_store=store,
                     artifact_project_root=project, science_root=science,
                     run_id="20261129_120000__analysis__cross__fixture",
@@ -159,7 +159,7 @@ else:
             summary = load_json(run / "summary.json")
             self.assertEqual(summary["particle_ids"], [18, 52, 97])
             self.assertFalse(summary["solver_rerun"])
-            self.assertFalse(summary["formal_modified"])
+            self.assertFalse(summary["recorded_release_modified"])
             self.assertEqual(load_json(run / "results/axis_field/axis_field_metrics.json")["status"], "PASS")
             self.assertEqual(load_json(run / "results/accelerator_vector_field/accelerator_vector_field_metrics.json")["sample_points"], 3)
             self.assertEqual(load_json(run / "results/selected_trajectories/trajectory_metrics.json")["status"], "PASS")
@@ -167,8 +167,8 @@ else:
             self.assertEqual(store.run_status(result["store_run_id"])["execution_status"], "succeeded")
             self.assertEqual(before, {path: path.read_bytes() for path in before})
             manifest = load_json(run / "run_manifest.json")
-            self.assertEqual(manifest["mode"], "formal_cross_solver_diagnostics")
-            self.assertIn("formal_simion_runtime_receipt", manifest["inputs"])
+            self.assertEqual(manifest["mode"], "recorded_release_cross_solver_diagnostics")
+            self.assertIn("recorded_release_simion_runtime_receipt", manifest["inputs"])
 
 
 if __name__ == "__main__":

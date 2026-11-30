@@ -421,7 +421,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             proposal = self._explicit_numerics_proposal(root)
             external = root / "external data/coarse.json"
             external.parent.mkdir()
-            numerics = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+            numerics = load_json(PROJECT_ROOT / "config/solver_numerics.json")
             numerics["comsol"].update(routine_reflectron_hmax_mm=80., routine_accelerator_hmax_mm=8.,
                                       fine_output_step_ns=5., field_free_output_step_ns=100.)
             payload = json.dumps(numerics, indent=2).replace("\n", "\r\n").encode("utf-8")
@@ -442,7 +442,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             for key in ("geometry_mm", "electrodes_V", "particle_source", "coordinate_convention", "validation_target", "particle_count_policy", "rings"):
                 self.assertEqual(document[key], default[key])
             self.assertEqual(default_resolved.with_name("candidate_solver_numerics.json").read_bytes(),
-                             (PROJECT_ROOT / "config/formal_solver_numerics.json").read_bytes())
+                             (PROJECT_ROOT / "config/solver_numerics.json").read_bytes())
             original = resolved.read_bytes()
             external.write_text("{}", encoding="utf-8")
             self.assertEqual(frozen.read_bytes(), payload)
@@ -452,7 +452,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             proposal = self._explicit_numerics_proposal(root)
-            original = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+            original = load_json(PROJECT_ROOT / "config/solver_numerics.json")
             import copy
             for case in ("role", "missing_layer", "solver_steps", "times_to_store"):
                 with self.subTest(case=case):
@@ -478,7 +478,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             root = Path(directory)
             proposal = self._explicit_numerics_proposal(root)
             contract = root / "coarse.json"
-            document = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+            document = load_json(PROJECT_ROOT / "config/solver_numerics.json")
             document["comsol"]["routine_accelerator_hmax_mm"] = 8.
             contract.write_text(json.dumps(document), encoding="utf-8")
             output = root / "compiled"
@@ -496,7 +496,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             proposal = self._explicit_numerics_proposal(root)
-            original = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+            original = load_json(PROJECT_ROOT / "config/solver_numerics.json")
             import copy
             for key in ("routine_reflectron_hmax_mm", "routine_accelerator_hmax_mm", "convergence_accelerator_hmax_mm",
                         "fine_output_step_ns", "field_free_output_step_ns"):
@@ -519,7 +519,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             proposal = self._explicit_numerics_proposal(root)
             for index, version in enumerate((0, 2, True, 1.0)):
                 with self.subTest(version=version):
-                    document = load_json(PROJECT_ROOT / "config/formal_solver_numerics.json")
+                    document = load_json(PROJECT_ROOT / "config/solver_numerics.json")
                     document["schema_version"] = version
                     source = root / ("version" + str(index) + ".json")
                     source.write_text(json.dumps(document), encoding="utf-8")

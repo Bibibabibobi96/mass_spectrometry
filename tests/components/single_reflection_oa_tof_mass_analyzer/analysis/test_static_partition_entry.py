@@ -111,10 +111,12 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.
         self.assertIn('Python analysis tests failed', result.stderr)
         self.assertEqual(len(calls), 1)
 
-    def test_qualification_and_invalid_modules_fail_before_any_work(self):
+    def test_named_activities_and_invalid_modules_fail_before_any_work(self):
         for options in (
-            '-Level Candidate -PreflightOnly', '-Level Formal -PreflightOnly',
-            '-Level Candidate -PreflightValidated:$false', '-Level Formal -PreflightOnly:$false',
+            '-ParameterizedGeometrySmoke -PreflightOnly', '-RecordedReleaseVerification -PreflightOnly',
+            '-CandidateComsolSync -PreflightValidated:$false', '-CandidateCadReport -PreflightOnly:$false',
+            '-ParameterizedGeometrySmoke -CandidateCadReport',
+            '-Level Candidate', '-Level Formal',
             f"-SelectedTestModules @('{MODULE}','{MODULE}')",
             "-SelectedTestModules @('common.contracts.test_fixture')",
             "-SelectedTestModules @('tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_missing')",

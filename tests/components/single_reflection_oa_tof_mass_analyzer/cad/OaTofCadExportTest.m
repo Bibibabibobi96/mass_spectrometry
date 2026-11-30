@@ -60,12 +60,12 @@ classdef OaTofCadExportTest < matlab.unittest.TestCase
         function testExplicitArtifactRootRejectsFormalStepBeforeNativeOpen(testCase)
             [modelPath,artifactRoot,formalCad]=testCase.artifactContext();
             testCase.verifyError(@() export_oatof_cad_step(modelPath,formalCad, ...
-                ArtifactRoot=artifactRoot),'oatofPromotion:MissingTransaction');
+                ArtifactRoot=artifactRoot),'oatofHistoricalOutput:Protected');
         end
         function testExplicitArtifactRootRejectsFormalAssemblyBeforeNativeOpen(testCase)
             [modelPath,artifactRoot,formalCad]=testCase.artifactContext();
             testCase.verifyError(@() ms_export_oatof_to_solidworks(modelPath,formalCad,false, ...
-                ArtifactRoot=artifactRoot),'oatofPromotion:MissingTransaction');
+                ArtifactRoot=artifactRoot),'oatofHistoricalOutput:Protected');
         end
     end
 
@@ -141,7 +141,7 @@ classdef OaTofCadExportTest < matlab.unittest.TestCase
             clear cleanup
             previous=getenv('OATOF_PROMOTION_TRANSACTION');
             testCase.addTeardown(@() setenv('OATOF_PROMOTION_TRANSACTION',previous));
-            setenv('OATOF_PROMOTION_TRANSACTION','');
+            setenv('OATOF_PROMOTION_TRANSACTION','ignored-transaction-must-not-authorize');
         end
     end
 end

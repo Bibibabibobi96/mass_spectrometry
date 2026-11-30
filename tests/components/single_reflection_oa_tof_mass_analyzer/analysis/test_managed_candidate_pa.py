@@ -16,7 +16,7 @@ from msplatform.io.file_identity import file_sha256
 
 
 REPO = Path(__file__).resolve().parents[4]
-BUILDER = REPO / "src/msplatform/backends/simion/resources/build_formal_delivery.ps1"
+BUILDER = REPO / "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1"
 
 
 def invoke_store_driver(*, root, store, run_id, mode, driver, driver_arguments, environment):

@@ -9,7 +9,7 @@ modelPath=char(output_model_path);
 formalRoot=string(java.io.File(paths.comsolFormalDir).getCanonicalPath());
 resolvedModelPath=string(java.io.File(modelPath).getCanonicalPath());
 assert(~startsWith(lower(resolvedModelPath),lower(formalRoot+filesep)), ...
-    'Ordinary COMSOL builds cannot write Formal; use the promotion transaction.');
+    'Historical release COMSOL outputs are read-only and cannot be overwritten.');
 modelsDir=fileparts(modelPath);
 if ~exist(modelsDir,'dir'), mkdir(modelsDir); end
 model.save(modelPath);

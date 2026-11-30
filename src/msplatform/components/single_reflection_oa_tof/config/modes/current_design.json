@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "role": "oa_tof_formal_science_contract",
-  "mode": "formal",
+  "role": "oa_tof_current_design_science_contract",
+  "mode": "current_design",
   "contract_layers": ["science", "solver_numerics", "run_instance"],
   "particle": {
     "mass_amu": 524.0,

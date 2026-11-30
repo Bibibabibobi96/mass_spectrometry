@@ -31,7 +31,7 @@ NATIVE_RESOURCES = frozenset({
     'build_dirichlet_patch_operating_pa.lua', 'build_dirichlet_patch_basis.lua', 'export_detached_standalone_pa.lua', 'export_standalone_pa.lua', 'audit_frontend_working_fields.lua', 'audit_downstream_fields.lua',
     "gem2pa_geometry.lua", "build_frontend_geometry.lua", "build_geometry_iob.lua", "iob_core.lua", "build_iob.lua",
     "build_flight_tube_variant.lua", "build_detector_variant.lua", "build_reflectron_variant.lua",
-    "build_formal_iob.lua", "oatof_resolved.lua", "oatof_ideal_grounded.lua", "inspect_native_ideal_grid_rows.lua",
+    "build_oatof_iob.lua", "oatof_resolved.lua", "oatof_ideal_grounded.lua", "inspect_native_ideal_grid_rows.lua",
     "build_two_zone_pa.lua", "two_zone_accelerator.gem",
     "oatof_reflectron_ideal_10_5.gem",
     "export_paired_accelerator_field.lua", "paired_accelerator_pulse.lua", "scientific_event_csv.lua",

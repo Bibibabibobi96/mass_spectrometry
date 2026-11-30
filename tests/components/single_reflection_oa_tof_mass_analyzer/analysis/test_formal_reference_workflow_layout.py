@@ -53,10 +53,10 @@ class FormalReferenceWorkflowLayoutTests(unittest.TestCase):
 
     def test_managed_builder_source_gate_requires_deferred_stage_summary(self):
         gate = (PROJECT_ROOT.parents[1] / "workflows/resources" / "verify_geometry_contract.ps1").read_text(encoding="utf-8")
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_formal_delivery.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         helpers = "\n".join(re.findall(r"(?ms)^function Assert-(?:Not)?Contains\([^\n]*\n.*?^\}", gate))
         checks = "\n".join(line for line in gate.splitlines() if line.startswith("Assert-Contains $deliveryBuilder"))
-        guard = "if (-not $candidateMode -or -not $DeferRunFinalization)"
+        guard = "if (-not $DeferRunFinalization)"
         for kind, source in (("current", builder), ("false_summary", builder.replace("run_finalization_deferred=$true", "run_finalization_deferred=$false")),
                              ("missing_guard", builder.replace(guard, "if ($false)"))):
             with self.subTest(kind=kind):

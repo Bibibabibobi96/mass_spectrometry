@@ -24,14 +24,8 @@ function result = ms_export_oatof_to_solidworks(modelPath, outputDir, visibleSol
             "single_reflection_oa_tof_mass_analyzer__model.mph");
     end
     assert(strlength(outputDir)>0, ...
-        ['outputDir is required; ordinary CAD export cannot default to ' ...
-         'Formal. Use an explicit promotion transaction for Formal CAD.']);
-    formalCad = string(java.io.File(paths.cadFormalDir).getCanonicalPath());
-    resolvedOutput = string(java.io.File(char(outputDir)).getCanonicalPath());
-    if startsWith(lower(resolvedOutput),lower(formalCad+filesep)) || ...
-            strcmpi(resolvedOutput,formalCad)
-        oatof_assert_formal_write_authorized(resolvedOutput,'cad_root');
-    end
+        'outputDir is required; historical release CAD outputs are read-only.');
+    oatof_assert_historical_output_protected(outputDir,paths.cadFormalDir);
 
     exportResult = export_oatof_cad_step(modelPath, outputDir,ArtifactRoot=options.ArtifactRoot);
     partStepPaths = string(exportResult.partStepPaths);

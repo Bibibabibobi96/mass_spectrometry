@@ -26,7 +26,7 @@ if ($PreparedRuntime) {
   if ($LASTEXITCODE -ne 0) { throw 'Prepared diagnostic IOB validation failed.' }
   Push-Location -LiteralPath $runtimeRoot
   try {
-    & $SimionExe --nogui lua (Join-Path $simionDir 'verify_formal_runtime.lua') `
+    & $SimionExe --nogui lua (Join-Path $simionDir 'verify_oatof_runtime.lua') `
       $report $runtimeIob $runtimeResolved
     if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $report -Pattern '^STATUS=PASS$' -Quiet)) {
       throw 'Prepared diagnostic runtime geometry validation failed.'
@@ -52,7 +52,7 @@ $acceleratorGeometryComsolSource = Join-Path $repoRoot 'src\msplatform\backends\
 $comsolSources += @($acceleratorComsolSource, $acceleratorGridComsolSource, $acceleratorGeometryComsolSource)
 $simionLua = Join-Path $simionDir 'oatof_ideal_grounded.lua'
 $simionFly2 = Join-Path $simionDir 'oatof_ideal_grounded.fly2'
-$simionDeliveryBuilder = Join-Path $simionDir 'build_formal_delivery.ps1'
+$simionDeliveryBuilder = Join-Path $simionDir 'build_oatof_simion_runtime.ps1'
 $ionGeneratorPath = Join-Path $simionDir 'generate_comsol_consistent_particles.ps1'
 $detectorGem = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_detector_ground.gem'
 $acceleratorGemPath = Join-Path $simionDir 'two_zone_accelerator.gem'
@@ -268,9 +268,9 @@ Assert-Contains $fly2 'charge = 1' 'SIMION GUI particle charge'
 Assert-Contains $deliveryBuilder '[string]$ContractPath' 'SIMION candidate resolved-contract option'
 Assert-Contains $deliveryBuilder '[string]$CandidateBaselinePath' 'SIMION candidate baseline option'
 Assert-Contains $deliveryBuilder '[string]$CandidateTextDir' 'SIMION candidate generated-text option'
-Assert-Contains $deliveryBuilder 'if (-not $candidateMode)' 'SIMION formal synchronization isolation'
+Assert-Contains $deliveryBuilder 'if ([string]::IsNullOrWhiteSpace($ContractPath)' 'SIMION explicit resolved-contract requirement'
 Assert-Contains $deliveryBuilder '[switch]$DeferRunFinalization' 'SIMION integrated-run finalization deferral'
-Assert-Contains $deliveryBuilder 'if (-not $candidateMode -or -not $DeferRunFinalization)' 'SIMION managed stage-only admission'
+Assert-Contains $deliveryBuilder 'if (-not $DeferRunFinalization)' 'SIMION managed stage-only admission'
 Assert-Contains $deliveryBuilder 'run_finalization_deferred=$true' 'SIMION stage-only summary identity'
 # Detector coordinates are covered by pure resolved geometry / MATLAB loader behavior.
 Assert-Contains $comsol 'contract = load_oatof_contract(contract_path);' 'COMSOL resolved-contract loader'
@@ -383,7 +383,7 @@ if (-not $SkipRuntime) {
   $stableGate = Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_stable_entry.ps1'
   & $stableGate -WorkspaceRoot $repoRoot -ArtifactRootPath (Join-Path $projectRoot 'artifacts') -ScienceRoot $componentDir -ManifestPath $simionStablePath -SimionExe $SimionExe -PythonExe $python -SkipRuntime
   if ($LASTEXITCODE -ne 0) { throw 'Formal SIMION stable-entry gate failed.' }
-  $verifyLua = Join-Path $simionDir 'verify_formal_runtime.lua'
+  $verifyLua = Join-Path $simionDir 'verify_oatof_runtime.lua'
   $report = Join-Path $env:TEMP 'oatof_geometry_contract_simion.txt'
   $runtimeTaskId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__simion__formal-verify-runtime'
   $runtimeRoot = New-OaTofFormalSimionRuntime -ProjectRoot $componentDir `

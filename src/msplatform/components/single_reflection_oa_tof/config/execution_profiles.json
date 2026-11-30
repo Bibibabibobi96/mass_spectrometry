@@ -81,9 +81,9 @@
       }
     },
     {
-      "profile_id": "formal_current_design_validation",
+      "profile_id": "recorded_release_cross_solver_diagnostics",
       "capability_id": "single_reflection_mass_analysis",
-      "mode": "formal",
+      "mode": "recorded_release_cross_solver_diagnostics",
       "supported_objectives": [
         "mass_resolving_power",
         "transmission_fraction",
@@ -122,11 +122,11 @@
           "arguments": []
         },
         {
-          "step_id": "formal_cross_solver_diagnostics_run",
+          "step_id": "recorded_release_cross_solver_diagnostics",
           "kind": "analyze",
           "shell": "powershell",
           "entrypoint": "src/msplatform/workflows/resources/run_cross_solver_diagnostics.ps1",
-          "run_id_template": "{timestamp}__analysis__cross__formal-diagnostics",
+          "run_id_template": "{timestamp}__analysis__cross__recorded-release-diagnostics",
           "arguments": [
             "-RunId",
             "{run_id}",
@@ -141,7 +141,7 @@
       ],
       "limitations": [
         "Checks the existing geometry contract and runs the separately identified Store-managed cross-solver diagnostic.",
-        "Publishes diagnostic evidence only; does not publish Formal assets, assign scientific qualification, or synthesize geometry.",
+        "Publishes diagnostic evidence only; does not modify recorded release assets, assign scientific qualification, or synthesize geometry.",
         "Reference analysis is a separate explicit-root verification; diagnostic success does not establish field or trajectory equivalence."
       ],
       "binding_types": {
@@ -149,8 +149,8 @@
         "host_context": "file",
         "reserve_bytes": "integer"
       },
-      "purpose": "existing_asset_validation",
-      "action": "validate",
+      "purpose": "recorded_release_diagnostics",
+      "action": "analyze",
       "tools": [
         "comsol",
         "matlab",
@@ -162,11 +162,11 @@
       "fixed_inputs": {
         "baseline": "config/baseline.json",
         "resolved_geometry": "config/resolved_geometry.json",
-        "formal_assets": "config/formal_assets.json",
-        "formal_validation": "config/formal_validation.json",
+        "recorded_release_assets": "config/formal_assets.json",
+        "recorded_release_validation": "config/formal_validation.json",
         "simion_stable_entry": "config/simion_stable_entry.json",
-        "formal_solver_numerics": "config/formal_solver_numerics.json",
-        "mode": "config/modes/formal.json"
+        "solver_numerics": "config/solver_numerics.json",
+        "science_mode": "config/modes/current_design.json"
       }
     },
     {
@@ -219,7 +219,7 @@
       "limitations": [
         "Validated for zero-change reproduction and reflectron_midgrid_voltage changes at 524 Da with the N=100 structural gate",
         "Compiles and freezes the approved request under the design plan run_id; particle_source_seed is the only required runtime binding",
-        "Does not evaluate resolving power, optimize variables, promote formal assets, or authorize performance claims"
+        "Does not evaluate resolving power, optimize variables, modify recorded release assets, or authorize performance claims"
       ],
       "binding_types": {
         "particle_source_seed": "integer"
@@ -237,11 +237,11 @@
       "scientific_status": "not_evaluated",
       "fixed_inputs": {
         "baseline": "config/baseline.json",
-        "formal_solver_numerics": "config/formal_solver_numerics.json",
+        "solver_numerics": "config/solver_numerics.json",
         "candidate_runtime": "config/candidate_runtime.json",
         "design_variables": "config/design_variables.json",
         "optimization_envelope": "config/optimization_envelope.json",
-        "mode": "config/modes/formal.json"
+        "science_mode": "config/modes/current_design.json"
       },
       "runtime_binding": {
         "entrypoint": "src/msplatform/workflows/oa_tof_design/execution_binding.py",

@@ -1,9 +1,9 @@
-local resolved_path=assert(arg[1], 'usage: build_formal_iob.lua RESOLVED_LUA OUTPUT_IOB TEMPLATE_IOB PROGRAM FLY2 [REFLECTRON_PA0 ACCELERATOR_PA0]')
+local resolved_path=assert(arg[1], 'usage: build_oatof_iob.lua RESOLVED_LUA OUTPUT_IOB TEMPLATE_IOB PROGRAM FLY2 [REFLECTRON_PA0 ACCELERATOR_PA0]')
 io.stdout:setvbuf('no')
 local output=assert(arg[2], 'output IOB is required')
 local template=assert(arg[3], 'template IOB is required')
-local program_source=assert(arg[4], 'formal Program is required')
-local fly2_source=assert(arg[5], 'formal Fly2 is required')
+local program_source=assert(arg[4], 'runtime Program is required')
+local fly2_source=assert(arg[5], 'runtime Fly2 is required')
 local contract=assert(dofile(resolved_path), 'resolved contract did not return a table')
 local instances=assert(contract.derived.simion_instances, 'resolved SIMION instances are missing')
 assert(#instances==4, 'resolved contract must define four SIMION instances')
@@ -30,20 +30,20 @@ end
 -- and GUI release definition before saving, then restore both beside the IOB.
 -- The Program segment.load contract makes the Particles-tab T.Qual visible as
 -- 8 immediately on every IOB load and reapplies it before every Fly'm.
-local program_content=read_file(program_source,'formal Program')
+local program_content=read_file(program_source,'runtime Program')
 local fly2_content=read_file(fly2_source,'GUI particle definition')
 assert(program_content:match('adjustable%s+trajectory_quality%s*=%s*'..contract.simion_runtime.trajectory_quality),
-  'formal Program trajectory_quality differs from resolved contract')
+  'runtime Program trajectory_quality differs from resolved contract')
 assert(program_content:match('function%s+segment%.load%s*%(') and
        program_content:match('sim_trajectory_quality%s*=%s*trajectory_quality'),
-  'formal Program must set GUI T.Qual during segment.load')
+  'runtime Program must set GUI T.Qual during segment.load')
 assert(fly2_content:match('standard_beam%s*{'),
   'GUI particle definition must contain standard_beam')
 print('IOB_BUILD_STAGE=load_template_begin')
 simion.command('"' .. template .. '"')
 print('IOB_BUILD_STAGE=load_template_end')
 local wb=simion.wb
-assert(#wb.instances == 4, 'formal template must contain exactly four PA instances')
+assert(#wb.instances == 4, 'runtime template must contain exactly four PA instances')
 local pa_by_role={
   flight_tube_shield=flight_tube_pa,
   reflectron=reflectron_pa,
@@ -70,6 +70,6 @@ wb:save(output)
 print('IOB_BUILD_STAGE=save_end')
 local program_output=output:gsub('%.[iI][oO][bB]$','.lua')
 local fly2_output=output:gsub('%.[iI][oO][bB]$','.fly2')
-assert(fly2_output~=output,'formal IOB output must end in .iob')
-write_file(program_output,program_content,'same-basename formal Program')
+assert(fly2_output~=output,'runtime IOB output must end in .iob')
+write_file(program_output,program_content,'same-basename runtime Program')
 write_file(fly2_output,fly2_content,'same-basename GUI particle definition')

@@ -46,11 +46,11 @@ class CandidateSciencePaths:
 
     @property
     def numerics(self) -> Path:
-        return self.config("formal_solver_numerics.json")
+        return self.config("solver_numerics.json")
 
     @property
     def mode(self) -> Path:
-        return self.config("modes/formal.json")
+        return self.config("modes/current_design.json")
 
     @property
     def runtime(self) -> Path:

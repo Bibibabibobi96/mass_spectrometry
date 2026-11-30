@@ -138,10 +138,10 @@ def resolve_oatof_contract_documents(baseline, mode, numerics, *, input_identity
     _require_exact_keys(numerics, {"schema_version", "role", "comsol", "simion"}, "solver numerics contract")
     if type(numerics["schema_version"]) is not int or numerics["schema_version"] != 1:
         raise ValueError("unsupported solver numerics schema_version; requires integer 1")
-    if numerics.get("role") != "oa_tof_formal_solver_numerics":
-        raise ValueError("unsupported formal solver numerics contract")
+    if numerics.get("role") != "oa_tof_solver_numerics":
+        raise ValueError("unsupported solver numerics contract")
     if not isinstance(mode.get("particle"), dict) or not isinstance(numerics.get("comsol"), dict) or not isinstance(numerics.get("simion"), dict):
-        raise ValueError("formal contracts are missing required science or solver sections")
+        raise ValueError("contracts are missing required science or solver sections")
     runtime = numerics["comsol"]
     for key in ("routine_reflectron_hmax_mm", "routine_accelerator_hmax_mm", "convergence_accelerator_hmax_mm",
                 "fine_output_step_ns", "field_free_output_step_ns"):

@@ -1,4 +1,4 @@
-"""Store-managed saved-asset exports and comparisons for Formal OA diagnostics."""
+"""Store-managed saved-asset exports and comparisons for recorded OA releases."""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +22,7 @@ from msplatform.io.manifest_records import file_record, record_path
 from msplatform.storage import ArtifactStore
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
-MODE = "formal_cross_solver_diagnostics"
+MODE = "recorded_release_cross_solver_diagnostics"
 PARTICLE_IDS = (18, 52, 97)
 OPERATIONS = (
     "particle_pairing", "comsol_axis_export", "comsol_trajectory_export",
@@ -122,7 +122,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
         shutil.copyfile(native_resource_path(name), target)
         simion_scripts[name] = target
     runtime = session.run_dir / "simion_runtime"
-    receipt = session.declare_file(session.input_dir / "formal_simion_runtime_receipt.json", "required_evidence")
+    receipt = session.declare_file(session.input_dir / "recorded_release_simion_runtime_receipt.json", "required_evidence")
     from msplatform.backends.simion.runtime_materialization import stage_verified_simion_runtime
     _, runtime_paths = stage_verified_simion_runtime(artifact_project_root=Path(formal["project_root"]),
         destination=runtime, receipt=receipt, project_id=PROJECT)
@@ -131,7 +131,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
     iob = runtime / Path(formal_validation["simion"]["iob_artifact_relative_path"]).relative_to("formal/simion")
     if not iob.is_file():
         raise ValueError("staged Formal SIMION runtime lacks its selected IOB")
-    session.add_input("formal_simion_runtime_receipt", file_record(receipt, "required_evidence"))
+    session.add_input("recorded_release_simion_runtime_receipt", file_record(receipt, "required_evidence"))
     output, logs = session.result_dir, session.log_dir
     pairing = output / "particle_pairing"
     _run_python(session, "particle_pairing", "msplatform.workflows.oa_candidate.reference_analysis_core",
@@ -194,13 +194,13 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
          "--particle-ids", ",".join(map(str, PARTICLE_IDS)), "--output", str(trajectory_result),
          "--contract", str(resolved)], stage_limits, [comsol_trajectory, Path(source["trace"]), arrivals, resolved])
     summary = session.declare_file(session.run_dir / "summary.json", "required_evidence")
-    summary.write_text(json.dumps({"schema_version": 1, "role": "oatof_formal_cross_solver_diagnostics_summary",
-        "status": "success", "source_formal_run_id": formal_validation["run_id"],
-        "particle_ids": list(PARTICLE_IDS), "solver_rerun": False, "formal_modified": False,
+    summary.write_text(json.dumps({"schema_version": 1, "role": "oatof_recorded_release_cross_solver_diagnostics_summary",
+        "status": "success", "source_recorded_release_run_id": formal_validation["run_id"],
+        "particle_ids": list(PARTICLE_IDS), "solver_rerun": False, "recorded_release_modified": False,
         "results": {"axis_field": "results/axis_field/axis_field_metrics.json",
             "accelerator_vector_field": "results/accelerator_vector_field/accelerator_vector_field_metrics.json",
             "selected_trajectories": "results/selected_trajectories/trajectory_metrics.json"},
-        "claim_limit": "Diagnostic comparison of current frozen Formal assets; does not change Formal qualification."},
+        "claim_limit": "Diagnostic comparison of frozen recorded-release assets; does not assign scientific qualification."},
         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     outputs = [*_declare_outputs(session, output), *_declare_outputs(session, logs), summary, receipt]
     return {"status": "success", "summary": _json(summary), "output_paths": list(map(str, outputs)),
@@ -257,12 +257,12 @@ def run_cross_solver_diagnostics(context: ExecutionContext, *, artifact_store: A
         formal.update(validation=str(validation_path), resolved=str(resolved_path),
                       project_root=str(artifact_project_root))
         source = {"manifest": str(record_path(source_manifest_record)), "trace": trace["path"]}
-        with standalone_native_store(artifact_store, task_key="oa-formal:" + run_id,
+        with standalone_native_store(artifact_store, task_key="oa-recorded-release-diagnostics:" + run_id,
                 budget=committed_new_bytes) as scope:
             result = run_managed_stage(context, artifact_store=artifact_store,
                 descriptor={"project": PROJECT, "mode": MODE,
                             "software": ["COMSOL 6.4", "SIMION 2020", "Python 3.11"]}, run_id=run_id,
-                payload={"source_formal_run_id": validation["run_id"], "particle_ids": list(PARTICLE_IDS),
+                payload={"source_recorded_release_run_id": validation["run_id"], "particle_ids": list(PARTICLE_IDS),
                          "solver_rerun": False}, committed_new_bytes=committed_new_bytes,
                 commitment_inputs=[policy, asset_manifest_record, source_manifest_record,
                                    file_record(validation_path), file_record(resolved_path)],
