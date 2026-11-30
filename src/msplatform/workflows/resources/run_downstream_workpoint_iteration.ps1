@@ -77,8 +77,6 @@ $recoveryPolicySource=if($LocalModelRecoveryPolicyPath){(Resolve-Path -LiteralPa
 if($PrismControllerPolicyPath){$PrismControllerPolicyPath=(Resolve-Path -LiteralPath $PrismControllerPolicyPath).Path}
 $trialRunner = 'Invoke-OaMrStoreTrial'
 $fixedGridAuditRunner = 'Invoke-WorkpointFixedGridAudit'
-$artifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind component -OwnerId $project -Python $python
-$trialArtifactRoot = Resolve-RunArtifactRoot -ArtifactRoot $artifactWorkspaceRoot -OwnerKind assembly -OwnerId instrument_assembly -Python $python
 
 $mirrorVoltageVariation=if([string]::IsNullOrWhiteSpace($MirrorVoltageVariationPath)){$null}else{(Resolve-Path -LiteralPath $MirrorVoltageVariationPath).Path}
 if (-not $RunId) { $RunId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__sim__simion__mrtof-downstream-auto-workpoint' }
@@ -543,6 +541,10 @@ print(json.dumps(str(p)))
       }
       $providerResult=Invoke-WorkpointScientificChild -Kind $providerKind -Operation 'field' -Arguments $providerArguments
       $providerRun=[string]$providerResult.run_directory
+      if($null-ne$StagedPending){
+        $composeReference=New-StagedComposeProviderReference -ChildRunId ([string]$Arguments.RunId) -ProviderRun $providerRun -RequestPath $requestPath
+        if($null-ne$composeReference){$StagedPending.provider_reference=$composeReference}
+      }
     }
     if($providerRun){
       if(-not$completedBinding){
@@ -835,14 +837,17 @@ function Invoke-StagedPreclosureDecision {
 }
 
 function New-StagedComposeProviderReference {
-  param([string]$ChildRunId,[string]$ProviderRun,[string]$RequestPath,[string]$ParentRunId=$RunId)
+  param([string]$ChildRunId,[string]$ProviderRun,[string]$RequestPath,[string]$ParentRunId=$RunId,
+    [string]$ParentManifest='',[string]$ParentConfig='')
   # The sealed provider remains authoritative; this reference is transported
   # only by the existing pending/lineage checkpoint, not a second owner.
   $cfg=Get-Content -LiteralPath (Join-Path $ProviderRun 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
   $operation=[string]$cfg.parameters.operation
   if($operation-ne'compose'){return}
   if(-not$ChildRunId.StartsWith($ParentRunId+'-stage-',[StringComparison]::Ordinal)){return}
-  $parentInputs=if($ParentRunId-eq$RunId){$package.input_dir}else{Join-Path $artifactRoot ('runs/'+$ParentRunId+'/inputs')}
+  if(-not$ParentManifest){$ParentManifest=Join-Path $package.artifact_run_dir 'run_manifest.json'}
+  if(-not$ParentConfig){$ParentConfig=[string]$package.run_config}
+  $parentInputs=Split-Path -Parent $ParentConfig
   $expectedRequest=Join-Path $parentInputs ($ChildRunId+'-field_request.json')
   if([IO.Path]::GetFullPath($RequestPath)-ne[IO.Path]::GetFullPath($expectedRequest)){throw 'Staged compose ownership paths differ.'}
   $manifest=Join-Path $ProviderRun 'run_manifest.json'
@@ -855,8 +860,12 @@ function New-StagedComposeProviderReference {
      (Get-FileHash -LiteralPath (Join-Path $ProviderRun 'run_config.json') -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$doc.run_config.sha256).ToLowerInvariant()){
     throw 'Staged compose provider source/terminal identity differs.'
   }
+  $parentManifestRecord=[ordered]@{path=$ParentManifest}
   return [ordered]@{
-    parent_run_id=$ParentRunId;child_run_id=$ChildRunId;provider_run=$ProviderRun;provider_manifest=$manifest
+    parent_run_id=$ParentRunId;parent_manifest=$parentManifestRecord
+    parent_config=[ordered]@{path=$ParentConfig;bytes=(Get-Item -LiteralPath $ParentConfig).Length
+      sha256=(Get-FileHash -LiteralPath $ParentConfig -Algorithm SHA256).Hash.ToLowerInvariant()}
+    child_run_id=$ChildRunId;provider_run=$ProviderRun;provider_manifest=$manifest
     provider_manifest_sha256=(Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
     request_path=$RequestPath;request_sha256=$requestSha;operation=$operation
   }
@@ -864,7 +873,7 @@ function New-StagedComposeProviderReference {
 
 function Assert-StagedComposeProviderReference {
   param($Reference,[string]$ChildRunId,[Parameter(Mandatory)][System.Collections.IDictionary]$Context)
-  $RunId=[string]$Context.run_id;$artifactRoot=[string]$Context.artifact_root
+  $RunId=[string]$Context.run_id
   if($null-eq$Reference-or$Reference.parent_run_id-ne$RunId){return $null}
   $owner=$Reference
   $allowed=$owner.operation-eq'compose'
@@ -883,14 +892,21 @@ function Resolve-StagedComposeRetirementOwner {
   # new parent. Reconstruct its small reference under that parent's authority.
   $parent=[string]$Reference.parent_run_id
   if(-not$ChildRunId.StartsWith($parent+'-stage-',[StringComparison]::Ordinal)){return $null}
-  if([IO.Path]::GetFileName($parent)-ne$parent){throw 'Restored compose parent identity differs.'}
-  $parentRun=Join-Path $artifactRoot ('runs/'+$parent)
-  $doc=Get-Content -LiteralPath (Join-Path $parentRun 'run_manifest.json') -Raw|ConvertFrom-Json -AsHashtable
-  if($doc.run_id-ne$parent-or$doc.project-ne$project-or$doc.mode-ne'downstream_fixed_grid_workpoint_iteration'-or
-     (Get-FileHash -LiteralPath (Join-Path $parentRun 'run_config.json') -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$doc.run_config.sha256).ToLowerInvariant()){
+  if([IO.Path]::GetFileName($parent)-ne$parent-or
+     $Reference.parent_manifest-isnot[Collections.IDictionary]-or$Reference.parent_config-isnot[Collections.IDictionary]){throw 'Restored compose parent identity differs.'}
+  $parentManifest=(Resolve-Path -LiteralPath ([string]$Reference.parent_manifest.path)).Path
+  $parentConfig=(Resolve-Path -LiteralPath ([string]$Reference.parent_config.path)).Path
+  if((Get-Item -LiteralPath $parentConfig).Length-ne[int64]$Reference.parent_config.bytes-or
+     (Get-FileHash -LiteralPath $parentConfig -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$Reference.parent_config.sha256).ToLowerInvariant()){
     throw 'Restored compose parent authority differs.'
   }
-  $owner=New-StagedComposeProviderReference -ChildRunId $ChildRunId -ProviderRun $Reference.provider_run -RequestPath $Reference.request_path -ParentRunId $parent
+  $doc=Get-Content -LiteralPath $parentManifest -Raw|ConvertFrom-Json -AsHashtable
+  $declaredConfig=Resolve-RunRecordPath -Record $doc.run_config -BaseDirectory (Split-Path -Parent $parentManifest) -Label 'compose parent config'
+  if($doc.run_id-ne$parent-or$doc.project-ne$project-or$doc.mode-ne'downstream_fixed_grid_workpoint_iteration'-or
+     [IO.Path]::GetFullPath($declaredConfig)-ne[IO.Path]::GetFullPath($parentConfig)){
+    throw 'Restored compose parent authority differs.'
+  }
+  $owner=New-StagedComposeProviderReference -ChildRunId $ChildRunId -ProviderRun $Reference.provider_run -RequestPath $Reference.request_path -ParentRunId $parent -ParentManifest $parentManifest -ParentConfig $parentConfig
   if($null-eq$owner-or@($owner.Keys|Where-Object{[string]$owner[$_]-cne[string]$Reference[$_]}).Count){throw 'Restored compose provider reference differs.'}
   return $owner
 }
@@ -1636,7 +1652,7 @@ try {
       -Destination (Join-Path $package.input_dir 'completed_field_provider_manifest.json')
   }
   $frozenContract = Copy-VerifiedRunInput -Source $contract -Destination (Join-Path $package.input_dir 'contract.json')
-  $controllerContext=@{repo_root=$repoRoot;python=$python;contract_path=$frozenContract;result_directory=$package.result_dir;prism_handoff_replay_manifest=$PrismHandoffReplayManifest;run_id=$RunId;artifact_root=$artifactRoot}
+  $controllerContext=@{repo_root=$repoRoot;python=$python;contract_path=$frozenContract;result_directory=$package.result_dir;prism_handoff_replay_manifest=$PrismHandoffReplayManifest;run_id=$RunId}
   $frozenRecoveryPolicy=Copy-VerifiedRunInput -Source $recoveryPolicySource -Destination (Join-Path $package.input_dir 'local_model_recovery_policy.json')
   $recoveryPolicy=Invoke-WorkpointControllerRequest -Python $python -RepoRoot $repoRoot -Request @{action='validate_recovery_policy';policy=(Get-Content -LiteralPath $frozenRecoveryPolicy -Raw|ConvertFrom-Json -AsHashtable)}
   if($PrismControllerPolicyPath){
@@ -2084,19 +2100,13 @@ try {
       throw "Resume parent checkpoint lacks run_manifest.json: $resumeParentRun"
     }
     $checkpointLatestChild=$resumeChildManifest
-    if(-not$checkpointLatestChild){
-      $parentLineagePath=Get-ManifestOutputPath -ManifestPath $resumeParentManifest -FileName 'iteration_lineage.json'
-      $parentLineage=Get-Content -LiteralPath $parentLineagePath -Raw|ConvertFrom-Json
-      if(-not$parentLineage.children-or@($parentLineage.children).Count-lt1){throw 'Resume parent checkpoint has no completed child lineage.'}
-      $checkpointLatestChild=[string](@($parentLineage.children)[-1].child_manifest)
-    }
+    if(-not$checkpointLatestChild){throw 'Current checkpoint recovery requires an explicit successful child manifest.'}
     $checkpointPath = Join-Path $package.result_dir 'reconstructed_checkpoint.json'
     & {
       & $python -I -B -m msplatform.workflows.mr_design.downstream_workpoint_checkpoint `
         --old-parent-run $resumeParentRun --latest-child-manifest $checkpointLatestChild `
         --current-initial-manifest $frozenInitialManifest --current-proposal $frozenProposal `
-        --current-contract $frozenContract --artifact-project-runs (Join-Path $trialArtifactRoot 'runs') `
-        --output $checkpointPath
+        --current-contract $frozenContract --output $checkpointPath
       if ($LASTEXITCODE -ne 0) { throw 'Previous automatic-workpoint checkpoint reconstruction failed.' }
     }
     $checkpoint = Get-Content -LiteralPath $checkpointPath -Raw | ConvertFrom-Json -AsHashtable
@@ -2194,8 +2204,8 @@ try {
       if ([string]::IsNullOrWhiteSpace($childRunId)) { throw 'Resume child manifest lacks run_id.' }
     } else {
       $childRunId = '{0}-iter-{1:D2}' -f $RunId,$iteration
-      $childRunDir = Join-Path $trialArtifactRoot "runs\$childRunId"
-      $childManifest = Join-Path $childRunDir 'run_manifest.json'
+      $childRunDir = $null
+      $childManifest = $null
     }
     $finalCacheKey = $null
     $trialArguments = New-CenterTrialArguments -Voltages $current -ChildRunId $childRunId
@@ -2204,7 +2214,11 @@ try {
     if (-not $resumeThisIteration) {
       try { Invoke-CenterTrial -Arguments $trialArguments }
       catch { $solverError = $_.Exception.Message }
-      if($null-ne$script:lastOaMrResult){$childManifest=[string]$script:lastOaMrResult.manifest.path;$childRunDir=Split-Path -Parent $childManifest}
+      if($null-ne$script:lastOaMrResult){
+        $childManifest=[string]$script:lastOaMrResult.manifest.path
+        if([string]::IsNullOrWhiteSpace($childManifest)){throw 'OA-MR Store result lacks its actual manifest.'}
+        $childRunDir=Split-Path -Parent $childManifest
+      }
     }
     if ($solverError) {
       $terminalDecision = [ordered]@{
@@ -2218,7 +2232,7 @@ try {
         parent_manifest_sha256=(Get-FileHash -LiteralPath $previousManifest -Algorithm SHA256).Hash.ToLowerInvariant()
         decision=$decisionPath;operating_cache_key=$finalCacheKey
       }
-      if (Test-Path -LiteralPath $childManifest -PathType Leaf) {
+      if ($childManifest-and(Test-Path -LiteralPath $childManifest -PathType Leaf)) {
         $childRecord.child_manifest=$childManifest
         $childRecord.child_manifest_sha256=(Get-FileHash -LiteralPath $childManifest -Algorithm SHA256).Hash.ToLowerInvariant()
       }

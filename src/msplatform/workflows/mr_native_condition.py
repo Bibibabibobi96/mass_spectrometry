@@ -49,16 +49,11 @@ def _unique_paths(paths: Iterable[Path]) -> list[Path]:
     return list(dict.fromkeys(Path(path).resolve(strict=True) for path in paths))
 
 
-def _legacy_artifact_root(context_path: Path) -> Path:
-    value = _read_json(context_path).get('legacy_artifact_root')
-    if not isinstance(value, str) or not value or not Path(value).is_absolute():
-        raise ValueError('condition context requires an absolute legacy_artifact_root for its existing MR children')
-    return Path(value)
-
-
 def _context_sources(context_path: Path) -> list[Path]:
     """Resolve only the explicit paths in the existing condition context."""
     document = _read_json(context_path)
+    if 'legacy_artifact_root' in document:
+        raise ValueError('legacy_artifact_root is retired; Store results must provide explicit manifests')
     base = context_path.parent
     paths = []
     for name, value in document.items():
@@ -407,6 +402,9 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
                 mode='downstream_fixed_grid_workpoint_iteration', run_id=workpoint_arguments['RunId'],
                 arguments=workpoint_arguments, policy=policy, retention=retention, limits=limits,
                 committed_new_bytes=committed_new_bytes)
+            workpoint_state['workpoint_manifest'] = workpoint['manifest']
+            workpoint_state['workpoint_run_directory'] = workpoint['run_directory']
+            write_json_atomic(workpoint_state_path, workpoint_state)
             if workpoint['status'] != 'success':
                 summary = dict(schema_version=1, role='mrtof_native_candidate_single_condition_summary',
                     status='failed', failure_stage='n1_workpoint', reason='Workpoint child failed')
@@ -463,7 +461,7 @@ def _condition_action(session, *, context: ExecutionContext, artifact_store: Art
 
 def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactStore,
                          condition_path: Path, context_path: Path, composition_plan_path: Path,
-                         run_id: str, artifact_root: Path, local_scope_path: Path | None = None,
+                         run_id: str, local_scope_path: Path | None = None,
                          receipt_path: Path | None = None, **reuse: Any) -> dict:
     """Run one real MR condition; prism and candidate children share its Store scope."""
     stage, policy = read_stage_policy(context, 'mr_native_condition')
@@ -485,7 +483,7 @@ def run_native_condition(context: ExecutionContext, *, artifact_store: ArtifactS
             with standalone_native_store(artifact_store, task_key='mr-native-condition:'+run_id,
                                          budget=budget) as scope:
                 arguments = dict(ConditionPath=primary[0], ContextPath=primary[1], RunId=run_id,
-                    WorkspaceRoot=context.workspace, ArtifactRoot=Path(artifact_root).absolute(),
+                    WorkspaceRoot=context.workspace, ArtifactRoot=artifact_store.root,
                     CompositionPlanPath=primary[2], PythonExe=context.python_executable,
                     StoreRoot=artifact_store.root, SimionExe=context.tools.get('simion'),
                     LocalScopePath=primary[3] if len(primary) > 3 else None,
@@ -577,12 +575,14 @@ def _campaign_action(session, *, script: Path, arguments: Mapping[str, Any],
 
 def run_native_campaign(context: ExecutionContext, *, artifact_store: ArtifactStore, campaign_path: Path,
                         checkpoint_path: Path, condition_context_path: Path, composition_plan_path: Path,
-                        artifact_root: Path, local_scope_path: Path | None = None,
+                        local_scope_path: Path | None = None,
                         condition_runner_path: Path | None = None, initial_provider_reuse_map_path: Path | None = None,
                         condition_reuse_map_path: Path | None = None, campaign_stamp: str | None = None,
                         simion_exe: Path | None = None, receipt_path: Path | None = None) -> dict:
     """Run or resume the ordered campaign; the first failed condition stops dispatch."""
     stage, policy = read_stage_policy(context, 'mr_native_campaign')
+    if 'legacy_artifact_root' in _read_json(Path(condition_context_path).resolve(strict=True)):
+        raise ValueError('legacy_artifact_root is retired; Store results must provide explicit manifests')
     script = _resource('native_candidate_campaign_action.ps1')
     runner = Path(condition_runner_path).resolve(strict=True) if condition_runner_path else Path(__file__).resolve()
     primary = [campaign_path, condition_context_path, composition_plan_path, script, runner]
@@ -602,7 +602,7 @@ def run_native_campaign(context: ExecutionContext, *, artifact_store: ArtifactSt
             with standalone_native_store(artifact_store, task_key='mr-native-campaign:'+campaign_run_id,
                                          budget=budget) as scope:
                 arguments = dict(CampaignPath=Path(campaign_path).resolve(), CheckpointPath=checkpoint,
-                    WorkspaceRoot=context.workspace, ArtifactRoot=_legacy_artifact_root(Path(condition_context_path).resolve()),
+                    WorkspaceRoot=context.workspace,
                     ConditionRunnerPath=Path(condition_runner_path).resolve() if condition_runner_path else None,
                     ConditionContextPath=Path(condition_context_path).resolve(),
                     CompositionPlanPath=Path(composition_plan_path).resolve(), LocalScopePath=local_scope_path,
@@ -677,7 +677,6 @@ def _parser() -> argparse.ArgumentParser:
     condition.add_argument('--workpoint-resume-initial-manifest', type=Path)
     condition.add_argument('--workpoint-resume-parent-checkpoint', type=Path)
     condition.add_argument('--workpoint-resume-successful-child-manifest', type=Path)
-    condition.add_argument('--artifact-root', type=Path)
     campaign = subparsers.add_parser('campaign')
     campaign.add_argument('--campaign-path', type=Path, required=True)
     campaign.add_argument('--checkpoint-path', type=Path, required=True)
@@ -689,7 +688,6 @@ def _parser() -> argparse.ArgumentParser:
     campaign.add_argument('--condition-reuse-map-path', type=Path)
     campaign.add_argument('--campaign-stamp')
     campaign.add_argument('--receipt-path', type=Path)
-    campaign.add_argument('--artifact-root', type=Path)
     for sub in (condition, campaign):
         sub.add_argument('--workspace-root', type=Path, required=True)
         sub.add_argument('--store-root', type=Path, required=True)
@@ -703,10 +701,9 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     context = _context(args)
     store = ArtifactStore(args.store_root.absolute())
-    common = dict(context=context, artifact_store=store, artifact_root=args.artifact_root,
+    common = dict(context=context, artifact_store=store,
         local_scope_path=args.local_scope_path, receipt_path=args.receipt_path)
     if args.action == 'condition':
-        common['artifact_root'] = _legacy_artifact_root(args.context_path)
         names = ('provider_reuse_path', 'stripe_reuse_run_manifest', 'continuation_reuse_run_manifest',
             'candidate_reuse_run_manifest', 'qualified_workpoint_run_path', 'accelerator_runtime_checkpoint',
             'workpoint_resume_initial_manifest', 'workpoint_resume_parent_checkpoint',

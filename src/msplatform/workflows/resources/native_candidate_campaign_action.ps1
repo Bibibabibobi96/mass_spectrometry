@@ -3,7 +3,6 @@ param(
   [Parameter(Mandatory)][string]$CampaignPath,
   [Parameter(Mandatory)][string]$CheckpointPath,
   [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
   [string]$ConditionRunnerPath='',
   [Parameter(Mandatory)][string]$ConditionContextPath,
   [Parameter(Mandatory)][string]$CompositionPlanPath,
@@ -26,12 +25,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $project='multi_reflection_tof'
-$workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path;$artifactRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactRoot);$repoRoot=$workspaceRoot
+$workspaceRoot=(Resolve-Path -LiteralPath $WorkspaceRoot).Path;$repoRoot=$workspaceRoot
 $python=[IO.Path]::GetFullPath($PythonExe)
 $packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
 if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'};$packageRoot=(Resolve-Path -LiteralPath $packageRootText).Path
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
-$artifactRuns=Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $project -Python $python) 'runs'
 $campaign=(Resolve-Path -LiteralPath $CampaignPath).Path
 $customConditionRunner=-not[string]::IsNullOrWhiteSpace($ConditionRunnerPath)
 $conditionRunner=if($customConditionRunner){
@@ -171,68 +169,99 @@ function Get-ConditionAttemptRunId {
   return $stamp+'__sim__simion__mrtof-native-condition'
 }
 
+function Resolve-CampaignRecordPath {
+  param([Parameter(Mandatory)]$Record,[Parameter(Mandatory)][string]$BaseDirectory,[Parameter(Mandatory)][string]$Label)
+  if($Record-isnot[Collections.IDictionary]-or[string]::IsNullOrWhiteSpace([string]$Record.path)){
+    throw "$Label record is incomplete."
+  }
+  $declared=[string]$Record.path
+  $path=if([IO.Path]::IsPathRooted($declared)){$declared}else{Join-Path $BaseDirectory $declared}
+  return (Resolve-Path -LiteralPath $path).Path
+}
+
+function Assert-CampaignRecordIdentity {
+  param([Parameter(Mandatory)]$Record,[Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Label)
+  if((Get-Item -LiteralPath $Path).Length-ne[int64]$Record.bytes-or
+     (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()-ne([string]$Record.sha256).ToLowerInvariant()){
+    throw "$Label identity differs from its manifest."
+  }
+}
+
 function Get-NonterminalWorkpointResume {
-  param(
-    [Parameter(Mandatory)]$Condition,
-    [Parameter(Mandatory)][string]$ConditionRunId
-  )
-  $conditionManifest=Join-Path (Join-Path $artifactRuns $ConditionRunId) 'run_manifest.json'
-  if(-not(Test-Path -LiteralPath $conditionManifest -PathType Leaf)){return $null}
+  param([Parameter(Mandatory)]$Condition)
+  if(-not$Condition.Contains('run_manifest')-or[string]::IsNullOrWhiteSpace([string]$Condition.run_manifest)){return $null}
+  $conditionManifest=(Resolve-Path -LiteralPath ([string]$Condition.run_manifest)).Path
   $conditionRecord=Get-Content -LiteralPath $conditionManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($conditionRecord.project-ne$project-or$conditionRecord.mode-ne'native_candidate_single_condition'-or
-     $conditionRecord.run_id-ne$ConditionRunId-or$conditionRecord.status-notin@('checkpoint','interrupted')){return $null}
-  $conditionConfig=Get-Content -LiteralPath (Join-Path (Split-Path -Parent $conditionManifest) 'run_config.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+     [string]::IsNullOrWhiteSpace([string]$conditionRecord.run_id)-or$conditionRecord.status-notin@('checkpoint','interrupted')){return $null}
+  $conditionRun=Split-Path -Parent $conditionManifest
+  $conditionConfigPath=Resolve-CampaignRecordPath -Record $conditionRecord.run_config -BaseDirectory $conditionRun -Label 'Condition run config'
+  Assert-CampaignRecordIdentity -Record $conditionRecord.run_config -Path $conditionConfigPath -Label 'Condition run config'
+  $conditionConfig=Get-Content -LiteralPath $conditionConfigPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $conditionInput=Get-Content -LiteralPath ([string]$conditionConfig.inputs.condition) -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if([double]$conditionInput.K-ne[double]$Condition.K-or
      [double]$conditionInput.accelerator_y-ne[double]$Condition.accelerator_y){
     throw 'Previous nonterminal condition differs from checkpoint K/y.'
   }
-
-  $stamp=$ConditionRunId.Substring(0,15)
-  $workpointRun=Join-Path $artifactRuns ($stamp+'__sim__simion__mrtof-condition-n1-workpoint')
-  $parentManifest=Join-Path $workpointRun 'run_manifest.json'
-  if(-not(Test-Path -LiteralPath $parentManifest -PathType Leaf)){return $null}
+  if(-not$conditionConfig.inputs.Contains('condition_workpoint_handoff')){return $null}
+  $handoffPath=(Resolve-Path -LiteralPath ([string]$conditionConfig.inputs.condition_workpoint_handoff)).Path
+  $handoff=Get-Content -LiteralPath $handoffPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  if($handoff.role-ne'mrtof_native_condition_workpoint_handoff'-or
+     $handoff.workpoint_arguments-isnot[Collections.IDictionary]-or$handoff.workpoint_manifest-isnot[Collections.IDictionary]){return $null}
+  $parentManifest=(Resolve-Path -LiteralPath ([string]$handoff.workpoint_manifest.path)).Path
+  $storePrefix=$storeRoot.TrimEnd('\','/')+[IO.Path]::DirectorySeparatorChar
+  if(-not$parentManifest.StartsWith($storePrefix,[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Previous condition N=1 workpoint belongs to a different Store.'
+  }
   $parent=Get-Content -LiteralPath $parentManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if($parent.project-ne$project-or$parent.mode-ne'downstream_fixed_grid_workpoint_iteration'-or
-     $parent.status-ne'checkpoint'){
+     $parent.run_id-ne[string]$handoff.workpoint_arguments.RunId-or$parent.status-notin@('success','checkpoint','failed','interrupted')){
     throw 'Previous condition N=1 workpoint is not a resumable checkpoint.'
   }
-  $workpointConfig=Get-Content -LiteralPath (Join-Path $workpointRun 'run_config.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+  $parentRun=Split-Path -Parent $parentManifest
+  if($parent.status-eq'success'){
+    $parentSummary=Get-Content -LiteralPath (Join-Path $parentRun 'summary.json') -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
+    if($parentSummary.status-ne'checkpoint'){throw 'Previous condition N=1 workpoint is already terminal.'}
+  }
+  $workpointConfigPath=Resolve-CampaignRecordPath -Record $parent.run_config -BaseDirectory $parentRun -Label 'Workpoint run config'
+  Assert-CampaignRecordIdentity -Record $parent.run_config -Path $workpointConfigPath -Label 'Workpoint run config'
+  $workpointConfig=Get-Content -LiteralPath $workpointConfigPath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $workpointContract=Get-Content -LiteralPath ([string]$workpointConfig.inputs.contract) -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   if([double]$workpointContract.nominal.target_drift_period_ratio-ne[double]$Condition.K-or
      [double]$workpointContract.accelerator.focus_y_anchor.project_y_mm-ne[double]$Condition.accelerator_y){
     throw 'Previous condition N=1 workpoint differs from checkpoint K/y.'
   }
-  $lineagePath=Join-Path $workpointRun 'results\iteration_lineage.json'
-  if(-not(Test-Path -LiteralPath $lineagePath -PathType Leaf)){return $null}
+  $lineageOutputs=@($parent.outputs|Where-Object{[IO.Path]::GetFileName([string]$_.path)-eq'iteration_lineage.json'})
+  if($lineageOutputs.Count-ne1){throw 'Previous condition N=1 checkpoint must bind exactly one iteration lineage.'}
+  $lineagePath=Resolve-CampaignRecordPath -Record $lineageOutputs[0] -BaseDirectory $parentRun -Label 'Iteration lineage'
+  Assert-CampaignRecordIdentity -Record $lineageOutputs[0] -Path $lineagePath -Label 'Iteration lineage'
   $lineage=Get-Content -LiteralPath $lineagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $children=@($lineage.children)
   if($lineage.role-ne'mrtof_downstream_workpoint_iteration_lineage'-or$children.Count-lt1){return $null}
-  $rootManifest=(Resolve-Path -LiteralPath ([string]$lineage.root_workpoint_manifest.path)).Path
+  $rootManifest=Resolve-CampaignRecordPath -Record $lineage.root_workpoint_manifest -BaseDirectory $parentRun -Label 'Initial workpoint manifest'
+  Assert-CampaignRecordIdentity -Record $lineage.root_workpoint_manifest -Path $rootManifest -Label 'Initial workpoint manifest'
   $root=Get-Content -LiteralPath $rootManifest -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-  if($root.project-ne$project-or$root.status-ne'success'){
+  if($root.project-ne$project-or$root.mode-ne'downstream_fixed_grid_workpoint'-or$root.status-ne'success'){
     throw 'Previous condition N=1 lineage root is not successful.'
   }
   $latestChild=$null
   for($index=$children.Count-1;$index-ge0;$index--){
-    $candidatePath=[string]$children[$index].child_manifest
-    if(-not(Test-Path -LiteralPath $candidatePath -PathType Leaf)){continue}
-    $candidate=(Resolve-Path -LiteralPath $candidatePath).Path
+    $entry=$children[$index]
+    if($entry.iteration-ne($index+1)){throw 'Previous condition N=1 child lineage is not continuous.'}
+    $candidate=Resolve-CampaignRecordPath -Record ([ordered]@{path=[string]$entry.child_manifest}) -BaseDirectory $parentRun -Label 'Iteration child manifest'
+    Assert-CampaignRecordIdentity -Record ([ordered]@{path=$candidate;sha256=$entry.child_manifest_sha256;bytes=(Get-Item -LiteralPath $candidate).Length}) -Path $candidate -Label 'Iteration child manifest'
     $manifest=Get-Content -LiteralPath $candidate -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-    if($manifest.project-eq$project-and$manifest.status-eq'success'){$latestChild=$candidate;break}
+    if($manifest.run_id-ne[string]$entry.run_id-or$manifest.project-ne'instrument_assembly'-or$manifest.mode-ne'oa_mr'){
+      throw 'Previous condition N=1 child run identity differs from its lineage.'
+    }
+    if($manifest.status-eq'success'){$latestChild=$candidate;break}
   }
   if(-not$latestChild){return $null}
-  $recovery=$workpointConfig.parameters.native_recovery_problem
-  $stripeManifest=Join-Path ([string]$recovery.stripe) 'run_manifest.json'
-  $continuationManifest=(Resolve-Path -LiteralPath ([string]$workpointConfig.parameters.voltage_seed_consumer_projection.manifest)).Path
-  if(-not(Test-Path -LiteralPath $stripeManifest -PathType Leaf)){
-    throw 'Previous condition N=1 checkpoint lacks its Stripe authority manifest.'
-  }
+  $stripeManifest=(Resolve-Path -LiteralPath ([string]$handoff.stripeManifest)).Path
+  $continuationManifest=(Resolve-Path -LiteralPath ([string]$handoff.continuationManifest)).Path
   return [ordered]@{
-    initial_workpoint_manifest=$rootManifest
-    parent_checkpoint=$parentManifest
-    successful_child_manifest=$latestChild
-    stripe_run_manifest=(Resolve-Path -LiteralPath $stripeManifest).Path
+    initial_workpoint_manifest=$rootManifest;parent_checkpoint=$parentManifest
+    successful_child_manifest=$latestChild;stripe_run_manifest=$stripeManifest
     continuation_run_manifest=$continuationManifest
   }
 }
@@ -538,41 +567,6 @@ if(Test-Path -LiteralPath $checkpoint -PathType Leaf){
   if(-not[string]::Equals($savedConditionReuseSource,[string]$conditionReuseMap,[StringComparison]::OrdinalIgnoreCase)){
     throw 'ConditionReuseMapPath differs from the campaign checkpoint.'
   }
-  if(-not(Test-RunnerIdentity -Expected $state.condition_runner_identity -Actual $runnerIdentity)){
-    $wiringVersion=if($state.Contains('condition_runner_resume_wiring_version')){[int]$state.condition_runner_resume_wiring_version}else{0}
-    if($wiringVersion-ge2){
-      throw 'Condition runner identity differs from the campaign checkpoint.'
-    }
-    $migrationCount=0
-    if($wiringVersion-eq1){
-      foreach($saved in @($state.conditions)){
-        if($saved.Contains('workpoint_qualified_run_path')-and
-           -not[string]::IsNullOrWhiteSpace([string]$saved.workpoint_qualified_run_path)){
-          if($saved.terminal_state-eq'failed'){$saved.terminal_state='pending'}
-          $migrationCount++
-        }
-      }
-    }else{
-      $migrationOrigin=[datetime]::ParseExact([string]$state.campaign_stamp,'yyyyMMdd_HHmmss',[Globalization.CultureInfo]::InvariantCulture)
-      for($index=0;$index-lt@($state.conditions).Count;$index++){
-        $saved=$state.conditions[$index]
-        if($saved.terminal_state-ne'pending'-or[int]$saved.attempt_count-lt1){continue}
-        $previousRunId=Get-ConditionAttemptRunId -Origin $migrationOrigin -ConditionIndex $index -ConditionCount (@($state.conditions).Count) -Attempt ([int]$saved.attempt_count)
-        $resume=Get-NonterminalWorkpointResume -Condition $saved -ConditionRunId $previousRunId
-        if($null-eq$resume){continue}
-        $saved.workpoint_resume_initial_manifest=[string]$resume.initial_workpoint_manifest
-        $saved.workpoint_resume_parent_checkpoint=[string]$resume.parent_checkpoint
-        $saved.workpoint_resume_successful_child_manifest=[string]$resume.successful_child_manifest
-        $saved.stripe_reuse_run_manifest=[string]$resume.stripe_run_manifest
-        $saved.continuation_reuse_run_manifest=[string]$resume.continuation_run_manifest
-        $migrationCount++
-      }
-    }
-    if($migrationCount-lt1){throw 'Condition runner identity differs from the campaign checkpoint.'}
-    $state.condition_runner_identity=$runnerIdentity
-    $state.condition_runner_resume_wiring_version=2
-    Write-Checkpoint -Value $state
-  }
   Assert-RunnerIdentity -Expected $state.condition_runner_identity -Actual $runnerIdentity
   if(-not(Test-Path -LiteralPath ([string]$state.frozen_context) -PathType Leaf)){
     throw 'Frozen condition context is missing.'
@@ -674,8 +668,7 @@ for($index=0;$index-lt$conditionCount;$index++){
   if([int]$condition.attempt_count-ge1){
     if(-not($condition.Contains('workpoint_qualified_run_path')-and
        -not[string]::IsNullOrWhiteSpace([string]$condition.workpoint_qualified_run_path))){
-      $previousRunId=Get-ConditionAttemptRunId -Origin $origin -ConditionIndex $index -ConditionCount $conditionCount -Attempt ([int]$condition.attempt_count)
-      $resume=Get-NonterminalWorkpointResume -Condition $condition -ConditionRunId $previousRunId
+      $resume=Get-NonterminalWorkpointResume -Condition $condition
       if($null-ne$resume){
         $condition.workpoint_resume_initial_manifest=[string]$resume.initial_workpoint_manifest
         $condition.workpoint_resume_parent_checkpoint=[string]$resume.parent_checkpoint
@@ -704,7 +697,7 @@ for($index=0;$index-lt$conditionCount;$index++){
   Write-Checkpoint -Value $state
 
   $conditionReceipt=Join-Path $supportRoot ('condition_result_{0:D3}_{1:D3}.json'-f([int]$condition.ordinal,$attempt))
-  $arguments=@{ConditionPath=[string]$condition.condition_path;ContextPath=$conditionContext;RunId=$runId;WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot;PythonExe=$python;StoreRoot=$storeRoot;ResultPath=$conditionReceipt}
+  $arguments=@{ConditionPath=[string]$condition.condition_path;ContextPath=$conditionContext;RunId=$runId;WorkspaceRoot=$workspaceRoot;PythonExe=$python;StoreRoot=$storeRoot;ResultPath=$conditionReceipt}
   if($StagePolicyPath){$arguments.StagePolicyPath=$StagePolicyPath}
   $arguments.CompositionPlanPath=[string]$state.composition_plan.path
   if($null-ne$state.local_scope){$arguments.LocalScopePath=[string]$state.local_scope.path}
@@ -746,6 +739,10 @@ for($index=0;$index-lt$conditionCount;$index++){
   }
   $conditionResult=Get-Content -LiteralPath $conditionReceipt -Raw -Encoding UTF8|ConvertFrom-Json
   $manifestPath=[string]$conditionResult.manifest.path
+  if([string]::IsNullOrWhiteSpace([string]$conditionResult.run_directory)-or
+     [IO.Path]::GetFullPath([string]$conditionResult.run_directory)-ne[IO.Path]::GetFullPath((Split-Path -Parent $manifestPath))){
+    throw 'Condition result receipt manifest and run directory differ.'
+  }
   if(-not(Test-Path -LiteralPath $manifestPath -PathType Leaf)){
     if($null-ne$invocationError){throw $invocationError}
     throw "Condition runner did not publish a run manifest: $manifestPath"
@@ -755,7 +752,7 @@ for($index=0;$index-lt$conditionCount;$index++){
   try{$terminal=Read-ConditionTerminal -Condition $condition -ManifestPath $manifestPath -ExpectedRunId $runId}
   catch{Write-Checkpoint -Value $state;throw}
   if($terminal.status-in@('checkpoint','interrupted')){
-    $resume=Get-NonterminalWorkpointResume -Condition $condition -ConditionRunId $runId
+    $resume=Get-NonterminalWorkpointResume -Condition $condition
     if($null-ne$resume){
       $condition.workpoint_resume_initial_manifest=[string]$resume.initial_workpoint_manifest
       $condition.workpoint_resume_parent_checkpoint=[string]$resume.parent_checkpoint

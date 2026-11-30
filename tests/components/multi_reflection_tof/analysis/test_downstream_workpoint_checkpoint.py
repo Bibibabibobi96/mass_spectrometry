@@ -93,6 +93,7 @@ class CheckpointFixture:
         self.add_child(1, [0.001, 1e-6, -1.0, 2.0], record=True)
         self.add_child(2, [0.001, 1e-6, -0.5, 1.0], record=False)
         self.bind_baseline()
+        self.write_lineage()
 
     def bind_baseline(self):
         self.prior["baseline_manifest"] = str(self.children[0])
@@ -161,10 +162,24 @@ class CheckpointFixture:
             write_json(self.results / f"iteration_{iteration:02d}_decision.json", decision)
         self.children.append(manifest)
 
-    def reconstruct(self, latest: Path | None = None):
+    def reconstruct(self, latest: Path | None = None, *, bind_parent: bool = True):
+        lineage = self.results / "iteration_lineage.json"
+        outputs = []
+        if lineage.is_file():
+            outputs = [{"path": str(lineage), "sha256": sha(lineage), "bytes": lineage.stat().st_size}]
+        config = self.parent / "run_config.json"
+        if not config.is_file():
+            write_json(config, {"parameters": {}})
+        if bind_parent:
+            write_json(self.parent / "run_manifest.json", {
+                "schema_version": 2, "role": "simulation_run_manifest", "run_id": self.run_id,
+                "project": "multi_reflection_tof", "mode": "downstream_fixed_grid_workpoint_iteration",
+                "status": "checkpoint", "outputs": outputs,
+                "run_config": {"path": str(config), "sha256": sha(config), "bytes": config.stat().st_size},
+            })
         return reconstruct_checkpoint(
             self.parent, latest or self.children[-1], self.current_initial_manifest,
-            self.current_prior, self.current_contract, self.root,
+            self.current_prior, self.current_contract,
         )
 
     def write_lineage(self, *, replayed_iteration: int | None = None, count: int | None = None) -> None:
@@ -173,11 +188,20 @@ class CheckpointFixture:
         for iteration, child in enumerate(selected, 1):
             children.append({
                 "iteration": iteration,
+                "run_id": json.loads(child.read_text(encoding="utf-8"))["run_id"],
                 "child_manifest": str(child),
                 "child_manifest_sha256": sha(child),
                 "replayed_checkpoint": iteration == replayed_iteration,
             })
         write_json(self.results / "iteration_lineage.json", {"children": children})
+
+    def refresh_lineage_manifest_identities(self) -> None:
+        path = self.results / "iteration_lineage.json"
+        lineage = json.loads(path.read_text(encoding="utf-8"))
+        for child in lineage["children"]:
+            manifest = Path(child["child_manifest"])
+            child["child_manifest_sha256"] = sha(manifest)
+        write_json(path, lineage)
 
 
 class DownstreamWorkpointCheckpointTests(unittest.TestCase):
@@ -197,6 +221,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         fixture = self.fixture()
         write_json(fixture.results / "iteration_02_decision.json", fixture.decisions[1])
         fixture.add_child(3, [0.0, 0.0, 0.0, 0.0], record=False)
+        fixture.write_lineage()
         result = fixture.reconstruct(latest=fixture.children[-1])
         self.assertEqual(result["completed_iterations"], 3)
         self.assertEqual(result["next_iteration"], 4)
@@ -228,6 +253,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         manifest["run_config"]["sha256"] = sha(config_path)
         manifest["run_config"]["bytes"] = config_path.stat().st_size
         write_json(child, manifest)
+        fixture.refresh_lineage_manifest_identities()
         with self.assertRaisesRegex(Exception, "retired non-native PA binding"):
             fixture.reconstruct()
 
@@ -251,15 +277,16 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
     def test_rejects_missing_intermediate_child(self):
         fixture = self.fixture()
         fixture.children[0].unlink()
-        with self.assertRaisesRegex(Exception, "unreadable"):
+        with self.assertRaisesRegex(Exception, "lineage child manifest identity differs"):
             fixture.reconstruct()
 
-    def test_rejects_non_continuous_latest_iteration(self):
+    def test_rejects_latest_iteration_outside_retained_lineage(self):
         fixture = self.fixture()
         latest = json.loads(fixture.children[-1].read_text())
         latest["run_id"] = fixture.run_id + "-iter-04"
         write_json(fixture.children[-1], latest)
-        with self.assertRaisesRegex(Exception, "continuous"):
+        fixture.refresh_lineage_manifest_identities()
+        with self.assertRaisesRegex(Exception, "lineage tip"):
             fixture.reconstruct()
 
     def test_rejects_materialized_voltage_mismatch(self):
@@ -271,6 +298,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         manifest = json.loads(fixture.children[-1].read_text())
         next(item for item in manifest["outputs"] if Path(item["path"]).name == materialization.name)["sha256"] = sha(materialization)
         write_json(fixture.children[-1], manifest)
+        fixture.refresh_lineage_manifest_identities()
         with self.assertRaisesRegex(Exception, "materialization differs"):
             fixture.reconstruct()
 
@@ -323,6 +351,7 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         lineage = json.loads(lineage_path.read_text())
         lineage["children"].append({
             "iteration": 3,
+            "run_id": failed_run.name,
             "child_manifest": str(failed_manifest),
             "child_manifest_sha256": sha(failed_manifest),
         })
@@ -369,6 +398,34 @@ class DownstreamWorkpointCheckpointTests(unittest.TestCase):
         result = fixture.reconstruct()
         self.assertEqual(result["completed_iterations"], 2)
         self.assertEqual(result["next_iteration"], 3)
+
+    def test_rejects_lineage_without_explicit_intermediate_child(self):
+        fixture = self.fixture()
+        lineage_path = fixture.results / "iteration_lineage.json"
+        lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
+        lineage["children"].pop(0)
+        write_json(lineage_path, lineage)
+        with self.assertRaisesRegex(Exception, "not continuous"):
+            fixture.reconstruct()
+
+    def test_rejects_child_run_identity_that_differs_from_lineage(self):
+        fixture = self.fixture()
+        child = fixture.children[-1]
+        manifest = json.loads(child.read_text(encoding="utf-8"))
+        manifest["run_id"] = "wrong-run-iter-02"
+        write_json(child, manifest)
+        fixture.refresh_lineage_manifest_identities()
+        with self.assertRaisesRegex(Exception, "run identity differs"):
+            fixture.reconstruct()
+
+    def test_rejects_tampered_parent_run_config_without_rebinding_it(self):
+        fixture = self.fixture()
+        fixture.reconstruct()
+        write_json(fixture.parent / "run_config.json", {"parameters": {"tampered": True}})
+        original = (fixture.parent / "run_manifest.json").read_bytes()
+        with self.assertRaisesRegex(Exception, "run_config differs"):
+            fixture.reconstruct(bind_parent=False)
+        self.assertEqual((fixture.parent / "run_manifest.json").read_bytes(), original)
 
     def test_rejects_contract_or_jacobian_change(self):
         fixture = self.fixture()

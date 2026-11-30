@@ -78,7 +78,7 @@
         }
       ],
       "limitations": [
-        "ArtifactRoot selects the Store; the frozen condition context must explicitly identify legacy_artifact_root for not-yet-migrated MR scientific children.",
+        "ArtifactRoot selects the Store; scientific-child recovery consumes only explicit Store manifests and run directories.",
         "The Store owner performs publication and recovery; plan readiness does not establish native execution or scientific qualification."
       ],
       "purpose": "candidate_condition",

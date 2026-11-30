@@ -331,6 +331,7 @@ try{
   Write-RunJson -Path $conditionContract -Depth 100 -Value $contract
   $runConfig=Get-Content -LiteralPath $package.run_config -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
   $runConfig.inputs=[ordered]@{condition=$frozenCondition;context=$frozenContext;condition_contract=$conditionContract}
+  if($ConditionWorkpointStatePath){$runConfig.inputs.condition_workpoint_handoff=$ConditionWorkpointStatePath}
   $runConfig.inputs.accelerator_component_contract=$frozenOaComponentContract
   $runConfig.inputs.composition_plan=$CompositionPlanPath
   if($LocalScopePath){$runConfig.inputs.local_scope=$LocalScopePath}

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -382,12 +383,12 @@ function Complete-FailedRun {
                 )
                 condition_entry = analysis / "condition_entry.ps1"
                 condition_entry.write_text(
-                    "param($ConditionPath,$ContextPath,$RunId,$CompositionPlanPath,$LocalScopePath='',$WorkspaceRoot,$ArtifactRoot,$PythonExe,$StoreRoot,$ResultPath)\n"
+                    "param($ConditionPath,$ContextPath,$RunId,$CompositionPlanPath,$LocalScopePath='',$WorkspaceRoot,$PythonExe,$StoreRoot,$ResultPath)\n"
                     f"$arguments=@{{ConditionPath=$ConditionPath;ContextPath=$ContextPath;RunId=$RunId;"
                     f"CompositionPlanPath=$CompositionPlanPath;WorkspaceRoot='{repo.as_posix()}';"
-                    f"ArtifactRoot='{(root / 'artifacts').as_posix()}';PythonExe='{selected_python.as_posix()}';StoreRoot=$StoreRoot}}\n"
+                    f"ArtifactRoot=$StoreRoot;PythonExe='{selected_python.as_posix()}';StoreRoot=$StoreRoot}}\n"
                     "if($LocalScopePath){$arguments.LocalScopePath=$LocalScopePath}\n"
-                    "$run=Join-Path $ArtifactRoot \"components/multi_reflection_tof/runs/$RunId\";$inputs=Join-Path $run 'inputs'\n"
+                    "$run=Join-Path $StoreRoot \"components/multi_reflection_tof/runs/$RunId\";$inputs=Join-Path $run 'inputs'\n"
                     "New-Item -ItemType Directory -Path $inputs -Force|Out-Null\n"
                     "$config=Join-Path $run 'run_config.json';$summary=Join-Path $run 'summary.json'\n"
                     "@{run_id=$RunId}|ConvertTo-Json|Set-Content -LiteralPath $config;@{status='checkpoint'}|ConvertTo-Json|Set-Content -LiteralPath $summary\n"
@@ -397,7 +398,7 @@ function Complete-FailedRun {
                     f"& (Join-Path $PSScriptRoot '{RUNNER.name}') @arguments"
                     "}catch{"
                     "@{run_id=$RunId;project='multi_reflection_tof';mode='native_candidate_single_condition';status='failed'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json');"
-                    "@{manifest=@{path=(Join-Path $run 'run_manifest.json')}}|ConvertTo-Json|Set-Content -LiteralPath $ResultPath;throw}\n",
+                    "@{run_directory=$run;manifest=@{path=(Join-Path $run 'run_manifest.json')}}|ConvertTo-Json|Set-Content -LiteralPath $ResultPath;throw}\n",
                     encoding="utf-8",
                 )
                 campaign = root / "campaign.json"
@@ -434,7 +435,7 @@ function Complete-FailedRun {
                     "-CampaignPath", str(campaign), "-CheckpointPath", str(checkpoint),
                     "-ConditionContextPath", str(context), "-CompositionPlanPath", str(plan),
                     "-ConditionRunnerPath", str(condition_entry),
-                    "-WorkspaceRoot", str(repo), "-ArtifactRoot", str(root / "artifacts"),
+                    "-WorkspaceRoot", str(repo),
                     "-PythonExe", str(selected_python),
                     "-CampaignStamp", "20261028_000000"]
                 if with_scope:
@@ -842,7 +843,7 @@ class NativeConditionStoreTests(unittest.TestCase):
                 "msplatform.execution.run_session.RunSession.run_process", new=transport):
             return run_native_condition(self.context, artifact_store=self.store,
                 condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
-                run_id=run_id, artifact_root=self.root/"legacy", receipt_path=receipt,
+                run_id=run_id, receipt_path=receipt,
                 stripe_reuse_run_manifest=self.plan, continuation_reuse_run_manifest=self.plan)
 
     def test_store_success_cold_read_and_public_recovery(self) -> None:
@@ -1089,7 +1090,7 @@ class NativeConditionStoreTests(unittest.TestCase):
                     "committed_new_bytes": 123456}):
             result = run_native_condition(self.context, artifact_store=self.store,
                 condition_path=self.condition, context_path=self.context_path, composition_plan_path=self.plan,
-                run_id=run_id, artifact_root=self.root/"legacy")
+                run_id=run_id)
         self.broker_calls = broker_calls
         self.broker_results = broker_results
         return result, operations
@@ -1156,6 +1157,12 @@ class NativeConditionStoreTests(unittest.TestCase):
             asset_id = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                 ("20261128_010007__sim__simion__mrtof-condition-n1-workpoint",)).fetchone()[0]
         self.assertEqual(self.store.asset_status(asset_id)["state"], "failed")
+        condition = json.loads(Path(result["manifest"]["path"]).read_text(encoding="utf-8-sig"))
+        handoff_path = Path(condition["run_config"]["path"]).parent / "inputs/condition_workpoint_handoff.json"
+        handoff = json.loads(handoff_path.read_text(encoding="utf-8-sig"))
+        failed_manifest = Path(self.store.asset_status(asset_id)["path"]) / "runs" / handoff["workpoint_arguments"]["RunId"] / "run_manifest.json"
+        self.assertEqual(Path(handoff["workpoint_manifest"]["path"]), failed_manifest)
+        self.assertEqual(handoff["workpoint_manifest"]["sha256"].lower(), hashlib.sha256(failed_manifest.read_bytes()).hexdigest())
 
     def test_oa_mr_broker_executes_in_parent_store_scope(self) -> None:
         result, operations = self.invoke_prism_chain(
@@ -1276,7 +1283,10 @@ class NativeConditionStoreTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 _condition_store_budget(self.context_path, default)
 
-    def test_python_cli_requires_legacy_root_before_store_registration(self) -> None:
+    def test_python_cli_rejects_legacy_root_before_store_registration(self) -> None:
+        context = json.loads(self.context_path.read_text(encoding="utf-8"))
+        context["legacy_artifact_root"] = str(self.root / "legacy")
+        self.context_path.write_text(json.dumps(context), encoding="utf-8")
         result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_native_condition", "condition",
             "--condition-path", str(self.condition), "--context-path", str(self.context_path),
             "--composition-plan-path", str(self.plan), "--run-id", "20261128_010003__test__python__store-condition-legacy",
@@ -1284,7 +1294,7 @@ class NativeConditionStoreTests(unittest.TestCase):
             "--powershell-exe", shutil.which("pwsh")], cwd=self.root,
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("legacy_artifact_root", result.stdout + result.stderr)
+        self.assertIn("legacy_artifact_root is retired", result.stdout + result.stderr)
         with self.store._db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
 
@@ -1293,7 +1303,7 @@ class NativeConditionStoreTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             run_native_condition(self.context, artifact_store=self.store, condition_path=self.condition,
                 context_path=self.context_path, composition_plan_path=self.root/"missing.json",
-                run_id="20261128_010002__test__python__store-condition-missing", artifact_root=self.root/"legacy")
+                run_id="20261128_010002__test__python__store-condition-missing")
         with self.store._db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
 

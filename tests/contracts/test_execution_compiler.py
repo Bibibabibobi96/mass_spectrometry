@@ -363,8 +363,7 @@ ConvertTo-Json -InputObject $rows -Depth 4 -Compress
         with self.assertRaisesRegex(ValueError, "Unknown Assembly workflow"):
             compile_assembly_execution("instrument_assembly", "oa_mr_flight", self.run_id, bindings)
         from msplatform.workflows.oa_mr import store_workflow
-        request = dict(bindings, run_id=self.run_id, repository_root=str(REPO_ROOT),
-                       legacy_artifact_root=str(REPO_ROOT.parent / "artifacts"))
+        request = dict(bindings, run_id=self.run_id, repository_root=str(REPO_ROOT))
         request_path = Path(self.binding_directory.name) / "oa_mr_request.json"
         request_path.write_text(json.dumps(request), encoding="utf-8")
         validated = store_workflow._request(request_path)

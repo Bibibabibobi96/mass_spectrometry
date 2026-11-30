@@ -36,14 +36,14 @@ class NativeCandidateCampaignRunnerTests(unittest.TestCase):
         self.assertIn("ConditionRunnerPath must be a file.", self.source)
         self.assertIn("msplatform.workflows.mr_native_condition", self.source)
         self.assertIn("[Parameter(Mandatory)][string]$WorkspaceRoot", self.source)
-        self.assertIn("[Parameter(Mandatory)][string]$ArtifactRoot", self.source)
+        self.assertNotIn("[Parameter(Mandatory)][string]$ArtifactRoot", self.source)
         self.assertIn("[Parameter(Mandatory)][string]$PythonExe", self.source)
         self.assertIn("Join-Path $packageRoot 'workflows/mr_native_condition.py'", self.source)
         self.assertIn("Invoke-SelectedConditionRunner", self.source)
         self.assertIn("Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1'", self.source)
         self.assertNotIn("PYTHONPATH", self.source)
         self.assertNotIn("SIMULATION_PYTHON_EXE", self.source)
-        self.assertIn("WorkspaceRoot=$workspaceRoot;ArtifactRoot=$artifactRoot;PythonExe=$python", self.source)
+        self.assertIn("WorkspaceRoot=$workspaceRoot;PythonExe=$python", self.source)
         self.assertIn("& $conditionRunner @Arguments|Out-Host", self.source)
         self.assertNotIn("run_target_operating_point_chain.ps1", self.source)
         self.assertNotIn("run_two_prism_segmented_coverage.ps1", self.source)
@@ -103,7 +103,8 @@ class NativeCandidateCampaignRunnerTests(unittest.TestCase):
         self.assertIn("$arguments.WorkpointResumeParentCheckpoint", self.source)
         self.assertIn("$arguments.WorkpointResumeSuccessfulChildManifest", self.source)
         self.assertIn("$arguments.QualifiedWorkpointRunPath", self.source)
-        self.assertIn("condition_runner_resume_wiring_version=2", self.source)
+        self.assertNotIn("ConditionRunId", self.source)
+        self.assertNotIn("condition_runner_resume_wiring_version", self.source)
 
     def test_completed_conditions_require_their_existing_manifest(self) -> None:
         self.assertIn("Condition manifest identity is invalid", self.source)
@@ -115,10 +116,10 @@ class NativeCandidateCampaignRunnerTests(unittest.TestCase):
         self.assertIn("ConditionContextPath differs from the campaign checkpoint", self.source)
         self.assertIn("Condition runner identity differs from the campaign checkpoint", self.source)
         self.assertIn("last_write_time_utc_ticks", self.source)
-        before, remainder = self.source.split("function Assert-CampaignAssemblyInput", 1)
-        identity_check, after = remainder.split("function Read-ConditionList", 1)
-        self.assertNotIn("Get-FileHash", before + after)
+        _, remainder = self.source.split("function Assert-CampaignAssemblyInput", 1)
+        identity_check, _ = remainder.split("function Read-ConditionList", 1)
         self.assertIn("Get-FileHash", identity_check)
+        self.assertIn("function Assert-CampaignRecordIdentity", self.source)
         self.assertIn("Copy-VerifiedRunInput", self.source)
 
     def test_condition_is_reconciled_and_atomically_rewritten(self) -> None:
@@ -145,15 +146,10 @@ class NativeCandidateCampaignBehaviorTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
-        self.artifact_runs = self.root / "artifacts" / "runs"
+        self.artifact_runs = self.root / "store" / "runs"
         self.artifact_runs.mkdir(parents=True)
-        source = RUNNER.read_text(encoding="utf-8-sig")
-        source = source.replace(
-            "$artifactRuns=Join-Path (Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId $project -Python $python) 'runs'",
-            f"$artifactRuns='{self.artifact_runs.as_posix()}'",
-        )
         self.runner = self.root / "campaign.ps1"
-        self.runner.write_text(source, encoding="utf-8")
+        self.runner.write_text(RUNNER.read_text(encoding="utf-8-sig"), encoding="utf-8")
         self.fake_runner = self.root / "condition_runner.ps1"
         self.fake_runner.write_text(
             """[CmdletBinding()] param(
@@ -161,7 +157,6 @@ class NativeCandidateCampaignBehaviorTests(unittest.TestCase):
   [Parameter(Mandatory)][string]$ContextPath,
   [Parameter(Mandatory)][string]$RunId,
   [Parameter(Mandatory)][string]$WorkspaceRoot,
-  [Parameter(Mandatory)][string]$ArtifactRoot,
   [Parameter(Mandatory)][string]$CompositionPlanPath,
   [string]$LocalScopePath='',
   [string]$ProviderReusePath='',
@@ -185,7 +180,8 @@ $project=if($context.behavior-eq'wrong_manifest'){'wrong_project'}else{'multi_re
 $run=Join-Path $context.artifact_runs $RunId
 New-Item -ItemType Directory -Path $run -Force|Out-Null
 [ordered]@{stripe=$StripeReuseRunManifest;continuation=$ContinuationReuseRunManifest;candidate=$CandidateReuseRunManifest;qualified_workpoint=$QualifiedWorkpointRunPath;workpoint_initial=$WorkpointResumeInitialManifest;workpoint_parent=$WorkpointResumeParentCheckpoint;workpoint_child=$WorkpointResumeSuccessfulChildManifest}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'reuse_arguments.json') -Encoding UTF8
-[ordered]@{inputs=[ordered]@{condition=$ConditionPath;composition_plan=$CompositionPlanPath;local_scope=$LocalScopePath}}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath (Join-Path $run 'run_config.json') -Encoding UTF8
+$runConfig=Join-Path $run 'run_config.json'
+[ordered]@{inputs=[ordered]@{condition=$ConditionPath;composition_plan=$CompositionPlanPath;local_scope=$LocalScopePath}}|ConvertTo-Json -Depth 3|Set-Content -LiteralPath $runConfig -Encoding UTF8
 $provider=$null
 if($ProviderReusePath){
   $provider=Get-Content -LiteralPath $ProviderReusePath -Raw|ConvertFrom-Json
@@ -201,7 +197,7 @@ if($ProviderReusePath){
   [ordered]@{schema_version=1;role='orthogonal_accelerator_mrtof_runtime_receipt';status='published_standalone_response_bank';mrtof_projection=[ordered]@{required_source_y_offset_from_accelerator_axis_mm=-1.5;accepted_release=[ordered]@{slow_energy_center_per_charge_v=4.9;slow_energy_full_width_per_charge_v=0.1;mass_th=524;charge_e=1;nominal_direction=@(0,1,0);angular_full_width_deg=0.0;geometry=[ordered]@{shape='cylinder';center_mm=@(0,0,32);axis='y';radius_mm=0.5;height_mm=1.0}};provider_exit_energy_acceptance=[ordered]@{passed=$true;tolerances=[ordered]@{maximum_exit_transverse_energy_error_per_charge_v=0.05;maximum_exit_transverse_velocity_bias_mm_per_us=0.0001};center_particle=[ordered]@{transverse_energy_passed=$true;transverse_velocity_bias_passed=$true};cohort=[ordered]@{transverse_energy_passed=$true;transverse_velocity_bias_passed=$true}}}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $providerReceipt -Encoding UTF8
   $provider=[ordered]@{run_manifest=$providerManifest;runtime_receipt=$providerReceipt;release_slow_energy_per_charge_v=4.9;required_source_y_offset_mm=-1.5}
 }
-[ordered]@{schema_version=2;run_id=$RunId;project=$project;mode='native_candidate_single_condition';status=$status}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json') -Encoding UTF8
+[ordered]@{schema_version=2;run_id=$RunId;project=$project;mode='native_candidate_single_condition';status=$status;run_config=[ordered]@{path=$runConfig;bytes=(Get-Item $runConfig).Length;sha256=(Get-FileHash $runConfig).Hash.ToLowerInvariant()}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $run 'run_manifest.json') -Encoding UTF8
 if($status-eq'success'){
   $summary=[ordered]@{schema_version=1;status='success';workflow_outcome=$outcome;K=[double]$condition.K;accelerator_y_mm=[double]$condition.accelerator_y;provider_run_manifest=[string]$provider.run_manifest;provider_runtime_receipt=[string]$provider.runtime_receipt;provider_release_slow_energy_per_charge_v=[double]$provider.release_slow_energy_per_charge_v;provider_required_source_y_offset_mm=[double]$provider.required_source_y_offset_mm}
   if($context.behavior-eq'complete_candidate'){
@@ -231,7 +227,7 @@ if($status-eq'success'){
         self.checkpoint = self.root / "checkpoint.json"
         self.package = self.root / "campaign_package.json"
         self.package.write_text("{}", encoding="utf-8")
-        (self.root / "store").mkdir()
+        (self.root / "store").mkdir(exist_ok=True)
         self.plan = self.root / "composition_plan.json"
         self.plan.write_text('{"fixture": "plan"}', encoding="utf-8")
         self.scope = self.root / "local_scope.json"
@@ -239,6 +235,14 @@ if($status-eq'success'){
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    @staticmethod
+    def sha(path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    @classmethod
+    def record(cls, path: Path) -> dict[str, object]:
+        return {"path": str(path), "bytes": path.stat().st_size, "sha256": cls.sha(path)}
 
     def write_context(self, name: str, behavior: str) -> Path:
         path = self.root / name
@@ -249,7 +253,6 @@ if($status-eq'success'){
                     "behavior": behavior,
                     "counter_path": str(self.root / f"{name}.counter"),
                     "provider_counter_path": str(self.root / f"{name}.provider_counter"),
-                    "legacy_artifact_root": str(self.root / "artifacts"),
                 }
             ),
             encoding="utf-8",
@@ -280,8 +283,6 @@ if($status-eq'success'){
                 sys.executable,
                 "-WorkspaceRoot",
                 str(self.root),
-                "-ArtifactRoot",
-                str(self.root / "artifacts"),
                 "-CampaignPath",
                 str(self.campaign),
                 "-CheckpointPath",
@@ -541,115 +542,143 @@ if($status-eq'success'){
         context = self.write_context("context.json", "interrupted_then_success")
         first = self.invoke(context)
         self.assertNotEqual(first.returncode, 0)
+        state = json.loads(self.checkpoint.read_text(encoding="utf-8-sig"))
+        condition_manifest = Path(state["conditions"][0]["run_manifest"])
 
-        stamp = "20260924_010000"
-        workpoint = self.artifact_runs / f"{stamp}__sim__simion__mrtof-condition-n1-workpoint"
+        workpoint = self.artifact_runs / "explicit-workpoint-without-condition-run-id"
         results = workpoint / "results"
         results.mkdir(parents=True)
-        root = self.artifact_runs / f"{stamp}__sim__simion__mrtof-condition-n1-workpoint-jacobian" / "run_manifest.json"
-        child = self.artifact_runs / f"{stamp}__sim__simion__mrtof-condition-n1-workpoint-iter-04" / "run_manifest.json"
-        interrupted_child = self.artifact_runs / f"{stamp}__sim__simion__mrtof-condition-n1-workpoint-iter-05" / "run_manifest.json"
+        root = self.artifact_runs / "explicit-jacobian" / "run_manifest.json"
+        child = self.artifact_runs / "explicit-successful-child" / "run_manifest.json"
+        interrupted_child = self.artifact_runs / "explicit-interrupted-child" / "run_manifest.json"
         stripe = self.artifact_runs / "stripe-authority" / "run_manifest.json"
         continuation = self.artifact_runs / "continuation-authority" / "run_manifest.json"
         for manifest in (root, child, stripe, continuation):
             manifest.parent.mkdir(parents=True, exist_ok=True)
-            manifest.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 2,
-                        "run_id": manifest.parent.name,
-                        "project": "multi_reflection_tof",
-                        "mode": "fixture",
-                        "status": "success",
-                    }
-                ),
-                encoding="utf-8",
-            )
+            manifest.write_text(json.dumps({
+                "schema_version": 2, "run_id": manifest.parent.name,
+                "project": "multi_reflection_tof",
+                "mode": "downstream_fixed_grid_workpoint" if manifest == root else "fixture",
+                "status": "success",
+            }), encoding="utf-8")
         interrupted_child.parent.mkdir(parents=True, exist_ok=True)
-        interrupted_child.write_text(
-            json.dumps(
-                {
-                    "schema_version": 2,
-                    "run_id": interrupted_child.parent.name,
-                    "project": "multi_reflection_tof",
-                    "mode": "fixture",
-                    "status": "interrupted",
-                }
-            ),
-            encoding="utf-8",
-        )
-        contract = workpoint / "contract.json"
-        contract.write_text(
-            json.dumps(
-                {
-                    "nominal": {"target_drift_period_ratio": 25.5},
-                    "accelerator": {"focus_y_anchor": {"project_y_mm": -55.0}},
-                }
-            ),
-            encoding="utf-8",
-        )
-        (workpoint / "run_config.json").write_text(
-            json.dumps(
-                {
-                    "inputs": {"contract": str(contract)},
-                    "parameters": {
-                        "native_recovery_problem": {"stripe": str(stripe.parent)},
-                        "voltage_seed_consumer_projection": {"manifest": str(continuation)},
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        (workpoint / "run_manifest.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 2,
-                    "run_id": workpoint.name,
-                    "project": "multi_reflection_tof",
-                    "mode": "downstream_fixed_grid_workpoint_iteration",
-                    "status": "checkpoint",
-                }
-            ),
-            encoding="utf-8",
-        )
-        (results / "iteration_lineage.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "role": "mrtof_downstream_workpoint_iteration_lineage",
-                    "root_workpoint_manifest": {"path": str(root)},
-                    "children": [
-                        {"iteration": 4, "child_manifest": str(child)},
-                        {"iteration": 5, "child_manifest": str(interrupted_child)},
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
+        interrupted_child.write_text(json.dumps({
+            "schema_version": 2, "run_id": interrupted_child.parent.name,
+            "project": "instrument_assembly", "mode": "oa_mr", "status": "interrupted",
+        }), encoding="utf-8")
+        child.write_text(json.dumps({
+            "schema_version": 2, "run_id": child.parent.name,
+            "project": "instrument_assembly", "mode": "oa_mr", "status": "success",
+        }), encoding="utf-8")
+        contract = workpoint / "inputs" / "contract.json"
+        contract.parent.mkdir()
+        contract.write_text(json.dumps({
+            "nominal": {"target_drift_period_ratio": 25.5},
+            "accelerator": {"focus_y_anchor": {"project_y_mm": -55.0}},
+        }), encoding="utf-8")
+        workpoint_config = workpoint / "run_config.json"
+        workpoint_config.write_text(json.dumps({"inputs": {"contract": str(contract)}}), encoding="utf-8")
+        lineage = results / "iteration_lineage.json"
+        lineage.write_text(json.dumps({
+            "schema_version": 1, "role": "mrtof_downstream_workpoint_iteration_lineage",
+            "root_workpoint_manifest": self.record(root),
+            "children": [
+                {"iteration": 1, "run_id": child.parent.name, "child_manifest": str(child),
+                 "child_manifest_sha256": self.sha(child)},
+                {"iteration": 2, "run_id": interrupted_child.parent.name, "child_manifest": str(interrupted_child),
+                 "child_manifest_sha256": self.sha(interrupted_child)},
+            ],
+        }), encoding="utf-8")
+        parent_manifest = workpoint / "run_manifest.json"
+        parent_manifest.write_text(json.dumps({
+            "schema_version": 2, "run_id": workpoint.name, "project": "multi_reflection_tof",
+            "mode": "downstream_fixed_grid_workpoint_iteration", "status": "checkpoint",
+            "run_config": self.record(workpoint_config), "outputs": [self.record(lineage)],
+        }), encoding="utf-8")
+        handoff = workpoint / "condition_workpoint_handoff.json"
+        handoff.write_text(json.dumps({
+            "role": "mrtof_native_condition_workpoint_handoff",
+            "workpoint_arguments": {"RunId": workpoint.name}, "workpoint_manifest": self.record(parent_manifest),
+            "stripeManifest": str(stripe), "continuationManifest": str(continuation),
+        }), encoding="utf-8")
+        condition_config_path = condition_manifest.parent / "run_config.json"
+        condition_config = json.loads(condition_config_path.read_text(encoding="utf-8-sig"))
+        condition_config["inputs"]["condition_workpoint_handoff"] = str(handoff)
+        condition_config_path.write_text(json.dumps(condition_config), encoding="utf-8")
+        condition = json.loads(condition_manifest.read_text(encoding="utf-8-sig"))
+        condition["run_config"] = self.record(condition_config_path)
+        condition_manifest.write_text(json.dumps(condition), encoding="utf-8")
 
-        self.fake_runner.write_text(
-            self.fake_runner.read_text(encoding="utf-8") + "\n# resume wiring v1\n",
-            encoding="utf-8",
-        )
+        original_input = Path(state["conditions"][0]["condition_path"]).read_bytes()
+        original_parent = parent_manifest.read_bytes()
         second = self.invoke(context)
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         state = json.loads(self.checkpoint.read_text(encoding="utf-8-sig"))
-        self.assertEqual(state["condition_runner_resume_wiring_version"], 2)
         self.assertEqual(state["conditions"][0]["attempt_count"], 2)
         second_run = self.artifact_runs / "20260924_010001__sim__simion__mrtof-native-condition"
         arguments = json.loads((second_run / "reuse_arguments.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(Path(arguments["workpoint_initial"]), root)
-        self.assertEqual(Path(arguments["workpoint_parent"]), workpoint / "run_manifest.json")
+        self.assertEqual(Path(arguments["workpoint_parent"]), parent_manifest)
         self.assertEqual(Path(arguments["workpoint_child"]), child)
         self.assertEqual(Path(arguments["stripe"]), stripe)
         self.assertEqual(Path(arguments["continuation"]), continuation)
+        self.assertEqual(Path(state["conditions"][0]["condition_path"]).read_bytes(), original_input)
+        self.assertEqual(parent_manifest.read_bytes(), original_parent)
+
+    def test_explicit_workpoint_resume_rejects_foreign_store_wrong_run_and_tampered_parent(self) -> None:
+        for case in ("foreign_store", "wrong_run", "tampered_parent"):
+            with self.subTest(case=case):
+                self.checkpoint = self.root / ("checkpoint-" + case + ".json")
+                for counter in self.root.glob("context.json*counter"):
+                    counter.unlink()
+                context = self.write_context("context.json", "interrupted_then_success")
+                first = self.invoke(context)
+                self.assertNotEqual(first.returncode, 0)
+                state = json.loads(self.checkpoint.read_text(encoding="utf-8-sig"))
+                condition_manifest = Path(state["conditions"][0]["run_manifest"])
+                parent = (self.root / "foreign" / "workpoint" if case == "foreign_store"
+                          else self.artifact_runs / ("parent-" + case))
+                parent.mkdir(parents=True, exist_ok=True)
+                parent_manifest = parent / "run_manifest.json"
+                config = parent / "run_config.json"
+                config.write_text('{"inputs":{}}', encoding="utf-8")
+                parent_manifest.write_text(json.dumps({
+                    "run_id": parent.name, "project": "multi_reflection_tof",
+                    "mode": "downstream_fixed_grid_workpoint_iteration", "status": "checkpoint",
+                    "run_config": self.record(config),
+                }), encoding="utf-8")
+                if case == "tampered_parent":
+                    tampered = json.loads(parent_manifest.read_text(encoding="utf-8"))
+                    tampered["run_config"]["sha256"] = "0" * 64
+                    parent_manifest.write_text(json.dumps(tampered), encoding="utf-8")
+                handoff = parent / "handoff.json"
+                handoff.write_text(json.dumps({
+                    "role": "mrtof_native_condition_workpoint_handoff",
+                    "workpoint_arguments": {"RunId": "wrong-run" if case == "wrong_run" else parent.name},
+                    "workpoint_manifest": {"path": str(parent_manifest)},
+                }), encoding="utf-8")
+                condition_config_path = condition_manifest.parent / "run_config.json"
+                condition_config = json.loads(condition_config_path.read_text(encoding="utf-8-sig"))
+                condition_config["inputs"]["condition_workpoint_handoff"] = str(handoff)
+                condition_config_path.write_text(json.dumps(condition_config), encoding="utf-8")
+                condition = json.loads(condition_manifest.read_text(encoding="utf-8-sig"))
+                condition["run_config"] = self.record(condition_config_path)
+                condition_manifest.write_text(json.dumps(condition), encoding="utf-8")
+                original_input = Path(state["conditions"][0]["condition_path"]).read_bytes()
+                original_parent = parent_manifest.read_bytes()
+                second = self.invoke(context)
+                self.assertNotEqual(second.returncode, 0)
+                expected = {"foreign_store": "different Store", "wrong_run": "not a resumable checkpoint",
+                            "tampered_parent": "identity differs"}[case]
+                self.assertIn(expected, second.stdout + second.stderr)
+                self.assertEqual(Path(state["conditions"][0]["condition_path"]).read_bytes(), original_input)
+                self.assertEqual(parent_manifest.read_bytes(), original_parent)
 
     def test_failed_attempt_with_qualified_n1_skips_checkpoint_resume(self) -> None:
         context = self.write_context("context.json", "interrupted_then_success")
         first = self.invoke(context)
         self.assertNotEqual(first.returncode, 0)
         state = json.loads(self.checkpoint.read_text(encoding="utf-8-sig"))
-        state["condition_runner_resume_wiring_version"] = 1
         state["conditions"][0]["terminal_state"] = "failed"
         state["conditions"][0]["stripe_reuse_run_manifest"] = "stripe.json"
         state["conditions"][0]["continuation_reuse_run_manifest"] = "continuation.json"
@@ -660,15 +689,9 @@ if($status-eq'success'){
         state["conditions"][0]["workpoint_resume_parent_checkpoint"] = None
         state["conditions"][0]["workpoint_resume_successful_child_manifest"] = None
         self.checkpoint.write_text(json.dumps(state), encoding="utf-8")
-        self.fake_runner.write_text(
-            self.fake_runner.read_text(encoding="utf-8") + "\n# terminal N1 reuse v2\n",
-            encoding="utf-8",
-        )
-
         second = self.invoke(context)
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         state = json.loads(self.checkpoint.read_text(encoding="utf-8-sig"))
-        self.assertEqual(state["condition_runner_resume_wiring_version"], 2)
         self.assertEqual(state["conditions"][0]["attempt_count"], 2)
         arguments = json.loads(
             (
@@ -974,10 +997,10 @@ if($status-eq'success'){
         context.workspace.mkdir(parents=True, exist_ok=True)
         scientific_context = self.write_context("store_context.json", behavior)
         with patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}):
-            return run_native_campaign(context, artifact_store=ArtifactStore(self.root/"store"),
+            return run_native_campaign(context, artifact_store=ArtifactStore(self.root/"managed-store"),
                 campaign_path=self.campaign, checkpoint_path=self.checkpoint,
                 condition_context_path=scientific_context, composition_plan_path=self.plan,
-                artifact_root=self.root/"store", condition_runner_path=self.fake_runner,
+                condition_runner_path=self.fake_runner,
                 campaign_stamp="20260924_010000")
 
     def test_store_campaign_publishes_ordered_success(self) -> None:
@@ -986,7 +1009,7 @@ if($status-eq'success'){
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["store_run_path"] is not None, True)
         self.assertEqual(json.loads(Path(result["run_directory"], "summary.json").read_text(encoding="utf-8-sig"))["campaign_status"], "success")
-        store = ArtifactStore(self.root/"store")
+        store = ArtifactStore(self.root/"managed-store")
         self.assertEqual(store.run_status(result["store_run_id"])["execution_status"], "succeeded")
         with store._db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reservations").fetchone()[0], 0)

@@ -573,7 +573,7 @@ receipt、状态表和Fly2必须是同一成功源run的唯一输出。
 不更改原 run 身份、物理输入或调度规则。screening 的 pilot/cohort 分别传其恢复入口。
 父 P/S workflow 恢复使用新 `RunId`。只有首个成功 child 时，可单独传
 `-ResumeSuccessfulChildManifest`；后续轮须与 `-ResumeParentCheckpoint` 配对，
-指定连续链末端。bootstrap 恢复使用父 checkpoint，不接受任意 child 覆盖。
+指定连续链末端；每个已完成的恢复 child 都必须在父 manifest 绑定的 `iteration_lineage.json` 中显式给出 manifest 和身份，缺项不按 run ID 或旧 runs 根补建。bootstrap 恢复使用父 checkpoint，不接受任意 child 覆盖。
 恢复沿原状态机核对冻结输入、电压、观察和已完成 child，不扫描目录猜测可用结果，
 不重飞已确认完成的步骤；精确参数组合由入口失败关闭。
 
@@ -591,7 +591,7 @@ native bank 的 `-TransactionCacheKey` 只恢复／复用指定事务；已发�
 运行中断保留受管 checkpoint，恢复复用仍有效的 payload 身份和 Store 父作用域的进程／来源保护。
 `native_corridor_runtime_support.ps1` 不再写旧容量台账或续租；continuation 的逐文件只读 guard 由外层
 `oa_mr.store_workflow` 持续持有，私有 family 的 checkpoint manifest、只读成员和原 lease 身份检查保持。
-Staged compose 的下游消费者也只读核验既有 `solver_review_retirement_receipt.json`；它不再调用已删除的
+Staged compose 的 provider reference 显式保存原 parent manifest 路径及带字节数／SHA-256 的 config record，恢复不推导旧 component runs 根。下游消费者只读核验既有 `solver_review_retirement_receipt.json`；它不再调用已删除的
 `invoke_solver_review_retirement.ps1`、apply 新退休、轮换容量租约或执行 `finalize-ready`。尚未退休的 PA 继续
 由原 owner 保留，直至对应 Store owner 接管其回收；缺件、篡改和只读验证失败仍停止下游消费。
 Workpoint 主入口不再创建 `New-RunPackage`、容量租约或终态 writer；工作点与 OA–MR 子 stage 共用 condition

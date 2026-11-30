@@ -1319,6 +1319,44 @@ try{$result=Assert-StagedComposeRetirementReadOnly -Owner $owner}catch{$errorTex
                     self.assertEqual(report['calls'], ['verify'])
                     self.assertEqual(report['result']['retirement_receipt']['path'], str(root / 'provider/solver_review_retirement_receipt.json'))
 
+    def test_compose_recovery_uses_explicit_parent_manifest_and_config_record(self):
+        script = r'''
+param($Source,$Root)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+$ast=[Management.Automation.Language.Parser]::ParseFile($Source,[ref]$null,[ref]$null)
+foreach($name in @('Resolve-RunRecordPath','New-StagedComposeProviderReference','Assert-StagedComposeProviderReference','Resolve-StagedComposeRetirementOwner')){
+ $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true);Invoke-Expression $node.Extent.Text
+}
+$project='multi_reflection_tof';$RunId='new-parent';$controllerContext=@{run_id=$RunId};$package=@{}
+$parent=Join-Path $Root 'old-parent';$inputs=Join-Path $parent 'inputs';New-Item -ItemType Directory -Path $inputs -Force|Out-Null
+$parentConfig=Join-Path $inputs 'run_config.json';'{"frozen":true}'|Set-Content $parentConfig
+$parentManifest=Join-Path $parent 'run_manifest.json'
+@{run_id='old-parent';project=$project;mode='downstream_fixed_grid_workpoint_iteration';status='checkpoint';run_config=@{path=$parentConfig;bytes=(Get-Item $parentConfig).Length;sha256=(Get-FileHash $parentConfig).Hash.ToLowerInvariant()}}|ConvertTo-Json -Depth 10|Set-Content $parentManifest
+$child='old-parent-stage-001';$request=Join-Path $inputs ($child+'-field_request.json');'{}'|Set-Content $request
+$provider=Join-Path $Root 'provider';New-Item -ItemType Directory $provider|Out-Null
+$providerConfig=Join-Path $provider 'run_config.json';@{parameters=@{operation='compose'}}|ConvertTo-Json -Depth 5|Set-Content $providerConfig
+$providerManifest=Join-Path $provider 'run_manifest.json'
+@{status='success';project=$project;mode='native_static_field_provider';run_id=$child+'-field';inputs=@{request=@{path=$request;sha256=(Get-FileHash $request).Hash.ToLowerInvariant()}};run_config=@{sha256=(Get-FileHash $providerConfig).Hash.ToLowerInvariant()}}|ConvertTo-Json -Depth 10|Set-Content $providerManifest
+$reference=New-StagedComposeProviderReference -ChildRunId $child -ProviderRun $provider -RequestPath $request -ParentRunId 'old-parent' -ParentManifest $parentManifest -ParentConfig $parentConfig
+$before=(Get-FileHash $parentManifest).Hash
+$owner=Resolve-StagedComposeRetirementOwner -Reference $reference -ChildRunId $child
+if($owner.parent_manifest.path-ne$parentManifest-or$owner.parent_config.path-ne$parentConfig){throw 'Explicit compose parent records differ'}
+Add-Content -LiteralPath $parentConfig -Value ' '
+$failure=$null;try{Resolve-StagedComposeRetirementOwner -Reference $reference -ChildRunId $child}catch{$failure=$_.Exception.Message}
+if($failure-notlike'*parent authority differs*'){throw 'Tampered compose parent config was accepted'}
+if((Get-FileHash $parentManifest).Hash-ne$before){throw 'Compose parent manifest changed'}
+'EXPLICIT_COMPOSE_PARENT=PASS'
+'''
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / 'compose.ps1'
+            path.write_text(script, encoding='utf-8')
+            result = subprocess.run(['pwsh', '-NoProfile', '-File', str(path),
+                str(PROJECT.parents[3] / 'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'), str(root)],
+                cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('EXPLICIT_COMPOSE_PARENT=PASS', result.stdout)
+
     def test_compose_reclamation_verifies_receipts_without_mutating_live_payloads(self):
         script = r'''
 param($Source,$Root,$Mode)

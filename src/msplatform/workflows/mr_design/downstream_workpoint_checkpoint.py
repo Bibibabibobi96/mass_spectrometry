@@ -112,7 +112,6 @@ def reconstruct_checkpoint(
     current_initial_manifest: Path,
     current_proposal: Path,
     current_contract: Path,
-    artifact_project_runs: Path,
 ) -> dict[str, Any]:
     """Rebuild trusted state from frozen inputs and a continuous child chain."""
     old_parent_run = old_parent_run.resolve()
@@ -131,21 +130,25 @@ def reconstruct_checkpoint(
     if not isinstance(declared_outputs, list):
         raise CandidateContractError("old parent manifest outputs are invalid")
     output_names = {Path(str(item.get("path", ""))).name for item in declared_outputs if isinstance(item, Mapping)}
-    modern_checkpoint = {"iteration_history.json", "iteration_lineage.json"}.issubset(output_names)
-    if modern_checkpoint:
-        for item in declared_outputs:
-            if not isinstance(item, Mapping):
-                raise CandidateContractError("old parent manifest output identity is invalid")
-            output = Path(str(item.get("path", "")))
-            if not output.is_absolute():
-                output = old_parent_run / output
-            if not output.is_file() or _sha(output).lower() != str(item.get("sha256", "")).lower():
-                raise CandidateContractError(f"old parent checkpoint output differs: {output}")
-        run_config = parent_manifest.get("run_config")
-        if not isinstance(run_config, Mapping):
-            raise CandidateContractError("old parent checkpoint lacks run_config identity")
-        if _sha(old_parent_run / "run_config.json").lower() != str(run_config.get("sha256", "")).lower():
-            raise CandidateContractError("old parent checkpoint run_config differs")
+    modern_checkpoint = "iteration_lineage.json" in output_names
+    if not modern_checkpoint:
+        raise CandidateContractError("old parent manifest lacks an explicit iteration lineage output")
+    for item in declared_outputs:
+        if not isinstance(item, Mapping):
+            raise CandidateContractError("old parent manifest output identity is invalid")
+        output = Path(str(item.get("path", "")))
+        if not output.is_absolute():
+            output = old_parent_run / output
+        if not output.is_file() or _sha(output).lower() != str(item.get("sha256", "")).lower():
+            raise CandidateContractError(f"old parent checkpoint output differs: {output}")
+    run_config = parent_manifest.get("run_config")
+    if not isinstance(run_config, Mapping):
+        raise CandidateContractError("old parent checkpoint lacks run_config identity")
+    run_config_path = Path(str(run_config.get("path", "")))
+    if not run_config_path.is_absolute():
+        run_config_path = old_parent_run / run_config_path
+    if not run_config_path.is_file() or _sha(run_config_path).lower() != str(run_config.get("sha256", "")).lower():
+        raise CandidateContractError("old parent checkpoint run_config differs")
     old_inputs = old_parent_run / "inputs"
     _same_file(old_inputs / "initial_workpoint.json", current_proposal, "initial proposal/Jacobian")
     _same_file(old_inputs / "contract.json", current_contract, "contract")
@@ -170,7 +173,6 @@ def reconstruct_checkpoint(
         raise CandidateContractError("initial proposal lacks four finite voltages")
     replayed: list[dict[str, Any]] = []
     lineage: list[dict[str, Any]] = []
-    old_resume = old_inputs / "resume_successful_child_manifest.json"
     old_decisions = old_parent_run / "results"
     recorded_history: list[dict[str, Any]] | None = None
     old_history_path = old_decisions / "iteration_history.json"
@@ -191,6 +193,7 @@ def reconstruct_checkpoint(
             )
         ]
     lineage_manifests: dict[int, Path] = {}
+    lineage_run_ids: dict[int, str] = {}
     lineage_decisions: dict[int, Path] = {}
     ignored_trailing_iterations: list[int] = []
     old_lineage_path = old_decisions / "iteration_lineage.json"
@@ -203,12 +206,16 @@ def reconstruct_checkpoint(
             if not isinstance(item, Mapping) or item.get("iteration") != expected_iteration:
                 raise CandidateContractError("old parent lineage iterations are not continuous")
             child_path = Path(str(item.get("child_manifest", "")))
-            if not child_path.is_file() or _sha(child_path).lower() != str(item.get("child_manifest_sha256", "")).lower():
+            child_run_id = item.get("run_id")
+            if (not isinstance(child_run_id, str) or not child_run_id
+                    or not child_path.is_file()
+                    or _sha(child_path).lower() != str(item.get("child_manifest_sha256", "")).lower()):
                 raise CandidateContractError("old parent lineage child manifest identity differs")
             if expected_iteration > completed:
                 ignored_trailing_iterations.append(expected_iteration)
                 continue
             lineage_manifests[expected_iteration] = child_path
+            lineage_run_ids[expected_iteration] = child_run_id
             decision_path_text = item.get("decision")
             if decision_path_text is not None:
                 decision_path = Path(str(decision_path_text))
@@ -218,12 +225,11 @@ def reconstruct_checkpoint(
                 ):
                     raise CandidateContractError("old parent lineage decision identity differs")
                 lineage_decisions[expected_iteration] = decision_path
-    if lineage_manifests:
-        expected_latest = lineage_manifests.get(completed)
-        if expected_latest is None or _sha(expected_latest) != _sha(latest_child_manifest):
-            raise CandidateContractError("latest child is not the retained parent iteration lineage tip")
-    elif not re.fullmatch(re.escape(old_run_id) + r"-iter-\d+", str(latest_doc.get("run_id", ""))):
-        raise CandidateContractError("latest child does not belong to the old parent iteration sequence")
+    if not lineage_manifests:
+        raise CandidateContractError("old parent lineage has no explicit completed child manifest")
+    expected_latest = lineage_manifests.get(completed)
+    if expected_latest is None or _sha(expected_latest) != _sha(latest_child_manifest):
+        raise CandidateContractError("latest child is not the retained parent iteration lineage tip")
     recorded_numbers = sorted(
         int(match.group(1))
         for path in old_decisions.glob("iteration_*_decision.json")
@@ -250,13 +256,12 @@ def reconstruct_checkpoint(
                     and dict(recovery_model) not in replayed
                 ):
                     replayed.append(dict(recovery_model))
-        if iteration in lineage_manifests:
-            child_manifest = lineage_manifests[iteration]
-        elif iteration == 1 and old_resume.is_file():
-            child_manifest = old_resume
-        else:
-            child_manifest = artifact_project_runs / f"{old_run_id}-iter-{iteration:02d}" / "run_manifest.json"
+        if iteration not in lineage_manifests:
+            raise CandidateContractError(f"old parent lineage lacks an explicit child manifest for iteration {iteration}")
+        child_manifest = lineage_manifests[iteration]
         child_doc = _child_manifest_ok(child_manifest)
+        if child_doc.get("run_id") != lineage_run_ids[iteration]:
+            raise CandidateContractError(f"iteration {iteration} child run identity differs from its lineage")
         if iteration == completed and (
             child_doc.get("run_id") != latest_doc.get("run_id")
             or _sha(child_manifest) != _sha(latest_child_manifest)
@@ -483,7 +488,6 @@ def main() -> int:
     parser.add_argument("--current-initial-manifest", required=True, type=Path)
     parser.add_argument("--current-proposal", required=True, type=Path)
     parser.add_argument("--current-contract", required=True, type=Path)
-    parser.add_argument("--artifact-project-runs", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     result = reconstruct_checkpoint(
@@ -492,7 +496,6 @@ def main() -> int:
         args.current_initial_manifest,
         args.current_proposal,
         args.current_contract,
-        args.artifact_project_runs,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
