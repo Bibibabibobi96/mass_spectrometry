@@ -170,7 +170,8 @@ def freeze_pa_producer_handoffs(run_root: Path, handoff_plan: dict, *, expected_
     path = destination / "handoffs.json"
     write_json_atomic(path, dict(schema_version=1, role="oatof_pa_producer_handoffs", run_id=run_root.name,
                                 declared_cache_keys=sorted(expected_cache_keys), entries=entries))
-    load_pa_producer_handoffs(path, run_root, expected_cache_keys=expected_cache_keys, store_capacity=store_capacity)
+    load_pa_producer_handoffs(path, run_root, expected_cache_keys=expected_cache_keys, store_capacity=store_capacity,
+                              record_validator=verify_record, run_id_validator=validate_run_id)
     record = file_record(path)
     return {**record, "frozen_input_records": [*frozen_records, record]}
 

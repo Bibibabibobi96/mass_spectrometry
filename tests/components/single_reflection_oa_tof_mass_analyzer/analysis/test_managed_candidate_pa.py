@@ -441,8 +441,12 @@ write_json_atomic(run/'run_config.json',config)
         return fixture, artifacts, first, successor, stopped, producer_run_config
 
     def test_handoff_freezing_preserves_raw_owner_result_and_binds_receipt_projection(self):
-        from msplatform.execution.retention import file_record
+        from functools import partial
+        from msplatform.execution.artifact_naming import validate_run_id
+        from msplatform.execution.retention import file_record, verify_record
         from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
+        read_handoffs = partial(load_pa_producer_handoffs,
+            record_validator=verify_record, run_id_validator=validate_run_id)
         from msplatform.workflows.oa_candidate.prepare_candidate_run import (
             freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
         )
@@ -483,14 +487,14 @@ write_json_atomic(run/'run_config.json',config)
         self.assertEqual(mapping["declared_cache_keys"], sorted(allowed))
         self.assertEqual({Path(row["path"]) for row in bound["frozen_input_records"]},
                          {path for path in index.parent.rglob("*") if path.is_file()})
-        self.assertEqual(load_pa_producer_handoffs(index, successor.parent,
+        self.assertEqual(read_handoffs(index, successor.parent,
             expected_cache_keys={"B" * 64}, store_capacity=session), {})
         self.assertEqual(Path(entry["owner_result"]["path"]).read_bytes(), owner_result.read_bytes())
-        selected = load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
+        selected = read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
         self.assertFalse(selected[first.cache_key]["response_build_complete"])
         self.assertTrue(selected[first.cache_key]["has_sealed_inventory"])
         with self.assertRaisesRegex(ValueError, "active Store stage"):
-            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key},
+            read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key},
                 store_capacity={**session, "status": "stopped"})
         request_path = Path(entry["request"]["path"])
         frozen_request = json.loads(request_path.read_text(encoding="utf-8"))
@@ -501,9 +505,9 @@ write_json_atomic(run/'run_config.json',config)
         entry["request"] = file_record(request_path)
         index.write_text(json.dumps(mapping), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "exact projection"):
-            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
+            read_handoffs(index, successor.parent, expected_cache_keys={first.cache_key}, store_capacity=session)
         with self.assertRaisesRegex(ValueError, "exact projection"):
-            load_pa_producer_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, store_capacity=session)
+            read_handoffs(index, successor.parent, expected_cache_keys={"B" * 64}, store_capacity=session)
 
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock

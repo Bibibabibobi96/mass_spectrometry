@@ -2,7 +2,7 @@
 
 2026-12-01：OA专用诊断及CLI迁至 `msplatform.workflows.oa_tof_design.solver_diagnostics`；通用逐ID粒子导出比较归 `msplatform.analysis.particle_state_comparison`。Candidate/radial冻结闭包、SIMION PowerShell入口和真实CLI同步，旧模块无转发。20项诊断、2项冻结子进程及3项radial消费者测试通过；科学算法、输入输出和冻结字节不变，未运行商业native。
 
-2026-12-01：冻结PA producer交接的证据读取与校验迁至 `msplatform.results.pa_producer_handoffs`；Candidate继续拥有plan/freeze编排，SIMION运行时构建器不再反向导入Candidate。旧函数无alias；真实Store／租约及完成、篡改负例8项通过，0 skip。只改变软件owner，不新增商业native或科学资格。
+2026-12-01：冻结PA producer交接的证据读取与校验迁至 `msplatform.results.pa_producer_handoffs`；Candidate继续拥有plan/freeze编排，SIMION运行时构建器不再反向导入Candidate。results通过调用方显式注入的校验器消费execution合同，不反向依赖execution。旧函数无alias；真实Store／租约及完成、篡改负例8项通过，0 skip。只改变软件owner，不新增商业native或科学资格。
 
 2026-12-01：OA Candidate／COMSOL失败历史run的专用读取合同迁至
 `msplatform.results.historical_comsol_source`；中性manifest绑定文件选择与公共停写读取基础位于

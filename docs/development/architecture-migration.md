@@ -762,6 +762,8 @@ SIMION producer-owned family闭包已从 `execution.native_source_guard` 迁至 
 OA solver diagnostics已拆分归属：通用 `compare_particle_exports` 并入现有 `analysis.particle_state_comparison`，OA脉冲／benchmark／质量标度、PA-local场报告及组合CLI迁至 `workflows.oa_tof_design.solver_diagnostics`。SIMION PowerShell、Candidate/radial冻结source IDs、测试与当前文档同步，旧 `analysis.solver_diagnostics` 删除且无alias。诊断 **20/20 PASS（13.030s）**、真实冻结子进程／闭包 **2/2 PASS（13.674s）**、radial实际CLI／worker／分析 **3/3 PASS（11.356s，0 skip）**，日志前缀 `oa-solver-diagnostics-*`。PowerShell AST、Ruff／diff PASS；完整科学边界套件其余15项通过，既有单一测试内诊断由16条降至14条，未新增本主题错误。
 `9ade36ec→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+5／+5／0**，files不变，unclassified=0；逐语言和过滤口径见 `oa-solver-diagnostics-cloc.log`。未启动商业native或完整门禁。
 
+PA handoff results reader已改为由workflow／backend调用方显式注入 `verify_record` 与 `validate_run_id`，消除results→execution反向依赖；无默认回退。PA行为 **8/8 PASS（165.141s，0 skip）**，日志 `pa-producer-handoffs-injection.log`；完整科学边界其余15项通过，单一既有失败中的诊断由14条降至10条。Ruff、PowerShell AST／diff PASS。`00e71e61→WORKTREE` CLOC 2.10 total／production／tests code **+5／+1／+4**，files不变，unclassified=0，见 `pa-producer-handoffs-injection-cloc.log`。未启动商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

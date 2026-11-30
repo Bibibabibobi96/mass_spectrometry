@@ -4,12 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.execution.artifact_naming import validate_run_id
-from msplatform.execution.retention import verify_record
 
 
-def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys: set[str], store_capacity: dict) -> dict:
-    """Validate frozen owner results and their exact public-receipt projections."""
+def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys: set[str], store_capacity: dict,
+                              record_validator, run_id_validator) -> dict:
+    """Validate frozen receipts using the caller's explicit execution contracts."""
     run_root = run_root.resolve()
     if not path.resolve().is_relative_to(run_root / "inputs"):
         raise ValueError("PA producer handoff map must be a frozen input of this run")
@@ -27,7 +26,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
         for label, record in records.items():
             if not Path(record["path"]).resolve().is_relative_to(run_root / "inputs"):
                 raise ValueError("PA producer handoff evidence must remain in frozen inputs")
-            verify_record(label, record)
+            record_validator(label, record)
         request = load_json(Path(records["request"]["path"]))
         if (store_capacity.get("role") != "store_native_stage_capacity" or store_capacity.get("status") != "active"
                 or not run_root.is_relative_to(Path(store_capacity.get("artifact_root", "")).resolve())):
@@ -37,7 +36,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
             record = request[name]
             if not Path(record["path"]).resolve().is_relative_to(run_root / "inputs"):
                 raise ValueError("PA producer handoff evidence must remain in frozen inputs")
-            verify_record(name, record)
+            record_validator(name, record)
             evidence[name] = load_json(Path(record["path"]))
         owner_result = load_json(Path(records["owner_result"]["path"]))
         transaction_record = evidence["transaction_record"]
@@ -55,7 +54,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
         if proof := entry.get("build_completion"):
             if not Path(proof["path"]).resolve().is_relative_to(run_root / "inputs"):
                 raise ValueError("PA producer completion must remain in frozen inputs")
-            verify_record("producer build completion", proof)
+            record_validator("producer build completion", proof)
             manifest_records = [*evidence["predecessor_manifest"].get("outputs", []),
                                 *evidence["predecessor_manifest"].get("inputs", {}).values()]
             bound = [row for row in manifest_records if Path(row["path"]).resolve() == Path(proof["source_path"]).resolve()]
@@ -79,9 +78,9 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                 bound = [row for row in manifest_records if Path(row["path"]).resolve() == Path(reference["path"]).resolve()]
                 if not bound or any(any(row.get(name) != reference[name] for name in ("bytes", "sha256")) for row in bound):
                     raise ValueError("PA original build reference is not bound by the predecessor manifest")
-                verify_record("original PA build completion", original_completion)
+                record_validator("original PA build completion", original_completion)
                 build = load_json(Path(original_completion["path"]))
-                validate_run_id(build["run_id"])
+                run_id_validator(build["run_id"])
                 components = [row for row in build.get("components", []) if row["cache_key"] == key]
                 if (build.get("schema_version") != 1 or build.get("role") != "oatof_component_build_completion"
                         or len(components) != 1 or components[0].get("response_build_completion")):
@@ -113,7 +112,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                     bound = [row for row in manifest_records if Path(row["path"]).resolve() == Path(prior["path"]).resolve()]
                     if (Path(prior["path"]).resolve().is_relative_to(predecessor / "inputs") and bound
                             and all(all(row.get(name) == prior[name] for name in ("bytes", "sha256")) for row in bound)):
-                        verify_record("prior prepared transaction", prior)
+                        record_validator("prior prepared transaction", prior)
                         previous = load_json(Path(prior["path"]))
                         inherited_verification = (previous.get("status") == "prepared" and previous.get("cache_key") == key
                             and previous.get("identity") == transaction["identity"] and previous.get("verification") == verification)
@@ -126,7 +125,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                         if (previous.get("status") == "prepared" and previous.get("store_key") == transaction["store_key"]
                                 and previous.get("identity") == transaction["identity"]
                                 and previous.get("verification") == verification):
-                            verify_record("prior prepared Store transaction", record)
+                            record_validator("prior prepared Store transaction", record)
                             inherited_verification = True
                             break
                 # A later owner may have retried only publication. Its already
@@ -138,7 +137,7 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                         if not matches or any(row["sha256"] != verification[hash_key] for row in matches):
                             raise ValueError("Prepared PA verification is not bound by the predecessor manifest")
                         for record in matches:
-                            verify_record("prepared PA verification", record)
+                            record_validator("prepared PA verification", record)
         if key in expected_cache_keys:
             result[key] = dict(request_path=str(records["request"]["path"]), response_build_complete=build_complete,
                 has_sealed_inventory=bool(evidence["transaction_record"]["files"]),

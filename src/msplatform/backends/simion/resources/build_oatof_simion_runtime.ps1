@@ -128,6 +128,7 @@ if($ProducerHandoffPath){
   $handoffCode=@'
 import json,sys
 from pathlib import Path
+from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.retention import verify_record
 from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
 path,run,plan,store_session=map(Path,sys.argv[1:])
@@ -135,7 +136,7 @@ record=json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))['pa_p
 assert Path(record['path']).resolve()==path.resolve(), 'PA handoff index differs from the run input'
 verify_record('PA producer handoff index',record)
 keys={row['cache_key'] for row in json.loads(plan.read_text(encoding='utf-8-sig'))['components'] if row['cacheable']}
-print(json.dumps(load_pa_producer_handoffs(path,run,expected_cache_keys=keys,store_capacity=json.loads(store_session.read_text(encoding='utf-8-sig')))))
+print(json.dumps(load_pa_producer_handoffs(path,run,expected_cache_keys=keys,store_capacity=json.loads(store_session.read_text(encoding='utf-8-sig')),record_validator=verify_record,run_id_validator=validate_run_id)))
 '@
   $handoffText=@(Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
     & $python -B -c $handoffCode $ProducerHandoffPath $runRoot $ComponentPlanPath $StoreCapacitySessionPath
