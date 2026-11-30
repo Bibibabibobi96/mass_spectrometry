@@ -274,8 +274,11 @@ def _recover_initial_observation_plan(*, parent: Path, manifest: Mapping[str, An
     return full_plan, file_record(plan_path), {"dispatch": file_record(dispatch_path), "provenance": provenance}
 
 
-def _legacy_prepared_success(manifest_path: Path, expected_count: int, *, trusted_repo_root: Path | None = None) -> Path | None:
-    """Use an existing owner's sealed aggregate success, never an inferred per-batch exit."""
+_REVIEWED_PREPARED_OWNER_SHA256 = "A2730BC1C9142D6EC28A45785E677B10D4DCB21623BF0E1D1352FFACA39A3254"
+
+
+def _legacy_prepared_success(manifest_path: Path, expected_count: int) -> Path | None:
+    """Read the reviewed historical aggregate success without source-control access."""
     try:
         manifest = _load_object(manifest_path, "legacy prepared manifest")
         if manifest.get("status") != "success":
@@ -288,19 +291,9 @@ def _legacy_prepared_success(manifest_path: Path, expected_count: int, *, truste
         role = "prepared_joint_integrations_workflows_prepared_joint_execute_ps1"
         owner_record = manifest["inputs"][role]
         verify_record("legacy prepared owner", owner_record)
-        # This published owner version was reviewed: its success path checks
-        # every native exit. Compare the complete small frozen source bytes,
-        # not fragments that cannot establish its control flow.
-        if trusted_repo_root is None:
-            return None
-        from msplatform.execution.source_identity import git_show
-
-        published = git_show(
-            trusted_repo_root.resolve(),
-            "af158d22c53e5ff85a32e9984f4d9b2bb009777b",
-            "integrations/workflows/prepared_joint/execute.ps1",
-        )
-        if record_path(owner_record).read_bytes() != published:
+        # This exact reviewed owner version checked every native exit. Current
+        # bytes are already verified against its manifest-bound identity.
+        if str(owner_record.get("sha256", "")).upper() != _REVIEWED_PREPARED_OWNER_SHA256:
             return None
         candidates = [record for record in manifest["outputs"]
                       if Path(record.get("path", "")).name == "simion_batch_resource_usage.json"]
@@ -519,7 +512,7 @@ def _bound_parent_input(
 
 
 def build_joint_whole_unit_plan(
-    *, predecessor_run_dir: Path, current_preparation: Path, output_dir: Path, trusted_repo_root: Path | None = None,
+    *, predecessor_run_dir: Path, current_preparation: Path, output_dir: Path,
 ) -> dict[str, Any]:
     """Build whole-batch replay actions for the measured IP鈫扢R runner.
 
@@ -578,7 +571,7 @@ def build_joint_whole_unit_plan(
     evidence_kinds: dict[int, str] = {}
     evidence_manifests: dict[int, str] = {}
     parent_manifest_path = predecessor_run_dir / "run_manifest.json"
-    legacy_usage = _legacy_prepared_success(parent_manifest_path, len(batches), trusted_repo_root=trusted_repo_root)
+    legacy_usage = _legacy_prepared_success(parent_manifest_path, len(batches))
     for expected_index, batch in enumerate(batches, start=1):
         if not isinstance(batch, dict) or int(batch.get("index", -1)) != expected_index:
             raise ContractError("prepared-joint predecessor batch index differs")
@@ -599,7 +592,7 @@ def build_joint_whole_unit_plan(
             manifest_role = f"reused_batch_{index:03d}_owner_manifest"
             if manifest_role in parent_inputs:
                 evidence_manifest = Path(_bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest, role=manifest_role)["path"])
-                inherited_usage = _legacy_prepared_success(evidence_manifest, len(batches), trusted_repo_root=trusted_repo_root)
+                inherited_usage = _legacy_prepared_success(evidence_manifest, len(batches))
                 usage = inherited_usage if inherited_usage == owner_exit else None
             else:
                 usage = None
@@ -669,7 +662,6 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--protection-projection", action="store_true")
     parser.add_argument("--current-preparation", type=Path)
-    parser.add_argument("--trusted-repo-root", type=Path)
     args = parser.parse_args()
     if args.protection_projection:
         print(json.dumps(continuation_protection_projection(args.predecessor_run_dir)))
@@ -681,8 +673,7 @@ def main() -> int:
                                          current_run_config=args.current_run_config, output_dir=args.output_dir)
     else:
         result = build_joint_whole_unit_plan(predecessor_run_dir=args.predecessor_run_dir,
-            current_preparation=args.current_preparation, output_dir=args.output_dir,
-            trusted_repo_root=args.trusted_repo_root)
+            current_preparation=args.current_preparation, output_dir=args.output_dir)
     completed = result["completed_particle_count"] if "completed_particle_count" in result else result["reusable_unit_count"]
     replay = result["replay_particle_count"] if "replay_particle_count" in result else result["replay_unit_count"]
     print(f"MRTOF_BATCH_CONTINUATION=PASS COMPLETED={completed} REPLAY={replay}")

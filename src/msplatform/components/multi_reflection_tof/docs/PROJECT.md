@@ -1,5 +1,7 @@
 # 开放路径平行镜双条带 MR-TOF 项目状态
 
+2026-12-01：历史prepared-run的聚合完成证据读取不再调用 `git show` 或接受 `trusted_repo_root`。仅接受manifest绑定且当前字节经校验的已审阅固定版本；未知／篡改版本保守重算。28项续跑测试通过，含禁止Git调用断言，未启动商业native。
+
 2026-12-01：MR原生日志／声明CSV读取归 `backends.simion.mr_observations`，CLI归 `backends.simion.mr_event_analysis`；纯事件校验、统计和轨迹表示比较仍归analysis。分析函数由workflow／CLI显式注入 `event_reader`，结构化比较缺reader明确失败；无旧函数转发。75项真实事件、合并、恢复和分析测试通过，未改变科学字段或启动商业native。
 
 新组件 run 通过公共 `Resolve-RunArtifactRoot` 写入 `artifacts/components/multi_reflection_tof/`；Assembly 子 run 使用 `owner_kind=assembly` 写入 `artifacts/assemblies/instrument_assembly/`。平台 cache 与调度状态使用公共 platform 路径。历史 manifest、run 链接和资产路径保持只读，不作迁移或回退。

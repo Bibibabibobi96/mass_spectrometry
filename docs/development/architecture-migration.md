@@ -782,6 +782,9 @@ OA确定性粒子源已拆分：通用 .NET Random、采样、ION11 CRLF序列�
 OA聚焦的上层候选编排已退出SIMION backend：`component_focus_fast_adjust_action.ps1` 与 `component_focus_field_contrast_action.ps1` 迁至安装包 `workflows/resources/`；`oa_focus_component`经 `importlib.resources.files("msplatform.workflows")` 选择实际资源，组件合同及测试同步。直接处理原生flight的脚本仍归backend；候选循环、选择、参数和失败行为不变。聚焦／注册组合 **27/27 PASS（7.276s，0 skip）**，科学边界 **16/16 PASS**；PowerShell AST、Ruff／diff PASS，日志 `oa-focus-action-owner-02.log`。
 `afde6cb4→WORKTREE` CLOC 2.10 PASS：total code 0、production -1、tests +1，total files不变，unclassified=0；逐语言和过滤口径见 `oa-focus-action-cloc.log`。未启动商业native或完整门禁。
 
+MR历史prepared-run的聚合完成读取已退出运行时Git依赖：`_legacy_prepared_success` 仅接受当前字节经原manifest `verify_record` 核验、且SHA等于已审阅固定版本 `A2730BC1…3254` 的历史owner；`build_joint_whole_unit_plan`及CLI删除 `trusted_repo_root`，不再调用 `git show`。未知、篡改、缺聚合终态仍保守规划重算，不把缺历史证据当成功。完整续跑模块 **28/28 PASS（9.853s，0 skip）**，含真实快照、未知版本、失败父及禁止Git调用断言；首轮夹具只替换快照owner SHA的失败已修正为同时绑定当前模块并复验。日志 `mr-history-owner-02.log`；科学边界 **16/16 PASS**，Ruff／diff PASS。
+`fabc6181→WORKTREE` CLOC 2.10 PASS：total／production／tests code **-25／-9／-16**，files不变，unclassified=0，见 `mr-history-owner-cloc.log`。未启动商业native或完整门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

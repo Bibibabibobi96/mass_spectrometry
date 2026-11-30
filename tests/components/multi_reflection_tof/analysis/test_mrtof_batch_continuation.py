@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import importlib.util
 import subprocess
 import sys
@@ -381,19 +382,8 @@ class MrtofBatchContinuationTests(unittest.TestCase):
                         self.assertEqual(plan["batches"][1]["action"], "reuse")
 
     def test_legacy_prepared_success_uses_bound_owner_and_aggregate_usage(self) -> None:
-        # Model the trusted Git lookup, not a real archived solver owner. CI's
-        # shallow checkout need not contain historical commits for a unit test.
         published_owner = b"# inert legacy owner identity fixture\n"
-        trusted_root = Path(__file__).resolve().parents[4]
-        def lookup_owner(command, *, cwd, capture_output, check, timeout):
-            self.assertEqual(command, ["git", "show",
-                "af158d22c53e5ff85a32e9984f4d9b2bb009777b:integrations/workflows/prepared_joint/execute.ps1"])
-            self.assertEqual((capture_output, check, timeout), (True, True, 30))
-            if Path(cwd).resolve() != trusted_root:
-                raise subprocess.CalledProcessError(128, command)
-            return subprocess.CompletedProcess(command, 0, stdout=published_owner)
-        with tempfile.TemporaryDirectory() as directory, unittest.mock.patch.object(
-                subprocess, "run", side_effect=lookup_owner) as lookup:
+        with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             parent, current = self._prepared_joint_fixture(root, second_complete=True)
             for index in (1, 2):
@@ -423,37 +413,29 @@ class MrtofBatchContinuationTests(unittest.TestCase):
             assert spec is not None and spec.loader is not None
             snapshot = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(snapshot)
-            self.assertIsNone(snapshot._legacy_prepared_success(manifest_path, 2))
-            lookup.assert_not_called()
-            self.assertEqual(snapshot._legacy_prepared_success(manifest_path, 2,
-                trusted_repo_root=Path(mrtof_batch_continuation.__file__).resolve().parents[4]), usage)
-            self.assertIsNone(snapshot._legacy_prepared_success(manifest_path, 2, trusted_repo_root=root))
-            plan = build_joint_whole_unit_plan(predecessor_run_dir=parent, current_preparation=current,
-                output_dir=root / "legacy", trusted_repo_root=trusted_root)
-            self.assertEqual(plan["replay_unit_count"], 0)
-            self.assertEqual(plan["batches"][0]["exit_evidence_kind"], "legacy_aggregate_success")
-            self.assertEqual(plan["batches"][0]["exit_evidence_manifest"], str(manifest_path.resolve()))
-            lookup.reset_mock()
-            lookup.side_effect = subprocess.CalledProcessError(128, ["git", "show"])
-            unavailable = build_joint_whole_unit_plan(predecessor_run_dir=parent,
-                current_preparation=current, output_dir=root / "unavailable_history",
-                trusted_repo_root=trusted_root)
-            self.assertEqual(unavailable["replay_unit_count"], 2)
-            self.assertTrue(lookup.called)
-            lookup.reset_mock()
-            lookup.side_effect = lookup_owner
-            owner.write_bytes(owner.read_bytes() + b"\n# different version\n")
-            manifest["inputs"]["prepared_joint_integrations_workflows_prepared_joint_execute_ps1"] = file_record(owner)
-            manifest_path.write_text(json.dumps(manifest))
-            plan = build_joint_whole_unit_plan(predecessor_run_dir=parent,
-                current_preparation=current, output_dir=root / "unknown_owner",
-                trusted_repo_root=trusted_root)
-            self.assertEqual(plan["replay_unit_count"], 2)
-            self.assertTrue(lookup.called)
-            manifest["status"] = "failed"
-            manifest_path.write_text(json.dumps(manifest))
-            plan = build_joint_whole_unit_plan(predecessor_run_dir=parent, current_preparation=current, output_dir=root / "failed")
-            self.assertEqual(plan["replay_unit_count"], 2)
+            allowed_sha = hashlib.sha256(published_owner).hexdigest().upper()
+            with unittest.mock.patch.object(snapshot, "_REVIEWED_PREPARED_OWNER_SHA256", allowed_sha), \
+                    unittest.mock.patch.object(mrtof_batch_continuation, "_REVIEWED_PREPARED_OWNER_SHA256", allowed_sha), \
+                    unittest.mock.patch("msplatform.execution.source_identity.git_show",
+                                        side_effect=AssertionError("historical reader must not use Git")) as history:
+                self.assertEqual(snapshot._legacy_prepared_success(manifest_path, 2), usage)
+                plan = build_joint_whole_unit_plan(predecessor_run_dir=parent, current_preparation=current,
+                    output_dir=root / "legacy")
+                self.assertEqual(plan["replay_unit_count"], 0)
+                self.assertEqual(plan["batches"][0]["exit_evidence_kind"], "legacy_aggregate_success")
+                self.assertEqual(plan["batches"][0]["exit_evidence_manifest"], str(manifest_path.resolve()))
+                owner.write_bytes(owner.read_bytes() + b"\n# different version\n")
+                manifest["inputs"]["prepared_joint_integrations_workflows_prepared_joint_execute_ps1"] = file_record(owner)
+                manifest_path.write_text(json.dumps(manifest))
+                plan = build_joint_whole_unit_plan(predecessor_run_dir=parent,
+                    current_preparation=current, output_dir=root / "unknown_owner")
+                self.assertEqual(plan["replay_unit_count"], 2)
+                manifest["status"] = "failed"
+                manifest_path.write_text(json.dumps(manifest))
+                plan = build_joint_whole_unit_plan(predecessor_run_dir=parent, current_preparation=current,
+                    output_dir=root / "failed")
+                self.assertEqual(plan["replay_unit_count"], 2)
+                history.assert_not_called()
 
     def test_peak_upgrade_reuses_fly_only_with_verified_contracts_and_unchanged_flight(self) -> None:
         from msplatform.analysis.peak_metrics import AnalysisSettings
