@@ -2,7 +2,6 @@
 from __future__ import annotations
 from msplatform.analysis import mr_observations as _mrtof_observations
 
-import argparse
 from collections import Counter
 import hashlib
 import json
@@ -748,10 +747,10 @@ def load_particle_source(input_manifest: Path, source_key: str) -> dict[str, Any
 
 
 def analyze_log(log_path: Path, output_path: Path, *, input_manifest: Path, source_key: str,
-                scientific_event_output: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Analyze declared scientific data; stdout remains native process evidence."""
+                event_reader, scientific_event_output: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Analyze declared scientific data using the caller's native event reader."""
     source = load_particle_source(input_manifest, source_key)
-    events, completions, log_sha256 = _mrtof_observations.read_scientific_events(log_path, scientific_event_output=scientific_event_output)
+    events, completions, log_sha256 = event_reader(log_path, scientific_event_output=scientific_event_output)
     reported_splat_count = completions[0].splats if len(completions) == 1 else None
     summary = summarize_events(events, source["target_k"], reported_splat_count,
                                expected_particle_ids=source["expected_particle_ids"], completion_count=len(completions),
@@ -763,29 +762,3 @@ def analyze_log(log_path: Path, output_path: Path, *, input_manifest: Path, sour
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Create an all-particle MR-TOF SIMION event receipt.")
-    parser.add_argument("log_path", type=Path)
-    parser.add_argument("output_path", type=Path)
-    parser.add_argument("--input-manifest", required=True, type=Path)
-    parser.add_argument("--source-key", required=True, choices=tuple(SOURCE_COUNT_KEYS))
-    arguments = parser.parse_args()
-    try:
-        summary = analyze_log(arguments.log_path, arguments.output_path,
-                              input_manifest=arguments.input_manifest, source_key=arguments.source_key)
-    except (ValueError, KeyError, TypeError, OSError) as error:
-        print(f"MRTOF_EVENT_ANALYSIS=FAIL ERROR={error}")
-        return 1
-    print(
-        f"MRTOF_EVENT_ANALYSIS={'PASS' if summary['event_integrity_passed'] else 'FAIL'} "
-        f"TERMINAL={summary['particle_terminal_count']} "
-        f"DETECTOR={summary['detector_hit_count']} "
-        f"TARGET_K={summary['target_k_count']}"
-    )
-    return 0 if summary["event_integrity_passed"] else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

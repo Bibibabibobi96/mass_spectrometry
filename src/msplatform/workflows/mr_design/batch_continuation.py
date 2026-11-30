@@ -134,7 +134,7 @@ def _complete_oa_batch(log: Path, count: int, scientific_event_output=None) -> b
                 if line.startswith("IOB_FLIGHT: PASS iob="):
                     sentinels += 1
     else:
-        from msplatform.analysis.mr_observations import read_scientific_events
+        from msplatform.backends.simion.mr_observations import read_scientific_events
         def observe(raw):
             nonlocal sentinels, last_line
             line = raw.rstrip("\r\n")

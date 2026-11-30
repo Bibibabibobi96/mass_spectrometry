@@ -1,5 +1,7 @@
 """Structured scientific output and explicit legacy adapters; no solver required."""
 from msplatform.analysis import mr_observations as _mrtof_observations
+from msplatform.backends.simion import mr_observations as _native_observations
+from msplatform.backends.simion.mr_observations import read_scientific_events
 import csv
 import hashlib
 import json
@@ -182,7 +184,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                     result = merger.merge_rebased_event_logs(batches=[(legacy, 0, 1), (native, 1, 2)],
                         particle_count=3, output_path=child/"merged.log", receipt_path=child/"merge.json",
                         scientific_event_outputs=[first, dict(events_path=str(files[1]))])
-                    events, completions, _ = _mrtof_observations.read_scientific_events(child/"merged.log", scientific_event_output=result["scientific_event_output"])
+                    events, completions, _ = _native_observations.read_scientific_events(child/"merged.log", scientific_event_output=result["scientific_event_output"])
                     self.assertEqual([int(row["ion"]) for row in events], [1, 2, 3])
                     self.assertEqual([row["t_us"] for row in events], [2.125]*3)
                     self.assertEqual([row["vx_mm_us"] for row in events], [.125]*3)
@@ -213,7 +215,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                 batches.append((log, 0, 1))
                 declarations.append(dict(events_path=str(events)))
             result = merger._merge_structured_batches(batches=batches, declarations=declarations, particle_count=2, particle_id_min=1, output_path=root / 'merged.log', receipt_path=root / 'merge.json', batch_original_ids=[[11], [45]])
-            events, finished, _ = _mrtof_observations.read_scientific_events(root / 'merged.log', scientific_event_output=result['scientific_event_output'])
+            events, finished, _ = _native_observations.read_scientific_events(root / 'merged.log', scientific_event_output=result['scientific_event_output'])
             self.assertEqual([int(row['ion']) for row in events], [11, 45])
             self.assertEqual(finished[0].splats, 2)
             self.assertNotIn('MRTOF_EVENT', (root / 'merged.log').read_text())
@@ -277,11 +279,15 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             preparation.write_text(json.dumps(dict(trajectory_equivalence_reference=dict(reference_log=file_record(legacy), reference_manifest=file_record(manifest), original_particle_ids=[1]))))
             receipt = root / 'receipt.json'
             receipt.write_text(json.dumps(dict(scientific_event_output=declaration)))
-            result = prepared.compare_trajectory_representation(preparation, log, root / 'comparison.json', scientific_event_receipt=receipt)
+            with self.assertRaisesRegex(ValueError, 'explicit native event reader'):
+                prepared.compare_trajectory_representation(preparation, log, root / 'missing-reader.json', scientific_event_receipt=receipt)
+            result = prepared.compare_trajectory_representation(preparation, log, root / 'comparison.json',
+                event_reader=read_scientific_events, scientific_event_receipt=receipt)
             self.assertEqual(result['status'], 'pass')
             trajectory.write_text(trajectory.read_text().replace('1,terminal,7,', '1,terminal,8,'))
             with self.assertRaisesRegex(ValueError, 'differs'):
-                prepared.compare_trajectory_representation(preparation, log, root / 'changed.json', scientific_event_receipt=receipt)
+                prepared.compare_trajectory_representation(preparation, log, root / 'changed.json',
+                    event_reader=read_scientific_events, scientific_event_receipt=receipt)
             events.unlink()
             with self.assertRaises(FileNotFoundError):
                 source_z._load_selected_events([(log, 10, 1, declaration)])
@@ -311,7 +317,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                 receipt = folder / 'batch_receipt.json'
                 receipt.write_text(json.dumps(batch))
                 batches.append((log, receipt))
-            with patch.object(merger, 'read_scientific_events', wraps=_mrtof_observations.read_scientific_events) as read:
+            with patch.object(merger, 'read_scientific_events', wraps=_native_observations.read_scientific_events) as read:
                 result = merger.merge_measured_event_logs(batches=batches, preparation_path=prep, output_path=root / 'merged.log', receipt_path=root / 'merge.json')
                 self.assertEqual(read.call_count, 2)
             self.assertEqual(result['original_particle_ids'], [11, 45])
@@ -418,7 +424,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "native.log"
             log.write_text(text, encoding="utf-8")
-            events, completions, _ = _mrtof_observations.read_scientific_events(log)
+            events, completions, _ = _native_observations.read_scientific_events(log)
             self.assertEqual(len(completions), 1)
             self.assertEqual(events[0]["field"], "detector")
             self.assertEqual(events[0]["native_splat"], -1)
@@ -429,7 +435,7 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             self.assertEqual(result["observed_particle_ids"], [11])
             log.write_text(text.replace("status=rejected", "status=accepted"), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "invalid_observation_candidate_disposition"):
-                _mrtof_observations.read_scientific_events(log)
+                _native_observations.read_scientific_events(log)
 
     def test_mr_declared_csv_preserves_legacy_types_and_refuses_bad_data(self):
         text = 'MRTOF_EVENT terminal ion=11 splat=0 instance=1 volts=0 t_us=7 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1 turns=0 central_crossings=0\nstatus,Fly completed. 1 splats\n'
@@ -442,17 +448,17 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                 writer = csv.DictWriter(handle, fieldnames=list(original[0]))
                 writer.writeheader()
                 writer.writerows(original)
-            events, complete, digest = _mrtof_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
+            events, complete, digest = _native_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
             self.assertEqual(events, original)
             self.assertEqual(complete[0].splats, 1)
             self.assertEqual(digest, hashlib.sha256(log.read_bytes()).hexdigest())
-            self.assertEqual(_mrtof_observations.read_scientific_events(log)[0], original)
+            self.assertEqual(_native_observations.read_scientific_events(log)[0], original)
             eventfile.unlink()
             with self.assertRaises(FileNotFoundError):
-                _mrtof_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
+                _native_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
             eventfile.write_text('kind,ion\nterminal,11\n')
             with self.assertRaises(ValueError):
-                _mrtof_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
+                _native_observations.read_scientific_events(log, scientific_event_output=dict(events_path=str(eventfile)))
 
     def test_actual_typed_emitter_keeps_integer_ids_and_mixed_precision(self):
         import subprocess

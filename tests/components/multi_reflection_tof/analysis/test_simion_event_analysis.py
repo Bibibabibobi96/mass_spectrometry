@@ -17,6 +17,7 @@ from unittest.mock import patch
 from msplatform.backends.simion.prototype_materialization import _particle_source_record
 from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, peak_time_metrics
 from msplatform.analysis.mr_event_analysis import SOURCE_COUNT_KEYS, _mirrored_branch_turn_diagnostics, analyze_log, load_particle_source, summarize_events
+from msplatform.backends.simion.mr_observations import read_scientific_events
 from msplatform.analysis.mr_observations import collision_diagnostics, parse_events
 from msplatform.backends.simion.resources import native_resource_path
 
@@ -1151,7 +1152,7 @@ scientific_events:close()
                                           ("status,Fly completed.\n", 1), ("", 1)):
                 log.write_text(event + suffix, encoding="utf-8")
                 result = subprocess.run([sys.executable, "-m",
-                    "msplatform.analysis.mr_event_analysis",
+                    "msplatform.backends.simion.mr_event_analysis",
                     str(log), str(output), "--input-manifest", str(manifest), "--source-key", "center_fly2"],
                     cwd=REPOSITORY_ROOT, capture_output=True, text=True,
                     timeout=30, check=False)
@@ -1160,7 +1161,8 @@ scientific_events:close()
                 summary = json.loads(output.read_text(encoding="utf-8"))
                 self.assertEqual(summary["event_integrity_passed"], expected_code == 0)
             log.write_text(event + "status,Fly completed. 1 splats\n" * 2, encoding="utf-8")
-            summary = analyze_log(log, output, input_manifest=manifest, source_key="center_fly2")
+            summary = analyze_log(log, output, input_manifest=manifest, source_key="center_fly2",
+                                  event_reader=read_scientific_events)
             self.assertFalse(summary["event_integrity_passed"])
             self.assertEqual(summary["fly_completion_count"], 2)
 

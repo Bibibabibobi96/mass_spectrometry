@@ -29,7 +29,7 @@ def mock_recorded_scientific_events(events):
                      if (value := parse_fly_completed_line(line)) is not None]
         return events, completed, hashlib.sha256(data).hexdigest()
     return patch(
-        "msplatform.analysis.mr_observations.read_scientific_events",
+        "msplatform.backends.simion.mr_observations.read_scientific_events",
         side_effect=read,
     )
 

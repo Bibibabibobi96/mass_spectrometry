@@ -767,6 +767,9 @@ PA handoff results reader已改为由workflow／backend调用方显式注入 `ve
 通用 `shape_bounds` 及其数值／convex-hull辅助函数已从Ion Processor私有 `convex_geometry` 迁至组件基础设施 `shape_query`；凸平面、截面和包含谓词仍归组件。Assembly不再导入具体provider，COMSOL／SIMION／CAD／workflow实际消费者均直连新owner，无旧函数alias。几何核心 **38/38 PASS（9.151s）**、COMSOL／SIMION装配与注册 **17/17 PASS（142.025s）**，日志 `shape-bounds-owner.log`、`shape-bounds-consumers.log`。边界检查曾经过宽豁免infrastructure，已由registry/catalog负例捕获并收窄为仅 `shape_query`；最终套件其余15项PASS，仅剩既有单一失败中的8条其他模块诊断。Ruff／diff PASS。
 `b5eb0f51→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+7／+5／+2**，files不变，unclassified=0，逐语言与过滤口径见 `shape-bounds-cloc.log`。未启动商业native。
 
+MR原生读取与CLI已退出analysis：`read_scientific_events` 归 `backends.simion.mr_observations`，`main()` 归 `backends.simion.mr_event_analysis`；事件schema校验、统计、碰撞与轨迹比较仍归analysis。`analyze_log`／结构化轨迹比较显式消费调用方注入的 `event_reader`，缺reader负例保留；生产workflow、backend消费者、测试及现行命令同步，无转发。两轮 **75/75 PASS（18.939s／16.648s，0 skip）**，覆盖真实日志字节、CSV类型、合并、缺件／篡改与CLI，日志 `mr-native-reader-owner*.log`。科学边界其余15项PASS，既有单一失败中的诊断降至6条；Ruff／diff PASS。
+`79bdc128→WORKTREE` CLOC 2.10 PASS：total／production／tests code **+24／+16／+8**，total／production files +2，unclassified=0；逐语言和过滤口径见 `mr-native-reader-cloc.log`。未启动商业native或完整门禁。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

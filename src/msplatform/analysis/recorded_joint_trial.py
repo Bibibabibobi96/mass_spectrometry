@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 from typing import Any
 
-from msplatform.analysis.mr_observations import read_scientific_events
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.io.scientific_csv import iter_csv_rows
 
@@ -21,7 +20,8 @@ def _write(path: Path, value: dict[str, Any]) -> None:
 
 
 def compare_trajectory_representation(preparation_path: Path, log_path: Path,
-                                       output_path: Path, *, scientific_event_receipt: Path | None = None) -> dict[str, Any]:
+                                       output_path: Path, *, event_reader=None,
+                                       scientific_event_receipt: Path | None = None) -> dict[str, Any]:
     """Require exact event/sample text for the frozen prefix, retaining the whole new wave."""
     preparation = _read(preparation_path)
     reference = preparation["trajectory_equivalence_reference"]
@@ -43,7 +43,9 @@ def compare_trajectory_representation(preparation_path: Path, log_path: Path,
     reference_science=reference.get("scientific_event_output")
 
     def selected_records(path,science):
-        events,_,_=read_scientific_events(path,scientific_event_output=science)
+        if event_reader is None:
+            raise ValueError("structured trajectory comparison requires an explicit native event reader")
+        events,_,_=event_reader(path,scientific_event_output=science)
         for event in events:
             if int(event["ion"]) in identifiers:
                 yield ("event",event)

@@ -18,7 +18,8 @@ from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.backends.simion.mr_bunch_source import (
     resolve_bunch_source_interval,
 )
-from msplatform.analysis.mr_observations import parse_events, read_scientific_events
+from msplatform.analysis.mr_observations import parse_events
+from msplatform.backends.simion.mr_observations import read_scientific_events
 
 _ION_FIELD = re.compile(r"(?<![A-Za-z_])(ion=)(\d+)(?=\s|$)")
 
