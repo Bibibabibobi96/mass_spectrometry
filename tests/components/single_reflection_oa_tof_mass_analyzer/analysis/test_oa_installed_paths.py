@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.workflows.oa_candidate import sync_geometry_contract
+from msplatform.workflows.oa_tof_design import sync_geometry_contract
 
 
 class OaInstalledPathTests(unittest.TestCase):
@@ -35,7 +35,7 @@ from msplatform.execution.context import execution_context_from_record
 from msplatform.workflows.oa_candidate import radial_compaction as radial
 from msplatform.workflows.oa_candidate import reference_analysis_core as reference
 from msplatform.workflows import reflectron_compensation as compensation
-from msplatform.workflows.oa_candidate import sync_geometry_contract as sync
+from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
 
 modules = (native_source_guard, store_owner, store_retention, radial, reference, sync, compensation)
 for module in modules:
@@ -48,6 +48,17 @@ except ModuleNotFoundError as error:
     assert error.name == "msplatform.workflows.oa_candidate.store_execution"
 else:
     raise AssertionError("retired Candidate Store adapter remains importable")
+for retired in (
+    "msplatform.workflows.oa_candidate.science_paths",
+    "msplatform.workflows.oa_candidate.geometry_contract",
+    "msplatform.workflows.oa_candidate.sync_geometry_contract",
+):
+    try:
+        __import__(retired)
+    except ModuleNotFoundError as error:
+        assert error.name == retired
+    else:
+        raise AssertionError(f"retired Candidate support module remains importable: {retired}")
 assert sync.load_contract()["role"] == "oa_tof_resolved_contract_do_not_edit"
 assert reference.load_contract()[0]["schema_version"] == 3
 assert callable(execution_context_from_record)

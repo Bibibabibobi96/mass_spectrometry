@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.workflows.oa_candidate import sync_geometry_contract
+from msplatform.workflows.oa_tof_design import sync_geometry_contract
 
-from msplatform.workflows.oa_candidate.sync_geometry_contract import (
+from msplatform.workflows.oa_tof_design.sync_geometry_contract import (
     PROJECT_ROOT,
     frozen_fly2_seed,
     load_contract,
@@ -20,13 +20,13 @@ from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved
 from msplatform.backends.simion import oatof_inputs
 from msplatform.contracts.machine_contracts import sha256
 from msplatform.backends.simion.tof_geometry import derive_simion_geometry, resolve_physical_geometry
-from msplatform.workflows.oa_candidate.geometry_contract import (
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.workflows.oa_tof_design.resolve_geometry import (
     BASELINE_PATH,
     MODE_PATH,
     NUMERICS_PATH,
     resolve_contract,
     resolve_contract_documents,
-    serialized,
 )
 
 
@@ -295,6 +295,16 @@ class SyncGeometryContractTests(unittest.TestCase):
             importlib.import_module("msplatform.workflows.oa_formal_diagnostics")
         profiles = json.loads((PROJECT_ROOT / "config/execution_profiles.json").read_text(encoding="utf-8"))["profiles"]
         self.assertNotIn("formal_current_design_validation", {profile["profile_id"] for profile in profiles})
+
+    def test_retired_candidate_support_modules_are_absent(self) -> None:
+        for name in (
+            "msplatform.workflows.oa_candidate.science_paths",
+            "msplatform.workflows.oa_candidate.geometry_contract",
+            "msplatform.workflows.oa_candidate.sync_geometry_contract",
+        ):
+            with self.subTest(module=name), self.assertRaises(ModuleNotFoundError) as caught:
+                importlib.import_module(name)
+            self.assertEqual(caught.exception.name, name)
 
 
 if __name__ == "__main__":

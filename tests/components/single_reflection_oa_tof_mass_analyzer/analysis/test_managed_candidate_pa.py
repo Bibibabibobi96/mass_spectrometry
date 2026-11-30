@@ -86,7 +86,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
         )
         from msplatform.backends.simion.simion_component_pa_plan import compile_component_pa_plan
         from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved_lua
-        from msplatform.workflows.oa_candidate.sync_geometry_contract import render_program
+        from msplatform.workflows.oa_tof_design.sync_geometry_contract import render_program
 
         for case in cases:
             with self.subTest(case=case):
@@ -127,7 +127,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                     if small_reflectron:
                         # A supported private 2+3 ring design keeps every response
                         # and real worker while reducing repeated fixture work.
-                        from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract
+                        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
                         baseline = json.loads((project / "config/baseline.json").read_text(encoding="utf-8"))
                         baseline["rings"].update(stage1_count=2, stage2_count=3)
                         (inputs / "baseline.json").write_text(json.dumps(baseline), encoding="utf-8")
@@ -541,7 +541,7 @@ write_json_atomic(run/'run_config.json',config)
         )
         from msplatform.backends.simion.simion_component_pa_plan import compile_component_pa_plan
         from msplatform.backends.simion.oatof_inputs import render_fly2, render_resolved_lua
-        from msplatform.workflows.oa_candidate.sync_geometry_contract import render_program
+        from msplatform.workflows.oa_tof_design.sync_geometry_contract import render_program
 
         with tempfile.TemporaryDirectory(prefix="candidate-detached-build-") as directory:
             root = Path(directory)

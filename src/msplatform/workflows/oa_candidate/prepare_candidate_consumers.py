@@ -10,7 +10,7 @@ from pathlib import Path
 from msplatform.backends.simion.oatof_inputs import (
     render_fly2, render_program, render_resolved_lua, validate_resolved_contract,
 )
-from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths
+from msplatform.workflows.oa_tof_design.science_paths import CandidateSciencePaths
 
 
 def verify_routing_coverage(consumer_contract: dict, variable_catalog: dict) -> None:

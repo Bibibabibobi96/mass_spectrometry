@@ -67,7 +67,7 @@ if (-not $PreflightValidated) {
 
 & $python -m msplatform.workflows.oa_tof_design.resolve_geometry --check
 if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
-& $python -m msplatform.workflows.oa_candidate.sync_geometry_contract --check
+& $python -m msplatform.workflows.oa_tof_design.sync_geometry_contract --check
 if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }

@@ -16,8 +16,9 @@ from typing import Any
 
 from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
 from msplatform.workflows.design_request import validate_request
-from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract, serialized
-from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
+from msplatform.workflows.oa_tof_design.science_paths import CandidateSciencePaths
 
 
 def compile_design_overrides(base_contract, overrides, *, science_root: Path):

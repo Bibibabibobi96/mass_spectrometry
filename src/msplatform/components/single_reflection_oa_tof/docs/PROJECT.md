@@ -1,5 +1,10 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-11-30：OA-TOF科学输入路径、文件／JSON解析与backend解析、生成文本同步分别由
+`msplatform.workflows.oa_tof_design.science_paths`、`resolve_geometry`和`sync_geometry_contract`唯一拥有；
+Candidate继续保留`CandidateSciencePaths`所表达的合法候选语义，但不再承载这些共享实现，也无旧模块转发。
+backend数值校验、输入SHA与生成字节、retired campaign字节均保持；本次只迁移软件职责，不授予新的原生或科学资格。
+
 2026-11-30：活动科学配置为 `config/modes/current_design.json`，数值配置为
 `config/solver_numerics.json`；原 `formal_current_design_validation` 总等级式profile改为
 `recorded_release_cross_solver_diagnostics`，只声明几何合同检查与已记录release的跨求解器诊断。
@@ -889,7 +894,7 @@ API调压、保存与独立重开通过，后继整机已越过该调压点。�
 | 完整器件几何与机械接口 | [assembly_interface.py](../assembly_interface.py)消费最终resolved及实际OA投影；共用外罩保持一个物理身份。侧孔来自显式请求，不能从源或Formal required port推定；圆柱variant不具备该平面机械接口，明确拒绝 |
 | 加速器几何与候选布局 | [accelerator_geometry.py](../accelerator_geometry.py)与[single_flight_layout_profiles.json](../config/single_flight_layout_profiles.json)发布真实几何及显式设计条件；设计相空间不替代实际母群、出生时钟或脉冲计划 |
 | ON电压 | [accelerator_electrical.py](../accelerator_electrical.py)从最终resolved发布语义电极电压与有序环分压，拒绝拓扑冲突及越界外推；OFF电压和脉冲时序由实验显式声明 |
-| PA实例与检测器 | [geometry_contract.py](../../../workflows/oa_candidate/geometry_contract.py)派生实例、网格及采样点；真实机械检测器与数值终止标记分开。Candidate标记只用于反射回程，不能用于遮挡出射束 |
+| PA实例与检测器 | [resolve_geometry.py](../../../workflows/oa_tof_design/resolve_geometry.py)派生实例、网格及采样点；真实机械检测器与数值终止标记分开。Candidate标记只用于反射回程，不能用于遮挡出射束 |
 | 分析器组件 | [Candidate Lua组件](../../../backends/simion/resources/oatof_analyzer_component.lua)提供几何、场、电压和检测hooks；Workbench、callback、原生clock及停止调度由调用workflow拥有，`post_pulse_observation_window_us=false`可关闭组件观察窗 |
 | COMSOL输入 | [模型合同](COMSOL.md#模型与合同)区分配对几何／电压投影、显式SideOpening、ION表与Cartesian源；GeometryOnly、FieldDesignOnly与粒子运行各有范围，不能互相代替 |
 

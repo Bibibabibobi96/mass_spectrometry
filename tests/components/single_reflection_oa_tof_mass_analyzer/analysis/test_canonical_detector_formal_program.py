@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract
+from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 from msplatform.backends.simion.oatof_inputs import generated_adjustables, render_resolved_lua
 from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
-from msplatform.workflows.oa_candidate.sync_geometry_contract import render_program
+from msplatform.workflows.oa_tof_design.sync_geometry_contract import render_program
 
 LUA = (os.environ["SIMION_LUA_EXE"] if "SIMION_LUA_EXE" in os.environ else
        shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -103,7 +103,7 @@ original_print('FORMAL_RETURN_OBSERVATION=PASS')
 
     def test_native_verifier_probes_canonical_body_midpoint(self):
         import json
-        from msplatform.workflows.oa_candidate.sync_geometry_contract import PROJECT_ROOT
+        from msplatform.workflows.oa_tof_design.sync_geometry_contract import PROJECT_ROOT
         resolved = PROJECT_ROOT.parents[1] / 'backends/simion/resources/oatof_resolved.lua'
         verifier = PROJECT_ROOT.parents[1] / 'backends/simion/resources/verify_oatof_runtime.lua'
         with tempfile.TemporaryDirectory() as directory:

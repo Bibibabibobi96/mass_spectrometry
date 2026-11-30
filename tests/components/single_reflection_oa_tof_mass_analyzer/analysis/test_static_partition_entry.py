@@ -54,7 +54,7 @@ if ($env:SFI_FAIL -eq 'geometry') { $global:LASTEXITCODE=19 }
 Add-Content -LiteralPath $env:SFI_CALLS -Value ($args -join ' ')
 $global:LASTEXITCODE=0
 if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.resolve_geometry') -or
-    ($env:SFI_FAIL -eq 'sync' -and ($args -join ' ') -match 'oa_candidate.sync_geometry_contract') -or
+    ($env:SFI_FAIL -eq 'sync' -and ($args -join ' ') -match 'oa_tof_design.sync_geometry_contract') -or
     ($env:SFI_FAIL -eq 'tests' -and ($args -join ' ') -match 'tools.repository.gate_unittest')) {
  $global:LASTEXITCODE=19
 }
@@ -79,7 +79,7 @@ if (($env:SFI_FAIL -eq 'preflight' -and ($args -join ' ') -match 'oa_tof_design.
         direct, calls = self.invoke(f"-SelectedTestModules @('{MODULE}')")
         self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
         self.assertEqual(sum('oa_tof_design.resolve_geometry' in x for x in calls), 1)
-        self.assertEqual(sum('oa_candidate.sync_geometry_contract' in x for x in calls), 1)
+        self.assertEqual(sum('oa_tof_design.sync_geometry_contract' in x for x in calls), 1)
         self.assertEqual(sum('verify_geometry_contract -SkipRuntime' in x for x in calls), 1)
         self.assertEqual(sum('tools.repository.gate_unittest' in x for x in calls), 1)
         self.assertIn(MODULE, calls[-1])

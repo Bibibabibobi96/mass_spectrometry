@@ -100,7 +100,7 @@ $derivationOutput = & $python -I -B -c $derivationCode $baselinePath
 if ($LASTEXITCODE -ne 0 -or $derivationOutput -notcontains 'GEOMETRY_DERIVATION_STATUS=PASS') {
   throw 'Physics-input to engineering-geometry derivation gate failed.'
 }
-$syncOutput = & $python -m msplatform.workflows.oa_candidate.sync_geometry_contract --check
+$syncOutput = & $python -m msplatform.workflows.oa_tof_design.sync_geometry_contract --check
 if ($LASTEXITCODE -ne 0 -or $syncOutput -notcontains 'GEOMETRY_TEXT_SYNC=PASS') {
   throw 'Resolved geometry or generated SIMION inputs are stale.'
 }

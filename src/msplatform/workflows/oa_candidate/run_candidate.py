@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths, PROJECT_ID
+from msplatform.workflows.oa_tof_design.science_paths import CandidateSciencePaths, PROJECT_ID
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.context import ExecutionContext
 from msplatform.storage import ArtifactStore

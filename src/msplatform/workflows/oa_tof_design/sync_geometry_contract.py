@@ -20,7 +20,8 @@ from typing import Iterator
 
 from msplatform.backends.simion import oatof_inputs
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract, serialized
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

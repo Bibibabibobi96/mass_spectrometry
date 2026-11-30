@@ -18,7 +18,7 @@ from msplatform.workflows.oa_candidate.candidate_source_closure import (
     freeze_candidate_source_closure,
     frozen_source_path,
 )
-from msplatform.workflows.oa_candidate.science_paths import CandidateSciencePaths, PROJECT_ID
+from msplatform.workflows.oa_tof_design.science_paths import CandidateSciencePaths, PROJECT_ID
 
 
 def _oa_candidate_store_root(artifact_root: Path) -> Path:

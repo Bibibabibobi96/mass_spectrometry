@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 from msplatform.components.single_reflection_oa_tof.geometry_contract import resolve_electrode_geometry
-from msplatform.workflows.oa_candidate.geometry_contract import PROJECT_ROOT, resolve_contract
+from msplatform.workflows.oa_tof_design.resolve_geometry import PROJECT_ROOT, resolve_contract
 from msplatform.backends.simion.oatof_inputs import lua_value, render_resolved_lua
 from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
 

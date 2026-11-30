@@ -51,9 +51,10 @@ from msplatform.workflows.oa_candidate.candidate_source_closure import (
     RELATIVE_PATHS, SCIENCE_RELATIVE_PATHS, freeze_candidate_source_closure, frozen_source_path,
     verify_candidate_source_closure,
 )
-from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract_documents, serialized
+from msplatform.components.single_reflection_oa_tof.geometry_contract import serialized
+from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract_documents
 from msplatform.backends.simion.simion_component_pa_plan import COMPONENTS, compile_component_pa_plan, sum_component_commitments
-from msplatform.workflows.oa_candidate.sync_geometry_contract import package_repository_view
+from msplatform.workflows.oa_tof_design.sync_geometry_contract import package_repository_view
 from msplatform.workflows.oa_candidate import radial_analysis as analysis
 from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (

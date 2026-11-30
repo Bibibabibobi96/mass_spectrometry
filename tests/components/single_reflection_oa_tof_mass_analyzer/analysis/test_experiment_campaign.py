@@ -198,7 +198,7 @@ class ExperimentCampaignTests(unittest.TestCase):
         self.assertEqual(DEFAULT_CAMPAIGN.read_bytes(), before)
 
     def test_authority_refresh_uses_current_profile_without_reauthorizing_campaign(self):
-        from msplatform.workflows.oa_candidate import sync_geometry_contract as sync
+        from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
         before = DEFAULT_CAMPAIGN.read_bytes()
         original = json.loads(before)
         rendered = sync.render_authority_document(DEFAULT_CAMPAIGN, sync.render_optimization_envelope())

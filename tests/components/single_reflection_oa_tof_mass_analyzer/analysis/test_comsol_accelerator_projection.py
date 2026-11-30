@@ -5,7 +5,7 @@ import copy
 from pathlib import Path
 import unittest
 
-from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract
+from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_electrical import resolve_accelerator_electrical_design

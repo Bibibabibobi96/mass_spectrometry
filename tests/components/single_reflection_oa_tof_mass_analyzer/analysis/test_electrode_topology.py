@@ -126,7 +126,7 @@ class ElectrodeTopologyTests(unittest.TestCase):
 
     def test_provider_rejects_missing_opening_wrong_body_and_legacy_capability(self):
         from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
-        from msplatform.workflows.oa_candidate.geometry_contract import resolve_contract
+        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 
         resolved = candidate_300mm_fixture()
         projection = projected_candidate()

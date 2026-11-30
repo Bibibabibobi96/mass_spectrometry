@@ -1,4 +1,4 @@
-"""Explicit OA-TOF science-data paths for installed candidate workflows."""
+"""Explicit OA-TOF science-data paths for installed design workflows."""
 from __future__ import annotations
 
 from dataclasses import dataclass
