@@ -96,7 +96,7 @@ EXTRA_SOURCE_IDS = (
 ANALYSIS_ONLY_SOURCES = frozenset({
     "src/msplatform/analysis/peak_metrics.py",
     "src/msplatform/backends/simion/detector_census.py",
-    "src/msplatform/workflows/oa_candidate/solver_diagnostics.py",
+    "src/msplatform/analysis/solver_diagnostics.py",
     "src/msplatform/analysis/radial_compaction.py",
 })
 PA_PLAN_SOURCE_IDS = tuple(sorted({

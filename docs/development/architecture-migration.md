@@ -731,6 +731,8 @@ Agent 209 的OA科学归属主题经审查整合并普通push为 `59f09cb4`（�
 
 纯 `oa_candidate.radial_analysis` 已迁为 `analysis.radial_compaction`；radial编排器、分析来源ID／analysis-only闭包、测试和安装缺席负例同步，无旧模块回退。实际radial全模块与安装路径组合 **57/57 PASS（355.912s，0 skip）**，日志 `oa-radial-analysis-owner.log`。Ruff／diff PASS；`45e85ac9→WORKTREE` CLOC 2.10所有files与code增量为0，仅测试comment +1，unclassified=0，见 `oa-radial-analysis-cloc.log`。指标、事件读取、科学输入和原生行为不变；无商业native新增。
 
+`oa_candidate.solver_diagnostics` 已迁为 `analysis.solver_diagnostics`；Candidate来源闭包、radial CLI、SIMION PowerShell分析入口和测试同步，旧模块只在安装缺席负例中保留。求解器诊断、冻结真实消费者、来源闭包、radial CLI等价及安装路径共 **23/23 PASS（31.535s，0 skip）**，日志 `oa-solver-analysis-owner.log`；PowerShell AST、Ruff／diff PASS。`f397303a→WORKTREE` CLOC 2.10 files与code不变，仅测试comment +1，unclassified=0，见 `oa-solver-analysis-cloc.log`。没有新增商业native或科学资格结论。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

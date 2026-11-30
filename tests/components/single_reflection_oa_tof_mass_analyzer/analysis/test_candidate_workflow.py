@@ -457,9 +457,9 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             from msplatform.workflows.oa_candidate.candidate_comsol_stage import _FROZEN_PYTHON_BOOTSTRAP
             child = _FROZEN_PYTHON_BOOTSTRAP + r"""
 sys.path.extend([str(Path(sys.argv[4])/'src'), sys.argv[4]])  # Live checkout is available but not authority.
-from msplatform.workflows.oa_candidate import solver_diagnostics as diagnostics
+from msplatform.analysis import solver_diagnostics as diagnostics
 from msplatform.backends.simion import detector_census, ion_table
-assert Path(diagnostics.__file__).resolve()==source_root/'src/msplatform/workflows/oa_candidate/solver_diagnostics.py'
+assert Path(diagnostics.__file__).resolve()==source_root/'src/msplatform/analysis/solver_diagnostics.py'
 assert Path(ion_table.__file__).resolve()==source_root/'src/msplatform/backends/simion/ion_table.py'
 assert Path(detector_census.__file__).resolve()==source_root/'src/msplatform/backends/simion/detector_census.py'
 assert diagnostics.detector_census is detector_census
@@ -1864,7 +1864,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
             "src/msplatform/backends/simion/resources/run_n100_transport.ps1",
             "src/msplatform/backends/simion/resources/analyze_ideal_field_log.ps1",
-            "src/msplatform/workflows/oa_candidate/solver_diagnostics.py",
+            "src/msplatform/analysis/solver_diagnostics.py",
         }
         self.assertTrue(required.issubset(set(RELATIVE_PATHS)))
 

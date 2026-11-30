@@ -105,7 +105,7 @@ RELATIVE_PATHS = (
     "src/msplatform/backends/simion/resources/verify_iob_runtime_contract.lua",
     "src/msplatform/backends/simion/resources/verify_iob_runtime_contract.ps1",
     "src/msplatform/backends/comsol/matlab/run_candidate_cad_sync.m",
-    "src/msplatform/workflows/oa_candidate/solver_diagnostics.py",
+    "src/msplatform/analysis/solver_diagnostics.py",
 )
 
 def _package_root() -> Path:

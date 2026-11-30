@@ -53,6 +53,7 @@ for retired in (
     "msplatform.workflows.oa_candidate.geometry_contract",
     "msplatform.workflows.oa_candidate.sync_geometry_contract",
     "msplatform.workflows.oa_candidate.radial_analysis",
+    "msplatform.workflows.oa_candidate.solver_diagnostics",
 ):
     try:
         __import__(retired)

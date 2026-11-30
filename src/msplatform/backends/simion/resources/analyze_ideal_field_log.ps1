@@ -19,7 +19,7 @@ $pythonVersion = (& $python -c 'import sys; print(str(sys.version_info.major) + 
 if ($LASTEXITCODE -ne 0 -or $pythonVersion -ne '3.11') { throw 'SIMION log analysis requires Python 3.11.' }
 $arguments = @(
   '-m'
-  'msplatform.workflows.oa_candidate.solver_diagnostics'
+  'msplatform.analysis.solver_diagnostics'
   'analyze-simion-log'
   '--log'; (Resolve-Path -LiteralPath $Log).Path
   '--ion-file'; (Resolve-Path -LiteralPath $IonFile).Path
