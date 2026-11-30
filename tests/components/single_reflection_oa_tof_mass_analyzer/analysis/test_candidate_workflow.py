@@ -297,7 +297,11 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             closure = freeze_candidate_source_closure(root / "code", root / "artifacts", science_root=REPO_ROOT)
             ids = [row["source_id"] for row in closure["sources"]]
             self.assertEqual(len(ids), len(set(ids)))
-            for source_id in (policy_source, policy_resource):
+            historical_sources = (
+                "src/msplatform/results/historical_run.py",
+                "src/msplatform/results/historical_comsol_source.py",
+            )
+            for source_id in (policy_source, policy_resource, *historical_sources):
                 with self.subTest(source=source_id):
                     self.assertEqual(ids.count(source_id), 1)
                     record = next(row for row in closure["sources"] if row["source_id"] == source_id)

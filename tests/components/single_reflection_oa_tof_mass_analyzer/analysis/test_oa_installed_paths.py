@@ -37,8 +37,10 @@ from msplatform.analysis import single_reflection_analysis as reference
 from msplatform.analysis import comsol_detector_events as detector_events
 from msplatform.workflows import reflectron_compensation as compensation
 from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
+from msplatform.results import historical_comsol_source, historical_joint_source
 
-modules = (native_source_guard, store_owner, store_retention, radial, reference, detector_events, sync, compensation)
+modules = (native_source_guard, store_owner, store_retention, radial, reference, detector_events, sync, compensation,
+           historical_comsol_source, historical_joint_source)
 for module in modules:
     assert Path(module.__file__).resolve().is_relative_to(install_root)
     if hasattr(module, "REPO_ROOT"):
@@ -70,6 +72,12 @@ assert reference.load_contract()[0]["schema_version"] == 3
 assert callable(execution_context_from_record)
 assert callable(store_owner.recover_store_stage)
 assert callable(native_source_guard.guard_store_manifests)
+assert callable(historical_comsol_source.guard_oa_failed_historical_run)
+assert callable(historical_joint_source.guard_historical_measured_flight)
+assert callable(historical_joint_source.guard_historical_joint_component)
+assert not hasattr(native_source_guard, "guard_oa_failed_historical_run")
+assert not hasattr(native_source_guard, "guard_historical_measured_flight")
+assert not hasattr(native_source_guard, "guard_historical_joint_component")
 assert Path(compensation.__file__).resolve().is_relative_to(install_root)
 assert callable(compensation.run_compensation_study)
 assert radial.CONFIG_PATH.is_file()
@@ -122,7 +130,7 @@ print(json.dumps({"modules": len(modules), "installed_root": str(install_root)})
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(json.loads(completed.stdout)["modules"], 8)
+            self.assertEqual(json.loads(completed.stdout)["modules"], 10)
 
 
 if __name__ == "__main__":

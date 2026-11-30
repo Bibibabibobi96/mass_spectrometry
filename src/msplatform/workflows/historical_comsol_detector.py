@@ -269,14 +269,15 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
 def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *, events_output, request_output,
                                             analysis_contract_input, geometry_input, store, reserve_bytes: int):
     """Analyze a stopped failed historical child and its exact original science owner."""
-    from msplatform.execution.native_source_guard import guard_oa_failed_historical_run
+    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
     from msplatform.io.manifest_records import validate_file_record
     from msplatform.results.historical_comsol_request import validate_detector_cohort
 
     if type(reserve_bytes) is not int or reserve_bytes <= 0:
         raise ValueError("reserve_bytes must be a positive integer")
     expected = validate_file_record(producer_manifest, "original producer manifest")
-    with guard_oa_failed_historical_run(child_manifest) as child:
+    with guard_oa_failed_historical_run(child_manifest, writer_validator=validate_writer_completion) as child:
         if child.manifest.get("mode") == "design_candidate":
             actual = validate_file_record(child_manifest, "failed original producer manifest")
             if (record_path(actual) != record_path(expected) or actual["bytes"] != expected["bytes"]
@@ -312,7 +313,7 @@ def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *
         validate_detector_cohort(Path(events_record["path"]), Path(request_record["path"]))
         completion_record = child.output("results/execution_completion.json")
         completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
-        with guard_oa_failed_historical_run(producer_manifest) as producer:
+        with guard_oa_failed_historical_run(producer_manifest, writer_validator=validate_writer_completion) as producer:
             if producer.manifest.get("mode") != "design_candidate":
                 raise ValueError("historical science owner is not its original design producer")
             selected_geometry = validate_file_record(selection.get("inputs", {}).get("contract_path"),

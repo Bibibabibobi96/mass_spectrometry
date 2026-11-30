@@ -313,7 +313,7 @@ def analyze_recorded_joint_flight(preparation_receipt: Path, merged_log: Path, o
 from contextlib import ExitStack, contextmanager
 from msplatform.contracts.trajectory_recording import resolve_trajectory_recording
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.native_source_guard import guard_historical_measured_flight, guard_historical_joint_component
+from msplatform.results.historical_joint_source import guard_historical_measured_flight, guard_historical_joint_component
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import validate_file_record
 
@@ -325,6 +325,7 @@ def _guard_joint_sources(source_manifest: Path, ancestor_manifests: tuple[Path, 
     The supported graph contains only individually stopped joint and IP native
     component owners. Unknown owner versions and unresolved references fail closed.
     """
+    from msplatform.execution.owner import validate_writer_completion
     paths = [Path(source_manifest).resolve(strict=True), *(Path(p).resolve(strict=True) for p in ancestor_manifests)]
     if len(paths) != len(set(paths)):
         raise ValueError("duplicate historical owner manifest")
@@ -343,7 +344,7 @@ def _guard_joint_sources(source_manifest: Path, ancestor_manifests: tuple[Path, 
             else:
                 raise ValueError("unsupported historical ancestor identity")
             manifest_record = file_record(path, "required_evidence")
-            sources.append(stack.enter_context(guard(manifest_record)))
+            sources.append(stack.enter_context(guard(manifest_record, writer_validator=validate_writer_completion)))
             manifest_records.append(manifest_record)
         root = sources[0]
         index_by_path = {}

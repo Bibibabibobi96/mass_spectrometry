@@ -1,5 +1,6 @@
 """Validate recorded joint-flight provenance without opening its original owner."""
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 import csv
 import json
 import math
@@ -12,6 +13,25 @@ from msplatform.contracts.particle_state import load_component_particle_state_cs
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.io.scientific_csv import iter_csv_rows
 from msplatform.io.manifest_records import file_record, record_path, verify_record
+from msplatform.results.historical_run import HistoricalRun, guard_historical_writer
+
+
+@contextmanager
+def guard_historical_measured_flight(manifest_record: Mapping[str, Any], *,
+        writer_validator: Callable[..., None]) -> Iterator[HistoricalRun]:
+    """Protect an instrument/prepared_joint source with its stopped writer."""
+    with guard_historical_writer(manifest_record, project="instrument_assembly", mode="prepared_joint",
+                                 writer_validator=writer_validator) as source:
+        yield source
+
+
+@contextmanager
+def guard_historical_joint_component(manifest_record: Mapping[str, Any], *,
+        writer_validator: Callable[..., None]) -> Iterator[HistoricalRun]:
+    """Protect the fixed IP native-electrode historical component identity."""
+    with guard_historical_writer(manifest_record, project="dual_pressure_rectilinear_ion_processor",
+                                 mode="native_electrode_functional", writer_validator=writer_validator) as source:
+        yield source
 
 
 def _read(path: Path) -> dict[str, Any]:

@@ -36,8 +36,9 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
     if source_status == "success":
         guard = guard_historical_run(manifest_record, expected_project=PROJECT, expected_mode="design_candidate")
     elif source_status == "failed":
-        from msplatform.execution.native_source_guard import guard_oa_failed_historical_run
-        guard = guard_oa_failed_historical_run(manifest_record)
+        from msplatform.execution.owner import validate_writer_completion
+        from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
+        guard = guard_oa_failed_historical_run(manifest_record, writer_validator=validate_writer_completion)
     else:
         raise ValueError("explicit historical source status must be success or failed")
     with guard as source:

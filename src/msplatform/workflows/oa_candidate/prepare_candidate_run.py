@@ -833,7 +833,9 @@ def _manifest_alias_record(records: list[dict], path: Path, *, base_dir: Path) -
 
 
 def _enter_postprocess_source_guard(manifest_record: dict, guards) -> object:
-    from msplatform.execution.native_source_guard import guard_historical_run, guard_oa_failed_historical_run
+    from msplatform.execution.native_source_guard import guard_historical_run
+    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
     from msplatform.io.manifest_records import record_path
     path = record_path(manifest_record).resolve(strict=True)
     for candidate in path.parents:
@@ -850,7 +852,8 @@ def _enter_postprocess_source_guard(manifest_record: dict, guards) -> object:
     manifest = load_json(path)
     if manifest.get("status") == "failed":
         try:
-            return guards.enter_context(guard_oa_failed_historical_run(manifest_record))
+            return guards.enter_context(guard_oa_failed_historical_run(
+                manifest_record, writer_validator=validate_writer_completion))
         except ValueError as error:
             if "Native writer observation" in str(error):
                 raise ValueError(f"SOURCE_WRITER_UNCONFIRMED: {error}") from error

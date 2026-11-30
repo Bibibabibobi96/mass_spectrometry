@@ -1,5 +1,17 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-12-01：OA Candidate／COMSOL失败历史run的专用读取合同迁至
+`msplatform.results.historical_comsol_source`；中性manifest绑定文件选择与公共停写读取基础位于
+`msplatform.results.historical_run`。保存状态、context／模型字节绑定、native/public完成凭证、失败分类和
+OS只读保护保持原义；writer校验仍由外层显式传入唯一`execution.owner`实现，`results`不反向依赖execution。
+通用成功／checkpoint读取继续由`execution.native_source_guard.guard_historical_run`拥有，精确v1资产读取
+`guard_formal_v1`不含专用科学规则并保留。旧专用函数无转发alias，历史run、receipt和资产字节均未修改。
+本次只改变源码owner，不授予商业native、Candidate恢复或科学资格。定向验证为历史COMSOL
+17个唯一测试／24条执行记录（56.151秒）、joint 6项（50.150秒）、Candidate冻结闭包4项（40.773秒）、
+通用native guard 9项（2.521秒）及树外安装探针1项（4.061秒），均通过且0 skip；Ruff与文档结构通过。
+完整科学核心边界用例仍报告本任务外既有的analysis反向依赖等失败，本次新增results模块的定向边界检查为零错误；
+未运行商业native或完整门禁。
+
 2026-11-30：单反射峰值／源映射／比较CLI与COMSOL原始事件适配器分别唯一迁至
 `msplatform.analysis.single_reflection_analysis`和`msplatform.analysis.comsol_detector_events`；
 recorded-release、truncation、Candidate COMSOL子进程与冻结source IDs同步切换，旧Candidate模块无转发并已进入安装缺席负例。

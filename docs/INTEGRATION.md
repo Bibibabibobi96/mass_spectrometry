@@ -13,6 +13,12 @@ Current scope is P4 V8.7 (2026-11-12); historical evidence keeps its original ve
 
 ## 当前边界
 
+2026-12-01：历史联合分析的`instrument_assembly/prepared_joint`与
+`dual_pressure_rectilinear_ion_processor/native_electrode_functional`固定身份读取现由
+`msplatform.results.historical_joint_source`拥有；中性历史文件／停写读取由`results.historical_run`承担，
+外层仍显式提供execution唯一writer校验器。原始ID、母群、终态、停写证据和OS只读保护不变，旧guard无转发，
+不修改任何历史run，也不新增原生飞行或科学资格。
+
 Assembly frozen snapshots no longer select the legacy `common/contracts`,
 `common/paths`, `common/simion`, host-adapter or budget-adapter production sources.
 Generic stage, design, formal-asset and artifact-maintenance implementations have

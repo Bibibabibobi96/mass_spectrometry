@@ -8,8 +8,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.native_source_guard import guard_historical_measured_flight, guard_historical_joint_component
-from msplatform.execution.owner import run_managed_stage
+from msplatform.execution.owner import run_managed_stage, validate_writer_completion
+from msplatform.results.historical_joint_source import guard_historical_measured_flight, guard_historical_joint_component
 from msplatform.io.manifest_records import file_record
 from tests.contracts import test_execution_runtime
 
@@ -37,13 +37,13 @@ class HistoricalFlightGuardTests(unittest.TestCase):
                 operation_dependencies={},action_record=file_record(Path(__file__),'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
             result=run_managed_stage(context,**args)
-            with guard_historical_measured_flight(result['manifest']) as source:
+            with guard_historical_measured_flight(result['manifest'], writer_validator=validate_writer_completion) as source:
                 record=source.output('results/evidence.json')
                 with self.assertRaises(PermissionError): Path(record['path']).unlink()
                 with self.assertRaises(ValueError): source.output('results/not-listed.json')
             bad=dict(result['manifest'],sha256='0'*64)
             with self.assertRaises(ValueError):
-                with guard_historical_measured_flight(bad): pass
+                with guard_historical_measured_flight(bad, writer_validator=validate_writer_completion): pass
 
     def test_real_component_owner_proof_and_wrong_mode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -59,8 +59,8 @@ class HistoricalFlightGuardTests(unittest.TestCase):
                 operation_dependencies={}, action_record=file_record(Path(__file__), 'required_evidence'),
                 completion_api=no_particle_batch_completion_api)
             result = run_managed_stage(context, **args)
-            with guard_historical_joint_component(result['manifest']) as source:
+            with guard_historical_joint_component(result['manifest'], writer_validator=validate_writer_completion) as source:
                 record = source.output('results/evidence.json')
                 with self.assertRaises(PermissionError): Path(record['path']).unlink()
             with self.assertRaises(ValueError):
-                with guard_historical_measured_flight(result['manifest']): pass
+                with guard_historical_measured_flight(result['manifest'], writer_validator=validate_writer_completion): pass
