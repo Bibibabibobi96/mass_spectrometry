@@ -17,7 +17,7 @@ class PublicDiscoveryGuardTests(unittest.TestCase):
         active = []
         store = object()
         @contextmanager
-        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store):
+        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids, _family_guard):
             self.assertEqual(reference, pilot)
             self.assertEqual(expected_kind, 'trajectory_result')
             self.assertEqual(expected_artifact_root, context.workspace/'artifacts')
@@ -33,7 +33,7 @@ class PublicDiscoveryGuardTests(unittest.TestCase):
             return 'complete'
         with patch('msplatform.execution.owner.current_managed_native_store', return_value={'store': store}), \
              patch('msplatform.execution.native_source_guard.guard_native_source', guard), \
-             patch('msplatform.backends.simion.operations._track', side_effect=action):
+             patch('msplatform.backends.simion.operations._trace', side_effect=action):
             self.assertEqual(operations.trace_particles({}, {}, propagation={}, observations=observations,
                                               numerics={}, context=context), 'complete')
         self.assertEqual(active, [])

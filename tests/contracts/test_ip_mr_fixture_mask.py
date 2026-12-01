@@ -10,6 +10,7 @@ class SampledFixtureMaskTests(unittest.TestCase):
     def test_mask_matches_report_and_potential_is_unchanged(self):
         class Case:
             projection={'assembly_frame_id':'world'}
+            geometry={'fixture':'geometry','manifest':{'inert':True}}
             def publish(self,name,kind,data,metadata,**kwargs):
                 if kind=='scalar_field_samples': self.samples=data
                 return {'fixture':name,'manifest':{'inert':True}}

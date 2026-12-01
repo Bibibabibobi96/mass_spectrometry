@@ -140,7 +140,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         basis = {"reference": field_ref, "fit": {}, "regularization": 0.0}
         events = []
         @contextmanager
-        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store):
+        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids, _family_guard):
             self.assertIs(artifact_store, store)
             events.append("enter_" + expected_kind)
             try:

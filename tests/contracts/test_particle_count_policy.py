@@ -50,7 +50,7 @@ class ParticleCountPolicyTests(unittest.TestCase):
 
     def test_operations_reference_matches_machine_policy(self) -> None:
         readme = (Path(__file__).resolve().parents[2] / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")
-        self.assertIn("N=100是功能检查、日常回归和Candidate功能证据的最低标准档", readme)
+        self.assertIn("N=100是功能检查和日常回归的最低标准档", readme)
         self.assertIn("N=1000是峰形、尾部、束斑/发散分布、损失分布与标准分辨率统计档", readme)
         self.assertIn("N=5000是高统计档", readme)
         self.assertIn("探索运行可使用任意正整数粒子数", readme)

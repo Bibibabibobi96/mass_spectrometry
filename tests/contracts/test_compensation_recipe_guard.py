@@ -23,7 +23,7 @@ class CompensationRecipeGuardTests(unittest.TestCase):
         store = object()
         active = []
         @contextmanager
-        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store):
+        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids, _family_guard):
             self.assertIs(artifact_store, store)
             active.append(expected_kind)
             try:
@@ -69,7 +69,7 @@ class CompensationRecipeGuardTests(unittest.TestCase):
             store = object()
             context = SimpleNamespace(workspace=root)
             @contextmanager
-            def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids):
+            def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids, _family_guard):
                 self.assertIs(artifact_store, store)
                 self.assertEqual(expected_artifact_root, root/'artifacts')
                 active.append(expected_kind)
