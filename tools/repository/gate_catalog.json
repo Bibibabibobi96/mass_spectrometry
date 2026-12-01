@@ -2793,7 +2793,7 @@
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
-          "exact": "src/msplatform/analysis/native_completion.py",
+          "exact": "src/msplatform/backends/simion/native_completion.py",
           "reason": "installed_native_completion_consumer_changed"
         }
       ],
@@ -2877,7 +2877,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/analysis/native_completion.py",
+                "exact": "src/msplatform/backends/simion/native_completion.py",
                 "reason": "installed_native_completion_consumer_changed"
               }
             ],

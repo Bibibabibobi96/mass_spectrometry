@@ -2097,15 +2097,19 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                 self.assertIn(test, selection["Modules"])
 
     def test_native_completion_selects_parser_and_actual_consumers(self) -> None:
-        selected = self.selections(REPO_ROOT, [dict(
-            stage="simion_backend", paths=["src/msplatform/analysis/native_completion.py"]
-        )], owner_filter=True)[0]
+        current = "src/msplatform/backends/simion/native_completion.py"
+        retired = "src/msplatform/analysis/native_completion.py"
+        selected, old_selection = self.selections(REPO_ROOT, [
+            dict(stage="simion_backend", paths=[current]),
+            dict(stage="simion_backend", paths=[retired]),
+        ], owner_filter=True)
         self.assertIsNotNone(selected)
         self.assertCountEqual(selected["Modules"], [
             "tests/simion/test_native_completion.py",
             "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
             "tests/contracts/test_simion_tracing_units.py",
         ])
+        self.assertIsNone(old_selection)
 
     def test_support_file_matches_exact_path(self) -> None:
         script = (
