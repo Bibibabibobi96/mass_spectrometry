@@ -166,6 +166,29 @@ if($env:INERT_FAILURE){exit 7}
             native_stage_asset_id=asset_id, context=self.context)["recovered"])
         self.assertEqual(self.calls, 1)
 
+    def test_failed_stage_without_manifest_uses_only_registered_control_evidence(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+
+        parent_id, _ = self.store.begin_run()
+        with self.store.inplace_asset("native_stage", "failed-without-manifest") as (
+                asset_id, path, claim, seal):
+            run = path / "runs" / RUN_ID
+            run.mkdir(parents=True)
+            (run / "failure.json").write_text('{"status":"failed"}\n', encoding="utf-8")
+            seal(failure_reason="controlled terminal failure without a manifest")
+        with self.store._transaction() as database:
+            database.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ("failed-without-manifest", parent_id, "host-token", "host-state", "host-owner",
+                 "host-file", store_workflow.OPERATION_ID, None, None, "complete", None))
+            database.execute("INSERT INTO native_binding_controls VALUES(?,?,?)",
+                ("failed-without-manifest", claim, "claim"))
+        result = recover_store_stage(self.context, artifact_store=self.store,
+            stage_asset_id=asset_id, project="instrument_assembly", modes={store_workflow.MODE})
+        self.assertFalse(result["stage_recovered"])
+        self.assertEqual(result["stage"]["state"], "failed")
+        self.assertFalse((Path(result["stage"]["path"]) / "runs" / RUN_ID / "run_manifest.json").exists())
+        self.assertEqual(self.calls, 0)
+
     def test_missing_request_fields_fail_before_controller(self) -> None:
         del self.request["mirror_run_path"]
         self.request_path.write_text(json.dumps(self.request), encoding="utf-8")
@@ -241,24 +264,26 @@ if($env:INERT_FAILURE){exit 7}
         self.assertNotIn("NativeCorridorRuntimeSession", arguments)
 
     def test_recovery_adapters_fail_closed_for_missing_and_tampered_inputs(self) -> None:
-        for message in ("active native binding prevents run publication recovery",
-                        "run writer lock evidence is unavailable",
-                        "interrupted publication payload is missing or modified"):
+        messages = ("active native binding prevents run publication recovery",
+                    "run writer lock evidence is unavailable",
+                    "interrupted publication payload is missing or modified",
+                    "native writer is still active", "native Store stage run identity is unavailable",
+                    "guarded file SHA-256 does not match")
+        for message in messages:
             with self.subTest(message=message), patch.object(
-                    ArtifactStore, "recover_run_publication", side_effect=ValueError(message)) as recover:
+                    store_workflow, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     store_workflow.recover_oa_mr_publication(
                         artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with("store-run")
-        for message in ("native writer is still active", "native Store stage run identity is unavailable",
-                        "guarded file SHA-256 does not match"):
-            with self.subTest(message=message), patch(
-                    "msplatform.workflows.oa_mr.store_workflow.recover_managed_native_store_stage",
-                    side_effect=ValueError(message)) as recover:
+                recover.assert_called_once_with(None, artifact_store=self.store,
+                    store_run_id="store-run", project="instrument_assembly", modes={store_workflow.MODE})
+            with self.subTest(message=message), patch.object(
+                    store_workflow, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     store_workflow.recover_oa_mr_stage(artifact_store=self.store,
                         native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.store, "native-stage", context=self.context)
+                recover.assert_called_once_with(self.context, artifact_store=self.store,
+                    stage_asset_id="native-stage", project="instrument_assembly", modes={store_workflow.MODE})
         for function, options in ((store_workflow.recover_oa_mr_publication,
                                    dict(artifact_store=self.store, store_run_id="")),
                                   (store_workflow.recover_oa_mr_stage,

@@ -12,7 +12,7 @@ from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.owner import (
-    recover_managed_native_store_stage,
+    recover_store_stage,
     run_managed_stage,
     standalone_native_store,
 )
@@ -199,12 +199,6 @@ def run_checkpoint_smoke(context: ExecutionContext, *, artifact_store: ArtifactS
 def recover_checkpoint_finalization(context: ExecutionContext, *, artifact_store: ArtifactStore,
                                     stage_asset_id: str, store_run_id: str) -> dict[str, bool]:
     """Replay only stopped Store sealing/publication, never the scientific worker."""
-    replayed = recover_managed_native_store_stage(artifact_store, stage_asset_id, context=context)
-    status = artifact_store.run_status(store_run_id)
-    if status["publication_status"] in {"ready", "publishing"}:
-        run_recovered = artifact_store.recover_run_publication(store_run_id)
-    elif status["execution_status"] == "failed" and status["publication_status"] == "unpublished":
-        run_recovered = False
-    else:
-        raise ValueError("RF checkpoint Store run is not eligible for publication recovery")
-    return {"stage_replayed": replayed, "run_recovered": run_recovered}
+    result = recover_store_stage(context, artifact_store=artifact_store, stage_asset_id=stage_asset_id,
+        store_run_id=store_run_id, project=PROJECT, modes={MODE})
+    return {"stage_replayed": result["stage_recovered"], "run_recovered": result["run_recovered"]}

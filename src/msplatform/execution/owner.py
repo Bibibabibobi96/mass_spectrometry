@@ -204,30 +204,110 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
     return store._recover_inplace_asset(asset_id, verify=verify)
 
 
-def recover_store_stage(context: ExecutionContext, *, artifact_store: Any, stage_asset_id: str,
-                        store_run_id: str, project: str, modes: set[str]) -> dict[str, Any]:
-    """Replay one terminal Store stage and its outer publication."""
-    stage = artifact_store.asset_status(stage_asset_id)
+def _native_stage_bindings(store: Any, asset_id: str) -> list[dict[str, str]]:
+    with store._db() as db:
+        rows = db.execute("""SELECT b.run_id,b.operation_id,b.state FROM assets a
+            JOIN native_binding_controls c ON c.control_id=substr(a.work,9)
+            JOIN native_bindings b ON b.id=c.binding_id
+            WHERE a.id=? AND a.work LIKE 'inplace:%'""", (asset_id,)).fetchall()
+    if not rows:
+        raise ValueError("Store recovery cannot prove the native stage run binding")
+    return [dict(run_id=row[0], operation_id=row[1], state=row[2]) for row in rows]
+
+
+def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
+                           modes: set[str]) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    stage = store.asset_status(asset_id)
     runs = Path(stage["path"]) / "runs"
     candidates = list(runs.iterdir()) if runs.is_dir() else []
     if len(candidates) != 1 or not candidates[0].is_dir():
         raise ValueError("Store recovery requires one terminal run")
-    manifest_path = candidates[0] / "run_manifest.json"
+    root = candidates[0]
+    manifest_path = root / "run_manifest.json"
     if manifest_path.is_file():
         manifest = _json(manifest_path)
         if (manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != project
-                or manifest.get("mode") not in modes or manifest.get("run_id") != candidates[0].name):
+                or manifest.get("mode") not in modes or manifest.get("run_id") != root.name):
             raise ValueError("recovery stage is not the requested workflow")
-    stage_recovered = recover_managed_native_store_stage(artifact_store, stage_asset_id, context=context)
-    status = artifact_store.run_status(store_run_id)
-    if status["publication_status"] in {"ready", "publishing"}:
-        run_recovered = artifact_store.recover_run_publication(store_run_id)
-    elif status["execution_status"] == "failed" and status["publication_status"] == "unpublished":
-        run_recovered = False
+    elif stage["state"] != "failed":
+        raise ValueError("Store recovery requires terminal manifest evidence")
     else:
-        raise ValueError("Store run is not eligible for publication recovery")
+        with store._db() as db:
+            row = db.execute("SELECT records FROM assets WHERE id=?", (asset_id,)).fetchone()
+        records = json.loads(row[0]) if row and row[0] else {}
+        if any(Path(name).name == "run_manifest.json" for name in records):
+            raise ValueError("failed Store stage is missing its sealed terminal manifest")
+    bindings = _native_stage_bindings(store, asset_id)
+    if any(binding["state"] == "active" for binding in bindings):
+        raise ValueError("active native binding prevents Store recovery")
+    return stage, bindings
+
+
+def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any,
+                        stage_asset_id: str | None = None, store_run_id: str | None = None,
+                        project: str, modes: set[str]) -> dict[str, Any]:
+    """Verify exact Store/workflow attribution before replaying terminal writes."""
+    if not stage_asset_id and not store_run_id:
+        raise ValueError("Store recovery requires an exact stage asset or Store run ID")
+    if stage_asset_id is not None and (not isinstance(stage_asset_id, str) or not stage_asset_id.strip()):
+        raise ValueError("Store recovery requires an exact stage asset ID")
+    if store_run_id is not None and (not isinstance(store_run_id, str) or not store_run_id.strip()):
+        raise ValueError("Store recovery requires an exact Store run ID")
+
+    stage = None
+    bindings = []
+    if stage_asset_id is not None:
+        stage, bindings = _verify_recovery_stage(
+            artifact_store, stage_asset_id, project=project, modes=modes)
+    status = artifact_store.run_status(store_run_id) if store_run_id is not None else None
+    publication = None
+    published_ids = set()
+    child_ids = set()
+    if status is not None and status["publication_status"] in {"ready", "publishing"}:
+        location = (artifact_store.root / Path(status["run_path"])
+                    if status["publication_status"] == "ready"
+                    else artifact_store.root / Path(status["work_path"]))
+        publication = _json(location / "run_manifest.json")
+        required = publication.get("required_assets")
+        if (publication.get("schema_version") != 1 or publication.get("run_id") != store_run_id
+                or not isinstance(required, list) or not all(isinstance(item, str) for item in required)):
+            raise ValueError("Store publication recovery record identity differs")
+        if stage_asset_id is not None and stage_asset_id not in required:
+            raise ValueError("Store stage and parent publication do not match")
+        published_ids = set(required)
+
+    if status is not None:
+        if stage_asset_id is not None and store_run_id not in {row["run_id"] for row in bindings}:
+            raise ValueError("Store stage is not bound to the requested parent run")
+        with artifact_store._db() as db:
+            rows = db.execute("""SELECT DISTINCT a.id FROM native_bindings b
+                JOIN native_binding_controls c ON c.binding_id=b.id
+                JOIN assets a ON a.work='inplace:'||c.control_id WHERE b.run_id=?""",
+                (store_run_id,)).fetchall()
+        child_ids = {row[0] for row in rows}
+        if not child_ids:
+            raise ValueError("Store run does not prove ownership of a native workflow stage")
+        if publication is not None and not child_ids <= published_ids:
+            raise ValueError("Store parent binding is absent from its publication record")
+        if stage_asset_id is None:
+            for candidate in child_ids:
+                _verify_recovery_stage(artifact_store, candidate, project=project, modes=modes)
+        if (status["publication_status"] not in {"ready", "publishing"}
+                and not (status["execution_status"] == "failed"
+                         and status["publication_status"] == "unpublished")):
+            raise ValueError("Store run is not eligible for publication recovery")
+
+    stage_recovered = (recover_managed_native_store_stage(
+        artifact_store, stage_asset_id, context=context) if stage_asset_id is not None else False)
+    if status is None:
+        run_recovered = False
+    elif status["publication_status"] in {"ready", "publishing"}:
+        run_recovered = artifact_store.recover_run_publication(store_run_id)
+    else:
+        run_recovered = False
     return dict(stage_recovered=stage_recovered, run_recovered=run_recovered,
-        stage=artifact_store.asset_status(stage_asset_id), run=artifact_store.run_status(store_run_id))
+        stage=(artifact_store.asset_status(stage_asset_id) if stage_asset_id is not None else stage),
+        run=artifact_store.run_status(store_run_id) if store_run_id is not None else None)
 
 
 def publish_historical_release_evidence(store, *, manifest_record: Mapping[str, Any], project_id: str,

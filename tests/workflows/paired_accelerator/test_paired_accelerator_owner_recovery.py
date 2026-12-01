@@ -53,7 +53,8 @@ if($env:INERT_FAILURE){exit 7}
         self.calls = 0
         self.arguments = None
 
-    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, native=False):
+    def invoke(self, *, failure=False, interrupt_publication=False, tamper_request=False, native=False,
+               run_id=RUN_ID):
         real_run = RunSession.run_process
         def inert_process(session, operation_id, **kwargs):
             self.calls += 1
@@ -94,7 +95,7 @@ if($env:INERT_FAILURE){exit 7}
             for apply in patches:
                 apply.start()
             return store_workflow.run_paired_pulse_comparison(self.context, artifact_store=self.store,
-                request_path=self.request_path, run_id=RUN_ID, committed_new_bytes=32 * 1024**2,
+                request_path=self.request_path, run_id=run_id, committed_new_bytes=32 * 1024**2,
                 dry_run=not native, solver_authorized=native, execution_budget_path=budget,
                 predecessor_manifest=predecessor)
         finally:
@@ -118,6 +119,8 @@ if($env:INERT_FAILURE){exit 7}
         self.assertEqual(self.calls, 1)
 
     def test_interrupted_publication_rejects_tamper_then_replays_exact_run_once(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+
         with self.assertRaisesRegex(OSError, "PAIRED_PULSE_PUBLICATION_SENTINEL") as caught:
             self.invoke(interrupt_publication=True)
         notes = caught.exception.__notes__
@@ -128,17 +131,70 @@ if($env:INERT_FAILURE){exit 7}
         work = self.store.root / Path(status["work_path"])
         manifest = work / "run_manifest.json"
         original = manifest.read_bytes()
+        with self.store._db() as database:
+            asset_id = database.execute(
+                "SELECT asset_id FROM native_run_ids WHERE run_id=?", (RUN_ID,)).fetchone()[0]
+            writer_token = database.execute(
+                "SELECT token FROM run_writers WHERE run_id=?", (store_id,)).fetchone()[0]
+        with self.store._control_lock(writer_token):
+            with self.assertRaises(TimeoutError):
+                store_workflow.recover_paired_pulse_publication(
+                    artifact_store=self.store, store_run_id=store_id)
+        self.assertEqual(self.store.run_status(store_id), status)
+        self.assertEqual(self.store.asset_status(asset_id)["state"], "ready")
+        self.assertEqual(manifest.read_bytes(), original)
         try:
             manifest.write_bytes(original + b" ")
             with self.assertRaisesRegex(ValueError, "missing or modified"):
                 store_workflow.recover_paired_pulse_publication(artifact_store=self.store, store_run_id=store_id)
         finally:
             manifest.write_bytes(original)
-        self.assertTrue(store_workflow.recover_paired_pulse_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
-        self.assertFalse(store_workflow.recover_paired_pulse_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
+        recovered = recover_store_stage(self.context, artifact_store=self.store,
+            stage_asset_id=asset_id, store_run_id=store_id,
+            project="instrument_assembly", modes={store_workflow.MODE})
+        self.assertFalse(recovered["stage_recovered"])
+        self.assertTrue(recovered["run_recovered"])
+        repeated = recover_store_stage(self.context, artifact_store=self.store,
+            stage_asset_id=asset_id, store_run_id=store_id,
+            project="instrument_assembly", modes={store_workflow.MODE})
+        self.assertFalse(repeated["stage_recovered"])
+        self.assertFalse(repeated["run_recovered"])
+        published_manifest = self.store.inspect_run(store_id) / "run_manifest.json"
+        self.assertEqual(published_manifest.read_bytes(), original)
         self.assertEqual(self.calls, 1)
+
+    def test_recovery_rejects_cross_workflow_and_mismatched_parent_without_writes(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+
+        first = self.invoke()
+        second_run_id = "20261128_120001__test__simion__paired-pulse-store"
+        request = json.loads(self.request_path.read_text(encoding="utf-8"))
+        request["run_id"] = second_run_id
+        self.request_path.write_text(json.dumps(request), encoding="utf-8")
+        second = self.invoke(run_id=second_run_id)
+        self.assertEqual(self.calls, 2)
+        first_asset = first["native_stage_asset_ids"][0]
+        first_manifest = Path(first["store_run_path"]) / "run_manifest.json"
+        second_manifest = Path(second["store_run_path"]) / "run_manifest.json"
+        before = (self.store.asset_status(first_asset), self.store.run_status(first["store_run_id"]),
+                  self.store.run_status(second["store_run_id"]),
+                  first_manifest.read_bytes(), second_manifest.read_bytes())
+        cases = (
+            dict(stage_asset_id=first_asset, store_run_id=first["store_run_id"],
+                 project="ion_processor", modes={"native_gui_replay"}),
+            dict(store_run_id=first["store_run_id"],
+                 project="ion_processor", modes={"native_gui_replay"}),
+            dict(stage_asset_id=first_asset, store_run_id=second["store_run_id"],
+                 project="instrument_assembly", modes={store_workflow.MODE}),
+        )
+        for arguments in cases:
+            with self.subTest(arguments=arguments), self.assertRaises(ValueError):
+                recover_store_stage(self.context, artifact_store=self.store, **arguments)
+            after = (self.store.asset_status(first_asset), self.store.run_status(first["store_run_id"]),
+                     self.store.run_status(second["store_run_id"]),
+                     first_manifest.read_bytes(), second_manifest.read_bytes())
+            self.assertEqual(after, before)
+        self.assertEqual(self.calls, 2)
 
     def test_failed_stage_preserves_scientific_failure_and_never_becomes_success(self) -> None:
         with self.assertRaisesRegex(Exception, "Observed process failed|INERT_SCIENTIFIC_FAILURE") as caught:

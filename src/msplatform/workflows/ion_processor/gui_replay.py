@@ -21,7 +21,7 @@ from msplatform.backends.simion.ip_gui_replay import (
 from msplatform.execution.context import ExecutionContext, load_environment
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import (
-    recover_managed_native_store_stage,
+    recover_store_stage,
     run_managed_stage,
     standalone_native_store,
 )
@@ -412,17 +412,19 @@ def recover_gui_stage(*, artifact_store: Any, native_stage_asset_id: str,
     """Recover exactly one terminal GUI Store stage without invoking science."""
     if not isinstance(native_stage_asset_id, str) or not native_stage_asset_id.strip():
         raise ValueError("IP GUI recovery requires an exact native stage asset ID")
-    recovered = recover_managed_native_store_stage(
-        artifact_store, native_stage_asset_id, context=context)
+    result = recover_store_stage(context, artifact_store=artifact_store,
+        stage_asset_id=native_stage_asset_id, project=PROJECT, modes={MODE})
     return dict(role="ion_processor_gui_stage_recovery",
-                native_stage_asset_id=native_stage_asset_id, recovered=recovered)
+                native_stage_asset_id=native_stage_asset_id, recovered=result["stage_recovered"])
 
 
 def recover_gui_publication(*, artifact_store: Any, store_run_id: str) -> dict[str, Any]:
     """Replay exactly one stopped GUI Store parent publication."""
     if not isinstance(store_run_id, str) or not store_run_id.strip():
         raise ValueError("IP GUI publication recovery requires an exact Store run ID")
-    recovered = artifact_store.recover_run_publication(store_run_id)
+    result = recover_store_stage(None, artifact_store=artifact_store,
+        store_run_id=store_run_id, project=PROJECT, modes={MODE})
+    recovered = result["run_recovered"]
     return dict(role="ion_processor_gui_publication_recovery",
                 store_run_id=store_run_id, recovered=recovered,
                 run_path=str(artifact_store.inspect_run(store_run_id)))

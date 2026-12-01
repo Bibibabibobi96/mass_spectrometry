@@ -19,12 +19,35 @@ RUN_ID = "20261128_120000__test__simion__ip-store-recovery"
 
 
 def _interrupted_publishing_writer(root, ready, release, result) -> None:
-    from tests.contracts.test_artifact_store import _publishing_writer
-    try:
-        _publishing_writer(root, ready, release, result)
-    except OSError as error:
-        if str(error) != "publication interrupted":
-            raise
+    store = ArtifactStore(root)
+    run, work = store.begin_run()
+    with store.inplace_asset("native_stage", "ip-live-writer") as (asset, path, claim, seal):
+        stage_run = path / "runs" / RUN_ID
+        stage_run.mkdir(parents=True)
+        (stage_run / "run_manifest.json").write_text(json.dumps({
+            "role": "simulation_run_manifest", "project": "ion_processor",
+            "mode": native_functional.MODE, "run_id": RUN_ID, "status": "success"}), encoding="utf-8")
+        seal()
+    with store._transaction() as database:
+        database.execute("INSERT INTO native_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("live-binding", run, "host-token", "host-state", "host-owner", "host-file",
+             native_functional.OPERATION_ID, None, None, "complete", None))
+        database.execute("INSERT INTO native_binding_controls VALUES(?,?,?)",
+            ("live-binding", claim, "claim"))
+    (work / "payload").write_bytes(b"published evidence")
+    with store.run_writer(run):
+        store.mark_running(run)
+        def pause(_source, _destination):
+            result.send(run)
+            ready.set()
+            release.wait(30)
+            raise OSError("publication interrupted")
+        with patch("msplatform.storage.store.os.replace", side_effect=pause):
+            try:
+                store.publish_run(work, required_assets=(asset,), run_id=run)
+            except OSError as error:
+                if str(error) != "publication interrupted":
+                    raise
 
 
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
@@ -205,24 +228,26 @@ if($Failure){exit 7}
                 continuation_manifest=None, injected_source=source)
 
     def test_recovery_adapters_fail_closed_for_live_writer_missing_and_tampered_inputs(self) -> None:
-        for message in ("active native binding prevents run publication recovery",
-                        "run writer lock evidence is unavailable",
-                        "interrupted publication payload is missing or modified"):
+        messages = ("active native binding prevents run publication recovery",
+                    "run writer lock evidence is unavailable",
+                    "interrupted publication payload is missing or modified",
+                    "native writer is still active", "native Store stage run identity is unavailable",
+                    "guarded file SHA-256 does not match")
+        for message in messages:
             with self.subTest(message=message), patch.object(
-                    ArtifactStore, "recover_run_publication", side_effect=ValueError(message)) as recover:
+                    native_functional, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     native_functional.recover_native_publication(
                         artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with("store-run")
-        for message in ("native writer is still active", "native Store stage run identity is unavailable",
-                        "guarded file SHA-256 does not match"):
-            with self.subTest(message=message), patch(
-                    "msplatform.workflows.ion_processor.native_functional.recover_managed_native_store_stage",
-                    side_effect=ValueError(message)) as recover:
+                recover.assert_called_once_with(None, artifact_store=self.store,
+                    store_run_id="store-run", project="ion_processor", modes={native_functional.MODE})
+            with self.subTest(message=message), patch.object(
+                    native_functional, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     native_functional.recover_native_stage(artifact_store=self.store,
                         native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.store, "native-stage", context=self.context)
+                recover.assert_called_once_with(self.context, artifact_store=self.store,
+                    stage_asset_id="native-stage", project="ion_processor", modes={native_functional.MODE})
         for function, options in ((native_functional.recover_native_publication,
                                    dict(artifact_store=self.store, store_run_id="")),
                                   (native_functional.recover_native_stage,

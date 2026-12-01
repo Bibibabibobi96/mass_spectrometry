@@ -14,7 +14,7 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import (
     current_managed_native_store,
-    recover_managed_native_store_stage,
+    recover_store_stage,
     run_managed_stage,
     standalone_native_store,
 )
@@ -410,16 +410,19 @@ def recover_oa_mr_stage(*, artifact_store: Any, native_stage_asset_id: str,
     """Recover exactly one terminal OA–MR Store stage without invoking science."""
     if not isinstance(native_stage_asset_id, str) or not native_stage_asset_id.strip():
         raise ValueError("OA–MR recovery requires an exact native stage asset ID")
-    recovered = recover_managed_native_store_stage(artifact_store, native_stage_asset_id, context=context)
+    result = recover_store_stage(context, artifact_store=artifact_store,
+        stage_asset_id=native_stage_asset_id, project="instrument_assembly", modes={MODE})
     return dict(role="oa_mr_native_stage_recovery", native_stage_asset_id=native_stage_asset_id,
-                recovered=recovered)
+                recovered=result["stage_recovered"])
 
 
 def recover_oa_mr_publication(*, artifact_store: Any, store_run_id: str) -> dict[str, Any]:
     """Replay exactly one stopped OA–MR Store parent publication."""
     if not isinstance(store_run_id, str) or not store_run_id.strip():
         raise ValueError("OA–MR publication recovery requires an exact Store run ID")
-    recovered = artifact_store.recover_run_publication(store_run_id)
+    result = recover_store_stage(None, artifact_store=artifact_store,
+        store_run_id=store_run_id, project="instrument_assembly", modes={MODE})
+    recovered = result["run_recovered"]
     return dict(role="oa_mr_store_publication_recovery", store_run_id=store_run_id,
                 recovered=recovered, run_path=str(artifact_store.inspect_run(store_run_id)))
 

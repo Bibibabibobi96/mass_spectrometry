@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.owner import recover_managed_native_store_stage, run_managed_stage, standalone_native_store
+from msplatform.execution.owner import recover_store_stage, run_managed_stage, standalone_native_store
 from msplatform.execution.retention import classify_file
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import guarded_file_identity
@@ -227,25 +227,19 @@ def recover_paired_pulse_stage(*, artifact_store: Any, native_stage_asset_id: st
     """Recover exactly one stopped paired-pulse stage without invoking science."""
     if not isinstance(native_stage_asset_id, str) or not native_stage_asset_id.strip():
         raise ValueError("Paired pulse recovery requires an exact native stage asset ID")
-    stage = artifact_store.asset_status(native_stage_asset_id)
-    runs = Path(stage["path"]) / "runs"
-    candidates = list(runs.iterdir()) if runs.is_dir() else []
-    if len(candidates) != 1 or not candidates[0].is_dir():
-        raise ValueError("Paired pulse stage recovery requires one terminal run")
-    manifest = _read(candidates[0] / "run_manifest.json")
-    if (manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != "instrument_assembly"
-            or manifest.get("mode") != MODE or manifest.get("run_id") != candidates[0].name):
-        raise ValueError("Recovery stage is not a paired pulse run")
-    recovered = recover_managed_native_store_stage(artifact_store, native_stage_asset_id, context=context)
+    result = recover_store_stage(context, artifact_store=artifact_store,
+        stage_asset_id=native_stage_asset_id, project="instrument_assembly", modes={MODE})
     return dict(role="paired_pulse_native_stage_recovery", native_stage_asset_id=native_stage_asset_id,
-                recovered=recovered, stage=artifact_store.asset_status(native_stage_asset_id))
+                recovered=result["stage_recovered"], stage=result["stage"])
 
 
 def recover_paired_pulse_publication(*, artifact_store: Any, store_run_id: str) -> dict[str, Any]:
     """Replay exactly one stopped paired-pulse Store parent publication."""
     if not isinstance(store_run_id, str) or not store_run_id.strip():
         raise ValueError("Paired pulse publication recovery requires an exact Store run ID")
-    recovered = artifact_store.recover_run_publication(store_run_id)
+    result = recover_store_stage(None, artifact_store=artifact_store,
+        store_run_id=store_run_id, project="instrument_assembly", modes={MODE})
+    recovered = result["run_recovered"]
     return dict(role="paired_pulse_store_publication_recovery", store_run_id=store_run_id,
                 recovered=recovered, run_path=str(artifact_store.inspect_run(store_run_id)))
 

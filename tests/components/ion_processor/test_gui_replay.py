@@ -80,23 +80,25 @@ class GuiReplayEntrypointTests(unittest.TestCase):
         self.assertNotIn('"finalize-replay"', functional)
 
     def test_recovery_adapters_preserve_common_fail_closed_behavior(self) -> None:
-        for message in ("active native binding prevents run publication recovery",
-                        "run writer lock evidence is unavailable",
-                        "interrupted publication payload is missing or modified"):
+        messages = ("active native binding prevents run publication recovery",
+                    "run writer lock evidence is unavailable",
+                    "interrupted publication payload is missing or modified",
+                    "native writer is still active", "native Store stage run identity is unavailable",
+                    "guarded file SHA-256 does not match")
+        for message in messages:
             with self.subTest(message=message), patch.object(
-                    ArtifactStore, "recover_run_publication", side_effect=ValueError(message)) as recover:
+                    gui_replay, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     gui_replay.recover_gui_publication(artifact_store=self.store, store_run_id="store-run")
-                recover.assert_called_once_with("store-run")
-        for message in ("native writer is still active", "native Store stage run identity is unavailable",
-                        "guarded file SHA-256 does not match"):
+                recover.assert_called_once_with(None, artifact_store=self.store,
+                    store_run_id="store-run", project=gui_replay.PROJECT, modes={gui_replay.MODE})
             with self.subTest(message=message), patch.object(
-                    gui_replay, "recover_managed_native_store_stage",
-                    side_effect=ValueError(message)) as recover:
+                    gui_replay, "recover_store_stage", side_effect=ValueError(message)) as recover:
                 with self.assertRaisesRegex(ValueError, message):
                     gui_replay.recover_gui_stage(artifact_store=self.store,
                         native_stage_asset_id="native-stage", context=self.context)
-                recover.assert_called_once_with(self.store, "native-stage", context=self.context)
+                recover.assert_called_once_with(self.context, artifact_store=self.store,
+                    stage_asset_id="native-stage", project=gui_replay.PROJECT, modes={gui_replay.MODE})
         for function, options in ((gui_replay.recover_gui_publication,
                                    dict(artifact_store=self.store, store_run_id="")),
                                   (gui_replay.recover_gui_stage,
