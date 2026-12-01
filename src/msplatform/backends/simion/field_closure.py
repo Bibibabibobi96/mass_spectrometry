@@ -149,7 +149,7 @@ def load_reflectron_response_records(reference: Mapping | OpenedArtifact, *,
 
     Response IDs are the native electrode numbers and their order is contiguous
     from one. Every selected file is revalidated before its record is returned.
-    Older bundles without this basis remain usable for detached-carrier tracking,
+    Older bundles without this basis remain usable for detached-carrier tracing,
     but are rejected here rather than treated as an incomplete fitting basis.
     """
     source = reference if isinstance(reference, OpenedArtifact) else open_artifact(reference, expected_kind='field_bundle')

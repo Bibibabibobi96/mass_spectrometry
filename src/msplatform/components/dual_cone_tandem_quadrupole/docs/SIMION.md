@@ -12,7 +12,7 @@
 当前数值合同和 GEM 使用 fractional 表面增强，`.pa-surf` 与原始场族保护继续保持。
 `msplatform.workflows.dual_cone_transport.run_gas_assisted_transport` 已实现 fresh 管理链；
 `msplatform.workflows.dual_cone_stages` 提供 `build_geometry`、`prepare_model`、`solve_fields` 和
-`track_fields` 的软件实现。它们组合现有公共 owner，不复制已发布场族、不隐藏重求场，也不通过
+`trace_from_saved_fields` 的软件实现。它们组合现有公共 owner，不复制已发布场族、不隐藏重求场，也不通过
 无表面增强或假粒子绕过约束。已退役的四个旧 wrapper 和旧执行 profile 不恢复。
 
 软件实现与成功原生验收分开：当前 fresh 的首次原生尝试停在 raw checker，修正后的一次停在 IOB

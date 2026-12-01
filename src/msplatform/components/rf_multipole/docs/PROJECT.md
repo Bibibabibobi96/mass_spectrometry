@@ -1178,7 +1178,7 @@ unchanged. This migration provides no new native or scientific qualification.
 
 ## Independent RF tracing
 
-The installed public `track` planner/action now dispatches a producer-owned RF fractional
+The installed public `trace_particles()` planner/action now dispatches a producer-owned RF fractional
 FieldBundle without a TOF, pulse, response-slot placeholder, Refine or published-family copy.
 Selected and original producer references use the existing source protection, immutable input
 handles, RunSession, fixed ordinal units, shared dispatcher, whole-unit recovery and trajectory

@@ -648,15 +648,15 @@ def model_geometry(model: CompiledPreparedModel, *, downstream_drive: bool = Fal
     """Restore the typed geometry view from the verified portable JSON snapshot."""
     document = require_prepared_model(model)
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_ip_mr_complete_geometry':
-        raise ValueError('IP–MR continuous tracking is not supported')
+        raise ValueError('IP–MR continuous tracing is not supported')
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_oa_mr_complete_geometry':
-        raise ValueError('OA–MR continuous tracking is not supported')
+        raise ValueError('OA–MR continuous tracing is not supported')
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_rf_ip_geometry':
-        raise ValueError('RF–IP continuous tracking is not supported')
+        raise ValueError('RF–IP continuous tracing is not supported')
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_independent_rf_geometry':
-        raise ValueError('independent RF fields/tracking require a separately validated fractional field protocol')
+        raise ValueError('independent RF fields/tracing require a separately validated fractional field protocol')
     if downstream_drive and document['geometry']['frontend_geometry'].get('role') == 'simion_independent_oa_geometry':
-        raise ValueError('independent OA fields/tracking require a separately validated field protocol')
+        raise ValueError('independent OA fields/tracing require a separately validated field protocol')
     values = document['downstream_geometry' if downstream_drive else 'geometry']
     values['downstream_specs'] = tuple(values['downstream_specs'])
     return CompiledSimionGeometry(**values)

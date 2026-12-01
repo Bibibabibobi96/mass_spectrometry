@@ -27,7 +27,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def _exercise_independent_stages(self, *, placed=False, targeted=False):
         from tests.contracts.test_execution_runtime import NormalOwnerTests
-        from msplatform.workflows.dual_cone_stages import build_geometry, prepare_model, solve_fields, track_fields
+        from msplatform.workflows.dual_cone_stages import build_geometry, prepare_model, solve_fields, trace_from_saved_fields
         if targeted:
             from msplatform.workflows.dual_cone_stages import plan_to, run_to
 
@@ -51,7 +51,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     available["fields"] = prior
                 return run_target(plan_to(target="fields", request={"fields": arguments}, available=available), context=context)
 
-            def track_fields(reference, **arguments):
+            def trace_from_saved_fields(reference, **arguments):
                 context = arguments.pop("context")
                 arguments.pop("artifact_store", None)
                 return run_target(plan_to(target="trajectory", request={"trajectory": arguments},
@@ -286,7 +286,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             }
             original_records = {path: file_record(path, "required_evidence") for path in original_family_paths}
             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
-                trajectory = track_fields(
+                trajectory = trace_from_saved_fields(
                     reused,
                     gas_field_reference=gas_reference,
                     source_spec_path=ROOT
@@ -375,7 +375,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
             numerics_path = root / "changed_numerics.json"
             numerics_path.write_text(json.dumps(changed_numerics))
             with patch("msplatform.execution.run_session.run_observed_process", side_effect=observed):
-                changed_trajectory = track_fields(
+                changed_trajectory = trace_from_saved_fields(
                     reused,
                     gas_field_reference=gas_reference,
                     source_spec_path=source_path,
@@ -452,7 +452,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
         return fixture["reference"]
 
     def test_public_saved_fly_rejects_missing_unknown_and_tampered_sources_before_owner(self):
-        from msplatform.workflows.dual_cone_stages import track_fields
+        from msplatform.workflows.dual_cone_stages import trace_from_saved_fields
         from tests.contracts.test_dual_cone_stages import fields_fixture
 
         for scenario in ("missing", "unknown_writer", "tampered"):
@@ -468,7 +468,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                 with patch("msplatform.execution.owner.run_managed_stage") as owner:
                     expected_error = AssertionError if scenario == "tampered" else ValueError
                     with self.assertRaises(expected_error):
-                        track_fields(
+                        trace_from_saved_fields(
                             reference,
                             gas_field_reference=None,
                             source_spec_path=root / "absent-source.json",

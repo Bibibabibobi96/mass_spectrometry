@@ -1,4 +1,4 @@
-"""Admit explicit linear scalar samples for a registered Assembly; no tracking."""
+"""Admit explicit linear scalar samples for a registered Assembly; no tracing."""
 
 from __future__ import annotations
 import copy

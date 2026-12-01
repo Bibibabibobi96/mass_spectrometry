@@ -38,7 +38,7 @@ def plan_transport_operations(*, resolved: Mapping, numerics: Mapping, science: 
 
     Preparation and analysis are pure in-process responsibilities, not fabricated
     process receipts. Geometry/surface audit is performed by the geometry builder;
-    field readback and tracking-model reopen have separate native processes.
+    field readback and tracing-model reopen have separate native processes.
     """
     gem = render_gem(dict(resolved), dict(numerics))
     refinement = transport_refinement(numerics)
@@ -208,7 +208,7 @@ def refine_transport_fields(session, *, refiner, raw, refinement, limits, allow_
     return responses
 
 
-def track_transport(
+def trace_transport(
     session,
     *,
     workbench,
@@ -232,11 +232,11 @@ def track_transport(
 
     workbench = Path(workbench)
     if not session.canonical_path(workbench).is_relative_to(session.artifact_run_dir):
-        raise ValueError("fresh tracking refuses an external/published workbench")
+        raise ValueError("fresh tracing refuses an external/published workbench")
     if not workbench.is_file():
-        raise ValueError("tracking requires its verified saved workbench")
+        raise ValueError("tracing requires its verified saved workbench")
     if not immutable_input_records:
-        raise ValueError("tracking requires its original audited native input identities")
+        raise ValueError("tracing requires its original audited native input identities")
     args = [
         "--nogui",
         "--noprompt",
@@ -756,7 +756,7 @@ def _fly_and_collect_transport(
     import csv
     with (prepared / "input/cylindrical_particle_source.csv").open(encoding="utf-8", newline="") as stream:
         source_particle_ids = [int(row["particle_id"]) for row in csv.DictReader(stream)]
-    metrics, _transmitted = track_transport(
+    metrics, _transmitted = trace_transport(
         session,
         workbench=iob,
         fly2=iob.with_suffix(".fly2"),

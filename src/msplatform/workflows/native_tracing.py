@@ -230,7 +230,7 @@ def _run_sds_stages(recipe, instrument, inputs, gas, *, store, stack, context, c
                 "species": recipe["species"], "clock": study["release"]["clock"]}
     clock = {"basis": "experiment_relative", "unit": "s", **study["release"]["clock"]}
     trajectory, _ = stage("trace", identity,
-        lambda: dual_cone_stages.track_fields(field, gas_field_reference=gas.reference,
+        lambda: dual_cone_stages.trace_from_saved_fields(field, gas_field_reference=gas.reference,
             source_spec_path=inputs["source_path"], numerics_path=inputs["numerics_path"],
             collision_science=plan["collision_science"], interface_path=inputs["interface_path"],
             collision_sds_dir=inputs["sds_dir"], context=context, placement=plan["placement"],

@@ -104,7 +104,7 @@ class SdsOptionsTests(unittest.TestCase):
                     patch("msplatform.backends.simion.dual_cone_stages.build_geometry", return_value=values[0]), \
                     patch("msplatform.backends.simion.dual_cone_stages.prepare_model", return_value=values[1]), \
                     patch("msplatform.backends.simion.dual_cone_stages.solve_fields", return_value=values[2]), \
-                    patch("msplatform.backends.simion.dual_cone_stages.track_fields", return_value=values[3]) as track:
+                    patch("msplatform.backends.simion.dual_cone_stages.trace_from_saved_fields", return_value=values[3]) as track:
                 result, receipts = _run_sds_stages(recipe, _assembly(recipe), inputs, gas, store=None, stack=None,
                     context=context, claims=[], calls=[], account=lambda _: None, invoke=lambda action: action(),
                     implementation={"scope": "inert fixture"}, clock_authority_reference={})

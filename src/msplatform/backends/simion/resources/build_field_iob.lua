@@ -1,4 +1,4 @@
--- Source-free solved workbench transport; no tracking Program or particle source.
+-- Source-free solved workbench transport; no tracing Program or particle source.
 local source=debug.getinfo(1,'S').source:sub(2):gsub('\\','/')
 local directory=assert(source:match('^(.*)/'))
 local native_path=assert(loadfile(assert(arg[3],'native path resource required')))()

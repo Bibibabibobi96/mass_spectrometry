@@ -121,7 +121,7 @@ def merge_mass_scan(results: Sequence[TraceResult]) -> TraceResult:
 
 
 def analyze_mass_scan(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Report cohort detection and analysis admission independently of tracking."""
+    """Report cohort detection and analysis admission independently of tracing."""
     lineage = {row.get('lineage_status') for row in data['initial_states']}
     if lineage not in ({'primary_birth'}, {'unavailable_initial_snapshot'}):
         raise ValueError('analysis requires one supported initial lineage contract')

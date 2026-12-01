@@ -285,27 +285,27 @@ def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_roo
             held = set()
             def hold_records(records):
                 if not isinstance(records, (list, tuple)) or not records:
-                    raise ValueError('explicit tracking records are required')
+                    raise ValueError('explicit tracing records are required')
                 for record in records:
                     input_count = sum(row == record for row in sealed.get('inputs', {}).values())
                     output_count = sum(row == record for row in sealed.get('outputs', []))
                     if (input_count, output_count) not in {(1, 0), (0, 1), (1, 1)}:
-                        raise ValueError('tracking record must be bound once or shared by one input and one output')
-                    value = validate_file_record(record, 'tracking predecessor evidence')
+                        raise ValueError('tracing record must be bound once or shared by one input and one output')
+                    value = validate_file_record(record, 'tracing predecessor evidence')
                     path = record_path(value, base_dir=run_root).resolve(strict=True)
                     if not path.is_relative_to(run_root):
-                        raise ValueError('tracking predecessor external input requires its own source guard')
+                        raise ValueError('tracing predecessor external input requires its own source guard')
                     identity = (value['bytes'], value['sha256'].upper(), value.get('retention_role'))
                     for candidate in bound:
                         if not isinstance(candidate, Mapping) or not isinstance(candidate.get('path'), str):
                             continue
                         if record_path({'path': candidate['path']}, base_dir=run_root) != path:
                             continue
-                        candidate = validate_file_record(candidate, 'tracking predecessor evidence')
+                        candidate = validate_file_record(candidate, 'tracing predecessor evidence')
                         candidate_identity = (candidate['bytes'], candidate['sha256'].upper(),
                                               candidate.get('retention_role'))
                         if candidate_identity != identity:
-                            raise ValueError('tracking record path has conflicting file identity')
+                            raise ValueError('tracing record path has conflicting file identity')
                     if path not in held:
                         stack.enter_context(guarded_file_identity(path, expected_bytes=value['bytes'],
                                                                    expected_sha256=value['sha256']))

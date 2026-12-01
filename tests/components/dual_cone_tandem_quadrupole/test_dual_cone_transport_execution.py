@@ -230,7 +230,7 @@ dofile(%s)
 
 class TracingBoundaryTests(unittest.TestCase):
     def test_fly_requires_closed_writer_completion_and_full_census(self):
-        from msplatform.backends.simion.dual_cone_transport_execution import track_transport
+        from msplatform.backends.simion.dual_cone_transport_execution import trace_transport
         from tests.simion.test_analyze_terminal_plane import HEADER
 
         for scenario in ("valid", "unknown_writer", "missing_completion", "wrong_count", "missing_identity", "sparse_valid", "id_mismatch"):
@@ -282,19 +282,19 @@ class TracingBoundaryTests(unittest.TestCase):
                     **({"source_particle_ids": [7, 102] if scenario == "id_mismatch" else [7, 101]} if sparse else {}),
                 )
                 if scenario in {"valid", "sparse_valid"}:
-                    metrics, transmitted = track_transport(session, **arguments)
+                    metrics, transmitted = trace_transport(session, **arguments)
                     self.assertEqual(metrics["terminal_code_counts"], {"0": 1, "3": 1})
                     self.assertEqual(transmitted, [])
                 else:
                     with self.assertRaises(ValueError):
-                        track_transport(session, **arguments)
+                        trace_transport(session, **arguments)
                 self.assertEqual([name for name, _ in calls], ["fly"])
                 self.assertNotIn("refine", calls[0][1]["arguments"])
                 self.assertEqual(calls[0][1]["immutable_input_records"], arguments["immutable_input_records"])
                 self.assertEqual(calls[0][1]["environment"], {"DUAL_CONE_SIMION_RUN_CONFIG_LUA": str(root / "run.lua")})
 
     def test_declared_terminal_evidence_reconciles_sparse_final_states_fail_closed(self):
-        from msplatform.backends.simion.dual_cone_transport_execution import track_transport
+        from msplatform.backends.simion.dual_cone_transport_execution import trace_transport
         from tests.simion.test_analyze_terminal_plane import HEADER
 
         for scenario in ("valid", "missing", "mismatch", "nonfinite", "duplicate"):
@@ -330,7 +330,7 @@ class TracingBoundaryTests(unittest.TestCase):
                     numerics=request()["numerics"], source_count=2, source_particle_ids=[7, 101], limits={},
                     final_state=final, immutable_input_records=[file_record(iob, "required_evidence")], native_run="current-dual")
                 if scenario == "valid":
-                    metrics, transmitted = track_transport(session, **arguments)
+                    metrics, transmitted = trace_transport(session, **arguments)
                     self.assertEqual(metrics["terminal_code_counts"], {"1": 1, "3": 1})
                     self.assertEqual([row["ion_number"] for row in transmitted], ["7"])
                     evidence = metrics["terminal_evidence"]
@@ -340,16 +340,16 @@ class TracingBoundaryTests(unittest.TestCase):
                                         for row in evidence["particle_evidence"]))
                 else:
                     with self.assertRaises(ValueError):
-                        track_transport(session, **arguments)
+                        trace_transport(session, **arguments)
 
-    def test_track_refuses_an_external_published_workbench_before_launch(self):
-        from msplatform.backends.simion.dual_cone_transport_execution import track_transport
+    def test_trace_refuses_an_external_published_workbench_before_launch(self):
+        from msplatform.backends.simion.dual_cone_transport_execution import trace_transport
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             session = SimpleNamespace(artifact_run_dir=root / "run", canonical_path=lambda p: Path(p).resolve())
             with self.assertRaisesRegex(ValueError, "external/published"):
-                track_transport(
+                trace_transport(
                     session,
                     workbench=root / "published.iob",
                     fly2=None,

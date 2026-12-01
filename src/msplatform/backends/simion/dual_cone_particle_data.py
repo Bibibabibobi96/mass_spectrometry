@@ -79,7 +79,7 @@ def adapt_dual_cone_results(source_rows: Sequence[Mapping], final_rows: Sequence
         if code not in (0, 1, 2, 3):
             raise ValueError("unknown dual-cone program termination code")
         if code == 3:
-            raise ValueError("gas-field support was lost during native tracking")
+            raise ValueError("gas-field support was lost during native tracing")
         terminal.append(dict(particle_id=pid, species_id=species["species_id"], position_m=end_p,
             velocity_m_s=end_v, time_s=end_t, physical_outcome="unknown", stop_reason="time_limit" if code == 2 else "normal",
             component_id=None, electrode_id=None, surface_id=None, attribution_method="unavailable",

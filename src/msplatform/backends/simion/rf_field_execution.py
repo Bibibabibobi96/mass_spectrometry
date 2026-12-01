@@ -3,7 +3,7 @@
 RF/OA fractional families retain their original producer and must not be copied
 for native consumption after publication. Neutral static worlds instead publish
 voltage-bound standalone operating PAs; their producer families are not consumed
-by tracking or reuse.
+by tracing or reuse.
 """
 from __future__ import annotations
 

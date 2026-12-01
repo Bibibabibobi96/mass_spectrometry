@@ -23,7 +23,7 @@ def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
         from .native_tracing import run_loaded_recipe
     else:
         if tracing_execution is not None:
-            raise ValueError("tracking execution controls require a native SIMION recipe")
+            raise ValueError("tracing execution controls require a native SIMION recipe")
         from .reference_tracing import run_loaded_recipe
     return run_loaded_recipe(loaded, artifact_root=artifact_root,
         high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,

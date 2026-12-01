@@ -523,7 +523,7 @@ def plan_saved_fly_inputs(
     try:
         environment_author = json.loads(gas.data_path("environment").read_text(encoding="utf-8-sig"))
     except KeyError as error:
-        raise ValueError("tracking requires the current published gas environment authority") from error
+        raise ValueError("tracing requires the current published gas environment authority") from error
     conditions = resolve_dual_cone_conditions(environment_author, gas_geometry)
     model_science = {"schema_version": 2, "role": "dual_cone_simion_ion_transport_science", "gas": dict(collision_science)}
     collision_science = project_dual_cone_transport_science(model_science, conditions)["gas"]
@@ -547,12 +547,12 @@ def plan_saved_fly_inputs(
             source_spec, placement=pose.to_contract(), source_to_device=source_to_device)
         placement = pose.to_contract()
     if set(collision_sds_records) != set(SDS_FILES):
-        raise ValueError("tracking requires the exact official five-file SDS closure")
+        raise ValueError("tracing requires the exact official five-file SDS closure")
     for record in collision_sds_records.values():
         _record_identity(record)
     for name in ("maximum_time_us", "maximum_step_us", "sample_interval_us"):
         if _finite(numerics["trajectory"][name], name) <= 0:
-            raise ValueError("tracking trajectory limits must be positive")
+            raise ValueError("tracing trajectory limits must be positive")
     return dict(
         **_graph(["build_tracing_model", "verify_tracing_model", "fly"]),
         **({"placement": placement} if placement is not None else {}),
@@ -582,7 +582,7 @@ def plan_saved_field_fly(
     placement=None,
     source_to_device=None,
 ) -> dict:
-    """Saved-field tracking graph has no materialize/build-geometry/Refine path."""
+    """Saved-field tracing graph has no materialize/build-geometry/Refine path."""
     fields, producer = require_fields_product(fields_reference)
     model = json.loads(fields.data_path("compiled_model").read_text(encoding="utf-8-sig"))
     return dict(
@@ -774,7 +774,7 @@ def solve_fields(model_reference, *, numerics, context, reuse_fields_reference=N
     return require_fields_product(result)[0]
 
 
-def track_fields(
+def trace_from_saved_fields(
     fields_reference,
     *,
     gas_field_reference,
@@ -811,7 +811,7 @@ def track_fields(
     if canonical_result is not None:
         if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)
                 or not isinstance(expected_sds_records, Mapping) or set(expected_sds_records) != set(SDS_FILES)):
-            raise ValueError("canonical SDS tracking requires frozen gas and five SDS sources")
+            raise ValueError("canonical SDS tracing requires frozen gas and five SDS sources")
         for name in SDS_FILES:
             actual, expected = sds[name], expected_sds_records[name]
             if actual["bytes"] != expected["bytes"] or actual["sha256"].upper() != expected["sha256"].upper():

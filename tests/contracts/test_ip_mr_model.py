@@ -52,7 +52,7 @@ class IpMrModelTests(unittest.TestCase):
         self.assertEqual(detector['native_targets'][0]['domain'],'mrtof_detector')
         self.assertEqual(detector['voltage_v'],50.)
         self.assertEqual((self.compiled,self.drive),before)
-        with self.assertRaisesRegex(ValueError,'IP–MR continuous tracking is not supported'):
+        with self.assertRaisesRegex(ValueError,'IP–MR continuous tracing is not supported'):
             model_geometry(self.model(),downstream_drive=True)
 
     def test_rejects_missing_clock_policy_and_mutated_authorities(self):
@@ -136,7 +136,7 @@ class RfIpMrModelTests(unittest.TestCase):
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS)
-        with self.assertRaisesRegex(ValueError,'IP–MR tracking requires a published common-field binding'):
+        with self.assertRaisesRegex(ValueError,'IP–MR tracing requires a published common-field binding'):
             plan_tracing_execution(model,particles=None,clock_records=None,propagation=None,
                 observations=None,numerics=None)
 

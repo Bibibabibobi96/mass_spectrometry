@@ -18,7 +18,7 @@ def render_selected_ip_body(
     """Render all selected CSG in local mm with explicit scientific-to-native IDs.
 
     The caller owns pose, PA domain, collision-free IDs across components, field
-    solving and source tracking. No numerical domain or operating voltage is chosen.
+    solving and source tracing. No numerical domain or operating voltage is chosen.
     """
     if not isinstance(baseline, Mapping) or not isinstance(selected, Mapping):
         raise ValueError("selected IP design and baseline must be mappings")

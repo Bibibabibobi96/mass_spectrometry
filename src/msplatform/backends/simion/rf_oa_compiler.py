@@ -76,7 +76,7 @@ def _local_point(gu, pose, box, cells):
 
 
 def compile_rf_oa_geometry(assembly: Assembly, *, numerics: Mapping) -> CompiledSimionGeometry:
-    """Compile selected whole components; field coupling and tracking remain unproven."""
+    """Compile selected whole components; field coupling and tracing remain unproven."""
     if not isinstance(assembly, Assembly):
         raise ValueError("RF–OA geometry requires a canonical Assembly")
     fresh = Assembly(assembly.composition_plan, assembly.components)

@@ -60,7 +60,7 @@ class OaMrModelTests(unittest.TestCase):
             target = rows[name]['native_targets'][0]
             self.assertEqual(target['electrode_id'],self.compiled.frontend_geometry['electrode_bindings'][self.mr][name])
             self.assertEqual(target['domain'],self.mr+('_detector' if name=='detector' else '_analyzer'))
-        with self.assertRaisesRegex(ValueError,'tracking is not supported'):
+        with self.assertRaisesRegex(ValueError,'tracing is not supported'):
             model_geometry(self.compiled_model(), downstream_drive=True)
 
     def test_component_group_voltages_and_native_binding_remain_independent(self):

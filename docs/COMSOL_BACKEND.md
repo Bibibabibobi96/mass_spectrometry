@@ -265,7 +265,7 @@ Alternatively, pass `prepared_support=map_ref` to consume an explicit map.
 Publishing and consuming a map in one call are mutually exclusive.
 The derived product borrows the original raw pair and small provenance records,
 owns only its new outputs, and records a verified flattened original-producer
-reference. Managed derivation, reuse and the SFI/IP–MR field/tracking consumers
+reference. Managed derivation, reuse and the SFI/IP–MR field/`trace_particles()` consumers
 protect the necessary original owner as well as the selected product. This
 avoids copying a large raw field and does not make capacity protection transitive
 for unrelated product types. Failed derivations preserve owned partial evidence;

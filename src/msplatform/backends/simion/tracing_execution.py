@@ -1078,7 +1078,7 @@ def _execute_tracing_units(session, *, model, plan, design, stored_bank, fronten
             records['tracing_units'] = file_record(session.canonical_path(index_path),'required_evidence')
         except BaseException as secondary:
             if primary is None:raise
-            primary.add_note(f"Tracking unit completion preservation failed: {secondary!r}")
+            primary.add_note(f"Tracing unit completion preservation failed: {secondary!r}")
     if not all(row['complete'] for row in index['units']):
         raise ValueError('tracing units lack verified natural native completion')
     collection = collect_tracing_logs([Path(records[key]['path']) for key in stdout_keys],

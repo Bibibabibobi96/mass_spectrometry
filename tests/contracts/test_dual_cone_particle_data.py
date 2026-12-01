@@ -62,7 +62,7 @@ class DualConeParticleDataTests(unittest.TestCase):
                         writer.writeheader()
                         writer.writerows(rows)
                 return {"terminal_evidence": facts}, []
-            with patch("msplatform.backends.simion.dual_cone_transport_execution.track_transport", inert_track), \
+            with patch("msplatform.backends.simion.dual_cone_transport_execution.trace_transport", inert_track), \
                     patch("msplatform.execution.executable_identity.windows_binary_version", return_value="inert"):
                 result = _fly_and_collect_transport(session, prepared=prepared, records={"preparation_receipt": {}},
                     plan={"source_count": 1}, values=values, iob=root / "x.iob", native_guards=[], solver=root,

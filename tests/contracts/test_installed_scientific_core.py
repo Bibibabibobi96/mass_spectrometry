@@ -1585,7 +1585,7 @@ from msplatform.workflows import dual_cone_stages as dual_managed_api
 from msplatform.backends.simion import dual_cone_stage_execution as dual_managed_execution
 for module in (dual_managed_api,dual_managed_execution):
     assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
-for name in ('build_geometry','prepare_model','solve_fields','track_fields'):
+for name in ('build_geometry','prepare_model','solve_fields','trace_from_saved_fields'):
     assert callable(getattr(dual_managed_api,name))
 # Named target planning uses the same installed stages, without owner or tools.
 assert callable(dual_managed_api.plan_to) and callable(dual_managed_api.run_to)

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 
-from msplatform.backends.simion.dual_cone_transport_execution import track_transport
+from msplatform.backends.simion.dual_cone_transport_execution import trace_transport
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.processes import run_observed_process, ProcessExecutionError
 from msplatform.execution.resources import resource_path
@@ -128,11 +128,11 @@ print('status,Fly completed. 2 splats, 0.1 seconds',flush=True)
             )
             if tamper:
                 with self.assertRaises(ProcessExecutionError):
-                    track_transport(session, **args)
+                    trace_transport(session, **args)
                 self.assertFalse(attempts.exists())
                 self.assertFalse(final.exists())
             else:
-                metrics, _ = track_transport(session, **args)
+                metrics, _ = trace_transport(session, **args)
                 self.assertEqual(json.loads(attempts.read_text()), [True] * 6)
                 self.assertEqual(basis.read_bytes(), b"ORIGINAL_AUDITED_BASIS_NOT_PA")
                 self.assertEqual(config.read_bytes(), b"ORIGINAL_CONFIG")

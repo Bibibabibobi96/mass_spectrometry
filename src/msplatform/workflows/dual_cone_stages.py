@@ -7,7 +7,7 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.results.artifacts import OpenedArtifact
 
 from msplatform.backends.simion.dual_cone_stages import (
-    build_geometry, prepare_model, solve_fields, track_fields,
+    build_geometry, prepare_model, solve_fields, trace_from_saved_fields,
     plan_geometry_stage,
     plan_model_stage,
     require_geometry_product,
@@ -172,7 +172,7 @@ def _target_plan(*, target, request=None, available=None):
             if "trajectory" not in groups:
                 raise ValueError("trajectory requires explicit gas, source, numerics, interface and SDS inputs")
             arguments = groups["trajectory"]
-            _target_arguments(track_fields, arguments, reference=True)
+            _target_arguments(trace_from_saved_fields, arguments, reference=True)
             from msplatform.backends.simion.dual_cone_transport import SDS_FILES
             source = json.loads(Path(arguments["source_spec_path"]).read_text(encoding="utf-8-sig"))
             numerics = json.loads(Path(arguments["numerics_path"]).read_text(encoding="utf-8-sig"))
@@ -237,5 +237,5 @@ def run_to(plan: dict, *, context: ExecutionContext | None = None) -> OpenedArti
             products[stage] = solve_fields(products["model"], context=context,
                 reuse_fields_reference=products.get("fields"), **request[stage])
         else:
-            products[stage] = track_fields(products["fields"], context=context, **request[stage])
+            products[stage] = trace_from_saved_fields(products["fields"], context=context, **request[stage])
     return products[plan["target"]]
