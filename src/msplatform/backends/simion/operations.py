@@ -87,6 +87,7 @@ def _scalar_binding_sources(binding):
 def _native_store_scope(context, artifact_store, *, task_key, budget, sources=(), records=(), recovery=None):
     from contextlib import ExitStack, nullcontext
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    from msplatform.backends.simion.tracing_units import select_tracing_recovery_records
     from msplatform.execution.native_source_guard import guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
     from msplatform.io.file_identity import guarded_file_identity
@@ -107,7 +108,8 @@ def _native_store_scope(context, artifact_store, *, task_key, budget, sources=()
                 expected_sha256=record['sha256']))
         if recovery is not None:
             stack.enter_context(guard_tracing_recovery(store, recovery,
-                raw_root=context.workspace / 'artifacts', asset_ids=assets, source_guard=guard_simion_native_source))
+                raw_root=context.workspace / 'artifacts', asset_ids=assets, source_guard=guard_simion_native_source,
+                recovery_reader=select_tracing_recovery_records))
         scope = (standalone_native_store(store, task_key=task_key, budget=budget,
                     required_assets=tuple(sorted(assets))) if parent is None else nullcontext())
         with scope:

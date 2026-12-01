@@ -874,9 +874,10 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
             recovery_assets = set()
             from msplatform.execution.native_source_guard import guard_tracing_recovery
             from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+            from msplatform.backends.simion.tracing_units import select_tracing_recovery_records
             stack.enter_context(guard_tracing_recovery(store, recovery,
                 raw_root=context.workspace / "artifacts", asset_ids=recovery_assets,
-                source_guard=guard_simion_native_source))
+                source_guard=guard_simion_native_source, recovery_reader=select_tracing_recovery_records))
             required_assets.extend(sorted(recovery_assets))
         if "compensation_provenance.json" in recipe["resource_snapshots"]:
             compensation = _guard_compensation_sources(recipe, stack=stack, context=context, artifact_store=store,

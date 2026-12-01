@@ -10,7 +10,7 @@ from pathlib import Path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_tracing_recovery
 from msplatform.execution.owner import run_managed_stage
-from msplatform.backends.simion.tracing_units import inspect_tracing_recovery
+from msplatform.backends.simion.tracing_units import inspect_tracing_recovery,select_tracing_recovery_records
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support import tracing_recovery_store_fixture
 
@@ -44,10 +44,12 @@ class ReadyTracingGuardTests(unittest.TestCase):
             manifest=json.loads(Path(reference['path']).read_text(encoding='utf-8'))
             index=next(Path(row['path']) for row in manifest['outputs'] if Path(row['path']).name=='tracking_units.json')
             unit=json.loads(index.read_text(encoding='utf-8'))['units'][0]
-            with guard_tracing_recovery(store,reference,raw_root=context.workspace/'artifacts'):
+            with guard_tracing_recovery(store,reference,raw_root=context.workspace/'artifacts',
+                recovery_reader=select_tracing_recovery_records):
                 self.assertEqual(inspect_tracing_recovery(plan,reference)['reused_unit_keys'],['unit_0001'])
                 for path in (index,Path(unit['stdout_record']['path']),Path(unit['process_record']['path'])):
                     with self.assertRaises(PermissionError): path.unlink()
             Path(unit['stdout_record']['path']).unlink()
             with self.assertRaises((OSError,ValueError)):
-                with guard_tracing_recovery(store,reference,raw_root=context.workspace/'artifacts'): pass
+                with guard_tracing_recovery(store,reference,raw_root=context.workspace/'artifacts',
+                recovery_reader=select_tracing_recovery_records): pass

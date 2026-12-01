@@ -184,6 +184,44 @@ def _validate_completed_unit(row, plan, unit):
         cohort_scope='partition' if strict else 'complete')
 
 
+def _tracing_unit_index_record(manifest):
+    records = [*manifest.get('inputs', {}).values(), *manifest.get('outputs', [])]
+    indices = [row for row in records if isinstance(row, dict) and isinstance(row.get('path'), str)
+               and Path(row['path']).name == 'tracking_units.json' and Path(row['path']).parent.name == 'logs']
+    if len(indices) != 1:
+        raise ValueError('predecessor requires its unique manifest-bound tracking units output')
+    return indices[0]
+
+
+def _read_tracing_unit_index(index_record):
+    index = json.loads(Path(index_record['path']).read_text(encoding='utf-8-sig'))
+    if (not isinstance(index, dict) or type(index.get('schema_version')) is not int
+            or index['schema_version'] != 1 or index.get('role') != 'simion_tracking_units'
+            or not isinstance(index.get('units'), list)):
+        raise ValueError('tracking unit index must use the SIMION v1 recovery schema')
+    return index
+
+
+def select_tracing_recovery_records(manifest, *, hold_records=None):
+    """Select and optionally hold the closure declared by a SIMION v1 unit index."""
+    index_record = _tracing_unit_index_record(manifest)
+    if hold_records is not None:
+        hold_records([index_record])
+    index = _read_tracing_unit_index(index_record)
+    immutable = index.get('immutable_inputs')
+    if not isinstance(immutable, list) or not immutable:
+        raise ValueError('stopped predecessor lacks its explicit unit input closure')
+    needed = list(immutable)
+    for row in index['units']:
+        if not isinstance(row, dict) or type(row.get('complete')) is not bool:
+            raise ValueError('stopped predecessor has invalid unit completion facts')
+        if row['complete']:
+            needed.extend([row['stdout_record'], row['process_record']])
+    if hold_records is not None:
+        hold_records(needed)
+    return [index_record, *needed]
+
+
 def inspect_tracing_recovery(plan, recovery_reference):
     """Read only a directly bound terminal manifest; never search ancestors."""
     verify_record('tracking predecessor manifest',recovery_reference)
@@ -191,16 +229,13 @@ def inspect_tracing_recovery(plan, recovery_reference):
     if manifest_path.name != 'run_manifest.json':
         raise ValueError('tracking recovery requires the canonical run_manifest.json record')
     hashes, manifest = _whole_unit_artifact_hashes(manifest_path.parent)
-    candidates = [path for path in hashes if path.name=='tracking_units.json' and path.parent.name=='logs']
-    if len(candidates) != 1:
-        raise ValueError('predecessor requires its unique manifest-bound tracking units output')
-    path = candidates[0]
+    index_record = _tracing_unit_index_record(manifest)
+    index = _read_tracing_unit_index(index_record)
+    path = Path(index_record['path']).resolve()
     if hashlib.sha256(path.read_bytes()).hexdigest().upper() != hashes[path]:
         raise ValueError('tracking unit index hash differs')
-    index = json.loads(path.read_text(encoding='utf-8-sig'))
-    if (type(index.get('schema_version')) is not int or index['schema_version'] != 1
-            or index.get('role') != 'simion_tracking_units' or index.get('applicability_sha256') != tracing_applicability(plan)
-            or [row['key'] for row in index.get('units',[])] != [unit['key'] for unit in plan['units']]):
+    if (index.get('applicability_sha256') != tracing_applicability(plan)
+            or [row['key'] for row in index['units']] != [unit['key'] for unit in plan['units']]):
         raise ValueError('tracking predecessor scientific applicability or partition differs')
     immutable = index.get('immutable_inputs')
     if not isinstance(immutable,list) or not immutable:

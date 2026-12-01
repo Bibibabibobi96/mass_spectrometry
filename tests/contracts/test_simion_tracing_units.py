@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_simion_tracing_execution as base_fixture
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution,execute_tracing
-from msplatform.backends.simion.tracing_units import partition_tracing_units,slice_tracing_plan,inspect_tracing_recovery,require_tracing_executable_identity
+from msplatform.backends.simion.tracing_units import partition_tracing_units,slice_tracing_plan,inspect_tracing_recovery,require_tracing_executable_identity,select_tracing_recovery_records
 from msplatform.execution import owner
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.context import ExecutionContext
@@ -52,6 +52,38 @@ else:
 
 
 class TracingUnitPlanTests(unittest.TestCase):
+    def test_recovery_record_selector_is_exactly_simion_v1(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'input.json').write_text('{}', encoding='utf-8')
+            (root / 'stdout.log').write_text('complete', encoding='utf-8')
+            (root / 'process.json').write_text('{}', encoding='utf-8')
+            immutable = file_record(root / 'input.json', 'required_evidence')
+            stdout = file_record(root / 'stdout.log', 'required_evidence')
+            process = file_record(root / 'process.json', 'required_evidence')
+            index_path = root / 'logs/tracking_units.json'
+            index_path.parent.mkdir()
+            index = {'schema_version': 1, 'role': 'simion_tracking_units',
+                     'immutable_inputs': [immutable], 'units': [{'key': 'unit_0001', 'complete': True,
+                     'stdout_record': stdout, 'process_record': process}]}
+            index_path.write_text(json.dumps(index), encoding='utf-8')
+            index_record = file_record(index_path, 'required_evidence')
+            self.assertEqual(select_tracing_recovery_records({'outputs': [index_record]}),
+                             [index_record, immutable, stdout, process])
+            from msplatform.backends.simion import tracing_units
+            held = []
+            original_read = tracing_units._read_tracing_unit_index
+            def read_after_hold(record):
+                self.assertEqual(held, [index_record])
+                return original_read(record)
+            with patch.object(tracing_units, '_read_tracing_unit_index', side_effect=read_after_hold):
+                select_tracing_recovery_records({'outputs': [index_record]}, hold_records=held.extend)
+            self.assertEqual(held, [index_record, immutable, stdout, process])
+            index['schema_version'] = 2
+            index_path.write_text(json.dumps(index), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'SIMION v1 recovery schema'):
+                select_tracing_recovery_records({'outputs': [index_record]})
+
     def test_all_consumers_bind_shared_terminal_collection(self):
         from msplatform.backends.simion.tracing_units import tracing_applicability
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
@@ -93,7 +125,8 @@ class TracingUnitPlanTests(unittest.TestCase):
                        'units':[{'key':unit['key']} for unit in plan['units']]}
                 index_path.write_text(json.dumps(index),encoding='utf-8')
                 hashes={index_path.resolve():hashlib.sha256(index_path.read_bytes()).hexdigest().upper()}
-                with patch.object(tracing_units,'_whole_unit_artifact_hashes',return_value=(hashes,{})):
+                with patch.object(tracing_units,'_whole_unit_artifact_hashes',
+                                  return_value=(hashes,{'outputs':[file_record(index_path)]})):
                     with self.assertRaisesRegex(ValueError,'lacks its frozen execution input closure'):
                         tracing_units.inspect_tracing_recovery(plan,file_record(manifest))
                     generic.write_bytes(b'fixture-composer-b')

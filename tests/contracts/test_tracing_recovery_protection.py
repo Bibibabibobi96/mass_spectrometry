@@ -8,10 +8,18 @@ from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from msplatform.backends.simion.tracing_units import inspect_tracing_recovery
+from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, select_tracing_recovery_records
 from msplatform.execution.native_source_guard import guard_tracing_recovery
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.tracing_recovery_store_fixture import create_stopped_tracing
+
+
+class TracingRecoveryBoundaryTests(unittest.TestCase):
+    def test_common_guard_has_no_simion_history_schema_knowledge(self):
+        source = Path(guard_tracing_recovery.__code__.co_filename).read_text(encoding="utf-8")
+        for private_term in ("tracking_units.json", "simion_tracking_units", "immutable_inputs",
+                             "stdout_record", "process_record"):
+            self.assertNotIn(private_term, source)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows file identity guard is required")
@@ -29,7 +37,11 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
             for status in ("failed", "interrupted"):
                 with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
                     store, manifest, context = create_stopped_tracing(Path(directory), plan, status=status)
-                    with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=set()):
+                    with self.assertRaisesRegex(ValueError, "explicit backend reader"):
+                        with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts"):
+                            pass
+                    with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=set(),
+                                           recovery_reader=select_tracing_recovery_records):
                         admitted = inspect_tracing_recovery(plan, manifest)
                         self.assertEqual(admitted["reused_unit_keys"], ["unit_0001"])
                         index = Path(admitted["index_path"])
@@ -37,7 +49,8 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                             index.unlink()
                     index.unlink()
                     with self.assertRaises((ValueError, OSError)):
-                        with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=set()):
+                        with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=set(),
+                                           recovery_reader=select_tracing_recovery_records):
                             pass
 
     def test_shared_input_output_identity_is_consistent_and_existing(self):
@@ -70,7 +83,8 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
             shared = document["inputs"]["inert_payload"]
             self.assertEqual(document["outputs"].count(shared), 1)
             assets = set()
-            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=assets):
+            with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts", asset_ids=assets,
+                                        recovery_reader=select_tracing_recovery_records):
                 admitted = inspect_tracing_recovery(plan, manifest)
                 self.assertEqual(admitted["reused_unit_keys"], ["unit_0001"])
                 with self.assertRaises(PermissionError):
@@ -79,7 +93,7 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
 
             selected_guard = Mock(return_value=nullcontext())
             with guard_tracing_recovery(store, manifest, raw_root=context.workspace / "artifacts",
-                                        source_guard=selected_guard):
+                                        source_guard=selected_guard, recovery_reader=select_tracing_recovery_records):
                 pass
             selected_guard.assert_called_once()
             self.assertEqual(selected_guard.call_args.args[0], {"manifest": manifest, "product_id": "trajectory"})
@@ -91,7 +105,8 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                 with patch("msplatform.execution.native_source_guard.guard_native_source",
                            return_value=nullcontext()), self.assertRaisesRegex(error, match):
                     with guard_tracing_recovery(store, file_record(alternate),
-                                                 raw_root=context.workspace / "artifacts"):
+                                                 raw_root=context.workspace / "artifacts",
+                                                 recovery_reader=select_tracing_recovery_records):
                         pass
 
             for field, changed in (("bytes", shared["bytes"] + 1), ("sha256", "0" * 64),

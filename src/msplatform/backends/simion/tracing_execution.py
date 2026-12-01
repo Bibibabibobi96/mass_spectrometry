@@ -1473,8 +1473,10 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         if scope is not None:
             from msplatform.execution.native_source_guard import guard_tracing_recovery
             from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+            from .tracing_units import select_tracing_recovery_records
             scope['lifetime'].enter_context(guard_tracing_recovery(scope['store'], recovery_reference,
-                raw_root=session.context.workspace/'artifacts', source_guard=guard_simion_native_source))
+                raw_root=session.context.workspace/'artifacts', source_guard=guard_simion_native_source,
+                recovery_reader=select_tracing_recovery_records))
         recovery,replay = prepare_tracing_recovery(plan,recovery_reference,output_dir=session.result_dir/'recovery')
         if scope is None:
             _protected_source(session,recovery_reference,required_paths=[recovery['index_path'],

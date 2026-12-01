@@ -268,7 +268,7 @@ def guard_failed_store_evidence(store, manifest_record: Mapping[str, Any], selec
 
 @contextmanager
 def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_root: Path,
-                            asset_ids: set[str] | None = None, source_guard=None):
+                            asset_ids: set[str] | None = None, source_guard=None, recovery_reader=None):
     """Hold a complete trajectory or exact stopped-unit inputs for recovery."""
     manifest = json.loads(Path(manifest_record['path']).read_text(encoding='utf-8-sig'))
     with ExitStack() as stack:
@@ -310,23 +310,9 @@ def guard_tracing_recovery(store, manifest_record: Mapping[str, Any], *, raw_roo
                         stack.enter_context(guarded_file_identity(path, expected_bytes=value['bytes'],
                                                                    expected_sha256=value['sha256']))
                         held.add(path)
-        records = [*sealed.get('inputs', {}).values(), *sealed.get('outputs', [])]
-        indices = [row for row in records if isinstance(row, dict) and isinstance(row.get('path'), str)
-                   and Path(row['path']).name == 'tracking_units.json' and Path(row['path']).parent.name == 'logs']
-        if len(indices) != 1:
-            raise ValueError('stopped predecessor requires one manifest-bound tracking unit index')
-        hold_records(indices)
-        index = json.loads(Path(indices[0]['path']).read_text(encoding='utf-8-sig'))
-        immutable, units = index.get('immutable_inputs'), index.get('units')
-        if not isinstance(immutable, list) or not immutable or not isinstance(units, list):
-            raise ValueError('stopped predecessor lacks its explicit unit input closure')
-        needed = list(immutable)
-        for row in units:
-            if not isinstance(row, dict) or type(row.get('complete')) is not bool:
-                raise ValueError('stopped predecessor has invalid unit completion facts')
-            if row['complete']:
-                needed.extend([row['stdout_record'], row['process_record']])
-        hold_records(needed)
+        if recovery_reader is None:
+            raise ValueError('tracing recovery requires an explicit backend reader')
+        recovery_reader(sealed, hold_records=hold_records)
         yield
 
 
