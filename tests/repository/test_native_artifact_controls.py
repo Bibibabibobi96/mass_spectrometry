@@ -724,36 +724,6 @@ class NativeArtifactControlsTests(unittest.TestCase):
                 self.assertEqual(self.store.collect(100)["released_bytes"], 0)
             self.assertEqual(self.store.collect(100)["released_bytes"], 5)
 
-    def test_field_member_passes_precise_sources_to_process_owner(self) -> None:
-        from types import SimpleNamespace
-        from unittest.mock import MagicMock
-        from msplatform.backends.simion.field_worker import run_member
-        from msplatform.io.manifest_records import file_record
-        inputs, results, logs = (self.root / name for name in ("inputs", "results", "logs"))
-        for directory in (inputs, results, logs):
-            directory.mkdir()
-        raw, parent, lua = (self.root / name for name in ("raw.pa#", "parent.pa", "builder.lua"))
-        for path in (raw, parent, lua):
-            path.write_bytes(path.name.encode())
-        ctx = SimpleNamespace(workspace=self.root, python_executable=Path(sys.executable),
-            powershell_executable=Path(shutil.which("pwsh") or sys.executable), host_state_path=self.host,
-            policy_path=self.host, execution_root=self.root, tools={})
-        session = SimpleNamespace(expected_operation_ids=("member",), input_dir=inputs, result_dir=results,
-            log_dir=logs, artifact_run_dir=self.root, run_config=self.root / "run_config.json",
-            capacity_session={"lease_id": "lease", "owner": "owner"}, context=ctx,
-            declare_file=lambda path, _role: path, canonical_path=lambda path: Path(path), add_input=MagicMock())
-        captured = {}
-        def run_process(_operation, **kwargs):
-            captured.update(kwargs)
-            request = file_record(inputs / "member.json", "required_evidence")
-            (results / "member.json").write_text(json.dumps({"status": "success", "request": request}), encoding="utf-8")
-        session.run_process = run_process
-        run_member(session, operation_id="member", limits={}, parameters={"cache_root": self.root / "cache",
-            "resources": {"operating_builder": lua}, "raw_geometry_record": file_record(raw, "solver_native_binary"),
-            "published_parent": {"record": file_record(parent, "solver_native_binary")}})
-        paths = {Path(record["path"]) for record in captured["immutable_input_records"]}
-        self.assertEqual(paths, {raw, parent, lua, inputs / "member.json"})
-
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows PowerShell required")
     def test_os_launch_failure_reconciles_without_releasing_live_outer_controls(self) -> None:
         from msplatform.execution.context import ExecutionContext

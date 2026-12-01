@@ -164,6 +164,7 @@ class StoreFieldWorkerTests(unittest.TestCase):
                 host_state_path=root/'host.sqlite3', policy_path=resource_path('host_resource_policy.json'))
             store = ArtifactStore(root/'store')
             reports = []
+            transport_sources = {}
             def action(session):
                 base = dict(field_plan=plan, member_id='carrier_off', tool_identity=tool,
                     raw_geometry_record=file_record(raw, 'solver_native_binary'), resources=resources)
@@ -176,6 +177,7 @@ class StoreFieldWorkerTests(unittest.TestCase):
                             retention_preserve_paths=[], manifest_extra_fields={})
             original = RunSession.run_process
             def transport(session, operation_id, **kwargs):
+                transport_sources[operation_id] = kwargs['immutable_input_records']
                 kwargs['arguments'] = ['-I','-B','-X','utf8',str(script),kwargs['arguments'][-1]]
                 return original(session, operation_id, **kwargs)
             env = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
@@ -189,6 +191,12 @@ class StoreFieldWorkerTests(unittest.TestCase):
                     action_record=file_record(Path(__file__),'required_evidence'), artifact_store=store,
                     completion_api=lambda:SimpleNamespace(recoverable_batch_logs=lambda _root:set()))
             self.assertEqual(result['status'], 'success')
+            expected_sources = {'raw.pa#', 'build_dirichlet_patch_operating_pa.lua',
+                'export_detached_standalone_pa.lua', 'audit_frontend_working_fields.lua'}
+            actual_sources = {operation: {Path(record['path']).name for record in records}
+                              for operation, records in transport_sources.items()}
+            self.assertEqual(actual_sources['parent'], expected_sources | {'parent.json'})
+            self.assertEqual(actual_sources['fine'], expected_sources | {'fine.json', 'frontend.carrier_off.pa'})
             self.assertEqual([row['native_count'] for row in reports], [3, 3])
             metadata = json.loads((Path(reports[1]['generation_directory'])/'member.json').read_text(encoding='utf8'))
             self.assertEqual(metadata['identity']['boundary_policy']['parent_cache_key'], reports[0]['cache_key'])
