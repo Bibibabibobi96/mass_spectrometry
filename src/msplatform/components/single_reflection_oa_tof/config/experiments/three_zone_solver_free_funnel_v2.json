@@ -27,8 +27,8 @@
     },
     "peak_metrics": {
       "path": "src/msplatform/analysis/peak_metrics.py",
-      "bytes": 43782,
-      "sha256": "70DC378AE93F7B59487088A87F59F381364448FABB9502D655EE25ED1BC25C57"
+      "bytes": 43790,
+      "sha256": "C9335A920BD56F04EAF0FBE24C5404FDB7A67ABC07A4175B0FF6339372EE8136"
     },
     "two_zone_theory": {
       "path": "src/msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py",
