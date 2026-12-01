@@ -59,7 +59,7 @@ class IpMrGeometryTests(unittest.TestCase):
                 refused=call('verify_geometry',invalid);self.assertNotEqual(refused.returncode,0);self.assertIn('three or four',refused.stderr)
                 for mode in ('build_fields','verify_fields'):
                     refused=call(mode,spec,failure='direct');self.assertNotEqual(refused.returncode,0)
-                    self.assertIn('fields and tracking workbench unsupported',refused.stderr)
+                    self.assertIn('fields and tracing workbench unsupported',refused.stderr)
 
     def assert_geometry_plan(self, geometry, count):
         root=Path('C:/ip_mr_geometry_test')

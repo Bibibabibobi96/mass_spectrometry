@@ -178,7 +178,7 @@ def _target_plan(*, target, request=None, available=None):
             numerics = json.loads(Path(arguments["numerics_path"]).read_text(encoding="utf-8-sig"))
             current_geometry = plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
             if current_geometry != model["geometry"]:
-                raise ValueError("tracking numerics redefine selected geometry")
+                raise ValueError("tracing numerics redefine selected geometry")
             sds = {name: file_record(Path(arguments["collision_sds_dir"]) / name, "required_evidence") for name in SDS_FILES}
             plan_saved_fly_inputs(model, gas_field_reference=arguments["gas_field_reference"], source_spec=source,
                 numerics=numerics, collision_science=arguments["collision_science"], collision_sds_records=sds,

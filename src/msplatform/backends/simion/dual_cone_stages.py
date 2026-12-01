@@ -806,7 +806,7 @@ def track_fields(
     # A source/observation change cannot silently redefine the published PA domain.
     selected_geometry = plan_geometry_stage(resolved=model["geometry"]["resolved"], numerics=numerics)["projection"]
     if selected_geometry != model["geometry"]:
-        raise ValueError("tracking numerics redefine the selected saved geometry")
+        raise ValueError("tracing numerics redefine the selected saved geometry")
     sds = {name: file_record(Path(collision_sds_dir) / name, "required_evidence") for name in SDS_FILES}
     if canonical_result is not None:
         if (expected_gas_environment is None or not isinstance(frozen_environment_bytes, bytes)

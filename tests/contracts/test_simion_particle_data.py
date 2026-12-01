@@ -41,7 +41,7 @@ class SimionParticleDataTests(unittest.TestCase):
                 result, version = _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                     dict(drive=dict(clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64,
                                                phase_reference_instrument_time_us=12.))), identity, records)
-                with self.assertRaisesRegex(ValueError, 'does not match the tracked native binary'):
+                with self.assertRaisesRegex(ValueError, 'does not match the traced native binary'):
                     _publish_split_particle_data(session, plan, collection, dict(native_frame_id='world'),
                         dict(drive=dict(clock=dict(clock_epoch_id='epoch', authority_sha256='a'*64,
                                                    phase_reference_instrument_time_us=12.))),

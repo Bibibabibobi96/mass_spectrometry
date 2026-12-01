@@ -817,6 +817,10 @@ tracing核心 `e07c62902`、Lua/双锥 `048197f0`、选测 `35a33d973`、安装 
 
 整合复验另发现Windows控制记录 `is_file()` 后遇原子替换锁的真实竞争。当前修复把host/worker读取统一到公共有界100次／20ms瞬态 `PermissionError` 重读，持久失败仍抛出，nonce、binding和完成校验不变。最小正反例、原RF来源guard和四单元partial replay共3/3 PASS（351.880s），Ruff／diff及CLOC2.10 PASS，见 `native-control-read-lock-*`。没有以重跑代替生产修复，也没有启动商业native。
 
+MR旧 `--current-preparation` 分支、`build_joint_whole_unit_plan` 及三个专属helper和旧准备聚合guard已删除；旧参数由argparse拒绝且不生成新计划。`--current-run-config`、 `_recover_initial_observation_plan`、 `_bound_parent_input` 和 `continuation_protection_projection` 因真实当前消费者保留，冻结记录不改。MR／OA静态21项及真实OA–MR current-run-config恢复1项PASS；普通wheel仓库外旧参数拒绝、包内旧函数缺席。OA诊断改为 `OA-TOF test partition contains…`，选择范围不变。证据在 `retire-mr-current-preparation-20261201/`，主题CLOC total code -729、production -224、tests -505，unclassified=0。
+
+整合诊断另将RF–IP／OA–MR workbench、双锥numerics及native binary错误文本改为当前tracing/traced名称；原IP–MR／joint几何／粒子数据负例保持。初次组合有两个旧RF–IP文案期望FAIL，修正后geometry定向PASS；原组合其余28项及MR退役／OA恢复均已通过。`83edb842` 双发行第二臂在并行Repository＋真实SIMION下触及1800s外层上限，保留FAIL，不在高争用下继续加timeout；最终双臂须低争用重跑。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

@@ -1218,7 +1218,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
         version = windows_binary_version(session.context.tools.get('simion'))
         binary = file_record(Path(session.context.tools['simion']), 'solver_native_binary')
         if executable_identity != {key: binary[key] for key in ('bytes', 'sha256')}:
-            raise ValueError('SIMION version evidence does not match the tracked native binary')
+            raise ValueError('SIMION version evidence does not match the traced native binary')
     else:
         # Whole-unit recovery authenticates the predecessor manifest and index.
         # An interrupted predecessor may have no completed product/version.

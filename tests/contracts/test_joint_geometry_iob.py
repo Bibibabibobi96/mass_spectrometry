@@ -60,8 +60,8 @@ class JointGeometryIobTests(unittest.TestCase):
                 expected_count = ("RF–IP geometry requires one actual PA instance" if count == 1
                                   else "OA–MR geometry requires three actual PA instances")
                 self.assertIn(expected_count, refused.stderr)
-                expected_boundary = ("RF–IP tracking and fields workbench unsupported" if count == 1
-                                     else "OA–MR fields and tracking workbench unsupported")
+                expected_boundary = ("RF–IP tracing and fields workbench unsupported" if count == 1
+                                     else "OA–MR fields and tracing workbench unsupported")
                 unsupported_modes = ("build_fields", "build") if count == 1 else ("build_fields", "build")
                 for mode in unsupported_modes:
                     with self.subTest(role=role, unsupported_mode=mode):
