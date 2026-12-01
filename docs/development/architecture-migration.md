@@ -835,6 +835,151 @@ GUI finalize是合法 `expected_operation_ids=[]` 阶段，公共恢复此前把
 
 远端 `04503ac72` run 46609444884 是按本提交11路径的Changed选测，**不是** `-FullScope`；其首错为catalog仍选择不存在的 `tests/contracts/test_execution_accounting_hold.py`，后续分片BLOCKED。现删除该模块及旧计时项，现行Store覆盖仍由实际 `test_store_accounting_boundaries.py` 承担。`owner.py` 的冻结PlanPath预演选择该现行模块且无旧名；首轮完整选测组108项共18个FAIL，其中两项是误把Store模块加入 `inputs.py` 专属集合，改为只删除旧项后原2/2 PASS（5.093s）；其余16项均为Windows `0xC0000142` 进程初始化失败、没有功能断言输出，该轮另触及600s外层上限。原日志 `changed-accounting-selection-tests.log` 保留，低争用完整复跑使用900s外层预算且不修改任何测试内部时限；复跑108/108 PASS（494.345s），见 `changed-accounting-selection-tests-r2.log`。旧候选8路Repository在2006.740s时经用户确认停止，根进程退出、公共账本records为空；它不是PASS或FAIL终态，只保留诊断。`04503ac72→WORKTREE` CLOC 2.10 total／production code -2，tests不变，files不变，unclassified=0，见 `changed-accounting-catalog-cloc.log`。最终候选须重跑远端选测、显式FullScope Changed及完整Repository，不能沿用该中断轮。
 
+### C-r2 最终交付与同 SHA 验收（2026-12-01）
+
+最终科学、安装与门禁代码为 `34a316d376244c2530542d3e6ec3040929fc75cb`，普通push后 local／remote任务分支相同。随后的交付提交仅修改本页，不改科学代码、安装资源或机器合同。没有合并／推送master、force或改写历史。证据根为 `C:/Users/Liao/msplatform-artifacts/architecture-c-20261127/`。C0–C6的实际实现、历史失败和定向证据仍见上文，不把早期FAIL改写为PASS。
+
+| 阶段 | 最终事实与证据 |
+|---|---|
+| C0 | 真实OFF／ON五点V／三分量E残差保留；未启动失败、remaining、有效深路径observer均有原用例证据。用户决定只报残差不新增阈值，不授整场精度资格。 |
+| C1 | 气体物性／身份归一到 `physics/data` 与公共contracts；N₂直径0.364nm及电子质量修正是显式科学输入变化，非纯改名。particle_release覆盖正离子／负离子／电子的signed charge、小质量、冷读与参考数值。 |
+| C2 | Component／Assembly、Recipe、particle_release、tracing、results／analysis按真实消费者接管，准备和局部研究不豁免；跨组件连续链不重新释放粒子。 |
+| C3 | 新生产由ArtifactStore／受管stage唯一登记、发布、恢复与回收；旧容量writer、私有终态、第二GC及临时桥退出。 |
+| C4 | 旧执行体、公开CLI／API、profile、注册项、脚本、别名和无消费者死体按主题实际删除；版本化历史读取与第三方固定名不接回执行。 |
+| C5 | catalog按真实owner／消费者选测；失效 `test_execution_accounting_hold` 路由删除，完整选测组108/108 PASS。8路是本机实际执行配置，不宣称15分钟目标达成。 |
+| C6 | 当前架构、命令、目录、术语与历史例外由现有权威页承担；最终文档结构检查PASS。 |
+| C7 | 本表、CA01–CA19、同SHA门禁、CLOC、成本、skip、复现和同步证据如下；没有启动M06–M08或MS／MS。 |
+
+#### CA01–CA19 退出对账
+
+| 编号 | 结果 | 可核验事实／边界 |
+|---|---|---|
+| CA01 | PASS（按用户修订） | 真实10组有限点V／E残差见 `c0-field-validation/`；只报测量，不设新阈值或整场精度资格。 |
+| CA02 | PASS | 未启动失败保留原异常并幂等收尾；活worker／缺证明不放权，见C0-02定向与最终Repository。 |
+| CA03 | PASS | remaining随真实增长更新，不双计共享载荷；物理准入、安全保护与失败释放保持，见C0-03及Store回归。 |
+| CA04 | PASS | 当前process-owner边界observer实际命中，深路径／alias／来源与completion断言保留；旧FAIL未抹除。 |
+| CA05 | PASS | 气体冲突裁决、唯一GasEnvironment、来源／版本／缓存身份及数值变化已记录；历史字节不改。 |
+| CA06 | PASS | MR／IP／双锥及生产schema／目录／接口采用现行职责名；无已否决的活动别名或空variant。 |
+| CA07 | PASS | 能力归并表的真实消费者已切换到Component／Assembly／公共workflow；无新入口转调旧producer／总控。 |
+| CA08 | PASS | 新执行不跨组件重释；原particle_id、birth、仪器时钟与完整母群保留。合法batch、观测、checkpoint和历史reader保留。 |
+| CA09 | PASS（声明范围） | 规范初终态／事件／轨迹可冷读；真实RF recorded-birth→OA→TOF N3成功，3条time_limit、unknown=3、missing=0；未知不填成损失或零到达。 |
+| CA10 | PASS | 一对象一owner；写进程／claim／binding／publication／GC归属闭合，活跃writer与篡改继续拒绝。 |
+| CA11 | PASS | 活动Candidate／Formal总等级退出；普通候选研究保留，历史等级记录只读，合法验证／发布／恢复按实际职责表达。 |
+| CA12 | PASS | 被替代的生产入口、脚本、配置路由、生成资源、别名和专属夹具已删除；必要能力由现行实现承接。 |
+| CA13 | PASS | 同SHA完整Repository、远端Changed和显式FullScope Changed均实际执行；选测、次数、耗时和skip如下，无拼接不同SHA绿灯。 |
+| CA14 | PASS | 普通非editable直接wheel及sdist重建wheel在仓库外完成实际参考／能力探针和旧入口拒绝；没有editable或PYTHONPATH回退。 |
+| CA15 | PASS | README／架构／目录／API／配置／导航由当前职责统一；历史／迁移说明与冻结记录保持可追溯，文档无第二进度owner。 |
+| CA16 | PASS | 规范CLOC 2.10完整输出见 `cloc-final-34a316d37.log`，含各语言／用途、基线／结果／delta、分类器与过滤口径；unclassified=0。 |
+| CA17 | PASS | 最终代码 `34a316d37` local／remote一致；交付文档头单独列明。未跟踪 `.worktrees/`、`artifacts/` 保持原样，未混提。 |
+| CA18 | PASS | particle_release系统迁移及三类粒子合同成立；双发行实际探针报告 `ion_positive=1 ion_negative=1 electron=1`、独立E解析和冷读。native碰撞能力不虚报。 |
+| CA19 | PASS（下列范围） | 逐链旧职责→新入口→删除项→保留例外如下；实际安装与调用切换证据完整，未以拒绝开关或转发壳代替退役。 |
+
+#### 逐链退役与必要保留
+
+| 旧职责／位置 | 现行唯一承接 | 已删除／退出 | 保留项及理由 |
+|---|---|---|---|
+| `ion_release`及分散物种／源采样 | `particle_release`、`contracts.species`、规范结果reader | 旧包、动作名、schema／资源生产消费及旧采样入口 | 精确历史receipt／CSV只读decoder；不能调用旧sampler。 |
+| 旧物性副本与同种气体冲突参数 | `physics/data`、公共gas／species合同 | 旧reference／重复常量与冲突导出 | 原科学run保持原字节；新输入修正有独立来源和身份。 |
+| `single_reflection_flight` recorded源／追踪总包 | Recipe、particle_release、SIMION适配、公共native_tracing | 旧总包、准备／登记／恢复脚本与profile | 冻结源／场证据只读，不能启动旧执行。 |
+| composite／跨组件终态导出→重新释放 | Assembly＋公共连续tracing | 旧composite、state_relaunch及新生产重释支路 | 合法数学／观测分段、独立batch和真实checkpoint保留。 |
+| FullJoint／prepared_joint及MR `--current-preparation` | Assembly准备、`--current-run-config`、历史分析reader | 旧总控、旧准备重规划、`build_joint_whole_unit_plan`、专属helper／夹具 | 封存prepared记录可只读分析；不生成旧式新计划。 |
+| SFI旧组件／门禁／诊断标签 | 现行OA–TOF Component／Assembly和OA–TOF test partition | 旧生产路径、映射、当前标签和旧脚本 | 历史科学ID及防回归记录保留原身份。 |
+| OA Candidate／Formal总等级和formal writer | 普通候选设计、具名验证／发布、Store恢复 | 活动总等级、晋升授权、无消费者formal manifest writer／CLI | `formal_*`历史清单只读；不把历史证据重写。 |
+| MR condition／candidate／workpoint／固定网格／pulse／CAD独立owner | MR Component、`mr_study_store`、OA–MR／paired Store workflow | 私有package、容量会话、Result writer、终态和恢复转发 | 历史run与固定科学身份不改；真实研究规则仍归MR。 |
+| IP standalone functional与GUI prepare／finalize旧owner | `ion_processor.native_functional`／`gui_replay`＋公共Store | 旧独立PowerShell终态、容量／恢复入口和旁路 | 人工GUI与真实原生科学能力边界保留；零操作阶段有严格归属证明。 |
+| 双锥 `track_fields`／`track_transport` | `trace_from_saved_fields`／`trace_transport` | 旧导入、公开函数名和双套执行名 | trajectory阶段、已解场复用、SDS校验及SIMION原生命令不变。 |
+| RF原生profile、三worker及campaign安装位置反推 | `rf_native_transport`＋Store＋显式 `HistoricalWorkspaceRoot` | checkout／安装目录／cwd推断和旧package writer | 历史证据根显式只读；路径含空格及缺参拒绝均有覆盖。 |
+| OA focus／radial／source comparison／parameterized sweep私有终态 | 公共Store恢复与OA现有研究workflow | 私有capacity／resume／manifest状态和重复恢复分支 | 科学算法、参数、分析范围及原父产物不变。 |
+| 旧容量台账、owner disposition、maintenance、第二GC | ArtifactStore reserve／claims／pins／retention／collect | 旧writer、backfill mutation、plan／apply、私有compact／GC | 历史台账／receipt只读；合法GC后能继续，旧研究根不被新Store接管。 |
+| 现行 `tracking`执行名与 `tracking_units.json` v2新写 | tracing／trace、`logs/tracing_units.json`＋`simion_tracing_units` v2 | 当前执行别名、机器字段、Lua角色、CLI双名和旧选测路径 | 仅SIMION后端精确只读 `tracking_units.json`＋v1；旧中断run由原冻结版本续跑。 |
+| `common/`、`projects/`、`integrations/`生产布局及旧测试命名空间 | components／assemblies／src现行职责边界 | 顶层旧容器、旧合同、回退、包装和现行调用 | 历史证据及迁移对照只读；不把 `artifacts/projects` 等持久身份当生产架构。 |
+| 失效测试／catalog路径及测试专用旧owner夹具 | 当前测试owner、真实消费者和test-support | 不存在模块、重复路由、无Store producer fixture及旧断言 | 不删有效行为覆盖；失败历史保留，不用改名制造PASS。 |
+
+数值算法 `legacy_sqrt_v1`、第三方固定文件名、SIMION原生 `fly`、COMSOL `finite_track_ended`、普通 `backtracking`／进程跟踪及Git tracking不属于旧执行链，未机械替换。任何历史reader都不能启动旧producer、登记、发布、恢复或GC。
+
+#### 同 SHA 门禁、成本与未执行边界
+
+| 验收 | SHA与结果 | 实际成本／范围 |
+|---|---|---|
+| 完整Repository | `34a316d37` PASS；51阶段PASS／12 N/A | 外层4904.069s，summary4901.024s；8路；7683测试父项、16426成功outcome、53 skip、0 fail。 |
+| 远端Changed（本提交选测） | [run 46617881616](https://github.com/Bibibabibobi96/mass_spectrometry/actions/runs/46617881616) PASS | 精确HEAD公开runner；不冒称FullScope。 |
+| 显式Changed `-FullScope` | `34a316d37` PASS；44阶段PASS／11 N/A | 外层6307.230s，summary6304.166s；8路；同一7683父项／16426成功／53 skip、0 fail。 |
+| 直接wheel＋sdist重建wheel | `34a316d37` PASS | 638.474s；普通非editable、离仓、`-I`、模块来源、参考DOP853、冷读／复用、物种、旧入口拒绝均通过；日志 `installed-dual-34a316d37.log`。 |
+| 真实RF recorded-birth→OA→TOF | `34a316d37` PASS；run `58997fa60e6244869f1913810ddce735` | 2422.579s；geometry／model／field／runtime_field／trace_0均 `reused=false`，succeeded／ready；N3终态完整、time_limit=3、unknown=3、missing=0；日志 `native-rf-recorded-34a316d37-run.log`。 |
+| CLOC 2.10 | `90d6d5e8→34a316d37` PASS | total code -24926、production -12149、tests -12777；files +105／+31／+74，unclassified=0；完整表见下及原日志。 |
+
+53个skip按原因为：35项外部／封存历史证据未安装，16项原生opt-in／工具／授权未选择，1项官方CLOC Perl源不可用，1项portable Lua不可用。它们不是隐藏失败，也不把原生／GUI／CAD／商业许可证资格授予未执行范围。真实native小例不证明收集率、聚焦、传输优化、全场精度、网格收敛或跨后端等价；这些留待后续研究，不阻塞本次架构验收。
+
+#### 复现入口
+
+在干净 `34a316d37` checkout运行；`PythonExe`指向仓库锁定的Python 3.11环境。日志路径可换为新的空证据目录，不覆盖本轮原件。
+
+```powershell
+pwsh -NoProfile -File ./tools/repository/verify.ps1 -Scope Changed -FullScope -PythonExe <locked-python> -MaxConcurrency 8 -SummaryPath <changed-summary.json>
+pwsh -NoProfile -File ./tools/repository/verify.ps1 -Scope Repository -PythonExe <locked-python> -MaxConcurrency 8 -SummaryPath <repository-summary.json>
+<locked-python> -B -m unittest tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.verify_reference_delivery -v
+```
+
+双发行需要显式 `SIMION_LUA_EXE`、公共host-state路径并清除继承租约；实际命令和环境保留在外部日志。真实native本次实际公开调用为：
+
+```powershell
+$root = 'C:/Users/Liao/msplatform-artifacts/architecture-c-20261127'
+$python = "$root/native-rf-recorded-34a316d37-env/Scripts/python.exe"
+& $python -I -B -m msplatform run "$root/native-rf-recorded-3b06ec25-author/rf_split_oatof_native_small_v1.toml" `
+  --artifact-root "$root/native-rf-recorded-34a316d37-store" `
+  --source-revision 34a316d376244c2530542d3e6ec3040929fc75cb `
+  --reserve-bytes 17179869184 `
+  --execution-environment "$root/native-rf-recorded-34a316d37-environment.json" `
+  --profile small_native --workspace "$root/native-rf-recorded-34a316d37-workspace"
+```
+
+完整主题提交序列由 `git log --reverse 90d6d5e8b67e5b0bfe3e823b0130c30c266eea2b..34a316d376244c2530542d3e6ec3040929fc75cb` 产生；最终几环为 `1956b778f`（旧MR规划退役）、`c5918efbd`（tracing术语收口）、`b18ca9279`（控制记录竞态）、`6c039c46a`（旧field夹具退出）、`04503ac72`（恢复／RF残项）、`34a316d37`（失效选测目录）。不得把中途FAIL、超时或中断提交单独当最终验收。
+
+#### CLOC 2.10 全口径摘要
+
+每格为 baseline→result（delta）；原日志还含分类器／语言定义SHA、输入快照SHA和完整过滤口径。
+
+**total**
+
+| Language | Files | Blank | Comment | Code |
+|---|---:|---:|---:|---:|
+| JSON | 291→310 (+19) | 0→0 (+0) | 0→0 (+0) | 130154→134227 (+4073) |
+| Lua | 120→121 (+1) | 416→415 (-1) | 830→834 (+4) | 13273→13408 (+135) |
+| MATLAB | 188→185 (-3) | 1068→1052 (-16) | 2067→2055 (-12) | 20023→19581 (-442) |
+| PowerShell | 150→130 (-20) | 1101→939 (-162) | 1195→1019 (-176) | 46242→37335 (-8907) |
+| Python | 1499→1607 (+108) | 33773→32663 (-1110) | 43096→37895 (-5201) | 407829→388033 (-19796) |
+| SIMION GEM | 10→10 (+0) | 26→26 (+0) | 51→51 (+0) | 214→214 (+0) |
+| TOML | 9→9 (+0) | 46→50 (+4) | 2→2 (+0) | 283→294 (+11) |
+| YAML | 2→2 (+0) | 8→8 (+0) | 20→20 (+0) | 506→506 (+0) |
+| SUM | 2269→2374 (+105) | 36438→35153 (-1285) | 47261→41876 (-5385) | 618524→593598 (-24926) |
+
+**production**
+
+| Language | Files | Blank | Comment | Code |
+|---|---:|---:|---:|---:|
+| JSON | 267→276 (+9) | 0→0 (+0) | 0→0 (+0) | 45539→44868 (-671) |
+| Lua | 100→101 (+1) | 336→335 (-1) | 705→709 (+4) | 11195→11330 (+135) |
+| MATLAB | 120→117 (-3) | 528→514 (-14) | 1476→1464 (-12) | 12486→12073 (-413) |
+| PowerShell | 138→119 (-19) | 1038→898 (-140) | 1149→985 (-164) | 44131→35966 (-8165) |
+| Python | 714→757 (+43) | 17261→17132 (-129) | 11935→11432 (-503) | 189469→186423 (-3046) |
+| SIMION GEM | 10→10 (+0) | 26→26 (+0) | 51→51 (+0) | 214→214 (+0) |
+| TOML | 9→9 (+0) | 46→50 (+4) | 2→2 (+0) | 283→294 (+11) |
+| YAML | 2→2 (+0) | 8→8 (+0) | 20→20 (+0) | 506→506 (+0) |
+| SUM | 1360→1391 (+31) | 19243→18963 (-280) | 15338→14663 (-675) | 303823→291674 (-12149) |
+
+**tests**
+
+| Language | Files | Blank | Comment | Code |
+|---|---:|---:|---:|---:|
+| JSON | 24→34 (+10) | 0→0 (+0) | 0→0 (+0) | 84615→89359 (+4744) |
+| Lua | 20→20 (+0) | 80→80 (+0) | 125→125 (+0) | 2078→2078 (+0) |
+| MATLAB | 68→68 (+0) | 540→538 (-2) | 591→591 (+0) | 7537→7508 (-29) |
+| PowerShell | 12→11 (-1) | 63→41 (-22) | 46→34 (-12) | 2111→1369 (-742) |
+| Python | 785→850 (+65) | 16512→15531 (-981) | 31161→26463 (-4698) | 218360→201610 (-16750) |
+| SUM | 909→983 (+74) | 17195→16190 (-1005) | 31923→27213 (-4710) | 314701→301924 (-12777) |
+
+unclassified三表均为0。完整生产／测试分类规则、过滤目录和function明细不被本摘要替代。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
