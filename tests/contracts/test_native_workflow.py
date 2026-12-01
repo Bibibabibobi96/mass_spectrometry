@@ -92,10 +92,13 @@ class NativeWorkflowTests(unittest.TestCase):
         opened = []
 
         @contextmanager
-        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store):
+        def guard(reference, *, expected_kind, expected_artifact_root, artifact_store, asset_ids, _family_guard):
             opened.append(expected_kind)
             self.assertEqual(expected_kind, "geometry_artifact")
+            self.assertEqual(expected_artifact_root, Path(directory))
             self.assertIs(artifact_store, store)
+            self.assertIsNone(asset_ids)
+            self.assertTrue(callable(_family_guard))
             yield artifact
 
         with tempfile.TemporaryDirectory() as directory:
@@ -213,7 +216,7 @@ class NativeWorkflowTests(unittest.TestCase):
                 return author
             self.assertTrue(preflight_native(load_recipe(write()).to_dict())["implemented"])
             study["numerics"]["tracing"]["simion"]["rf_steps_per_period"] = 32
-            with self.assertRaisesRegex(ValueError, "tracking numerics"):
+            with self.assertRaisesRegex(ValueError, "tracing numerics"):
                 preflight_native(load_recipe(write()).to_dict())
 
     def test_public_validate_compiles_both_real_split_examples_without_native_claim(self):

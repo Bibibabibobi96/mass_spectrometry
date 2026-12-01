@@ -58,7 +58,7 @@ class StaticWorldManagedTests(unittest.TestCase):
                 return prior_process(session,operation_id,immutable_input_records=immutable_input_records,**kwargs)
             calls.append(operation_id);run=session.run_dir
             guards=[str(record['path']) for record in immutable_input_records]
-            if operation_id.startswith(('build_tracking_iob','verify_tracking_iob','track_fly')):
+            if operation_id.startswith(('build_tracing_iob','verify_tracing_iob','tracing_fly')):
                 tracing_guards[operation_id]=set(guards)
             code='from pathlib import Path\nimport json\n'
             if guards:
@@ -122,16 +122,16 @@ class StaticWorldManagedTests(unittest.TestCase):
             elif operation_id=='audit_fields':
                 output=run/'results/static_operating_audit.json'
                 code+='p=Path('+repr(str(output))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps({"role":"simion_static_operating_field_audit","status":"success","checked_domains":["world"],"fixture":"INERT_ONLY"}),encoding="utf-8")\nprint("STATIC_OPERATING_FIELDS_READBACK=PASS")\n'
-            elif operation_id.startswith(('build_tracking_iob','verify_tracking_iob')):
-                building=operation_id.startswith('build_tracking_iob')
+            elif operation_id.startswith(('build_tracing_iob','verify_tracing_iob')):
+                building=operation_id.startswith('build_tracing_iob')
                 if building:
-                    for path in (run/'simion/tracking/instrument.iob',run/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'):
+                    for path in (run/'simion/tracing/instrument.iob',run/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'):
                         code+='p=Path('+repr(str(path))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_ONLY")\n'
                 code+='print('+repr('STATIC_WORLD_TRACING_IOB=PASS' if building else 'STATIC_WORLD_TRACING_IOB_REOPEN=PASS')+')\n'
-            elif operation_id=='track_fly':
+            elif operation_id=='tracing_fly':
                 code+='rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf-8"));print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
                 from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
-                code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracking/instrument.lua"))+"\n"
+                code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"
                 code+='for ion,row in enumerate(rows,1):\n state=dict(event="source_release",reason="none",particle_id=row["particle_id"],ion=ion,instrument_time_us=row["instrument_time_us"],mass_amu=row["mass_amu"],charge_state=row["charge_state"],instance=1);state.update({a+"_mm":row["position_"+a+"_mm"] for a in "xyz"});state.update({"v"+a+"_mm_per_us":row["velocity_"+a+"_m_s"]/1000 for a in "xyz"});print("RF_NATIVE_STATE_V1: "+json.dumps(state));state.update(event="terminal",reason="unknown",instrument_time_us=2.);print("RF_NATIVE_STATE_V1: "+json.dumps(state));print("\\n".join(terminal_wire_lines(row,ion,native_run,2.,1)))\nprint("status,Fly completed. 2 splats")\n'
             else:raise AssertionError('unexpected SIMION operation '+operation_id)
             return prior_process(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_static_world',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
@@ -142,7 +142,7 @@ class StaticWorldManagedTests(unittest.TestCase):
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(Path(directory)/'store')
             for name in ('build_geometry','prepare_model','solve_fields'):
-                policy['stages'][name]=copy.deepcopy(policy['stages']['track'])
+                policy['stages'][name]=copy.deepcopy(policy['stages']['trace'])
             policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=1048576
             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf-8')
             with patch.object(RunSession,'run_process',new=inert_process):
@@ -193,11 +193,11 @@ class StaticWorldManagedTests(unittest.TestCase):
                 collection=json.loads(reopened.data_path('collection').read_text(encoding='utf-8'))
                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91])
                 self.assertEqual(collection['original_mother']['mother_records'],list(packet['mother']['records'].values()))
-                program=(trajectory.manifest_location.parent/'simion/tracking/instrument.lua').read_text(encoding='utf-8')
+                program=(trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
                 self.assertIn('local rf_static_operating=true',program)
                 self.assertIn('if not rf_static_operating then\nfunction segment.fast_adjust()',program)
                 self.assertEqual(original,{name:field.data_path(name).read_bytes() for name in native_names})
-                tracing_names=[name for name in tracing_guards if name.startswith(('build_tracking_iob','verify_tracking_iob','track_fly'))]
+                tracing_names=[name for name in tracing_guards if name.startswith(('build_tracing_iob','verify_tracing_iob','tracing_fly'))]
                 self.assertEqual(len(tracing_names),3)
                 for name in tracing_names:self.assertTrue(native_paths <= tracing_guards[name],name)
                 family_paths={str(path) for path in (field.manifest_location.parent/'simion/fields/world').glob('world.pa[0-9]')}

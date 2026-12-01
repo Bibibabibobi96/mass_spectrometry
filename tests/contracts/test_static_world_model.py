@@ -140,7 +140,7 @@ class StaticWorldModelTests(unittest.TestCase):
                       program_metadata=dict(static_operating_voltages=values))
             with patch('msplatform.backends.simion.rf_tracing_execution.render_restart_fly2',return_value='particles{}'):
                 plan=plan_rf_tracing_workbench(self.compiled,**args)
-            spec=plan.materializations[str(root/'inputs/tracking_iob.lua')]
+            spec=plan.materializations[str(root/'inputs/tracing_iob.lua')]
             self.assertIn('.surface_state=',spec);self.assertIn(str(state).replace('\\','\\\\'),spec)
             self.assertIn('.fractional_surface=',spec)
             state.write_text('tampered')
@@ -160,7 +160,7 @@ class StaticWorldModelTests(unittest.TestCase):
         numerics.pop('rf_steps_per_period')
         plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
         self.assertEqual([row['particle_id'] for row in plan['rows']],[7,91])
-        self.assertEqual(plan['flight']['tracking_kind'],'static_world')
+        self.assertEqual(plan['flight']['tracing_kind'],'static_world')
         on_face=copy.deepcopy(packet);on_face['rows'][0]['position_x_mm']=-5
         on_face['mother']['records'][7]['position_x_mm']=-5
         face_plan=plan_tracing_execution(model,particles=on_face,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
@@ -180,11 +180,11 @@ class StaticWorldModelTests(unittest.TestCase):
         program=controls['program']
         self.assertIn('world',program);self.assertIn('1.25',program);self.assertIn('12.5',program)
         from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
-        base=Path.cwd()/'static-tracking-plan-only'
+        base=Path.cwd()/'static-tracing-plan-only'
         carrier=dict(path=str(base/'world.pa'))
         assets={'world':dict(carrier_record=carrier,surface_record=dict(path=str(base/'world.pa-surf')),witness_record=dict(path=str(base/'witness.csv')))}
         workbench=plan_rf_tracing_workbench(self.compiled,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
-        spec=workbench.materializations[str(base/'inputs/tracking_iob.lua')]
+        spec=workbench.materializations[str(base/'inputs/tracing_iob.lua')]
         self.assertIn('static_world_tracing_iob',spec);self.assertIn('world.pa',spec);self.assertIn('operating_voltages',spec)
         self.assertEqual(workbench.operations[0]['success_marker'],'STATIC_WORLD_TRACING_IOB=PASS')
         with self.assertRaises(ValueError):plan_rf_tracing_workbench(self.compiled,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')

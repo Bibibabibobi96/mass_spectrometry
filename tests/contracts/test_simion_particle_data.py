@@ -32,7 +32,7 @@ class SimionParticleDataTests(unittest.TestCase):
             identity = {key: record[key] for key in ('bytes', 'sha256')}
             session = SimpleNamespace(result_dir=root, context=SimpleNamespace(tools={'simion': str(executable)}),
                 declare_file=lambda path, role: path, canonical_path=lambda path: path)
-            plan = dict(expected_operation_ids=['track_fly'], rows=list(source.values()), species=fixture_ion_species_from_amu(source.values()),
+            plan = dict(expected_operation_ids=['tracing_fly'], rows=list(source.values()), species=fixture_ion_species_from_amu(source.values()),
                 flight=dict(detector_instance=4), observations=dict(
                 observation_times_us=[1.5], plane_observations=[dict(observation_id='d',
                 source_instance_id='tof', surface_id='detector')]))
@@ -108,8 +108,8 @@ class SimionParticleDataTests(unittest.TestCase):
             identity = {key: binary_record[key] for key in ('bytes', 'sha256')}
             session = SimpleNamespace(result_dir=root, context=SimpleNamespace(tools={'simion': str(binary)}),
                 declare_file=lambda path, role: path, canonical_path=lambda path: path)
-            plan = dict(expected_operation_ids=['track_fly'], rows=list(source.values()),
-                species=fixture_ion_species_from_amu(source.values()), flight=dict(tracking_kind='neutral_sampled'),
+            plan = dict(expected_operation_ids=['tracing_fly'], rows=list(source.values()),
+                species=fixture_ion_species_from_amu(source.values()), flight=dict(tracing_kind='neutral_sampled'),
                 observations=dict(observation_times_us=[1.5], plane_observations=[]))
             clock = dict(clock_epoch_id='epoch', authority_sha256='a'*64)
             with patch('msplatform.backends.simion.tracing_execution.windows_binary_version', return_value='fixture-version'):

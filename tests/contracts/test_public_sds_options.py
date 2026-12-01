@@ -117,8 +117,8 @@ class SdsOptionsTests(unittest.TestCase):
             self.assertEqual(calls, ["geometry_artifact", "prepared_model", "field_bundle", "trajectory_result"] * 2)
             for name in ("geometry", "model", "fields"):
                 self.assertEqual(receipts[name]["task_key"], changed_receipts[name]["task_key"])
-            self.assertNotEqual(receipts["track"]["task_key"], changed_receipts["track"]["task_key"])
-            self.assertEqual(set(receipts), {"geometry", "model", "fields", "track"})
+            self.assertNotEqual(receipts["trace"]["task_key"], changed_receipts["trace"]["task_key"])
+            self.assertEqual(set(receipts), {"geometry", "model", "fields", "trace"})
             self.assertEqual(track.call_args.kwargs["expected_gas_environment"], {"typed": True})
             self.assertEqual(track.call_args.kwargs["gas_field_reference"], gas.reference)
 

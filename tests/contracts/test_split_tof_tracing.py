@@ -149,7 +149,7 @@ class SplitTofTracingTests(unittest.TestCase):
                                               slots=[dict(path=str(root/'background.pa'))])
             row = dict(particle_id=1, instrument_time_us=0., particle_birth_time_us=0.,
                        velocity_x_m_s=0., velocity_y_m_s=0., velocity_z_m_s=1000.)
-            plan = dict(rows=[row], flight=dict(flight, tracking_kind='split_oa_tof', detector_instance=5),
+            plan = dict(rows=[row], flight=dict(flight, tracing_kind='split_oa_tof', detector_instance=5),
                         absolute_deadlines_us_by_particle_id={1:10.}, scalar_field_basis=scalar,
                         observations=dict(plane_observations=[]),
                         propagation=dict(consumed_plane_events=[], stop=None))
@@ -317,7 +317,7 @@ cross(.5,1);cross(2,4)
             second.write_text(native_particle(1, 103) +
                               'status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
             result = _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
-                flight=dict(tracking_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
+                flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
                 batches=batches)
             self.assertTrue(result['native_complete'])
             self.assertEqual([row['particle_id'] for row in result['native_terminals']], [91, 7, 103])
@@ -325,7 +325,7 @@ cross(.5,1);cross(2,4)
             second.write_text('status,Fly completed. 1 splats, 0.1 seconds\n', encoding='utf8')
             with self.assertRaises(ValueError):
                 _collect_tracing_logs([first, second], source_rows=rows, source_provenance={},
-                    flight=dict(tracking_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
+                    flight=dict(tracing_kind='split_oa_tof', detector_instance=9, pulse=dict(mode='held_off')),
                     batches=batches)
 
 

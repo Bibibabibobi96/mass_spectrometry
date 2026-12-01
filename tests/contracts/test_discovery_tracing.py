@@ -50,7 +50,7 @@ class DiscoverySelectionTests(unittest.TestCase):
                 rows = [dict(particle_id=1, candidate_time_us=t, instrument_time_us=t,
                     **{a+'_mm': bounds[a]['center_mm'] for a in 'xyz'},
                     vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in times]
-                put('collection', dict(role='simion_tracking_collection', native_complete=not incomplete,
+                put('collection', dict(role='simion_tracing_collection', native_complete=not incomplete,
                     pulse_discovery=phase, effective_flight={'pulse': {'mode': 'held_off'}},
                     clock_epoch_id=doc['drive']['clock']['clock_epoch_id'],
                     model_identity_sha256=doc['model_identity_sha256'],
@@ -109,7 +109,7 @@ class DiscoverySelectionTests(unittest.TestCase):
             root = Path(directory)
             records = {name: {'path': str(root / (name + '.json')), 'bytes': 1, 'sha256': 'd' * 64}
                        for name in ('collection', 'observations', 'source_provenance', 'compiled_model')}
-            collection = dict(role='simion_tracking_collection', native_complete=True,
+            collection = dict(role='simion_tracing_collection', native_complete=True,
                 pulse_discovery=pilot_author, effective_flight={'pulse': {'mode': 'held_off'}},
                 clock_epoch_id='epoch', model_identity_sha256='a' * 64,
                 source_provenance_record=records['source_provenance'], field_reference={'manifest': identity, 'product_id': 'field'},

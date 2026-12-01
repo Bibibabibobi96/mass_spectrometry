@@ -115,7 +115,7 @@ def inert_native_leaf(actual_process, observed):
                 executable=Path(sys.executable),
                 arguments=["-I", "-c", protection + code],
                 role="GATE",
-                stage="inert_rf_ip_tracking",
+                stage="inert_rf_ip_tracing",
             ),
         )
 

@@ -24,7 +24,7 @@ def grouped_inert_transport(actual_group, payload, calls, *, is_failed=None, sor
         try:
             return actual_group(session, prepared, **kwargs)
         finally:
-            saved = session.log_dir / 'group_tracking_fly.process.json'
+            saved = session.log_dir / 'group_tracing_fly.process.json'
             if saved.exists():
                 for attempt in json.loads(saved.read_text())['attempts']:
                     calls.append((session.run_id, attempt['operation_id']))

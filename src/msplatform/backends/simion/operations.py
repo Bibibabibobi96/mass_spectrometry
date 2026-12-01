@@ -695,6 +695,10 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
         hs1_request=hs1_request, scalar_field_basis=scalar_field_basis, artifact_store=artifact_store)
     discovery = observations.get('pulse_discovery') if isinstance(observations, Mapping) else None
     selected_discovery = isinstance(discovery, Mapping) and discovery.get('phase') == 'selected'
+    if (recovery_reference is not None and (not isinstance(recovery_reference, Mapping)
+            or not isinstance(recovery_reference.get('path'), str)
+            or not Path(recovery_reference['path']).is_absolute())):
+        raise ContractError('tracing recovery requires an explicit absolute predecessor manifest file record')
     if recovery_reference is None and not selected_discovery:
         return _trace(fields, particles, **options)
     parent = current_managed_native_store()

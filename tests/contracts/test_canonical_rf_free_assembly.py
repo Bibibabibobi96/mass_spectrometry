@@ -78,7 +78,7 @@ class CanonicalFreeAssemblyTests(unittest.TestCase):
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(Path(directory)/'store')
             policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
-            for name in ('build_geometry','prepare_model','solve_fields'):policy['stages'][name]=copy.deepcopy(policy['stages']['track'])
+            for name in ('build_geometry','prepare_model','solve_fields'):policy['stages'][name]=copy.deepcopy(policy['stages']['trace'])
             policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=16777216
             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
             from msplatform.execution.owner import standalone_native_store

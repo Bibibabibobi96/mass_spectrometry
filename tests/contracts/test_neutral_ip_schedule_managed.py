@@ -40,7 +40,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
   with retained_on_failure() as directory:
    context,budget,retention=make_context(Path(directory));policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
    for stage in ('build_geometry','prepare_model','solve_fields'):
-    policy['stages'][stage]=copy.deepcopy(policy['stages']['track'])
+    policy['stages'][stage]=copy.deepcopy(policy['stages']['trace'])
     policy['stages'][stage]['limits']['transient_run_directory_bytes']=536870912
     policy['stages'][stage]['limits']['compact_final_retained_bytes']=536870912
    policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=268435456
@@ -77,7 +77,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
     drive=dict(groups={'ion_processor':rows},clock={'phase_reference_instrument_time_us':0.},clock_authority={'example_resource':'instrument_clock_authority_v1.json'},ip_schedule=dict(baseline=assembly.components_source['ion_processor']['baseline'],native_operating_point=point,clock=identity))
     fail_fly=[False]
     def guarded_inert(session,operation_id,*,immutable_input_records=(),**kwargs):
-     if fail_fly[0] and operation_id=='track_fly':
+     if fail_fly[0] and operation_id=='tracing_fly':
       return original(session,operation_id,executable=Path(__import__('sys').executable),arguments=['-I','-B','-c','raise SystemExit(7)'],role='GATE',stage='inert_failed_fly',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
      return inert(session,operation_id,immutable_input_records=immutable_input_records,**kwargs)
     with patch.object(RunSession,'run_process',new=guarded_inert):
@@ -170,7 +170,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
       failed_scope['reported_status']='failed'
     collection=json.loads(trajectory.data_path('collection').read_text(encoding='utf8'))
     self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91]);self.assertEqual(len(collection['original_mother']['mother_records']),2)
-    self.assertEqual(calls[-2:],['build_tracking_iob','verify_tracking_iob'])
+    self.assertEqual(calls[-2:],['build_tracing_iob','verify_tracing_iob'])
     self.assertEqual(len(tracing_guards),8)
     selected_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in samples.values() for key in ('field_v','field_valid','grid')}
     selected_paths.update(str(open_artifact(ref,expected_kind='scalar_field_samples').data_path(key).resolve()) for ref in window_samples.values() for key in ('field_v','field_valid','grid'))

@@ -35,7 +35,7 @@ class TracingRecoveryBoundaryTests(unittest.TestCase):
                 patch("msplatform.execution.native_source_guard.guard_tracing_recovery", side_effect=guarded) as guard, \
                 patch.object(operations, "_trace", side_effect=traced):
             result = operations.trace_particles({}, {}, propagation={}, observations={}, numerics={},
-                context=SimpleNamespace(workspace=Path(directory)), recovery_reference={"path": "manifest.json"},
+                context=SimpleNamespace(workspace=Path(directory)), recovery_reference={"path": "C:/fixture/run_manifest.json"},
                 artifact_store=object())
         self.assertEqual(result, "published")
         self.assertEqual(events, ["guard", "trace"])

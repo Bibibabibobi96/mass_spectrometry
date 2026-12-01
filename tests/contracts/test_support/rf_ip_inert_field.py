@@ -134,7 +134,7 @@ def prepare_inert_field(root, model, compiled):
                 schema_version=1,
                 role="execution_stage_policy",
                 stages=dict(
-                    track=dict(
+                    trace=dict(
                         limits=dict(
                             wall_clock_seconds=120,
                             transient_run_directory_bytes=16777216,

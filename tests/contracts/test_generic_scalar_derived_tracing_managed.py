@@ -54,7 +54,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     **kwargs,
                 )
             calls.append(operation_id)
-            if operation_id in ('build_tracking_iob', 'verify_tracking_iob', 'track_fly'):
+            if operation_id in ('build_tracing_iob', 'verify_tracing_iob', 'tracing_fly'):
                 tracing_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})
             run = session.run_dir
             if operation_id in ('collision_build_01','collision_verify_01','background_build','background_verify','collision_iob_build','collision_iob_verify'):
@@ -131,24 +131,24 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                         code+=f'p=Path({str(target)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
                 marker='NEUTRAL_SAMPLED_COLLISION_IOB=PASS' if operation_id=='collision_iob_build' else 'NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS'
                 code+=f'print({marker!r})\n'
-            elif operation_id in ('build_tracking_iob', 'verify_tracking_iob'):
-                if operation_id == 'build_tracking_iob':
-                    for path in (run/'simion/tracking/instrument.iob', run/'inputs/structural_seed/iob_seed_placeholder_01.pa0', run/'inputs/structural_seed/iob_seed_placeholder_02.pa0'):
+            elif operation_id in ('build_tracing_iob', 'verify_tracing_iob'):
+                if operation_id == 'build_tracing_iob':
+                    for path in (run/'simion/tracing/instrument.iob', run/'inputs/structural_seed/iob_seed_placeholder_01.pa0', run/'inputs/structural_seed/iob_seed_placeholder_02.pa0'):
                         code += f'p=Path({str(path)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
-                marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracking_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
+                marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracing_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
                 code += f'print({marker!r})\n'
-            elif operation_id == 'track_fly':
+            elif operation_id == 'tracing_fly':
                 if fail_fly[0]:
                     code += 'raise SystemExit(7)\n'
                 else:
                     code += 'rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf8"));print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
-                    code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracking/instrument.lua"))+"\n"
+                    code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"
                     code += 'for ion,row in enumerate(rows,1):\n state=dict(event="source_release",reason="none",particle_id=row["particle_id"],ion=ion,instrument_time_us=row["instrument_time_us"],mass_amu=row["mass_amu"],charge_state=row["charge_state"],instance=1);state.update({a+"_mm":row["position_"+a+"_mm"] for a in "xyz"});state.update({"v"+a+"_mm_per_us":row["velocity_"+a+"_m_s"]/1000 for a in "xyz"});print("RF_NATIVE_STATE_V1: "+json.dumps(state));state.update(event="terminal",reason="unknown",instrument_time_us=2.);print("RF_NATIVE_STATE_V1: "+json.dumps(state));print("\\n".join(terminal_wire_lines(row,ion,native_run,2.,1)))\nprint("status,Fly completed. 2 splats")\n'
             else:
                 raise AssertionError("unexpected operation " + operation_id)
             observe_field = operation_id == 'collision_build_01' and bool(live_refs)
-            observe_tracing = operation_id in ('build_tracking_iob', 'verify_tracking_iob', 'track_fly') and bool(tracing_refs)
+            observe_tracing = operation_id in ('build_tracing_iob', 'verify_tracing_iob', 'tracing_fly') and bool(tracing_refs)
             if observe_field or observe_tracing:
                 import threading, time
                 from msplatform.storage import ArtifactStore
@@ -221,7 +221,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
             store = ArtifactStore(Path(directory) / "store")
             policy = json.loads(context.stage_policy_path.read_text(encoding="utf8"))
             for name in ("build_geometry", "prepare_model", "solve_fields", "export_assembly_world_scalar"):
-                policy["stages"][name] = copy.deepcopy(policy["stages"]["track"])
+                policy["stages"][name] = copy.deepcopy(policy["stages"]["trace"])
             policy["stages"]["solve_fields"]["limits"]["reserved_run_payload_bytes"] = 1048576
             context.stage_policy_path.write_text(json.dumps(policy), encoding="utf8")
             from tests.contracts import test_execution_runtime as owner_fixture
@@ -361,11 +361,11 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
                 self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
-                program = (trajectory.manifest_location.parent/'simion/tracking/instrument.lua').read_text(encoding='utf8')
+                program = (trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf8')
                 self.assertIn('local rf_static_operating=true', program)
                 self.assertIn('function segment.efield_adjust()', program)
                 self.assertIn('refinement_windows', program)
-                self.assertEqual([row[0] for row in tracing_checks], ['build_tracking_iob', 'verify_tracking_iob', 'track_fly'])
+                self.assertEqual([row[0] for row in tracing_checks], ['build_tracing_iob', 'verify_tracing_iob', 'tracing_fly'])
                 self.assertTrue(all(row[1:] == (6, len(expected_track_paths)) for row in tracing_checks))
                 self.assertEqual(len(tracing_guards), 3)
                 tracked_paths = {str(open_artifact(row['reference'], expected_kind='scalar_field_samples').data_path(key).resolve())
@@ -399,7 +399,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     operations.trace_particles(field, packet, propagation=propagation,
                         observations=dict(plane_observations=[]), numerics=numerics, context=context, artifact_store=store)
                 self.assertEqual([row[0] for row in tracing_checks[-3:]],
-                                 ['build_tracking_iob', 'verify_tracking_iob', 'track_fly'])
+                                 ['build_tracing_iob', 'verify_tracing_iob', 'tracing_fly'])
                 self.assertTrue(all(row[1:] == (6, len(expected_track_paths)) for row in tracing_checks))
                 if recovery_callback is not None:
                     recovery_callback(field, packet, propagation, numerics, context, tracing_refs,

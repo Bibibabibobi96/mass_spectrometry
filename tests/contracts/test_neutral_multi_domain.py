@@ -85,7 +85,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         admission=dict(source=source,basis=binding,plan={'geometry_plan':{'tasks':tasks}},model=model)
         birth=dict(position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0',mass_amu='1',charge_state='1')
         workbench=plan_neutral_sampled_tracing_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
-        spec=workbench.materializations[str(root/'inputs/tracking_iob.lua')]
+        spec=workbench.materializations[str(root/'inputs/tracing_iob.lua')]
         self.assertIn('neutral_multi_sampled_tracing_iob',spec);self.assertIn('3_instance_seed.iob',spec)
         self.assertIn('domain_01',spec);self.assertIn('domain_02',spec)
         from pathlib import Path
@@ -223,7 +223,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         source=product();compiled=compile_geometry(source,numerics=declaration(source));geo=compiled.frontend_geometry
         drive=dict(groups={name:{group:dict(kind='static',voltage_v=0.) for group in geo['domains'][name]['electrode_groups']} for name in geo['domain_order']},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
         model=compile_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
-        _,_,_,plan=plan_case();plan['flight']['tracking_kind']='neutral_sampled'
+        _,_,_,plan=plan_case();plan['flight']['tracing_kind']='neutral_sampled'
         grid=dict(frame_id='world',origin_mm=[-30,-30,-10],dimensions=[261,61,101],pitch_mm=[1,1,1]);records={'field_v':{'path':'field.pa'},'field_valid':{'path':'mask.pa'}}
         basis=dict(role='generic_linear_scalar_admission',model_identity_sha256=model.document['model_identity_sha256'],grid=grid,bases={'one':dict(grid=grid,records=records,ideal_sheet_projection=[])},weights={'one':[]})
         resources={name:native_resource_path(name).read_text(encoding='utf8') for name in ('scalar_field_adapter.lua','generic_scalar_field.lua')}
@@ -252,7 +252,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         provider_paths={str(p.resolve()) for p in multi_domain_source_paths(compiled).values()}
         with tempfile.TemporaryDirectory(prefix='multi-geometry-owner-') as directory, patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}):
             context,_,_=make_context(Path(directory));policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
-            policy['stages']['build_geometry']=copy.deepcopy(policy['stages']['track']);context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
+            policy['stages']['build_geometry']=copy.deepcopy(policy['stages']['trace']);context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
             original=RunSession.run_process
             def inert(session,operation_id,**kwargs):
                 observed.append(operation_id);guards.append({str(Path(row['path']).resolve()) for row in kwargs.get('immutable_input_records',())})

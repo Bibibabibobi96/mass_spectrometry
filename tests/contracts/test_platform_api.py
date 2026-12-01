@@ -400,7 +400,7 @@ class PlatformApiTests(unittest.TestCase):
             request = case.release
             request['release_spec']['particle_count'] = 100
             request['particle_ids'] = list(range(1, 101))
-            request["clock"] = dict(clock_epoch_id="software-tracking-fixture",
+            request["clock"] = dict(clock_epoch_id="software-tracing-fixture",
                                     authority_sha256=hashlib.sha256(epoch.read_bytes()).hexdigest())
             release = particle_release_api.sample_release(request)
             packet = release.to_dict()
@@ -427,7 +427,7 @@ class PlatformApiTests(unittest.TestCase):
             stage = dict(limits=limits, runtime=dict(simion_allow_asynchronous_io=False),
                 artifact_retention=dict(policy_version=1, **{"class": "solver_review"}, reason="Software dispatch fixture"))
             policy = root / "policy.json"
-            policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages=dict(track=stage))), encoding="utf-8")
+            policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages=dict(trace=stage))), encoding="utf-8")
             context = expert_context(workspace=root / "uncreated",
                 tools=dict(python=Path(sys.executable), powershell=Path(sys.executable), simion=Path(sys.executable)),
                 policy=dict(host_state_path=root / "state.sqlite3", stage_policy_path=policy))
@@ -449,8 +449,8 @@ class PlatformApiTests(unittest.TestCase):
                 result = simion_api.trace_particles(fields, release, propagation=propagation, observations=observations, numerics=numerics, context=context)
                 self.assertIs(result, sentinel)
                 call = owner.call_args.kwargs
-                self.assertEqual(call["expected_operation_ids"], ("build_tracking_iob", "verify_tracking_iob", "track_fly"))
-                self.assertEqual(call["operation_dependencies"], dict(verify_tracking_iob=["build_tracking_iob"], track_fly=["verify_tracking_iob"]))
+                self.assertEqual(call["expected_operation_ids"], ("build_tracing_iob", "verify_tracing_iob", "tracing_fly"))
+                self.assertEqual(call["operation_dependencies"], dict(verify_tracing_iob=["build_tracing_iob"], tracing_fly=["verify_tracing_iob"]))
                 self.assertIs(call["action"].func, execute_tracing)
                 self.assertIs(call["action"].keywords["fields_reference"], fields)
                 self.assertEqual(call["payload"]["particles"], packet)

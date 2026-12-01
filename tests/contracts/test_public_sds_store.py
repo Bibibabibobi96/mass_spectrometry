@@ -147,7 +147,7 @@ class PublicSdsStoreTests(unittest.TestCase):
                 repeated=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
             self.assertEqual(result['run_state']['execution_status'],'succeeded')
             self.assertEqual(result['run_state']['publication_status'],'ready')
-            self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','track'})
+            self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})
             self.assertEqual(result['summary']['data_integrity']['detector_observation']['status'],'not_requested')
             self.assertEqual(len(calls),first_calls)
             self.assertTrue(all(stage['reused'] for stage in repeated['provenance']['stages'].values()))

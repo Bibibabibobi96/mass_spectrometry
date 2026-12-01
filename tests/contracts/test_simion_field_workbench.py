@@ -101,7 +101,7 @@ class FieldWorkbenchTests(unittest.TestCase):
 
     @unittest.skipUnless(LUA.is_file(), 'plain Lua interpreter unavailable')
     def test_tracing_seed_uses_private_bootstrap_with_published_companion(self):
-        self._check_field_modes(('tracking_old', 'tracking_valid', 'tracking_seed_companion'), tracing=True)
+        self._check_field_modes(('tracing_old', 'tracing_valid', 'tracing_seed_companion'), tracing=True)
 
     def _check_field_modes(self, faults, *, tracing=False):
         with tempfile.TemporaryDirectory() as directory:
@@ -127,11 +127,11 @@ class FieldWorkbenchTests(unittest.TestCase):
                     for path,text in plan.materializations.items():
                         p=Path(path);p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding='utf-8',newline='\n')
                     seed=Path(plan.input_copies[0]['destination']);seed.parent.mkdir(parents=True,exist_ok=True);seed.write_bytes(b'INERT_NOT_IOB')
-                    (folder/('simion/tracking' if tracing else 'simion/fields')).mkdir(parents=True,exist_ok=True)
-                    if tracing and fault=='tracking_seed_companion': seed.with_suffix('.fly2').write_text('UNTRUSTED')
+                    (folder/('simion/tracing' if tracing else 'simion/fields')).mkdir(parents=True,exist_ok=True)
+                    if tracing and fault=='tracing_seed_companion': seed.with_suffix('.fly2').write_text('UNTRUSTED')
                     if fault=='ambient_program': (folder/'simion/fields/fields.lua').write_text('error("FORBIDDEN")')
                     if fault=='nonzero_source': (folder/'inputs/no_particles.fly2').write_text('particles { standard_beam {} }')
-                    program='spec=dofile('+lua_value(str(folder/('inputs/tracking_iob.lua' if tracing else 'inputs/field_iob.lua')))+')\nfault='+lua_value(fault)+'\n'+r'''
+                    program='spec=dofile('+lua_value(str(folder/('inputs/tracing_iob.lua' if tracing else 'inputs/field_iob.lua')))+')\nfault='+lua_value(fault)+'\n'+r'''
 local function norm(s) return s:gsub('\\','/'):lower() end
 if fault=='path_unc_equivalent' or fault=='path_unc_wrong_share' or fault=='path_unc_above_root' then
  spec.instances[1].path='//server/share/carriers/flight_tube.pa'
@@ -230,11 +230,11 @@ end
 print('INERT_FIELD_IOB=PASS FAULT='..fault)
 '''
                     if tracing:
-                        program=program.replace("local loads,queries=0,0", "if fault=='tracking_old' then spec.seed_iob="+lua_value(str(published))+" end\nlocal loads,queries=0,0")
+                        program=program.replace("local loads,queries=0,0", "if fault=='tracing_old' then spec.seed_iob="+lua_value(str(published))+" end\nlocal loads,queries=0,0")
                         program=program.replace("assert(text:gsub('%s','')=='particles{coordinates=0,}')", "assert(#text>0)")
                         program=program.replace(" core(spec,'build_fields',function(x) return x end)\n core(spec,'verify_fields',function(x) return x end)", " core(spec,'build',function(x) return x end)")
                         start=program.index("local path_positive=")
-                        program=program[:start]+"""if fault=='tracking_valid' then
+                        program=program[:start]+"""if fault=='tracing_valid' then
  assert(okay,message)
  for _,path in ipairs(spec.bootstrap_paths) do assert(not io.open(path,'rb'),'bootstrap not cleaned') end
 else

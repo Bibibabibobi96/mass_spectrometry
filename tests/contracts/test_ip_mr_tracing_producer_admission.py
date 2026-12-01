@@ -36,7 +36,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     from msplatform import examples as example_api, particle_release as particle_release_api
     from msplatform.contracts.gas import BoxDomain
     from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
-    root=Path(tmp)/'public_tracking_fixture';root.mkdir()
+    root=Path(tmp)/'public_tracing_fixture';root.mkdir()
     ref=fields.reference;admit_ip_mr_tracing_fields(ref)
     box=lambda lo,hi:BoxDomain(lo,hi,(True,True,True),(True,True,True))
     packet=particle_release_api.sample_release(example_api.load_example('rf_oatof_functional_v1').release).to_dict()
@@ -60,19 +60,19 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     prefix=prefix.replace('BG_INDEX','5')
     def inert(session,operation_id,*,immutable_input_records,**kw):
      observed.append(operation_id);run=session.run_dir
-     if operation_id=='build_tracking_iob':
-      code="from pathlib import Path\n"+"Path("+repr(str(run/'simion/tracking/instrument.iob'))+").write_bytes(b'INERT_IOB')\n"
+     if operation_id=='build_tracing_iob':
+      code="from pathlib import Path\n"+"Path("+repr(str(run/'simion/tracing/instrument.iob'))+").write_bytes(b'INERT_IOB')\n"
       for i in range(1,6):code+="Path("+repr(str(run/f'inputs/structural_seed/iob_seed_placeholder_{i:02d}.pa0'))+").write_bytes(b'INERT_BOOTSTRAP')\n"
       code+="print('IP_MR_SAMPLED_TRACING_IOB=PASS')"
       executable=Path(sys.executable);args=['-I','-c',code]
-     elif operation_id=='verify_tracking_iob':
+     elif operation_id=='verify_tracing_iob':
       executable=Path(sys.executable);args=['-I','-c',"print('IP_MR_SAMPLED_TRACING_IOB_REOPEN=PASS')"]
-     elif operation_id=='track_fly':
+     elif operation_id=='tracing_fly':
       rows=json.loads((run/'inputs/canonical_source_states.json').read_text(encoding='utf8'))
       binding=json.loads((run/'inputs/sampled_basis.json').read_text(encoding='utf8'));grids={tuple(item['grid']['pitch_mm']) for item in binding['bases'].values()}
       assert len(grids)==1;pitch=next(iter(grids));assert pitch[0]==pitch[1]==pitch[2]
       actual_prefix=prefix.replace('dx_mm=1,dy_mm=1,dz_mm=1,debug_max_voltage=100','dx_mm=%s,dy_mm=%s,dz_mm=%s,debug_max_voltage=100'%pitch)
-      program=(run/'simion/tracking/instrument.lua').read_text(encoding='utf8').replace('adjustable ','')
+      program=(run/'simion/tracing/instrument.lua').read_text(encoding='utf8').replace('adjustable ','')
       suffix=['segment.initialize_run()']
       for i,row in enumerate(rows,1):
        suffix.append('ion_number=%d;ion_instance=1;ion_run=1;ion_time_of_birth=0;ion_time_of_flight=0;ion_splat=0;ion_mass=%.17g;ion_charge=%.17g'%(i,row['mass_amu'],row['charge_state']))
@@ -83,7 +83,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
       harness=root/'inert_generated_harness.lua';harness.write_text(actual_prefix+'\n'+program+'\n'+'\n'.join(suffix),encoding='utf8')
       executable=lua;args=[str(harness)]
      else:raise AssertionError(operation_id)
-     return original(session,operation_id,executable=executable,arguments=args,role='GATE',stage='inert_generated_tracking',limits=kw['limits'],immutable_input_records=immutable_input_records)
+     return original(session,operation_id,executable=executable,arguments=args,role='GATE',stage='inert_generated_tracing',limits=kw['limits'],immutable_input_records=immutable_input_records)
     with test.assertRaisesRegex(ValueError,'already published'):
         operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,scalar_field_basis={},artifact_store=store)
     with test.assertRaisesRegex(ValueError,'absolute predecessor'):
@@ -91,7 +91,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     with patch.object(RunSession,'run_process',new=inert):
         result=operations.trace_particles(ref,packet,propagation=propagation,observations={'plane_observations':[]},numerics=numerics,context=context,hs1_request=request,artifact_store=store)
     test.assertEqual((result.kind,result.product_id),('trajectory_result','trajectory'))
-    test.assertEqual(observed,['build_tracking_iob','verify_tracking_iob','track_fly'])
+    test.assertEqual(observed,['build_tracing_iob','verify_tracing_iob','tracing_fly'])
     collection=json.loads(result.data_path('collection').read_text(encoding='utf8'))
     test.assertEqual(collection['census']['execution_particle_ids'],collection['census']['mother_particle_ids'])
     test.assertEqual(len(collection['native_terminals']),len(packet['rows']))
@@ -119,7 +119,7 @@ class SampledTracingProducerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'node counts differ'):lineage()
             output.unlink();surface.unlink()
             def launch(run_id):
-                with standalone_native_store(selected['artifact_store'],task_key='ip-mr-tracking-producer:'+run_id,budget=16777216):
+                with standalone_native_store(selected['artifact_store'],task_key='ip-mr-tracing-producer:'+run_id,budget=16777216):
                     return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
             with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
             fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
@@ -134,7 +134,7 @@ class SampledTracingProducerTests(unittest.TestCase):
             from msplatform.backends.simion import ip_mr_tracing_admission as admission_module
             actual_open=Path.open
             def no_mph_open(path,*args,**kwargs):
-                if path.suffix.lower()=='.mph': raise AssertionError('tracking must not read MPH')
+                if path.suffix.lower()=='.mph': raise AssertionError('tracing must not read MPH')
                 return actual_open(path,*args,**kwargs)
             actual_artifact=admission_module.open_artifact
             def no_solution_open(reference,*,expected_kind,**kwargs):
@@ -173,10 +173,10 @@ class SampledTracingProducerTests(unittest.TestCase):
             with patch.object(admission_module, '_ip_mr_bindings', side_effect=with_other_role),\
                  patch.object(admission_module, 'verify_record', side_effect=record_verify):
                 admit_ip_mr_tracing_fields(fields.reference)
-            self.assertTrue(any(name == 'IP–MR tracking immutable input' and row.get('retention_role') == 'other_role'
+            self.assertTrue(any(name == 'IP–MR tracing immutable input' and row.get('retention_role') == 'other_role'
                                 for name, row in checked))
             with patch.object(admission_module, '_ip_mr_bindings', side_effect=with_conflict):
-                with self.assertRaisesRegex(ValueError, 'conflicting tracking input identities'):
+                with self.assertRaisesRegex(ValueError, 'conflicting tracing input identities'):
                     admit_ip_mr_tracing_fields(fields.reference)
             self.assertEqual(len(admission['basis']['bases']),17)
             self.assertEqual(len(admission['priority']['instances']),5)
@@ -215,11 +215,11 @@ class SampledTracingProducerTests(unittest.TestCase):
                  action_record=file_record(Path(__file__),'required_evidence'),
                  source_references=[dict(manifest_record=row) for row in manifests.values()],completion_api=no_particle_batch_completion_api)
             self.assertGreater(protected['checked'],0)
-            root=Path(tmp)/'tracking';root.mkdir()
+            root=Path(tmp)/'tracing';root.mkdir()
             native=plan_ip_mr_tracing_workbench(model_geometry(admission['model']),admission=admission,
                 run_directory=root,program='-- inert Program',program_metadata={'collision_priority_applied':True},native_source_rows=[dict(mass_amu='1',charge_state='1',position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0')],
                 native_path_resource=resource_path('native_run_path.lua'))
-            spec=native.materializations[str(root/'inputs/tracking_iob.lua')]
+            spec=native.materializations[str(root/'inputs/tracing_iob.lua')]
             self.assertIn('ip_mr_sampled_tracing_iob',spec)
             self.assertIn('assembly_sampled_basis_with_collision_geometry',spec)
             self.assertGreater(len(native.input_copies),1)
@@ -250,7 +250,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                 run_directory=root/'empty',program='-- inert Program',program_metadata={'collision_priority_applied':True},
                 native_source_rows=[dict(mass_amu='1',charge_state='1',position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0')],
                 native_path_resource=resource_path('native_run_path.lua'))
-            empty_spec=absent.materializations[str(root/'empty/inputs/tracking_iob.lua')]
+            empty_spec=absent.materializations[str(root/'empty/inputs/tracing_iob.lua')]
             self.assertIn('fractional_surface='+lua_value(str(root/'empty/inputs/native_fields/multipole_collision.pa-surf')),empty_spec)
             self.assertNotIn('multipole_surface.pa-surf',empty_spec)
             self.assertEqual(len(native.operations),2)

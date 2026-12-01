@@ -30,7 +30,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 process_tree_working_set_bytes=1024**3,minimum_system_available_memory_bytes=1,
                 compact_final_retained_bytes=128*1024**2,automatic_retry_count=0),
                 artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert RF-IP'))
-            stages={name:copy.deepcopy(stage) for name in ('build_geometry','prepare_model','solve_fields','track')}
+            stages={name:copy.deepcopy(stage) for name in ('build_geometry','prepare_model','solve_fields','trace')}
             stages['solve_fields']['limits']['reserved_run_payload_bytes']=0
             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})
@@ -81,13 +81,13 @@ class PublicRfIpStoreTests(unittest.TestCase):
                     mode=args[-2]
                     native_root=Path(args[-3]).parent.parent
                     if mode=='build':
-                        (native_root/'simion/tracking/instrument.iob').write_bytes(b'inert')
+                        (native_root/'simion/tracing/instrument.iob').write_bytes(b'inert')
                         (native_root/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').write_bytes(b'inert')
                     out+='RF_IP_TRACING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
                 elif 'fly' in args:
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
                     rows=json.loads((run/'inputs/canonical_source_states.json').read_text())
-                    token=native_run_from_program(run/'simion/tracking/instrument.lua')
+                    token=native_run_from_program(run/'simion/tracing/instrument.lua')
                     lines=['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}']
                     for ion,row in enumerate(rows,1):
                         state=dict(event='source_release',reason='none',particle_id=row['particle_id'],ion=ion,
@@ -113,7 +113,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 for spec in kw['specifications']:
                     item=dict(spec);batch=spec['scheduler_batch'];lo=batch['particle_id_min']-1;hi=batch['particle_id_max']
                     rows=full_rows[lo:hi];unit_root=Path(spec['arguments'][-1]).parents[2]
-                    token=native_run_from_program(unit_root/'simion/tracking/instrument.lua')
+                    token=native_run_from_program(unit_root/'simion/tracing/instrument.lua')
                     lines=['RF_DYNAMICS_V1: {"grouped":0,"repulsion":"none","relativity":0,"segment_global":1}']
                     for ion,row in enumerate(rows,1):
                         state=dict(event='source_release',reason='none',particle_id=row['particle_id'],ion=ion,
@@ -170,7 +170,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 completion=json.loads((failed[0].parent/'results/execution_completion.json').read_text(encoding='utf-8-sig'))
                 self.assertEqual(completion['exception']['message'],'Observed batch wave failed.')
                 self.assertTrue(any('unit_0003' in note and 'exit 7' in note for note in completion['exception']['notes']))
-                index=json.loads((failed[0].parent/'logs/tracking_units.json').read_text(encoding='utf-8-sig'))
+                index=json.loads((failed[0].parent/'logs/tracing_units.json').read_text(encoding='utf-8-sig'))
                 self.assertEqual([row['complete'] for row in index['units']],[True,True,False])
                 before_recovery=len(calls)
                 partitioned=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,

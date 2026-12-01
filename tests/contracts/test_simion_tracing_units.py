@@ -301,19 +301,8 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 kwargs.update(arguments=payload(session,name,kwargs['arguments']),executable=Path(sys.executable),role='GATE',stage='unclassified')
                 return actual_single(session,name,**kwargs)
             from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
-            transport=grouped_inert_transport(actual_group,payload,calls,
+            group=grouped_inert_transport(actual_group,payload,calls,
                 sort_failed=lambda row:{3:0,2:1,1:2,4:3}[row['scheduler_batch']['index']])
-            def group(session,specs,**kwargs):
-                before=len(calls)
-                try:
-                    return transport(session,specs,**kwargs)
-                finally:
-                    saved=session.log_dir/'group_tracing_fly.process.json'
-                    if saved.exists():
-                        known=calls[before:]
-                        for attempt in json.loads(saved.read_text())['attempts']:
-                            item=(session.run_id,attempt['operation_id'])
-                            if item not in known:calls.append(item)
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
                 value['estimation']=dict(kind='exact_resource_profile',per_process_memory_budget_bytes=1024**2,

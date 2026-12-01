@@ -91,7 +91,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             binding={'role':'generic_linear_scalar_admission','model_identity_sha256':model.document['model_identity_sha256'],'bases':bases,'weights':weights}
             row={'particle_id':7,'instrument_time_us':0.,'particle_birth_time_us':0.,'velocity_x_m_s':1.,'velocity_y_m_s':2.,'velocity_z_m_s':3.}
             row2=dict(row,particle_id=91)
-            plan={'flight':{'tracking_kind':'neutral_sampled','has_ip_schedule':True,'has_hs1':True,'maximum_step_us':1.,'rf_steps_per_period':80,'trajectory_quality':17,'grouped':0},'rows':[row,row2],'absolute_deadlines_us_by_particle_id':{7:200.,91:200.},'hs1':{'vendor_path':str(vendor),'bath_path':str(Path(directory)/'bath.lua'),'outer_path':str(Path(directory)/'outer.lua'),'query_frame_id':domain['frame_id'],'numerics':request['numerics']},'observations':{'plane_observations':[]},'propagation':{'consumed_plane_events':[],'stop':None}}
+            plan={'flight':{'tracing_kind':'neutral_sampled','has_ip_schedule':True,'has_hs1':True,'maximum_step_us':1.,'rf_steps_per_period':80,'trajectory_quality':17,'grouped':0},'rows':[row,row2],'absolute_deadlines_us_by_particle_id':{7:200.,91:200.},'hs1':{'vendor_path':str(vendor),'bath_path':str(Path(directory)/'bath.lua'),'outer_path':str(Path(directory)/'outer.lua'),'query_frame_id':domain['frame_id'],'numerics':request['numerics']},'observations':{'plane_observations':[]},'propagation':{'consumed_plane_events':[],'stop':None}}
             plan['hs1_identity']=result['identity']
             rendered=render_rf_controls(model,plan,assets={},native_sources=resources,scalar_bindings=binding,slot_domains=[None,'world'])
             self.assertIn('joint_hs1.install(',rendered['program'])

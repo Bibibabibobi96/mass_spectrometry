@@ -22,6 +22,8 @@ class PublicDiscoveryGuardTests(unittest.TestCase):
             self.assertEqual(expected_kind, 'trajectory_result')
             self.assertEqual(expected_artifact_root, context.workspace/'artifacts')
             self.assertIs(artifact_store, store)
+            self.assertIsNone(asset_ids)
+            self.assertTrue(callable(_family_guard))
             active.append(True)
             try:
                 yield object()

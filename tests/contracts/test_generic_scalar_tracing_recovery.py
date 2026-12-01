@@ -93,8 +93,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             calls.append((session.run_id, operation_id))
             check(session, immutable_input_records)
             unit = operation_id.split('__')[-1]
-            output = session.run_dir / 'units' / unit / 'simion/tracking/instrument.iob'
-            build = operation_id.startswith('build_tracking_iob')
+            output = session.run_dir / 'units' / unit / 'simion/tracing/instrument.iob'
+            build = operation_id.startswith('build_tracing_iob')
             marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if build else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
             code = 'from pathlib import Path\n'
             if build:
@@ -110,7 +110,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             code += f'Path({str(gate["ready"])!r}).write_text("ready")\n'
             code += f'while not Path({str(gate["release"])!r}).exists(): time.sleep(.05)\n'
             from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
-            program=session.run_dir/'units'/name.split('__')[-1]/'simion/tracking/instrument.lua'
+            program=session.run_dir/'units'/name.split('__')[-1]/'simion/tracing/instrument.lua'
             code += inert_wire_source()+'native_run='+repr(native_run_from_program(program))+'\n'
             code += 'r=' + repr(row) + '\n'
             code += 'print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
@@ -155,7 +155,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             return value
         real_resource = resource_path
         def tracing_runs():
-            return {path for path in store.root.glob('assets/native_stage/*/*/runs/*__sim__simion__track-*') if path.is_dir()}
+            return {path for path in store.root.glob('assets/native_stage/*/*/runs/*__sim__simion__trace-*') if path.is_dir()}
         before = tracing_runs()
         def track(recovery=None):
             return operations.trace_particles(field, packet, propagation=propagation, observations=dict(plane_observations=[]),
@@ -169,7 +169,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             created = tracing_runs() - before
             self.assertEqual(len(created), 1)
             failed = created.pop()
-            index = json.loads((failed / 'logs/tracking_units.json').read_text(encoding='utf8'))
+            index = json.loads((failed / 'logs/tracing_units.json').read_text(encoding='utf8'))
             self.assertEqual([row['complete'] for row in index['units']], [True, False])
             predecessor = file_record(failed / 'run_manifest.json', 'required_evidence')
             original = open_artifact(refs[-1], expected_kind='scalar_field_samples')
@@ -201,11 +201,11 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 prior = len(calls)
                 result = track(predecessor)
                 names = [name for _, name in calls[prior:]]
-                self.assertEqual([n.split('__')[0] for n in names], ['build_tracking_iob','verify_tracking_iob','track_fly'])
+                self.assertEqual([n.split('__')[0] for n in names], ['build_tracing_iob','verify_tracing_iob','tracing_fly'])
                 self.assertTrue(all(n.endswith('unit_0002') for n in names))
                 selected.write_bytes(original_bytes + b'\n# changed source\n')
                 prior = len(calls)
-                with self.assertRaisesRegex(ValueError, 'tracking predecessor scientific applicability or partition differs'):
+                with self.assertRaisesRegex(ValueError, 'tracing predecessor scientific applicability or partition differs'):
                     track(predecessor)
                 self.assertEqual(len(calls), prior)
             collection = json.loads(result.data_path('collection').read_text(encoding='utf8'))

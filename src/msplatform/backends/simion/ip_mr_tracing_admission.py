@@ -1,4 +1,4 @@
-"""Read-only admission of the published IP–MR sampled-field tracking inputs."""
+"""Read-only admission of the published IP–MR sampled-field tracing inputs."""
 import copy
 import json
 from collections.abc import Mapping
@@ -122,10 +122,10 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
         selected = dict(record, path=path)
         identity = (selected['bytes'], str(selected['sha256']).lower())
         if path in unique and unique[path][0] != identity:
-            raise ValueError('conflicting tracking input identities')
+            raise ValueError('conflicting tracing input identities')
         normalized = dict(selected, sha256=str(selected['sha256']).upper())
         if normalized not in verified.get(path, []):
-            verify_record('IP–MR tracking immutable input', selected)
+            verify_record('IP–MR tracing immutable input', selected)
             verified.setdefault(path, []).append(normalized)
         unique[path] = (identity, selected)
     references = [source.reference['manifest'], prepared.reference['manifest'], basis['geometry_reference']['manifest']]
@@ -185,5 +185,5 @@ def protect_ip_mr_tracing_fields(session: Any, admission: Mapping[str, Any]) -> 
                     products.append(level['original_samples_reference'])
         protect_neutral_records(session, products, admission['immutable_input_records'])
     for index, record in enumerate(admission['immutable_input_records']):
-        verify_record('IP–MR tracking source protection', record)
+        verify_record('IP–MR tracing source protection', record)
         session.add_input('ip_mr_field_input_'+str(index), record)

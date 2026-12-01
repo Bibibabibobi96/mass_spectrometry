@@ -55,7 +55,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                                fail_verify, live_refs, live_checks, directory, context)
             policy = json.loads(context.stage_policy_path.read_text(encoding="utf8"))
             for name in ("build_geometry", "prepare_model", "solve_fields", "export_assembly_world_scalar"):
-                policy["stages"][name] = copy.deepcopy(policy["stages"]["track"])
+                policy["stages"][name] = copy.deepcopy(policy["stages"]["trace"])
             policy["stages"]["solve_fields"]["limits"]["reserved_run_payload_bytes"] = 1048576
             context.stage_policy_path.write_text(json.dumps(policy), encoding="utf8")
             from tests.contracts import test_execution_runtime as owner_fixture
@@ -181,7 +181,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 self.assertEqual([row['particle_id'] for row in collection['native_terminals']], [7, 91])
                 self.assertEqual(collection['original_mother']['mother_records'], list(packet['mother']['records'].values()))
                 self.assertEqual(collection['clock_epoch_id'], packet['clock']['clock_epoch_id'])
-                program = (trajectory.manifest_location.parent/'simion/tracking/instrument.lua').read_text(encoding='utf8')
+                program = (trajectory.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf8')
                 self.assertIn('local rf_static_operating=true', program)
                 self.assertIn('function segment.efield_adjust()', program)
                 self.assertEqual(len(tracing_guards), 3)

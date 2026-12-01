@@ -65,7 +65,7 @@ class IpMrProgramTests(unittest.TestCase):
         (root/'bath_path.lua').write_text(gas,encoding='utf8')
         (root/'outer_path.lua').write_text(gas,encoding='utf8')
         row=dict(particle_id=7,instrument_time_us=4.,particle_birth_time_us=4.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
-        plan=dict(flight=dict(tracking_kind='ip_mr',maximum_step_us=.001,rf_steps_per_period=80,
+        plan=dict(flight=dict(tracing_kind='ip_mr',maximum_step_us=.001,rf_steps_per_period=80,
                              trajectory_quality=17,grouped=0),rows=[row],absolute_deadlines_us_by_particle_id={7:204.},
             hs1=hs1,observations=dict(plane_observations=[]),propagation=dict(consumed_plane_events=[],stop=None))
         plan['hs1_identity'] = fixture_hs1_identity(document)
@@ -315,7 +315,7 @@ print('status,Fly completed. 2 splats')
             batch=dict(source_row_range=[1,2],expected_particle_ids=[7,91],build_metadata=rendered['build_metadata'])
             result=collect_tracing_logs([log],source_rows={r['particle_id']:r for r in source},
                 source_provenance=provenance,flight=plan2['flight'],batches=[batch])
-            self.assertEqual(result['tracking_kind'],'ip_mr')
+            self.assertEqual(result['tracing_kind'],'ip_mr')
             self.assertEqual(result['census']['mother_particle_ids'],[7,91])
             outcomes=result['census']['terminal_taxonomy']['particle_outcomes']
             self.assertEqual([r['category'] for r in outcomes],['unknown_native_terminal','programmatic_deadline_stop'])

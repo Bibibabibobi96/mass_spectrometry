@@ -1,4 +1,4 @@
-"""Independent RF tracking contracts; mocked callbacks are not native qualification."""
+"""Independent RF tracing contracts; mocked callbacks are not native qualification."""
 import copy
 import json
 import math
@@ -219,8 +219,8 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             field_product=field_result['manifest_extra_fields']['products']['fields']
             policy=root/'capacity.json';policy.write_text(json.dumps(dict(capacity_policy.load_capacity_policy(),target_gib=1,minimum_free_gib=0)))
             budget=root/'budget.json';budget.write_text('{"bytes":16777216}')
-            retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert RF tracking owner and reader regression; no native science')
-            stage=root/'stage.json';stage.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=dict(track=dict(
+            retention=dict(policy_version=1,**{'class':'solver_review'},reason='Inert RF tracing owner and reader regression; no native science')
+            stage=root/'stage.json';stage.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=dict(trace=dict(
                 limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=16777216,process_tree_working_set_bytes=536870912,
                     minimum_system_available_memory_bytes=1073741824,compact_final_retained_bytes=16777216,
                     automatic_retry_count=0),artifact_retention=retention)))))
@@ -255,7 +255,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 paths=[r['path'] for r in options['immutable_input_records']]
                 self.assertTrue(set(originals)<=set(paths))
                 if 'fly' not in args:
-                    mode=args[-2];iob=run/'simion/tracking/instrument.iob'
+                    mode=args[-2];iob=run/'simion/tracing/instrument.iob'
                     code="from pathlib import Path\n"+("Path("+repr(str(iob))+").write_bytes(b'INERT_NOT_NATIVE_IOB')\n" if mode=='build' else '')
                     if mode=='build':
                         # Keep an actual generated intermediate to verify that
@@ -268,7 +268,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 else:
                     rows=json.loads((run/'inputs/canonical_source_states.json').read_text());lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
-                    token=native_run_from_program(run/"simion/tracking/instrument.lua")
+                    token=native_run_from_program(run/"simion/tracing/instrument.lua")
                     for ion,row in enumerate(rows,1):
                         lines.extend(terminal_wire_lines(row,ion,token,2.,1))
                         state=dict(event='source_release',reason='none',particle_id=row['particle_id'],ion=ion,instrument_time_us=row['instrument_time_us'],
@@ -277,7 +277,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                         lines.extend(['RF_NATIVE_STATE_V1: '+json.dumps(state),'RF_NATIVE_STATE_V1: '+json.dumps(dict(state,event='terminal',reason='unknown',instrument_time_us=2.))])
                     lines.append('status,Fly completed. 2 splats');code='print('+repr('\n'.join(lines))+')'
                 code="for p in "+repr(list(originals))+":\n try:\n  f=open(p,'ab');f.close()\n except PermissionError: pass\n else: raise AssertionError('original family is writable')\n"+code
-                return actual_process(actual_context,**dict(options,executable=Path(sys.executable),arguments=['-I','-c',code],role='GATE',stage='inert_rf_tracking'))
+                return actual_process(actual_context,**dict(options,executable=Path(sys.executable),arguments=['-I','-c',code],role='GATE',stage='inert_rf_tracing'))
             private=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
                 current=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
@@ -359,7 +359,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual(capacity['role'],'store_native_stage_capacity')
     def test_birth_transform_once_signed_species_sparse_ids_and_clock(self):
         compiled,model,packet,plan=plan_case(unit_size=1)
-        self.assertEqual(plan['flight']['tracking_kind'],'independent_rf')
+        self.assertEqual(plan['flight']['tracing_kind'],'independent_rf')
         self.assertNotIn('pulse',plan['flight'])
         self.assertEqual([row['particle_id'] for row in plan['rows']],[7,91])
         self.assertEqual([row['charge_state'] for row in plan['rows']],[1,-2])
@@ -398,12 +398,12 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
             projected=plan_rf_tracing_workbench(compiled,carriers=assets,run_directory=root/'run',program='-- PURE INERT PROGRAM',
                 native_source_rows=plan['native_source_rows'],native_path_resource=resource_path('native_run_path.lua'))
             self.assertEqual(len(projected.input_copies),1)
-            self.assertEqual(projected.declared_outputs,(str(root/'run/simion/tracking/instrument.iob'),
+            self.assertEqual(projected.declared_outputs,(str(root/'run/simion/tracing/instrument.iob'),
                 str(root/'run/simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'),str(root/'run/simion/geometry/iob_seed/iob_seed_placeholder_02.pa0')))
             self.assertEqual(projected.operations[0]['outputs'],list(projected.declared_outputs))
             self.assertTrue(projected.input_copies[0]['source_record']['path'].endswith('.iob'))
-            self.assertEqual([op['operation_id'] for op in projected.operations],['build_tracking_iob','verify_tracking_iob'])
-            text=projected.materializations[str(root/'run/inputs/tracking_iob.lua')]
+            self.assertEqual([op['operation_id'] for op in projected.operations],['build_tracing_iob','verify_tracing_iob'])
+            text=projected.materializations[str(root/'run/inputs/tracing_iob.lua')]
             for asset in assets.values():self.assertIn(lua_value(asset['carrier_record']['path']),text)
             self.assertNotIn('refine',str([op['arguments'] for op in projected.operations]).lower())
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
@@ -527,7 +527,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 with self.subTest(request=replacement_endpoint),self.assertRaisesRegex(ValueError,'request boundary evidence'):
                     collect_rf_tracing_logs([path],**args)
             path.write_text('\n'.join(lines)+'\n')
-            static_args=dict(args,flight=dict(plan['flight'],tracking_kind='static_world'))
+            static_args=dict(args,flight=dict(plan['flight'],tracing_kind='static_world'))
             static_result=collect_rf_tracing_logs([path],**static_args)
             static_outcome=static_result['census']['terminal_taxonomy']['particle_outcomes'][1]
             self.assertEqual(static_outcome['category'],'programmatic_deadline_stop')
@@ -555,7 +555,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         from msplatform.capabilities import capabilities
         _,model,packet,clocks,policy,numerics=rf_tracing_case()
         args=dict(model=model,particles=packet,clock_records=clocks,propagation=policy,observations=dict(plane_observations=[]),numerics=numerics)
-        result=capabilities(dict(schema_version=1,operation='track',arguments=args))
+        result=capabilities(dict(schema_version=1,operation='trace',arguments=args))
         self.assertEqual(result['contract_status'],'accepted')
         self.assertEqual(result['native_qualification'],'not_granted')
 

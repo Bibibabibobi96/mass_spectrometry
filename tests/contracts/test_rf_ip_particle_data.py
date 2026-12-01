@@ -53,7 +53,7 @@ print('status,Fly completed. 1 splats')
             source_clock=dict(original_birth_times_us=[0.],absolute_deadlines_us=[5.]),
             plane_observations=[],propagation_stop=None,consumed_plane_events=[],
             terminal_evidence=dict(schema_version=1,native_run='fixture-unit')))
-        flight = dict(tracking_kind='rf_ip',original_birth_si=True,grouped=0,observation_times_us=[0.,1.])
+        flight = dict(tracing_kind='rf_ip',original_birth_si=True,grouped=0,observation_times_us=[0.,1.])
         with TemporaryDirectory() as directory:
             root=Path(directory); script=root/'callbacks.lua'; script.write_text(program,encoding='utf-8')
             completed=subprocess.run(['C:/Program Files/SIMION-2020/lua.exe',str(script)],cwd=root,
@@ -118,7 +118,7 @@ print('status,Fly completed. 1 splats')
             binary_record=file_record(binary,'solver_native_binary');identity={k:binary_record[k] for k in ('bytes','sha256')}
             session=SimpleNamespace(result_dir=root,context=SimpleNamespace(tools={'simion':str(binary)}),
                 declare_file=lambda path,role:path,canonical_path=lambda path:path)
-            plan=dict(expected_operation_ids=['track_fly'],rows=[source],species=fixture_ion_species_from_amu([source]),
+            plan=dict(expected_operation_ids=['tracing_fly'],rows=[source],species=fixture_ion_species_from_amu([source]),
                 flight=flight,observations=dict(plane_observations=[],observation_times_us=[0.,1.]))
             clock=dict(clock_epoch_id='epoch',authority_sha256='a'*64)
             with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert-fixture'):

@@ -36,7 +36,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.states = [state(pid) for pid in (7, 99, 123)]
         _, self.provenance = project_source_states(self.states, mother=self.mother, clock=self.clock,
             state_kind="time_snapshot", clock_records=self.clock_records)
-        self.collection = dict(schema_version=1, role="simion_tracking_collection", native_complete=True,
+        self.collection = dict(schema_version=1, role="simion_tracing_collection", native_complete=True,
             native_calls=3, clock_epoch_id="epoch", model_identity_sha256="B" * 64,
             original_mother={key: copy.deepcopy(self.provenance[key]) for key in
                 ("mother_particle_ids", "mother_records", "mother_fates", "clock_authority_sha256", "clock_records")},

@@ -56,7 +56,7 @@ class MultiIpPublicFieldTests(unittest.TestCase):
    capacity=json.loads(context.capacity_policy_path.read_text(encoding='utf8'));capacity['target_gib']=4;context.capacity_policy_path.write_text(json.dumps(capacity),encoding='utf8')
    policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
    for stage in ('build_geometry','prepare_model','solve_fields'):
-    policy['stages'][stage]=copy.deepcopy(policy['stages']['track']);policy['stages'][stage]['limits']['transient_run_directory_bytes']=1073741824;policy['stages'][stage]['limits']['compact_final_retained_bytes']=1073741824
+    policy['stages'][stage]=copy.deepcopy(policy['stages']['trace']);policy['stages'][stage]['limits']['transient_run_directory_bytes']=1073741824;policy['stages'][stage]['limits']['compact_final_retained_bytes']=1073741824
    policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=1073741824;context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
    from msplatform.execution.owner import standalone_native_store
    from msplatform.storage import ArtifactStore

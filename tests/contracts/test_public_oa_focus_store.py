@@ -36,7 +36,7 @@ class PublicOaFocusStoreTests(unittest.TestCase):
                 process_tree_working_set_bytes=1024**3,minimum_system_available_memory_bytes=1,
                 compact_final_retained_bytes=128*1024**2,automatic_retry_count=0),
                 artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert OA focus'))
-            stages={name:copy.deepcopy(stage) for name in ('build_geometry','prepare_model','solve_fields','track')}
+            stages={name:copy.deepcopy(stage) for name in ('build_geometry','prepare_model','solve_fields','trace')}
             stages['solve_fields']['limits']['reserved_run_payload_bytes']=0
             policy=root/'stages.json';policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages=stages)))
             context=replace(context,capacity_policy_path=capacity,stage_policy_path=policy,tools={'simion':binary})

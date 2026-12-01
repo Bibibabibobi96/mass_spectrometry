@@ -145,7 +145,7 @@ class GenericScalarManagedTests(unittest.TestCase):
             store = ArtifactStore(Path(directory) / "store")
             policy = json.loads(context.stage_policy_path.read_text(encoding="utf8"))
             for name in ("build_geometry", "prepare_model", "solve_fields"):
-                policy["stages"][name] = copy.deepcopy(policy["stages"]["track"])
+                policy["stages"][name] = copy.deepcopy(policy["stages"]["trace"])
             policy["stages"]["solve_fields"]["limits"]["reserved_run_payload_bytes"] = 1048576
             context.stage_policy_path.write_text(json.dumps(policy), encoding="utf8")
             from tests.contracts import test_execution_runtime as owner_fixture
@@ -220,7 +220,7 @@ class GenericScalarManagedTests(unittest.TestCase):
                 field=operations.solve_fields(model,numerics={},context=context, artifact_store=store,scalar_field_basis=dict(geometry_artifact=case.geometry,operator=case.operator,samples=case.samples))
                 self.assertEqual(field.metadata['field_representation'],'neutral_sampled_basis_with_collision_geometry')
                 self.assertEqual((field.metadata['refine_calls'],field.metadata['compute_calls'],field.metadata['fly_calls']),(0,0,0))
-                with self.assertRaisesRegex(ValueError, 'static world tracking requires original births'):
+                with self.assertRaisesRegex(ValueError, 'static world tracing requires original births'):
                     operations.trace_particles(field,None,propagation={},observations={},numerics={},context=context, artifact_store=store)
                 sample_paths={str(open_artifact(row['reference'],expected_kind='scalar_field_samples').data_path(key).resolve()) for row in case.samples.values() for key in ('field_v','field_valid','grid')}
                 self.assertEqual(len(field_guards),6)

@@ -50,7 +50,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         compiled=compile_geometry(product,numerics=numerics); observed=[]
         with tempfile.TemporaryDirectory(prefix='generic-geometry-owner-') as directory, patch.dict(os.environ,{'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN':''}):
             context,_,_=make_context(Path(directory)); policy=json.loads(context.stage_policy_path.read_text(encoding='utf-8'))
-            policy['stages']['build_geometry']=copy.deepcopy(policy['stages']['track']);context.stage_policy_path.write_text(json.dumps(policy),encoding='utf-8')
+            policy['stages']['build_geometry']=copy.deepcopy(policy['stages']['trace']);context.stage_policy_path.write_text(json.dumps(policy),encoding='utf-8')
             original=RunSession.run_process
             def inert(session,operation_id,**kwargs):
                 observed.append(operation_id)

@@ -110,7 +110,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 with store._db() as db:
                     self.assertIsNotNone(db.execute('SELECT 1 FROM claims WHERE asset_id=?',(asset_id,)).fetchone())
             stage=json.loads(policy.read_text(encoding='utf8'));stage['stages']['export_assembly_world_scalar']={
-                'limits':dict(stage['stages']['track']['limits']),'artifact_retention':dict(selected['retention'])}
+                'limits':dict(stage['stages']['trace']['limits']),'artifact_retention':dict(selected['retention'])}
             policy.write_text(json.dumps(stage),encoding='utf8')
             selection=copy.deepcopy(selected['scalar_field_basis']);raw_ref=selection['samples']['carrier']
             raw=open_artifact(raw_ref,expected_kind='scalar_field_samples')
@@ -126,7 +126,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             def check_derived_field(_operation):
                 assert_store_claim(derived.manifest_location);lease_checks.append('field')
             from msplatform.backends.simion import operations
-            solve_policy=copy.deepcopy(stage['stages']['track'])
+            solve_policy=copy.deepcopy(stage['stages']['trace'])
             solve_policy['limits']['transient_run_directory_bytes']=5*1024**3
             solve_policy['limits']['reserved_run_payload_bytes']=5*1024**3
             stage['stages']['solve_fields']=solve_policy
@@ -174,7 +174,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                     priority_evidence=bad_evidence,reuse_reference=derived_fields.reference,
                     output_directory=Path(tmp)/'bad-priority-preflight')
             from msplatform.backends.simion import model_execution, operations
-            solve_stage=copy.deepcopy(stage['stages']['track'])
+            solve_stage=copy.deepcopy(stage['stages']['trace'])
             solve_stage['limits']['reserved_run_payload_bytes']=solve_stage['limits']['transient_run_directory_bytes']
             stage['stages']['solve_fields']=solve_stage
             policy.write_text(json.dumps(stage),encoding='utf8')

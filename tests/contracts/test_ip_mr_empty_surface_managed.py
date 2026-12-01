@@ -45,7 +45,7 @@ class ManagedEmptyGeometryTests(unittest.TestCase):
    from msplatform.storage import ArtifactStore
    store = ArtifactStore(Path(d)/'store')
    policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
-   for name in ('build_geometry','prepare_model'):policy['stages'][name]=copy.deepcopy(policy['stages']['track'])
+   for name in ('build_geometry','prepare_model'):policy['stages'][name]=copy.deepcopy(policy['stages']['trace'])
    context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
    with patch.object(RunSession,'run_process',new=inert):
     geometry=operations.build_geometry(compiled,context=context,artifact_store=store)

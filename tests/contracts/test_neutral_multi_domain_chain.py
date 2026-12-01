@@ -54,7 +54,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
             from msplatform.storage import ArtifactStore
             store = ArtifactStore(Path(directory)/'store')
             policy=json.loads(context.stage_policy_path.read_text(encoding='utf8'))
-            for name in ('build_geometry','prepare_model','solve_fields'):policy['stages'][name]=copy.deepcopy(policy['stages']['track'])
+            for name in ('build_geometry','prepare_model','solve_fields'):policy['stages'][name]=copy.deepcopy(policy['stages']['trace'])
             policy['stages']['solve_fields']['limits']['reserved_run_payload_bytes']=20*1024*1024;policy['stages']['solve_fields']['limits']['transient_run_directory_bytes']=20*1024*1024
             context.stage_policy_path.write_text(json.dumps(policy),encoding='utf8')
             with standalone_native_store(store,task_key='neutral-multi-domain-chain',budget=2*1024**3):
@@ -107,14 +107,14 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                      if operation_id=='collision_iob_build':
                          for p in (run/'simion/collision/collision.iob',run/'simion/collision/collision.fly2'):code+=f'p=Path({str(p)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
                      markers={'background_build':'NUMERICAL_CARRIER_REOPEN=PASS','background_verify':'NUMERICAL_CARRIER_COLD_REOPEN=PASS','collision_iob_build':'NEUTRAL_SAMPLED_COLLISION_IOB=PASS','collision_iob_verify':'NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS'};code+=f'print({markers[operation_id]!r})\n'
-                 elif operation_id in ('build_tracking_iob','verify_tracking_iob'):
-                     if operation_id=='build_tracking_iob':
-                         for p in [run/'simion/tracking/instrument.iob',*[run/'inputs/structural_seed'/f'iob_seed_placeholder_{i:02d}.pa0' for i in range(1,4)]]:code+=f'p=Path({str(p)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
-                     code+=f'print({("NEUTRAL_SAMPLED_TRACING_IOB=PASS" if operation_id=="build_tracking_iob" else "NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS")!r})\n'
-                 elif operation_id=='track_fly':
+                 elif operation_id in ('build_tracing_iob','verify_tracing_iob'):
+                     if operation_id=='build_tracing_iob':
+                         for p in [run/'simion/tracing/instrument.iob',*[run/'inputs/structural_seed'/f'iob_seed_placeholder_{i:02d}.pa0' for i in range(1,4)]]:code+=f'p=Path({str(p)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
+                     code+=f'print({("NEUTRAL_SAMPLED_TRACING_IOB=PASS" if operation_id=="build_tracing_iob" else "NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS")!r})\n'
+                 elif operation_id=='tracing_fly':
                      code+='rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf8"));print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
                      from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
-                     code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracking/instrument.lua"))+"\n"
+                     code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"
                      code+='for ion,row in enumerate(rows,1):\n state=dict(event="source_release",reason="none",particle_id=row["particle_id"],ion=ion,instrument_time_us=row["instrument_time_us"],mass_amu=row["mass_amu"],charge_state=row["charge_state"],instance=1);state.update({a+"_mm":row["position_"+a+"_mm"] for a in "xyz"});state.update({"v"+a+"_mm_per_us":row["velocity_"+a+"_m_s"]/1000 for a in "xyz"});print("RF_NATIVE_STATE_V1: "+json.dumps(state));state.update(event="terminal",reason="unknown",instrument_time_us=2.);print("RF_NATIVE_STATE_V1: "+json.dumps(state));print("\\n".join(terminal_wire_lines(row,ion,native_run,2.,1)))\nprint("status,Fly completed. 2 splats")\n'
                  else:raise AssertionError('unexpected inert operation '+operation_id)
                  return original(session,operation_id,executable=Path(sys.executable),arguments=['-I','-B','-c',code],role='GATE',stage='inert_model',limits=kwargs['limits'],immutable_input_records=immutable_input_records)
@@ -154,8 +154,8 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  self.assertEqual([row['particle_id'] for row in collection['terminal_evidence']['particle_evidence']],[7,91])
                  self.assertFalse(collection['terminal_evidence']['classification_changed'])
             self.assertEqual(calls[:4],['geometry_domain_01','geometry_domain_02','build_geometry','verify_geometry'])
-            self.assertIn('collision_build_02',calls);self.assertIn('track_fly',calls)
+            self.assertIn('collision_build_02',calls);self.assertIn('tracing_fly',calls)
             sample_paths={str(sample.data_path(key).resolve()) for key in ('field_v','field_valid','grid')}
             for operation,guarded in guards:
-                if operation.startswith(('collision_','background_')) or operation in {'build_tracking_iob','verify_tracking_iob','track_fly'}:
+                if operation.startswith(('collision_','background_')) or operation in {'build_tracing_iob','verify_tracing_iob','tracing_fly'}:
                     self.assertTrue(sample_paths <= guarded,operation)

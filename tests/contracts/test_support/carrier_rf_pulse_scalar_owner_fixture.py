@@ -66,7 +66,7 @@ def make_context(root: Path):
                 schema_version=1,
                 role="execution_stage_policy",
                 stages=dict(
-                    track=dict(
+                    trace=dict(
                         limits=dict(
                             wall_clock_seconds=120,
                             transient_run_directory_bytes=16777216,
@@ -256,7 +256,7 @@ print(f'status,Fly completed. {len(source)} splats')
                 executable=Path(sys.executable),
                 arguments=["-I", "-c", code] + ([str(source_path)] if "fly" in args else []),
                 role="GATE",
-                stage="inert_sfi_tracking",
+                stage="inert_sfi_tracing",
             ),
         )
 

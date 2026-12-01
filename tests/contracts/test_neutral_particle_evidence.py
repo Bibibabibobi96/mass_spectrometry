@@ -50,12 +50,12 @@ print('status,Fly completed. 1 splats')
                 source_clock=dict(original_birth_times_us=[0.], absolute_deadlines_us=[5.]),
                 plane_observations=[], propagation_stop=None, consumed_plane_events=[]))
             result = collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
-                flight=dict(tracking_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
+                flight=dict(tracing_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
             self.assertTrue(result['observation_complete'])
             self.assertEqual([(row['instrument_time_us'], row['x_mm'], row['reason']) for row in result['native_shared_states']],
                              [(0., 0., 'actual_birth'), (1., 1., 'accepted_step_linear_interpolation')])
             ip_mr = collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
-                flight=dict(tracking_kind='ip_mr', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
+                flight=dict(tracing_kind='ip_mr', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
             self.assertTrue(ip_mr['observation_complete'])
             tampered = []
             for line in run.stdout.splitlines():
@@ -68,7 +68,7 @@ print('status,Fly completed. 1 splats')
             log.write_text('\n'.join(tampered)+'\n', encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'actual birth observation differs'):
                 collect_rf_tracing_logs([log], source_rows={7: source}, source_provenance=provenance,
-                    flight=dict(tracking_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
+                    flight=dict(tracing_kind='neutral_sampled', grouped=0, observation_times_us=[0., 1.]), batches=[batch])
 
     def test_complete_original_birth_and_incomplete_observation_are_distinct(self):
         source = dict(particle_id=7, instrument_time_us=0., mass_amu=100., charge_state=1,
@@ -81,7 +81,7 @@ print('status,Fly completed. 1 splats')
         batch = dict(source_row_range=[1, 1], expected_particle_ids=[7], build_metadata=dict(
             source_clock=dict(original_birth_times_us=[0.], absolute_deadlines_us=[5.]),
             plane_observations=[], propagation_stop=None, consumed_plane_events=[]))
-        flight = dict(tracking_kind='neutral_sampled', grouped=0, observation_times_us=[1.])
+        flight = dict(tracing_kind='neutral_sampled', grouped=0, observation_times_us=[1.])
         state = dict(event='source_release', reason='none', particle_id=7, ion=1, instrument_time_us=0.,
                      x_mm=0., y_mm=0., z_mm=0., vx_mm_per_us=1., vy_mm_per_us=0., vz_mm_per_us=0.,
                      mass_amu=100., charge_state=1, instance=1)

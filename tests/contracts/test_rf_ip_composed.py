@@ -66,7 +66,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
             prepared=prepare_rf_ip_hs1(model,request)
             plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=propagation,
                 observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)
-            self.assertEqual(plan['hs1_identity'],prepared['identity']); self.assertEqual(plan['flight']['tracking_kind'],'rf_ip')
+            self.assertEqual(plan['hs1_identity'],prepared['identity']); self.assertEqual(plan['flight']['tracing_kind'],'rf_ip')
             public_propagation=dict(propagation,publication_contract='original_birth_si_v1')
             public_plan=plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
                 observations=dict(plane_observations=[],observation_times_us=[1.75]),numerics=numerics,hs1_request=request)
@@ -260,7 +260,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
         from tests.contracts.test_support.rf_ip_inert_leaf import inert_native_leaf
         inert_native = inert_native_leaf(actual_process, observed)
         with patch.dict(os.environ,private),patch.object(run_session,'run_observed_process',side_effect=inert_native):
-            with standalone_native_store(store, task_key='rf-ip-inert-tracking', budget=512*1024**2):
+            with standalone_native_store(store, task_key='rf-ip-inert-tracing', budget=512*1024**2):
                 result=operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                     numerics=numerics,context=context,hs1_request=request)
                 reused=operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
@@ -276,8 +276,8 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             original_bath=frozen_bath.read_bytes()
             try:
                 frozen_bath.write_bytes(bytes([original_bath[0]^1])+original_bath[1:])
-                with standalone_native_store(store, task_key='rf-ip-inert-tracking-bath-tamper', budget=512*1024**2) as refused:
-                    with self.assertRaisesRegex((AssertionError,ValueError),'(SHA-256 changed|immutable input)'):
+                with standalone_native_store(store, task_key='rf-ip-inert-tracing-bath-tamper', budget=512*1024**2) as refused:
+                    with self.assertRaisesRegex((AssertionError,ValueError),'published asset is incomplete or modified'):
                         operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                             numerics=numerics,context=context,hs1_request=request,recovery_reference=result.reference['manifest'])
                     refused['reported_status']='failed'
@@ -287,7 +287,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             vendor_path=Path(request['vendor_record']['path']);vendor_bytes=vendor_path.read_bytes()
             try:
                 vendor_path.write_bytes(bytes([vendor_bytes[0]^1])+vendor_bytes[1:])
-                with standalone_native_store(store, task_key='rf-ip-inert-tracking-vendor-tamper', budget=512*1024**2) as refused:
+                with standalone_native_store(store, task_key='rf-ip-inert-tracing-vendor-tamper', budget=512*1024**2) as refused:
                     with self.assertRaisesRegex(AssertionError,'SHA-256 changed'):
                         operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
                             numerics=numerics,context=context,hs1_request=request)
@@ -308,7 +308,7 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             self.assertEqual((isolated_package/'resources/rf_ip_tracing_hs1.lua').read_bytes(),
                              (original_package/'resources/rf_ip_tracing_hs1.lua').read_bytes())
             before_missing = len(observed)
-            with standalone_native_store(store, task_key='rf-ip-inert-tracking-missing-resource', budget=512*1024**2) as refused:
+            with standalone_native_store(store, task_key='rf-ip-inert-tracing-missing-resource', budget=512*1024**2) as refused:
                 with patch.object(simion_resources, 'files', return_value=isolated_package):
                     with self.assertRaisesRegex(FileNotFoundError, 'installed SIMION native resource is missing: rf_ip_gas_selection.lua'):
                         operations.trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),
@@ -317,10 +317,10 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             self.assertEqual(len(observed), before_missing)
             self.assertTrue((original_package/'resources/rf_ip_gas_selection.lua').is_file())
         collection=json.loads(result.data_path('collection').read_text());self.assertEqual(collection['native_calls'],3)
-        self.assertEqual(result.metadata['tracking_kind'],'rf_ip');self.assertEqual(result.metadata['collision_model'],'hs1')
+        self.assertEqual(result.metadata['tracing_kind'],'rf_ip');self.assertEqual(result.metadata['collision_model'],'hs1')
         self.assertEqual([row['particle_id'] for row in collection['native_terminals']],[7,91]);self.assertEqual(len(observed),3)
         self.assertEqual(collection['census']['role'],'rf_ip_full_mother_census')
-        actual_program=(result.manifest_location.parent/'simion/tracking/instrument.lua').read_text(encoding='utf-8')
+        actual_program=(result.manifest_location.parent/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
         execution_root=Path(observed[0][0]['working_directory'])
         for name in ('vendor.lua','bath.lua','outer.lua'):
             self.assertIn(lua_value(str(execution_root/'inputs/hs1'/name)),actual_program)

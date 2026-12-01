@@ -137,18 +137,18 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
             world_iob_record={"path": str(run / "simion/world/world.iob"), "bytes": 1, "sha256": "0" * 64},
             program="return {}", native_source_rows=[source_row], run_directory=run / "flight",
             native_path_resource=resource_path("native_run_path.lua"))
-        self.assertEqual([row["operation_id"] for row in tracing.operations], ["build_tracking_iob", "verify_tracking_iob"])
+        self.assertEqual([row["operation_id"] for row in tracing.operations], ["build_tracing_iob", "verify_tracing_iob"])
         self.assertEqual(len(tracing.input_copies), 1)
         canonical_tracing = plan_split_scalar_world_tracing(planned,
             world_iob_record={"path": str(run / "simion/world/world.iob"), "bytes": 1, "sha256": "0" * 64},
             program="return {}", native_source_rows=[source_row], run_directory=run / "flight",
             native_path_resource=resource_path("native_run_path.lua"), canonical_run_directory=canonical)
-        tracing_spec = canonical_tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")]
+        tracing_spec = canonical_tracing.materializations[str(run / "flight/inputs/tracing_world_iob.lua")]
         self.assertIn("preserve_canonical_output=true", tracing_spec)
         self.assertIn("preserve_canonical_instances=true", tracing_spec)
         self.assertEqual(canonical_tracing.input_copies[0]["source_record"]["sha256"], digest)
         self.assertEqual(tracing.input_copies[0]["source_record"]["bytes"], size)
-        self.assertIn("split_scalar_world_tracing_iob", tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")])
+        self.assertIn("split_scalar_world_tracing_iob", tracing.materializations[str(run / "flight/inputs/tracing_world_iob.lua")])
         invalid_slots = copy.deepcopy(planned)
         invalid_slots["slots"][0]["priority_number"] = 2
         with self.assertRaisesRegex(ValueError, "priority"):

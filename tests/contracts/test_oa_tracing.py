@@ -1,4 +1,4 @@
-"""Independent OA tracking uses actual canonical models; software is not native qualification."""
+"""Independent OA tracing uses actual canonical models; software is not native qualification."""
 import copy
 import json
 import subprocess
@@ -47,7 +47,7 @@ def oa_plan(**changes):
 class OaTracingTests(unittest.TestCase):
     def test_actual_two_three_zone_model_preserves_signed_sparse_mother_and_pose(self):
         compiled,model,packet,plan=oa_plan()
-        self.assertEqual(plan['flight']['tracking_kind'],'independent_oa')
+        self.assertEqual(plan['flight']['tracing_kind'],'independent_oa')
         self.assertEqual([r['particle_id'] for r in plan['rows']],[7,91])
         self.assertEqual([r['charge_state'] for r in plan['rows']],[1,-2])
         self.assertEqual([r['particle_weight'] for r in plan['rows']],[2.5,4.])
@@ -87,7 +87,7 @@ class OaTracingTests(unittest.TestCase):
                 voltages=[r[1] for r in rows]
                 self.assertEqual(voltages,[-5.,2000.,2000.,-5.] if mode=='timed' else [2000.]*4 if mode=='held_on' else [-5.]*4)
                 self.assertEqual([r[2] for r in rows],[.5,2.,.5,10.] if mode=='timed' else [10.]*4)
-                self.assertEqual(controls['build_metadata']['tracking_kind'],'independent_oa')
+                self.assertEqual(controls['build_metadata']['tracing_kind'],'independent_oa')
 
     def test_zero_handoff_and_recovery_identity_keep_full_original_mother(self):
         from msplatform.assembly.handoff import HandoffResult,HandoffMother,HandoffClock
@@ -114,7 +114,7 @@ class OaTracingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);assets=field_assets(root/'original',compiled)
             graph=plan_rf_tracing_workbench(compiled,carriers=assets,run_directory=root/'run',program='EXPLICIT_PROGRAM',native_source_rows=plan['native_source_rows'],native_path_resource=resource_path('native_run_path.lua'))
-            text=graph.materializations[str(root/'run/inputs/tracking_iob.lua')]
+            text=graph.materializations[str(root/'run/inputs/tracing_iob.lua')]
             self.assertIn('independent_oa_tracing_iob',text)
             self.assertNotIn('independent_rf_tracing_iob',text)
             self.assertEqual([o['success_marker'] for o in graph.operations],['INDEPENDENT_OA_TRACING_IOB=PASS','INDEPENDENT_OA_TRACING_IOB_REOPEN=PASS'])
