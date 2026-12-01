@@ -809,6 +809,10 @@ Candidate与checkpoint测试现用 `patch.dict` 把继承host-state/token限定�
 
 `297f9ac8` 已将三个RF SIMION worker的历史证据根改为显式 `HistoricalWorkspaceRoot`，公共Store transport缺参时在创建受管运行前拒绝；模板解析不再从安装位置反推。完整lifecycle 9/9 PASS（29.281s）、三份PowerShell AST及Ruff/diff PASS；CLOC 2.10 total／production／tests code +42／+8／+34，unclassified=0，见 `rf-explicit-history-root-*`。补充普通非editable离仓接缝探针在带空格且互不相同的安装根、当前目录和历史根下，确认三个实际安装脚本的参数载荷、显式根中的IOB/CON/PA0解析，以及缺参／缺失根拒绝；无native solver调用，证据 `rf history 297f/installed-probe.log`。该探针使用owner边界替身，不冒充三个科学流程已成功执行或最终双发行。
 
+主线 `4467a2ee` 将OA–MR、IP native/GUI、MR Study、paired pulse及RF checkpoint恢复统一接入 `recover_store_stage`：在写入前核Store登记、内部终态workflow身份、真实父子绑定和发布required assets，拒绝跨workflow、错父run和活跃绑定；合法无manifest failed仅按控制记录幂等读取。配对脉冲及RF checkpoint私有分支删除，其他现有消费者不复制实现。定向组分别15、6、26（1个既有native opt-in skip）、8、12及边界16项均PASS，见 `store-recovery-attribution-20261201/`；CLOC total／production／tests code +169／+66／+103，unclassified=0。未运行商业native或最终门禁。
+
+`dafb4091` 完整Repository实际FAIL，8242.130s，九个失败阶段；原始348453行summary及日志 `repository-dafb4091-*` 保留。后续独立夹具修复主线 `2cc02c86d` 同步guard mock参数、IP Case.geometry和当前粒子数文档期望，五模块27/27 PASS（10.050s），生产不变。当前代码另复验OA Candidate分析重复用与MR candidate嵌套恢复各1项PASS；这些不消除旧SHA的FAIL，也不代替最终同SHA Repository。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
