@@ -2301,7 +2301,10 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             '{"project_id":"single_reflection_oa_tof_mass_analyzer","lifecycle_status":"formal_revalidation_pending"}', encoding="utf-8")
         (workflow_resources / "oatof_lifecycle_preflight.ps1").write_text(
             "Add-Content -LiteralPath $env:LEAF_EVENTS -Value 'preflight'\n", encoding="utf-8")
+        (workflow_resources / "verify_geometry_contract.ps1").write_text(
+            "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
         for source in ("src/msplatform/workflows/oa_tof_design/resolve_geometry.py",
+                       "src/msplatform/workflows/oa_tof_design/sync_geometry_contract.py",
                        "src/msplatform/components/single_reflection_oa_tof/reflectron_dual_stage_solver.py",
                        "src/msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py",
                        "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"):
