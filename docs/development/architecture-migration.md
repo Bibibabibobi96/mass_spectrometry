@@ -813,6 +813,10 @@ Candidate与checkpoint测试现用 `patch.dict` 把继承host-state/token限定�
 
 `dafb4091` 完整Repository实际FAIL，8242.130s，九个失败阶段；原始348453行summary及日志 `repository-dafb4091-*` 保留。后续独立夹具修复主线 `2cc02c86d` 同步guard mock参数、IP Case.geometry和当前粒子数文档期望，五模块27/27 PASS（10.050s），生产不变。当前代码另复验OA Candidate分析重复用与MR candidate嵌套恢复各1项PASS；这些不消除旧SHA的FAIL，也不代替最终同SHA Repository。
 
+tracing核心 `e07c62902`、Lua/双锥 `048197f0`、选测 `35a33d973`、安装 `af12638ee` 及跨组消费者 `32cd7bebb` 已完成同链整合：新运行只写v2 `logs/tracing_units.json`／`simion_tracing_units`，旧v1只在SIMION后端精确读取；公共执行层不反向识别私有schema。相关48项、科学发布34项、recovery6项和剩余消费者61项的原失败均经原用例或定向复验关闭；双锥／独立组整合后65/65 PASS（173.841s）。原失败日志和中断不删除，完整门禁另跑。
+
+整合复验另发现Windows控制记录 `is_file()` 后遇原子替换锁的真实竞争。当前修复把host/worker读取统一到公共有界100次／20ms瞬态 `PermissionError` 重读，持久失败仍抛出，nonce、binding和完成校验不变。最小正反例、原RF来源guard和四单元partial replay共3/3 PASS（351.880s），Ruff／diff及CLOC2.10 PASS，见 `native-control-read-lock-*`。没有以重跑代替生产修复，也没有启动商业native。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）

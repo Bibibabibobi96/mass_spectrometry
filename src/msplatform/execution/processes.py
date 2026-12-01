@@ -215,6 +215,17 @@ def _invoke_process_owner(context, request, resource_name, interpret):
     return receipt
 
 
+def _read_native_control_json(path):
+    """Read an atomically published control record through transient Windows replace locks."""
+    for attempt in range(100):
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8"))
+        except PermissionError:
+            if attempt == 99:
+                raise
+            time.sleep(0.02)
+
+
 def _invoke_native_artifact_owner(context, request, scope, interpret, resource_name):
     """Handshake with the existing process owner before permitting native launch."""
     from msplatform.execution.native_artifact_controls import acquired_host_owner
@@ -262,7 +273,7 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
     try:
         while thread.is_alive():
             if binding_id is None and Path(paths["host"]).is_file():
-                host = json.loads(Path(paths["host"]).read_text(encoding="utf-8"))
+                host = _read_native_control_json(paths["host"])
                 if host.get("nonce") != nonce or host.get("inherited") is not False:
                     raise ValueError("native host handshake identity differs or is inherited")
                 owner = acquired_host_owner(context.host_state_path, host["token"])
@@ -276,7 +287,7 @@ def _invoke_native_artifact_owner(context, request, scope, interpret, resource_n
                         operation_id=request["native_artifact_operation_id"], **common)
                 publish("ack", {"nonce": nonce, "binding_id": binding_id})
             if binding_id and Path(paths["worker"]).is_file() and (group or not worker_recorded):
-                worker = json.loads(Path(paths["worker"]).read_text(encoding="utf-8"))
+                worker = _read_native_control_json(paths["worker"])
                 if worker.get("nonce") != nonce or worker.get("binding_id") != binding_id:
                     raise ValueError("native worker handshake identity differs")
                 updated = not worker_recorded
