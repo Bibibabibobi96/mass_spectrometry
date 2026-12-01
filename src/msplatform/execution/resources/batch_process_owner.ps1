@@ -12,7 +12,7 @@ function Write-NativeControlJson($Path,$Value){
   $temporary="$Path.tmp"
   [IO.File]::WriteAllText($temporary,($Value|ConvertTo-Json -Depth 30 -Compress),[Text.UTF8Encoding]::new($false))
   for($attempt=0;$attempt-lt100;$attempt++){
-    try{Move-Item -LiteralPath $temporary -Destination $Path -Force;return}
+    try{[IO.File]::Move($temporary,$Path,$true);return}
     catch [IO.IOException]{if($attempt-eq99){throw};Start-Sleep -Milliseconds 20}
   }
 }

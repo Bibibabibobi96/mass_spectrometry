@@ -46,8 +46,14 @@ else:
         print(f'TRACE: handoff_terminal_raw ion={ion} instance=3 instrument_time_us={t+1:.17g} {state}')
         print(f'TRACE: non_detector_splat ion={ion} instance=3 t={t+1:.17g} {xyz} zmax=0')
         print("\n".join(terminal_wire_lines(row,ion,p["native_run"],t+1,3)))
-    if p.get('partial'):sys.exit(7)
-    print(f'status,Fly completed. {len(p["rows"])} splats')
+    if p.get('partial'):
+        deadline=time.monotonic()+120
+        while not Path(p['wait_for_completion']).is_file():
+            if time.monotonic()>=deadline:raise RuntimeError('unit_0001 completion signal timed out')
+            time.sleep(.05)
+        sys.exit(7)
+    print(f'status,Fly completed. {len(p["rows"])} splats',flush=True)
+    if p.get('completion_signal'):Path(p['completion_signal']).write_text('complete\n',encoding='utf-8')
 '''
 
 
@@ -290,6 +296,9 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 if value['kind']=='fly':
                     value.update(native_run=key,rows=json.loads((session.input_dir/'canonical_source_states.json').read_text())[low:high],
                         partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
+                    if 'failed' in session.run_id:
+                        if index==1:value['completion_signal']=str(root/'unit_0001.complete')
+                        if partial_log:value['wait_for_completion']=str(root/'unit_0001.complete')
                 else:value['iob']=str(session.run_dir/'units'/key/'simion/tracing/instrument.iob')
                 target=session.declare_file(session.input_dir/(name+'.inert.json'),'required_evidence')
                 target.write_text(json.dumps(value),encoding='utf-8')

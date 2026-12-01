@@ -288,22 +288,26 @@ class NativeArtifactControlsTests(unittest.TestCase):
         self.assertEqual(error.owner_returncode, 7)
         self.assertEqual(error.unverified_owner_receipt, {})
 
-    def test_control_record_read_retries_transient_replace_lock(self) -> None:
+    def test_control_record_read_retries_transient_replace_lock_or_gap(self) -> None:
         from unittest.mock import patch
         from msplatform.execution.processes import _read_native_control_json
         target = self.root / "native-control.worker.json"
-        with patch("msplatform.execution.processes.Path.read_text",
-                   side_effect=(PermissionError("replace lock"), '{"nonce":"n"}')) as read, \
-                patch("msplatform.execution.processes.time.sleep") as sleep:
-            self.assertEqual(_read_native_control_json(target), {"nonce": "n"})
-        self.assertEqual(read.call_count, 2)
-        sleep.assert_called_once_with(0.02)
-        with patch("msplatform.execution.processes.Path.read_text",
-                   side_effect=PermissionError("persistent lock")) as read, \
-                patch("msplatform.execution.processes.time.sleep"), \
-                self.assertRaises(PermissionError):
-            _read_native_control_json(target)
-        self.assertEqual(read.call_count, 100)
+        for error in (PermissionError("replace lock"), FileNotFoundError("replace gap")):
+            with self.subTest(error=type(error).__name__):
+                with patch("msplatform.execution.processes.Path.read_text",
+                           side_effect=(error, '{"nonce":"n"}')) as read, \
+                        patch("msplatform.execution.processes.time.sleep") as sleep:
+                    self.assertEqual(_read_native_control_json(target), {"nonce": "n"})
+                self.assertEqual(read.call_count, 2)
+                sleep.assert_called_once_with(0.02)
+        for error_type in (PermissionError, FileNotFoundError):
+            with self.subTest(persistent=error_type.__name__):
+                with patch("msplatform.execution.processes.Path.read_text",
+                           side_effect=error_type("persistent")) as read, \
+                        patch("msplatform.execution.processes.time.sleep"), \
+                        self.assertRaises(error_type):
+                    _read_native_control_json(target)
+                self.assertEqual(read.call_count, 100)
 
     def test_standalone_store_stage_publishes_and_preserves_failure(self) -> None:
         from unittest.mock import patch

@@ -220,7 +220,7 @@ def _read_native_control_json(path):
     for attempt in range(100):
         try:
             return json.loads(Path(path).read_text(encoding="utf-8"))
-        except PermissionError:
+        except (PermissionError, FileNotFoundError):
             if attempt == 99:
                 raise
             time.sleep(0.02)

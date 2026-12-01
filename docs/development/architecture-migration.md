@@ -823,6 +823,10 @@ MR旧 `--current-preparation` 分支、`build_joint_whole_unit_plan` 及三个�
 
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
+`c5918efbd` 已把双锥 `track_fields`／`track_transport` 分别收口为 `trace_from_saved_fields`／`trace_transport`，同步生产分派、测试、安装探针与现行文档；没有旧导入或转发别名，trajectory阶段、已解场复用和SDS校验不变。其余现行SIMION诊断与使用说明同步为tracing/traced，精确v1 `tracking_units` 只读历史边界保留。定向合同、managed-stage、source-guard、IP–MR／OA–MR、CLI、Changed PlanOnly、普通wheel探针和文档检查均PASS；未以此代替完整Repository、双发行或商业native。
+
+四单元恢复的原 `a6badf46` 失败为 `complete=[False,False,True,False]`。保留现场的四轮复验中前三轮PASS，第四轮首个失败波次的 `unit_0001` 实际启动、自然退出0且索引完成，却在后续fresh波次遇到 `worker.json` 存在检查后的短暂缺件；最终durable receipt证明四个fresh子进程均退出0。该第四轮不是原断言的复现，不能据此宣称原根因已定位。当前控制记录读取把 `FileNotFoundError` 与 `PermissionError` 同纳入既有100次／20ms有界重读，两个PowerShell owner改用同目录 `[IO.File]::Move(...,true)` 覆盖发布；持久缺件／锁仍失败，nonce、binding、写入者保护与完成校验不变。失败夹具另以 `unit_0001` 完成信号释放 `unit_0002` 的故意失败，去除两个5秒计时器的先后竞态，生产调度、失败序号、100条终态、6次补跑及零重放断言不变。修复后快速正反例、PS AST、Ruff／diff及完整四单元1/1 PASS（292.298s），日志 `four-unit-recovery-c591-fix-1.log`；间歇项仍需有限重复和最终同SHA Repository。`c5918efbd→WORKTREE` CLOC 2.10 PASS：total／production／tests code +10／+3／+7，files不变，unclassified=0；完整口径见 `native-control-gap-fix-cloc.log`。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。
