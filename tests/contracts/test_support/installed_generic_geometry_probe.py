@@ -77,7 +77,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     plan = tracing_execution.plan_tracing_execution(dynamic, particles=packet, clock_records=clocks,
         propagation=propagation, observations=dict(plane_observations=[]), numerics=numerics)
     # The real public sampled FieldBundle admission is deliberately not fabricated here.
-    plan['flight']['tracking_kind'] = 'neutral_sampled'
+    plan['flight']['tracing_kind'] = 'neutral_sampled'
     rendered = rf_tracing_program.render_rf_controls(dynamic, plan, assets={}, native_sources=native_sources,
         scalar_bindings=admission, slot_domains=[None, 'world'])
     changed = copy.deepcopy(admission)
@@ -183,7 +183,7 @@ def run(root, lua_provider):
     bad=copy.deepcopy(numerics);bad['boundary']='grounded_faces'
     capability=capabilities(dict(schema_version=1,operation='compile_geometry',arguments=dict(assembly=product,numerics=bad)))
     assert capability['contract_status']=='rejected',capability
-    # Exercise the installed static scientific and tracking planners; no solver or Fly.
+    # Exercise the installed static scientific and tracing planners; no solver or Fly.
     from msplatform import examples, particle_release
     from msplatform.backends.simion import model, field_execution, tracing_execution, rf_tracing_program
     from msplatform.backends.simion.resources import native_resource_path
@@ -219,7 +219,7 @@ def run(root, lua_provider):
     options=dict(particles=packet,clock_records=clocks,propagation=propagation,
                  observations=dict(plane_observations=[]),numerics=tracing_numerics)
     tracing=tracing_execution.plan_tracing_execution(prepared,**options)
-    assert tracing['flight']['tracking_kind']=='static_world' and len(tracing['rows'])==2
+    assert tracing['flight']['tracing_kind']=='static_world' and len(tracing['rows'])==2
     controls=rf_tracing_program.render_rf_controls(prepared,tracing,assets={},native_sources={})
     assert 'local rf_static_operating=true' in controls['program']
     assert controls['build_metadata']['static_operating_voltages']==sorted(
@@ -289,7 +289,7 @@ def run_neutral_ip(root, lua_provider):
     native_sources = {name: path.read_text(encoding='utf8') for name, path in paths.items()}
     admission = dict(role='generic_linear_scalar_admission', model_identity_sha256=document['model_identity_sha256'], bases=bases, weights=weights)
     row = dict(particle_id=7,instrument_time_us=0.,particle_birth_time_us=0.,velocity_x_m_s=1.,velocity_y_m_s=2.,velocity_z_m_s=3.)
-    plan = dict(flight=dict(tracking_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),
+    plan = dict(flight=dict(tracing_kind='neutral_sampled',has_ip_schedule=True,maximum_step_us=1.,rf_steps_per_period=80,trajectory_quality=17,grouped=0),
         rows=[row], absolute_deadlines_us_by_particle_id={7:200.}, observations=dict(plane_observations=[]), propagation=dict(consumed_plane_events=[],stop=None))
     program = rf_tracing_program.render_rf_controls(prepared, plan, assets={}, native_sources=native_sources,
         scalar_bindings=admission, slot_domains=[None,'world'])['program']

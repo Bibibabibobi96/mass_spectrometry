@@ -60,7 +60,7 @@ def run_leaf(actual_process, context, **kwargs):
     elif 'build_tracing_iob.lua' in joined:
         mode=args[-2];native_root=Path(args[-3]).parent.parent
         if mode=='build':
-            (native_root/'simion/tracking/instrument.iob').write_bytes(b'INERT_IOB')
+            (native_root/'simion/tracing/instrument.iob').write_bytes(b'INERT_IOB')
             (native_root/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').write_bytes(b'INERT_SEED')
         output+='INDEPENDENT_OA_TRACING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
     elif 'fly' in args:
@@ -74,7 +74,7 @@ def focus_lua_output(run):
     """Run generated callbacks under Lua with inert SIMION globals and TestPlane."""
     from tests.contracts.test_simion_prepared_model import LUA
     rows=json.loads((run/'inputs/canonical_source_states.json').read_text(encoding='utf-8'))
-    program=(run/'simion/tracking/instrument.lua').read_text(encoding='utf-8')
+    program=(run/'simion/tracing/instrument.lua').read_text(encoding='utf-8')
     head="simion={workbench_program=function() segment={} end,import=function() return function(...) return {tstep_adjust=function() end,other_actions=function() end} end end};sim_grouped=1;adj_elect={};ion_instance=1;ion_run=1;ion_time_of_birth=0;ion_time_step=.05;ion_splat=0;ion_time_of_flight=0;\n"
     tail='\nsegment.initialize_run()\n'
     for ion,row in enumerate(rows,1):

@@ -25,7 +25,7 @@ def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fa
                 **kwargs,
             )
         calls.append(operation_id)
-        if operation_id in ('build_tracking_iob', 'verify_tracking_iob', 'track_fly'):
+        if operation_id in ('build_tracing_iob', 'verify_tracing_iob', 'tracing_fly'):
             tracing_guards.append({str(Path(row['path']).resolve()) for row in immutable_input_records})
         run = session.run_dir
         if operation_id in ('collision_build_01','collision_verify_01','background_build','background_verify','collision_iob_build','collision_iob_verify'):
@@ -102,17 +102,17 @@ def make_inert(self, compiled, original, calls, field_guards, tracing_guards, fa
                     code+=f'p=Path({str(target)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
             marker='NEUTRAL_SAMPLED_COLLISION_IOB=PASS' if operation_id=='collision_iob_build' else 'NEUTRAL_SAMPLED_COLLISION_IOB_REOPEN=PASS'
             code+=f'print({marker!r})\n'
-        elif operation_id in ('build_tracking_iob', 'verify_tracking_iob'):
-            if operation_id == 'build_tracking_iob':
-                for path in (run/'simion/tracking/instrument.iob', run/'inputs/structural_seed/iob_seed_placeholder_01.pa0', run/'inputs/structural_seed/iob_seed_placeholder_02.pa0'):
+        elif operation_id in ('build_tracing_iob', 'verify_tracing_iob'):
+            if operation_id == 'build_tracing_iob':
+                for path in (run/'simion/tracing/instrument.iob', run/'inputs/structural_seed/iob_seed_placeholder_01.pa0', run/'inputs/structural_seed/iob_seed_placeholder_02.pa0'):
                     code += f'p=Path({str(path)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
-            marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracking_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
+            marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracing_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
             code += f'print({marker!r})\n'
-        elif operation_id == 'track_fly':
+        elif operation_id == 'tracing_fly':
             code += 'rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf8"))\n'
-            code += inert_dynamics_code(session.input_dir/'tracking_numerics.json')
+            code += inert_dynamics_code(session.input_dir/'tracing_numerics.json')
             from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source
-            code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracking/instrument.lua"))+"\n"
+            code += inert_wire_source()+"native_run="+repr(native_run_from_program(run/"simion/tracing/instrument.lua"))+"\n"
             code += 'for ion,row in enumerate(rows,1):\n state=dict(event="source_release",reason="none",particle_id=row["particle_id"],ion=ion,instrument_time_us=row["instrument_time_us"],mass_amu=row["mass_amu"],charge_state=row["charge_state"],instance=1);state.update({a+"_mm":row["position_"+a+"_mm"] for a in "xyz"});state.update({"v"+a+"_mm_per_us":row["velocity_"+a+"_m_s"]/1000 for a in "xyz"});print("RF_NATIVE_STATE_V1: "+json.dumps(state));state.update(event="terminal",reason="unknown",instrument_time_us=2.);print("RF_NATIVE_STATE_V1: "+json.dumps(state));print("\\n".join(terminal_wire_lines(row,ion,native_run,2.,1)))\nprint("status,Fly completed. 2 splats")\n'
         else:
             raise AssertionError("unexpected operation " + operation_id)

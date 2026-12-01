@@ -95,7 +95,7 @@ def run(fixture, leaf):
         )
     assert len(observed) == 3
     assert (
-        result.metadata["tracking_kind"] == "rf_ip"
+        result.metadata["tracing_kind"] == "rf_ip"
         and result.metadata["collision_model"] == "hs1"
     )
     collection = json.loads(result.data_path("collection").read_text(encoding="utf-8"))
@@ -103,4 +103,4 @@ def run(fixture, leaf):
     assert collection["census"]["role"] == "rf_ip_full_mother_census"
     for _, actual, expected in observed:
         assert expected <= actual
-    print("INSTALLED_RF_IP_TRACKING_OWNER=PASS native=INERT ids=7,91", flush=True)
+    print("INSTALLED_RF_IP_TRACING_OWNER=PASS native=INERT ids=7,91", flush=True)

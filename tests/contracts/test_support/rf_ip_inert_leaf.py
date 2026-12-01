@@ -37,7 +37,7 @@ def inert_native_leaf(actual_process, observed):
         observed.append((options, paths, {path.resolve() for path in expected}))
         if "fly" not in args:
             mode = args[-2]
-            iob = run / "simion/tracking/instrument.iob"
+            iob = run / "simion/tracing/instrument.iob"
             code = "from pathlib import Path\n" + (
                 "Path(" + repr(str(iob)) + ').write_bytes(b"INERT_IOB")\n'
                 if mode == "build"
@@ -64,7 +64,7 @@ def inert_native_leaf(actual_process, observed):
             ]
             import runpy
             terminal_helpers = runpy.run_path(str(Path(__file__).with_name("terminal_evidence_fixture.py")))
-            token = terminal_helpers["native_run_from_program"](run / "simion/tracking/instrument.lua")
+            token = terminal_helpers["native_run_from_program"](run / "simion/tracing/instrument.lua")
             terminal_wire_lines = terminal_helpers["terminal_wire_lines"]
             for ion, row in enumerate(rows, 1):
                 state = dict(

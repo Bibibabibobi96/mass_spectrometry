@@ -2339,9 +2339,9 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
         dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none')),
         observations=dict(plane_observations=[]),numerics=dict(maximum_step_us=.01,trajectory_quality=5,rf_steps_per_period=32,grouped=1))
     rf_tracing_plan=plan_tracing_execution(rf_model,**rf_tracing_args)
-    assert rf_tracing_plan['flight']['tracking_kind']=='independent_rf' and 'pulse' not in rf_tracing_plan['flight']
+    assert rf_tracing_plan['flight']['tracing_kind']=='independent_rf' and 'pulse' not in rf_tracing_plan['flight']
     assert rf_tracing_plan['absolute_deadlines_us_by_particle_id']=={rf_state['particle_id']:3.25}
-    rf_tracing_query=query_capabilities(dict(schema_version=1,operation='trace_particles',arguments=dict(model=rf_model,**rf_tracing_args)))
+    rf_tracing_query=query_capabilities(dict(schema_version=1,operation='trace',arguments=dict(model=rf_model,**rf_tracing_args)))
     assert rf_tracing_query['contract_status']=='accepted' and rf_tracing_query['native_qualification']=='not_granted'
     retired_track_query=query_capabilities(dict(schema_version=1,operation='track',arguments=dict(model=rf_model,**rf_tracing_args)))
     assert retired_track_query['contract_status']=='unsupported'
@@ -2358,12 +2358,12 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     oa_packet['mother']['records']={oa_state['particle_id']:dict(oa_state,source_component_entry_time_us=1.25)}
     oa_args=dict(rf_tracing_args,particles=oa_packet,numerics=dict(maximum_step_us=.01,trajectory_quality=0))
     oa_tracing=plan_tracing_execution(oa_model,**oa_args)
-    assert oa_tracing['flight']['tracking_kind']=='independent_oa'
+    assert oa_tracing['flight']['tracing_kind']=='independent_oa'
     assert oa_tracing['source_provenance']['mother_particle_ids']==[oa_state['particle_id']]
     oa_controls=render_rf_controls(oa_model,oa_tracing,assets={},native_sources={})
     assert oa_controls['build_metadata']['component_kind']=='orthogonal_accelerator'
     assert 'oa_pulse_hook' in oa_controls['program'] and 'pulse' not in oa_tracing['flight']
-    assert query_capabilities(dict(schema_version=1,operation='trace_particles',arguments=dict(model=oa_model,**oa_args)))['contract_status']=='accepted'
+    assert query_capabilities(dict(schema_version=1,operation='trace',arguments=dict(model=oa_model,**oa_args)))['contract_status']=='accepted'
 
     selected = actual_geometry.frontend_geometry['composition_plan']['scope']['instance_ids']
     model_components = {name:actual_geometry.components_resolved[name] for name in selected}
@@ -3082,11 +3082,14 @@ except ValueError as error:
 else:
     raise AssertionError('installed collector accepted missing native completion')
 
-# Read exact historical tracking units; this does not create a new-track alias.
-from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, prepare_tracing_recovery
+# Current runs use the v2 tracing index; legacy v1 is only an exact historical read.
+from msplatform.backends.simion.tracing_units import (inspect_tracing_recovery,prepare_tracing_recovery,
+    select_tracing_recovery_records)
 from msplatform.backends.simion import particle_batching
-continuation_case=fixture['single_reflection_historical_continuation'][int(sys.argv[2])]
+continuation_case=fixture['single_reflection_continuation'][int(sys.argv[2])]
 inspected=inspect_tracing_recovery(continuation_case['plan'],continuation_case['reference'])
+assert pathlib.Path(inspected['index_path']).name == 'tracing_units.json'
+assert inspected['index']['schema_version'] == 2 and inspected['index']['role'] == 'simion_tracing_units'
 assert inspected['reused_unit_keys'] == ['unit_0001','unit_0002']
 _, continuation=prepare_tracing_recovery(continuation_case['plan'],continuation_case['reference'],
     output_dir=root/('installed-recovery-'+sys.argv[2]))
@@ -3100,7 +3103,7 @@ try:
 except ValueError as error:
     assert 'applicability' in str(error)
 else:
-    raise AssertionError('installed historical tracing recovery accepted changed scientific inputs')
+    raise AssertionError('installed current tracing recovery accepted changed scientific inputs')
 tampered=pathlib.Path(inspected['index']['units'][0]['stdout_record']['path'])
 original=tampered.read_bytes()
 try:
@@ -3110,9 +3113,23 @@ try:
     except (ValueError,AssertionError):
         pass
     else:
-        raise AssertionError('installed historical tracing recovery accepted tampered native evidence')
+        raise AssertionError('installed current tracing recovery accepted tampered native evidence')
 finally:
     tampered.write_bytes(original)
+historical_records=select_tracing_recovery_records(dict(outputs=continuation_case['historical_records'][:1]))
+assert historical_records == continuation_case['historical_records']
+historical_index=pathlib.Path(continuation_case['historical_index'])
+historical_original=historical_index.read_text(encoding='utf-8')
+for version,role in ((2,'simion_tracking_units'),(1,'simion_tracing_units')):
+    historical_index.write_text(historical_original.replace('"schema_version": 1',f'"schema_version": {version}').replace(
+        '"role": "simion_tracking_units"',f'"role": "{role}"'),encoding='utf-8')
+    try:
+        select_tracing_recovery_records(dict(outputs=continuation_case['historical_records'][:1]))
+    except ValueError as error:
+        assert 'exact SIMION' in str(error)
+    else:
+        raise AssertionError('installed legacy tracing reader accepted a mismatched v1 filename, role or schema')
+historical_index.write_text(historical_original,encoding='utf-8')
 batching_output=root/('installed-batch-plan-'+sys.argv[2]+'.json')
 batched=subprocess.run([sys.executable,'-I','-m','msplatform.backends.simion.particle_batching','--particle-count','100','--batch-count','3','--output',str(batching_output)],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
 assert batched.returncode == 0,batched.stdout+batched.stderr
@@ -6148,7 +6165,7 @@ print(json.dumps(dict(executable=sys.executable, cwd=str(root), distribution=dis
                      author_tree_reads_blocked=True,
                      single_reflection_preparation_modes=workflow_modes,
                      installed_single_reflection_historical_collection=True,
-                     installed_single_reflection_historical_continuation=True,installed_particle_batching_cli=True,
+                     installed_single_reflection_continuation=True,installed_particle_batching_cli=True,
                      missing_resources_rejected=missing_rejected)))
 '''
 
@@ -6602,14 +6619,14 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('\n'.join(lines)+'\n', encoding='utf-8')
 
-    def single_reflection_historical_continuation_probe_fixture(self) -> list[dict]:
+    def single_reflection_continuation_probe_fixture(self) -> list[dict]:
         from tests.contracts.test_simion_tracing_execution import TracingExecutionPlanTests
         from msplatform.backends.simion.tracing_units import prepare_tracing_recovery, tracing_applicability
         from msplatform.io.manifest_records import file_record
 
         cases=[]
         for arm in range(2):
-            temporary = tempfile.TemporaryDirectory(prefix='installed-historical-recovery-fixture-')
+            temporary = tempfile.TemporaryDirectory(prefix='installed-current-recovery-fixture-')
             self.addCleanup(temporary.cleanup)
             root = Path(temporary.name)
             case=TracingExecutionPlanTests(methodName='runTest')
@@ -6636,8 +6653,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             frozen.parent.mkdir()
             frozen.write_text('{}',encoding='utf-8')
             immutable=file_record(frozen)
-            index=root/'logs/tracking_units.json'
-            index.write_text(json.dumps(dict(schema_version=1,role='simion_tracking_units',
+            index=root/'logs/tracing_units.json'
+            index.write_text(json.dumps(dict(schema_version=2,role='simion_tracing_units',
+                applicability_sha256=tracing_applicability(plan),units=units,immutable_inputs=[immutable])),
+                encoding='utf-8')
+            historical_index=root/'logs/tracking_units.json'
+            historical_index.write_text(json.dumps(dict(schema_version=1,role='simion_tracking_units',
                 applicability_sha256=tracing_applicability(plan),units=units,immutable_inputs=[immutable])),
                 encoding='utf-8')
             config=root/'run_config.json'
@@ -6645,13 +6666,16 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             records.extend((immutable,file_record(index)))
             manifest=root/'run_manifest.json'
             manifest.write_text(json.dumps(dict(schema_version=2,role='simulation_run_manifest',
-                run_id='installed-historical-recovery-'+str(arm),project='instrument_assembly',mode='inert',
+                run_id='installed-current-recovery-'+str(arm),project='instrument_assembly',mode='inert',
                 status='success',inputs={},outputs=records,run_config=file_record(config))),encoding='utf-8')
             reference=file_record(manifest)
             inspected,replay=prepare_tracing_recovery(plan,reference,output_dir=root/'expected')
+            historical_records=[file_record(historical_index),immutable,
+                *(record for unit in units for record in (unit['stdout_record'],unit['process_record']))]
             cases.append(dict(plan=plan,reference=reference,
                 reused_unit_keys=inspected['reused_unit_keys'],reusable_unit_count=replay['reusable_unit_count'],
-                replay_unit_count=replay['replay_unit_count']))
+                replay_unit_count=replay['replay_unit_count'],
+                historical_index=str(historical_index),historical_records=historical_records))
         return cases
 
     def recorded_joint_diagnostics_probe_fixture(self) -> list[dict]:
@@ -8081,7 +8105,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                 ctx=selected['context']
                 # The same actual raw carrier product serves both installed arms.
                 offline_policy=json.loads(ctx.stage_policy_path.read_text(encoding='utf8'))
-                offline_policy['stages']['export_assembly_world_scalar']=copy.deepcopy(offline_policy['stages']['track'])
+                offline_policy['stages']['export_assembly_world_scalar']=copy.deepcopy(offline_policy['stages']['trace'])
                 offline_stage=ip_mr_root/'offline_scalar_stage.json'
                 offline_stage.write_text(json.dumps(offline_policy),encoding='utf8',newline='\n')
                 ip_mr_installed_fixture=dict(reference={'manifest':published['manifest'],'product_id':'fields'},vendor_path=str(vendor),
@@ -8120,7 +8144,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                                               mr_prepared_field_operator_binding=str(mr_operator_binding_path),
                                               prepared_joint_admission=self.prepared_joint_admission_probe_fixture(root),
                                               single_reflection_historical_collection=self.single_reflection_historical_collection_probe_fixture(),
-                                              single_reflection_historical_continuation=self.single_reflection_historical_continuation_probe_fixture(),
+                                              single_reflection_continuation=self.single_reflection_continuation_probe_fixture(),
                                               recorded_joint_diagnostics=self.recorded_joint_diagnostics_probe_fixture(),
                                               comparison=self.comparison_probe_fixture(),
                                               oa_focus_analysis=self.oa_focus_analysis_probe_fixture(),
@@ -8255,7 +8279,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                 self.assertIn('INSTALLED_B_CONTINUATION=PASS results_reader=1 missing_parent_rejected=1', result)
                 self.assertIn('INSTALLED_B_MASS_SCAN=PASS source_batches=3,2 ids=1,2,3,4,5 charges=1,2 native_run=0', result)
                 self.assertEqual((root / 'installed_reference_uniform_e.toml').read_bytes(), reference_fixture_bytes)
-                self.assertIn('INSTALLED_RF_IP_TRACKING_OWNER=PASS native=INERT ids=7,91', result)
+                self.assertIn('INSTALLED_RF_IP_TRACING_OWNER=PASS native=INERT ids=7,91', result)
                 self.assertIn('INSTALLED_IP_MR_PUBLIC_ADMISSION=PASS basis=17 priority=5 negatives=3 owner=planning_only',result)
                 self.assertIn('INSTALLED_GENERIC_REGISTERED_GEOMETRY=PASS instances=2 renamed=1 capability_rejected=1 pure_compile=1',result)
                 self.assertIn('INSTALLED_GENERIC_STATIC_PLANNING=PASS groups=2 births=2 outside_refused=1 native=none',result)

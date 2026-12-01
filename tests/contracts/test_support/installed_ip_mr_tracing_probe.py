@@ -1,4 +1,4 @@
-"""Installed IP–MR public tracking admission and planning; no native execution."""
+"""Installed IP–MR public tracing admission and planning; no native execution."""
 import copy
 import json
 import sys
@@ -50,12 +50,12 @@ def run(fixture):
     def planned(*args,**kwargs):
         assert kwargs['payload']['fields']==reference
         assert len(kwargs['source_references'])>1
-        assert kwargs['expected_operation_ids']==('build_tracking_iob','verify_tracking_iob','track_fly')
+        assert kwargs['expected_operation_ids']==('build_tracing_iob','verify_tracing_iob','tracing_fly')
         raise ReachedOwner()
     with patch('msplatform.execution.owner.run_managed_stage',side_effect=planned) as owner:
         try:operations.trace_particles(reference,packet,**options)
         except ReachedOwner:pass
-        else:raise AssertionError('installed public tracking did not reach owner')
+        else:raise AssertionError('installed public tracing did not reach owner')
         assert owner.call_count==1
         bad=copy.deepcopy(reference);bad['manifest']['sha256']='0'*64
         try:operations.trace_particles(bad,packet,**options)
