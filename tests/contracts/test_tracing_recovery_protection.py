@@ -17,9 +17,29 @@ from tests.contracts.test_support.tracing_recovery_store_fixture import create_s
 class TracingRecoveryBoundaryTests(unittest.TestCase):
     def test_common_guard_has_no_simion_history_schema_knowledge(self):
         source = Path(guard_tracing_recovery.__code__.co_filename).read_text(encoding="utf-8")
-        for private_term in ("tracking_units.json", "simion_tracking_units", "immutable_inputs",
-                             "stdout_record", "process_record"):
+        for private_term in ("tracing_units.json", "simion_tracing_units", "tracking_units.json",
+                             "simion_tracking_units", "immutable_inputs", "stdout_record", "process_record"):
             self.assertNotIn(private_term, source)
+
+    def test_public_recovery_is_held_before_internal_planning(self):
+        from types import SimpleNamespace
+        from msplatform.backends.simion import operations
+        events = []
+        def guarded(*args, **kwargs):
+            events.append("guard")
+            return nullcontext()
+        def traced(*args, **kwargs):
+            events.append("trace")
+            return "published"
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("msplatform.execution.native_source_guard.guard_tracing_recovery", side_effect=guarded) as guard, \
+                patch.object(operations, "_trace", side_effect=traced):
+            result = operations.trace_particles({}, {}, propagation={}, observations={}, numerics={},
+                context=SimpleNamespace(workspace=Path(directory)), recovery_reference={"path": "manifest.json"},
+                artifact_store=object())
+        self.assertEqual(result, "published")
+        self.assertEqual(events, ["guard", "trace"])
+        self.assertIs(guard.call_args.kwargs["recovery_reader"], select_tracing_recovery_records)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows file identity guard is required")
@@ -66,7 +86,7 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
 
         def shared_input_output_action(session, *, plan, status):
             result = actual_action(session, plan=plan, status=status)
-            shared = file_record(session.canonical_path(session.input_dir / "inert_tracking.json"),
+            shared = file_record(session.canonical_path(session.input_dir / "inert_tracing.json"),
                                  "required_evidence")
             result["output_paths"].append(shared["path"])
             result["required_output_paths"].append(shared["path"])
@@ -117,4 +137,4 @@ class TracingRecoveryProtectionTests(unittest.TestCase):
                                            for row in conflict["outputs"]]
                     assert_rejected(conflict, "conflict_" + field, ValueError, "conflicting file identity")
             Path(shared["path"]).unlink()
-            assert_rejected(document, "missing", FileNotFoundError, "inert_tracking.json")
+            assert_rejected(document, "missing", FileNotFoundError, "inert_tracing.json")

@@ -218,7 +218,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         cases = [("prepare_model", dict(compiled=self.compiled, components_resolved=self.compiled.components_resolved,
                                        drive=drive, physics=PHYSICS)),
                  ("solve_fields", dict(model=model, numerics=self.case.field_numerics)),
-                 ("track", dict(model=model, particles=packet, clock_records=clocks,
+                 ("trace", dict(model=model, particles=packet, clock_records=clocks,
                     propagation=dict(schema_version=1,scope="continuous_assembly",end_policy=dict(maximum_particle_age_us=200.),
                                      consumed_plane_events=[],stop=None),
                     observations=dict(plane_observations=[dict(schema_version=2,observation_id="detector",
@@ -231,9 +231,9 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                 self.assertEqual(result["execution_readiness"], "not_assessed")
                 self.assertTrue(result["execution_prerequisites"])
                 self.assertEqual(result["query_scope"], "compile_or_plan_only_not_execution_signature")
-                if operation == "track":
+                if operation == "trace":
                     self.assertEqual(result["native_qualification"], "not_granted")
-                    self.assertIn("whole_unit", result["software_scope"])
+                    self.assertEqual(result["software_scope"], "whole_unit_tracing_plan_not_Fly")
                     self.assertIn("incomplete_units_replay_whole_not_process_checkpoint_resume", result["limitations"])
                     partitioned = self.query(operation, dict(arguments, unit_size=25,
                         reused_unit_keys=["unit_0001"]))
@@ -296,6 +296,9 @@ class PlatformCapabilitiesTests(unittest.TestCase):
     def test_unsupported_request_does_not_borrow_legacy_project_support(self):
         unsupported = self.query("open_unknown_solver", {})
         self.assertEqual(unsupported["contract_status"], "unsupported")
+        legacy_track = self.query("track", {})
+        self.assertEqual(legacy_track["contract_status"], "unsupported")
+        self.assertNotIn("validator", legacy_track)
         rejected = self.query("resolve_component",dict(request=dict(provider_id="unknown_provider",design={})))
         self.assertEqual(rejected["contract_status"], "rejected")
         self.assertIn("unsupported component provider", rejected["reason"]["message"])
@@ -303,4 +306,4 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertEqual(rejected["contract_status"], "rejected")
         self.assertIn("explicitly assembled design", rejected["reason"]["message"])
         with self.assertRaises(ValueError):
-            capability_api.capabilities(dict(schema_version=2,operation="track",arguments={}))
+            capability_api.capabilities(dict(schema_version=2,operation="trace",arguments={}))

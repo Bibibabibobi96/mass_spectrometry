@@ -52,7 +52,7 @@ else:
 
 
 class TracingUnitPlanTests(unittest.TestCase):
-    def test_recovery_record_selector_is_exactly_simion_v1(self):
+    def test_recovery_record_selector_separates_current_v2_and_exact_legacy_v1(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'input.json').write_text('{}', encoding='utf-8')
@@ -61,28 +61,41 @@ class TracingUnitPlanTests(unittest.TestCase):
             immutable = file_record(root / 'input.json', 'required_evidence')
             stdout = file_record(root / 'stdout.log', 'required_evidence')
             process = file_record(root / 'process.json', 'required_evidence')
-            index_path = root / 'logs/tracking_units.json'
-            index_path.parent.mkdir()
-            index = {'schema_version': 1, 'role': 'simion_tracking_units',
-                     'immutable_inputs': [immutable], 'units': [{'key': 'unit_0001', 'complete': True,
-                     'stdout_record': stdout, 'process_record': process}]}
-            index_path.write_text(json.dumps(index), encoding='utf-8')
-            index_record = file_record(index_path, 'required_evidence')
-            self.assertEqual(select_tracing_recovery_records({'outputs': [index_record]}),
-                             [index_record, immutable, stdout, process])
+            records = {}
+            for name, version, role in (('tracing_units.json', 2, 'simion_tracing_units'),
+                                        ('tracking_units.json', 1, 'simion_tracking_units')):
+                index_path = root / 'logs' / name
+                index_path.parent.mkdir(exist_ok=True)
+                index = {'schema_version': version, 'role': role,
+                         'immutable_inputs': [immutable], 'units': [{'key': 'unit_0001', 'complete': True,
+                         'stdout_record': stdout, 'process_record': process}]}
+                index_path.write_text(json.dumps(index), encoding='utf-8')
+                records[name] = file_record(index_path, 'required_evidence')
+                self.assertEqual(select_tracing_recovery_records({'outputs': [records[name]]}),
+                                 [records[name], immutable, stdout, process])
             from msplatform.backends.simion import tracing_units
             held = []
             original_read = tracing_units._read_tracing_unit_index
             def read_after_hold(record):
-                self.assertEqual(held, [index_record])
+                self.assertEqual(held, [records['tracing_units.json']])
                 return original_read(record)
             with patch.object(tracing_units, '_read_tracing_unit_index', side_effect=read_after_hold):
-                select_tracing_recovery_records({'outputs': [index_record]}, hold_records=held.extend)
-            self.assertEqual(held, [index_record, immutable, stdout, process])
-            index['schema_version'] = 2
-            index_path.write_text(json.dumps(index), encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'SIMION v1 recovery schema'):
-                select_tracing_recovery_records({'outputs': [index_record]})
+                select_tracing_recovery_records({'outputs': [records['tracing_units.json']]}, hold_records=held.extend)
+            self.assertEqual(held, [records['tracing_units.json'], immutable, stdout, process])
+            with self.assertRaisesRegex(ValueError, 'exactly one'):
+                select_tracing_recovery_records({'outputs': list(records.values())})
+            with self.assertRaisesRegex(ValueError, 'exactly one'):
+                select_tracing_recovery_records({'outputs': []})
+            for name, version, role in (('tracing_units.json', 1, 'simion_tracing_units'),
+                                        ('tracing_units.json', 2, 'simion_tracking_units'),
+                                        ('tracking_units.json', 2, 'simion_tracking_units'),
+                                        ('tracking_units.json', 1, 'simion_tracing_units'),
+                                        ('tracing_units.json', 3, 'simion_tracing_units')):
+                with self.subTest(name=name, version=version, role=role):
+                    path = root / 'logs' / name
+                    path.write_text(json.dumps({'schema_version': version, 'role': role, 'units': []}), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'exact SIMION'):
+                        select_tracing_recovery_records({'outputs': [records[name]]})
 
     def test_all_consumers_bind_shared_terminal_collection(self):
         from msplatform.backends.simion.tracing_units import tracing_applicability
@@ -93,7 +106,7 @@ class TracingUnitPlanTests(unittest.TestCase):
             return content+b'\n# changed terminal collection\n' if path.name=='tracing_collection.py' else content
         for kind in (None,'independent_rf'):
             plan=case.plan(unit_size=27)
-            if kind is not None:plan['flight']['tracking_kind']=kind
+            if kind is not None:plan['flight']['tracing_kind']=kind
             before=tracing_applicability(plan)
             with patch.object(Path,'read_bytes',new=changed_collector):
                 self.assertNotEqual(tracing_applicability(plan),before)
@@ -105,7 +118,7 @@ class TracingUnitPlanTests(unittest.TestCase):
 
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         plan=case.plan(unit_size=27)
-        plan['flight']['tracking_kind']='ip_mr'
+        plan['flight']['tracing_kind']='ip_mr'
         plan['scalar_field_basis']={'explicit':'fixture'}
         plan['hs1_identity']={'explicit':'fixture'}
         plan['collision_priority']={'explicit':'fixture'}
@@ -134,13 +147,13 @@ class TracingUnitPlanTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'scientific applicability'):
                         tracing_units.inspect_tracing_recovery(plan,file_record(manifest))
 
-                names.clear();plan['flight']['tracking_kind']='neutral_sampled'
+                names.clear();plan['flight']['tracing_kind']='neutral_sampled'
                 plan['neutral_source_identity']={'explicit':'fixture'}
                 tracing_units.tracing_applicability(plan)
                 self.assertIn('generic_scalar_field.lua',names)
                 self.assertNotIn('ip_mr_scalar_field.lua',names)
                 # SFI retains its separate existing composer identity.
-                names.clear();plan['flight']['tracking_kind']='independent_rf'
+                names.clear();plan['flight']['tracing_kind']='independent_rf'
                 tracing_units.tracing_applicability(plan)
                 self.assertIn('carrier_rf_pulse_scalar_field.lua',names)
                 self.assertNotIn('generic_scalar_field.lua',names)
@@ -158,7 +171,7 @@ class TracingUnitPlanTests(unittest.TestCase):
             tool=Path(directory)/'first.exe';tool.write_bytes(b'INERT_IDENTITY_A')
             relocated=Path(directory)/'elsewhere.exe';relocated.write_bytes(tool.read_bytes())
             changed=Path(directory)/'changed.exe';changed.write_bytes(b'INERT_IDENTITY_B')
-            plan={'expected_operation_ids':['track_fly__unit_0002']}
+            plan={'expected_operation_ids':['tracing_fly__unit_0002']}
             identity=require_tracing_executable_identity(plan,None,tool)
             recovery={'index':{'native_executable_identity':identity},'reused_unit_keys':['unit_0001']}
             self.assertEqual(require_tracing_executable_identity(plan,recovery,relocated),identity)
@@ -222,6 +235,7 @@ class TracingUnitPlanTests(unittest.TestCase):
     def test_ordinal_partition_not_ids_and_global_mother_immutable(self):
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         plan=case.plan(unit_size=27)
+        self.assertEqual(plan['execution_profile'],'explicit_fixed_ordinal_tracing_units_v1')
         self.assertEqual([len(unit['expected_particle_ids']) for unit in plan['units']],[27,27,27,19])
         self.assertEqual(len(plan['expected_operation_ids']),12)
         before=copy.deepcopy(plan)
@@ -272,11 +286,11 @@ class TracingUnitOwnerTests(unittest.TestCase):
             calls=[]
             def payload(session,name,argv,*,partial_log=False):
                 key=name.split('__')[-1];index=int(key.split('_')[-1]);low=(index-1)*25;high=index*25
-                value={'kind':'fly' if name.startswith('track_fly') else ('build' if name.startswith('build_') else 'verify')}
+                value={'kind':'fly' if name.startswith('tracing_fly') else ('build' if name.startswith('build_') else 'verify')}
                 if value['kind']=='fly':
                     value.update(native_run=key,rows=json.loads((session.input_dir/'canonical_source_states.json').read_text())[low:high],
                         partial=partial_log,delay=5 if 'failed' in session.run_id and (index==1 or partial_log) else .2)
-                else:value['iob']=str(session.run_dir/'units'/key/'simion/tracking/instrument.iob')
+                else:value['iob']=str(session.run_dir/'units'/key/'simion/tracing/instrument.iob')
                 target=session.declare_file(session.input_dir/(name+'.inert.json'),'required_evidence')
                 target.write_text(json.dumps(value),encoding='utf-8')
                 session.add_input('inert_'+name,file_record(target,'required_evidence'))
@@ -287,8 +301,19 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 kwargs.update(arguments=payload(session,name,kwargs['arguments']),executable=Path(sys.executable),role='GATE',stage='unclassified')
                 return actual_single(session,name,**kwargs)
             from tests.contracts.test_support.grouped_tracing_fixture import grouped_inert_transport
-            group=grouped_inert_transport(actual_group,payload,calls,
+            transport=grouped_inert_transport(actual_group,payload,calls,
                 sort_failed=lambda row:{3:0,2:1,1:2,4:3}[row['scheduler_batch']['index']])
+            def group(session,specs,**kwargs):
+                before=len(calls)
+                try:
+                    return transport(session,specs,**kwargs)
+                finally:
+                    saved=session.log_dir/'group_tracing_fly.process.json'
+                    if saved.exists():
+                        known=calls[before:]
+                        for attempt in json.loads(saved.read_text())['attempts']:
+                            item=(session.run_id,attempt['operation_id'])
+                            if item not in known:calls.append(item)
             def dispatch(*args,**kwargs):
                 value=actual_plan(*args,**kwargs)
                 value['estimation']=dict(kind='exact_resource_profile',per_process_memory_budget_bytes=1024**2,
@@ -300,7 +325,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 raise RuntimeError('INERT_FAIL_AFTER_REUSE')
             store=ArtifactStore(root/'store')
             def failed_run(label):
-                run_id='20261104_120000__test__python__tracking-'+label
+                run_id='20261104_120000__test__python__tracing-'+label
                 with store._db() as db:
                     asset_id=db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?',(run_id,)).fetchone()[0]
                 return Path(store.asset_status(asset_id)['path'])/'runs'/run_id
@@ -309,7 +334,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 if recovery is not None:
                     inspected=inspect_tracing_recovery(graph,recovery)
                     graph=case.plan(unit_size=25,reused_unit_keys=inspected['reused_unit_keys'],field_manifest_record=artifact.reference['manifest'])
-                run_id='20261104_120000__test__python__tracking-'+label
+                run_id='20261104_120000__test__python__tracing-'+label
                 action=partial(execute_tracing,fields_reference=artifact,particles=case.packet,propagation=case.policy,
                     observations=copy.deepcopy(case.observations),numerics=case.numerics,limits={},unit_size=25,recovery_reference=recovery)
                 if after_error:action=partial(fail_after_reuse,execute_action=action)
@@ -317,7 +342,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 active_context=replace(context,tools={}) if label=='all-reused' or after_error else context
                 if selected_tool is not None:active_context=replace(active_context,tools={'simion':selected_tool})
                 return owner.run_managed_stage(active_context,artifact_store=store,
-                    descriptor=dict(project='instrument_assembly',mode='inert_tracking',software=[]),
+                    descriptor=dict(project='instrument_assembly',mode='inert_tracing',software=[]),
                     run_id=run_id,payload={},committed_new_bytes=67108864,commitment_inputs=[file_record(budget,'required_evidence')],
                     retention=dict(policy_version=1,**{'class':'solver_review'},reason='explicit inert Python not native'),
                     expected_operation_ids=graph['expected_operation_ids'],operation_dependencies=graph['operation_dependencies'],
@@ -337,12 +362,14 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception,'batch wave failed'):run('failed')
                 predecessor=failed_run('failed')
                 reference=file_record(predecessor/'run_manifest.json','required_evidence')
-                index=json.loads((predecessor/'logs/tracking_units.json').read_text())
+                index=json.loads((predecessor/'logs/tracing_units.json').read_text())
+                self.assertEqual((index['schema_version'],index['role']),(2,'simion_tracing_units'))
+                self.assertFalse((predecessor/'logs/tracking_units.json').exists())
                 self.assertEqual([row['complete'] for row in index['units']],[True,False,True,False])
                 selected_record=file_record(Path(sys.executable),'solver_native_binary')
                 self.assertEqual(index['native_executable_identity'],{key:selected_record[key] for key in ('bytes','sha256')})
-                self.assertEqual([name for rid,name in calls if rid.endswith('failed') and name.startswith('track_fly')],
-                    ['track_fly__unit_0003','track_fly__unit_0002','track_fly__unit_0001'])
+                self.assertEqual([name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
+                    ['tracing_fly__unit_0003','tracing_fly__unit_0002','tracing_fly__unit_0001'])
                 graph=case.plan(unit_size=25,field_manifest_record=artifact.reference['manifest'])
                 for key in ('numerics','source_realization','field_manifest_identity'):
                     changed=copy.deepcopy(graph)
@@ -361,6 +388,11 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 try:
                     with self.assertRaises((ValueError,AssertionError)):inspect_tracing_recovery(graph,reference)
                 finally:frozen_path.write_bytes(original)
+                index_path=predecessor/'logs/tracing_units.json'
+                original=index_path.read_bytes();index_path.write_bytes(original+b' ')
+                try:
+                    with self.assertRaisesRegex(ValueError,'index hash differs'):inspect_tracing_recovery(graph,reference)
+                finally:index_path.write_bytes(original)
                 # A declared partial log is not inspected to guess completion.
                 partial_path=Path(index['units'][1]['stdout_record']['path'])
                 original_read=Path.read_bytes
@@ -413,10 +445,10 @@ class TracingUnitOwnerTests(unittest.TestCase):
                 fresh_collection=json.loads((Path(fresh['run_directory'])/'results/collection.json').read_text())
                 self.assertEqual(fresh_collection['native_calls'],12)
                 completion=json.loads((child/'results/execution_completion.json').read_text())
-                print('TRACKING_F1_INERT_PROOF='+json.dumps(dict(native_qualification=False,
+                print('TRACING_F1_INERT_PROOF='+json.dumps(dict(native_qualification=False,
                     mother_count=100,execution_ids=case.case.release['particle_ids'],
                     failed_parent_complete=[row['complete'] for row in index['units']],
-                    failed_parent_attempt_order=[name for rid,name in calls if rid.endswith('failed') and name.startswith('track_fly')],
+                    failed_parent_attempt_order=[name for rid,name in calls if rid.endswith('failed') and name.startswith('tracing_fly')],
                     fresh_calls=12,resumed_calls=6,all_reuse_calls=0,refine_calls=0,
                     resumed_actual_operations=completion['writer_completion']['operations'],
                     resumed_release_count=len(completion['writer_completion']['resource_releases']),

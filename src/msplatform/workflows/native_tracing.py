@@ -202,7 +202,7 @@ def _run_sds_stages(recipe, instrument, inputs, gas, *, store, stack, context, c
     raw_root = context.workspace / "artifacts"
     receipts = {}
     def stage(name, identity, produce, kind, *, detector_required=True):
-        stage_implementation = implementation if name == "track" else {
+        stage_implementation = implementation if name == "trace" else {
             key: value for key, value in implementation.items() if key != "workflow"}
         key = canonical_json_sha256({"stage": "dual_cone_" + name, "identity": identity,
                                      "implementation": stage_implementation})
@@ -229,7 +229,7 @@ def _run_sds_stages(recipe, instrument, inputs, gas, *, store, stack, context, c
                 "sds_sources": inputs["identities"], "recording": recipe["recording"],
                 "species": recipe["species"], "clock": study["release"]["clock"]}
     clock = {"basis": "experiment_relative", "unit": "s", **study["release"]["clock"]}
-    trajectory, _ = stage("track", identity,
+    trajectory, _ = stage("trace", identity,
         lambda: dual_cone_stages.track_fields(field, gas_field_reference=gas.reference,
             source_spec_path=inputs["source_path"], numerics_path=inputs["numerics_path"],
             collision_science=plan["collision_science"], interface_path=inputs["interface_path"],
@@ -675,10 +675,10 @@ def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
         tracing_execution = copy.deepcopy(tracing_execution)
         unit_size = tracing_execution.get("unit_size")
         if unit_size is not None and (type(unit_size) is not int or unit_size <= 0):
-            raise ValueError("tracking execution unit_size must be a positive integer")
+            raise ValueError("tracing execution unit_size must be a positive integer")
         profiles = tracing_execution.get("dispatch_profiles", [])
         if not isinstance(profiles, list) or any(not isinstance(row, dict) for row in profiles):
-            raise ValueError("tracking execution dispatch_profiles must be an explicit list of objects")
+            raise ValueError("tracing execution dispatch_profiles must be an explicit list of objects")
         recovery = tracing_execution.get("recovery_reference")
         if recovery is not None:
             if (not isinstance(recovery, dict) or not isinstance(recovery.get("path"), str)
@@ -686,14 +686,14 @@ def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
                     or recovery["bytes"] < 0 or not isinstance(recovery.get("sha256"), str)
                     or len(recovery["sha256"]) != 64
                     or any(c not in "0123456789abcdefABCDEF" for c in recovery["sha256"])):
-                raise ValueError("tracking execution recovery requires an absolute manifest file record")
+                raise ValueError("tracing execution recovery requires an absolute manifest file record")
         if (recipe["particle_tracer"] != "simion" or recipe["field_source"]["kind"] != "simion_native"
                 or recipe["gas_environment"]["status"] == "sds"
                 or recipe["study"]["document"]["release"].get("role") == "canonical_mass_scan_request"
                 or recipe["study"]["document"]["drive"].get("pulse", {}).get("mode") == "discover"
                 or "oa_focus_campaign" in recipe["study"]["document"]["model_input_sources"]
                 or "field_intervention" in recipe["recording"] or "field_interventions" in recipe["recording"]):
-            raise ValueError("tracking execution controls require one non-discovery SIMION native cohort")
+            raise ValueError("tracing execution controls require one non-discovery SIMION native cohort")
     if source_revision is not None:
         import re
         if not re.fullmatch(r"[0-9a-fA-F]{40}", source_revision):
@@ -1138,7 +1138,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
             if data["execution_status"] == "succeeded" and data["data_integrity"].get("status") == "complete":
                 _write(case_path / "analysis.json", analyze_mass_scan(data))
             else:
-                _write(case_path / "analysis.json", {"status": "not_applicable", "reason": "incomplete_or_failed_tracking"})
+                _write(case_path / "analysis.json", {"status": "not_applicable", "reason": "incomplete_or_failed_tracing"})
             summary = summarize_particle_data(data)
             _write(case_path / "summary.json", summary)
             case_statuses.append(data["execution_status"])

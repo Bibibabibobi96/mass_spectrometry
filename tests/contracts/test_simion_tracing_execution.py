@@ -1,4 +1,4 @@
-"""Actual public release/model tracking projections; no native process starts."""
+"""Actual public release/model tracing projections; no native process starts."""
 import copy
 import unittest
 
@@ -87,8 +87,8 @@ def tracing_action_fixture(self, root):
     class Session:
         run_dir=root/'run'
         input_dir=run_dir/'inputs';result_dir=run_dir/'results';log_dir=run_dir/'logs'
-        expected_operation_ids=('build_tracking_iob','verify_tracking_iob','track_fly')
-        operation_dependencies=dict(verify_tracking_iob=['build_tracking_iob'],track_fly=['verify_tracking_iob'])
+        expected_operation_ids=('build_tracing_iob','verify_tracing_iob','tracing_fly')
+        operation_dependencies=dict(verify_tracing_iob=['build_tracing_iob'],tracing_fly=['verify_tracing_iob'])
         context=SimpleNamespace(tools={'simion':native})
         inputs={};calls=[]
         def __init__(inner,run=None,fault=None):
@@ -102,18 +102,18 @@ def tracing_action_fixture(self, root):
             # Actual identities are checked, but no process is launched.
             for record in immutable_input_records:verify_record('inert protocol input',record)
             paths={Path(row['path']) for row in immutable_input_records}
-            program=inner.run_dir/'simion/tracking/instrument.lua'
-            self.assertEqual(inner.canonical_path(program) in paths,operation_id!='build_tracking_iob')
+            program=inner.run_dir/'simion/tracing/instrument.lua'
+            self.assertEqual(inner.canonical_path(program) in paths,operation_id!='build_tracing_iob')
             self.assertFalse(any('FORBIDDEN_RUNTIME_LOOKUP' in str(path) for path in paths))
             self.assertIn(producer/'fields.iob',paths)
             self.assertIn(producer/'fields.fly2',paths)
             inner.calls.append(dict(id=operation_id,inputs=copy.deepcopy(immutable_input_records),kwargs=kwargs))
             ordinal=inner.expected_operation_ids.index(operation_id)+1
             inner.log_dir.mkdir(parents=True,exist_ok=True)
-            if operation_id=='build_tracking_iob':
+            if operation_id=='build_tracing_iob':
                 program.with_suffix('.iob').write_bytes(b'INERT_NOT_NATIVE_IOB')
                 text='SINGLE_REFLECTION_IOB=PASS\n'
-            elif operation_id=='verify_tracking_iob':text='MISSING_MARKER\n' if inner.fault=='verify_marker' else 'SINGLE_REFLECTION_IOB_REOPEN=PASS\n'
+            elif operation_id=='verify_tracing_iob':text='MISSING_MARKER\n' if inner.fault=='verify_marker' else 'SINGLE_REFLECTION_IOB_REOPEN=PASS\n'
             else:
                 rows=json.loads((inner.input_dir/'canonical_source_states.json').read_text())
                 from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
@@ -141,7 +141,8 @@ def tracing_action_fixture(self, root):
 
 
 class TracingExecutionPlanTests(unittest.TestCase):
-    def test_public_track_binds_recorded_birth_producer_and_rejects_tamper(self):
+    def test_public_trace_binds_recorded_birth_producer_and_rejects_tamper(self):
+        self.assertFalse(hasattr(simion_api, 'track'))
         import csv
         from pathlib import Path
         import tempfile
@@ -361,7 +362,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertEqual(plan['absolute_deadlines_us_by_particle_id'][row['particle_id']],original['particle_birth_time_us']+200.)
             self.assertEqual(float(native['instrument_time_us']),original['instrument_time_us'])
         self.assertGreater(len({row['instrument_time_us'] for row in plan['rows']}),1)
-        self.assertEqual(plan['expected_operation_ids'],['build_tracking_iob','verify_tracking_iob','track_fly'])
+        self.assertEqual(plan['expected_operation_ids'],['build_tracing_iob','verify_tracing_iob','tracing_fly'])
+        self.assertEqual(plan['role'], 'simion_tracing_plan')
+        self.assertEqual(plan['flight']['tracing_kind'], 'split_oa_tof')
     def test_snapshot_arrival_does_not_reset_birth_deadline_and_zero_has_no_native(self):
         birth=self.plan()
         clock=ClockIdentity(**self.packet['clock'])
@@ -400,11 +403,11 @@ class TracingExecutionPlanTests(unittest.TestCase):
             seed=plan.input_copies[0]
             self.assertEqual(Path(seed['source_record']['path']), structural_seed_path(4))
             self.assertEqual(Path(seed['destination']), root/'run/simion/geometry/iob_seed/4_instance_seed.iob')
-            self.assertEqual([row['operation_id'] for row in plan.operations],['build_tracking_iob','verify_tracking_iob'])
+            self.assertEqual([row['operation_id'] for row in plan.operations],['build_tracing_iob','verify_tracing_iob'])
             self.assertEqual([row['arguments'][-2] for row in plan.operations],['build','verify'])
             self.assertEqual(len(plan.materializations),3)
             self.assertFalse((root/'run').exists())
-            spec=plan.materializations[str(root/'run/inputs/tracking_iob.lua')]
+            spec=plan.materializations[str(root/'run/inputs/tracing_iob.lua')]
             self.assertIn('4_instance_seed.iob',spec)
             self.assertNotIn('spec.seed_iob=',spec)
             self.assertNotIn(str(root/'published/fields.iob'),spec)
@@ -531,14 +534,14 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     class AliasSession(Session):
                         def declare_file(inner,path,role):return inner.canonical_path(path)
                         def run_process(inner,operation_id,*,immutable_input_records,**kwargs):
-                            native_iob=canonical/'simion/tracking/instrument.iob'
-                            alias_iob=alias/'simion/tracking/instrument.iob'
-                            if operation_id in ('build_tracking_iob','verify_tracking_iob','track_fly'):
-                                build_spec=(alias/'inputs/tracking_iob.lua').read_text()
+                            native_iob=canonical/'simion/tracing/instrument.iob'
+                            alias_iob=alias/'simion/tracing/instrument.iob'
+                            if operation_id in ('build_tracing_iob','verify_tracing_iob','tracing_fly'):
+                                build_spec=(alias/'inputs/tracing_iob.lua').read_text()
                                 from msplatform.backends.simion.source import lua_value
                                 self.assertIn('spec.output_iob='+lua_value(str(native_iob)),build_spec)
                                 self.assertTrue(os.path.samefile(alias_iob.parent,native_iob.parent))
-                            if operation_id=='track_fly':
+                            if operation_id=='tracing_fly':
                                 self.assertEqual(kwargs['arguments'][-1],str(native_iob))
                                 self.assertEqual(kwargs['arguments'][2],'--lua')
                                 self.assertIn('d.allow_asynchronous_io=false',kwargs['arguments'][3])
@@ -570,7 +573,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     finally:
                         remove_execution_alias(context,alias,canonical)
                     self.assertFalse(alias.exists())
-                    self.assertTrue((canonical/'simion/tracking/instrument.iob').is_file())
+                    self.assertTrue((canonical/'simion/tracing/instrument.iob').is_file())
 
     def test_owned_action_protocol_freezes_real_controls_and_reparses_all_actual_wire(self):
         """Inert operation protocol only; no native format or OS lock claim."""
@@ -613,9 +616,16 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 self.assertEqual(failed.calls, [])
             self.assertEqual(seed_path.read_bytes(), original_seed)
             product=result['manifest_extra_fields']['products']['trajectory']
-            self.assertNotIn('tracking_workbench',product['data'])
+            self.assertNotIn('tracing_workbench',product['data'])
             self.assertIn('native_controls',product['data']);self.assertIn('native_stdout',product['data'])
+            self.assertIn('tracing_units', product['data'])
+            self.assertTrue((session.log_dir/'tracing_units.json').is_file())
+            self.assertFalse((session.log_dir/'tracking_units.json').exists())
+            index=json.loads((session.log_dir/'tracing_units.json').read_text(encoding='utf-8'))
+            self.assertEqual((index['schema_version'], index['role']), (2, 'simion_tracing_units'))
             collection=json.loads(Path(product['data']['collection']['path']).read_text())
+            self.assertEqual(collection['role'], 'simion_tracing_collection')
+            self.assertEqual(collection['execution_profile'], 'explicit_one_complete_cohort_unit_v1')
             self.assertTrue(collection['native_complete'])
             self.assertEqual(len(collection['native_terminals']),100)
             self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case.release['particle_ids'])
@@ -671,7 +681,7 @@ class PublicObservationTests(unittest.TestCase):
             clock_records=self.case.clocks, propagation=self.case.policy,
             observations=observations, numerics=self.case.numerics)
 
-    def test_real_public_track_passes_frozen_spec_and_default_is_unchanged(self):
+    def test_real_public_trace_passes_frozen_spec_and_default_is_unchanged(self):
         from pathlib import Path
         import tempfile
         from unittest.mock import patch

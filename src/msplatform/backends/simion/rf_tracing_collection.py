@@ -19,27 +19,27 @@ def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,bat
     fields={'event','reason','particle_id','ion','instrument_time_us','x_mm','y_mm','z_mm',
         'vx_mm_per_us','vy_mm_per_us','vz_mm_per_us','mass_amu','charge_state','instance'}
     mothers={r['particle_id']:r for r in source_provenance['mother_records']}
-    ip_mr=flight.get('tracking_kind')=='ip_mr'
-    focus = flight.get('tracking_kind') == 'independent_oa' and flight.get('original_birth_si') is True
-    strict_birth_and_observations = (ip_mr or focus or flight.get('tracking_kind') == 'neutral_sampled'
-        or (flight.get('tracking_kind') == 'rf_ip' and flight.get('original_birth_si') is True))
+    ip_mr=flight.get('tracing_kind')=='ip_mr'
+    focus = flight.get('tracing_kind') == 'independent_oa' and flight.get('original_birth_si') is True
+    strict_birth_and_observations = (ip_mr or focus or flight.get('tracing_kind') == 'neutral_sampled'
+        or (flight.get('tracing_kind') == 'rf_ip' and flight.get('original_birth_si') is True))
     if strict_birth_and_observations:
         mother_ids=source_provenance.get('mother_particle_ids')
         records=source_provenance.get('mother_records')
         if cohort_scope not in {'complete','partition'}:
-            raise ValueError('RF tracking cohort scope must be explicit')
+            raise ValueError('RF tracing cohort scope must be explicit')
         if (source_provenance.get('state_kind')!='source_birth' or
                 not isinstance(mother_ids,list) or source_provenance.get('execution_particle_ids')!=mother_ids or
                 not isinstance(records,list) or [row.get('particle_id') for row in records]!=mother_ids or
                 len(set(mother_ids))!=len(mother_ids) or len(set(ordered))!=len(ordered) or policy is not None):
-            raise ValueError('IP–MR continuous tracking requires its complete original birth cohort')
+            raise ValueError('IP–MR continuous tracing requires its complete original birth cohort')
         if cohort_scope=='complete':
             valid_order=ordered==mother_ids
         else:
             start=mother_ids.index(ordered[0]) if ordered and ordered[0] in mother_ids else -1
             valid_order=start>=0 and mother_ids[start:start+len(ordered)]==ordered
         if not valid_order:
-            raise ValueError('IP–MR continuous tracking requires its complete original birth cohort or a verified ordinal partition')
+            raise ValueError('IP–MR continuous tracing requires its complete original birth cohort or a verified ordinal partition')
         if any(source_rows[pid]['instrument_time_us']!=mothers[pid]['particle_birth_time_us'] for pid in ordered):
             raise ValueError('IP–MR actual source differs from original particle birth')
     for file,case in zip(log_paths,batches,strict=True):
@@ -53,7 +53,7 @@ def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,bat
             raise ValueError('RF unit lost its original births/deadlines')
         deadlines.update(zip(ids,deadline_values,strict=True));consumed.extend(metadata.get('consumed_plane_events',[]))
         if strict_birth_and_observations and metadata.get('consumed_plane_events'):
-            raise ValueError('IP–MR continuous tracking cannot consume a prior plane state')
+            raise ValueError('IP–MR continuous tracing cannot consume a prior plane state')
         seen.extend(ids);path=Path(file).resolve(strict=True);logs.append(path);counts.append(len(ids))
         with path.open(encoding='utf-8-sig') as stream:require_one_fly_completion(stream)
         if ip_mr and 'MR_OBSERVATION_' in path.read_text(encoding='utf-8-sig'):
@@ -239,18 +239,18 @@ def collect_rf_tracing_logs(log_paths,*,source_rows,source_provenance,flight,bat
     if strict_birth_and_observations and cohort_scope=='partition':
         result['native_complete']=False
         result['evidence_scope']='ordinal_partition_of_original_mother'
-    if flight.get('tracking_kind')=='independent_oa':
+    if flight.get('tracing_kind')=='independent_oa':
         result.update(component_kind='orthogonal_accelerator',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',native_pulse_state_recording='not_requested')
         result['census']['role']='oa_full_mother_census'
         result['census']['terminal_taxonomy']['role']='oa_raw_terminal_taxonomy'
-    if flight.get('tracking_kind')=='rf_ip':
-        result.update(tracking_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
+    if flight.get('tracing_kind')=='rf_ip':
+        result.update(tracing_kind='rf_ip',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
         result['census']['role']='rf_ip_full_mother_census'
         result['census']['terminal_taxonomy']['role']='rf_ip_raw_terminal_taxonomy'
     if strict_birth_and_observations:
         result.update(observation_complete=not incomplete and (observation is None or observation['status']=='complete'),observation_incomplete=incomplete,uncommitted_observations=dict(shared=diagnostic_shared,planes=diagnostic_planes))
     if ip_mr:
-        result.update(tracking_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
+        result.update(tracing_kind='ip_mr',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1',
                       propagation_scope='original_birth_to_native_terminal',
                       mr_observations=dict(status='not_recorded',events=[]))
         result['census']['role']='ip_mr_full_mother_census'

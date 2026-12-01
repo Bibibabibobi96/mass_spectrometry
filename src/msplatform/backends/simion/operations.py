@@ -683,30 +683,38 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
           dispatch_profiles: Sequence[Mapping[str, Any]] = (),
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
-    """Trace a complete source while protecting any published discovery pilot."""
+    """Trace a complete source while protecting recovery and discovery inputs before parsing."""
     from contextlib import ExitStack
+    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
+    from msplatform.backends.simion.tracing_units import select_tracing_recovery_records
+    from msplatform.execution.native_source_guard import guard_tracing_recovery
+    from msplatform.execution.owner import current_managed_native_store
     options = dict(propagation=propagation, observations=observations, numerics=numerics, context=context,
         source_reference=source_reference, unit_size=unit_size, recovery_reference=recovery_reference,
         dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority,
         hs1_request=hs1_request, scalar_field_basis=scalar_field_basis, artifact_store=artifact_store)
     discovery = observations.get('pulse_discovery') if isinstance(observations, Mapping) else None
-    if not isinstance(discovery, Mapping) or discovery.get('phase') != 'selected':
-        return _track(fields, particles, **options)
-    from msplatform.backends.simion.native_source_guard import guard_simion_native_source
-    from msplatform.execution.owner import current_managed_native_store
+    selected_discovery = isinstance(discovery, Mapping) and discovery.get('phase') == 'selected'
+    if recovery_reference is None and not selected_discovery:
+        return _trace(fields, particles, **options)
     parent = current_managed_native_store()
     if parent is None and artifact_store is None:
-        raise ContractError('selected discovery requires an explicit ArtifactStore or managed native Store scope')
+        raise ContractError('recovery and selected discovery require an explicit ArtifactStore or managed native Store scope')
     store = parent['store'] if parent is not None else artifact_store
     if parent is not None and parent['store'] is not store:
-        raise ContractError('selected discovery must use the parent Store')
+        raise ContractError('recovery and selected discovery must use the parent Store')
     with ExitStack() as stack:
-        stack.enter_context(guard_simion_native_source(discovery.get('pilot'), expected_kind='trajectory_result',
-            expected_artifact_root=context.workspace / 'artifacts', artifact_store=store))
-        return _track(fields, particles, **dict(options, artifact_store=store))
+        if recovery_reference is not None:
+            stack.enter_context(guard_tracing_recovery(store, recovery_reference,
+                raw_root=context.workspace / 'artifacts', asset_ids=set(), source_guard=guard_simion_native_source,
+                recovery_reader=select_tracing_recovery_records))
+        if selected_discovery:
+            stack.enter_context(guard_simion_native_source(discovery.get('pilot'), expected_kind='trajectory_result',
+                expected_artifact_root=context.workspace / 'artifacts', artifact_store=store))
+        return _trace(fields, particles, **dict(options, artifact_store=store))
 
 
-def _track(fields: OpenedArtifact | Mapping[str, Any],
+def _trace(fields: OpenedArtifact | Mapping[str, Any],
           particles: ReleaseRealization | HandoffResult | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
@@ -725,7 +733,7 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     file record: complete units are verified and reused, incomplete units fully
     replayed by the existing dispatcher. Opening a field never solves it.
 
-    Complete RF-IP tracking requires an explicit hs1_request: typed IP-local
+    Complete RF-IP tracing requires an explicit hs1_request: typed IP-local
     bath_domain and outer GasFieldSpec, original vendor_record, and numerics
     containing seed and hs1_steps_per_mfp. The selected IP pose maps gas queries
     and velocities; the outer field must cover the complete parent. This route
@@ -774,7 +782,7 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
         focus_records.append(focus_testplane_record)
     _reject_legacy_composite_execution(document['geometry']['frontend_geometry'])
     if meta.get("model_identity_sha256") != document["model_identity_sha256"] or meta.get("clock") != document["drive"]["clock"]:
-        raise ContractError("tracking field model/clock identity differs")
+        raise ContractError("tracing field model/clock identity differs")
     tracing_geometry = document["geometry"]["frontend_geometry"]
     tracing_plan = tracing_geometry.get("composition_plan", {})
     selected = tracing_plan.get("scope", {}).get("instance_ids", [])
@@ -789,17 +797,17 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     neutral_admission = None
     if sampled_neutral:
         if scalar_field_basis is not None:
-            raise ContractError('neutral sampled tracking uses the basis published in its FieldBundle')
+            raise ContractError('neutral sampled tracing uses the basis published in its FieldBundle')
         from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
         neutral_admission = admit_neutral_sampled_tracing_fields(source.reference)
     if (document['geometry']['frontend_geometry'].get('role') in {'simion_neutral_world_collision_geometry','simion_neutral_multi_domain_collision_geometry'}
             and meta.get('field_representation') not in {'producer_owned_static_world_standalone_operating_pa', 'neutral_sampled_basis_with_collision_geometry','neutral_multi_sampled_basis_with_collision_geometry'}):
-        raise ContractError('static world tracking requires its published standalone operating field; fractional families must be finalized before publication')
+        raise ContractError('static world tracing requires its published standalone operating field; fractional families must be finalized before publication')
     sampled_ip_mr = meta.get('field_representation') == 'assembly_sampled_basis_with_collision_geometry'
     ip_mr_admission = None
     if sampled_ip_mr:
         if scalar_field_basis is not None:
-            raise ContractError('sampled IP-MR tracking uses the basis already published in its FieldBundle')
+            raise ContractError('sampled IP-MR tracing uses the basis already published in its FieldBundle')
         from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields
         ip_mr_admission = admit_ip_mr_tracing_fields(source.reference)
     packet = particles.to_dict() if isinstance(particles, ReleaseRealization) else copy.deepcopy(particles)
@@ -808,14 +816,14 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
               for name in ("clock_authority", "instrument_epoch")}
     if (not isinstance(dispatch_profiles, Sequence) or isinstance(dispatch_profiles, (str, bytes))
             or any(not isinstance(profile, Mapping) for profile in dispatch_profiles)):
-        raise ContractError("tracking dispatch_profiles must be an explicit sequence of resource profiles")
+        raise ContractError("tracing dispatch_profiles must be an explicit sequence of resource profiles")
     profiles = tuple(copy.deepcopy(dict(profile)) for profile in dispatch_profiles)
     recovery = None
     if recovery_reference is not None:
         if (not isinstance(recovery_reference, Mapping)
                 or not isinstance(recovery_reference.get("path"), str)
                 or not Path(recovery_reference["path"]).is_absolute()):
-            raise ContractError("tracking recovery requires an explicit absolute predecessor manifest file record")
+            raise ContractError("tracing recovery requires an explicit absolute predecessor manifest file record")
         recovery = copy.deepcopy(dict(recovery_reference))
     planning = dict(particles=packet, clock_records=clocks, propagation=propagation,
                     observations=observations, numerics=numerics, unit_size=unit_size,
@@ -882,7 +890,7 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
                 or not any(row.get('symmetry') == 'mirror_x' and row.get('surface') == 'none'
                            for row in tracing_geometry.get('numerical_domains', {}).values())
                 or meta.get('family_producer_reference') is not None):
-            raise ContractError('OA mirror tracking requires its protected original producer and exact geometry')
+            raise ContractError('OA mirror tracing requires its protected original producer and exact geometry')
         references.append({'manifest_record': source.reference['manifest']})
     if meta.get('field_representation') in {'producer_owned_rf_fractional_family','producer_owned_oa_fractional_family','producer_owned_rf_ip_fractional_family','producer_owned_static_world_fractional_family'}:
         original=meta.get('family_producer_reference',source.reference)
@@ -924,12 +932,12 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
     elif source_reference is not None:
         raise ContractError("birth realization cannot claim a handoff producer")
     if graph["native_requested"] and ("simion" not in context.tools or not context.tools["simion"].is_file()):
-        raise ContractError("nonempty tracking requires an explicit available SIMION executable")
-    stage, policy_record = read_stage_policy(context, "track", required_roles=("solver_native_binary",))
+        raise ContractError("nonempty tracing requires an explicit available SIMION executable")
+    stage, policy_record = read_stage_policy(context, "trace", required_roles=("solver_native_binary",))
     runtime = stage.get("runtime", {})
     if (set(runtime) - {"simion_allow_asynchronous_io"}
             or ("simion_allow_asynchronous_io" in runtime and type(runtime["simion_allow_asynchronous_io"]) is not bool)):
-        raise ContractError("SIMION tracking runtime only accepts explicit boolean simion_allow_asynchronous_io")
+        raise ContractError("SIMION tracing runtime only accepts explicit boolean simion_allow_asynchronous_io")
     # Both authored environment and vendor script are real source authorities;
     # the owner verifies their identities again before creating its run.
     commitment_inputs = [policy_record, *focus_records]
@@ -954,13 +962,13 @@ def _track(fields: OpenedArtifact | Mapping[str, Any],
         guarded_records.extend([birth_authority['manifest'], *birth_authority['records'].values()])
     if hs1_request is not None:
         guarded_records.extend([hs1_request['vendor_record'], hs1_request['environment_record']])
-    with _native_store_scope(context, artifact_store, task_key='standalone-simion-track',
+    with _native_store_scope(context, artifact_store, task_key='standalone-simion-trace',
             budget=stage['limits']['transient_run_directory_bytes'], sources=store_sources,
             records=guarded_records, recovery=recovery) as store:
         result = run_managed_stage(context,
-            descriptor=dict(project="instrument_assembly", mode="tracking", software=["SIMION"]),
-            run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__sim__simion__track-" + uuid4().hex[:12],
-            payload=dict(action="track", fields=source.reference,
+            descriptor=dict(project="instrument_assembly", mode="tracing", software=["SIMION"]),
+            run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__sim__simion__trace-" + uuid4().hex[:12],
+            payload=dict(action="trace", fields=source.reference,
                 particles=asdict(packet) if isinstance(packet, HandoffResult) else packet,
                 propagation=copy.deepcopy(dict(propagation)), observations=copy.deepcopy(dict(observations)),
                 numerics=copy.deepcopy(dict(numerics)), source_reference=predecessor.reference if predecessor else None,

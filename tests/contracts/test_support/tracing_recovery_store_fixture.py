@@ -1,4 +1,4 @@
-"""Real Store stopped owner with one complete synthetic tracking unit.
+"""Real Store stopped owner with one complete synthetic tracing unit.
 
 The child is inert Python, not SIMION; its TRACE wire is only a software fixture.
 """
@@ -19,16 +19,16 @@ from tests.contracts.test_simion_tracing_units import INERT
 
 def stopped_tracing_action(session, *, plan, status):
     unit=plan['units'][0]
-    script=session.declare_file(session.input_dir/'inert_tracking.py','required_evidence')
+    script=session.declare_file(session.input_dir/'inert_tracing.py','required_evidence')
     script.write_text(INERT,encoding='utf-8',newline='\n')
-    payload=session.declare_file(session.input_dir/'inert_tracking.json','required_evidence')
+    payload=session.declare_file(session.input_dir/'inert_tracing.json','required_evidence')
     payload.write_text(json.dumps({'kind':'fly','native_run':unit['key'],
         'rows':plan['rows'][:unit['source_row_range'][1]]}),encoding='utf-8')
     inputs=[]
     for name,path in (('inert_script',script),('inert_payload',payload)):
         record=file_record(session.canonical_path(path),'required_evidence')
         session.add_input(name,record);inputs.append(record)
-    session.run_process('track_fly__unit_0001',executable=Path(sys.executable),
+    session.run_process('tracing_fly__unit_0001',executable=Path(sys.executable),
         arguments=['-I','-B',str(script),str(payload)],role='GATE',stage='software_tests',limits=None,
         immutable_input_records=inputs)
     stdout=session.log_dir/'operation_0001.stdout.log'
@@ -43,14 +43,14 @@ def stopped_tracing_action(session, *, plan, status):
             row['process_record']=file_record(session.canonical_path(process),'required_evidence')
         rows.append(row)
     binary=file_record(Path(sys.executable),'solver_native_binary')
-    index=session.declare_file(session.log_dir/'tracking_units.json','required_evidence')
-    index.write_text(json.dumps({'schema_version':1,'role':'simion_tracking_units',
+    index=session.declare_file(session.log_dir/'tracing_units.json','required_evidence')
+    index.write_text(json.dumps({'schema_version':2,'role':'simion_tracing_units',
         'applicability_sha256':tracing_applicability(plan),
         'native_executable_identity':{key:binary[key] for key in ('bytes','sha256')},
         'immutable_inputs':inputs,'units':rows}),encoding='utf-8')
     paths=[str(index),str(stdout),str(process)]
     if status=='failed':
-        error=RuntimeError('inert tracking failed after complete first unit')
+        error=RuntimeError('inert tracing failed after complete first unit')
         error.failure_output_paths=paths
         raise error
     products={}
@@ -76,14 +76,14 @@ def create_stopped_tracing(root, plan, *, status='failed'):
     context.workspace.mkdir(parents=True,exist_ok=True)
     action=partial(stopped_tracing_action,plan=plan,status=status)
     args=helper._arguments(root,action)
-    args.update(run_id='20261127_160000__test__python__tracking-'+status,
-        expected_operation_ids=('track_fly__unit_0001',),operation_dependencies={},
+    args.update(run_id='20261127_160000__test__python__tracing-'+status,
+        expected_operation_ids=('tracing_fly__unit_0001',),operation_dependencies={},
         action_record=file_record(Path(__file__),'required_evidence'),completion_api=no_particle_batch_completion_api)
     store=args['artifact_store']
     if status=='failed':
         try:run_managed_stage(context,**args)
         except RuntimeError as exc:
-            if str(exc)!='inert tracking failed after complete first unit': raise
+            if str(exc)!='inert tracing failed after complete first unit': raise
         else:raise AssertionError('failed fixture unexpectedly succeeded')
         manifest=next(store.root.glob('assets/native_stage/*/*/runs/*/run_manifest.json'))
         reference=file_record(manifest,'required_evidence')

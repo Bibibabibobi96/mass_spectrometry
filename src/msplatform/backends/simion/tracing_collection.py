@@ -961,12 +961,12 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
     This parser preserves the existing single-species and nonempty-flight scope.
     It does not locate exact physical crossings or grant numerical qualification.
     """
-    if flight.get('tracking_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
+    if flight.get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:
         from .rf_tracing_collection import collect_rf_tracing_logs
         return collect_rf_tracing_logs(log_paths,source_rows=source_rows,source_provenance=source_provenance,flight=flight,batches=batches,cohort_scope=cohort_scope)
     source, provenance, cases = source_rows, source_provenance, list(batches)
     if not cases or len(log_paths) != len(cases):
-        raise ValueError('tracking logs and batch declarations differ')
+        raise ValueError('tracing logs and batch declarations differ')
     logs, counts, seen = [], [], []
     terminals, locations, pulse_states, shared_states = {}, {}, [], []
     ordered_ids = list(source)
@@ -985,7 +985,7 @@ def _collect_tracing_logs(log_paths, *, source_rows: dict, source_provenance: di
         raise ValueError('batch logs duplicate or omit execution cohort IDs')
     log = logs[0]
     masses = {float(row['mass_amu']) for row in source.values()}
-    split = flight.get('tracking_kind') == 'split_oa_tof'
+    split = flight.get('tracing_kind') == 'split_oa_tof'
     if (not split and len(masses) != 1) or min(masses) <= 0:
         raise ValueError('existing single-flight analyzer requires one positive ion mass')
     observation_incomplete=[]

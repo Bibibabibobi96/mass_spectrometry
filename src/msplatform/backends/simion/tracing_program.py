@@ -1317,12 +1317,12 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         # compared exactly by identity, not their incidental list order.
         keys = [(row['instance_id'],row['electrode_group_id']) for row in value['native_drive_rows']]
         if len(keys) != len(set(keys)):
-            raise ValueError('tracking model duplicate scientific rows are not compiler-bound')
+            raise ValueError('tracing model duplicate scientific rows are not compiler-bound')
         value['native_drive_rows'] = sorted(value['native_drive_rows'],
             key=lambda row:(row['instance_id'],row['electrode_group_id']))
         return value
     if semantic_projection(expected.document) != semantic_projection(document):
-        raise ValueError('tracking model derived drive or mapping is not compiler-bound')
+        raise ValueError('tracing model derived drive or mapping is not compiler-bound')
     actual_geometry = model_geometry(prepared_model, downstream_drive=True)
     split = geometry.get('role') == 'simion_split_oa_tof_geometry'
     if split:
@@ -1331,7 +1331,7 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         upstream, tof = native_frontend_instances(geometry['composition_plan'])
     if (geometry != actual_geometry.frontend_geometry or oatof != document['components_resolved'][tof]
             or multipoles != {key:document['components_resolved'][key] for key in upstream}):
-        raise ValueError('tracking providers or compiled geometry differ from bound model')
+        raise ValueError('tracing providers or compiled geometry differ from bound model')
     reference_pulse = document['drive']['pulse']
     if pulse_discovery is None:
         expected_pulse = reference_pulse
@@ -1344,7 +1344,7 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         expected_pulse = resolve_discovery_selection(pulse_discovery, prepared_model,
             field_manifest_record=field_manifest_identity, field_product_id=field_product_id)['effective_pulse']
     if dict(flight['pulse']) != expected_pulse:
-        raise ValueError('tracking pulse differs from bound model drive')
+        raise ValueError('tracing pulse differs from bound model drive')
     numerics = {row['domain_id']:{'refine_convergence_v':row['refine_convergence_v']} for row in design['domains']}
     if split:
         expected_design = prepare_split_field_design(document['components_resolved'], geometry,
@@ -1363,12 +1363,12 @@ def _bound_tracing_model(prepared_model, multipoles, oatof, geometry, design, fl
         digest = domain.pop('gem_sha256', None)
         if digest is not None and (not isinstance(digest, str) or re.fullmatch(r'[a-fA-F0-9]{64}', digest) is None
                 or digest.lower() != hashlib.sha256(actual_geometry.frontend_gems[domain['domain_id']].encode('utf-8')).hexdigest()):
-            raise ValueError('tracking field GEM differs from bound model')
+            raise ValueError('tracing field GEM differs from bound model')
     # A FieldBundle is persisted JSON: native voltage table integer keys are
     # transported as strings. Compare that exact finite JSON meaning while
     # retaining array order, complete key coverage and every voltage value.
     if json.loads(json.dumps(checked,allow_nan=False)) != json.loads(json.dumps(expected_design,allow_nan=False)):
-        raise ValueError('tracking field design differs from bound model drive')
+        raise ValueError('tracing field design differs from bound model drive')
     return document
 
 
@@ -1416,10 +1416,10 @@ def build_successor_program(
     native_design = frontend
     native_local_oatof = not any(point['kind'] == 'rf_reference' for point in native_design['working_points'])
     world = scalar_field_basis is not None and scalar_field_basis.get('role') == 'split_off_on_scalar_binding'
-    if isinstance(flight, Mapping) and flight.get('tracking_kind') == 'split_oa_tof':
+    if isinstance(flight, Mapping) and flight.get('tracing_kind') == 'split_oa_tof':
         if flight.get('detector_instance') != (5 if world else 4):
             raise ValueError('detector workbench instance differs from authenticated field representation')
-        flight = {key: value for key, value in flight.items() if key not in {'tracking_kind', 'detector_instance'}}
+        flight = {key: value for key, value in flight.items() if key not in {'tracing_kind', 'detector_instance'}}
     flight = validate_native_flight(flight, requires_rf=not native_local_oatof)
     pulse_response_required = any(point['kind'] == 'pulse_delta' for point in native_design['working_points'])
     if flight['pulse']['mode'] != 'held_off' and not pulse_response_required:

@@ -110,7 +110,7 @@ def admit_neutral_sampled_tracing_fields(reference: Mapping[str, Any]) -> dict[s
     records.extend(copy.deepcopy(planned['immutable_input_records']))
     records.append(dict(request_record, path=str(request_path)))
     for row in records:
-        verify_record('neutral sampled tracking input', row)
+        verify_record('neutral sampled tracing input', row)
     from .neutral_sampled_field import neutral_source_paths
     code_records = {name: file_record(path, 'required_evidence')
                     for name, path in neutral_source_paths(planned['model']).items()}
@@ -120,7 +120,7 @@ def admit_neutral_sampled_tracing_fields(reference: Mapping[str, Any]) -> dict[s
 
 def execute_neutral_sampled_tracing(session: Any, *, source: Any, model: CompiledPreparedModel,
                                      document: Mapping[str, Any], **options: Any) -> dict[str, Any]:
-    """Rebind the published sampled field inside the existing tracking owner."""
+    """Rebind the published sampled field inside the existing tracing owner."""
     from .tracing_execution import _artifact_record, _execute_tracing_bound_source
     admission = admit_neutral_sampled_tracing_fields(source.reference)
     if admission['model'].document != model.document:
@@ -148,7 +148,7 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
     import json
     from .source import lua_value, render_restart_fly2
     if not native_source_rows or not program:
-        raise ValueError('neutral sampled tracking requires original births and Program')
+        raise ValueError('neutral sampled tracing requires original births and Program')
     root = Path(run_directory)
     source, basis, plan = admission['source'], admission['basis'], admission['plan']
     geometry = compiled.frontend_geometry
@@ -177,10 +177,10 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
     if 'surface_state' in task['source_records']:
         second['surface_state'] = task['source_records']['surface_state']['path']
     seed_record = file_record(structural_seed_path(2), 'required_evidence')
-    seed, output = root/'inputs/structural_seed/2_instance_seed.iob', root/'simion/tracking/instrument.iob'
-    binding, spec_path = root/'inputs/sampled_basis.json', root/'inputs/tracking_iob.lua'
+    seed, output = root/'inputs/structural_seed/2_instance_seed.iob', root/'simion/tracing/instrument.iob'
+    binding, spec_path = root/'inputs/sampled_basis.json', root/'inputs/tracing_iob.lua'
     bootstraps = tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1, 3))
-    spec = dict(schema_version=1, role='neutral_sampled_tracking_iob',
+    spec = dict(schema_version=1, role='neutral_sampled_tracing_iob',
         field_representation='neutral_sampled_basis_with_collision_geometry', scalar_binding=str(binding),
         collision_roles=dict(background='background', world='world'), instances=[first, second],
         seed_iob=str(seed), output_iob=str(output), response_fields=[], bootstrap_paths=list(bootstraps))
@@ -192,8 +192,8 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
     ops = tuple(dict(operation_id=name, role='SIMION', stage='prepare',
         arguments=['--nogui', '--noprompt', 'lua', str(wrapper), str(spec_path), mode, str(native_path_resource)],
         outputs=[str(output), *bootstraps] if mode=='build' else [], success_marker=marker)
-        for name, mode, marker in [('build_tracking_iob', 'build', 'NEUTRAL_SAMPLED_TRACKING_IOB=PASS'),
-            ('verify_tracking_iob', 'verify', 'NEUTRAL_SAMPLED_TRACKING_IOB_REOPEN=PASS')])
+        for name, mode, marker in [('build_tracing_iob', 'build', 'NEUTRAL_SAMPLED_TRACING_IOB=PASS'),
+            ('verify_tracing_iob', 'verify', 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS')])
     return NativeStagePlan(materials, (dict(source_record=seed_record, destination=str(seed)),), ops,
                            (str(output), *bootstraps))
 
@@ -206,15 +206,15 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     mirror_oa = _mirror_oa(compiled.frontend_geometry)
     names=['world'] if static_world else ['parent'] if joint else compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
     if not native_source_rows or set(carriers)!=set(names):
-        raise ValueError('RF tracking workbench needs its nonempty source and exact field domains')
+        raise ValueError('RF tracing workbench needs its nonempty source and exact field domains')
     seed=file_record(structural_seed_path(len(names)),'required_evidence')
     projection=plan_geometry_build(compiled,run_directory=root,seed_record=seed,native_path_resource=native_path_resource)
-    output=root/'simion/tracking/instrument.iob'
-    spec=root/'inputs/tracking_iob.lua'
+    output=root/'simion/tracing/instrument.iob'
+    spec=root/'inputs/tracing_iob.lua'
     original=projection.materializations[str(root/'inputs/geometry_iob.lua')]
     text='local spec=(function()\n'+original+'\nend)()\n'
     kind='STATIC_WORLD' if static_world else 'RF_IP' if joint else 'OA' if compiled.frontend_geometry['role']=='simion_independent_oa_geometry' else 'RF'
-    text+="spec.role="+lua_value('static_world_tracking_iob' if static_world else 'rf_ip_tracking_iob' if joint else 'independent_'+kind.lower()+'_tracking_iob')+"\nspec.output_iob="+lua_value(str(output))+"\nspec.response_fields={}\n"
+    text+="spec.role="+lua_value('static_world_tracing_iob' if static_world else 'rf_ip_tracing_iob' if joint else 'independent_'+kind.lower()+'_tracing_iob')+"\nspec.output_iob="+lua_value(str(output))+"\nspec.response_fields={}\n"
     for index,name in enumerate(names,1):
         asset=carriers[name]
         if static_world:
@@ -247,7 +247,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
             domain = _field_domains(compiled.frontend_geometry)[name]
             grid = dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
             if _static_surface_mode(asset.get('state_record'), None, grid) != 'empty':
-                raise ValueError('mirror OA tracking requires verified empty surface')
+                raise ValueError('mirror OA tracing requires verified empty surface')
             carrier = Path(asset['carrier_record']['path'])
             surface = None
             if carrier.with_suffix('.pa-surf').exists():
@@ -274,8 +274,8 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     operations=tuple(dict(operation_id=name,role='SIMION',stage='prepare',
         arguments=['--nogui','--noprompt','lua',str(wrapper),str(spec),mode,str(native_path_resource)],
         outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker)
-        for name,mode,marker in [('build_tracking_iob','build',marker_prefix+'_TRACKING_IOB=PASS'),
-                                ('verify_tracking_iob','verify',marker_prefix+'_TRACKING_IOB_REOPEN=PASS')])
+        for name,mode,marker in [('build_tracing_iob','build',marker_prefix+'_TRACING_IOB=PASS'),
+                                ('verify_tracing_iob','verify',marker_prefix+'_TRACING_IOB_REOPEN=PASS')])
     return NativeStagePlan(materials,projection.input_copies,operations,(str(output),*bootstraps))
 
 
@@ -439,12 +439,12 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
     import json
     from .ip_mr_collision_priority import project_ip_mr_collision_iob
     if not native_source_rows or not isinstance(program, str) or not program:
-        raise ValueError('sampled tracking requires original source and Program')
+        raise ValueError('sampled tracing requires original source and Program')
     if not isinstance(program_metadata, dict) or program_metadata.get('collision_priority_applied') is not True:
-        raise ValueError('sampled tracking requires the verified collision priority Program')
+        raise ValueError('sampled tracing requires the verified collision priority Program')
     root = Path(run_directory)
     if not root.is_absolute() or not str(root).isascii():
-        raise ValueError('tracking requires the existing absolute ASCII native projection')
+        raise ValueError('tracing requires the existing absolute ASCII native projection')
     source, policy = admission['source'], admission['priority']
     roles = policy['roles']
     external_copies = []
@@ -468,12 +468,12 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
                         policy['evidence_records'], strict=True))
     seed_record = file_record(structural_seed_path(5), 'required_evidence')
     seed = root/'inputs/structural_seed/5_instance_seed.iob'
-    output = root/'simion/tracking/instrument.iob'
+    output = root/'simion/tracing/instrument.iob'
     projected = project_ip_mr_collision_iob(compiled, instances=policy['instances'], roles=roles,
         background_bounds_mm=policy['background_bounds_mm'], **evidence, asset_records=assets,
         seed_record=seed_record, empty_control_record=record('zero_particle_format_control'), output_iob=output)
     if projected['policy'] != policy:
-        raise ValueError('tracking collision projection differs from admitted priority')
+        raise ValueError('tracing collision projection differs from admitted priority')
     def localize(value):
         if isinstance(value, dict):
             return {key:localize(item) for key,item in value.items()}
@@ -485,11 +485,11 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
         local_companion = str(Path(instance['path']).with_suffix('.pa-surf'))
         instance['fractional_surface'] = local_companion
     binding = root/'inputs/sampled_basis.json'
-    spec.update(role='ip_mr_sampled_tracking_iob',
+    spec.update(role='ip_mr_sampled_tracing_iob',
                 field_representation='assembly_sampled_basis_with_collision_geometry',
                 scalar_binding=str(binding), seed_iob=str(seed), response_fields=[],
                 bootstrap_paths=[str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1, 6)])
-    spec_path = root/'inputs/tracking_iob.lua'
+    spec_path = root/'inputs/tracing_iob.lua'
     materializations = {str(spec_path): 'return '+lua_value(spec)+'\n',
         str(binding): json.dumps(admission['basis'], ensure_ascii=False, allow_nan=False, indent=2)+'\n',
         str(output.with_suffix('.lua')): program,
@@ -499,8 +499,8 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
     operations = tuple(dict(operation_id=name, role='SIMION', stage='prepare',
         arguments=['--nogui', '--noprompt', 'lua', str(wrapper), str(spec_path), mode, str(native_path_resource)],
         outputs=[str(output), *bootstraps] if mode == 'build' else [], success_marker=marker)
-        for name, mode, marker in [('build_tracking_iob', 'build', 'IP_MR_SAMPLED_TRACKING_IOB=PASS'),
-                                    ('verify_tracking_iob', 'verify', 'IP_MR_SAMPLED_TRACKING_IOB_REOPEN=PASS')])
+        for name, mode, marker in [('build_tracing_iob', 'build', 'IP_MR_SAMPLED_TRACING_IOB=PASS'),
+                                    ('verify_tracing_iob', 'verify', 'IP_MR_SAMPLED_TRACING_IOB_REOPEN=PASS')])
     return NativeStagePlan(materializations,
                            (dict(source_record=seed_record, destination=str(seed)), *external_copies),
                            operations, (str(output), *bootstraps))
@@ -508,12 +508,12 @@ def plan_ip_mr_tracing_workbench(compiled: Any, *, admission: Mapping[str, Any],
 
 def execute_ip_mr_tracing(session: Any, *, source: Any, model: CompiledPreparedModel,
                          document: Mapping[str, Any], **options: Any) -> dict[str, Any]:
-    """Bind a published sampled bundle to the existing tracking-unit owner."""
+    """Bind a published sampled bundle to the existing tracing-unit owner."""
     from .tracing_execution import _artifact_record, _execute_tracing_bound_source
     from .ip_mr_tracing_admission import admit_ip_mr_tracing_fields
     admission = admit_ip_mr_tracing_fields(source.reference)
     if admission['model'].document != model.document:
-        raise ValueError('tracking model differs from admitted sampled field')
+        raise ValueError('tracing model differs from admitted sampled field')
     policy = admission['priority']; roles = policy['roles']
     assets = {}
     for name in (roles['rf'], roles['ip'], roles['analyzer'], roles['detector']):
@@ -557,8 +557,8 @@ def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory,
         row=dict(role=role,instance_index=index+1,priority_number=index+1,path=collision['path'],grid=native_grid,rotation=rotation,placement=placement(geo['domain']['minimum_mm']),physical_samples=geo['physical_samples'],electrode_witness_ids=geo['electrode_witness_ids'],surface_witnesses=task['source_records']['surface_witnesses']['path'],fractional_surface=str(Path(collision['path']).with_suffix('.pa-surf')))
         if 'surface_state' in task['source_records']:row['surface_state']=task['source_records']['surface_state']['path']
         instances.append(row)
-    count=len(instances);seed_record=file_record(structural_seed_path(count),'required_evidence');seed=root/'inputs/structural_seed'/f'{count}_instance_seed.iob';output=root/'simion/tracking/instrument.iob';binding=root/'inputs/sampled_basis.json';spec_path=root/'inputs/tracking_iob.lua';bootstraps=tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,count+1))
-    spec=dict(schema_version=1,role='neutral_multi_sampled_tracking_iob',field_representation='neutral_multi_sampled_basis_with_collision_geometry',scalar_binding=str(binding),collision_roles=dict(background='background',domains=[row['role'] for row in instances[1:]]),instances=instances,seed_iob=str(seed),output_iob=str(output),response_fields=[],bootstrap_paths=list(bootstraps))
+    count=len(instances);seed_record=file_record(structural_seed_path(count),'required_evidence');seed=root/'inputs/structural_seed'/f'{count}_instance_seed.iob';output=root/'simion/tracing/instrument.iob';binding=root/'inputs/sampled_basis.json';spec_path=root/'inputs/tracing_iob.lua';bootstraps=tuple(str(seed.parent/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,count+1))
+    spec=dict(schema_version=1,role='neutral_multi_sampled_tracing_iob',field_representation='neutral_multi_sampled_basis_with_collision_geometry',scalar_binding=str(binding),collision_roles=dict(background='background',domains=[row['role'] for row in instances[1:]]),instances=instances,seed_iob=str(seed),output_iob=str(output),response_fields=[],bootstrap_paths=list(bootstraps))
     materials={str(spec_path):'return '+lua_value(spec)+'\n',str(binding):json.dumps(basis,ensure_ascii=False,allow_nan=False,indent=2)+'\n',str(output.with_suffix('.lua')):program,str(output.with_suffix('.fly2')):render_restart_fly2(native_source_rows)}
-    wrapper=native_resource_path('build_tracing_iob.lua');ops=tuple(dict(operation_id=name,role='SIMION',stage='prepare',arguments=['--nogui','--noprompt','lua',str(wrapper),str(spec_path),mode,str(native_path_resource)],outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker) for name,mode,marker in [('build_tracking_iob','build','NEUTRAL_SAMPLED_TRACKING_IOB=PASS'),('verify_tracking_iob','verify','NEUTRAL_SAMPLED_TRACKING_IOB_REOPEN=PASS')])
+    wrapper=native_resource_path('build_tracing_iob.lua');ops=tuple(dict(operation_id=name,role='SIMION',stage='prepare',arguments=['--nogui','--noprompt','lua',str(wrapper),str(spec_path),mode,str(native_path_resource)],outputs=[str(output),*bootstraps] if mode=='build' else [],success_marker=marker) for name,mode,marker in [('build_tracing_iob','build','NEUTRAL_SAMPLED_TRACING_IOB=PASS'),('verify_tracing_iob','verify','NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS')])
     return NativeStagePlan(materials,(dict(source_record=seed_record,destination=str(seed)),),ops,(str(output),*bootstraps))

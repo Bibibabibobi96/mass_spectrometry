@@ -1,4 +1,4 @@
-"""Ready tracking recovery holds the manifest-bound unit closure."""
+"""Ready tracing recovery holds the manifest-bound unit closure."""
 import json
 import os
 import tempfile
@@ -26,8 +26,8 @@ def _create_ready_tracing(root, plan):
     action=partial(tracing_recovery_store_fixture.stopped_tracing_action,plan=plan,status='success')
     args=helper._arguments(root,action)
     store=args['artifact_store']
-    args.update(run_id='20261127_160000__test__python__tracking-success',
-        expected_operation_ids=('track_fly__unit_0001',),operation_dependencies={},
+    args.update(run_id='20261127_160000__test__python__tracing-success',
+        expected_operation_ids=('tracing_fly__unit_0001',),operation_dependencies={},
         action_record=file_record(Path(tracing_recovery_store_fixture.__file__),'required_evidence'),
         completion_api=no_particle_batch_completion_api)
     reference=run_managed_stage(context,**args)['manifest']
@@ -42,7 +42,7 @@ class ReadyTracingGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store,reference,context=_create_ready_tracing(Path(directory),plan)
             manifest=json.loads(Path(reference['path']).read_text(encoding='utf-8'))
-            index=next(Path(row['path']) for row in manifest['outputs'] if Path(row['path']).name=='tracking_units.json')
+            index=next(Path(row['path']) for row in manifest['outputs'] if Path(row['path']).name=='tracing_units.json')
             unit=json.loads(index.read_text(encoding='utf-8'))['units'][0]
             with guard_tracing_recovery(store,reference,raw_root=context.workspace/'artifacts',
                 recovery_reader=select_tracing_recovery_records):

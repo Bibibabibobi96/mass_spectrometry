@@ -125,8 +125,8 @@ class ScalarWorkflowTests(unittest.TestCase):
             result=artifact("world")
             result.metadata={"field_representation":"split_scalar_world_with_collision_geometry","field_source":"comsol_off_on_scalar_samples","collision_source_reference":field.reference}
             return result
-        def track(field, particles, **kwargs):
-            calls.append(("track",particles.rows,kwargs))
+        def trace(field, particles, **kwargs):
+            calls.append(("trace",particles.rows,kwargs))
             return artifact("trajectory")
         def cache(name,key,kind,produce):
             captured.append((name,key))
@@ -139,7 +139,7 @@ class ScalarWorkflowTests(unittest.TestCase):
                  patch.object(assembly_field_export,"export_world_scalar_grids",side_effect=exported), \
                  patch.object(assembly_field_export,"derive_world_scalar_support",side_effect=derive), \
                  patch.object(simion,"prepare_split_scalar_world",side_effect=world), \
-                 patch.object(simion,"track",side_effect=track):
+                 patch.object(simion,"trace_particles",side_effect=trace):
                 return run_scalar_stages(self.recipe,self.instrument,particle,context=object(),stage_cache=cache,
                     invoke=lambda call:call(),implementation={"comsol":{"source":"c"},"simion":{"source":"s"}},epoch_record={"sha256":"0"*64})
         # Prepared mock below carries a real owner reference, as the production path does.
@@ -155,7 +155,7 @@ class ScalarWorkflowTests(unittest.TestCase):
         for name in ("scalar_export_off","scalar_export_on","scalar_support_off_world","scalar_support_on_world","scalar_world"):
             self.assertEqual(first[name],second[name])
         self.assertNotEqual(first["scalar_trace"],second["scalar_trace"])
-        self.assertEqual([row[0] for row in calls],["export","support","export","support","world","track"])
+        self.assertEqual([row[0] for row in calls],["export","support","export","support","world","trace"])
         self.assertEqual(calls[0][2]["world"]["solution_tag"],"sol1")
         self.assertEqual(calls[2][2]["world"]["solution_tag"],"sol2")
         self.assertEqual(calls[-1][2]["propagation"]["scope"],"continuous_assembly")
@@ -169,7 +169,7 @@ class ScalarWorkflowTests(unittest.TestCase):
         admitted['grids']['far']=copy.deepcopy(admitted['grids']['world'])
         run('species-a')
         world_selection=next(row[2] for row in calls if row[0]=='world')
-        track_selection=next(row[2]['scalar_field_basis'] for row in calls if row[0]=='track')
+        track_selection=next(row[2]['scalar_field_basis'] for row in calls if row[0]=='trace')
         self.assertEqual(track_selection,world_selection)
         self.assertEqual([row['name'] for row in track_selection['refinement_windows']],['near','far'])
         for row in track_selection['refinement_windows']:

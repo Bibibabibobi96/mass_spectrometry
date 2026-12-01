@@ -75,9 +75,9 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         from msplatform.backends.simion.field_execution import plan_fields_execution
         validator, scope = plan_fields_execution, "actual_field_operation_plan_not_solved"
         result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
-    elif operation == "track":
+    elif operation == "trace":
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        validator, scope = plan_tracing_execution, "whole_unit_tracking_plan_not_Fly"
+        validator, scope = plan_tracing_execution, "whole_unit_tracing_plan_not_Fly"
         result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
         result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
     elif operation == "export_cad":

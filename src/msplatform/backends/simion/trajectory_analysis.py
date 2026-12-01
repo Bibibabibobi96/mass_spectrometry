@@ -109,8 +109,8 @@ def _load_published_trajectory(source: OpenedArtifact) -> dict:
     if collection["model_identity_sha256"] != source.metadata["model_identity_sha256"]:
         raise ValueError("collection model identity differs from published metadata")
     if (type(collection.get("schema_version")) is not int or collection["schema_version"] != 1
-            or collection.get("role") != "simion_tracking_collection" or provenance.get("schema_version") != 2):
-        raise ValueError("current published tracking/source versions required")
+            or collection.get("role") != "simion_tracing_collection" or provenance.get("schema_version") != 2):
+        raise ValueError("current published tracing/source versions required")
     if states:
         validate_component_particle_state_rows(states)
     executed = execution_particle_ids(provenance, len(states))

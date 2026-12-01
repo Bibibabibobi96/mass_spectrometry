@@ -32,7 +32,7 @@ def validate_rf_flight(flight,*,requires_rf):
         if (not isinstance(times,list) or not times or any(type(t)not in (int,float) or not math.isfinite(t) for t in times)
                 or any(a>=b for a,b in zip(times,times[1:]))):
             raise ValueError('RF observation times must be finite strictly increasing')
-    return dict(copy.deepcopy(flight),tracking_kind='independent_rf')
+    return dict(copy.deepcopy(flight),tracing_kind='independent_rf')
 
 
 def _ip_mr_bindings(document, admission):
@@ -144,7 +144,7 @@ def _ip_mr_priority_program(policy: Mapping[str, Any], slot_domains: list[str | 
     roles = policy['roles']
     names = [None if row.get('role') == roles['background'] else row.get('role') for row in ordered]
     if names != slot_domains or {row.get('role') for row in ordered} != set(roles.values()):
-        raise ValueError('IP–MR priority differs from actual tracking slot domains')
+        raise ValueError('IP–MR priority differs from actual tracing slot domains')
     analyzer = policy.get('analyzer_slot')
     if type(analyzer) is not int or not 1 <= analyzer <= 5 or ordered[analyzer-1]['role'] != roles['analyzer']:
         raise ValueError('IP–MR analyzer priority slot differs')
@@ -157,7 +157,7 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
     """Render the existing Program with explicit scalar and native-slot bindings."""
     document=require_prepared_model(model)
     geometry=dict(model_geometry(model).frontend_geometry,native_frame_id=document['native_frame_id'])
-    kind=plan['flight'].get('tracking_kind')
+    kind=plan['flight'].get('tracing_kind')
     ip_mr=kind=='ip_mr'
     static_world=kind=='static_world'
     neutral_sampled=kind=='neutral_sampled'
@@ -169,10 +169,10 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
         raise ValueError('neutral schedule flight capability differs from model')
     priority=plan.get('collision_priority')
     if priority is not None and not ip_mr:
-        raise ValueError('collision priority requires IP–MR tracking')
+        raise ValueError('collision priority requires IP–MR tracing')
     if ip_mr:
         if geometry.get('role')!='simion_ip_mr_complete_geometry':
-            raise ValueError('IP–MR tracking requires complete selected geometry')
+            raise ValueError('IP–MR tracing requires complete selected geometry')
         expected=set(geometry['asset_components'])
         if (not isinstance(slot_domains,list) or len(slot_domains)!=len(expected)+1
                 or sum(value is None for value in slot_domains)!=1
@@ -191,14 +191,14 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
         multi=geometry.get('role')=='simion_neutral_multi_domain_collision_geometry'
         expected=[None]+[f'domain_{i:02d}' for i in range(1,len(geometry['domain_order'])+1)] if multi else [None,'world']
         if geometry.get('role') not in {'simion_neutral_world_collision_geometry','simion_neutral_multi_domain_collision_geometry'} or slot_domains != expected:
-            raise ValueError('neutral sampled tracking requires background then declared collision slots')
+            raise ValueError('neutral sampled tracing requires background then declared collision slots')
         if not isinstance(scalar_bindings, dict) or not {'scalar_field_adapter.lua', 'generic_scalar_field.lua'} <= native_sources.keys():
             raise ValueError('frozen neutral scalar binding and resources required')
         composer_bindings, scalar_records = _neutral_sampled_bindings(document, scalar_bindings)
         names = copy.deepcopy(slot_domains)
     else:
         if scalar_bindings is not None or slot_domains is not None:
-            raise ValueError('sampled inputs require matching tracking representation')
+            raise ValueError('sampled inputs require matching tracing representation')
         names=['world'] if geometry.get('role')=='simion_neutral_world_collision_geometry' else ['parent'] if joint else geometry['composition_plan']['scope']['instance_ids']
     ids=[row['particle_id'] for row in plan['rows']]
     if not ids:raise ValueError('zero RF cohort has no Program')
@@ -207,7 +207,7 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
     prefix='simion.workbench_program()\n'
     prefix+='local rf_model_config=(function()\n'+config+'\nend)()\n'
     prefix+='local rf_kernel=(function()\n'+resource('rf_drive.lua')+'\nend)()\n'
-    oa=plan['flight'].get('tracking_kind')=='independent_oa'
+    oa=plan['flight'].get('tracing_kind')=='independent_oa'
     def rf_model_has_pulse(doc):
         return any(row['kind'] == 'pulse' for row in doc['native_drive_rows'])
     if oa or joint or (neutral_sampled and (rf_model_has_pulse(document) or scheduled)):
@@ -231,7 +231,7 @@ def render_rf_controls(model: Any, plan: Mapping[str, Any], *, assets: Mapping[s
     prefix+='local rf_static_operating='+lua_value(static_world or neutral_sampled)+'\n'
     focus = plan['flight'].get('oa_focus_runtime')
     if focus is not None and not oa:
-        raise ValueError('focus runtime requires independent OA tracking')
+        raise ValueError('focus runtime requires independent OA tracing')
     if ip_mr or neutral_sampled or focus is not None or (joint and plan['flight'].get('original_birth_si') is True):
         prefix+='local rf_committed_observations=true\n'
     program=prefix+resource('rf_tracing.lua')
@@ -332,7 +332,7 @@ end\n'''
         config=dict(baseline={**baseline, 'gas': gas_view},numerics=numerics,
                     query_frame_id=options['query_frame_id'],schedule_edges_us=edges)
         # SIMION imports can overwrite existing segment callbacks. Preserve the
-        # tracking callbacks before importing HS1, whose returned table retains
+        # tracing callbacks before importing HS1, whose returned table retains
         # its own callbacks for the explicit lifecycle composition below.
         # https://simion.com/info/merging_segments.html (SIMION 8.1+, 2026-11-15)
         program+='\nlocal joint_saved_segments={initialize=segment.initialize,tstep_adjust=segment.tstep_adjust,other_actions=segment.other_actions,terminate=segment.terminate}\n'
@@ -387,7 +387,7 @@ end\n'''
         for callback in ('initialize', 'other_actions', 'terminate'):
             program += 'local static_world_original_' + callback + '=segment.' + callback + '\n'
             program += 'function segment.' + callback + '() require_static_world_coverage(); return static_world_original_' + callback + '() end\n'
-    metadata=dict(tracking_kind=plan['flight']['tracking_kind'],plane_observations=copy.deepcopy(definitions) if definitions else None,
+    metadata=dict(tracing_kind=plan['flight']['tracing_kind'],plane_observations=copy.deepcopy(definitions) if definitions else None,
         consumed_plane_events=copy.deepcopy(plan['propagation']['consumed_plane_events']),propagation_stop=copy.deepcopy(plan['propagation']['stop']),
         source_clock=dict(original_birth_times_us=[r['particle_birth_time_us'] for r in plan['rows']],
             absolute_deadlines_us=[plan['absolute_deadlines_us_by_particle_id'][pid] for pid in ids]))

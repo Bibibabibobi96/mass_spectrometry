@@ -243,15 +243,15 @@ def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_
         raise ValueError("verified source-free world IOB record required")
     _require_sha256(world_iob_record.get("sha256"), "world workbench")
     if not isinstance(program, str) or not program or not isinstance(native_source_rows, list) or not native_source_rows:
-        raise ValueError("world tracking requires an explicit program and original birth rows")
+        raise ValueError("world tracing requires an explicit program and original birth rows")
     from .resources import structural_seed_path
     seed_source = structural_seed_path(5)
     seed_size, seed_digest = STRUCTURAL_SEEDS[5]
-    structural_seed = root / "inputs/world_tracking_seed/5_instance_seed.iob"
-    output = (_native_ascii(canonical_run_directory) if canonical_run_directory is not None else root) / "simion/tracking/instrument.iob"
-    spec = root / "inputs/tracking_world_iob.lua"
+    structural_seed = root / "inputs/world_tracing_seed/5_instance_seed.iob"
+    output = (_native_ascii(canonical_run_directory) if canonical_run_directory is not None else root) / "simion/tracing/instrument.iob"
+    spec = root / "inputs/tracing_world_iob.lua"
     materializations = {str(spec): "return " + lua_value(dict(schema_version=1,
-        role="split_scalar_world_tracking_iob", instances=copy.deepcopy(projection["slots"]),
+        role="split_scalar_world_tracing_iob", instances=copy.deepcopy(projection["slots"]),
         preserve_canonical_output=canonical_run_directory is not None,
         preserve_canonical_instances=canonical_run_directory is not None,
         background_probes=copy.deepcopy(projection["background_probes"]), seed_iob=str(structural_seed), output_iob=str(output),
@@ -261,8 +261,8 @@ def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_
     wrapper = native_resource_path("build_tracing_iob.lua")
     operations = tuple(_operation(name, "prepare", ["lua",str(wrapper),str(spec),mode,str(path_resource)],
         [str(output)] if mode == "build" else [], marker)
-        for name, mode, marker in (("build_tracking_iob", "build", "SPLIT_SCALAR_WORLD_TRACKING=PASS"),
-                                  ("verify_tracking_iob", "verify", "SPLIT_SCALAR_WORLD_TRACKING_REOPEN=PASS")))
+        for name, mode, marker in (("build_tracing_iob", "build", "SPLIT_SCALAR_WORLD_TRACING=PASS"),
+                                  ("verify_tracing_iob", "verify", "SPLIT_SCALAR_WORLD_TRACING_REOPEN=PASS")))
     copies = (dict(source_record=dict(path=str(seed_source), bytes=seed_size, sha256=seed_digest), destination=str(structural_seed)),)
     return NativeStagePlan(materializations, copies, operations, (str(output),))
 
