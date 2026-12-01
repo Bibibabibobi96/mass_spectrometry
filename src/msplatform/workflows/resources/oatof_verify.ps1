@@ -37,7 +37,7 @@ $testModules = @($SelectedTestModules | Sort-Object -Unique)
 if ($testModules.Count -ne $SelectedTestModules.Count -or @($testModules | Where-Object {
   $_ -notmatch '^tests\.(components\.single_reflection_oa_tof_mass_analyzer|workflows\.single_reflection)\.[A-Za-z0-9_.]+$' -or
   -not (Test-Path -LiteralPath (Join-Path $repoRoot ($_.Replace('.', '/')+'.py')) -PathType Leaf)
-}).Count) { throw 'SFI test partition contains duplicate, foreign or missing modules.' }
+}).Count) { throw 'OA-TOF test partition contains duplicate, foreign or missing modules.' }
 $savedPythonPath = $env:PYTHONPATH
 $hostExecutionLease = $null
 $hostRole = if ($RecordedReleaseVerification -or $CandidateComsolSync) {

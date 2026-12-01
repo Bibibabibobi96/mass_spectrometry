@@ -274,41 +274,6 @@ def _recover_initial_observation_plan(*, parent: Path, manifest: Mapping[str, An
     return full_plan, file_record(plan_path), {"dispatch": file_record(dispatch_path), "provenance": provenance}
 
 
-_REVIEWED_PREPARED_OWNER_SHA256 = "A2730BC1C9142D6EC28A45785E677B10D4DCB21623BF0E1D1352FFACA39A3254"
-
-
-def _legacy_prepared_success(manifest_path: Path, expected_count: int) -> Path | None:
-    """Read the reviewed historical aggregate success without source-control access."""
-    try:
-        manifest = _load_object(manifest_path, "legacy prepared manifest")
-        if manifest.get("status") != "success":
-            return None
-        config_record = manifest["run_config"]
-        verify_record("legacy run configuration", config_record)
-        config = _load_object(record_path(config_record), "legacy run configuration")
-        if config.get("project") != "instrument_assembly" or config.get("mode") != "prepared_joint":
-            return None
-        role = "prepared_joint_integrations_workflows_prepared_joint_execute_ps1"
-        owner_record = manifest["inputs"][role]
-        verify_record("legacy prepared owner", owner_record)
-        # This exact reviewed owner version checked every native exit. Current
-        # bytes are already verified against its manifest-bound identity.
-        if str(owner_record.get("sha256", "")).upper() != _REVIEWED_PREPARED_OWNER_SHA256:
-            return None
-        candidates = [record for record in manifest["outputs"]
-                      if Path(record.get("path", "")).name == "simion_batch_resource_usage.json"]
-        if len(candidates) != 1:
-            return None
-        verify_record("legacy process usage", candidates[0])
-        usage_path = record_path(candidates[0])
-        usage = _load_object(usage_path, "legacy process usage")
-        if (usage.get("status") != "completed" or usage.get("execution_wave", {}).get("process_count") != expected_count):
-            return None
-        return usage_path
-    except (ContractError, AssertionError, OSError, ValueError, KeyError, TypeError):
-        return None
-
-
 def build_continuation_plan(
     *, predecessor_run_dir: Path, current_run_config: Path, output_dir: Path,
 ) -> dict[str, Any]:
@@ -414,75 +379,6 @@ def build_continuation_plan(
     return result
 
 
-_PREPARED_IDENTITY_KEYS = (
-    "expected_particle_ids", "mother_particle_count", "launched_particle_count",
-    "solver_epoch_instrument_time_us", "numerics", "parent_preparation", "field_binding",
-    "trajectory_contract", "source_mode", "prism_voltages_v", "stripe_biases_v",
-    "flight_program", "source_runtime", "voltage_waveforms",
-)
-
-
-def _prepared_identity(path: Path) -> dict[str, Any]:
-    value = _load_object(path, "prepared-joint trial")
-    identity = {key: value.get(key) for key in _PREPARED_IDENTITY_KEYS}
-    # A recovery freezes the same scientific inputs into its own run directory.
-    # Paths therefore change, while each file record's byte identity must not.
-    for key in ("parent_preparation", "field_binding", "trajectory_contract",
-                "flight_program", "source_runtime", "voltage_waveforms"):
-        record = identity[key]
-        if not isinstance(record, dict) or not isinstance(record.get("sha256"), str):
-            raise ContractError(f"prepared-joint scientific identity is invalid: {key}")
-        identity[key] = {"sha256": record["sha256"].upper()}
-    for key in ("scientific_event_writer", "scientific_event_reconciliation"):
-        if key in value:
-            record=value[key]
-            if not isinstance(record,dict) or not isinstance(record.get("sha256"),str):
-                raise ContractError(f"prepared-joint scientific identity is invalid: {key}")
-            identity[key]={"sha256":record["sha256"].upper()}
-    return identity
-
-
-def _same_prepared_flight(parent: Path, current: Path) -> tuple[bool, dict[str, Any] | None]:
-    """Compare frozen Fly inputs; only the explicitly analysis-only peak block may differ."""
-    previous, selected = _prepared_identity(parent), _prepared_identity(current)
-    old_contract, new_contract = previous.pop("trajectory_contract"), selected.pop("trajectory_contract")
-    if previous != selected:
-        return False, None
-    if old_contract == new_contract:
-        return True, None
-    records = [_load_object(path, "prepared-joint trial")["trajectory_contract"] for path in (parent, current)]
-    contracts = []
-    for label, record in zip(("predecessor", "current"), records, strict=True):
-        try:
-            verify_record(f"{label} frozen trajectory contract", record)
-            contracts.append(_load_object(record_path(record), f"{label} trajectory contract"))
-        except (AssertionError, OSError, ValueError, KeyError, TypeError) as exc:
-            raise ContractError(f"prepared-joint {label} trajectory contract is invalid") from exc
-    old_peak, new_peak = (contract.get("peak_analysis") for contract in contracts)
-    if (not isinstance(old_peak, dict) or not isinstance(new_peak, dict)
-            or old_peak.get("method_id") not in ("common_gaussian_kde_time_v1", "common_gaussian_kde_time_v2")):
-        raise ContractError("prepared-joint peak analysis provenance is invalid")
-    from msplatform.results.historical_joint_source import validate_measured_peak_analysis_contract
-    try:
-        validate_measured_peak_analysis_contract(new_peak, record_path(records[1]).parent)
-    except (AssertionError, OSError, ValueError, KeyError, TypeError) as exc:
-        raise ContractError("prepared-joint current peak analysis contract is invalid") from exc
-    for contract in contracts:
-        contract.pop("peak_analysis", None)
-    return contracts[0] == contracts[1], {"predecessor": records[0], "current": records[1],
-                                        "excluded_analysis_field": "peak_analysis"}
-
-
-def _inherited_reused_terminal_outputs(parent_inputs: Mapping[str, Any], index: int) -> tuple[Path, Path, Path] | None:
-    """Return one prior run's explicitly manifest-bound whole-batch outputs."""
-    prefix = f"reused_batch_{index:03d}_"
-    values = [parent_inputs.get(prefix + suffix) for suffix in ("log", "receipt", "fly2")]
-    if not any(values):
-        return None
-    if not all(isinstance(value, str) and value for value in values):
-        raise ContractError("prepared-joint inherited batch outputs are incomplete")
-    return tuple(Path(value).resolve() for value in values)  # type: ignore[return-value]
-
 
 def _bound_parent_input(
     *, parent_inputs: Mapping[str, Any], manifest: Mapping[str, Any], role: str,
@@ -492,7 +388,7 @@ def _bound_parent_input(
     records = manifest.get("inputs")
     record = records.get(role) if isinstance(records, dict) else None
     if not isinstance(value, str) or not isinstance(record, dict):
-        raise ContractError(f"prepared-joint predecessor lacks frozen input: {role}")
+        raise ContractError(f"MR-TOF predecessor lacks frozen input: {role}")
     digest = record.get("sha256")
     if (
         not isinstance(record.get("path"), str)
@@ -500,159 +396,13 @@ def _bound_parent_input(
         or len(digest) != 64
         or not record.get("exists")
     ):
-        raise ContractError(f"prepared-joint predecessor frozen input differs: {role}")
-    # The published role owns the durable location; config paths are transport
-    # locators and may name an execution alias retired after publication.
+        raise ContractError(f"MR-TOF predecessor frozen input differs: {role}")
     try:
         verify_record(role, record)
         path = record_path(record)
     except (AssertionError, OSError, ValueError) as exc:
-        raise ContractError(f"prepared-joint predecessor frozen input differs: {role}") from exc
+        raise ContractError(f"MR-TOF predecessor frozen input differs: {role}") from exc
     return {"path": str(path), "sha256": digest.upper()}
-
-
-def build_joint_whole_unit_plan(
-    *, predecessor_run_dir: Path, current_preparation: Path, output_dir: Path,
-) -> dict[str, Any]:
-    """Build whole-batch replay actions for the measured IP鈫扢R runner.
-
-    The parent final batch plan fixes the source-row intervals.  We deliberately
-    do not call the scheduler here: replay admission happens only after this
-    immutable plan selected its missing units.
-    """
-    predecessor_run_dir = predecessor_run_dir.resolve()
-    parent_config = _load_object(predecessor_run_dir / "run_config.json", "prepared-joint predecessor configuration")
-    parent_inputs = parent_config.get("inputs") or {}
-    if not isinstance(parent_inputs, dict):
-        raise ContractError("prepared-joint predecessor inputs are invalid")
-    parent_manifest = _load_object(predecessor_run_dir / "run_manifest.json", "prepared-joint predecessor manifest")
-    plan_record = _bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest,
-                                      role="simion_execution_batch_plan")
-    preparation_record = _bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest,
-                                             role="prepared_joint_trial")
-    dispatch_request = _bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest,
-                                           role="simion_dispatch_request")
-    resource_profiles = _bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest,
-                                            role="simion_resource_profiles")
-    dispatch_plan = _bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest,
-                                        role="simion_repository_dispatch_plan")
-    plan_path = Path(plan_record["path"])
-    parent_preparation = Path(preparation_record["path"])
-    same_flight, analysis_change = _same_prepared_flight(parent_preparation, current_preparation.resolve())
-    if not same_flight:
-        raise ContractError("prepared-joint frozen scientific identity differs")
-    plan = _load_object(plan_path, "prepared-joint final batch plan")
-    recovered_observation = None
-    if plan.get("coverage") in {"initial_observation_only", "initial_formal_batch_only"}:
-        plan, plan_record, recovered_observation = _recover_initial_observation_plan(
-            parent=predecessor_run_dir, manifest=parent_manifest, provisional=plan,
-            dispatch_record=dispatch_plan, output_dir=output_dir)
-        dispatch_plan = recovered_observation["dispatch"]
-    batches = plan.get("batches")
-    if plan.get("role") != "simion_single_wave_particle_batch_plan" or not isinstance(batches, list) or not batches:
-        raise ContractError("prepared-joint predecessor final batch plan is invalid")
-    current = _load_object(current_preparation.resolve(), "current prepared-joint trial")
-    expected_first = 1
-    for index, batch in enumerate(batches, start=1):
-        if not isinstance(batch, dict):
-            raise ContractError("prepared-joint predecessor batch interval differs")
-        first, last, count = (batch.get(key) for key in ("particle_id_min", "particle_id_max", "count"))
-        if (batch.get("index") != index or any(type(value) is not int for value in (first, last, count))
-                or first != expected_first or count < 1 or last-first+1 != count):
-            raise ContractError("prepared-joint predecessor batch interval differs")
-        expected_first = last + 1
-    if (plan.get("coverage") == "initial_observation_only"
-            or expected_first - 1 != current.get("launched_particle_count")
-            or expected_first - 1 != len(current.get("expected_particle_ids", []))):
-        raise ContractError("prepared-joint predecessor batch plan does not cover the complete population")
-    from msplatform.backends.simion.mrtof_batch_flight import validate_measured_batch_terminal
-
-    units: list[WholeUnitReplayUnit] = []
-    evidence_kinds: dict[int, str] = {}
-    evidence_manifests: dict[int, str] = {}
-    parent_manifest_path = predecessor_run_dir / "run_manifest.json"
-    legacy_usage = _legacy_prepared_success(parent_manifest_path, len(batches))
-    for expected_index, batch in enumerate(batches, start=1):
-        if not isinstance(batch, dict) or int(batch.get("index", -1)) != expected_index:
-            raise ContractError("prepared-joint predecessor batch index differs")
-        index = expected_index
-        batch_dir = predecessor_run_dir / "results" / "batches" / f"batch_{index:03d}"
-        log = predecessor_run_dir / "logs" / f"joint_flight_batch_{index:03d}.log"
-        receipt = batch_dir / "batch_receipt.json"
-        fly = batch_dir / "joint.fly2"
-        owner_exit = batch_dir / "owner_exit.json"
-        inherited = _inherited_reused_terminal_outputs(parent_inputs, index)
-        evidence_manifest = parent_manifest_path
-        usage = legacy_usage
-        if inherited is not None and not (log.is_file() or receipt.is_file()):
-            log, receipt, fly = inherited
-            exit_role = f"reused_batch_{index:03d}_owner_exit"
-            if exit_role in parent_inputs:
-                owner_exit = Path(_bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest, role=exit_role)["path"])
-            manifest_role = f"reused_batch_{index:03d}_owner_manifest"
-            if manifest_role in parent_inputs:
-                evidence_manifest = Path(_bound_parent_input(parent_inputs=parent_inputs, manifest=parent_manifest, role=manifest_role)["path"])
-                inherited_usage = _legacy_prepared_success(evidence_manifest, len(batches))
-                usage = inherited_usage if inherited_usage == owner_exit else None
-            else:
-                usage = None
-        complete = False
-        own_exit = _owner_exit_complete(owner_exit, index)
-        if inherited is None and owner_exit.exists() and not own_exit:
-            # An explicit contradictory or malformed per-batch record must
-            # never be overridden by aggregate legacy success.
-            usage = None
-        if log.is_file() and receipt.is_file() and (own_exit or usage is not None):
-            try:
-                scientific = _load_object(receipt, "measured batch receipt").get("scientific_event_output")
-                if scientific is not None:
-                    scientific = _bound_scientific_output(scientific, parent_manifest, predecessor_run_dir)
-                    if scientific is None:
-                        raise ContractError("prepared-joint scientific output is not manifest-bound")
-                ids, _, validated_fly = validate_measured_batch_terminal(
-                    log_path=log, batch_receipt_path=receipt, preparation=current,
-                    scientific_event_output=scientific,
-                )
-                if validated_fly.resolve() != fly.resolve():
-                    raise ContractError("prepared-joint inherited batch FLY2 differs")
-                if ids != current["expected_particle_ids"][int(batch["particle_id_min"]) - 1:int(batch["particle_id_max"])]:
-                    raise ContractError("prepared-joint batch source rows differ")
-                complete = True
-            except (OSError, UnicodeError, ValueError, KeyError, TypeError):
-                complete = False
-        if complete:
-            evidence_kinds[index] = "batch_owner_exit" if own_exit else "legacy_aggregate_success"
-            if not own_exit:
-                evidence_manifests[index] = str(evidence_manifest)
-        evidence = (owner_exit,) if own_exit else ((usage,) if usage is not None else ())
-        scientific = scientific if complete else None
-        extra = tuple(Path(scientific[key]) for key in ("events_path","trajectory_path") if scientific and scientific.get(key))
-        units.append(WholeUnitReplayUnit(
-            key=f"batch-{index:03d}", terminal_outputs=(log, receipt, fly, *evidence, *extra) if complete else (log,),
-            is_complete=complete,
-        ))
-    result = build_whole_unit_replay_plan(
-        predecessor_run_dir=predecessor_run_dir, output_dir=output_dir, units=units,
-    )
-    result["batch_plan"] = plan_record
-    result["dispatch_request"] = dispatch_request
-    result["resource_profiles"] = resource_profiles
-    result["dispatch_plan"] = dispatch_plan
-    if recovered_observation is not None:
-        result["recovered_observation_provenance"] = recovered_observation["provenance"]
-    if analysis_change is not None:
-        result["analysis_contract_change"] = analysis_change
-    result["batches"] = [
-        {"index": int(batch["index"]), "particle_id_min": int(batch["particle_id_min"]),
-         "particle_id_max": int(batch["particle_id_max"]), "count": int(batch["count"]),
-         "action": result["units"][index - 1]["action"], "exit_evidence_kind": evidence_kinds.get(index),
-         "exit_evidence_manifest": evidence_manifests.get(index)}
-        for index, batch in enumerate(batches, start=1)
-    ]
-    (output_dir / "simion_whole_unit_replay_plan.json").write_text(
-        json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
-    return result
 
 
 def main() -> int:
@@ -661,19 +411,14 @@ def main() -> int:
     parser.add_argument("--current-run-config", type=Path)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--protection-projection", action="store_true")
-    parser.add_argument("--current-preparation", type=Path)
     args = parser.parse_args()
     if args.protection_projection:
         print(json.dumps(continuation_protection_projection(args.predecessor_run_dir)))
         return 0
     if args.current_run_config is None or args.output_dir is None:
         parser.error("--current-run-config and --output-dir are required for replay planning")
-    if args.current_preparation is None:
-        result = build_continuation_plan(predecessor_run_dir=args.predecessor_run_dir,
-                                         current_run_config=args.current_run_config, output_dir=args.output_dir)
-    else:
-        result = build_joint_whole_unit_plan(predecessor_run_dir=args.predecessor_run_dir,
-            current_preparation=args.current_preparation, output_dir=args.output_dir)
+    result = build_continuation_plan(predecessor_run_dir=args.predecessor_run_dir,
+                                     current_run_config=args.current_run_config, output_dir=args.output_dir)
     completed = result["completed_particle_count"] if "completed_particle_count" in result else result["reusable_unit_count"]
     replay = result["replay_particle_count"] if "replay_particle_count" in result else result["replay_unit_count"]
     print(f"MRTOF_BATCH_CONTINUATION=PASS COMPLETED={completed} REPLAY={replay}")
