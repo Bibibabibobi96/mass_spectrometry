@@ -801,6 +801,12 @@ RF原生见证采样已改为在真实杆件／环壳的所有合法离散候选
 
 Candidate与checkpoint测试现用 `patch.dict` 把继承host-state/token限定到各自显式ExecutionContext，生产对错误来源的拒绝不变。在存在不相关父token／state的反例下，Candidate bootstrap与checkpoint发布中断恢复各1/1 PASS；日志 `candidate-host-isolation.log`、`checkpoint-host-isolation-r2.log`，原host mismatch失败保留。Ruff／diff PASS；`bc986d50→WORKTREE` CLOC 2.10 total／tests code +10、production不变，unclassified=0，见 `host-isolation-cloc.log`。完整门禁仍待执行。
 
+`dafb4091` 双发行已完整PASS（1 test／1769.426s），直接wheel与sdist重建wheel的真实离仓探针及旧入口负例均完成；发行摘要见 `installed-dual-dafb4091/acceptance.json`。同SHA远端Changed run 46536522719 保留为FAIL（349项分片6 FAIL/13 ERROR及248项分片4 ERROR），本地Repository也暴露同一OA静态前置失败；上述双发行不抵消这些红项。当前SHA的Repository继续只作诊断，不拼入后续代码的验收。
+
+其余OA Store／radial测试已按同一方式隔离父租约：主线 `0a5cccba` 五个模块在显式不相关父token/state下69/69 PASS（934.011s），生产host mismatch拒绝不变，日志在 `artifacts/agent214-host-isolation-20261201/`。`f939af71` 只用 `render_campaign_authorities` 更新活动v2的peak_metrics实际43790 bytes及SHA，22项PASS（19.530s）；`f183cff0` 补齐真实owner夹具的sync模块与inert几何边界，正例和选择失败传播PASS（18.111s）。各主题Ruff／diff及CLOC 2.10 PASS，未运行商业native。
+
+主线 `2f1dc5ce` 将公共恢复guard的SIMION索引文件名、路径与schema解析移到显式注入的backend v1 reader，保留先持权后解析、缺件/篡改/未知版本拒绝和原输入闭包；公共execution不反向依赖backend。直接13项、真实消费者3项和边界2项均PASS，日志在 `artifacts/agent214-tracing-history-isolation-20261201/`；CLOC total／production／tests code +66／+19／+47，unclassified=0。当前 `tracking_units.json` 仍是既有持久合同，下一主题按用户清单迁移新写入并隔离精确旧记录读取，不把本提交当作该主题完成。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
