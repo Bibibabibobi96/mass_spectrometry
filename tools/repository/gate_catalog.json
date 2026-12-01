@@ -1904,7 +1904,6 @@
             ],
             "modules": [
               "tests/contracts/test_execution_runtime.py",
-              "tests/contracts/test_execution_accounting_hold.py",
               "tests/contracts/test_immutable_input_process.py",
               "tests/contracts/test_batch_processes.py",
               "tests/contracts/test_process_family_identity.py"
@@ -2567,7 +2566,6 @@
           "test_electrode_sources": 0.011406,
           "test_empty_surface_conversion": 0.287121,
           "test_empty_surface_producer": 0.130296,
-          "test_execution_accounting_hold": 10.613982,
           "test_execution_failure_outputs": 7.165864,
           "test_execution_module_sources": 0.009546,
           "test_execution_runtime": 107.354701,

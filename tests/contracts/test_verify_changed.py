@@ -22,7 +22,7 @@ PARALLEL_GATE_SUPPORT = REPO_ROOT / "tools/repository" / "parallel_gate_support.
 LIGHTWEIGHT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "lightweight-gate.yml"
 FROZEN_INPUT_CONTRACT_TESTS = {
     "tests/contracts/" + name for name in (
-        "test_batch_processes.py", "test_execution_accounting_hold.py",
+        "test_batch_processes.py",
         "test_execution_runtime.py", "test_frozen_inputs.py",
         "test_immutable_input_process.py", "test_installed_scientific_core.py",
         "test_process_family_identity.py", "test_python_dependency_contract.py",
