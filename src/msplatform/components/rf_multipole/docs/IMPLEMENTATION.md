@@ -176,6 +176,7 @@ particle source、solver numerics、资源预算和保留类；CLI不得覆盖�
 python -m msplatform.workflows.rf_native_transport campaign `
   --workspace "<workspace>" --execution-environment "<environment.json>" `
   --environment-profile "<profile>" --artifact-root "<artifact-store>" `
+  -HistoricalWorkspaceRoot "<historical-workspace>" `
   -CampaignPath "<campaign.json>" -ExperimentId "<id>" -DryRun
 ```
 

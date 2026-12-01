@@ -1527,8 +1527,7 @@ if(Test-Path -LiteralPath $fixtureRoot){Remove-Item -LiteralPath $fixtureRoot -R
         self.assertIn("$summaryDocument.writer_completion", self.source)
         store = (RUNNER.parents[1] / "oa_mr/store_workflow.py").read_text(encoding="utf-8")
         self.assertIn("standalone_native_store", store)
-        self.assertIn("recover_managed_native_store_stage", store)
-        self.assertIn("recover_run_publication", store)
+        self.assertEqual(store.count("recover_store_stage("), 2)
         self.assertLess(self.source.index("$release=Exit-HostResourceStage"),
                         self.source.index("Write-RunJson -Path $summary -Depth 100 -Value $summaryDocument"))
 

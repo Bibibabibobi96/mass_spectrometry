@@ -210,8 +210,6 @@ def _native_stage_bindings(store: Any, asset_id: str) -> list[dict[str, str]]:
             JOIN native_binding_controls c ON c.control_id=substr(a.work,9)
             JOIN native_bindings b ON b.id=c.binding_id
             WHERE a.id=? AND a.work LIKE 'inplace:%'""", (asset_id,)).fetchall()
-    if not rows:
-        raise ValueError("Store recovery cannot prove the native stage run binding")
     return [dict(run_id=row[0], operation_id=row[1], state=row[2]) for row in rows]
 
 
@@ -223,6 +221,7 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
     if len(candidates) != 1 or not candidates[0].is_dir():
         raise ValueError("Store recovery requires one terminal run")
     root = candidates[0]
+    manifest = None
     manifest_path = root / "run_manifest.json"
     if manifest_path.is_file():
         manifest = _json(manifest_path)
@@ -238,6 +237,21 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
         if any(Path(name).name == "run_manifest.json" for name in records):
             raise ValueError("failed Store stage is missing its sealed terminal manifest")
     bindings = _native_stage_bindings(store, asset_id)
+    if not bindings:
+        request_path = root / "inputs/execution_request.json"
+        completion_path = root / "results/execution_completion.json"
+        if not request_path.is_file() or not completion_path.is_file():
+            raise ValueError("Store recovery cannot prove the native stage run binding")
+        request = _json(request_path)
+        completion = _json(completion_path)
+        writer = completion.get("writer_completion", {})
+        if (request.get("package", {}).get("run_id") != root.name
+                or request.get("paths", {}).get("artifact_root") != str(store.root)
+                or request.get("expected_operation_ids") != [] or completion.get("run_id") != root.name
+                or completion.get("status") not in {"success", "failed", "interrupted"}
+                or (manifest is not None and manifest.get("status") != completion.get("status"))
+                or writer.get("operations") != [] or writer.get("resource_releases") != []):
+            raise ValueError("Store recovery cannot prove the native stage run binding")
     if any(binding["state"] == "active" for binding in bindings):
         raise ValueError("active native binding prevents Store recovery")
     return stage, bindings
@@ -277,7 +291,10 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
         published_ids = set(required)
 
     if status is not None:
-        if stage_asset_id is not None and store_run_id not in {row["run_id"] for row in bindings}:
+        bound_parent_ids = {row["run_id"] for row in bindings}
+        if not bindings and publication is not None and stage_asset_id in published_ids:
+            bound_parent_ids.add(store_run_id)
+        if stage_asset_id is not None and store_run_id not in bound_parent_ids:
             raise ValueError("Store stage is not bound to the requested parent run")
         with artifact_store._db() as db:
             rows = db.execute("""SELECT DISTINCT a.id FROM native_bindings b
@@ -285,6 +302,15 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
                 JOIN assets a ON a.work='inplace:'||c.control_id WHERE b.run_id=?""",
                 (store_run_id,)).fetchall()
         child_ids = {row[0] for row in rows}
+        if publication is not None:
+            native_root = artifact_store.root / "assets" / "native_stage"
+            for candidate in published_ids:
+                try:
+                    candidate_path = Path(artifact_store.asset_status(candidate)["path"])
+                except KeyError:
+                    continue
+                if candidate_path.is_relative_to(native_root):
+                    child_ids.add(candidate)
         if not child_ids:
             raise ValueError("Store run does not prove ownership of a native workflow stage")
         if publication is not None and not child_ids <= published_ids:

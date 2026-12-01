@@ -829,6 +829,10 @@ MR旧 `--current-preparation` 分支、`build_joint_whole_unit_plan` 及三个�
 
 完整native控制合同首轮30项通过、1项旧 `test_field_member_passes_precise_sources_to_process_owner` ERROR：该夹具仍传已退役 `cache_root/capacity_session`，在实际Store scope检查前失败，未测到原process owner目标。现行 `test_fine_member_uses_protected_same_parent_asset` 已补精确request、raw、三份Lua资源及私有父payload进入 `immutable_input_records` 的断言，64.844s PASS；旧无Store夹具删除，不恢复旧生产者参数。复验控制合同30/30 PASS（377.549s，0 skip），日志 `native-control-post-fixture-contracts.log`；首轮失败保留。`b18ca9279→WORKTREE` CLOC 2.10 PASS：total／tests code -21，production不变，files不变，unclassified=0；见 `field-worker-stale-fixture-cloc.log`。这只是测试归属收口，不代替最终候选门禁。
 
+`83edb842` 完整Repository已自然结束，11420.438s／FAIL，12个阶段非零；它只作诊断，不能拼入后续候选。Agent 1只读分类与主Agent补查后，OA–MR测试改认当前 `recover_store_stage` 的stage／父发布双调用；RF campaign新增并转发显式 `-HistoricalWorkspaceRoot`，接口入口、预求解失败、预算helper与参数探针同步提供该根，不从安装位置回退。RF四个原失败用例PASS；OA与freezer／MR workpoint／外部provider等五个旧超时项合计6/6 PASS（159.085s），30／40／60秒时限均未修改，日志 `repository-residual-static-fixes.log`、`repository-residual-timeout-recheck.log`。
+
+GUI finalize是合法 `expected_operation_ids=[]` 阶段，公共恢复此前把其无原生binding误作归属不可证。现仅在终态请求／完成记录同时证明零operations、零releases、run／Store身份一致时接受无binding，活跃binding和跨workflow仍拒绝；父发布结合其required native-stage记录核归属，不按目录猜父子。公共API／OA–MR正负例、三个RF用例均PASS；GUI首次定向调用漏传共享host-state而在准备阶段ERROR，原命令不记通过，补齐既定账本后原用例20.036s PASS。日志 `repository-residual-zero-op-recovery.log`、`gui-zero-op-recovery-r2.log`。Ruff、PS AST、diff与文档结构PASS；`6c039c46a→WORKTREE` CLOC 2.10 total／production／tests code +30／+28／+2，files不变，unclassified=0，见 `repository-residual-fixes-cloc.log`。未启动商业native；完整同SHA门禁与双发行仍待执行。
+
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
 
 Agent 16 的 `319d9714`／主线 `400eddf5` 删除 `candidate_run_lifecycle.py` 私有 package、provisional manifest/checkpoint 和手工终态，Candidate/radial 由 `standalone_native_store`＋`run_managed_stage` 唯一管理，科学阶段经真实 `session.run_process` 登记；恢复改为精确 Store run/stage/context，父结果只读，科学 stage、seed、campaign、时钟与失败分类保持。`972232c1`／`af2e27fd` 又将 manifest-policy 改为真实 Store failed fixture，更新 installed-path，并让 campaign executor 实际获得 ArtifactStore／ExecutionContext；旧 `candidate_run_lifecycle` 与 `_invoke_workflow_owner` 引用清零。

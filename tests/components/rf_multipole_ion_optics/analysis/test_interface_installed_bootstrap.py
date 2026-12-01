@@ -115,7 +115,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                             ]
                         )
                     else:
-                        scientific.append("LayoutTemplateRegistryPath")
+                        scientific.extend(["LayoutTemplateRegistryPath", "HistoricalWorkspaceRoot"])
                     for parameter in scientific:
                         command.extend([f"-{parameter}", "unused"])
                 result = subprocess.run(
@@ -170,7 +170,7 @@ class InterfaceInstalledBootstrapTests(unittest.TestCase):
                             ]
                         )
                     else:
-                        scientific.append("LayoutTemplateRegistryPath")
+                        scientific.extend(["LayoutTemplateRegistryPath", "HistoricalWorkspaceRoot"])
                     for parameter in scientific:
                         command.extend([f"-{parameter}", "unused"])
                 result = subprocess.run(

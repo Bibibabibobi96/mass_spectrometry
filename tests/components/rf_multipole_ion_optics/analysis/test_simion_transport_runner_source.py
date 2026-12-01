@@ -1268,6 +1268,8 @@ exit 0
                     str(INTERFACE_CONTRACT),
                     "-LayoutTemplateRegistryPath",
                     str(PROJECT_ROOT / "config/simion_layout_template.json"),
+                    "-HistoricalWorkspaceRoot",
+                    str(fixture_source),
                     "-RunId",
                     run_id,
                     "-ParticleTablePath",

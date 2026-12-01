@@ -579,7 +579,7 @@ Write-RfStoreWorkerCompletion -Request $storeRequest -Status success -Summary @{
  [IO.File]::WriteAllText($file,'[CmdletBinding()]'+[Environment]::NewLine+$ast.ParamBlock.Extent.Text+[Environment]::NewLine+$body,[Text.UTF8Encoding]::new($false))
 }
 & $python -m msplatform.workflows.rf_native_transport campaign -CampaignPath '@@CAMPAIGN@@' @@SELECTION@@ `
- -RepoRoot $source -PythonExe $python -SimionExe $python @@SNAPSHOT@@ `
+ -RepoRoot $source -PythonExe $python -SimionExe $python -HistoricalWorkspaceRoot $source @@SNAPSHOT@@ `
  --workspace (Join-Path $source 'workspace') --execution-environment '@@DEPLOYMENT@@' `
  --environment-profile test --artifact-root '@@STORE@@'
 if($LASTEXITCODE-ne0){exit $LASTEXITCODE}

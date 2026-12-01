@@ -1210,7 +1210,7 @@ exit 0
                     "-DesignProfileId", "probe", "-ParticleSourcePath", "probe",
                     "-EngineeringBudgetPath", "probe", "-CellMm", "0.000001",
                     "-MaximumTimeUs", "0.000001", "-TrajectoryQuality", "10001",
-                    "-StoreWorkerRequest", "probe",
+                    "-StoreWorkerRequest", "probe", "-HistoricalWorkspaceRoot", "probe",
                 ],
                 cwd=REPO_ROOT,
                 check=False,

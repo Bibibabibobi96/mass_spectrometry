@@ -18,6 +18,7 @@ param(
   [string]$ArtifactRootPath = '',
   [string]$PythonExe = '',
   [string]$SimionExe = '',
+  [string]$HistoricalWorkspaceRoot = '',
   [string]$ResolvedRuntimeProfilePath = '',
   [string]$StoreWorkerRequest=''
 )
@@ -187,6 +188,7 @@ try {
       '--artifact-root',$storeRequest.artifact_root,'-ResolvedRuntimeProfilePath',$item.snapshot,
       '-RunId',[string]$experiment.authorized_run_id,'-PythonExe',$python)
     if ($SimionExe-and$solver-eq'simion') {$storeArguments+=@('-SimionExe',$SimionExe)}
+    if ($HistoricalWorkspaceRoot-and$solver-eq'simion') {$storeArguments+=@('-HistoricalWorkspaceRoot',$HistoricalWorkspaceRoot)}
     & $python -m msplatform.workflows.rf_native_transport @storeArguments
     if($LASTEXITCODE-ne0){throw "Campaign experiment failed: $($experiment.experiment_id)"}
     Write-Host ('MULTIPOLE_CAMPAIGN=PASS CAMPAIGN={0} EXPERIMENT={1}' -f `

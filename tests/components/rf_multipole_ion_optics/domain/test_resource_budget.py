@@ -173,7 +173,8 @@ def _run_finite_store_preflight(root: Path, workflow: str, solver: str,
         "--workspace", str(root / "workspace"),
         "--execution-environment", str(environment_path),
         "--environment-profile", "test", "--artifact-root", str(store_root),
-        "-ResolvedRuntimeProfilePath", str(resolved), "-RunId", run_id, *extra,
+        "-ResolvedRuntimeProfilePath", str(resolved), "-RunId", run_id,
+        *(["-HistoricalWorkspaceRoot", str(root)] if solver == "simion" else []), *extra,
     ], cwd=REPO_ROOT, env=environment, capture_output=True, text=True,
         encoding="utf-8", errors="replace", timeout=30, check=False)
     return result, store_root

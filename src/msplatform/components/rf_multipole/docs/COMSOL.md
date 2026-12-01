@@ -139,7 +139,7 @@ python -m msplatform.workflows.rf_native_transport finite-comsol `
 既有 `octupole_simion_transport_campaign_engineering` 保留原身份，其实际 tools／模型交付现在同时声明
 SIMION 与 COMSOL；`rf_native_transport.py campaign` 选择内部 `run_simion_transport_campaign.ps1`，按显式
 experiment.solver 调用同一项目 launcher，历史文件名不再表示固定 SIMION dispatch。原 One／All／Status／Diff／DryRun 与 SIMION analysis 行为保留，
-SimionExe／case_set 仅传给 SIMION 行，不创建第二 campaign runner 或 profile。
+SimionExe／case_set 仅传给 SIMION 行；实际 SIMION 行还须显式提供 `-HistoricalWorkspaceRoot` 并原样转发，不能从安装位置或当前目录推断历史证据根。不创建第二 campaign runner 或 profile。
 
 COMSOL 的 design_variable_authorization 仅开放既有 `vacuum_z_min`，单位 mm；仍须通过原设计变量目录、窄请求范围、
 既有 envelope、结构变体／实际 backend profile 及真实设计 compiler。其源 phase／transform、PA basis、
