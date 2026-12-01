@@ -62,7 +62,7 @@ def run_leaf(actual_process, context, **kwargs):
         if mode=='build':
             (native_root/'simion/tracking/instrument.iob').write_bytes(b'INERT_IOB')
             (native_root/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').write_bytes(b'INERT_SEED')
-        output+='INDEPENDENT_OA_TRACKING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
+        output+='INDEPENDENT_OA_TRACING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
     elif 'fly' in args:
         output += focus_lua_output(run)
     else:

@@ -103,7 +103,7 @@ The complete IP–MR geometry path records a producer-owned `surface_state` for
 each raw asset. A present state requires the real nonempty companion. An empty
 state requires an exhaustive cold PA read with zero offsets and no companion;
 it does not remove metal, electrode-group or boundary-witness checks. Model,
-collision conversion and tracking carry that record with the producer's raw PA,
+collision conversion and tracing carry that record with the producer's raw PA,
 grid and successful operation receipts. Missing surface data without this proof
 is rejected. Present assets do not acquire an additional exhaustive scan.
 The shared Python validator source is bound to the geometry admission and
@@ -115,7 +115,7 @@ and its publication limits are recorded in the
 [current integration case](INTEGRATION.md#current-lp60-ipmr-geometry-case).
 This representation contract does not establish field coupling, mesh convergence
 or trajectory accuracy. Neutral-world geometry, models, static operating fields
-and saved-field tracking now carry the same state. Focused owner tests cover
+and saved-field tracing now carry the same state. Focused owner tests cover
 present and empty data, reuse, tampering and failed-operation cleanup with inert
 native leaves; their native and ordinary-install acceptance remains open.
 
@@ -138,7 +138,7 @@ change does not replace manifest byte counts, hashes, PA-header checks or native
 geometry audits. The diagnostic operation exited zero, but its caller omitted
 a required completion field and failed publication; its failed record is retained.
 
-### Registered neutral-world sampled tracking
+### Registered neutral-world sampled tracing
 
 The public `compile_geometry`/`build_geometry` route accepts an explicitly
 registered Assembly with a `neutral_world_collision` domain and supported
@@ -154,7 +154,7 @@ background; `track` reads that binding rather than accepting a replacement.
 The generated Program evaluates group voltages through the existing model-drive
 and clock consumer, uses the published scalar support on every required query
 (including a zero coefficient), and preserves the original birth cohort and
-public terminal collection. Tracking uses the two declared background/world
+public terminal collection. Tracing uses the two declared background/world
 collision slots and does not Fast Adjust the collision PA. Selected sample,
 window, original producer and source-closure identities are protected by the
 existing owner and process guards; frozen code copies record provenance while
@@ -177,7 +177,7 @@ targets. Publication revalidates member identity, grid, witnesses, provider
 closure and structural seed availability. It refuses mixed physical/ideal
 surfaces without dropping the ideal members; overlapping boxes and multi-domain
 HS1 are not supported. Pure compiler negatives and managed public two-RF
-build/model/field/tracking tests use inert native leaves and preserve the shared
+build/model/field/tracing tests use inert native leaves and preserve the shared
 terminal v1 chain. They do not establish native, installed or overlapping LP60
 IP–MR acceptance by themselves. A successor real SIMION 2020 run built and cold
 reopened both domains with zero Refine/Fly (`geometry-70b454276bcd`, manifest
@@ -504,7 +504,7 @@ Windows分配失败、真实进程非零退出仍保留失败证据并失败闭�
 
 ### 中断续算
 
-Installed SIMION tracking records the selected executable's exact byte count and
+Installed SIMION tracing records the selected executable's exact byte count and
 SHA-256 in its existing whole-unit index. Partial replay that adopts completed
 units requires the same binary identity; relocating identical bytes is allowed.
 Missing prior executable identity or different bytes rejects replay before any
@@ -685,7 +685,7 @@ opaque native APIs and unlogged phases prevent a general rollback claim.
 
 ### Program-owned trajectory quality
 
-Modern installed tracking uses `validate_program_trajectory_quality` in `msplatform.backends.simion.tracing_program`: an explicit integer from -500 through500 is accepted; booleans, fractions and values outside that range are rejected. The RF, shared single-flight and paired-pulse Program paths consume that one validator. Their existing positive defaults, RF-period steps, time/step limits, seeds, pulse/clock and particle identity rules are unchanged.
+Modern installed tracing uses `validate_program_trajectory_quality` in `msplatform.backends.simion.tracing_program`: an explicit integer from -500 through500 is accepted; booleans, fractions and values outside that range are rejected. The RF, shared single-flight and paired-pulse Program paths consume that one validator. Their existing positive defaults, RF-period steps, time/step limits, seeds, pulse/clock and particle identity rules are unchanged.
 
 This range is for the reserved variable `sim_trajectory_quality`, documented by [Workbench Program Extensions](https://simion.com/info/workbench_program_extensions.html#sim_trajectory_quality) and the installed SIMION2020 supplemental Help; [Time Step Size](https://simion.com/info/time_step_size.html) explains that zero/negative and positive values select different numerical behavior. It is a user numerical choice, not an accuracy qualification or automatic tuning recommendation.
 
@@ -701,7 +701,7 @@ generator SHA/location as provenance; it does not open a missing old generator o
 substitute the current one. New planning still requires the selected installed
 resource. Software/source and native qualification remain separate.
 
-The public tracking API can carry an explicit recorded-birth producer authority alongside a saved FieldBundle. The owner verifies and freezes that authority with the original source for recovery; this does not itself qualify a native field or flight.
+The public tracing API can carry an explicit recorded-birth producer authority alongside a saved FieldBundle. The owner verifies and freezes that authority with the original source for recovery; this does not itself qualify a native field or flight.
 
 ### Scalar field adjustment coordinates
 
@@ -742,11 +742,11 @@ publish a newly admitted IP–MR scalar basis while borrowing the verified origi
 collision producer. Prepared-model records, clock/epoch, native priority and the
 complete collision record closure must match. New samples are validated separately;
 the original collision files remain at their original paths and are protected by
-the field and tracking owners. This path performs no native operations and does
+the field and tracing owners. This path performs no native operations and does
 not copy the PA family. It does not reuse the previous scalar field or relax the
 declared stage budget. Other field paths retain their existing reuse rules.
 
-The sampled IP–MR tracking consumer retains each collision asset's actual
+The sampled IP–MR tracing consumer retains each collision asset's actual
 fractional surface companion and/or verified surface-state record. An empty
 surface-state proof does not require a fabricated `.pa-surf` file. Admission
 and workbench planning still verify the producer-owned evidence; missing both

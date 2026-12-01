@@ -148,7 +148,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         self.assertIn("preserve_canonical_instances=true", tracing_spec)
         self.assertEqual(canonical_tracing.input_copies[0]["source_record"]["sha256"], digest)
         self.assertEqual(tracing.input_copies[0]["source_record"]["bytes"], size)
-        self.assertIn("split_scalar_world_tracking_iob", tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")])
+        self.assertIn("split_scalar_world_tracing_iob", tracing.materializations[str(run / "flight/inputs/tracking_world_iob.lua")])
         invalid_slots = copy.deepcopy(planned)
         invalid_slots["slots"][0]["priority_number"] = 2
         with self.assertRaisesRegex(ValueError, "priority"):

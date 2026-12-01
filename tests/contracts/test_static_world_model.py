@@ -185,8 +185,8 @@ class StaticWorldModelTests(unittest.TestCase):
         assets={'world':dict(carrier_record=carrier,surface_record=dict(path=str(base/'world.pa-surf')),witness_record=dict(path=str(base/'witness.csv')))}
         workbench=plan_rf_tracing_workbench(self.compiled,carriers=assets,run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua',program_metadata=controls['build_metadata'])
         spec=workbench.materializations[str(base/'inputs/tracking_iob.lua')]
-        self.assertIn('static_world_tracking_iob',spec);self.assertIn('world.pa',spec);self.assertIn('operating_voltages',spec)
-        self.assertEqual(workbench.operations[0]['success_marker'],'STATIC_WORLD_TRACKING_IOB=PASS')
+        self.assertIn('static_world_tracing_iob',spec);self.assertIn('world.pa',spec);self.assertIn('operating_voltages',spec)
+        self.assertEqual(workbench.operations[0]['success_marker'],'STATIC_WORLD_TRACING_IOB=PASS')
         with self.assertRaises(ValueError):plan_rf_tracing_workbench(self.compiled,carriers={},run_directory=base,program=program,native_source_rows=plan['native_source_rows'],native_path_resource=base/'native.lua')
         import subprocess, tempfile
         from tests.contracts.test_simion_prepared_model import LUA as lua

@@ -50,8 +50,8 @@ prior unused-knob behavior and vendor API evidence.
 
 The independent workflow operations accept `placement`, a canonical proper
 `RigidTransform` from the resolved device frame to the selected workbench frame.
-Tracking additionally accepts `source_to_device` when the source frame differs;
-this is a tracking/source input, never a geometry-only requirement. The pure
+Tracing additionally accepts `source_to_device` when the source frame differs;
+this is a tracing/source input, never a geometry-only requirement. The pure
 preparation CLI uses explicit `--placement <JSON>` and `--source-to-device <JSON>`.
 Omitting both selects the historical translation-only input shape. Fixed C0
 smoke accepts device placement but rejects a supplied source registration, since
@@ -143,7 +143,7 @@ fields and their original producers are guarded before a standalone stage is adm
 clock mappings and the existing operation graph remain unchanged.
 
 This entry composes fresh geometry build, Refine, field audit, IOB build/reopen and
-Fly under one RunSession. Tracking cannot trigger a hidden Refine. The public result
+Fly under one RunSession. Tracing cannot trigger a hidden Refine. The public result
 is an existing manifest-bound `trajectory_result`; final CSV and metrics can be
 read through its explicit data members, or analyzed by
 `msplatform.analysis.terminal_plane.analyze_terminal_plane` with the declared full

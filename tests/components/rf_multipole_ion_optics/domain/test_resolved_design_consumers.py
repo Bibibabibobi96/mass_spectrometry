@@ -160,9 +160,11 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
             "--artifact-root $workspacePaths.artifact_root",
             "multipole_resolved_design",
             "parent_resolved_design_sha256",
+            "particle_tracing = $false",
         ):
             self.assertIn(token, runner)
         self.assertNotIn("--artifact-projects-root", runner)
+        self.assertNotIn("particle_tracking", runner)
         for legacy in (
             "ProjectRoot",
             "resolve_family_operating_contract",

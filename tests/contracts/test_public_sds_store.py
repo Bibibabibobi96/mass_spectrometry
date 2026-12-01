@@ -112,7 +112,7 @@ class PublicSdsStoreTests(unittest.TestCase):
                 elif 'build_tracing_iob.lua' in ' '.join(args):
                     tracing=run/'transport/solver/simion'
                     if 'verify' not in args:(tracing/'transport.iob').write_bytes(b'inert')
-                    out+='DUAL_CONE_TRACKING_IOB=PASS\nDUAL_CONE_TRACKING_IOB_REOPEN=PASS\n'
+                    out+='DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n'
                 elif 'fly' in args:
                     from msplatform.workflows.native_tracing import compile_sds_inputs, _assembly
                     plan=compile_sds_inputs(loaded.to_dict(),_assembly(loaded.to_dict()))

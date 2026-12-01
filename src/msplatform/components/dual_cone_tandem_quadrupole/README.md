@@ -5,7 +5,7 @@
 前端相似，但尚无足够证据绑定厂商或型号。
 
 Installed SIMION preparation is `msplatform.backends.simion.dual_cone_transport`.
-Managed fresh transport and independent geometry/model/field/tracking software
+Managed fresh transport and independent geometry/model/field/tracing software
 operations are described in [`docs/SIMION.md`](docs/SIMION.md); their actual native
 acceptance and remaining limits are recorded in [`PROJECT`](docs/PROJECT.md).
 

@@ -161,7 +161,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
                     tracing = run / "transport/solver/simion"
                     if "verify" not in args:
                         (tracing / "transport.iob").write_bytes(b"INERT_SAVED_FIELD_IOB")
-                    stdout += "DUAL_CONE_TRACKING_IOB=PASS\nDUAL_CONE_TRACKING_IOB_REOPEN=PASS\n"
+                    stdout += "DUAL_CONE_TRACING_IOB=PASS\nDUAL_CONE_TRACING_IOB_REOPEN=PASS\n"
                 elif "fly" in args:
                     from tests.simion.test_analyze_terminal_plane import HEADER
                     from tests.contracts.test_support.dual_cone_transport import terminal_log

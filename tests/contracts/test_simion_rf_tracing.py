@@ -164,7 +164,7 @@ local function callback(name) current=name;segment[name]();current='load' end
                 response_ids=[1],grid=dict(nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1),rotation=[[1,0,0],[0,1,0],[0,0,1]],
                 placement=dict(x_mm=0,y_mm=0,z_mm=0,az_deg=0,el_deg=0,rt_deg=0,scale=1),
                 physical_samples=[dict(gu=[0,0,0],metal=True,electrode_id=1),dict(gu=[1,0,0],metal=False)])
-            spec=dict(schema_version=1,role='independent_rf_tracking_iob',instances=[row],output_iob=str(iob),response_fields=[])
+            spec=dict(schema_version=1,role='independent_rf_tracing_iob',instances=[row],output_iob=str(iob),response_fields=[])
             stub='''local pa={nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,electrode_numbers={1}}
 function pa:surface_info() return nil,nil,nil end
 function pa:point(x) return 0,x==0 end
@@ -183,7 +183,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 with self.subTest(change=change):
                     if message is None:
                         self.assertEqual(result.returncode,0,result.stderr)
-                        self.assertIn('INDEPENDENT_RF_TRACKING_COLD=PASS',result.stdout)
+                        self.assertIn('INDEPENDENT_RF_TRACING_COLD=PASS',result.stdout)
                     else:
                         self.assertNotEqual(result.returncode,0)
                         self.assertIn(message,result.stderr)
@@ -264,7 +264,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                         code+='Path('+repr(str(neutral))+').write_bytes(b"INERT_GENERATED_NEUTRAL_BOOTSTRAP")\n'
                         if remove_bootstrap[0]:
                             code+='Path('+repr(str(neutral))+').unlink()\n'
-                    code+="print("+repr('INDEPENDENT_RF_TRACKING_IOB=PASS' if mode=='build' else 'INDEPENDENT_RF_TRACKING_IOB_REOPEN=PASS')+")"
+                    code+="print("+repr('INDEPENDENT_RF_TRACING_IOB=PASS' if mode=='build' else 'INDEPENDENT_RF_TRACING_IOB_REOPEN=PASS')+")"
                 else:
                     rows=json.loads((run/'inputs/canonical_source_states.json').read_text());lines=['RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}']
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines

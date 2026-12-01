@@ -221,7 +221,7 @@ Thus the retained outcome is an RF-region native splat, not an MR arrival.
 
 At `86bbe69d`, the real public recovery planner and
 `inspect_tracing_recovery` re-read this N100 manifest for 168.099 seconds and
-refused `tracking predecessor scientific applicability or partition differs`.
+refused `tracing predecessor scientific applicability or partition differs`.
 The predecessor and current renderer bytes are not identical: at least
 `build_tracing_iob.lua`, `rf_tracing_program.py` and
 `rf_tracing_execution.py` changed, and the current applicability also includes
@@ -294,7 +294,7 @@ and all 27 of its local 0.1-mm samples are valid; the query potential is
 coarse field, cause, full trajectory or precision. Original coordinates and raw
 invalids remain preserved. A complete RF-body sampling window and explicit
 reuse of unchanged collision geometry are being prepared through the same public
-stages. No unknown vacuum or boundary is filled to pass tracking. Functional
+stages. No unknown vacuum or boundary is filled to pass tracing. Functional
 pipeline completion is the current priority; convergence and accuracy studies
 are not prerequisites, while actual required field support remains mandatory.
 
@@ -449,7 +449,7 @@ and cold recovery. Mixed solid/ideal-surface components are refused rather than
 silently omitting ideal surfaces; overlapping boxes and multi-domain HS1 remain
 unsupported. In particular this does not qualify overlapping LP60 IP–MR domains.
 Focused pure tests, the public per-domain build owner and a two-RF managed
-geometry/model/sampled-field/tracking chain pass with inert native leaves and
+geometry/model/sampled-field/tracing chain pass with inert native leaves and
 current v1 terminal evidence. A successor real SIMION 2020 run built and cold
 reopened both domains with zero Refine/Fly (`geometry-70b454276bcd`, manifest
 SHA `FD4060D4...46DDD4`). A direct wheel consumer outside the checkout compiled
@@ -471,7 +471,7 @@ and unsupported-rotation cases remain covered. This is software compilation and
 witness evidence; native rotated-cylinder rasterization and flight remain open.
 
 The neutral-world representation consumes explicit finite static group voltages
-and continuous original-birth tracking without selecting a provider, combination
+and continuous original-birth tracing without selecting a provider, combination
 name or component count. Its field stage now applies the complete native DC
 vector to a fresh, producer-owned family, then exports a new standalone operating
 PA and its enhanced-surface companion before publication. The new operating
@@ -479,16 +479,16 @@ identity binds the exact voltages and native mapping as well as the spatial
 operator, numerics and actual native resource identities. Reuse checks the
 original producer's four successful native receipts and cold audit. Changed
 workpoints and altered/missing assets refuse; no published family is opened.
-Tracking protects only the operating PA, surface and witness, uses the existing
+Tracing protects only the operating PA, surface and witness, uses the existing
 one-slot workbench and original-birth collector, and installs no Fast Adjust
 callback for this static representation. RF/OA/IP dynamics keep their separate
 existing paths; this static evidence alone does not grant generic RF, pulse, gas or space-charge support.
 The previous fractional static family remains readable as historical data but
-cannot enter new static tracking as an operating field.
+cannot enter new static tracing as an operating field.
 
 Static DC permits finite nonzero phase-reference metadata without changing the
 RF convention. Births outside the world refuse before owner creation; callbacks
-outside it or without the selected PA report missing coverage. Model and tracking
+outside it or without the selected PA report missing coverage. Model and tracing
 IOB roles remain distinct, with no implicit Refine/Fly. The native exporter keeps
 the short execution alias for its output. Frozen surface witnesses must match
 the original model-bound identity across their guarded copy, and every Refine/
@@ -499,7 +499,7 @@ for V + 2*max_voltage - 2*max_voltage; it is not a field-accuracy tolerance.
 
 The integrated 34-parent focused suite passed in 209.688 seconds, no skips and
 unchanged sources. It includes actual Windows public geometry/model/field/reuse/
-tracking owners with explicitly inert native leaves, complete original IDs and
+tracing owners with explicitly inert native leaves, complete original IDs and
 clock, standalone-only guards, no new Refine/export on reuse, and exit-7 failure
 preservation and lease release. Retained RF Program/owner behavior, normal and
 invalid workpoints, missing/tampered surface, mutated model-bound witnesses,
@@ -549,7 +549,7 @@ while reporting 100 request boundaries. Original run bytes and classifications
 were not rewritten. The native callback-state ordering cause remains unestablished;
 no tolerance, stopping physics or source was changed.
 
-Saved-field tracking on `58aac761` then completed a new public N100 attempt,
+Saved-field tracing on `58aac761` then completed a new public N100 attempt,
 `20261115_075205__sim__simion__track-81e646f9f32b`, in 31.938 seconds. It read
 the exact `a021fd860187` standalone field in a new process, with zero model/field
 builds and zero Refine. All three actual native operation receipts exited zero;
@@ -600,7 +600,7 @@ resolver, members, ports, validation and `ProviderDescriptor` registration; it
 does not edit other components or central catalog/member switches. A new Assembly
 needs instance/parameter/pose/connection declarations and explicit backend numerics.
 New primitives still require a local backend adapter. Generic prepared models,
-fields, drives/collisions and tracking are not established by this geometry slice;
+fields, drives/collisions and tracing are not established by this geometry slice;
 existing specialized physical adapters remain until real replacement validation.
 Ordinary installed pure compilation is covered below; installed managed geometry,
 native geometry and durable external-provider discovery remain open.
@@ -647,7 +647,7 @@ three-slot build/readback role. Complete RF–OA geometry uses the canonical ful
 providers in one grounded parent; its supported poses are signed axis permutations,
 and finite member witnesses do not prove global collision freedom or field coupling.
 RF–OA remains geometry-only and OA–MR fields/track remain unsupported.
-Continuous original-birth RF–IP and RF–IP–MR tracking uses the public
+Continuous original-birth RF–IP and RF–IP–MR tracing uses the public
 SimulationRecipe, explicit complete field reference and one typed gas environment.
 The [public tracing contract](TRACING.md) preserves particle identity, birth and
 instrument clock without cross-component re-release; selected field and native
@@ -705,7 +705,7 @@ HostContext is constructed.
 
 The installation harness now prepares a separate inert RF-IP field fixture for
 each ordinary-install arm. Both children call the installed consumer and real
-artifact reader/managed tracking owner with the existing HS1 guards; only the
+artifact reader/managed tracing owner with the existing HS1 guards; only the
 SIMION leaf is replaced by a Python test process. The source composed test
 shares that leaf/field fixture and retains its recovery, wrong-seed, source,
 vendor and missing-resource refusals. Its full parent plus three installation
@@ -760,7 +760,7 @@ parents / 134 successful records in 74.052 test seconds (87.891 guarded wall),
 with no skips and unchanged source/candidate/checkout identities. This selected
 source result does not inherit the earlier candidate's installation evidence.
 Main then passed the full 75-parent / 204-record focused selection in 98.445 test
-seconds (103.470 guarded wall), including retained tracking and field-workbench
+seconds (103.470 guarded wall), including retained tracing and field-workbench
 consumers and exact new Changed routes. The preceding Main run retained one failed
 selector assertion: an isolated test uses direct Python arguments rather than a
 PowerShell module parameter. The corrected test checks both actual transports and
@@ -1178,7 +1178,7 @@ The normal SFI entry accepts either an explicit canonical birth request, with
 propagation and numerics, or a successful historical recorded-birth preparation
 manifest with species and complete original IDs. Both require selected published
 fields, observations and a saved environment/profile. Scalar basis and recovery
-references are explicit. The entry delegates to the public tracking owner; the
+references are explicit. The entry delegates to the public tracing owner; the
 backend-generated ArtifactRef is returned through `OWNER_RETURNED`.
 
 The duplicate PowerShell `execute.ps1` body and former `-Request -ExecutionBudgetPath`
@@ -1242,7 +1242,7 @@ retained. The complete affected Program module passed 38 parent tests and 154
 subtests; generated metadata stayed byte-identical. This code retirement does not
 establish native callback, installation or coupled-field acceptance for its successor.
 
-Public tracking accepts the existing optional `observations.native_field_observation`
+Public tracing accepts the existing optional `observations.native_field_observation`
 specification for a nonempty original-birth Assembly source. The clock, source,
 domains, eligible anchor and bounds are checked before an owner starts; the spec
 also participates in recovery applicability. Only the anchor unit emits the
@@ -1251,7 +1251,7 @@ header, source-row clock, native member records, rows and summary against the
 current model and per-unit metadata, including reused units. Missing windows stay
 `INCONCLUSIVE`; a complete bounded protocol is `RECORDED`, not a field-equivalence
 or accepted-particle-state result. Native phase/instance evidence remains open.
-Omitting the option retains the previous tracking behavior.
+Omitting the option retains the previous tracing behavior.
 The same bounded observer also accepts the actual downstream `flight_tube`,
 `reflectron` and `detector` domains. Their records use the explicit
 `native_entry_gradient_no_extra_query` basis: actual callback entry and final
@@ -1271,7 +1271,7 @@ These rows carry actual clock and position but explicitly describe callback
 candidates, not accepted field selection; the latter belongs to `efield_adjust`.
 The existing fine-overlay suppression remains in effect. A header without any
 candidate callback rows is `INCONCLUSIVE`. The original workflow collector and
-public tracking use the same parser; neither a candidate row nor phase coverage
+public tracing use the same parser; neither a candidate row nor phase coverage
 proves accepted PA selection or coupled-field correctness. The complete affected
 five-module software run passed 96 parents / 358 records in 280.756 seconds on
 unchanged source, including the existing inert four-unit recovery path. The
@@ -1303,7 +1303,7 @@ limited-stage switches. Its historical author format is preserved by the read-on
 
 Recorded-birth admission is now available through
 `msplatform.particle_release.load_recorded_release`, without sampling or replacing the
-original particle IDs and clock. The public tracking planner and its existing owner
+original particle IDs and clock. The public tracing planner and its existing owner
 revalidate and freeze that source. Scoped software fixtures cover actual SFI input
 through the planner and source freezing before recovery; this does not establish
 recorded pre-pulse verification or native acceptance.
@@ -1379,7 +1379,7 @@ remain the same selected design. The [actual saved-IOB carrier sample](../../art
 passed in 91.76 s with all 45 original IDs/statuses, 17 selected finite vacuum samples,
 57 parent-node checks, two grounded carriers and three reflectron endpoints. This loaded
 voltage audit is bounded to those checks, not a whole-field proof. It invokes neither
-the tracking Program nor Fly.
+the tracing Program nor Fly.
 
 The [process-free carrier comparison](../../artifacts/projects/instrument_assembly/runs/20261113_084815__analysis__python__carrier-compare-b7b69c0ee813/summary.json)
 retains all 45 rows and pairs 17 points at exactly equal world coordinates. It authenticates
@@ -1409,7 +1409,7 @@ The [eleven-phase descriptive comparison](../../artifacts/projects/instrument_as
 retains 45 point statuses and 17 finite pairs per case, including RF quadrants and
 both pulse edges. Frozen CSVs replay through the public core without native calls.
 It reconstructs fields from the recorded bases and actual clock, not measured
-tracking callbacks. E-vector RMS/max differences are 435.79/1644.89 V/m at t=0
+tracing callbacks. E-vector RMS/max differences are 435.79/1644.89 V/m at t=0
 and 30773.70/126467.59 V/m at 55 us with the pulse on. The different boundary
 conditions and unqualified reference mesh prevent attributing these differences
 to coupling, discretization or a particular backend.
@@ -1439,10 +1439,10 @@ The first attempt was refused before native startup by the unchanged 700 GiB
 capacity policy. Owner-controlled retirement subsequently removed only the obsolete
 n3 unrefined parent PA, preserving its other 180 files and original manifest.
 The next diagnostic, `20261113_162306__sim__simion__track-a2c5f36f7a98`, passed
-capacity admission but failed `build_tracking_iob`: the published field workbench's
+capacity admission but failed `build_tracing_iob`: the published field workbench's
 required zero-particle `fields.fly2` companion conflicts with the bootstrap guard.
 Its failed completion confirms the native writer exited; no Fly or field callback
-was produced. Tracking now uses the existing pinned private structural seed and
+was produced. Tracing now uses the existing pinned private structural seed and
 its owned bootstrap copies. The published field IOB, zero-particle control and
 field-family records remain verified and protected; the companion guard is
 unchanged. The complete two-module source selection passed 20 tests; direct-wheel
@@ -1453,7 +1453,7 @@ This selected installation result does not close the separate full-parent IP-rea
 child failure.
 
 Three independent installed N=1 diagnostics subsequently completed through the same
-public tracking owner: [z=0.10 mm](../../artifacts/projects/instrument_assembly/runs/20261113_170308__sim__simion__track-a7d4829f8eb7/run_manifest.json),
+public tracing owner: [z=0.10 mm](../../artifacts/projects/instrument_assembly/runs/20261113_170308__sim__simion__track-a7d4829f8eb7/run_manifest.json),
 [z=0.19 mm](../../artifacts/projects/instrument_assembly/runs/20261113_170423__sim__simion__track-ba759897b7af/run_manifest.json), and
 [z=0.21 mm](../../artifacts/projects/instrument_assembly/runs/20261113_170528__sim__simion__track-72c3da5acd96/run_manifest.json).
 Each had three confirmed exit-zero operations (build, verify and Fly), normal
@@ -1739,7 +1739,7 @@ LP80 fields and trajectories are not reused as LP60 results. The public mixed
 geometry compiler and geometry-only native plan now support IP–MR and optional
 complete RF–IP–MR. The model-stage successor binds the actual IP schedule, MR
 voltage authority, optional RF groups and one explicit clock to all local assets.
-Its native validation, common fields and tracking acceptance remain open.
+Its native validation, common fields and tracing acceptance remain open.
 The user selected the simplest existing supported complete upstream instance,
 without adding historical shells, endcaps or plates. The selected bare octupole
 request is the versioned `rf_oatof_functional_v1` multipole already consumed by
@@ -1815,7 +1815,7 @@ COMSOL workpoints share the selected canonical Assembly, but only the earlier
 coarse carrier scalar export is currently established. Its mask has unsupported
 interpolation cells at the source and connection probes. Missing response
 exports and defined sampling support remain prerequisites for this functional
-tracking attempt; convergence and instrument-performance qualification are not
+tracing attempt; convergence and instrument-performance qualification are not
 claimed. A new original N=100 packet has been sampled from the declared RF
 example seed and sparse IDs, but has not yet flown through this Assembly.
 
@@ -1825,7 +1825,7 @@ They cover all canonical members and source identities, actual three/four-slot
 plans, Lua IOB build/reopen with inert native APIs, malformed asset/count refusals
 and preserved RF–IP/OA–MR behavior. These local PA assets are unsolved geometry,
 not a coupled field. This geometry-stage check preceded model-stage implementation;
-no native solver ran in it. Field and tracking execution still refuse this role
+no native solver ran in it. Field and tracing execution still refuse this role
 until a real common-field binding and continuous Program are implemented.
 
 The same complete 71-member source was then built and cold-reopened by the existing
@@ -1865,7 +1865,7 @@ stationary requests from the same model and full canonical Assembly: one carrier
 coefficients reference the existing model-drive evaluator; no second schedule
 formula is introduced. The basis tests passed after the canonical shield-order
 fix, including valid outer-box variation and source/clock/geometry refusals.
-These requests are not solved fields or a tracking FieldBundle.
+These requests are not solved fields or a tracing FieldBundle.
 
 The separate public COMSOL carrier model was built and cold-reopened on `260c354d`,
 run `20261114_180828__build__comsol__assembly-model-523860b85edf`. Both readbacks
@@ -1894,7 +1894,7 @@ Five focused software parents passed without skips in 57.064 seconds
 support/resource rejection, rotated gas queries and existing RF–IP parity.
 Evidence is in workspace
 `.tools/phase04-codex-takeover-20261109/v87-ip-mr-runtime-focused-agent8-r1`.
-These pieces are not yet wired into the complete tracking Program or qualified
+These pieces are not yet wired into the complete tracing Program or qualified
 by native Fly, ordinary installation or a final Repository run.
 
 
@@ -1950,7 +1950,7 @@ without publishing speculative scientific events or dropping mother particles.
 当前资源的原生immediate／delayed／normal／contact探针仍待执行，不据此授予原生或科学资格。
 
 The current functional priority is existing compatible geometry/fields to original-birth
-public tracking and readable complete-mother results. Launch checks cover readable
+public tracing and readable complete-mother results. Launch checks cover readable
 inputs, coordinates/units, usable field coverage and collision geometry. Field
 convergence, mesh optimization and accuracy qualification are separate work, not
 preconditions for this functional attempt; no physical accuracy is granted by it.
@@ -2189,7 +2189,7 @@ Evidence is retained in workspace
 `.tools/phase04-codex-takeover-20261109/v87-ip-mr-scalar-admission-agent11-r1`.
 This is identity admission only. Equal requested mesh controls do not establish
 identical discrete meshes; actual fixed-mesh response lineage, refinement-window
-support and the complete native tracking owner remain open.
+support and the complete native tracing owner remain open.
 
 The existing COMSOL stationary stage now accepts an explicit voltage-only request
 on a saved solution. It protects the original model and publishes a separate
@@ -2407,21 +2407,21 @@ software tests, including real owner publication, failure, OS write protection,
 between-operation tamper, incomplete source protection and explicit Lua-provider
 refusal. Earlier fixture-token and empty-product setup failures remain preserved;
 they were corrected in tests without relaxing production ownership or readers.
-Ordinary installed execution of the full producer/tracking owner and native
+Ordinary installed execution of the full producer/tracing owner and native
 full-size conversion/background/IOB remain open. Public `track` now admits this published sampled representation,
 revalidates its model, clock, scalar products and collision-priority evidence,
-and protects their original producers through the shared tracking owner. The
+and protects their original producers through the shared tracing owner. The
 original birth cohort uses the existing unit dispatcher, generated HS1 controls,
 IOB build/reopen and collector; no combination-specific runner was added.
 Native-frame projection now follows the explicit Assembly frame or unique
 selected local-frame anchor rather than assuming a TOF instance.
 
-A fresh inert field producer followed by the actual public tracking owner and
+A fresh inert field producer followed by the actual public tracing owner and
 collector passed in 348.548 seconds (349.371 guarded). All 100 original mothers,
 generated terminals and outcomes were retained. Three real OS child operations
 ran with inert build/reopen leaves and generated Lua in place of SIMION; no
 native Fly, Refine or Compute was performed. Basis override, relative recovery
-and published-basis tampering were refused. The affected tracking/RF/SFI suite
+and published-basis tampering were refused. The affected tracing/RF/SFI suite
 then passed 106 parents in 263.272 seconds (264.357 guarded), with PATH-only Lua
 and no failures, errors or skips. An initial priority test lacked its shared
 fixture initialization; the corrected test retains all original assertions.
@@ -2454,11 +2454,11 @@ ordinary installation and the original 15-minute target remain open.
 
 Scalar admission supports explicit ordered named sampling windows. Each window revalidates every basis against the same published
 workpoint and requires a one-node support halo; overlaps use the existing Lua
-adapter's first match without fallback from an invalid selected mask. SFI tracking
+adapter's first match without fallback from an invalid selected mask. SFI tracing
 forwards these windows to the Program and includes every level in immutable input,
 producer protection and recovery applicability. The IP–MR renderer also serializes
 all levels and their input records; the published field/collision owner and its
-public tracking consumer are described above. The earlier frozen-candidate check
+public tracing consumer are described above. The earlier frozen-candidate check
 passed 41 parents and 11 subtests with zero failures/errors/skips in 708.380 s
 (708.938 guarded wall). It covered SFI owner/default/recovery, all 17 published
 response fixtures, three/four-asset emitted Lua and all seven Changed paths.
@@ -2899,7 +2899,7 @@ the original scientific definitions; no native propagation was performed here.
 Official CLOC 2.10, e4fecc11 to this slice: total +2, production 0, tests +2,
 zero unclassified; full language counts/filter remain in task evidence.
 
-Modern Program-based paired-pulse preparation/runtime use the installed tracking quality validator; its documented range and CLI distinction are described in [public SIMION controls](SIMION_BACKEND.md#program-owned-trajectory-quality). Frozen defaults and other numerical/physics guards remain unchanged. This update has plain-Lua/software evidence only and adds no native qualification.
+Modern Program-based paired-pulse preparation/runtime use the installed tracing quality validator; its documented range and CLI distinction are described in [public SIMION controls](SIMION_BACKEND.md#program-owned-trajectory-quality). Frozen defaults and other numerical/physics guards remain unchanged. This update has plain-Lua/software evidence only and adds no native qualification.
 
 
 ### Shared initial-state record reader
@@ -2938,7 +2938,7 @@ separate migration work; installed metadata planning is not native qualification
 The existing `single_reflection_iob_build` role retains its full four/five-slot
 pose/grid, priority/occupancy and interface validation. The same `iob_core.lua`
 now provisions its existing private neutral 3x3x3 bootstrap protocol for these
-ordinary builds too; no component-tracking role, solved-field copy or physics
+ordinary builds too; no component-tracing role, solved-field copy or physics
 bypass is used. Distinct seed-local placeholder names remain required. Actual
 provider PAs replace every slot before save and path/grid/pose verification;
 only then does the writer close the PAs and remove its own neutral intermediates.
@@ -3069,14 +3069,14 @@ The shared RF/OA/TOF checkpoint adapter belongs to
 `msplatform.analysis.flight_checkpoint_diagnostics`. It reads recorded data without
 launching a solver; the former workflow wrapper is removed. This is not native qualification.
 
-The installed single-reflection recorded-birth consumer accepts an explicit, complete saved FieldBundle and its prepared original-source manifest. It verifies the selected geometry, timed pulse and clock against the compiled model before public tracking; it records and freezes the producer authority for recovery. This software binding does not establish native flight or field qualification. The retained SFI component-level research scope is distinct from the withdrawn local frontend product.
+The installed single-reflection recorded-birth consumer accepts an explicit, complete saved FieldBundle and its prepared original-source manifest. It verifies the selected geometry, timed pulse and clock against the compiled model before public tracing; it records and freezes the producer authority for recovery. This software binding does not establish native flight or field qualification. The retained SFI component-level research scope is distinct from the withdrawn local frontend product.
 
 Batch B adds explicit schema12 preparation for independent RF/OA/downstream TOF
 plan6 fields. It freezes original CSV, RF metadata, ordered mother IDs, clock
 authority and the published model identity. The author supplies finite
 `instrument_origin_us`; birth seconds map to microseconds using that origin,
 without adding the epoch again. The recorded-birth reader passes the same original
-mother to continuous public tracking and rejects another model, clock or ID set.
+mother to continuous public tracing and rejects another model, clock or ID set.
 RF source metadata is currently supported; OA-only recorded metadata fails closed.
 Software fixtures and historical preparation tests pass; actual native execution
 of this recorded source remains unverified. Fresh recipe sources and the three

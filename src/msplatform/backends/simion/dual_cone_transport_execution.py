@@ -20,8 +20,8 @@ NATIVE_OPERATION_IDS = (
     "build_geometry",
     "refine_fields",
     "audit_fields",
-    "build_tracking_model",
-    "verify_tracking_model",
+    "build_tracing_model",
+    "verify_tracing_model",
     "fly",
 )
 
@@ -650,7 +650,7 @@ def build_transport_tracing_model(
     seed.parent.mkdir(parents=True, exist_ok=True)
     freeze_file(structural_seed_path(1), seed)
     seed_record = file_record(session.canonical_path(seed), "required_evidence")
-    session.add_input("tracking_structural_seed", seed_record)
+    session.add_input("tracing_structural_seed", seed_record)
     # Native seed-local spelling must use this run's existing execution alias;
     # declare_file retains canonical accounting identities and is not a projector.
     bootstrap_execution_path = solver / "seed/iob_seed_placeholder_01.pa0"
@@ -681,10 +681,10 @@ def build_transport_tracing_model(
         native_pose, native_placement = native_instance_pose(resolved, numerics, placement)
     iob_spec = _write_spec(
         session,
-        "tracking_model",
+        "tracing_model",
         dict(
             schema_version=1,
-            role="dual_cone_tracking_iob",
+            role="dual_cone_tracing_iob",
             seed_iob=str(seed),
             output_iob=str(iob),
             bootstrap_paths=[str(bootstrap_execution_path)],
@@ -708,8 +708,8 @@ def build_transport_tracing_model(
     )
     read_inputs.append(file_record(session.canonical_path(iob_spec), "required_evidence"))
     for operation, mode, marker in (
-        ("build_tracking_model", "build", "DUAL_CONE_TRACKING_IOB=PASS"),
-        ("verify_tracking_model", "verify", "DUAL_CONE_TRACKING_IOB_REOPEN=PASS"),
+        ("build_tracing_model", "build", "DUAL_CONE_TRACING_IOB=PASS"),
+        ("verify_tracing_model", "verify", "DUAL_CONE_TRACING_IOB_REOPEN=PASS"),
     ):
         _native_operation(
             session,
@@ -731,10 +731,10 @@ def build_transport_tracing_model(
         )
         if mode == "build":
             for expected in companions:
-                verify_record("built tracking companion", expected)
+                verify_record("built tracing companion", expected)
             created = file_record(session.canonical_path(iob), "solver_native_binary")
             if not created["exists"] or created["bytes"] <= 0:
-                raise ValueError("tracking model build omitted its actual workbench")
+                raise ValueError("tracing model build omitted its actual workbench")
             final_guards = [*read_inputs, created, *companions]
     return iob_execution_path, final_guards
 

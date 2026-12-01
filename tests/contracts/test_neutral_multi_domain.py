@@ -86,7 +86,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         birth=dict(position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0',mass_amu='1',charge_state='1')
         workbench=plan_neutral_sampled_tracing_workbench(compiled,admission=admission,run_directory=root,program='-- inert',native_source_rows=[birth],native_path_resource=root/'native.lua')
         spec=workbench.materializations[str(root/'inputs/tracking_iob.lua')]
-        self.assertIn('neutral_multi_sampled_tracking_iob',spec);self.assertIn('3_instance_seed.iob',spec)
+        self.assertIn('neutral_multi_sampled_tracing_iob',spec);self.assertIn('3_instance_seed.iob',spec)
         self.assertIn('domain_01',spec);self.assertIn('domain_02',spec)
         from pathlib import Path
         from msplatform.backends.simion.native_plans import plan_model_preparation

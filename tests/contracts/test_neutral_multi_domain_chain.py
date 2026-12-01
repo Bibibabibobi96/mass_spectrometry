@@ -110,7 +110,7 @@ class NeutralMultiDomainChainTests(unittest.TestCase):
                  elif operation_id in ('build_tracking_iob','verify_tracking_iob'):
                      if operation_id=='build_tracking_iob':
                          for p in [run/'simion/tracking/instrument.iob',*[run/'inputs/structural_seed'/f'iob_seed_placeholder_{i:02d}.pa0' for i in range(1,4)]]:code+=f'p=Path({str(p)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
-                     code+=f'print({("NEUTRAL_SAMPLED_TRACKING_IOB=PASS" if operation_id=="build_tracking_iob" else "NEUTRAL_SAMPLED_TRACKING_IOB_REOPEN=PASS")!r})\n'
+                     code+=f'print({("NEUTRAL_SAMPLED_TRACING_IOB=PASS" if operation_id=="build_tracking_iob" else "NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS")!r})\n'
                  elif operation_id=='track_fly':
                      code+='rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf8"));print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
                      from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source

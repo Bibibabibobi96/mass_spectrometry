@@ -22,9 +22,9 @@ class RfIpTracingPlanTests(unittest.TestCase):
                 program='-- inert',native_source_rows=sources.plan()['native_source_rows'],native_path_resource=resource_path('native_run_path.lua'))
             self.assertEqual(len(plan.input_copies),1)
             self.assertEqual(Path(plan.input_copies[0]['source_record']['path']).name,'1_instance_seed.iob')
-            self.assertEqual([op['success_marker'] for op in plan.operations],['RF_IP_TRACKING_IOB=PASS','RF_IP_TRACKING_IOB_REOPEN=PASS'])
+            self.assertEqual([op['success_marker'] for op in plan.operations],['RF_IP_TRACING_IOB=PASS','RF_IP_TRACING_IOB_REOPEN=PASS'])
             spec=plan.materializations[str(root/'run/inputs/tracking_iob.lua')]
-            self.assertIn('rf_ip_tracking_iob',spec);self.assertIn('parent.pa0',spec)
+            self.assertIn('rf_ip_tracing_iob',spec);self.assertIn('parent.pa0',spec)
             self.assertEqual(len(compiled.frontend_geometry['electrode_bindings']['ion_processor']),15)
             with self.assertRaisesRegex(ValueError,'exact field domains'):
                 plan_rf_tracing_workbench(compiled,carriers={'ion_processor':asset},run_directory=root/'run',

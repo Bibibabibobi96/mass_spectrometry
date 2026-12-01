@@ -115,9 +115,9 @@ class OaTracingTests(unittest.TestCase):
             root=Path(directory);assets=field_assets(root/'original',compiled)
             graph=plan_rf_tracing_workbench(compiled,carriers=assets,run_directory=root/'run',program='EXPLICIT_PROGRAM',native_source_rows=plan['native_source_rows'],native_path_resource=resource_path('native_run_path.lua'))
             text=graph.materializations[str(root/'run/inputs/tracking_iob.lua')]
-            self.assertIn('independent_oa_tracking_iob',text)
-            self.assertNotIn('independent_rf_tracking_iob',text)
-            self.assertEqual([o['success_marker'] for o in graph.operations],['INDEPENDENT_OA_TRACKING_IOB=PASS','INDEPENDENT_OA_TRACKING_IOB_REOPEN=PASS'])
+            self.assertIn('independent_oa_tracing_iob',text)
+            self.assertNotIn('independent_rf_tracing_iob',text)
+            self.assertEqual([o['success_marker'] for o in graph.operations],['INDEPENDENT_OA_TRACING_IOB=PASS','INDEPENDENT_OA_TRACING_IOB_REOPEN=PASS'])
             for row in assets.values():self.assertIn(row['carrier_record']['path'].replace('\\','\\\\'),text)
             self.assertEqual(len(graph.input_copies),1)
 

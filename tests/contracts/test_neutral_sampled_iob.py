@@ -67,7 +67,7 @@ end
    out.with_suffix('.lua').write_text('-- inert Program',encoding='utf8')
    out.with_suffix('.fly2').write_text('particles{coordinates=0,}',encoding='utf8')
    binding=root/'binding.json';binding.write_text('{}',encoding='utf8')
-   tracing=copy.deepcopy(spec);tracing.update(role='neutral_sampled_tracking_iob',field_representation='neutral_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[])
+   tracing=copy.deepcopy(spec);tracing.update(role='neutral_sampled_tracing_iob',field_representation='neutral_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[])
    for mode in ('build','verify'):
     p=run(mode,tracing);self.assertEqual(p.returncode,0,p.stderr)
    swapped=copy.deepcopy(tracing);swapped['instances'][1]['priority_number']=1

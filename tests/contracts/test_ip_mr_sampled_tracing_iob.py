@@ -22,7 +22,7 @@ class SampledTracingIobTests(unittest.TestCase):
     if i>1:
      side=pa.with_suffix('.pa-surf');side.write_bytes(b'inert');w=root/(name+'.csv');w.write_text('0,0,0,.25,nil,nil\n');r.update(fractional_surface=str(side),surface_witnesses=str(w))
     rows.append(r)
-   spec=dict(schema_version=1,role='ip_mr_sampled_tracking_iob',field_representation='assembly_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[],collision_roles=dict(zip(('background','rf','ip','analyzer','detector'),names)),instances=rows,seed_iob=str(seed),output_iob=str(out),empty_particle_control=str(control),bootstrap_paths=[str(root/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,6)])
+   spec=dict(schema_version=1,role='ip_mr_sampled_tracing_iob',field_representation='assembly_sampled_basis_with_collision_geometry',scalar_binding=str(binding),response_fields=[],collision_roles=dict(zip(('background','rf','ip','analyzer','detector'),names)),instances=rows,seed_iob=str(seed),output_iob=str(out),empty_particle_control=str(control),bootstrap_paths=[str(root/f'iob_seed_placeholder_{i:02d}.pa0') for i in range(1,6)])
    code=(HARNESS.replace("electrode_numbers=spec.instances[1].response_ids}","electrode_numbers={},refinable=false}")
     .replace('function result:point(x,y,z)return 1,x==0 end',"function result:point(x,y,z)if (self.path or self.filename or ''):find('vacuum',1,true) then if failure=='background' then return 0,true end;return 0,false end;return 1,x==0 end\n function result:points()local i=-1;return function() i=i+1;if i<27 then return i%3,math.floor(i/3)%3,math.floor(i/9) end end end")
     .replace('getmetatable(instances).__len=function()return 1 end','getmetatable(instances).__len=function()return #spec.instances end')
@@ -36,7 +36,7 @@ class SampledTracingIobTests(unittest.TestCase):
    def run(mode,value,failure='valid'):
     request.write_text('return '+lua_value(value),encoding='utf8')
     return subprocess.run([str(lua),str(script),str(request),mode,failure,'unused',str(native_resource_path('iob_core.lua').parent)],cwd=root,capture_output=True,text=True,encoding='utf8',timeout=30)
-   for mode,marker in [('build','SINGLE_REFLECTION_IOB=PASS'),('verify','IP_MR_SAMPLED_TRACKING_COLD=PASS')]:
+   for mode,marker in [('build','SINGLE_REFLECTION_IOB=PASS'),('verify','IP_MR_SAMPLED_TRACING_COLD=PASS')]:
     p=run(mode,spec);self.assertEqual(p.returncode,0,p.stderr);self.assertIn(marker,p.stdout)
    bad=copy.deepcopy(spec);bad['instances'].pop(2)
    p=run('verify',bad);self.assertNotEqual(p.returncode,0);self.assertIn('requires five actual slots',p.stderr)

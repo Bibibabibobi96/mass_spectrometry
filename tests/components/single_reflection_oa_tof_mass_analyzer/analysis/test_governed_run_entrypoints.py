@@ -34,6 +34,11 @@ class GovernedRunEntrypointTests(unittest.TestCase):
                 self.assertIn("$packageRoot", source)
                 for fallback in (".venv", "PYTHONPATH", "Join-Path $repoRoot 'src"):
                     self.assertNotIn(fallback, source)
+        transverse = entry_source(
+            "workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn("particle_tracing=$false", transverse)
+        self.assertNotIn("particle_tracking", transverse)
         transport = entry_source("simion/workbench/run_n100_transport.ps1").read_text(encoding="utf-8")
         self.assertIn("$packageRoot", transport)
         self.assertIn("inputs/code", transport)

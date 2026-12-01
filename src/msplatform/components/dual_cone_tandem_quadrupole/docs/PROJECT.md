@@ -193,7 +193,7 @@ world translation. IOB placement composes its inverse with the device pose, so
 positions use Rr+t once and free vectors use Rv. The existing RF stable Euler
 conversion is now the sole IOB representation helper for both adapters.
 
-Tracking accepts an optional `source_to_device` canonical rigid transform. It is
+Tracing accepts an optional `source_to_device` canonical rigid transform. It is
 required when a newly posed request uses a differently named source frame; when
 frame IDs already match, identity registration is sufficient. Source CSV bytes,
 IDs, species and birth times remain unchanged. The registered cohort is checked
@@ -629,7 +629,7 @@ omitted. Equal local PA geometry does not erase a conflicting saved world pose. 
 new model request still permits the existing deliberate model/basis rebind path.
 
 Geometry/model/fields do not require source, gas or SDS. A trajectory from saved
-fields calls only the existing tracking-model build/reopen and Fly; changed drive
+fields calls only the existing tracing-model build/reopen and Fly; changed drive
 uses the existing model binding and explicit basis-reuse audit, whose actual tool
 compatibility is checked by the backend at execution. A plan is not native proof.
 Planning acquires no lease or tool; execution revalidates products and the selected

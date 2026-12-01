@@ -135,7 +135,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 if operation_id == 'build_tracking_iob':
                     for path in (run/'simion/tracking/instrument.iob', run/'inputs/structural_seed/iob_seed_placeholder_01.pa0', run/'inputs/structural_seed/iob_seed_placeholder_02.pa0'):
                         code += f'p=Path({str(path)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'
-                marker = 'NEUTRAL_SAMPLED_TRACKING_IOB=PASS' if operation_id == 'build_tracking_iob' else 'NEUTRAL_SAMPLED_TRACKING_IOB_REOPEN=PASS'
+                marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if operation_id == 'build_tracking_iob' else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
                 code += f'print({marker!r})\n'
             elif operation_id == 'track_fly':
                 if fail_fly[0]:

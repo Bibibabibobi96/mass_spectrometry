@@ -63,10 +63,10 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
      if operation_id=='build_tracking_iob':
       code="from pathlib import Path\n"+"Path("+repr(str(run/'simion/tracking/instrument.iob'))+").write_bytes(b'INERT_IOB')\n"
       for i in range(1,6):code+="Path("+repr(str(run/f'inputs/structural_seed/iob_seed_placeholder_{i:02d}.pa0'))+").write_bytes(b'INERT_BOOTSTRAP')\n"
-      code+="print('IP_MR_SAMPLED_TRACKING_IOB=PASS')"
+      code+="print('IP_MR_SAMPLED_TRACING_IOB=PASS')"
       executable=Path(sys.executable);args=['-I','-c',code]
      elif operation_id=='verify_tracking_iob':
-      executable=Path(sys.executable);args=['-I','-c',"print('IP_MR_SAMPLED_TRACKING_IOB_REOPEN=PASS')"]
+      executable=Path(sys.executable);args=['-I','-c',"print('IP_MR_SAMPLED_TRACING_IOB_REOPEN=PASS')"]
      elif operation_id=='track_fly':
       rows=json.loads((run/'inputs/canonical_source_states.json').read_text(encoding='utf8'))
       binding=json.loads((run/'inputs/sampled_basis.json').read_text(encoding='utf8'));grids={tuple(item['grid']['pitch_mm']) for item in binding['bases'].values()}
@@ -220,7 +220,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                 run_directory=root,program='-- inert Program',program_metadata={'collision_priority_applied':True},native_source_rows=[dict(mass_amu='1',charge_state='1',position_x_mm='0',position_y_mm='0',position_z_mm='0',velocity_x_m_s='0',velocity_y_m_s='0',velocity_z_m_s='0')],
                 native_path_resource=resource_path('native_run_path.lua'))
             spec=native.materializations[str(root/'inputs/tracking_iob.lua')]
-            self.assertIn('ip_mr_sampled_tracking_iob',spec)
+            self.assertIn('ip_mr_sampled_tracing_iob',spec)
             self.assertIn('assembly_sampled_basis_with_collision_geometry',spec)
             self.assertGreater(len(native.input_copies),1)
             for copied in native.input_copies:

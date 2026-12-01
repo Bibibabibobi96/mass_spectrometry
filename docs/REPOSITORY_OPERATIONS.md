@@ -28,7 +28,7 @@
 跨语言实现规则由`verify_development_standards.py`检查；受管文本字节由`verify_repository_text_bytes.py`检查。
 这些门禁的统一调度仍由下述目录负责，不在本页维护第二份阶段名单。
 The existing scientific-boundary check also examines qualified SIMION accesses from applications:
-an ordinary preparation-submodule import must not authorize access to sibling field or tracking
+an ordinary preparation-submodule import must not authorize access to sibling field or tracing
 operations through Python's implicitly bound parent package. Named preparation modules and members
 remain allowed; this is a dependency check, not a runtime reflection sandbox.
 
@@ -66,10 +66,10 @@ the declared provider sources protected. Its one parent passed in 284.062 s with
 inert native leaves. This proves the source-mode explicit-registration path, not
 automatic plugin discovery or ordinary installed external-provider replay.
 Registration does not implement an unsupported
-geometry primitive, field boundary, drive, collision law or tracking backend.
+geometry primitive, field boundary, drive, collision law or tracing backend.
 
 The connected registered-provider regression also exercises the public managed
-model, sampled-field and tracking chain with renamed instances, a changed width
+model, sampled-field and tracing chain with renamed instances, a changed width
 and an explicit joint connection. It retains missing-port and unsupported-boundary
 negative cases. Its inert process leaves establish software wiring, not native
 field or trajectory qualification.
@@ -78,7 +78,7 @@ A second software witness uses two complete canonical bare RF components,
 including all 64 rod members and their 16 scientific groups. The second instance
 changes rod radius from 2.0 to 1.8 mm and uses a distinct drive amplitude; a 1 mm
 port connection, renamed instances and reversed declarations use the same public
-geometry, model, sampled-field and tracking mechanisms. Its zero-potential sample
+geometry, model, sampled-field and tracing mechanisms. Its zero-potential sample
 fixture and inert native leaves establish software composition and rejection
 behavior, not native propagation or physical field validity.
 
@@ -92,9 +92,9 @@ neutral public model/basis admission now accepts the selected canonical IP
 schedule through actual keyed scientific groups and its authenticated clock.
 The complete canonical IP geometry uses the same primitive owners through the
 neutral renderer. Nine focused tests and the public managed build/model/field/
-tracking parent passed, including wrong-clock refusal, original sparse particle
+tracing parent passed, including wrong-clock refusal, original sparse particle
 IDs, a failed inert child and lease cleanup. These are software results using
-synthetic scalar samples and inert native leaves. Neutral sampled tracking now
+synthetic scalar samples and inert native leaves. Neutral sampled tracing now
 binds the existing canonical IP HS1 adapter, including frozen vendor resources,
 the original-ID random stream and explicit outer gas coverage. Coverage includes
 every admitted active refinement window intersected with the collision domain;
@@ -109,7 +109,7 @@ admission. Both forms retain the common clock, physical schedule groups and gas
 coverage checks; they produce the same effective bath and outer-gas runtime.
 The public inert-owner regression covers both forms, sparse original IDs and
 failure handling. Multi-IP scheduled models remain supported, while this HS1
-adapter explicitly requires one selected IP placement before the tracking
+adapter explicitly requires one selected IP placement before the tracing
 owner starts. This is software coverage, not multi-bath or native qualification.
 
 Neutral sampled models also accept instance-keyed `ip_schedules`, validated
@@ -146,7 +146,7 @@ original cut-serialization checks in 5.771 s. Both source guards matched and
 their GATE leases released; these local results do not replace Repository or
 ordinary-installation acceptance.
 The neutral source closure now freezes the CAD projection and both primitive
-helpers actually used during revalidation. Real field and tracking operations
+helpers actually used during revalidation. Real field and tracing operations
 guard their original and frozen copies. Recovery accepted an identical source
 copy, then rejected changed bytes at the same path before another operation;
 the copy served only the identity test and was not executed as Python code.
@@ -162,7 +162,7 @@ solve/export contact admission, native shared-boundary behavior, complete public
 MR field/flight and suitable component-local collision grids remain open; the
 single-world-grid representation is an implementation limit, not a physical
 requirement or permission to omit thin members.
-Tracking joins saved-solution provenance through its authenticated small manifest
+Tracing joins saved-solution provenance through its authenticated small manifest
 and the sample's exact solution record, without rereading an unused MPH payload.
 The existing owner still protects both sampled data and its solution producer.
 
@@ -173,7 +173,7 @@ model, clock and basis records are still verified independently. The managed
 positive/protection regression and producer-identity negatives passed (one parent,
 827.560 s); this concurrent run is not a performance comparison. No persistent
 verification cache or weaker selected-data protection is introduced.
-Tracking admission also uses the artifact's verified location snapshot for path
+Tracing admission also uses the artifact's verified location snapshot for path
 and record joins, retaining checked reads for actual data consumption. Exact
 duplicate records are verified once within one admission; differing metadata
 still gets its own check, and owner protection rechecks the immutable inputs.
@@ -181,7 +181,7 @@ The same published software fixture used 336 hash calls instead of 430, with
 tamper, source-protection and unqualified-relocation refusals retained. These
 fixture counts do not predict production throughput or the Repository budget.
 
-Continuous original-birth RF–IP and RF–IP–MR tracking uses the public SimulationRecipe and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
+Continuous original-birth RF–IP and RF–IP–MR tracing uses the public SimulationRecipe and explicit field reference with one frozen gas environment. Prior continuous consumer fixture results remain historical software evidence; they do not establish native qualification.
 
 For unmirrored 3D scalar arrays, the runtime first requires the query inside the
 closed stored box, then checks the stored part of the conservative derivative
@@ -550,7 +550,7 @@ establish the cause of the historical CI failure.
 公共 owner 不再创建 workspace/artifacts、容量账本/会话、writing registry，也不执行旧
 `finalize_ready/seal_checkpoint/exit_capacity_session`、accounting hold 或 pressure maintenance。
 这些独立容量/PowerShell机制是否仍有其他工具消费者由各自入口决定，不能借本owner迁移删除其部署测试。
-本次130个直接owner、model、fields、tracking、恢复及纯capacity工具parent tests通过（另有2个既有
+本次130个直接owner、model、fields、tracing、恢复及纯capacity工具parent tests通过（另有2个既有
 独立Lua环境skip）；仅旧ledger/session accounting hold的两个方法退役。未运行商业求解器或GUI。
 
 停止后收尾分别由`ArtifactStore.recover_run_publication(run_id)`与`execution.owner.recover_managed_native_store_stage(store, stage, context=...)`承接父run和native stage；
@@ -563,7 +563,7 @@ provider／compiler／planner检验明确输入，不执行原生动作。规划
 缺真实输入返回`insufficient_request`，原validator异常保类型／原因返回`rejected`，未提供纯查询适配的动作
 返回`unsupported`，不据函数存在推定可启动。可选environment只接受调用者明确的版本1工具观测，
 不搜索PATH或探测许可；合同接受、环境声明、执行未评估及原生资格未授予分别返回。
-Tracking queries validate the actual whole-unit planner, including explicit ordinal partitions and
+Tracing queries validate the actual whole-unit planner, including explicit ordinal partitions and
 declared reuse keys. They do not authenticate reuse evidence or grant native/checkpoint qualification;
 incomplete units are replayed whole rather than resuming a process state.
 

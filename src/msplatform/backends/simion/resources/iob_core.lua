@@ -10,16 +10,16 @@ local fields_only=mode=='build_fields' or mode=='verify_fields'
 local model_only=mode=='build_model' or mode=='verify_model'
 local geometry_only=mode=='build_geometry' or mode=='verify_geometry' or model_only
 local source_free=geometry_only or fields_only
-local split_scalar_tracing=spec.role=='split_scalar_world_tracking_iob'
+local split_scalar_tracing=spec.role=='split_scalar_world_tracing_iob'
 local split_scalar_world=spec.role=='split_scalar_world_iob_build' or split_scalar_tracing
-assert(not split_scalar_tracing or mode=='build' or mode=='verify','split scalar tracking requires tracking mode')
-local dual_cone=spec.role=='dual_cone_tracking_iob' or spec.role=='dual_cone_geometry_iob'
-local joint_ip_tracing=spec.role=='rf_ip_tracking_iob'
-local neutral_multi_sampled=spec.role=='neutral_multi_sampled_collision_iob_build' or spec.role=='neutral_multi_sampled_tracking_iob'
-local neutral_sampled_tracing=spec.role=='neutral_sampled_tracking_iob' or spec.role=='neutral_multi_sampled_tracking_iob'
-local sampled_tracing=spec.role=='ip_mr_sampled_tracking_iob' or neutral_sampled_tracing
-local static_tracing=spec.role=='static_world_tracking_iob'
-local component_tracing=static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracking_iob' or spec.role=='independent_oa_tracking_iob' or spec.role=='dual_cone_tracking_iob'
+assert(not split_scalar_tracing or mode=='build' or mode=='verify','split scalar tracing requires tracing mode')
+local dual_cone=spec.role=='dual_cone_tracing_iob' or spec.role=='dual_cone_geometry_iob'
+local joint_ip_tracing=spec.role=='rf_ip_tracing_iob'
+local neutral_multi_sampled=spec.role=='neutral_multi_sampled_collision_iob_build' or spec.role=='neutral_multi_sampled_tracing_iob'
+local neutral_sampled_tracing=spec.role=='neutral_sampled_tracing_iob' or spec.role=='neutral_multi_sampled_tracing_iob'
+local sampled_tracing=spec.role=='ip_mr_sampled_tracing_iob' or neutral_sampled_tracing
+local static_tracing=spec.role=='static_world_tracing_iob'
+local component_tracing=static_tracing or sampled_tracing or joint_ip_tracing or spec.role=='independent_rf_tracing_iob' or spec.role=='independent_oa_tracing_iob' or spec.role=='dual_cone_tracing_iob'
 local tracing_role=component_tracing
 local independent_oa=spec.role=='independent_oa_geometry_iob_build'
 local joint_rf_ip=spec.role=='rf_ip_geometry_iob_build'
@@ -33,16 +33,16 @@ local generic_multi_model=spec.role=='neutral_multi_model_iob_build'
 local generic_sampled=spec.role=='neutral_sampled_collision_iob_build' or neutral_sampled_tracing or neutral_multi_sampled
 local collision_iob=sampled_tracing or spec.role=='ip_mr_collision_iob_build' or generic_sampled
 assert(not collision_iob or sampled_tracing or mode=='build_geometry' or mode=='verify_geometry','collision IOB supports source-free build/reopen only')
-assert(not sampled_tracing or ((mode=='build' or mode=='verify') and spec.field_representation==(neutral_multi_sampled and 'neutral_multi_sampled_basis_with_collision_geometry' or neutral_sampled_tracing and 'neutral_sampled_basis_with_collision_geometry' or 'assembly_sampled_basis_with_collision_geometry')), 'sampled tracking requires its explicit field representation')
+assert(not sampled_tracing or ((mode=='build' or mode=='verify') and spec.field_representation==(neutral_multi_sampled and 'neutral_multi_sampled_basis_with_collision_geometry' or neutral_sampled_tracing and 'neutral_sampled_basis_with_collision_geometry' or 'assembly_sampled_basis_with_collision_geometry')), 'sampled tracing requires its explicit field representation')
 if sampled_tracing then
-  local file=assert(io.open(assert(spec.scalar_binding),'rb'),'sampled tracking scalar binding missing')
-  local first=file:read(1);file:close();assert(first~=nil,'sampled tracking scalar binding empty')
+  local file=assert(io.open(assert(spec.scalar_binding),'rb'),'sampled tracing scalar binding missing')
+  local first=file:read(1);file:close();assert(first~=nil,'sampled tracing scalar binding empty')
 end
 local independent_component=spec.role=='independent_rf_geometry_iob_build' or independent_oa or tracing_role or dual_cone or joint_rf_ip or joint_oa_mr or joint_rf_oa or joint_ip_mr or collision_iob or generic_collision or generic_multi or generic_model or generic_multi_model
-assert(not joint_ip_mr or mode=='build_geometry' or mode=='verify_geometry' or model_only,'IP–MR fields and tracking workbench unsupported')
+assert(not joint_ip_mr or mode=='build_geometry' or mode=='verify_geometry' or model_only,'IP–MR fields and tracing workbench unsupported')
 assert(not joint_rf_oa or mode=='build_geometry' or mode=='verify_geometry','RF-OA geometry only; model and fields unsupported')
-assert(not joint_oa_mr or mode=='build_geometry' or mode=='verify_geometry' or model_only,'OA–MR fields and tracking workbench unsupported')
-assert(not joint_rf_ip or mode=='build_geometry' or mode=='verify_geometry' or mode=='build_model' or mode=='verify_model','RF–IP tracking and fields workbench unsupported')
+assert(not joint_oa_mr or mode=='build_geometry' or mode=='verify_geometry' or model_only,'OA–MR fields and tracing workbench unsupported')
+assert(not joint_rf_ip or mode=='build_geometry' or mode=='verify_geometry' or mode=='build_model' or mode=='verify_model','RF–IP tracing and fields workbench unsupported')
 assert(not (generic_collision or generic_multi) or (mode=='build_geometry' or mode=='verify_geometry'),'neutral collision supports source-free build/reopen only')
 assert(not (generic_model or generic_multi_model) or model_only,'neutral model supports source-free model operations only')
 assert(not generic_model or #spec.instances==1,'neutral model requires one world slot')
@@ -82,12 +82,12 @@ if collision_iob then
   end
 end
 assert(not dual_cone or
-  (spec.role=='dual_cone_tracking_iob' and (mode=='build' or mode=='verify')) or
+  (spec.role=='dual_cone_tracing_iob' and (mode=='build' or mode=='verify')) or
   (spec.role=='dual_cone_geometry_iob' and geometry_only),
-  'dual-cone role differs from its actual source-free/tracking operation')
+  'dual-cone role differs from its actual source-free/tracing operation')
 assert(not dual_cone or count==1,'dual-cone monolithic geometry requires exactly one PA instance')
-assert(not static_tracing or count==1,'static world tracking requires one world slot')
-assert(not joint_ip_tracing or count==1,'RF-IP tracking requires one parent PA instance')
+assert(not static_tracing or count==1,'static world tracing requires one world slot')
+assert(not joint_ip_tracing or count==1,'RF-IP tracing requires one parent PA instance')
 assert((independent_component and count>=1 and count<=10) or (not independent_component and (count==4 or count==5)), 'unsupported physical PA instance count')
 local roles=split_scalar_world and {'background','flight_tube','reflectron','accelerator','detector'} or {'flight_tube','reflectron','accelerator','detector','entrance_refinement'}
 assert(not split_scalar_world or count==5,'split scalar world requires exactly five native slots')
@@ -239,7 +239,7 @@ local function verify_fractional_component(item,row)
   end
   local static_voltages=nil
   if static_tracing then
-    assert(row.path:match('%.pa$') and item.pa.refinable==false,'static tracking requires standalone nonrefinable operating PA')
+    assert(row.path:match('%.pa$') and item.pa.refinable==false,'static tracing requires standalone nonrefinable operating PA')
     static_voltages={}
     assert(type(row.operating_voltages)=='table' and #row.operating_voltages==#row.response_ids,'static operating voltage map differs')
     for index,value in ipairs(row.operating_voltages) do
@@ -248,7 +248,7 @@ local function verify_fractional_component(item,row)
       static_voltages[id]=voltage
     end
   elseif component_tracing and not sampled_tracing then
-    assert(row.path:match('%.pa0$'),'RF tracking requires the original solved carrier')
+    assert(row.path:match('%.pa0$'),'RF tracing requires the original solved carrier')
     local actual={}
     for _,eid in ipairs(item.pa.electrode_numbers) do actual[eid]=true end
     for _,eid in ipairs(row.response_ids) do assert(actual[eid],'RF solved carrier mapping differs');actual[eid]=nil end
@@ -503,7 +503,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
     assert(selected>0,'world background has no verified exposed vacuum probe')
     print('SPLIT_SCALAR_WORLD_PRIORITY=PASS BACKGROUND_POINTS='..selected..' SCOPE=declared_points_only')
   end
-  if split_scalar_tracing then print('SPLIT_SCALAR_WORLD_TRACKING_REOPEN=PASS INSTANCES=5 FLY=False REFINE=False');return end
+  if split_scalar_tracing then print('SPLIT_SCALAR_WORLD_TRACING_REOPEN=PASS INSTANCES=5 FLY=False REFINE=False');return end
   if geometry_only then
     print((independent_component and independent_marker..'_REOPEN=PASS INSTANCES=' or 'SINGLE_REFLECTION_GEOMETRY_IOB_REOPEN=PASS INSTANCES=')..count..' FLY=False SOURCE=False REFINE=False')
     return
@@ -512,7 +512,7 @@ if mode=='verify' or mode=='verify_geometry' or mode=='verify_model' or mode=='v
     -- The complete RF slot path/grid/pose, electrode map, metal/vacuum and
     -- fractional witnesses were checked above. TOF interface/priority probe
     -- definitions do not describe an independent RF instrument.
-    print((neutral_sampled_tracing and 'NEUTRAL_SAMPLED_TRACKING_COLD=PASS INSTANCES=' or sampled_tracing and 'IP_MR_SAMPLED_TRACKING_COLD=PASS INSTANCES=' or joint_ip_tracing and 'RF_IP_TRACKING_COLD=PASS INSTANCES=' or dual_cone and 'DUAL_CONE_TRACKING_COLD=PASS INSTANCES=' or spec.role=='independent_oa_tracking_iob' and 'INDEPENDENT_OA_TRACKING_COLD=PASS INSTANCES=' or 'INDEPENDENT_RF_TRACKING_COLD=PASS INSTANCES=')..count..' FLY=False REFINE=False')
+    print((neutral_sampled_tracing and 'NEUTRAL_SAMPLED_TRACING_COLD=PASS INSTANCES=' or sampled_tracing and 'IP_MR_SAMPLED_TRACING_COLD=PASS INSTANCES=' or joint_ip_tracing and 'RF_IP_TRACING_COLD=PASS INSTANCES=' or dual_cone and 'DUAL_CONE_TRACING_COLD=PASS INSTANCES=' or spec.role=='independent_oa_tracing_iob' and 'INDEPENDENT_OA_TRACING_COLD=PASS INSTANCES=' or 'INDEPENDENT_RF_TRACING_COLD=PASS INSTANCES=')..count..' FLY=False REFINE=False')
     return
   end
   -- SIMION 2020 official lua_simion.wb.html#simion.wb..find_at:

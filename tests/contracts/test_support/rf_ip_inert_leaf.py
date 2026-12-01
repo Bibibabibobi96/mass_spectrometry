@@ -51,9 +51,9 @@ def inert_native_leaf(actual_process, observed):
             code += (
                 "print("
                 + repr(
-                    "RF_IP_TRACKING_IOB=PASS"
+                    "RF_IP_TRACING_IOB=PASS"
                     if mode == "build"
-                    else "RF_IP_TRACKING_IOB_REOPEN=PASS"
+                    else "RF_IP_TRACING_IOB_REOPEN=PASS"
                 )
                 + ")"
             )

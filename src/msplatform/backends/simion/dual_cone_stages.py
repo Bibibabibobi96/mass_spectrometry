@@ -554,7 +554,7 @@ def plan_saved_fly_inputs(
         if _finite(numerics["trajectory"][name], name) <= 0:
             raise ValueError("tracking trajectory limits must be positive")
     return dict(
-        **_graph(["build_tracking_model", "verify_tracking_model", "fly"]),
+        **_graph(["build_tracing_model", "verify_tracing_model", "fly"]),
         **({"placement": placement} if placement is not None else {}),
         **({"source_to_device": registration.to_contract()} if source_to_device is not None else {}),
         gas_field_reference=gas.reference,

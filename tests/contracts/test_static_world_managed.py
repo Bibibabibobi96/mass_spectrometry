@@ -127,7 +127,7 @@ class StaticWorldManagedTests(unittest.TestCase):
                 if building:
                     for path in (run/'simion/tracking/instrument.iob',run/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0'):
                         code+='p=Path('+repr(str(path))+');p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT_ONLY")\n'
-                code+='print('+repr('STATIC_WORLD_TRACKING_IOB=PASS' if building else 'STATIC_WORLD_TRACKING_IOB_REOPEN=PASS')+')\n'
+                code+='print('+repr('STATIC_WORLD_TRACING_IOB=PASS' if building else 'STATIC_WORLD_TRACING_IOB_REOPEN=PASS')+')\n'
             elif operation_id=='track_fly':
                 code+='rows=json.loads(Path('+repr(str(session.input_dir/'canonical_source_states.json'))+').read_text(encoding="utf-8"));print(\'RF_DYNAMICS_V1: {"grouped":1,"repulsion":"none","relativity":0,"segment_global":1}\')\n'
                 from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, inert_wire_source

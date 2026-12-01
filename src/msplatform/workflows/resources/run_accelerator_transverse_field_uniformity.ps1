@@ -48,7 +48,7 @@ $summary = Join-Path $runDir 'summary.json'
   schema_version=1; run_id=$RunId; project='single_reflection_oa_tof_mass_analyzer'
   mode='accelerator_transverse_field_uniformity_reference'; project_root=$repoRoot
   inputs=[ordered]@{task=$task;analysis=$analysis;baseline=$baseline;runner=$runner;formal_model=$formalModel}
-  parameters=[ordered]@{solver_rerun=$false;particle_tracking=$false;formal_source_half_width_y_mm=0.5}
+  parameters=[ordered]@{solver_rerun=$false;particle_tracing=$false;formal_source_half_width_y_mm=0.5}
 } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $runConfig -Encoding UTF8
 [ordered]@{
   schema_version=1;role='oatof_accelerator_transverse_field_uniformity_run_summary'

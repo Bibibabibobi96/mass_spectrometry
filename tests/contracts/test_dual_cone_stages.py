@@ -293,7 +293,7 @@ class IndependentStageTests(unittest.TestCase):
                 collision_sds_records=sds,
             )
             graph = stages.plan_saved_field_fly(**kwargs)
-            self.assertEqual(graph["expected_operation_ids"], ["build_tracking_model", "verify_tracking_model", "fly"])
+            self.assertEqual(graph["expected_operation_ids"], ["build_tracing_model", "verify_tracing_model", "fly"])
             self.assertEqual(graph["refine_calls"], 0)
             self.assertEqual(graph["geometry_build_calls"], 0)
             self.assertEqual(graph["collision"]["collision_gas_mass_amu"], 28.0134)

@@ -241,9 +241,9 @@ class CompensatedFullStoreTests(unittest.TestCase):
                         'clock':{'basis':'experiment_relative','unit':'s',**packet['clock']},'species':fitted_recipe['species']})
                     records={'particle_data_'+name.replace('.','_'):file_record(output/name,'required_evidence') for name in names}
                     paths=[row['path'] for row in records.values()]
-                    return dict(status='success',summary={'fixture':'INERT_TRACKING'},output_paths=paths,required_output_paths=paths,
+                    return dict(status='success',summary={'fixture':'INERT_TRACING'},output_paths=paths,required_output_paths=paths,
                         retention_preserve_paths=[],manifest_extra_fields={'products':{'trajectory':{'schema_version':1,
-                            'kind':'trajectory_result','status':'complete','metadata':{'fixture':'INERT_TRACKING'},'data':records}}})
+                            'kind':'trajectory_result','status':'complete','metadata':{'fixture':'INERT_TRACING'},'data':records}}})
                 produced=owner.run_managed_stage(context,**base,run_id=f'20261127_12111{2+trace_count[0]}__test__python__inert-trajectory',
                     expected_operation_ids=[],operation_dependencies={},action=emit)
                 return open_artifact({'manifest':produced['manifest'],'product_id':'trajectory'},expected_kind='trajectory_result')

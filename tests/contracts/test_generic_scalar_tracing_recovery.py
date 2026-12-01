@@ -95,7 +95,7 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             unit = operation_id.split('__')[-1]
             output = session.run_dir / 'units' / unit / 'simion/tracking/instrument.iob'
             build = operation_id.startswith('build_tracking_iob')
-            marker = 'NEUTRAL_SAMPLED_TRACKING_IOB=PASS' if build else 'NEUTRAL_SAMPLED_TRACKING_IOB_REOPEN=PASS'
+            marker = 'NEUTRAL_SAMPLED_TRACING_IOB=PASS' if build else 'NEUTRAL_SAMPLED_TRACING_IOB_REOPEN=PASS'
             code = 'from pathlib import Path\n'
             if build:
                 code += f'p=Path({str(output)!r});p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"INERT")\n'

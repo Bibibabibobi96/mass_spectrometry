@@ -122,7 +122,7 @@ class TransportPlanTests(unittest.TestCase):
         self.assertEqual(values, original)
         self.assertEqual(plan["electrode_ids"], [1, 2, 3, 11, 12, 21, 22])
         self.assertEqual(plan["source_count"], 100)
-        self.assertEqual(plan["operation_dependencies"]["fly"], ["verify_tracking_model"])
+        self.assertEqual(plan["operation_dependencies"]["fly"], ["verify_tracing_model"])
         self.assertNotIn("convergence_v", plan["refinement"])
         self.assertEqual(plan["saved_field_reuse"], "not_implemented")
 
@@ -550,9 +550,9 @@ class ManagedTransportTests(unittest.TestCase):
                             else:
                                 self.assertTrue((solver / "transport.iob").is_file())
                             stdout = (
-                                "DUAL_CONE_TRACKING_IOB=PASS\n"
+                                "DUAL_CONE_TRACING_IOB=PASS\n"
                                 if "build" in args
-                                else "DUAL_CONE_TRACKING_IOB_REOPEN=PASS\n"
+                                else "DUAL_CONE_TRACING_IOB_REOPEN=PASS\n"
                             )
                     else:
                         guarded = {Path(record["path"]).name: record for record in row["guards"]}
@@ -618,7 +618,7 @@ class ManagedTransportTests(unittest.TestCase):
                 from msplatform.backends.simion.dual_cone_transport_execution import _write_spec as actual_write_spec
 
                 def write_spec(session, name, value):
-                    if name == "tracking_model" and scenario in {"native_missing_bootstrap", "native_wrong_bootstrap"}:
+                    if name == "tracing_model" and scenario in {"native_missing_bootstrap", "native_wrong_bootstrap"}:
                         value = copy.deepcopy(value)
                         value["bootstrap_paths"] = (
                             []

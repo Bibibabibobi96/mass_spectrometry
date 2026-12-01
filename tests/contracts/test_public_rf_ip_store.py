@@ -83,7 +83,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                     if mode=='build':
                         (native_root/'simion/tracking/instrument.iob').write_bytes(b'inert')
                         (native_root/'simion/geometry/iob_seed/iob_seed_placeholder_01.pa0').write_bytes(b'inert')
-                    out+='RF_IP_TRACKING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
+                    out+='RF_IP_TRACING_IOB'+('_REOPEN' if mode=='verify' else '')+'=PASS\n'
                 elif 'fly' in args:
                     from tests.contracts.test_support.terminal_evidence_fixture import native_run_from_program, terminal_wire_lines
                     rows=json.loads((run/'inputs/canonical_source_states.json').read_text())

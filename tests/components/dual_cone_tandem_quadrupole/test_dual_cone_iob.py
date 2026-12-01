@@ -88,10 +88,10 @@ end
 class DualConeIobTests(unittest.TestCase):
     def test_actual_shared_writer_build_reopen_source_free_and_tracing_and_rf_control(self):
         for role in (
-            "dual_cone_tracking_iob",
+            "dual_cone_tracing_iob",
             "dual_cone_geometry_iob",
             "dual_cone_model",
-            "independent_rf_tracking_iob",
+            "independent_rf_tracing_iob",
         ):
             with self.subTest(role=role), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -114,13 +114,13 @@ class DualConeIobTests(unittest.TestCase):
                     iob.with_suffix(".lua").write_text("-- EXPLICIT_INERT_PROGRAM")
                     iob.with_suffix(".fly2").write_text("particles{standard_beam{n=2}}")
                 row = dict(
-                    role="rf" if role == "independent_rf_tracking_iob" else "dual_cone",
+                    role="rf" if role == "independent_rf_tracing_iob" else "dual_cone",
                     instance_index=1,
                     priority_number=1,
                     path=str(raw),
                     fractional_surface=str(surface),
                     surface_witnesses=str(witness),
-                    response_ids=[1] if role == "independent_rf_tracking_iob" else [1, 2, 3, 11, 12, 21, 22],
+                    response_ids=[1] if role == "independent_rf_tracing_iob" else [1, 2, 3, 11, 12, 21, 22],
                     grid=dict(nx=3, ny=3, nz=3, dx_mm=1, dy_mm=1, dz_mm=1),
                     rotation=[[1, 0, 0], [0, 1, 0], [0, 0, 1]],
                     placement=dict(x_mm=0, y_mm=0, z_mm=0, az_deg=0, el_deg=0, rt_deg=0, scale=1),
@@ -203,8 +203,8 @@ class DualConeIobTests(unittest.TestCase):
                     self.assertIn(
                         "field_status=not_solved source_status=not_requested", (root / "model_readback.txt").read_text()
                     )
-                if role == "dual_cone_tracking_iob":
-                    self.assertIn("DUAL_CONE_TRACKING_IOB_REOPEN=PASS", second.stdout)
+                if role == "dual_cone_tracing_iob":
+                    self.assertIn("DUAL_CONE_TRACING_IOB_REOPEN=PASS", second.stdout)
                     self.assertEqual(iob.with_suffix(".fly2").read_text(), "particles{standard_beam{n=2}}")
                     for failure, reason in (
                         ("mapping", "mapping differs"),

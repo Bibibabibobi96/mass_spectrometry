@@ -20,7 +20,7 @@ class RfIpTracingIobTests(unittest.TestCase):
                 surface_witnesses=str(witness),response_ids=[1],grid=dict(nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1),
                 rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=0,y_mm=0,z_mm=0,az_deg=0,el_deg=0,rt_deg=0,scale=1),
                 physical_samples=[dict(gu=[0,0,0],metal=True,electrode_id=0),dict(gu=[1,0,0],metal=False)])
-            spec=dict(schema_version=1,role='rf_ip_tracking_iob',instances=[row],seed_iob=str(seed),output_iob=str(output),
+            spec=dict(schema_version=1,role='rf_ip_tracing_iob',instances=[row],seed_iob=str(seed),output_iob=str(output),
                 bootstrap_paths=[str(seed.parent/'iob_seed_placeholder_01.pa0')],response_fields=[])
             request=root/'spec.lua';script=root/'harness.lua';native_path=root/'native_path.lua';native_path.write_text('return function(path)return path end')
             code=(HARNESS.replace("arg={arg[1],mode,arg[5]}", "local resources=arg[5];arg={arg[1],mode,arg[4]}")
@@ -30,7 +30,7 @@ class RfIpTracingIobTests(unittest.TestCase):
                 request.write_text('return '+lua_value(spec),encoding='utf-8')
                 return subprocess.run([str(LUA),str(script),str(request),mode,fault,str(native_path),str(resources)],cwd=root,
                     capture_output=True,text=True,encoding='utf-8',timeout=30)
-            for mode,marker in [('build','RF_IP_TRACKING_IOB=PASS'),('verify','RF_IP_TRACKING_IOB_REOPEN=PASS')]:
+            for mode,marker in [('build','RF_IP_TRACING_IOB=PASS'),('verify','RF_IP_TRACING_IOB_REOPEN=PASS')]:
                 result=call(mode);self.assertEqual(result.returncode,0,result.stdout+result.stderr);self.assertIn(marker,result.stdout)
                 self.assertFalse((seed.parent/'iob_seed_placeholder_01.pa0').exists())
             result=call('verify','mapping');self.assertNotEqual(result.returncode,0);self.assertIn('undeclared electrode',result.stderr)
