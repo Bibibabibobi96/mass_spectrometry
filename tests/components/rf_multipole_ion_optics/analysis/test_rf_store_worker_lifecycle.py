@@ -236,6 +236,41 @@ class RfStoreWorkerLifecycleTests(RfStoreWorkerFixture):
         self.assertEqual((recovered["replayed"], repeated["replayed"]), (True, False))
         self.assertEqual(before, (run / "results/execution_completion.json").read_bytes())
 
+    def test_simion_template_history_root_is_explicit(self):
+        workflows = ("finite-simion", "interface-simion", "mass-filter-simion")
+        for workflow in workflows:
+            with self.subTest(workflow=workflow, supplied=False), \
+                    patch.object(transport, "run_managed_stage") as owner:
+                with self.assertRaisesRegex(ValueError, "explicit -HistoricalWorkspaceRoot"):
+                    transport.run_workflow(workflow, ["-RunId", "20261128_120100__sim__simion__history-root"],
+                        context=self.context, artifact_store=self.store, script_path=self.worker)
+                owner.assert_not_called()
+        limits = {"transient_run_directory_bytes": 1}
+        retention = dict(policy_version=1, **{"class": "compact"}, reason=None)
+        with patch.object(transport, "_retention", return_value=(retention, [])), \
+                patch.object(transport, "_stage_policy", return_value=({"limits": limits}, {})), \
+                patch.object(transport, "_limits_from_runtime",
+                             return_value=(limits, dict(class_id=None, budget=None, runtime=None))), \
+                patch.object(transport, "_validate_finite_budget"), \
+                patch.object(transport, "run_managed_stage", return_value={"status": "success"}) as owner:
+            for workflow in workflows:
+                with self.subTest(workflow=workflow, supplied=True):
+                    result = transport.run_workflow(workflow,
+                        ["-RunId", "20261128_120100__sim__simion__history-root",
+                         "-HistoricalWorkspaceRoot", str(self.root)],
+                        context=self.context, artifact_store=self.store, script_path=self.worker)
+                    self.assertEqual(result["status"], "success")
+                    arguments = owner.call_args.kwargs["payload"]["arguments"]
+                    self.assertEqual(arguments[arguments.index("-HistoricalWorkspaceRoot") + 1], str(self.root))
+        resources = Path(transport.__file__).resolve().parents[1] / "workflows/resources"
+        for name in ("run_simion.ps1", "run_simion_finite_3d_transport.ps1", "run_mass_filter_simion.ps1"):
+            source = (resources / name).read_text(encoding="utf-8")
+            parameters = source.split("Set-StrictMode", 1)[0]
+            self.assertRegex(parameters,
+                r"\[Parameter\(Mandatory=\$true[^]]*\)\](?:\s*\[[^]]+\])*\s*\[string\]\$HistoricalWorkspaceRoot")
+            self.assertIn("-HistoricalWorkspaceRoot $HistoricalWorkspaceRoot", source)
+            self.assertNotIn("-HistoricalWorkspaceRoot (Split-Path", source)
+
 
 if __name__ == "__main__":
     unittest.main()

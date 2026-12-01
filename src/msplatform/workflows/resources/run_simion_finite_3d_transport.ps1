@@ -7,6 +7,7 @@ param(
   [Parameter(Mandatory=$true,ParameterSetName='IsotropicCell')][Parameter(Mandatory=$true,ParameterSetName='AnisotropicCell')][string]$EngineeringBudgetPath,
   [string]$ResolvedRuntimeProfilePath='',
   [string]$EvidenceContractPath='',
+  [Parameter(Mandatory=$true)][string]$HistoricalWorkspaceRoot,
   [string]$RunId='',
   [string]$ReferenceComsolRunId='',
   [Parameter(ParameterSetName='IsotropicCell')]
@@ -326,7 +327,7 @@ try{
   $templateDir=Join-Path $inputDir 'simion_layout_template'
   $templateRegistryFrozen=Join-Path $codeRoot 'src\msplatform\components\rf_multipole\config\simion_layout_template.json'
   $template=Resolve-MultipoleSimionLayoutTemplate -Python $python `
-    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot $HistoricalWorkspaceRoot `
     -TemplateDirectory $templateDir -RegistryPath $templateRegistryFrozen -ModuleRoot $codeRoot
   $templateResolution=$template.resolution
   $templateProfile=$template.profile

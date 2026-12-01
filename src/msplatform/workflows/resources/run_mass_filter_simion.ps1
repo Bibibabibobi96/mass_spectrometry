@@ -3,6 +3,9 @@ param(
     [Parameter(Mandatory = $true,ParameterSetName='Execute')]
     [ValidateNotNullOrEmpty()]
     [string]$SourceIonPath,
+    [Parameter(Mandatory=$true,ParameterSetName='Execute')]
+    [ValidateNotNullOrEmpty()]
+    [string]$HistoricalWorkspaceRoot,
     [Parameter(Mandatory = $true,ParameterSetName='Execute')]
     [ValidateNotNullOrEmpty()]
     [string]$SolverNumericsContractPath,
@@ -89,7 +92,7 @@ try {
     $massScanMetadata = Join-Path $inputDir 'mass_scan_particles.json'
     $templateDir = Join-Path $inputDir 'simion_layout_template'
     $template = Resolve-MultipoleSimionLayoutTemplate -Python $python `
-        -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+        -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot $HistoricalWorkspaceRoot `
         -TemplateDirectory $templateDir
     $templateResolution = $template.resolution
     $templateProfile = $template.profile

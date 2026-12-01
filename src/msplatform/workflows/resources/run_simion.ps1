@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory=$true,ParameterSetName='Execute')][string]$ScientificModePath,
     [Parameter(Mandatory=$true,ParameterSetName='Execute')][string]$InterfaceContractPath,
     [Parameter(Mandatory=$true,ParameterSetName='Execute')][string]$LayoutTemplateRegistryPath,
+    [Parameter(Mandatory=$true,ParameterSetName='Execute')][string]$HistoricalWorkspaceRoot,
     [Nullable[int]]$RfStepsPerPeriod = $null,
     [Nullable[int]]$TrajectoryQuality = $null,
     [string]$RunId = '',
@@ -119,7 +120,7 @@ $sourceBinding = Join-Path $inputDir 'particle_source_binding.json'
 $frozenNumericalContract = Join-Path $inputDir 'simion_solver_numerics.json'
 $templateDir = Join-Path $inputDir 'simion_layout_template'
 $template = Resolve-MultipoleSimionLayoutTemplate -Python $python `
-    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot (Split-Path -Parent $repoRoot) `
+    -RepositoryRoot $repoRoot -HistoricalWorkspaceRoot $HistoricalWorkspaceRoot `
     -TemplateDirectory $templateDir -RegistryPath $LayoutTemplateRegistryPath
 $templateResolution = $template.resolution
 $templateProfile = $template.profile

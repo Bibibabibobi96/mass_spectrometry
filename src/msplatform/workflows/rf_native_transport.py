@@ -466,6 +466,9 @@ def run_workflow(workflow: str, arguments: Sequence[str], *, context: ExecutionC
     if workflow not in _WORKFLOWS:
         raise ValueError("Unknown RF Store workflow")
     selected = _WORKFLOWS[workflow]
+    if workflow in {"finite-simion", "interface-simion", "mass-filter-simion"} and \
+            _option(arguments, "-HistoricalWorkspaceRoot") is None:
+        raise ValueError("RF SIMION template resolution requires explicit -HistoricalWorkspaceRoot")
     if workflow.startswith("interface-") or workflow in {"cross-solver", "response-comparison"}:
         if _option(arguments, "-WorkspaceRoot") is None:
             arguments = [*arguments, "-WorkspaceRoot", str(context.workspace)]
