@@ -807,6 +807,8 @@ Candidate与checkpoint测试现用 `patch.dict` 把继承host-state/token限定�
 
 主线 `2f1dc5ce` 将公共恢复guard的SIMION索引文件名、路径与schema解析移到显式注入的backend v1 reader，保留先持权后解析、缺件/篡改/未知版本拒绝和原输入闭包；公共execution不反向依赖backend。直接13项、真实消费者3项和边界2项均PASS，日志在 `artifacts/agent214-tracing-history-isolation-20261201/`；CLOC total／production／tests code +66／+19／+47，unclassified=0。当前 `tracking_units.json` 仍是既有持久合同，下一主题按用户清单迁移新写入并隔离精确旧记录读取，不把本提交当作该主题完成。
 
+`297f9ac8` 已将三个RF SIMION worker的历史证据根改为显式 `HistoricalWorkspaceRoot`，公共Store transport缺参时在创建受管运行前拒绝；模板解析不再从安装位置反推。完整lifecycle 9/9 PASS（29.281s）、三份PowerShell AST及Ruff/diff PASS；CLOC 2.10 total／production／tests code +42／+8／+34，unclassified=0，见 `rf-explicit-history-root-*`。补充普通非editable离仓接缝探针在带空格且互不相同的安装根、当前目录和历史根下，确认三个实际安装脚本的参数载荷、显式根中的IOB/CON/PA0解析，以及缺参／缺失根拒绝；无native solver调用，证据 `rf history 297f/installed-probe.log`。该探针使用owner边界替身，不冒充三个科学流程已成功执行或最终双发行。
+
 `90d6d5e8→765bc2d0` 规范CLOC 2.10 PASS：total code 618524→593548（-24976）、production 303823→292405（-11418）、tests 314701→301143（-13558），unclassified=0；逐语言files/blank/comment/code及完整过滤口径在 `cloc-final-765bc2d0.log`。早先一次性预检误从仓库cwd生成的 `installed_initial_state.csv`、`machine.json`、`stages.json` 共987 B已按精确归属删除，不影响科研资产；原 `.worktrees/`、`artifacts/` 保持未跟踪。当前完整Repository、整改后最终双安装／native及CA逐项交付仍未完成。
 
 ### C3 OA Candidate/radial Store 接管（主线整合候选）
