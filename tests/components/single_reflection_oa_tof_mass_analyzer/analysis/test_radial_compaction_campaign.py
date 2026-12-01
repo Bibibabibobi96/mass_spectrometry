@@ -1029,6 +1029,9 @@ def run(case_root, run_id, context, managed):
                     "--simion-exe", sys.executable, "--dry-run", "--artifact-root", str(root / "store"),
                     "--host-context", str(host)]
             with self.software_campaign(root), patch.object(sys, "argv", argv), \
+                    patch.dict(os.environ, {
+                        "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(root / "host.sqlite3"),
+                        "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}, clear=False), \
                     patch.object(radial, "run_heavy_function") as permit, \
                     patch.object(radial, "_build_case") as build:
                 radial.main()

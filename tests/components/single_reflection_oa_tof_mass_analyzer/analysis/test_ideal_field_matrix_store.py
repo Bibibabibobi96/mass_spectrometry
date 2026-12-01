@@ -50,6 +50,11 @@ class IdealFieldMatrixStoreTests(unittest.TestCase):
             powershell_executable=Path(shutil.which("pwsh") or sys.executable), tools={},
             host_state_path=root / "host.sqlite", policy_path=resource_path("host_resource_policy.json"),
             stage_policy_path=policy)
+        host_environment = mock.patch.dict(os.environ, {
+            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(context.host_state_path),
+            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}, clear=False)
+        host_environment.start()
+        self.addCleanup(host_environment.stop)
         return project, science, context
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")

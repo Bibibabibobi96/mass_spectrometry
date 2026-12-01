@@ -87,6 +87,11 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
             tools={"comsol_launcher": Path(sys.executable), "matlab_root": Path(sys.executable).parent},
             host_state_path=root / "host.sqlite", policy_path=resource_path("host_resource_policy.json"),
             stage_policy_path=policy)
+        host_environment = mock.patch.dict(os.environ, {
+            "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(context.host_state_path),
+            "MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""}, clear=False)
+        host_environment.start()
+        self.addCleanup(host_environment.stop)
         return project, science, context
 
     def test_formal_asset_tamper_is_rejected_before_native_execution(self):
