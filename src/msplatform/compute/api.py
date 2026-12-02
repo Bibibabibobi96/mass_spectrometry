@@ -10,23 +10,35 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.results.artifacts import OpenedArtifact
     from msplatform.workflows.native_tracing import NativeTraceRequest
+    from .gas_flow import GasFlowRequest
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
+    from .oa_detector_analysis import DetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
 
 
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
-                       | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest,
-              **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | dict:
+                       | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
+                       | GasFlowRequest | DetectorAnalysisRequest,
+              **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from .gas_flow import GasFlowRequest, calculate_gas_flow
+    if isinstance(request, GasFlowRequest):
+        return calculate_gas_flow(request, **execution_options)
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)
+    from .oa_detector_analysis import DetectorAnalysisRequest, analyze_detector_events
+    if isinstance(request, DetectorAnalysisRequest):
+        if execution_options:
+            raise TypeError("independent detector analysis takes no execution options")
+        return analyze_detector_events(request)
     from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
     if isinstance(request, NativeTraceRequest):
         return run_native_trace(request, **execution_options)

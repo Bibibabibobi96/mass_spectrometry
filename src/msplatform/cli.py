@@ -206,6 +206,31 @@ def _run_wehnelt_build_only(args) -> int:
     return 0
 
 
+def _run_gas_flow(args) -> dict:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.gas_flow import GasFlowRequest, compiled_gas_flow_paths
+    from msplatform.execution.context import load_environment
+    from msplatform.storage import ArtifactStore
+
+    manual = (args.baseline, args.geometry, args.science, args.numerics, args.environment)
+    if args.compiled_inputs is not None:
+        if any(value is not None for value in manual):
+            raise ValueError("compiled inputs cannot be combined with separate scientific paths")
+        paths = compiled_gas_flow_paths(args.compiled_inputs.absolute())
+    else:
+        if any(value is None for value in manual):
+            raise ValueError("provide compiled inputs or all five explicit scientific paths")
+        paths = tuple(value.absolute() for value in manual)
+    workspace = args.workspace.absolute()
+    context = load_environment(args.deployment.absolute(), workspace=workspace, profile=args.engineering_profile)
+    resume = None
+    if args.resume_reference is not None:
+        resume = json.loads(args.resume_reference.read_text(encoding="utf-8-sig"))
+    store = ArtifactStore(workspace / "store")
+    product = calculate(GasFlowRequest(*paths), context=context, resume=resume, run_id=args.run_id, artifact_store=store)
+    return product.reference
+
+
 def _run_ion_processor_native(args) -> int:
     """Compose standalone IP science, deployment and Store recovery."""
     from msplatform.execution.context import load_environment
@@ -274,6 +299,15 @@ def _build_parser() -> argparse.ArgumentParser:
     ion_processor.add_argument("--artifact-root", type=Path)
     ion_processor.add_argument("--store-run-id")
     ion_processor.add_argument("--native-stage-asset-id")
+    gas_flow = commands.add_parser("gas-flow", help="solve or re-export the explicit dual-cone gas model")
+    gas_flow.add_argument("--compiled-inputs", type=Path)
+    for name in ("baseline", "geometry", "science", "numerics", "environment"):
+        gas_flow.add_argument("--" + name, type=Path)
+    gas_flow.add_argument("--deployment", type=Path, required=True)
+    gas_flow.add_argument("--workspace", type=Path, required=True)
+    gas_flow.add_argument("--engineering-profile", required=True)
+    gas_flow.add_argument("--run-id")
+    gas_flow.add_argument("--resume-reference", type=Path)
     validate = commands.add_parser("validate", help="resolve SI inputs and check supported capabilities")
     validate.add_argument("recipe")
     validate.add_argument("--artifact-root", help="Store holding explicitly referenced native evidence")
@@ -352,6 +386,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 high_water_bytes=args.high_water_bytes, low_water_bytes=args.low_water_bytes,
                                 safety_bytes=args.safety_bytes, reserve_bytes=args.reserve_bytes,
                                 source_revision=args.source_revision, context=context, **controls)
+        elif args.command == "gas-flow":
+            output = _run_gas_flow(args)
         elif args.command == "run-batch":
             from msplatform.compute.api import calculate_many
             from msplatform.compute.inputs import load_reference_requests

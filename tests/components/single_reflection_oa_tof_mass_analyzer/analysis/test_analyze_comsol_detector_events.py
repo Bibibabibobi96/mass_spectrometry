@@ -8,9 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_tof_design.comsol_detector_events import (
-    analyze_request,
-)
+from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest, analyze_detector_events
 
 
 class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
@@ -42,9 +40,11 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
             original_events = events.read_bytes()
             original_request = request.read_bytes()
             completed = subprocess.run(
-                [sys.executable, "-m",
-                 "msplatform.workflows.oa_tof_design.comsol_detector_events",
-                 "--request", str(request)], cwd=Path(__file__).resolve().parents[4],
+                [sys.executable, "-c",
+                 "import sys;from pathlib import Path;from msplatform.compute.api import calculate;"
+                 "from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest;"
+                 "receipt=calculate(DetectorAnalysisRequest(Path(sys.argv[1])));"
+                 "sys.exit(0 if receipt['status']=='PASS' else 1)", str(request)], cwd=Path(__file__).resolve().parents[4],
                 capture_output=True, text=True, timeout=60, check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
@@ -74,6 +74,31 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
             self.assertEqual(len((output / "particles_normalized.csv").read_text().splitlines()), 4)
             self.assertGreater((output / "spectra.csv").stat().st_size, 0)
             self.assertTrue((output / "peak_overview.png").read_bytes().startswith(b"\x89PNG"))
+            # Reuse the same admitted input through the direct handler: no new
+            # sampling, field, model or different metric representation appears.
+            before = {name: (output / name).read_bytes() for name in (
+                "metrics.json", "particles_normalized.csv", "spectra.csv", "analysis_receipt.json")}
+            replay = analyze_detector_events(DetectorAnalysisRequest(request))
+            self.assertEqual(replay, receipt)
+            self.assertEqual(before, {name: (output / name).read_bytes() for name in before})
+            self.assertEqual(events.read_bytes(), original_events)
+            self.assertEqual(request.read_bytes(), original_request)
+
+
+    def test_lightweight_request_import_does_not_load_plotting_or_scientific_defaults(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            completed = subprocess.run([sys.executable, "-I", "-B", "-c",
+                "import sys;from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest;"
+                "assert 'msplatform.compute.oa_peak_analysis' not in sys.modules;"
+                "assert 'matplotlib' not in sys.modules"], cwd=Path(temporary),
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_retired_detector_analysis_cli_is_absent(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_tof_design.comsol_detector_events"))
+        from msplatform.workflows.oa_tof_design import single_reflection_analysis
+        self.assertFalse(hasattr(single_reflection_analysis, "analyze_single"))
 
     def test_rejects_non_python_metric_owner(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -91,4 +116,4 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
                 "aggregate_metrics_owner": "matlab",
             }), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "delegate metrics to Python"):
-                analyze_request(request)
+                analyze_detector_events(DetectorAnalysisRequest(request))

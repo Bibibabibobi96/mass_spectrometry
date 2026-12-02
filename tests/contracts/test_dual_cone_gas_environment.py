@@ -53,7 +53,7 @@ class DualConeEnvironmentTests(unittest.TestCase):
             project_dual_cone_transport_science(transport, forged)
 
     def test_comsol_request_binds_environment_and_material_versions(self):
-        from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+        from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
 
         request = resolve_gas_flow_request(*(CONFIG / name for name in (
             "baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")))

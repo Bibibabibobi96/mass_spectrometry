@@ -71,7 +71,7 @@ def _component_views(operation: str, arguments: Mapping[str, Any], validated: An
         return [{"component_id": validated["project_id"], "project_id": validated["project_id"],
                  "variant_id": None, "model_id": validated["model_id"],
                  "identity_source": "actual_validated_gas_flow_request",
-                 "implementation": "msplatform.adapters.comsol.gas_flow.resolve_gas_flow_request"}]
+                 "implementation": "msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request"}]
     return []
 
 
@@ -178,7 +178,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["unsolved_collision_counting_model_not_heavy_ion_source_or_scientific_qualification"]
     elif operation == "solve_axisymmetric_gas_flow":
-        from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+        from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
         validator, scope = resolve_gas_flow_request, "validated_gas_flow_inputs_not_solved"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_CFD_and_MATLAB"]
         result["limitations"] = ["prototype_axisymmetric_empty_enclosure_gas_flow_not_ion_transport_or_scientific_qualification"]

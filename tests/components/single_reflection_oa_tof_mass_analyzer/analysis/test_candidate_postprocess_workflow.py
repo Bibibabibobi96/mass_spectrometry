@@ -272,6 +272,14 @@ class CandidatePostprocessTests(unittest.TestCase):
             self.assertEqual(result["native_launch_count"],0)
             self.assertFalse(result["parent_model_saved"])
             self.assertTrue(Path(result["analysis_receipt"]).is_file())
+            receipt = load_json(Path(result["analysis_receipt"]))
+            metrics = load_json(Path(receipt["metrics"]["path"]))
+            identifier = "src/msplatform/components/single_reflection_oa_tof/config/analysis_contract.json"
+            frozen_contract = next(row for row in frozen["sources"] if row["source_id"] == identifier)
+            self.assertEqual(Path(metrics["runtime"]["analysis_contract"]), Path(frozen["code_root"]) / identifier)
+            self.assertEqual(metrics["runtime"]["analysis_contract_sha256"], frozen_contract["sha256"])
+            self.assertIn("src/msplatform/compute/oa_peak_analysis.py", {row["source_id"] for row in frozen["sources"]})
+            self.assertNotIn("src/msplatform/workflows/oa_tof_design/comsol_detector_events.py", {row["source_id"] for row in frozen["sources"]})
             self.assertEqual(before,{str(path.relative_to(parent)):path.read_bytes() for path in parent.rglob("*") if path.is_file()})
 
 

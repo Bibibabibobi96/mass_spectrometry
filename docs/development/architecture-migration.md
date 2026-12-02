@@ -143,6 +143,12 @@ MR 理想 L1 模型归 `components/multi_reflection_tof/mirror_l1.py`，算法 2
 
 候选步的纯接受决策另归 MR `workpoint_controller_state.assess_candidate_prediction`。现有工作流验证来源后投影残差并调用该函数，保持改善门槛、拓扑例外、恢复首步判定和 S 阶段限制。原 checkpoint、已耗预算、锚点、Jacobian 和子步骤登记不变。46 项定向通过，涵盖恢复、拒绝及来源/身份反例；未运行 native。preclosure 和剩余决策编排仍在工作流。
 
+双锥轴对称气场的新公共入口为 `calculate(GasFlowRequest(...), context=..., artifact_store=...)` 和已安装 `msplatform gas-flow`。五份输入由组件唯一 resolver 校验，能力查询和技术求解共用。原发布引用、显式旧 solved model 重导出及完整冻结 profile 仍可读取；旧 COMSOL 模块 CLI 已删。计算仍使用同一高马赫数 approximation、原有压力 continuation 和 Store，工具许可未运行。三个气场/工程模块中 20 个方法通过（104.370 s），同命令另有 1 个 loader 错误，已用正确 compiler 方法复验（0.052 s）。独立准入 12 项（12.231 s）、最终 CLI 3 项（1.054 s）通过，含 实际 owner 惰性发布、失败导出的可信源和重导出；逐项记录见仓库外 `gas-flow-d3-evidence.json`。新 CLI 与 API 使用同一计算，未引入另一个 runner。
+
+OA COMSOL detector 的冻结子进程改调 `calculate(DetectorAnalysisRequest(...))`，旧 `comsol_detector_events.py` 和它的 CLI 删除。单文件文件/图形接线归 `compute.oa_peak_analysis`，分析定义和结果读写、候选父 Store 各沿用真实 owner。历史精确源与当前两文件/共享调用源分开校验，混用、缺件及重复拒绝；历史原代码只作为惰性 2330 B 用例输入，当前运行不导入。19 个唯一方法通过，含真实冻结子进程、独立候选后处理、精确配置哈希、历史冷读、峰协议和输入/产物字节复算；最终五项（19.409 s），轻量类型导入子进程（0.127 s）。无 solver 启动，OA Candidate 总控及另有实质能力的原生阶段仍有当前使用者。
+
+两份新入口的真实 Changed PlanOnly 都选到原实际 owner 和普通安装探针一次。OA 初次仅选到局部模块规则，补完整 owner 的实际依赖后复验通过。隔离暂存树 `93c97fa80b1b400df6e3899cd1cb7efdf727a7b8` 的全科学边界 16 项（14.671 s）通过。双锥能力/明确参数与三条真实 detector 观测调用的安装探针片段已在源码环境执行通过（3.306 s 外层）。双发行和商业实测继续留待同码验收。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

@@ -279,7 +279,7 @@ class IndependentStageTests(unittest.TestCase):
             reference, _ = fields_fixture(root / "field")
             gas = root / "gas"
             gas.mkdir()
-            from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+            from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
             source_request = resolve_gas_flow_request(*(CONFIG / name for name in (
                 "baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")))
             science = gas / "science_resolved.json"

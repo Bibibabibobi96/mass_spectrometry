@@ -22,8 +22,8 @@ MATLAB 源码中没有隐藏入口压力、出口压力、温度、分子直径�
 生命周期统一见[仓库操作指南](../../../../../docs/OPERATIONS.md)。以下命令在仓库根的 PowerShell Core 中
 执行，先将 `<run_id>` 替换为预登记的新运行身份：
 
-The production operation is installed as `msplatform.backends.comsol.solve_axisymmetric_gas_flow`.
-It accepts four explicit scientific paths and an `ExecutionContext` from `execution.load_environment`.
+Submit the installed `GasFlowRequest` with `msplatform.compute.api.calculate`.
+It names five explicit scientific inputs. Supply deployment separately as an `ExecutionContext`.
 The two MATLAB functions live only in `msplatform/adapters/comsol/matlab`; neither reads a project root
 or `DUAL_CONE_*` environment variables. Physical equations, High Mach interface, paired continuation,
 terminal pressure/stabilization, lower-limit rejection and mass-balance checks retain their existing meaning.
@@ -31,17 +31,19 @@ terminal pressure/stabilization, lower-limit rejection and mass-balance checks r
 ```python
 from pathlib import Path
 from msplatform.execution import load_environment
-from msplatform.backends.comsol import solve_axisymmetric_gas_flow
+from msplatform.compute.api import calculate
+from msplatform.compute.gas_flow import GasFlowRequest
 from msplatform.storage import ArtifactStore
 
 context = load_environment(Path("deployment/machine.json").absolute(),
                            workspace=Path("study").absolute(), profile="local")
 store = ArtifactStore(Path("study/store").absolute())
-field = solve_axisymmetric_gas_flow(
+request = GasFlowRequest(
     Path("inputs/baseline.json").absolute(), Path("inputs/resolved_geometry.json").absolute(),
     Path("inputs/gas_flow_science.json").absolute(), Path("inputs/comsol_solver_numerics.json").absolute(),
-    Path("inputs/gas_environment.json").absolute(), context=context, artifact_store=store,
+    Path("inputs/gas_environment.json").absolute(),
 )
+field = calculate(request, context=context, artifact_store=store)
 print(field.reference)
 ```
 
@@ -51,8 +53,7 @@ zero automatic retries and a retention class allowing `solver_native_binary`. Ma
 repository-local Python is searched. Initial native budgets need an explicit assessment; software fixtures
 are not resource measurements.
 
-The installed CLI is `python -I -m msplatform.backends.comsol.gas_flow`; use `--help` for its explicit
-scientific/deployment arguments. The registered research profile still transports `RunId` and its five
+Run `python -I -m msplatform gas-flow --help` for the installed CLI's scientific and deployment arguments. The registered research profile still transports `RunId` and its five
 frozen scientific definitions. It now requires `deployment_path`, `workspace` and `engineering_profile`
 bindings through the existing execution compiler. Its PowerShell file only invokes the installed CLI;
 it no longer creates another run owner, capacity session or launcher. The API requires an explicit

@@ -1,5 +1,6 @@
 """Gas-only request and inert native-wiring checks; no COMSOL execution."""
 
+from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ def input_paths():
 
 
 def write_reader_sources(root):
-    request = gas_flow.resolve_gas_flow_request(*input_paths())
+    request = gas_flow_request.resolve_gas_flow_request(*input_paths())
     inputs = {}
     for key, name in (
         ("gas_flow_science", "gas_flow_science.json"),
@@ -43,7 +44,7 @@ def write_reader_sources(root):
 
 class GasFlowTests(unittest.TestCase):
     def test_request_uses_only_explicit_gas_contracts_and_original_freshness(self):
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         self.assertEqual(request["claim_scope"], "prototype_axisymmetric_empty_enclosure_gas_flow")
         self.assertEqual(set(request["inputs"]), {"baseline", "geometry", "science", "numerics", "environment",
                                                   "species_data", "constants_data", "transport_data"})
@@ -51,10 +52,10 @@ class GasFlowTests(unittest.TestCase):
             changed = Path(directory) / "geometry.json"
             changed.write_bytes(input_paths()[1].read_bytes() + b" ")
             with self.assertRaisesRegex(ValueError, "stale"):
-                gas_flow.resolve_gas_flow_request(input_paths()[0], changed, *input_paths()[2:])
+                gas_flow_request.resolve_gas_flow_request(input_paths()[0], changed, *input_paths()[2:])
 
     def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation(self):
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=())
             session.expected_operation_ids = ("solve_gas_flow",)
@@ -120,7 +121,7 @@ class GasModelResumeTests(unittest.TestCase):
     def test_failed_export_model_requires_positive_writer_and_source_identity(self):
         from msplatform.adapters.comsol.gas_flow import read_gas_model
 
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         for scenario in (
             "valid_failed_export",
             "missing_model_membership",
@@ -325,7 +326,7 @@ class GasFlowCapabilityTests(unittest.TestCase):
         arguments = dict(zip(("baseline_path", "geometry_path", "science_path", "numerics_path", "environment_path"), paths))
         result = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(result["contract_status"], "accepted")
-        self.assertEqual(result["validator"], "msplatform.adapters.comsol.gas_flow.resolve_gas_flow_request")
+        self.assertEqual(result["validator"], "msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request")
         self.assertEqual(result["native_qualification"], "not_granted")
         arguments["science_path"] = paths[0].parent / "does-not-exist.json"
         rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
@@ -513,7 +514,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                     reference = dict(
                         manifest=file_record(location, "required_evidence"), model=model, completion=completion
                     )
-                    request = gas_flow.resolve_gas_flow_request(*paths)
+                    request = gas_flow_request.resolve_gas_flow_request(*paths)
                     accepted = read_gas_model(reference, request["inputs"])
                     self.assertEqual(accepted["model"], model)
                     self.assertFalse(list(location.parent.glob("comsol/*.csv")))

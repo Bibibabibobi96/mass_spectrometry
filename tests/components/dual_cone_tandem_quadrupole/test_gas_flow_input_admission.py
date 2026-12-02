@@ -8,7 +8,8 @@ import sys
 import sysconfig
 import tempfile
 import unittest
-from msplatform.adapters.comsol.gas_flow import compiled_gas_flow_paths, resolve_gas_flow_request
+from msplatform.compute.gas_flow import compiled_gas_flow_paths
+from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
 from msplatform.io.manifest_records import file_record
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
 
@@ -56,11 +57,11 @@ class GasFlowInputAdmissionTests(unittest.TestCase):
                 if scenario == "stale":
                     paths[1].write_bytes(paths[1].read_bytes() + b" ")
                 if scenario == "source_changed":
-                    poison = root / "active_source/msplatform/backends/comsol"
+                    poison = root / "active_source/msplatform/components/dual_cone_tandem_quadrupole"
                     poison.mkdir(parents=True)
-                    (poison / "gas_flow.py").write_text("raise RuntimeError('ACTIVE_REPO_FALLBACK')", encoding="utf-8")
+                    (poison / "gas_flow_request.py").write_text("raise RuntimeError('ACTIVE_REPO_FALLBACK')", encoding="utf-8")
                 code = """
-from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
 import numpy
 request=resolve_gas_flow_request(*map(pathlib.Path,sys.argv[3:8]))
 assert set(request['inputs'])=={'baseline','geometry','science','numerics','environment','species_data','constants_data','transport_data'}

@@ -591,7 +591,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 analysis_contract=PROJECT_ROOT/"config/analysis_contract.json")
             before = candidate_comsol_source_phases(closure)
             analysis_ids = {row["source_id"] for row in before["analysis"]["sources"]}
-            self.assertIn("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py", analysis_ids)
+            self.assertIn("src/msplatform/compute/oa_peak_analysis.py", analysis_ids)
+            self.assertNotIn("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py", analysis_ids)
             self.assertIn("src/msplatform/compute/oa_detector_analysis.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/reference_analysis_core.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/analyze_comsol_detector_events.py", analysis_ids)
@@ -608,6 +609,45 @@ print('FROZEN_ION_CONSUMER_PASS')
             for phase in ("native", "export", "sync"):
                 self.assertEqual(before[phase], after[phase])
 
+
+    def test_detector_calculation_phase_requires_one_bound_current_or_historical_producer(self):
+        from msplatform.workflows.oa_candidate.candidate_source_closure import candidate_comsol_source_phases
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            closure = freeze_candidate_source_closure(root/"code", root/"artifacts", science_root=REPO_ROOT,
+                resolved_contract=PROJECT_ROOT/"config/resolved_geometry.json",
+                analysis_contract=PROJECT_ROOT/"config/analysis_contract.json")
+            original = candidate_comsol_source_phases(closure)
+            sources = closure["sources"]
+            current = "src/msplatform/compute/oa_detector_analysis.py"
+            helper = "src/msplatform/compute/oa_peak_analysis.py"
+            old = "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py"
+            record = next(row for row in sources if row["source_id"] == current)
+            closure["sources"] = [*sources, dict(record)]
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                candidate_comsol_source_phases(closure)
+            closure["sources"] = [row for row in sources if row["source_id"] != helper]
+            with self.assertRaisesRegex(ValueError, "complete current calculation"):
+                candidate_comsol_source_phases(closure)
+            closure["sources"] = sources
+            old_path = Path(closure["code_root"]) / old
+            witness = Path(__file__).with_name("test_support") / "legacy_comsol_detector_events_source.txt"
+            old_path.write_bytes(witness.read_bytes())
+            old_record = dict(source_id=old, path=str(old_path), bytes=old_path.stat().st_size, sha256=sha256(old_path))
+            closure["sources"] = [*sources, old_record]
+            with self.assertRaisesRegex(ValueError, "both historical and current detector producers"):
+                candidate_comsol_source_phases(closure)
+            closure["sources"] = [row for row in sources if row["source_id"] not in (current, helper)] + [old_record]
+            for name in (current, helper):
+                (Path(closure["code_root"]) / name).unlink()
+            historical = candidate_comsol_source_phases(closure)
+            declared = {row["source_id"]: row for row in historical["analysis"]["sources"]}
+            self.assertEqual(declared[old], {key: old_record[key] for key in ("source_id", "bytes", "sha256")})
+            self.assertNotIn(current, declared)
+            self.assertNotIn(helper, declared)
+            for phase in ("native", "export", "sync"):
+                self.assertEqual(original[phase], historical[phase])
+            self.assertEqual(old_path.read_bytes(), witness.read_bytes())
 
     def test_comsol_mesh_phase_selects_frozen_historical_or_current_identity(self):
         from msplatform.workflows.oa_candidate import candidate_source_closure as source

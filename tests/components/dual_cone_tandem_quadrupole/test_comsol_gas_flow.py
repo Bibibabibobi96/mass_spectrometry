@@ -1,5 +1,6 @@
 """Gas-only request and inert native-wiring checks; no COMSOL execution."""
 
+from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 import json
 import os
 from pathlib import Path
@@ -26,17 +27,17 @@ def input_paths():
 
 class GasFlowTests(unittest.TestCase):
     def test_request_uses_only_explicit_gas_contracts_and_original_freshness(self):
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         self.assertEqual(request["claim_scope"], "prototype_axisymmetric_empty_enclosure_gas_flow")
         self.assertEqual(set(request["inputs"]), {"baseline", "geometry", "science", "numerics", "environment", "species_data", "constants_data", "transport_data"})
         with tempfile.TemporaryDirectory() as directory:
             changed = Path(directory) / "geometry.json"
             changed.write_bytes(input_paths()[1].read_bytes() + b" ")
             with self.assertRaisesRegex(ValueError, "stale"):
-                gas_flow.resolve_gas_flow_request(input_paths()[0], changed, *input_paths()[2:])
+                gas_flow_request.resolve_gas_flow_request(input_paths()[0], changed, *input_paths()[2:])
 
     def test_actual_action_uses_frozen_launcher_explicit_paths_and_gas_validation(self):
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=())
             session.expected_operation_ids = ("solve_gas_flow",)
@@ -106,7 +107,7 @@ class GasFlowTests(unittest.TestCase):
             environment = root / "environment.json"
             original = input_paths()[4].read_bytes()
             environment.write_bytes(original)
-            request = gas_flow.resolve_gas_flow_request(*input_paths()[:4], environment)
+            request = gas_flow_request.resolve_gas_flow_request(*input_paths()[:4], environment)
             environment.write_bytes(environment.read_bytes() + b" ")
             run = root / "run"
             run.mkdir()
@@ -133,7 +134,7 @@ class GasModelResumeTests(unittest.TestCase):
     def test_failed_export_model_requires_positive_writer_and_source_identity(self):
         from msplatform.adapters.comsol.gas_flow import read_gas_model
 
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         for scenario in (
             "valid_failed_export",
             "missing_model_membership",
@@ -358,34 +359,71 @@ class GasFlowCapabilityTests(unittest.TestCase):
         arguments = dict(zip(("baseline_path", "geometry_path", "science_path", "numerics_path", "environment_path"), paths))
         result = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(result["contract_status"], "accepted")
-        self.assertEqual(result["validator"], "msplatform.adapters.comsol.gas_flow.resolve_gas_flow_request")
+        self.assertEqual(result["validator"], "msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request")
         self.assertEqual(result["native_qualification"], "not_granted")
         arguments["science_path"] = paths[0].parent / "does-not-exist.json"
         rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(rejected["contract_status"], "rejected")
 
-    def test_existing_cli_uses_workspace_store(self):
-        import sys
+    def test_root_cli_uses_explicit_or_compiled_paths_and_workspace_store(self):
+        from msplatform import cli
         from types import SimpleNamespace
 
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            captured = {}
+        for compiled in (False, True):
+            with self.subTest(compiled=compiled), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                frozen = root / 'selected inputs'
+                frozen.mkdir()
+                paths = []
+                records = []
+                names = ('geometry_baseline', 'resolved_geometry', 'gas_flow_science',
+                         'comsol_solver_numerics', 'gas_environment')
+                for name, original in zip(names, input_paths(), strict=True):
+                    target = frozen / original.name
+                    target.write_bytes(original.read_bytes())
+                    paths.append(target)
+                    records.append(dict(file_record(target), name=name, relative_path=target.name))
+                captured = {}
 
-            def publish(*args, **kwargs):
-                captured.update(kwargs)
-                return SimpleNamespace(reference={})
+                def publish(*args, **kwargs):
+                    captured.update(paths=args, **kwargs)
+                    return SimpleNamespace(reference={})
 
-            arguments = ["gas-flow"]
-            arguments += [item for name in ("baseline", "geometry", "science", "numerics", "environment")
-                          for item in ("--" + name, str(root / (name + ".json")))]
-            arguments += ["--deployment", str(root / "machine.json"), "--workspace", str(root / "study"),
-                          "--engineering-profile", "local"]
-            with patch("msplatform.execution.context.load_environment", return_value=SimpleNamespace()), \
-                 patch.object(gas_flow, "solve_axisymmetric_gas_flow", side_effect=publish), \
-                 patch.object(sys, "argv", arguments):
-                self.assertEqual(gas_flow.main(), 0)
-            self.assertEqual(captured["artifact_store"].root, (root / "study/store").resolve())
+                arguments = ['gas-flow']
+                if compiled:
+                    bundle = root / 'compiled inputs.json'
+                    bundle.write_text(json.dumps(dict(role='compiled_execution_inputs',
+                        project_id=gas_flow.PROJECT, root=str(frozen), files=records)), encoding='utf8')
+                    arguments += ['--compiled-inputs', str(bundle)]
+                else:
+                    arguments += [item for name, path in zip(
+                        ('baseline', 'geometry', 'science', 'numerics', 'environment'), paths, strict=True)
+                        for item in ('--' + name, str(path))]
+                arguments += ['--deployment', str(root / 'machine.json'), '--workspace', str(root / 'study'),
+                              '--engineering-profile', 'local']
+                with patch('msplatform.execution.context.load_environment', return_value=SimpleNamespace()), \
+                     patch.object(gas_flow, 'solve_axisymmetric_gas_flow', side_effect=publish), \
+                     patch('builtins.print'):
+                    self.assertEqual(cli.main(arguments), 0)
+                self.assertEqual(captured['paths'], tuple(paths))
+                self.assertEqual(captured['artifact_store'].root, (root / 'study/store').resolve())
+        self.assertFalse(hasattr(gas_flow, 'main'))
+        self.assertFalse(hasattr(gas_flow, 'compiled_gas_flow_paths'))
+        self.assertFalse(hasattr(gas_flow, 'resolve_gas_flow_request'))
+
+    def test_root_cli_rejects_mixed_or_incomplete_science_before_deployment(self):
+        from msplatform import cli
+        from contextlib import redirect_stderr
+        import io
+
+        deployment = ['--deployment', 'machine.json', '--workspace', 'study', '--engineering-profile', 'local']
+        for science in (['--baseline', 'baseline.json'],
+                        ['--compiled-inputs', 'compiled.json', '--environment', 'environment.json']):
+            with self.subTest(science=science), patch('msplatform.execution.context.load_environment') as load:
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                    cli.main(['gas-flow', *science, *deployment])
+                self.assertEqual(failure.exception.code, 2)
+                load.assert_not_called()
 
 
 class GasFlowOwnerTests(unittest.TestCase):
@@ -398,6 +436,11 @@ class GasFlowOwnerTests(unittest.TestCase):
         from msplatform.execution.processes import ProcessExecutionError
         from msplatform.adapters.comsol.gas_flow import read_gas_model
         from tests.contracts import test_execution_runtime as runtime
+        from msplatform.compute.api import calculate
+        from msplatform.compute.gas_flow import GasFlowRequest
+        from msplatform import cli
+        from contextlib import redirect_stdout
+        import io
 
         for failure, author_change in ((False, False), (True, False), (False, True)):
             with self.subTest(failure=failure, author_change=author_change), tempfile.TemporaryDirectory() as directory:
@@ -540,9 +583,21 @@ class GasFlowOwnerTests(unittest.TestCase):
                 ):
                     if failure:
                         with self.assertRaisesRegex(ProcessExecutionError, "inert export failed after MPH save"):
-                            gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+                            calculate(GasFlowRequest(*paths), context=context, artifact_store=store)
                     else:
-                        product = gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, artifact_store=store)
+                        if author_change:
+                            product = calculate(GasFlowRequest(*paths), context=context, artifact_store=store)
+                        else:
+                            arguments = ['gas-flow'] + [item
+                                for name, path in zip(('baseline', 'geometry', 'science', 'numerics', 'environment'), paths)
+                                for item in ('--' + name, str(path))]
+                            arguments += ['--deployment', str(root / 'deployment.json'), '--workspace', str(root),
+                                          '--engineering-profile', 'inert']
+                            output = io.StringIO()
+                            with patch('msplatform.execution.context.load_environment', return_value=context), redirect_stdout(output):
+                                self.assertEqual(cli.main(arguments), 0)
+                            from msplatform.results.gas_field import read_gas_field
+                            product = read_gas_field(json.loads(output.getvalue())).artifact
                         self.assertEqual(product.kind, "gas_field")
                         self.assertNotIn("model", product.data_locations)
                         self.assertEqual(product.metadata["scientific_qualification"], "not_granted")
@@ -578,7 +633,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                     reference = dict(
                         manifest=file_record(location, "required_evidence"), model=model, completion=completion
                     )
-                    request = gas_flow.resolve_gas_flow_request(*paths)
+                    request = gas_flow_request.resolve_gas_flow_request(*paths)
                     accepted = read_gas_model(reference, request["inputs"])
                     self.assertEqual(accepted["model"], model)
                     self.assertFalse(list(location.parent.glob("comsol/*.csv")))
@@ -587,7 +642,7 @@ class GasFlowOwnerTests(unittest.TestCase):
                     with (
                         patch("msplatform.execution.run_session.run_observed_process", side_effect=store_observed),
                     ):
-                        reexported = gas_flow.solve_axisymmetric_gas_flow(*paths, context=context, resume=reference, artifact_store=store)
+                        reexported = calculate(GasFlowRequest(*paths), context=context, resume=reference, artifact_store=store)
                     self.assertEqual(reexported.kind, "gas_field")
                     self.assertTrue(reexported.metadata["resumed"])
                     self.assertEqual(Path(model["path"]).read_bytes(), original_model)

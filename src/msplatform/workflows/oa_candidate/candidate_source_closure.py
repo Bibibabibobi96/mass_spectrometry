@@ -107,7 +107,7 @@ RELATIVE_PATHS = (
     "src/msplatform/adapters/comsol/matlab/run_candidate_cad_sync.m",
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
     "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
-    "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
+    "src/msplatform/compute/oa_detector_analysis.py",
     "src/msplatform/workflows/oa_tof_design/particle_source.py",
     "src/msplatform/analysis/particle_state_comparison.py",
     "src/msplatform/analysis/detector_census.py",
@@ -466,6 +466,8 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     """
     prefix = "projects/single_reflection_oa_tof_mass_analyzer/"
     sources = {item["source_id"]: item for item in closure["sources"]}
+    if len(sources) != len(closure["sources"]):
+        raise ValueError("COMSOL phase declares duplicate frozen source identities")
     matlab_prefix = "src/msplatform/adapters/comsol/matlab/"
     workflow_prefix = "src/msplatform/workflows/oa_candidate/"
     component_prefix = "src/msplatform/components/single_reflection_oa_tof/"
@@ -512,9 +514,21 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     analysis_names += tuple(name for name in sources if (
         name == "src/msplatform/__init__.py"
         or name.startswith(("src/msplatform/analysis/", "src/msplatform/io/"))))
-    analysis_names += tuple(name for name in sources if name in {
-        "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
-        "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py"})
+    current_analysis = ("src/msplatform/compute/oa_peak_analysis.py",
+        "src/msplatform/compute/oa_detector_analysis.py",
+        "src/msplatform/compute/__init__.py", "src/msplatform/compute/api.py")
+    previous_analysis = ("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
+        "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py")
+    if any(name in sources for name in current_analysis[:2]):
+        if set(current_analysis) - sources.keys():
+            raise ValueError("COMSOL analysis phase lacks its complete current calculation sources")
+        if previous_analysis[1] in sources:
+            raise ValueError("COMSOL analysis phase declares both historical and current detector producers")
+        analysis_names += current_analysis
+    else:
+        # Inspect only the original records; never insert current code into a
+        # historical closure or execute its former analyzer to backfill output.
+        analysis_names += tuple(name for name in previous_analysis if name in sources)
     # Preserve the actual selected package and reader records without backfilling old closures.
     analysis_names += tuple(name for name in sources if name in (
         "src/msplatform/results/__init__.py", "src/msplatform/results/single_reflection_particle_table.py",

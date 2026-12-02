@@ -1682,6 +1682,47 @@ wehnelt_parser_args = ['wehnelt-build-only']
 for flag in ('compiled-inputs', 'execution-environment', 'environment-profile', 'workspace', 'artifact-root'):
     wehnelt_parser_args.extend(['--'+flag, 'explicit-fixture'])
 assert installed_cli._build_parser().parse_args(wehnelt_parser_args).command == 'wehnelt-build-only'
+# Gas preflight uses the same component inputs as the direct calculation; no solver runs here.
+from msplatform.capabilities import capabilities as installed_capabilities
+from msplatform.components import dual_cone_tandem_quadrupole as installed_cone
+from msplatform.compute.api import calculate as installed_calculate
+from msplatform.compute.gas_flow import GasFlowRequest
+from msplatform.adapters.comsol import gas_flow as gas_adapter
+gas_configs = pathlib.Path(installed_cone.__file__).resolve().parent / 'config'
+gas_keys = ('baseline_path','geometry_path','science_path','numerics_path','environment_path')
+gas_members = ('baseline.json','resolved_geometry.json','gas_flow_science.json','comsol_solver_numerics.json','gas_environment.json')
+gas_args = dict(zip(gas_keys, (gas_configs / name for name in gas_members), strict=True))
+gas_request = GasFlowRequest(**gas_args)
+gas_preflight = installed_capabilities(dict(schema_version=1, operation='solve_axisymmetric_gas_flow', arguments=gas_args))
+assert gas_preflight['contract_status'] == 'accepted' and gas_preflight['native_qualification'] == 'not_granted'
+assert gas_preflight['validator'] == 'msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request'
+assert not hasattr(gas_adapter, 'main') and not hasattr(gas_adapter, 'compiled_gas_flow_paths')
+gas_parser_args = ['gas-flow','--compiled-inputs','manifest.json','--deployment','deployment.json',
+                   '--workspace','study','--engineering-profile','local']
+assert installed_cli._build_parser().parse_args(gas_parser_args).command == 'gas-flow'
+
+# Process a small pre-recorded detector cohort with the published calculation API.
+from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest
+assert importlib.util.find_spec('msplatform.workflows.oa_tof_design.comsol_detector_events') is None
+detector_input = root / ('d-detector-input-' + sys.argv[2])
+detector_input.mkdir()
+detector_events = detector_input / 'events.csv'
+detector_payload = ('Ion,TofUs,XMm,YMm,Hit,Status,Event,DetectorRadiusMm,X0Mm,Y0Mm,Z0Mm\n'
+                    '1,71.0000,0,0,true,detector_hit,crossing,0,0,0,-1\n'
+                    '2,71.0001,0,0,true,detector_hit,crossing,0,0,0,0\n'
+                    '3,71.0002,0,0,true,detector_hit,crossing,0,0,0,1\n')
+detector_events.write_text(detector_payload, encoding='utf-8')
+detector_request = detector_input / 'request.json'
+detector_output = detector_input / 'result'
+detector_request.write_text(json.dumps(dict(schema_version=1, role='oatof_comsol_detector_events_analysis_request',
+    solver='COMSOL', label='installed detector evidence', nominal_mass_Da=524.0, raw_events_csv=str(detector_events),
+    analysis_output_dir=str(detector_output), event_extraction='solver_native_detector_crossing_or_freeze',
+    aggregate_metrics_owner='python_reference_analysis')), encoding='utf-8')
+detector_receipt = installed_calculate(DetectorAnalysisRequest(detector_request))
+detector_metrics = json.loads((detector_output / 'metrics.json').read_text(encoding='utf-8'))
+assert detector_receipt['status'] == 'PASS' and detector_metrics['metrics']['particles'] == 3
+assert detector_receipt['raw_events']['sha256'] == hashlib.sha256(detector_events.read_bytes()).hexdigest().upper()
+assert detector_events.read_text(encoding='utf-8') == detector_payload
 from msplatform.adapters.comsol.resources import native_resource_directory, native_resource_path, native_resource_text
 import msplatform.backends.comsol as comsol_backend
 import msplatform.adapters.comsol as comsol_adapter

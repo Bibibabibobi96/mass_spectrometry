@@ -24,13 +24,8 @@ from msplatform.analysis.peak_metrics import (
     compute_paired_tof_delta_source_metrics,
     compute_source_mapping_metrics,
 )
-from msplatform.workflows.oa_tof_design.single_reflection_analysis import (
-    DEFAULT_DETECTOR_CENTER_X_MM,
-    analyze_comparison,
-    analyze_single,
-    audit_simion_recording,
-    read_particle_table,
-)
+from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison, audit_simion_recording
+from msplatform.compute.oa_peak_analysis import DEFAULT_DETECTOR_CENTER_X_MM, analyze_single, read_particle_table
 from msplatform.results.historical_mass_spectrum import (
     _normalized_simion_rows as canonical_simion_rows,
     load_mode, read_mass_spectrum_inputs,

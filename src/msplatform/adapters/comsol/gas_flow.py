@@ -9,30 +9,16 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Mapping
 from uuid import uuid4
-from importlib.resources import files
-from msplatform.components.dual_cone_tandem_quadrupole.geometry import (
-    validate_baseline,
-    resolve_geometry,
-    serialized,
-)
-from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import (
-    _load_json,
-    SCIENCE_ROLE,
-    NUMERICS_ROLE,
-    validate_gas_field,
-)
-from msplatform.components.dual_cone_tandem_quadrupole.gas_environment import (
-    project_dual_cone_flow_science, resolve_dual_cone_conditions,
-)
+from msplatform.components.dual_cone_tandem_quadrupole.gas_field_validation import validate_gas_field
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, require_completed_terminal_publication, verify_record
-from msplatform.contracts.particle_physics import REFERENCE_DATASET_SHA256
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.results.gas_field import read_gas_field
+from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 from .native_execution import (
     declare_runtime_files,
     freeze_native_sources,
@@ -42,65 +28,6 @@ from .native_execution import (
 
 PROJECT = "dual_cone_tandem_quadrupole"
 RESOURCES = ("build_and_solve_axisymmetric_gas_flow.m", "run_axisymmetric_gas_flow.m", "comsolstartup.m")
-
-
-def resolve_gas_flow_request(
-    baseline_path: Path, geometry_path: Path, science_path: Path, numerics_path: Path, environment_path: Path
-) -> dict[str, Any]:
-    """Bind explicit contracts; preserve the original exact geometry freshness check."""
-    data_root = files("msplatform").joinpath("physics/data")
-    paths = dict(baseline=baseline_path, geometry=geometry_path, science=science_path, numerics=numerics_path,
-                 environment=environment_path, species_data=Path(str(data_root.joinpath("nitrogen.json"))),
-                 constants_data=Path(str(data_root.joinpath("reference.json"))),
-                 transport_data=Path(str(data_root.joinpath("nitrogen_transport_300k.json"))))
-    if any(not Path(path).is_absolute() for path in paths.values()):
-        raise ValueError("Gas-flow inputs require explicit absolute paths")
-    snapshots = {name: Path(paths[name]).read_bytes() for name in ("baseline", "environment")}
-    records = {name: file_record(Path(path), "required_evidence") for name, path in paths.items() if name not in snapshots}
-    for name, data in snapshots.items():
-        records[name] = dict(path=str(Path(paths[name]).resolve()), exists=True, bytes=len(data),
-            sha256=hashlib.sha256(data).hexdigest().upper(), retention_role="required_evidence")
-    baseline = validate_baseline(json.loads(snapshots["baseline"].decode("utf-8-sig")))
-    expected = serialized(resolve_geometry(baseline))
-    if Path(geometry_path).read_text(encoding="utf-8-sig") != expected:
-        raise ValueError("Gas-flow resolved geometry is stale")
-    science = _load_json(Path(science_path), SCIENCE_ROLE)
-    if science["schema_version"] != 2:
-        raise ValueError("current gas-flow execution requires model-only science schema 2")
-    environment = json.loads(snapshots["environment"].decode("utf-8-sig"))
-    geometry = json.loads(Path(geometry_path).read_text(encoding="utf-8-sig"))
-    conditions = resolve_dual_cone_conditions(environment, geometry)
-    if records["species_data"]["sha256"].lower() != conditions["species_data"]["dataset_sha256"]:
-        raise ValueError("nitrogen dataset differs from the resolved environment")
-    if records["constants_data"]["sha256"].upper() != REFERENCE_DATASET_SHA256:
-        raise ValueError("reference constants dataset differs from the imported authority")
-    if records["transport_data"]["sha256"].lower() != conditions["transport_data"]["dataset_sha256"]:
-        raise ValueError("nitrogen transport dataset differs from the imported authority")
-    projected_science = project_dual_cone_flow_science(science, conditions)
-    numerics = _load_json(Path(numerics_path), NUMERICS_ROLE)
-    if science["model_id"] != numerics["model_id"] or science["physics"]["comsol_interface"] != "HighMachNumberFlow":
-        raise ValueError("Gas-flow model or HighMachNumberFlow interface differs")
-    names = numerics["artifact_names"]
-    if (
-        set(names) != {"model", "field_csv", "field_metadata"}
-        or any(
-            not isinstance(name, str) or Path(name).name != name or name in {"", ".", ".."} for name in names.values()
-        )
-        or len(set(names.values())) != 3
-    ):
-        raise ValueError("Gas-flow artifact names must be distinct filenames")
-    for name, record in records.items():
-        if name not in snapshots:
-            verify_record("gas-flow " + name, record)
-    return dict(
-        project_id=PROJECT,
-        model_id=science["model_id"],
-        claim_scope=science["claim_scope"],
-        inputs=records,
-        artifact_names=names,
-        projected_science=projected_science,
-        author_snapshots={name: base64.b64encode(data).decode("ascii") for name, data in snapshots.items()},
-    )
 
 
 def solve_axisymmetric_gas_flow(
@@ -121,7 +48,7 @@ def solve_axisymmetric_gas_flow(
     Resume requires exact manifest/model/writer-completion records, including failed-export producers;
     it does not invent a missing solver checkpoint.
     """
-    request = resolve_gas_flow_request(baseline_path, geometry_path, science_path, numerics_path, environment_path)
+    request = gas_flow_request.resolve_gas_flow_request(baseline_path, geometry_path, science_path, numerics_path, environment_path)
     for name in ("comsol_launcher", "matlab_root"):
         path = context.tools.get(name)
         if path is None or not (path.is_dir() if name == "matlab_root" else path.is_file()):
@@ -427,64 +354,3 @@ def read_gas_model(reference: Mapping[str, Any], expected_contracts: Mapping[str
             raise ValueError("Resume gas model lacks the current source contract: " + name)
     verify_record("gas resume model", model)
     return dict(model=model, manifest=manifest_record, completion=completion_record)
-
-
-def compiled_gas_flow_paths(path: Path) -> tuple[Path, Path, Path, Path, Path]:
-    """Consume the five actually frozen scientific members of a compiled profile."""
-    document = json.loads(path.read_text(encoding="utf-8-sig"))
-    if document.get("role") != "compiled_execution_inputs" or document.get("project_id") != PROJECT:
-        raise ValueError("Compiled gas-flow input identity differs")
-    root = Path(document["root"]).resolve(strict=True)
-    paths = []
-    for name in ("geometry_baseline", "resolved_geometry", "gas_flow_science", "comsol_solver_numerics", "gas_environment"):
-        members = [member for member in document["files"] if member["name"] == name]
-        if len(members) != 1:
-            raise ValueError("Compiled gas-flow input is missing or ambiguous: " + name)
-        member = members[0]
-        target = (root / member["relative_path"]).resolve(strict=True)
-        if not target.is_relative_to(root):
-            raise ValueError("Compiled gas-flow input escapes its frozen root")
-        verify_record(name, dict(path=str(target), exists=True, bytes=member["bytes"], sha256=member["sha256"]))
-        paths.append(target)
-    return tuple(paths)
-
-
-def main() -> int:
-    """Run from an ordinary installation with explicit science and deployment."""
-    import argparse
-    from msplatform.execution.context import load_environment
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiled-inputs", type=Path)
-    for name in ("baseline", "geometry", "science", "numerics", "environment"):
-        parser.add_argument("--" + name, type=Path)
-    parser.add_argument("--deployment", type=Path, required=True)
-    parser.add_argument("--workspace", type=Path, required=True)
-    parser.add_argument("--engineering-profile", required=True)
-    parser.add_argument("--run-id")
-    parser.add_argument("--resume-reference", type=Path)
-    args = parser.parse_args()
-    manual = (args.baseline, args.geometry, args.science, args.numerics, args.environment)
-    if args.compiled_inputs:
-        if any(value is not None for value in manual):
-            parser.error("compiled inputs cannot be combined with separate scientific paths")
-        paths = compiled_gas_flow_paths(args.compiled_inputs.absolute())
-    else:
-        if any(value is None for value in manual):
-            parser.error("provide compiled inputs or all five explicit scientific paths")
-        paths = tuple(value.absolute() for value in manual)
-    context = load_environment(
-        args.deployment.absolute(), workspace=args.workspace.absolute(), profile=args.engineering_profile
-    )
-    resume = (
-        None if args.resume_reference is None else json.loads(args.resume_reference.read_text(encoding="utf-8-sig"))
-    )
-    from msplatform.storage import ArtifactStore
-    store = ArtifactStore(args.workspace.absolute() / "store")
-    product = solve_axisymmetric_gas_flow(*paths, context=context, resume=resume, run_id=args.run_id, artifact_store=store)
-    print(json.dumps(product.reference))
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

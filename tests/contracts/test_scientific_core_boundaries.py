@@ -193,6 +193,17 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     len(parts) == 3 and source_module.endswith(".assembly_field_export")
                     or ".".join(parts[:4]) in temporary_backend_edges.get(source_module.rsplit(".", 1)[-1], set())):
                 return None
+        if source_module == "msplatform.compute.gas_flow" and target in {
+                "msplatform.adapters.comsol.gas_flow",
+                "msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow"}:
+            return None
+        if source_module == "msplatform.compute.oa_peak_analysis" and target in {
+                "msplatform.execution.context", "msplatform.execution.context.python_runtime_version"}:
+            return None
+        if source_module in {"msplatform.workflows.oa_tof_design.single_reflection_analysis",
+                             "msplatform.workflows.oa_tof_design.truncation_diagnostics"} and (
+                parts[:3] == ["msplatform", "compute", "oa_peak_analysis"] or target == "msplatform.compute"):
+            return None
         if source_module == "msplatform.compute.api" and target in {
                 "msplatform.workflows.native_tracing", "msplatform.workflows.native_tracing.NativeTraceRequest",
                 "msplatform.workflows.native_tracing.run_native_trace"}:

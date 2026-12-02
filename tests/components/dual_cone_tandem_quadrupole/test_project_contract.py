@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from msplatform.components.dual_cone_tandem_quadrupole import gas_flow_request
 import json
 import subprocess
 import sys
@@ -80,7 +81,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
             encoding="utf-8"
         )
         for token in (
-            "msplatform.adapters.comsol.gas_flow",
+            "-m msplatform gas-flow",
             "--compiled-inputs $ResolvedInputsPath",
             "--deployment $DeploymentPath",
             "--workspace $Workspace",
@@ -100,7 +101,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
         from msplatform.execution import owner
 
         self.assertIs(gas_flow.run_managed_stage, owner.run_managed_stage)
-        request = gas_flow.resolve_gas_flow_request(*input_paths())
+        request = gas_flow_request.resolve_gas_flow_request(*input_paths())
         self.assertEqual(set(request["inputs"]), {"baseline", "geometry", "science", "numerics", "environment", "species_data", "constants_data", "transport_data"})
         with patch.object(gas_flow, "run_managed_stage", side_effect=RuntimeError("actual owner boundary")) as boundary:
             from tests.contracts.test_execution_runtime import NormalOwnerTests

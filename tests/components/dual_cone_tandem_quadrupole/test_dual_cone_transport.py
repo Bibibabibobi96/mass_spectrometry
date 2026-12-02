@@ -242,7 +242,7 @@ class PublishedGasPreparationTests(unittest.TestCase):
             root = Path(temp)
             csv_path, metadata_path = _write_fixture(root)
             config = PROJECT / "config"
-            from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+            from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
 
             source_request = resolve_gas_flow_request(*(config / name for name in (
                 "baseline.json", "resolved_geometry.json", "gas_flow_science.json",

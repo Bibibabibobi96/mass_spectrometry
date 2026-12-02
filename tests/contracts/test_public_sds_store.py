@@ -16,7 +16,7 @@ from tests.contracts.test_support.dual_cone_native_recipe import CONFIG, write_d
 class PublicSdsStoreTests(unittest.TestCase):
     @patch.dict(os.environ, {"MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN": ""})
     def test_real_store_four_owner_stages_and_canonical_si(self):
-        from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
+        from msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request import resolve_gas_flow_request
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.recipes import load_recipe

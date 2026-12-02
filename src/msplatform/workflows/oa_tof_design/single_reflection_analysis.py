@@ -11,9 +11,7 @@ Analyze one CSV or GUI-exported XLSX::
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from msplatform.execution.context import python_runtime_version
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +21,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import scipy
 
 from msplatform.analysis.peak_metrics import (
-    AnalysisSettings,
     bootstrap_resolution_difference,
     compare_peak_shapes,
     compute_detector_metrics,
@@ -34,89 +30,8 @@ from msplatform.analysis.peak_metrics import (
     compute_paired_tof_delta_source_metrics,
     compute_source_mapping_metrics,
 )
-from msplatform.analysis.single_reflection_peak_analysis import analyze_peak_frame
-from msplatform.analysis.single_reflection_plotting import (
-    plot_single as _plot_single, plot_source_mapping as _plot_source_mapping,
-)
 from msplatform.io.file_identity import file_sha256
-from msplatform.results import single_reflection_particle_table as particle_table
-
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-PROJECT_DIR = REPO_ROOT / "components/single_reflection_oa_tof"
-ANALYSIS_DIR = PROJECT_DIR / "analysis"
-DEFAULT_CONTRACT = PROJECT_DIR / "config" / "analysis_contract.json"
-PHYSICAL_CONTRACT = PROJECT_DIR / "config" / "resolved_geometry.json"
-_physical_geometry = json.loads(PHYSICAL_CONTRACT.read_text(encoding="utf-8"))
-DEFAULT_DETECTOR_CENTER_X_MM = float(
-    _physical_geometry["coordinate_convention"]["detector_x"]
-)
-DEFAULT_DETECTOR_CENTER_Y_MM = 0.0
-
-
-def read_particle_table(
-    path: Path,
-    detector_center_x_mm: float = DEFAULT_DETECTOR_CENTER_X_MM,
-    detector_center_y_mm: float = DEFAULT_DETECTOR_CENTER_Y_MM,
-    column_overrides: dict[str, str] | None = None,
-    declared_event: str | None = None,
-) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Normalize supported COMSOL/SIMION CSV or GUI XLSX columns."""
-
-    return particle_table.read_particle_table(
-        path, detector_center_x_mm, detector_center_y_mm, column_overrides, declared_event,
-    )
-
-
-def load_contract(path: Path = DEFAULT_CONTRACT) -> tuple[dict[str, Any], AnalysisSettings]:
-    with path.open("r", encoding="utf-8") as stream:
-        contract = json.load(stream)
-    kde = contract["kde"]
-    settings = AnalysisSettings(
-        grid_points=int(kde["grid_points"]),
-        bandwidth_multiplier=float(kde["bandwidth_multiplier"]),
-        mode_threshold_fraction=float(kde["significant_mode_threshold_fraction"]),
-    )
-    return contract, settings
-
-
-def runtime_provenance(contract_path: Path) -> dict[str, Any]:
-    return {
-        "python_version": python_runtime_version(),
-        "python_executable": sys.executable,
-        "numpy_version": np.__version__,
-        "scipy_version": scipy.__version__,
-        "pandas_version": pd.__version__,
-        "matplotlib_version": matplotlib.__version__,
-        "analysis_contract": str(contract_path.resolve()),
-        "analysis_contract_sha256": file_sha256(contract_path),
-    }
-
-
-def _json_default(value: Any) -> Any:
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (np.floating,)):
-        return float(value)
-    if isinstance(value, Path):
-        return str(value)
-    raise TypeError(f"Cannot serialize {type(value)!r}")
-
-
-def write_json(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as stream:
-        json.dump(
-            value,
-            stream,
-            ensure_ascii=False,
-            indent=2,
-            sort_keys=True,
-            default=_json_default,
-        )
-        stream.write("\n")
-
-
+from msplatform.compute import oa_peak_analysis
 
 
 SOURCE_COLUMNS = {
@@ -315,89 +230,6 @@ def audit_simion_recording(
     }
 
 
-def analyze_single(
-    input_path: Path,
-    output_dir: Path,
-    nominal_mass_Da: float,
-    label: str | None = None,
-    detector_center_x_mm: float = DEFAULT_DETECTOR_CENTER_X_MM,
-    detector_center_y_mm: float = DEFAULT_DETECTOR_CENTER_Y_MM,
-    contract_path: Path = DEFAULT_CONTRACT,
-    column_overrides: dict[str, str] | None = None,
-    declared_event: str | None = None,
-    *,
-    result_schema_version: int = 3,
-) -> dict[str, Any]:
-    """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
-
-    Protocol 4 requires metadata 2 and the explicit nominal-mass resolution key;
-    readers must select the protocol before consuming metrics.
-    """
-    if type(result_schema_version) is not int or result_schema_version not in (3, 4):
-        raise ValueError("unsupported peak result schema_version")
-    contract, settings = load_contract(contract_path)
-    frame, import_metadata = read_particle_table(
-        input_path,
-        detector_center_x_mm,
-        detector_center_y_mm,
-        column_overrides=column_overrides,
-        declared_event=declared_event,
-    )
-    metrics, spectra, source_arrays = analyze_peak_frame(
-        frame, nominal_mass_Da, settings, result_schema_version=result_schema_version,
-    )
-
-    output_dir.mkdir(parents=True, exist_ok=True)
-    result = {
-        "schema_version": result_schema_version,
-        "status": "PASS",
-        "label": label or input_path.stem,
-        "input": {
-            "path": str(input_path.resolve()),
-            "bytes": input_path.stat().st_size,
-            "sha256": file_sha256(input_path),
-            **import_metadata,
-        },
-        "settings": settings.to_dict(),
-        "runtime": runtime_provenance(contract_path),
-        "metrics": metrics,
-    }
-    if result_schema_version == 4:
-        result["analysis_contract_schema_version"] = int(contract["schema_version"])
-    write_json(output_dir / "metrics.json", result)
-    frame.to_csv(output_dir / "particles_normalized.csv", index=False)
-    pd.DataFrame(
-        {
-            "tof_grid_us": spectra["time_grid_us"],
-            "tof_density": spectra["time_density"],
-            "tof_intensity_normalized": spectra["time_density_normalized"],
-            "mass_grid_Da": spectra["mass_grid_Da"],
-            "mass_density": spectra["mass_density"],
-            "mass_intensity_normalized": spectra["mass_density_normalized"],
-        }
-    ).to_csv(output_dir / "spectra.csv", index=False)
-    _plot_single(
-        frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
-        result_schema_version=result_schema_version,
-    )
-    if source_arrays is not None:
-        pd.DataFrame(
-            {
-                "initial_z_bin_center_mm": source_arrays["z_bin_center_mm"],
-                "particle_count": source_arrays["z_bin_particle_count"],
-                "mean_tof_us": source_arrays["z_bin_mean_tof_us"],
-                "std_tof_ns": source_arrays["z_bin_std_tof_ns"],
-            }
-        ).to_csv(output_dir / "source_mapping_bins.csv", index=False)
-        _plot_source_mapping(
-            frame,
-            source_arrays,
-            metrics["source_mapping"],
-            output_dir / "initial_z_tof_mapping.png",
-        )
-    return result
-
-
 def analyze_simion_recording(
     input_path: Path,
     output_dir: Path,
@@ -406,13 +238,13 @@ def analyze_simion_recording(
     expected_pa_instance: int,
     expected_detector_z_mm: float,
     detector_radius_mm: float,
-    detector_center_x_mm: float = DEFAULT_DETECTOR_CENTER_X_MM,
-    detector_center_y_mm: float = DEFAULT_DETECTOR_CENTER_Y_MM,
+    detector_center_x_mm: float = oa_peak_analysis.DEFAULT_DETECTOR_CENTER_X_MM,
+    detector_center_y_mm: float = oa_peak_analysis.DEFAULT_DETECTOR_CENTER_Y_MM,
     column_overrides: dict[str, str] | None = None,
     declared_event: str | None = None,
     program_state: str = "on",
 ) -> dict[str, Any]:
-    result = analyze_single(
+    result = oa_peak_analysis.analyze_single(
         input_path,
         output_dir,
         nominal_mass_Da,
@@ -422,7 +254,7 @@ def analyze_simion_recording(
         column_overrides=column_overrides,
         declared_event=declared_event,
     )
-    frame, import_metadata = read_particle_table(
+    frame, import_metadata = oa_peak_analysis.read_particle_table(
         input_path,
         detector_center_x_mm,
         detector_center_y_mm,
@@ -438,10 +270,10 @@ def analyze_simion_recording(
         detector_radius_mm,
         program_state,
     )
-    write_json(output_dir / "recording_audit.json", audit)
+    oa_peak_analysis.write_json(output_dir / "recording_audit.json", audit)
     result["recording_audit"] = audit
     result["status"] = audit["status"]
-    write_json(output_dir / "metrics.json", result)
+    oa_peak_analysis.write_json(output_dir / "metrics.json", result)
     return result
 
 
@@ -616,13 +448,13 @@ def analyze_comparison(
     paired_particle_ids_required: bool = False,
     bootstrap_resamples: int = 0,
     bootstrap_seed: int = 20260715,
-    contract_path: Path = DEFAULT_CONTRACT,
+    contract_path: Path = oa_peak_analysis.DEFAULT_CONTRACT,
 ) -> dict[str, Any]:
     if bootstrap_resamples > 0 and not paired_particle_ids_required:
         raise ValueError("Paired bootstrap requires explicit paired_particle_ids_required=True")
-    contract, settings = load_contract(contract_path)
-    left_frame, left_import = read_particle_table(left_path)
-    right_frame, right_import = read_particle_table(right_path)
+    contract, settings = oa_peak_analysis.load_contract(contract_path)
+    left_frame, left_import = oa_peak_analysis.read_particle_table(left_path)
+    right_frame, right_import = oa_peak_analysis.read_particle_table(right_path)
     if paired_particle_ids_required and not np.array_equal(
         left_frame["particle_id"].to_numpy(), right_frame["particle_id"].to_numpy()
     ):
@@ -825,10 +657,10 @@ def analyze_comparison(
         },
         "comparison": comparison,
         "settings": settings.to_dict(),
-        "runtime": runtime_provenance(contract_path),
+        "runtime": oa_peak_analysis.runtime_provenance(contract_path),
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    write_json(output_dir / "comparison_metrics.json", result)
+    oa_peak_analysis.write_json(output_dir / "comparison_metrics.json", result)
     pd.DataFrame(
         {
             "standardized_grid": comparison_spectra["standardized_grid"],
@@ -968,8 +800,8 @@ def build_parser() -> argparse.ArgumentParser:
     single.add_argument("--mass", type=float, required=True, dest="nominal_mass_Da")
     single.add_argument("--output", type=Path, required=True)
     single.add_argument("--label")
-    single.add_argument("--detector-center-x-mm", type=float, default=DEFAULT_DETECTOR_CENTER_X_MM)
-    single.add_argument("--detector-center-y-mm", type=float, default=DEFAULT_DETECTOR_CENTER_Y_MM)
+    single.add_argument("--detector-center-x-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_X_MM)
+    single.add_argument("--detector-center-y-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_Y_MM)
     add_column_mapping_arguments(single)
 
     recording = subparsers.add_parser(
@@ -982,8 +814,8 @@ def build_parser() -> argparse.ArgumentParser:
     recording.add_argument("--expected-pa-instance", type=int, required=True)
     recording.add_argument("--expected-detector-z-mm", type=float, required=True)
     recording.add_argument("--detector-radius-mm", type=float, required=True)
-    recording.add_argument("--detector-center-x-mm", type=float, default=DEFAULT_DETECTOR_CENTER_X_MM)
-    recording.add_argument("--detector-center-y-mm", type=float, default=DEFAULT_DETECTOR_CENTER_Y_MM)
+    recording.add_argument("--detector-center-x-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_X_MM)
+    recording.add_argument("--detector-center-y-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_Y_MM)
     recording.add_argument("--program-state", choices=("on", "off"), default="on")
     add_column_mapping_arguments(recording)
 
@@ -1018,7 +850,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     try:
         if arguments.command == "single":
-            result = analyze_single(
+            result = oa_peak_analysis.analyze_single(
                 arguments.input,
                 arguments.output,
                 arguments.nominal_mass_Da,

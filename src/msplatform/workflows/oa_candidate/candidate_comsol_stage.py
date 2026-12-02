@@ -150,8 +150,16 @@ def analyze_detector_request(request: Path, closure: dict[str, Any], log: Path, 
     runtime._run_command([
         str(Path(closure["runtime"]["python_executable"]).resolve()), "-I", "-B", "-c",
         _FROZEN_PYTHON_BOOTSTRAP +
-        "from msplatform.workflows.oa_tof_design.comsol_detector_events import main;"
-        "check_frozen_core();sys.exit(main(['--request',sys.argv[2]]))", str(closure["code_root"]), str(request),
+        "from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest\n"
+        "from msplatform.compute import oa_peak_analysis\n"
+        "from msplatform.compute.api import calculate\n"
+        "check_frozen_core()\n"
+        "try:\n"
+        "    receipt=calculate(DetectorAnalysisRequest(Path(sys.argv[2])))\n"
+        "except Exception as error:\n"
+        "    print('STATUS=FAIL\\nERROR='+type(error).__name__+': '+str(error));sys.exit(1)\n"
+        "print('STATUS='+receipt['status']+' RECEIPT='+str(Path(receipt['metrics']['path']).parent/'analysis_receipt.json'))\n"
+        "sys.exit(0 if receipt['status']=='PASS' else 1)", str(closure["code_root"]), str(request),
     ], log, {"PYTHONPATH": os.pathsep.join(python_import_roots(Path(closure["code_root"]))), "PYTHONDONTWRITEBYTECODE": "1"})
     receipt = Path(load_json(request)["analysis_output_dir"]) / "analysis_receipt.json"
     if not receipt.is_file():
@@ -208,8 +216,8 @@ def execute_saved_postprocess(selection: dict, root: Path, closure: dict, plan: 
     output.mkdir(exist_ok=True)
     runtime._run_command([closure["runtime"]["python_executable"], "-I", "-B", "-c",
         _FROZEN_PYTHON_BOOTSTRAP +
-        "from msplatform.workflows.oa_tof_design.comsol_detector_events import analyze_request;"
-        "from msplatform.workflows.oa_tof_design.single_reflection_analysis import load_contract,DEFAULT_CONTRACT;check_frozen_core();load_contract(DEFAULT_CONTRACT)",
+        "from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest;from msplatform.compute.api import calculate;"
+        "from msplatform.compute.oa_peak_analysis import load_contract,DEFAULT_CONTRACT;check_frozen_core();load_contract(DEFAULT_CONTRACT)",
         str(closure["code_root"])], root / "logs/analysis_import_preflight.log",
         run_directory=root, execution_directory=Path(execution))
     exports = selection["exports"]
