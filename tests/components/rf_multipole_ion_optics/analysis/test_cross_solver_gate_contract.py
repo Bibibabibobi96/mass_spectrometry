@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -139,66 +138,117 @@ class ParticleTableIdentityTests(unittest.TestCase):
         path.write_text(json.dumps(config), encoding="utf-8")
         return path
 
-    def run_identity(
-        self,
-        comsol_config: Path,
-        simion_config: Path,
-        output_root: Path,
-        explicit: Path | None = None,
-        check_binding_closure: bool = False,
-    ) -> subprocess.CompletedProcess[str]:
-        environment = os.environ.copy()
-        environment.update(
-            {
-                "RF_IDENTITY_HELPER": str(IDENTITY_HELPER),
-                "RF_COMSOL_CONFIG": str(comsol_config),
-                "RF_SIMION_CONFIG": str(simion_config),
-                "RF_COMSOL_BINDING": str(output_root / "comsol_binding.json"),
-                "RF_SIMION_BINDING": str(output_root / "simion_binding.json"),
-                "RF_REPO_ROOT": str(REPO_ROOT),
-                "RF_PYTHON": sys.executable,
-                "RF_CODE_ROOT": str(output_root / "frozen-code"),
-                "RF_EXPLICIT_PARTICLES": "" if explicit is None else str(explicit),
-                "RF_CHECK_BINDING_CLOSURE": "1" if check_binding_closure else "0",
-            }
-        )
-        command = (
-            ". (Join-Path $env:RF_REPO_ROOT 'src/msplatform/execution/resources/frozen_python_package.ps1'); "
-            "$t=$null;$e=$null;$entry=Join-Path $env:RF_REPO_ROOT 'src/msplatform/workflows/resources/compare_cross_solver.ps1'; "
-            "$ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$t,[ref]$e);if($e.Count){throw 'Cross-solver entry did not parse'}; "
-            "$selection=$ast.Find({param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$frozenPackage'},$true); "
-            "$repoRoot=$env:RF_REPO_ROOT;$sourceRoot=$env:RF_REPO_ROOT;$python=$env:RF_PYTHON;$frozen=[pscustomobject]@{module_root=$env:RF_CODE_ROOT};Invoke-Expression $selection.Extent.Text;$package=$frozenPackage; "
-            "if(Test-Path -LiteralPath (Join-Path $env:RF_CODE_ROOT 'common/contracts')){throw 'Unselected common/contracts appeared in child snapshot'}; "
-            ". (Get-FrozenPythonPackageFile -Package $package -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1'); "
-            "$policy=Get-FrozenPythonPackageFile -Package $package -RelativePath 'src/msplatform/contracts/particle_count_policy.json'; "
-            ". $env:RF_IDENTITY_HELPER; "
-            "$comsol = Get-Content $env:RF_COMSOL_CONFIG -Raw | ConvertFrom-Json; "
-            "$simion = Get-Content $env:RF_SIMION_CONFIG -Raw | ConvertFrom-Json; "
-            "$identity = Assert-RfTransportParticleTableIdentity "
-            "-Python $env:RF_PYTHON -RepoRoot $env:RF_REPO_ROOT -Package $package -ParticleCountPolicyPath $policy "
-            "-ComsolRunConfig $comsol -SimionRunConfig $simion "
-            "-ComsolBindingOutput $env:RF_COMSOL_BINDING "
-            "-SimionBindingOutput $env:RF_SIMION_BINDING "
-            "-ExplicitIon11Path $env:RF_EXPLICIT_PARTICLES; "
-            "if($env:RF_CHECK_BINDING_CLOSURE-eq'1'){ "
-            "$module='msplatform.components.rf_multipole.particle_source_binding'; "
-            "$probe=Invoke-IsolatedFrozenPythonModule -Python $env:RF_PYTHON -Package $package -Module $module -Arguments @('--help') -DistributionNames @('numpy') -RequiredModuleNames @($module,'msplatform.components.rf_multipole.paired_particle_source_bundle','msplatform.io.file_identity') -ForbiddenRoots @($env:RF_REPO_ROOT) -ProbeOnly; "
-            "foreach($row in $probe.frozen_modules){if(-not ([IO.Path]::GetFullPath([string]$row.origin)).StartsWith([IO.Path]::GetFullPath($env:RF_CODE_ROOT)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Binding origin escaped child snapshot'}}; "
-            "$path=Join-Path $env:RF_CODE_ROOT 'src/msplatform/components/rf_multipole/particle_source_binding.py';$bytes=[IO.File]::ReadAllBytes($path); "
-            "try { Remove-Item -LiteralPath $path;try{Invoke-IsolatedFrozenPythonModule -Python $env:RF_PYTHON -Package $package -Module $module -Arguments @('--help') -DistributionNames @('numpy') -ForbiddenRoots @($env:RF_REPO_ROOT) -ProbeOnly;throw 'Missing binding accepted'}catch{if($_.Exception.Message-notlike'Frozen Python dependency is missing*'){throw}}; "
-            "[IO.File]::WriteAllBytes($path,($bytes+[byte[]](10)));try{Invoke-IsolatedFrozenPythonModule -Python $env:RF_PYTHON -Package $package -Module $module -Arguments @('--help') -DistributionNames @('numpy') -ForbiddenRoots @($env:RF_REPO_ROOT) -ProbeOnly;throw 'Tampered binding accepted'}catch{if($_.Exception.Message-notlike'Frozen Python dependency hash differs:*'){throw}} }finally{[IO.File]::WriteAllBytes($path,$bytes)};Assert-FrozenPythonPackage -Package $package }; "
-            "$identity | ConvertTo-Json -Compress"
-        )
-        return subprocess.run(
-            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd=REPO_ROOT,
-            timeout=60,
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-            errors="replace",
-            env=environment,
-        )
+    def run_identity(self, comsol_config, simion_config, output_root, explicit=None, check_binding_closure=False):
+        from msplatform.applications.rf_cross_solver import _selected_inputs
+        from msplatform.components.rf_multipole.transport_comparison import paired_binding_evidence
+        configs = {solver: json.loads(path.read_text(encoding="utf-8")) for solver, path in
+            (("COMSOL", comsol_config), ("SIMION", simion_config))}
+        sources = {solver: dict(config=config, run=output_root) for solver, config in configs.items()}
+        paths = _selected_inputs(sources, "transport_interface_readiness")
+        return paired_binding_evidence(configs, paths, policy_path=POLICY_PATH, explicit_ion11=explicit)
+
+
+    def test_current_public_comparison_uses_one_store_stage_and_exact_recorded_sources(self):
+        """Synthetic N100 records exercise analysis plumbing; no native solve is claimed."""
+        import csv
+        import math
+        from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
+        from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS, read_canonical_rf_source_expectations
+        from msplatform.execution.context import load_environment
+        from msplatform.execution.manifest_publication import build_run_manifest
+        from msplatform.io.file_identity import file_sha256
+        from msplatform.storage import ArtifactStore
+        from msplatform.applications.rf_transport_analysis import compare_rf_cross_solver
+        with tempfile.TemporaryDirectory(prefix="rf-cross-recorded-") as temporary:
+            root = Path(temporary)
+            store = ArtifactStore(root/"store")
+            sources, source_assets, original = [], [], {}
+            for solver in ("COMSOL", "SIMION"):
+                run_id = "20261202_120000__test__"+solver.lower()+"__recorded-cross-source"
+                with store.inplace_asset("native_stage", "explicit-synthetic:"+solver, retention="preserve", run_id=run_id) as (asset, directory, _claim, seal):
+                    run = directory/"runs"/run_id
+                    (run/"results").mkdir(parents=True)
+                    config_path = self.write_config(run, solver, self.primary).rename(run/"run_config.json")
+                    config = json.loads(config_path.read_text())
+                    config.update(run_id=run_id, project="rf_multipole_ion_optics", fixture="synthetic recorded rows; no native solve")
+                    config_path.write_text(json.dumps(config))
+                    expected = (read_ion11_source_states(self.primary/"official_100amu_2eV_n100.ion")
+                        if solver == "COMSOL" else read_canonical_rf_source_expectations(self.primary/"official_100amu_2eV_n100_canonical.csv"))
+                    state = run/"results/particle_state.csv"
+                    with state.open("w", encoding="utf-8", newline="") as handle:
+                        writer = csv.DictWriter(handle, fieldnames=PARTICLE_STATE_COLUMNS)
+                        writer.writeheader()
+                        for particle_id, birth in expected.items():
+                            events = ("source", "rod_exit", "handoff", "terminal") if particle_id <= 80 else ("source", "terminal")
+                            for event in events:
+                                row = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+                                row.update(birth)
+                                row.update(particle_id=particle_id, event=event, status="alive" if event == "source" else "transmitted" if particle_id <= 80 else "lost",
+                                    terminal_reason="none" if event == "source" else "acceptance_surface" if particle_id <= 80 else "electrode")
+                                row['radial_position_mm'] = math.hypot(birth['transverse_x_mm'], birth['transverse_y_mm'])
+                                row['max_rod_radius_mm'] = row['radial_position_mm']
+                                if event != "source":
+                                    row['elapsed_time_us'] = 10.
+                                    row['time_us'] = birth['time_us']+10.
+                                if event == "rod_exit": row['axial_z_mm'] = 85.4
+                                if event in {"handoff", "terminal"} and particle_id <= 80: row['axial_z_mm'] = 90.2
+                                row['rf_phase_rad'] = (2*math.pi*1100000.*row['time_us']*1e-6)%(2*math.pi)
+                                writer.writerow(row)
+                    manifest = run/"run_manifest.json"
+                    manifest.write_text(json.dumps(build_run_manifest(config_path, "success", output_paths=[state])))
+                    seal()
+                stable = store.asset_status(asset)['path']/"runs"/run_id/"run_manifest.json"
+                sources.append(stable); source_assets.append(asset)
+                original[stable] = stable.read_bytes()
+            stages = root/"stages.json"
+            stages.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={
+                "rf_cross_solver_analysis": dict(limits=dict(wall_clock_seconds=60, transient_run_directory_bytes=16777216,
+                    process_tree_working_set_bytes=2147483648, minimum_system_available_memory_bytes=1048576,
+                    compact_final_retained_bytes=16777216, automatic_retry_count=0),
+                    artifact_retention=dict(policy_version=1, **{"class":"compact"}, reason=None))})))
+            environment = root/"environment.json"
+            environment.write_text(json.dumps(dict(schema_version=1, role="execution_environment",
+                tools=dict(python=sys.executable, powershell=shutil.which("pwsh")),
+                policy=dict(host_state_path=str(root/"host.sqlite3")), profiles=dict(test=dict(stage_policy_path=str(stages))))))
+            context = load_environment(environment, workspace=root/"workspace", profile="test")
+            run_id = "20261202_120001__analysis__python__recorded-cross"
+            result = compare_rf_cross_solver("transport_interface_readiness", *sources,
+                context=context, artifact_store=store, run_id=run_id)
+            self.assertEqual(result['status'], 'success')
+            with store._db() as db:
+                asset = db.execute('SELECT asset_id FROM native_run_ids WHERE run_id=?', (run_id,)).fetchone()[0]
+                self.assertEqual(db.execute('SELECT count(*) FROM native_run_ids').fetchone()[0], 3)
+            run = store.asset_status(asset)['path']/"runs"/run_id
+            report = json.loads((run/"results/interface_readiness_cross_solver.json").read_text())
+            self.assertEqual((report['status'], report['paired_handoff_particles']), ('PASS',80))
+            self.assertEqual((report['schema_version'], report['mode']), (3, 'transport_interface_readiness'))
+            self.assertNotIn('workflow', report)
+            completion = json.loads((run/"results/execution_completion.json").read_text())
+            self.assertEqual(completion['writer_completion'], dict(operations=[],resource_releases=[]))
+            self.assertFalse(any(run.rglob('*particle_state.csv')))
+            self.assertTrue(list((run/"inputs").glob('implementation_*.py')))
+            from msplatform.execution.manifest_verification import verify_run_manifest
+            from msplatform.io.manifest_records import record_path
+            published = json.loads((store.inspect_run(result['store_run_id'])/'run_manifest.json').read_text())
+            self.assertTrue(set(source_assets) <= set(published['required_assets']))
+            manifest = run/'run_manifest.json'
+            verified = verify_run_manifest(manifest)
+            self.assertEqual(verified['status'], 'PASS')
+            record = json.loads(manifest.read_text())['inputs']['executed_implementation_001']
+            frozen = record_path(record, base_dir=run)
+            data = frozen.read_bytes()
+            frozen.write_bytes(data+b'\n# tampered fixture\n')
+            with self.assertRaises((ValueError, AssertionError)):
+                verify_run_manifest(manifest)
+            frozen.write_bytes(data)
+            frozen.unlink()
+            with self.assertRaises((ValueError, AssertionError)):
+                verify_run_manifest(manifest)
+            frozen.write_bytes(data)
+
+            for path, data in original.items(): self.assertEqual(path.read_bytes(),data)
+            self.assertEqual(file_sha256(Path(__file__).resolve().parents[4]/"src/msplatform/adapters/simion/rf_ion11_source.py"),
+                file_sha256(Path(read_ion11_source_states.__code__.co_filename)))
 
     def test_cross_representation_same_bundle_is_accepted(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -206,10 +256,9 @@ class ParticleTableIdentityTests(unittest.TestCase):
             comsol = self.write_config(root, "COMSOL", self.primary)
             simion = self.write_config(root, "SIMION", self.primary)
 
-            result = self.run_identity(comsol, simion, root, check_binding_closure=True)
+            bindings = self.run_identity(comsol, simion, root, check_binding_closure=True)
 
-            self.assertEqual(result.returncode, 0, result.stderr)
-            identity = json.loads(result.stdout.splitlines()[-1])
+            identity = bindings["COMSOL"]
             self.assertEqual(
                 identity["source_sample_family_sha256"],
                 json.loads(
@@ -231,10 +280,8 @@ class ParticleTableIdentityTests(unittest.TestCase):
             config["mode"] = "mass_filter_reference"
             simion.write_text(json.dumps(config), encoding="utf-8")
 
-            result = self.run_identity(comsol, simion, root)
-
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("interface transport run-config roles", result.stderr)
+            with self.assertRaisesRegex(ValueError, "interface transport run-config roles"):
+                self.run_identity(comsol, simion, root)
 
     def test_different_bundle_sample_family_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -242,9 +289,8 @@ class ParticleTableIdentityTests(unittest.TestCase):
             comsol = self.write_config(root, "COMSOL", self.primary)
             simion = self.write_config(root, "SIMION", self.alternate)
 
-            result = self.run_identity(comsol, simion, root)
-
-            self.assertNotEqual(result.returncode, 0)
+            with self.assertRaises(ValueError):
+                self.run_identity(comsol, simion, root)
 
     def test_tampered_run_provenance_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -257,9 +303,8 @@ class ParticleTableIdentityTests(unittest.TestCase):
             )
             simion = self.write_config(root, "SIMION", self.primary)
 
-            result = self.run_identity(comsol, simion, root)
-
-            self.assertNotEqual(result.returncode, 0)
+            with self.assertRaises(ValueError):
+                self.run_identity(comsol, simion, root)
 
     def test_wrong_explicit_ion11_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -269,252 +314,98 @@ class ParticleTableIdentityTests(unittest.TestCase):
             wrong = root / "wrong.ion"
             wrong.write_text("not-the-bundle-source\n", encoding="ascii")
 
-            result = self.run_identity(comsol, simion, root, wrong)
+            with self.assertRaisesRegex(ValueError, "Explicit ION11"):
+                self.run_identity(comsol, simion, root, wrong)
 
-            self.assertNotEqual(result.returncode, 0)
 
-
-@unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is required")
 class CrossSolverLifecycleTests(unittest.TestCase):
-    def invoke_lifecycle(
-        self,
-        command: str,
-        environment: dict[str, str],
-    ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd=REPO_ROOT,
-            timeout=60,
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-            errors="replace",
-            env=environment,
-        )
+    def source_fixture(self, root, name):
+        from msplatform.execution.manifest_publication import build_run_manifest
+        run_id = "20261202_120000__test__python__"+name
+        run = root/run_id
+        (run/"results").mkdir(parents=True)
+        state = run/"results/particle_state.csv"
+        state.write_text("particle_id,event\n1,source\n")
+        config = run/"run_config.json"
+        config.write_text(json.dumps(dict(run_id=run_id, project="rf_multipole_ion_optics",
+            mode="transport_interface_readiness", inputs={})))
+        manifest = build_run_manifest(config, "success", output_paths=[state])
+        path = run/"run_manifest.json"
+        path.write_text(json.dumps(manifest))
+        return path
 
-    def test_source_pair_discards_manifest_verifier_stdout(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            fake_repo = root / "repo"
-            for package in ('msplatform','msplatform/execution','msplatform/adapters','msplatform/adapters/simion'):
-                directory = fake_repo/'src'/package
-                directory.mkdir(parents=True, exist_ok=True)
-                (directory/'__init__.py').write_text('',encoding='utf-8')
-            verifier = fake_repo/'src/msplatform/execution/manifest_verification.py'
-            verifier.write_text(
-                "def main(*, retention_api):\n    print('RUN_MANIFEST_VERIFY=PASS fake-verifier')\n",
-                encoding="utf-8",
-            )
-            (fake_repo/'src/msplatform/adapters/simion/native_completion.py').write_text(
-                "def retention_api():\n    raise AssertionError('stdout-only fixture does not evaluate policy')\n",
-                encoding='utf-8')
-            artifact_root = root / "artifacts"
-            for solver, role in (
-                ("comsol", "rf_quadrupole_comsol_run_config"),
-                ("simion", "rf_quadrupole_simion_run_config"),
-            ):
-                run = artifact_root / "runs" / solver
-                run.mkdir(parents=True)
-                config = run / "run_config.json"
-                config.write_text(json.dumps({"role": role}), encoding="utf-8")
-                (run / "run_manifest.json").write_text(
-                    json.dumps({"run_config": {"path": str(config)}}),
-                    encoding="utf-8",
-                )
-            environment = os.environ.copy()
-            environment.update(
-                {
-                    "RF_LIFECYCLE_SUPPORT": str(LIFECYCLE_SUPPORT),
-                    "RF_FAKE_REPO": str(fake_repo),
-                    "PYTHONPATH": str(fake_repo/"src"),
-                    "RF_ARTIFACT_ROOT": str(artifact_root),
-                    "RF_PYTHON": sys.executable,
-                }
-            )
-            command = (
-                ". $env:RF_LIFECYCLE_SUPPORT; "
-                "function Enter-RunTerminalConsumptionGuard { param([string]$RunDirectory) "
-                "$reader=[pscustomobject]@{run_directory=$RunDirectory}; "
-                "$reader|Add-Member ScriptMethod Dispose {}; $reader }; "
-                "$pair=Get-CrossSolverSourcePair "
-                "-Python $env:RF_PYTHON -RepoRoot $env:RF_FAKE_REPO "
-                "-ArtifactRoot $env:RF_ARTIFACT_ROOT "
-                "-ComsolRunId comsol -SimionRunId simion; "
-                "[pscustomobject]@{"
-                "type=$pair.GetType().FullName;"
-                "comsol_role=$pair.comsol.config.role;"
-                "simion_role=$pair.simion.config.role"
-                "}|ConvertTo-Json -Compress"
-            )
-            result = self.invoke_lifecycle(command, environment)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            payload = json.loads(result.stdout)
-            self.assertEqual(payload["type"], "System.Management.Automation.PSCustomObject")
-            self.assertEqual(
-                payload["comsol_role"],
-                "rf_quadrupole_comsol_run_config",
-            )
-            self.assertEqual(
-                payload["simion_role"],
-                "rf_quadrupole_simion_run_config",
-            )
-            self.assertNotIn("RUN_MANIFEST_VERIFY", result.stdout)
+    def test_source_reader_uses_returned_manifest_not_diagnostics(self):
+        from contextlib import redirect_stdout
+        import io
+        from msplatform.execution.manifest_verification import verify_run_manifest
+        from msplatform.results.rf_cross_solver import read_comparison_source
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.source_fixture(Path(temporary), "source")
+            def verifier(path, **requirements):
+                print("RUN_MANIFEST_VERIFY diagnostic")
+                return verify_run_manifest(path, **requirements)
+            with redirect_stdout(io.StringIO()) as output:
+                source = read_comparison_source(path, verify_manifest=verifier)
+            self.assertIn("diagnostic", output.getvalue())
+            self.assertEqual(source["config"]["run_id"], "20261202_120000__test__python__source")
+            source["state"].write_text("tampered")
+            with self.assertRaises((ValueError, AssertionError)):
+                read_comparison_source(path, verify_manifest=verify_run_manifest)
 
-            verifier.write_text(
-                "print('RUN_MANIFEST_VERIFY=FAIL fake-verifier')\n"
-                "raise SystemExit(7)\n",
-                encoding="utf-8",
-            )
-            rejected = self.invoke_lifecycle(command, environment)
-            self.assertNotEqual(rejected.returncode, 0)
-            self.assertIn("Source run-manifest verification failed", rejected.stderr)
+    def test_source_pair_releases_all_readers_when_second_source_fails(self):
+        from msplatform.execution.native_source_guard import guard_store_manifests
+        from msplatform.io.manifest_records import file_record
+        from msplatform.storage import ArtifactStore
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first = self.source_fixture(root, "comsol")
+            second = self.source_fixture(root, "simion")
+            records = [file_record(first, "required_evidence"), file_record(second, "required_evidence")]
+            second.write_text("tampered")
+            with self.assertRaises((ValueError, AssertionError)):
+                with guard_store_manifests(ArtifactStore(root/"store"), records):
+                    self.fail("second source identity was accepted")
+            # A leaked first-source handle denies this exact operation on Windows.
+            first.unlink()
+            self.assertFalse(first.exists())
 
-    def test_source_pair_releases_all_readers_when_second_source_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            artifact_root = root / "artifacts"
-            for solver in ("comsol", "simion"):
-                run = artifact_root / "runs" / solver
-                run.mkdir(parents=True)
-                config = run / "run_config.json"
-                config.write_text(json.dumps({"role": solver}), encoding="utf-8")
-                (run / "run_manifest.json").write_text("{}", encoding="utf-8")
-            environment = dict(os.environ, RF_LIFECYCLE_SUPPORT=str(LIFECYCLE_SUPPORT),
-                RF_FAKE_REPO=str(root), RF_ARTIFACT_ROOT=str(artifact_root), RF_PYTHON=sys.executable)
-            command = r'''
-. $env:RF_LIFECYCLE_SUPPORT
-$script:disposed=[Collections.Generic.List[string]]::new()
-function Enter-RunTerminalConsumptionGuard { param([string]$RunDirectory)
-    $reader=[pscustomobject]@{run_directory=$RunDirectory}
-    $reader|Add-Member ScriptMethod Dispose {$script:disposed.Add($this.run_directory)}
-    $reader
-}
-function Assert-CrossSolverSourceManifest { param([string]$Python,[string]$RepoRoot,[string]$Manifest)
-    if($Manifest-match'simion'){throw 'injected second source failure'}
-    @{run_config=@{path=Join-Path (Split-Path -Parent $Manifest) 'run_config.json'}}
-}
-try {Get-CrossSolverSourcePair -Python $env:RF_PYTHON -RepoRoot $env:RF_FAKE_REPO `
-    -ArtifactRoot $env:RF_ARTIFACT_ROOT -ComsolRunId comsol -SimionRunId simion} catch {}
-$script:disposed -join "`n"
-'''
-            result = self.invoke_lifecycle(command, environment)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            disposed = set(result.stdout.splitlines())
-            self.assertEqual(disposed, {str(artifact_root / "runs/comsol"), str(artifact_root / "runs/simion")})
+    def test_current_action_keeps_real_source_writer_completion_admission(self):
+        from unittest.mock import patch
+        from msplatform.applications import rf_cross_solver as app
+        from msplatform.io.manifest_records import file_record
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            manifest = self.source_fixture(root, "invalid-completion")
+            (manifest.parent/"results/execution_completion.json").write_text(json.dumps(dict(
+                writer_completion=dict(operations=[dict(operation_id="native", observation=dict(
+                    exit_confirmed=False, returncode=None))], resource_releases=[]))))
+            with patch.object(app, "current_managed_native_store", return_value=dict(required_source_assets=set())), \
+                    patch.object(app, "_sources", side_effect=AssertionError("invalid completion reached source reader")) as reader:
+                with self.assertRaises((ValueError, RuntimeError)):
+                    app._cross_solver_action(object(), mode="transport_interface_readiness",
+                        records=[file_record(manifest, "required_evidence")], source_assets=(),
+                        mode_path=root/"mode", policy_path=root/"policy", interface_contract=root/"contract",
+                        particle_table=None, frequency_hz=None, phase_rad=0., ion11_reader=None)
+                reader.assert_not_called()
 
-    def invoke_resolved_drive(
-        self,
-        comsol: Path,
-        simion: Path,
-    ) -> subprocess.CompletedProcess[str]:
-        environment = os.environ.copy()
-        environment.update(
-            {
-                "RF_LIFECYCLE_SUPPORT": str(LIFECYCLE_SUPPORT),
-                "RF_COMSOL_RESOLVED": str(comsol),
-                "RF_SIMION_RESOLVED": str(simion),
-            }
-        )
-        command = (
-            ". $env:RF_LIFECYCLE_SUPPORT; "
-            "Get-CrossSolverResolvedDrive "
-            "-ComsolResolvedDesign $env:RF_COMSOL_RESOLVED "
-            "-SimionResolvedDesign $env:RF_SIMION_RESOLVED "
-            "|ConvertTo-Json -Compress"
-        )
-        return self.invoke_lifecycle(command, environment)
-
-    def test_resolved_drive_is_authoritative_and_fails_closed(self) -> None:
-        document = {
-            "role": "multipole_resolved_design_do_not_edit",
-            "drive": {
-                "rf_amplitude_V_zero_to_peak_per_group": 139.81792,
-                "frequency_Hz": 1_100_000.0,
-            },
-        }
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            comsol = root / "comsol.json"
-            simion = root / "simion.json"
-            encoded = json.dumps(document, sort_keys=True)
-            comsol.write_text(encoded, encoding="utf-8")
-            simion.write_text(encoded, encoding="utf-8")
-
-            accepted = self.invoke_resolved_drive(comsol, simion)
-            self.assertEqual(accepted.returncode, 0, accepted.stderr)
-            drive = json.loads(accepted.stdout)
-            self.assertEqual(drive["rf_peak_v"], 139.81792)
-            self.assertEqual(drive["frequency_hz"], 1_100_000.0)
-            self.assertRegex(drive["resolved_design_sha256"], r"^[0-9A-F]{64}$")
-
-            same_drive_different_file = dict(document)
-            same_drive_different_file["additional_identity"] = "different"
-            simion.write_text(
-                json.dumps(same_drive_different_file, sort_keys=True),
-                encoding="utf-8",
-            )
-            rejected_hash = self.invoke_resolved_drive(comsol, simion)
-            self.assertNotEqual(rejected_hash.returncode, 0)
-            self.assertIn(
-                "resolved designs or drive values differ",
-                rejected_hash.stderr,
-            )
-            simion.write_text(encoded, encoding="utf-8")
-
-            missing_path = self.invoke_resolved_drive(
-                root / "missing.json",
-                simion,
-            )
-            self.assertNotEqual(missing_path.returncode, 0)
-            self.assertIn("frozen resolved design is missing", missing_path.stderr)
-
-            missing_value = dict(document)
-            missing_value["drive"] = dict(document["drive"])
-            del missing_value["drive"]["frequency_Hz"]
-            comsol.write_text(json.dumps(missing_value), encoding="utf-8")
-            missing = self.invoke_resolved_drive(comsol, simion)
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("lacks numeric frequency_Hz", missing.stderr)
-
-            for invalid_value in (True, None):
-                with self.subTest(invalid_value=invalid_value):
-                    invalid_type = dict(document)
-                    invalid_type["drive"] = dict(document["drive"])
-                    invalid_type["drive"]["frequency_Hz"] = invalid_value
-                    comsol.write_text(json.dumps(invalid_type), encoding="utf-8")
-                    rejected_type = self.invoke_resolved_drive(comsol, simion)
-                    self.assertNotEqual(rejected_type.returncode, 0)
-                    self.assertIn(
-                        "lacks numeric frequency_Hz",
-                        rejected_type.stderr,
-                    )
-
-            numeric_string = dict(document)
-            numeric_string["drive"] = dict(document["drive"])
-            numeric_string["drive"]["frequency_Hz"] = "1100000"
-            comsol.write_text(json.dumps(numeric_string), encoding="utf-8")
-            rejected_string = self.invoke_resolved_drive(comsol, simion)
-            self.assertNotEqual(rejected_string.returncode, 0)
-            self.assertIn("lacks numeric frequency_Hz", rejected_string.stderr)
-
-            comsol.write_text(
-                '{"role":"multipole_resolved_design_do_not_edit",'
-                '"drive":{"rf_amplitude_V_zero_to_peak_per_group":139.81792,'
-                '"frequency_Hz":1e9999}}',
-                encoding="utf-8",
-            )
-            rejected_nonfinite = self.invoke_resolved_drive(comsol, simion)
-            self.assertNotEqual(rejected_nonfinite.returncode, 0)
-            self.assertIn("frequency_Hz is not finite", rejected_nonfinite.stderr)
-
-            mismatch = dict(document)
-            mismatch["drive"] = dict(document["drive"])
-            mismatch["drive"]["frequency_Hz"] = 1_200_000.0
-            comsol.write_text(encoded, encoding="utf-8")
-            simion.write_text(json.dumps(mismatch), encoding="utf-8")
-            rejected_mismatch = self.invoke_resolved_drive(comsol, simion)
-            self.assertNotEqual(rejected_mismatch.returncode, 0)
-            self.assertIn("resolved designs or drive values differ", rejected_mismatch.stderr)
+    def test_resolved_drive_is_authoritative_and_fails_closed(self):
+        import copy
+        from msplatform.components.rf_multipole.transport_comparison import resolved_drive
+        from msplatform.results.rf_cross_solver import load_json_object
+        document = dict(drive=dict(rf_amplitude_V_zero_to_peak_per_group=139.81792, frequency_Hz=1100000.))
+        self.assertEqual(resolved_drive(dict(COMSOL=document, SIMION=document), dict(COMSOL="same", SIMION="same")), 1100000.)
+        with self.assertRaisesRegex(ValueError, "resolved designs or drive values differ"):
+            resolved_drive(dict(COMSOL=document, SIMION=document), dict(COMSOL="left", SIMION="right"))
+        for value in (True, None, "1100000", float("inf"), float("nan"), 0, -1):
+            changed = copy.deepcopy(document)
+            changed["drive"]["frequency_Hz"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                resolved_drive(dict(COMSOL=changed, SIMION=document), dict(COMSOL="same", SIMION="same"))
+        missing = dict(drive=dict(rf_amplitude_V_zero_to_peak_per_group=139.81792))
+        with self.assertRaises(ValueError):
+            resolved_drive(dict(COMSOL=missing, SIMION=document), dict(COMSOL="same", SIMION="same"))
+        with tempfile.TemporaryDirectory() as temporary, self.assertRaises(FileNotFoundError):
+            load_json_object(Path(temporary)/"missing.json")
 
 
 class CandidateGateParameterContractTests(unittest.TestCase):
@@ -536,75 +427,49 @@ class CandidateGateParameterContractTests(unittest.TestCase):
             runner,
         )
 
-    def test_runner_separates_execution_manifest_from_scientific_decision(self) -> None:
-        cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
-        self.assertIn("'--particles',$fion", cross_runner)
-        self.assertIn("execution_status='success'", cross_runner)
-        self.assertIn("decision_status=$decisionStatus", cross_runner)
-        self.assertIn("-Status $completionStatus", cross_runner)
-        self.assertIn("if($decisionStatus-ne'PASS')", cross_runner)
-        self.assertIn("Write-RfStoreWorkerCompletion", cross_runner)
-        self.assertNotIn("Complete-FailedRun", cross_runner)
-        self.assertIn("$decisionStatus='NOT_EVALUATED'", cross_runner)
+    def test_runner_separates_execution_manifest_from_scientific_decision(self):
+        import inspect
+        from msplatform.applications import rf_cross_solver as app
+        source = inspect.getsource(app._cross_solver_action)
+        self.assertIn("status = 'success' if result['status'] == 'PASS' else 'failed'", source)
+        self.assertIn("execution_status='success', decision_status=result['status']", source)
+        self.assertNotIn("Write-RfStoreWorkerCompletion", source)
+        self.assertIn("output_paths=[comparison, census_path]", source)
 
-    def test_cross_run_config_freezes_cross_representation_bindings(self) -> None:
-        cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
-        support = LIFECYCLE_SUPPORT.read_text(encoding="utf-8")
-        self.assertIn("particle_table_ion11=$fion", cross_runner)
-        self.assertIn("particle_table_canonical10=$fcan", cross_runner)
-        self.assertIn("Assert-RfTransportParticleTableIdentity", cross_runner)
-        self.assertIn("Format='ion11'", cross_runner)
-        self.assertIn("Format='canonical'", cross_runner)
-        self.assertIn("Copy-CrossSolverAnalysisInputs", cross_runner)
-        self.assertIn("Get-CrossSolverSourcePair", cross_runner)
-        self.assertNotIn("Complete-CrossSolverAnalysis", cross_runner)
-        self.assertNotIn("New-CrossSolverAnalysisPackage", support)
-        self.assertNotIn("Complete-CrossSolverAnalysis", support)
+    def test_cross_run_config_records_exact_cross_representation_bindings(self):
+        import inspect
+        from msplatform.applications import rf_cross_solver as app
+        source = inspect.getsource(app._cross_solver_action)
+        self.assertIn("paired_binding_evidence(configs, selected", source)
+        self.assertIn("session.add_input(solver.lower()+'_particle_source_binding'", source)
+        self.assertIn("ion11_reader(Path(binding['ion11_path']), 0.0)", source)
+        self.assertIn("read_canonical_rf_source_expectations(Path(binding['canonical10_path']))", source)
+        self.assertFalse(CROSS_RUNNER.exists())
+        self.assertFalse(LIFECYCLE_SUPPORT.exists())
+        self.assertFalse(IDENTITY_HELPER.exists())
 
-    def test_cross_source_contract_uses_single_manifest_and_resolved_drive(self) -> None:
-        cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
-        support = LIFECYCLE_SUPPORT.read_text(encoding="utf-8")
-        self.assertIn("$null = & $Python", support)
-        self.assertIn("Get-CrossSolverResolvedDrive", support)
-        self.assertNotIn("$comsolConfig.rf_peak_v", cross_runner)
-        self.assertNotIn("$comsolConfig.frequency_hz", cross_runner)
-        self.assertNotIn("$simionConfig.rf_peak_v", cross_runner)
-        self.assertNotIn("$simionConfig.frequency_hz", cross_runner)
-        self.assertIn("comsol_resolved_design=$fcr", cross_runner)
-        self.assertIn("simion_resolved_design=$fsr", cross_runner)
-        self.assertIn("$FrequencyHz=[double]$drive.frequency_hz", cross_runner)
-        self.assertLess(
-            cross_runner.index("Assert-RfTransportParticleTableIdentity"),
-            cross_runner.index("$cres=Resolve-Input"),
-        )
-        self.assertIn("Copy-ModeInput $base", cross_runner)
+    def test_cross_source_contract_uses_explicit_manifest_and_resolved_drive(self):
+        import inspect
+        from msplatform.applications import rf_cross_solver as app
+        from msplatform.results import rf_cross_solver as reader
+        source = inspect.getsource(app._cross_solver_action)
+        self.assertIn("resolved_drive(designs", source)
+        self.assertIn("frequency_hz != drive", source)
+        self.assertEqual(source.count("load_event_table(source['state'])"), 1)
+        self.assertIn("verify_manifest(path, require_status=", inspect.getsource(reader.read_comparison_source))
+        self.assertNotIn("rf_peak_v", source)
+        self.assertIn("validate_rf_event_rows(list(tables[solver].values())", source)
 
-    def test_project_gate_does_not_select_or_forward_candidate_workflows(self) -> None:
+    def test_project_gate_does_not_select_or_forward_candidate_workflows(self):
+        import inspect
+        from msplatform.applications.rf_cross_solver import execute_cross_solver
         project_gate = PROJECT_GATE.read_text(encoding="utf-8")
-        cross_runner = CROSS_RUNNER.read_text(encoding="utf-8")
-        runner_parameters = set(
-            re.findall(
-                r"\[string\]\$(\w+)",
-                cross_runner.split("Set-StrictMode", 1)[0],
-            )
-        )
-
-        self.assertIn(
-            "[ValidateSet('Freshness','Core','Static','Formal')]",
-            project_gate,
-        )
-        self.assertNotIn("'Candidate'", project_gate)
-        self.assertNotIn("CandidateMode", project_gate)
-        self.assertNotIn("ComsolRunLabel", project_gate)
-        self.assertNotIn("SimionRunLabel", project_gate)
-        self.assertNotIn("ComparisonLabel", project_gate)
-        self.assertNotIn("compare_cross_solver.ps1", project_gate)
-        self.assertTrue(
-            {"ComsolRunId", "SimionRunId", "RunId"}.issubset(runner_parameters)
-        )
-        self.assertNotIn("ComsolRunLabel", runner_parameters)
-        self.assertNotIn("SimionRunLabel", runner_parameters)
-        self.assertNotIn("ComparisonLabel", runner_parameters)
+        self.assertIn("[ValidateSet('Freshness','Core','Static','Formal')]", project_gate)
+        for forbidden in ("'Candidate'", "CandidateMode", "ComsolRunLabel", "SimionRunLabel", "ComparisonLabel", "compare_cross_solver.ps1"):
+            self.assertNotIn(forbidden, project_gate)
+        parameters = inspect.signature(execute_cross_solver).parameters
+        self.assertTrue({"comsol_manifest", "simion_manifest", "run_id"} <= set(parameters))
+        self.assertTrue({"ComsolRunLabel", "SimionRunLabel", "ComparisonLabel"}.isdisjoint(parameters))
 
     def invoke_project_gate_fixture(self, level: str, *, changed: bool = False,
                                     failure: str = "") -> dict:
@@ -710,9 +575,9 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                 )]
                 self.maxDiff = None
                 self.assertCountEqual(physical, [
-                    ["-m", "msplatform.workflows.rf_publication", "--structural-variant", "quadrupole", "--check"],
-                    ["-m", "msplatform.workflows.rf_publication", "--check"],
-                    ["-m", "msplatform.workflows.rf_publication", "--profile", "mass_filter", "--check"],
+                    ["-m", "msplatform.applications.rf_design_publication", "--structural-variant", "quadrupole", "--check"],
+                    ["-m", "msplatform.applications.rf_design_publication", "--check"],
+                    ["-m", "msplatform.applications.rf_design_publication", "--profile", "mass_filter", "--check"],
                     ["-m", "msplatform.adapters.simion.rf_reference_geometry", "--check"],
                     ["-m", "msplatform.components.rf_multipole.official_particle_table", "--check",
                      str(config / "particles/official_fixed_100.ion"), "--check-canonical",
@@ -741,10 +606,10 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                 observed = self.invoke_project_gate_fixture("Static", changed=True, failure=failure)
                 result = observed["result"]
                 variant_publications = [command for command in observed["commands"]
-                                        if command[:2] == ["-m", "msplatform.workflows.rf_publication"]
+                                        if command[:2] == ["-m", "msplatform.applications.rf_design_publication"]
                                         and "--structural-variant" in command]
                 self.assertCountEqual(variant_publications, [
-                    ["-m", "msplatform.workflows.rf_publication",
+                    ["-m", "msplatform.applications.rf_design_publication",
                      "--structural-variant", variant, "--check"]
                     for variant in ("quadrupole", "hexapole", "octupole")
                 ], msg=result.stdout + result.stderr + "\nRECORDED_COMMANDS=" + repr(observed["commands"]))

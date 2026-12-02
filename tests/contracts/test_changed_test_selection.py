@@ -1457,8 +1457,10 @@ $results|ConvertTo-Json -Depth 8 -Compress
         cases += [("src/msplatform/execution/" + name, executor) for name in (
             "inputs.py", "resources/__init__.py", "resources/frozen_python_package.ps1")]
         transport = {f"{RF}/analysis/{name}.py" for name in (
-            "test_compare_particle_state_evidence", "test_phase4_design_consumer")}
-        cases.append(("src/msplatform/workflows/rf_transport_comparison.py", transport))
+            "test_compare_particle_state_evidence", "test_cross_solver_gate_contract", "test_phase4_design_consumer")}
+        cases.append(("src/msplatform/components/rf_multipole/transport_comparison.py", transport))
+        cases.append(("src/msplatform/applications/rf_cross_solver.py", transport))
+        cases.append(("src/msplatform/results/rf_cross_solver.py", transport))
         with tempfile.TemporaryDirectory(prefix="installed_rf_consumer_plans_") as directory:
             for index, (path, expected) in enumerate(cases):
                 with self.subTest(path=path):

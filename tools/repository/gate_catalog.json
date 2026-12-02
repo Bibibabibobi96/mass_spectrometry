@@ -6188,7 +6188,7 @@
           "reason": "installed_particle_state_comparison_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_transport_comparison.py",
+          "regex": "^src/msplatform/(?:components/rf_multipole/transport_comparison|applications/rf_cross_solver|results/rf_cross_solver)\\.py$",
           "reason": "installed_rf_transport_comparison_changed"
         },
         {
@@ -6462,12 +6462,13 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/rf_transport_comparison.py",
+                "regex": "^src/msplatform/(?:components/rf_multipole/transport_comparison|applications/rf_cross_solver|results/rf_cross_solver)\\.py$",
                 "reason": "installed_rf_transport_comparison_changed"
               }
             ],
             "modules": [
               "tests/components/rf_multipole_ion_optics/analysis/test_compare_particle_state_evidence.py",
+              "tests/components/rf_multipole_ion_optics/analysis/test_cross_solver_gate_contract.py",
               "tests/components/rf_multipole_ion_optics/analysis/test_phase4_design_consumer.py"
             ],
             "dependency_profile": "locked"

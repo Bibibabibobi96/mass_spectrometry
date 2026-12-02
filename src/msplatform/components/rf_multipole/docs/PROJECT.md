@@ -1556,7 +1556,8 @@ justify a new provider-copy optimization; deeper process attribution is needed.
 The same-solver and cross-solver analyzers share the sole installed
 `msplatform.analysis.particle_state_comparison` implementation. Event IDs, complete
 mother population, paired residuals and CSV fields retain their existing definitions;
-Cross-solver gate evaluation uses `msplatform.workflows.rf_transport_comparison`
+Cross-solver comparison is submitted by `msplatform rf-cross-solver` from two explicit Store manifests.
+`msplatform.components.rf_multipole.transport_comparison` evaluates the recorded observations
 with thresholds from the explicit mode contract. Same-solver evaluation uses
 `msplatform.workflows.rf_convergence_comparison`; paired source generation,
 validation and binding use the RF component's canonical implementations with an

@@ -742,7 +742,6 @@ Get-Content $specification.stdout|Write-Output
             "run_comparison.ps1",
             "run_mass_filter_comsol.ps1",
             "compare_responses.ps1",
-            "compare_cross_solver.ps1",
         ):
             source = _read(REPO_ROOT / "src/msplatform/workflows/resources" / relative)
             self.assertIn("New-RfStoreWorkerPackage", source)

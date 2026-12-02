@@ -17,10 +17,8 @@ PARTICLE_COUNT_POLICY = (
     REPO_ROOT / "src" / "msplatform" / "contracts" / "particle_count_policy.json"
 )
 ANALYSIS = REPO_ROOT / "src/msplatform/analysis"
-EVALUATOR = REPO_ROOT / "src/msplatform/workflows/rf_transport_comparison.py"
 INTERFACE = "transport_interface_readiness"
 NO_COLLISION = "transport_no_collision"
-ANALYZER_MODULE = "msplatform.workflows.rf_transport_comparison"
 CORE = REPO_ROOT / "src/msplatform/analysis/particle_state_comparison.py"
 STATE_FIELDS = [
     "particle_id",
@@ -158,64 +156,74 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         )
         self.write_state(simion, particle_count, simion_handoffs, source_ids)
         particles.write_text("particle\n" * particle_count, encoding="ascii")
-        arguments = [
-            sys.executable,
-            "-m",
-            ANALYZER_MODULE,
-            "--comsol",
-            str(comsol),
-            "--simion",
-            str(simion),
-        ]
-        if analyzer == NO_COLLISION:
-            arguments += [
-                "--resolved",
-                str(self.resolved),
-                "--mode-contract",
-                str(self.no_collision_mode),
-                "--particle-count-policy",
-                str(PARTICLE_COUNT_POLICY),
-            ]
-        else:
-            arguments += [
-                "--mode-contract",
-                str(self.interface_mode),
-            ]
-        arguments += [
-            "--particles",
-            str(particles),
-            "--particle-count",
-            str(particle_count),
-            "--output",
-            str(output),
-            "--census-output",
-            str(census),
-        ]
-        completed = subprocess.run(
-            arguments,
-            cwd=REPO_ROOT,
-            timeout=60,
-            capture_output=True,
-            check=False,
-            encoding="utf-8",
-        )
-        report = (
-            json.loads(output.read_text(encoding="utf-8"))
-            if output.is_file()
-            else None
-        )
-        rows: list[dict[str, str]] = []
-        if census.is_file():
-            with census.open(encoding="utf-8", newline="") as handle:
-                rows = list(csv.DictReader(handle))
-        return completed, report, rows
+        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
+        from msplatform.io.file_identity import file_sha256
+        mode_path = self.no_collision_mode if analyzer == NO_COLLISION else self.interface_mode
+        report, census_rows = evaluate_cross_solver(load_event_table(comsol), load_event_table(simion),
+            json.loads(mode_path.read_text()), particle_count,
+            resolved=json.loads(self.resolved.read_text()) if analyzer == NO_COLLISION else None,
+            policy=json.loads(PARTICLE_COUNT_POLICY.read_text()) if analyzer == NO_COLLISION else None,
+            inputs=dict(comsol_particle_state_sha256=file_sha256(comsol),
+                simion_particle_state_sha256=file_sha256(simion), mode_contract_sha256=file_sha256(mode_path),
+                particle_source_sha256=file_sha256(particles)))
+        output.write_text(json.dumps(report), encoding="utf-8")
+        write_census(census, census_rows, left_label="comsol", right_label="simion")
+        with census.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        return report, rows
+
+
+    def test_exact_recorded_comparison_matches_current_schema3_science(self):
+        import hashlib
+        from msplatform.analysis.particle_state_comparison import load_event_table, write_census
+        from msplatform.components.rf_multipole.transport_comparison import evaluate_cross_solver
+        from msplatform.io.file_identity import file_sha256
+        from msplatform.results.rf_cross_solver import validate_comparison_result
+        fixture = REPO_ROOT/"tests/components/rf_multipole_ion_optics/fixtures/rf_transport_comparison_old_witness.json"
+        payload = fixture.read_bytes()
+        witness = json.loads(payload)
+        captured = {}
+        for name, record in witness['files'].items():
+            data = bytes.fromhex(record['hex'])
+            self.assertEqual((len(data), hashlib.sha256(data).hexdigest()), (record['bytes'], record['sha256']))
+            captured[name] = self.root/name.replace(':','_')
+            captured[name].write_bytes(data)
+        for arm in ('no_collision','interface'):
+            with self.subTest(mode=arm):
+                recorded = json.loads(captured[arm+':result.json'].read_bytes())
+                before = json.loads(json.dumps(recorded))
+                validate_comparison_result(recorded, recorded['role'], recorded['workflow'])
+                self.assertEqual(recorded, before)
+                mode_path = captured['no_collision_mode' if arm == 'no_collision' else 'interface_mode']
+                left, right, particles = (captured[arm+':'+name] for name in ('comsol.csv','simion.csv','particles.dat'))
+                identities = dict(comsol_particle_state_sha256=file_sha256(left), simion_particle_state_sha256=file_sha256(right),
+                    mode_contract_sha256=file_sha256(mode_path), particle_source_sha256=file_sha256(particles))
+                if arm == 'no_collision':
+                    identities.update(resolved_physical_authority_sha256=file_sha256(captured['resolved']),
+                        particle_count_policy_sha256=file_sha256(captured['particle_count_policy']))
+                current, census = evaluate_cross_solver(load_event_table(left), load_event_table(right),
+                    json.loads(mode_path.read_bytes()), recorded['particles'],
+                    resolved=json.loads(captured['resolved'].read_bytes()) if arm == 'no_collision' else None,
+                    policy=json.loads(captured['particle_count_policy'].read_bytes()) if arm == 'no_collision' else None,
+                    inputs=identities)
+                expected = dict(recorded, schema_version=3, mode=recorded['workflow'])
+                del expected['workflow']
+                self.assertEqual(current, expected)
+                validate_comparison_result(current, current['role'], current['mode'])
+                self.assertNotIn('workflow', current)
+                output = self.root/(arm+'-current-census.csv')
+                write_census(output, census, left_label='comsol', right_label='simion')
+                self.assertEqual(output.read_bytes(), captured[arm+':census.csv'].read_bytes())
+                with self.assertRaises(ValueError):
+                    validate_comparison_result(dict(current, workflow=current['mode']), current['role'], current['mode'])
+        self.assertEqual(fixture.read_bytes(), payload)
 
     def test_interface_identical_eighty_percent_survivors_can_pass(self) -> None:
         survivors = set(range(1, 81))
-        result, report, census = self.run_analyzer(
+        report, census = self.run_analyzer(
             INTERFACE, 100, survivors, survivors
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         assert report is not None
         self.assertEqual(report["status"], "PASS")
         self.assertTrue(all(report["gates"].values()))
@@ -224,20 +232,18 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
 
     def test_no_collision_requires_full_handoff_pairing(self) -> None:
         survivors = set(range(1, 81))
-        result, report, _ = self.run_analyzer(
+        report, _ = self.run_analyzer(
             NO_COLLISION, 100, survivors, survivors
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         assert report is not None
         self.assertEqual(report["status"], "FAIL")
         self.assertFalse(report["gates"]["full_handoff_pairing"])
 
     def test_interface_below_minimum_is_not_evaluated(self) -> None:
         survivors = set(range(1, 100))
-        result, report, _ = self.run_analyzer(
+        report, _ = self.run_analyzer(
             INTERFACE, 99, survivors, survivors
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         assert report is not None
         self.assertEqual(report["status"], "NOT_EVALUATED")
         self.assertFalse(report["sample_size_eligible"])
@@ -245,14 +251,13 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
 
     def test_invalid_source_identity_is_not_a_physical_fail(self) -> None:
         source_ids = set(range(1, 100))
-        result, report, _ = self.run_analyzer(
+        report, _ = self.run_analyzer(
             INTERFACE,
             100,
             set(range(1, 81)),
             set(range(1, 81)),
             source_ids=source_ids,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
         assert report is not None
         self.assertEqual(report["status"], "NOT_EVALUATED")
         self.assertFalse(report["source_evidence"]["valid"])
@@ -263,13 +268,12 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         reports = []
         for count in (5, 100):
             all_ids = set(range(1, count + 1))
-            result, report, _ = self.run_analyzer(
+            report, _ = self.run_analyzer(
                 NO_COLLISION, count, all_ids, all_ids
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
             assert report is not None
             reports.append(report)
-            statuses.append((report["workflow"], report["status"]))
+            statuses.append((report["mode"], report["status"]))
         self.assertEqual(
             statuses,
             [
@@ -282,103 +286,36 @@ class SplitParticleStateComparisonTests(unittest.TestCase):
         self.assertTrue(reports[1]["sample_size_eligible"])
 
     def test_duplicate_event_is_an_execution_error(self) -> None:
-        result, report, _ = self.run_analyzer(
-            INTERFACE,
-            100,
-            set(range(1, 81)),
-            set(range(1, 81)),
-            duplicate_source=True,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIsNone(report)
-        self.assertIn("duplicate particle event", result.stderr)
+        with self.assertRaisesRegex(ValueError, "duplicate particle event"):
+            self.run_analyzer(INTERFACE, 100, set(range(1, 81)), set(range(1, 81)), duplicate_source=True)
 
-    def test_actual_cross_solver_frozen_path_requires_canonical_core(self) -> None:
-        self.run_analyzer(INTERFACE, 100, set(range(1, 81)), set(range(1, 81)))
-        case = self.root / "case_0"
-        self.run_analyzer(NO_COLLISION, 100, set(range(1, 81)), set(range(1, 81)))
-        no_case = self.root / "case_1"
-        no_arguments = ["--comsol", str(no_case / "comsol.csv"), "--simion", str(no_case / "simion.csv"),
-                        "--mode-contract", str(self.no_collision_mode), "--particles", str(no_case / "particles.dat"),
-                        "--particle-count", "100", "--resolved", str(self.resolved),
-                        "--particle-count-policy", str(PARTICLE_COUNT_POLICY), "--output", str(no_case / "cold.json"),
-                        "--census-output", str(no_case / "cold.csv")]
-        no_args_path = self.root / "no_arguments.json"
-        no_args_path.write_text(json.dumps(no_arguments), encoding="utf-8")
-        arguments = ["--comsol", str(case / "comsol.csv"), "--simion", str(case / "simion.csv"),
-                     "--mode-contract", str(self.interface_mode), "--particles", str(case / "particles.dat"),
-                     "--particle-count", "100", "--output", str(case / "cold.json"),
-                     "--census-output", str(case / "cold.csv")]
-        args_path = self.root / "arguments.json"
-        args_path.write_text(json.dumps(arguments), encoding="utf-8")
-        selected = self.root / "selected-source"
-        shutil.copytree(REPO_ROOT / "src/msplatform", selected / "src/msplatform",
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        selected_workflow = selected / "src/msplatform/workflows/rf_transport_comparison.py"
-        selected_workflow.write_bytes(selected_workflow.read_bytes() + b"\n# selected source witness\n")
-        self.assertNotEqual(selected_workflow.read_bytes(), EVALUATOR.read_bytes())
-        literal = lambda value: "'" + str(value).replace("'", "''") + "'"
-        script = f"""
-$ErrorActionPreference='Stop'
-$repoRoot={literal(REPO_ROOT)};$selectedRoot={literal(selected)};$python={literal(sys.executable)}
-. (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $selectedRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/cross_solver_analysis_lifecycle.ps1')
-$t=$null;$e=$null
-$entry=Join-Path $repoRoot 'src/msplatform/workflows/resources/compare_cross_solver.ps1'
-$ast=[Management.Automation.Language.Parser]::ParseFile($entry,[ref]$t,[ref]$e)
-if($e.Count){{throw 'Actual cross-solver entry did not parse'}}
-$frozen=New-CrossSolverFrozenPathSet -InputDir {literal(self.root / 'frozen-inputs')} `
- -AnalyzerRelativePath 'src/msplatform/workflows/rf_transport_comparison.py' -ModeFilename 'mode.json'
-$selection=$ast.Find({{param($n)$n-is[Management.Automation.Language.AssignmentStatementAst]-and$n.Left.Extent.Text-eq'$frozenPackage'}},$true)
-$liveRoot=$repoRoot;$repoRoot=$selectedRoot;$sourceRoot=$selectedRoot
-Invoke-Expression $selection.Extent.Text
-if(Test-Path -LiteralPath (Join-Path $frozen.module_root 'common/contracts')){{throw 'Unselected common/contracts appeared in child snapshot'}}
-Assert-FrozenPythonPackage -Package $frozenPackage
-. (Get-FrozenPythonPackageFile -Package $frozenPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
-$arguments=@(Get-Content -Raw -LiteralPath {literal(args_path)}|ConvertFrom-Json)
-$parameters=@{{Python=$python;AnalyzerModule='{ANALYZER_MODULE}';
- Package=$frozenPackage;ForbiddenRoots=@($repoRoot,$liveRoot);Arguments=$arguments;
- Stdout={literal(self.root / 'stdout.txt')};Stderr={literal(self.root / 'stderr.txt')};
- RequiredOutputs=@({literal(case / 'cold.json')},{literal(case / 'cold.csv')})}}
-Invoke-CrossSolverAnalyzer @parameters
-$noParameters=$parameters.Clone()
-$noParameters.Arguments=@(Get-Content -Raw -LiteralPath {literal(no_args_path)}|ConvertFrom-Json)
-$noParameters.RequiredOutputs=@({literal(no_case / 'cold.json')},{literal(no_case / 'cold.csv')})
-Invoke-CrossSolverAnalyzer @noParameters
-$probe=Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPackage -Module '{ANALYZER_MODULE}' `
- -Arguments $arguments -RequiredModuleNames @('{ANALYZER_MODULE}','msplatform.io.file_identity','msplatform.analysis.particle_state_comparison') `
- -ForbiddenRoots @($repoRoot,$liveRoot) -ProbeOnly
-foreach($row in $probe.frozen_modules){{
- if(-not ([IO.Path]::GetFullPath([string]$row.origin)).StartsWith([IO.Path]::GetFullPath($frozen.module_root)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){{throw 'Probed module escaped frozen source'}}
-}}
-if((Get-RunFileSha256 $frozen.analyzer)-ne(Get-RunFileSha256 (Join-Path $selectedRoot 'src/msplatform/workflows/rf_transport_comparison.py'))){{throw 'Frozen analyzer differs from selected source'}}
-foreach($relative in @('src/msplatform/analysis/particle_state_comparison.py','src/msplatform/workflows/rf_transport_comparison.py','src/msplatform/io/file_identity.py')){{
- $path=Join-Path $frozen.module_root $relative; $bytes=[IO.File]::ReadAllBytes($path)
- Remove-Item -LiteralPath $path
- try{{Invoke-CrossSolverAnalyzer @parameters;throw 'Missing canonical dependency was accepted'}}
- catch{{if($_.Exception.Message-notlike'Frozen Python dependency is missing*'){{throw}}}}
- [IO.File]::WriteAllBytes($path,$bytes)
- [IO.File]::WriteAllBytes($path,($bytes + [byte[]](10)))
- try{{Invoke-CrossSolverAnalyzer @parameters;throw 'Tampered canonical dependency was accepted'}}
- catch{{if($_.Exception.Message-notlike'Frozen Python dependency hash differs:*'){{throw}}}}
- [IO.File]::WriteAllBytes($path,$bytes)
-}}
-Write-Output 'CANONICAL_CORE_MISSING_REJECTED'
-exit 0
-"""
-        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
-                                cwd=self.root, timeout=120, capture_output=True, encoding="utf-8", errors="replace")
-        diagnostic = self.root / "stderr.txt"
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout + (diagnostic.read_text(encoding="utf-8") if diagnostic.exists() else ""))
-        self.assertIn("CANONICAL_CORE_MISSING_REJECTED", result.stdout)
-        expected = json.loads((case / "result.json").read_text(encoding="utf-8"))
-        actual = json.loads((case / "cold.json").read_text(encoding="utf-8"))
-        self.assertEqual(actual, expected)
-        self.assertEqual((case / "cold.csv").read_bytes(), (case / "census.csv").read_bytes())
-        self.assertEqual(json.loads((no_case / "cold.json").read_text(encoding="utf-8")),
-                         json.loads((no_case / "result.json").read_text(encoding="utf-8")))
-        self.assertEqual((no_case / "cold.csv").read_bytes(), (no_case / "census.csv").read_bytes())
+    def test_current_action_has_exact_python_authority_and_no_old_executor(self):
+        from contextlib import contextmanager
+        import inspect
+        from importlib.util import find_spec
+        from unittest.mock import patch
+        from msplatform.applications import rf_cross_solver as app
+        from msplatform.storage import ArtifactStore
+        @contextmanager
+        def selected(*_args):
+            yield ("explicit-source-a", "explicit-source-b")
+        manifests = [self.root/"first.json", self.root/"second.json"]
+        for path in manifests: path.write_text("{}")
+        stage = dict(limits=dict(transient_run_directory_bytes=1024),
+            artifact_retention=dict(policy_version=1, **{"class":"compact"}, reason=None))
+        with patch.object(app, "read_stage_policy", return_value=(stage, {})), \
+                patch.object(app, "guard_store_manifests", side_effect=selected), \
+                patch.object(app, "run_managed_stage", return_value={"status":"admission_fixture"}) as owner:
+            app.execute_cross_solver(INTERFACE, *manifests, context=object(),
+                artifact_store=ArtifactStore(self.root/"store"), run_id="20261202_120000__analysis__python__admission")
+            arguments = owner.call_args.kwargs
+            self.assertEqual(arguments["action_record"]["path"], str(Path(inspect.getsourcefile(arguments["action"].func)).resolve()))
+            self.assertEqual(arguments["action"].keywords["source_assets"], ("explicit-source-a", "explicit-source-b"))
+            self.assertEqual(arguments["descriptor"]["software"], ["Python 3.11"])
+            self.assertEqual(arguments["expected_operation_ids"], ())
+        self.assertIsNone(find_spec("msplatform.workflows.rf_transport_comparison"))
+        for name in ("compare_cross_solver.ps1", "cross_solver_analysis_lifecycle.ps1", "particle_table_identity.ps1"):
+            self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources"/name).exists())
 
     def test_cross_solver_failure_stdout_bytes_survive_isolated_exit(self) -> None:
         source = self.root / "source"
@@ -404,7 +341,6 @@ $ErrorActionPreference='Stop'
 $repoRoot={literal(REPO_ROOT)};$python={literal(sys.executable)};$root={literal(self.root)}
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/frozen_python_package.ps1')
-. (Join-Path $repoRoot 'src/msplatform/workflows/resources/cross_solver_analysis_lifecycle.ps1')
 $package=New-FrozenPythonPackage -Python $python -SourceRoot {literal(source)} -CodeRoot (Join-Path $root 'frozen') `
  -RelativePaths @('owned_analyzer.py','src/msplatform/__init__.py','src/msplatform/analysis/__init__.py','src/msplatform/analysis/particle_state_comparison.py','src/msplatform/execution/resources/frozen_python_package.ps1')
 Assert-FrozenPythonPackage -Package $package
@@ -414,9 +350,9 @@ $rows=@()
 foreach($code in @(0,7)){{
  $stdout=Join-Path $root "$code.stdout";$stderr=Join-Path $root "$code.stderr";$origin=Join-Path $root "$code.origin"
  $threw=$false;$errorCode=$null;$message=''
- try{{Invoke-CrossSolverAnalyzer -Python $python -AnalyzerModule owned_analyzer `
+ try{{Invoke-IsolatedFrozenPythonModule -Python $python -Module owned_analyzer `
    -Package $package -ForbiddenRoots @($repoRoot,{literal(source)}) -Arguments @([string]$code,$origin) `
-   -Stdout $stdout -Stderr $stderr -RequiredOutputs @($origin)}}
+   -StdoutPath $stdout 2> $stderr | Out-Null}}
  catch{{$threw=$true;$errorCode=$_.Exception.Data['exit_code'];$message=$_.Exception.Message}}
  Assert-FrozenPythonPackage -Package $package
  $rows+=@{{code=$code;threw=$threw;exit_code=$errorCode;message=$message;origin=[IO.File]::ReadAllText($origin);
@@ -465,10 +401,10 @@ exit 0
     def test_hash_source_is_the_existing_canonical_implementation(self) -> None:
         from msplatform.io.file_identity import file_sha256 as prior_alias
         from msplatform.io.file_identity import file_sha256
-        from msplatform.workflows import rf_transport_comparison
+        from msplatform.applications import rf_cross_solver
 
         self.assertIs(prior_alias, file_sha256)
-        self.assertIs(rf_transport_comparison._sha256, file_sha256)
+        self.assertIs(rf_cross_solver.file_sha256, file_sha256)
         self.assertEqual(file_sha256.__module__, "msplatform.io.file_identity")
         sample = self.root / "identity.bin"
         sample.write_bytes(b"\x00identity\xff\n")

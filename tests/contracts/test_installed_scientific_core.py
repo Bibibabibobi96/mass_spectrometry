@@ -3961,10 +3961,10 @@ print('INSTALLED_RF_PARTICLE_COMPARISON=PASS')
 # RF_PARTICLE_COMPARISON_INSTALLED_END
 
 # RF_TRANSPORT_WORKFLOW_INSTALLED_BEGIN
-rf_transport_child = r"""import contextlib,hashlib,importlib.abc,io,json,os,runpy,sys,sysconfig
+rf_transport_child = r"""import importlib.abc,json,os,sys,sysconfig
 from pathlib import Path
 q=json.load(sys.stdin)
-blocked=[Path(value).resolve() for value in q['blocked_roots']]
+blocked=[Path(path).resolve() for path in q['blocked_roots']]
 def reject(event,args):
  if event=='open' and args and isinstance(args[0],(str,bytes)):
   path=Path(os.fsdecode(args[0])).resolve()
@@ -3974,15 +3974,26 @@ class RejectRepository(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}:raise AssertionError('RF transport imported repository owner: '+fullname)
 sys.meta_path.insert(0,RejectRepository())
-name='msplatform.workflows.rf_transport_comparison'
-sys.argv=[name,*q['arguments']]
-with contextlib.redirect_stdout(io.StringIO()):executed=runpy.run_module(name,run_name='__main__',alter_sys=True)
+from msplatform.analysis import particle_state_comparison as states
+import msplatform.components.rf_multipole.transport_comparison as comparison
 import msplatform.io.file_identity as identity
-# runpy executes the actual CLI as __main__; loaded dependencies must be installed.
-origins={key:str(Path(sys.modules[key].__file__).resolve()) for key in ('msplatform.analysis.particle_state_comparison','msplatform.io.file_identity')}
-origins[name]=str(Path(executed['__file__']).resolve())
-assert executed['_sha256'] is identity.file_sha256
+from msplatform.results import rf_cross_solver as result
+paths={key:Path(path) for key,path in q['paths'].items()}
+identities=dict(comsol_particle_state_sha256=identity.file_sha256(paths['comsol']),
+    simion_particle_state_sha256=identity.file_sha256(paths['simion']),
+    mode_contract_sha256=identity.file_sha256(paths['mode']),
+    particle_source_sha256=identity.file_sha256(paths['particles']))
+if 'resolved' in paths:
+ identities.update(resolved_physical_authority_sha256=identity.file_sha256(paths['resolved']),
+     particle_count_policy_sha256=identity.file_sha256(paths['particle_count_policy']))
+def read(key):return json.loads(paths[key].read_bytes()) if key in paths else None
+record,census=comparison.evaluate_cross_solver(states.load_event_table(paths['comsol']),states.load_event_table(paths['simion']),
+    read('mode'),100,resolved=read('resolved'),policy=read('particle_count_policy'),inputs=identities)
+result.validate_comparison_result(record,record['role'],record['mode'])
+Path(q['output']).write_text(json.dumps(record),encoding='utf-8')
+states.write_census(Path(q['census']),census,left_label='comsol',right_label='simion')
 purelib=Path(sysconfig.get_path('purelib')).resolve()
+origins={m.__name__:str(Path(m.__file__).resolve()) for m in (states,comparison,identity,result)}
 for key,path in origins.items():
  assert Path(path)==purelib.joinpath(*key.split('.')).with_suffix('.py'),(key,path)
 print(json.dumps({'origins':origins}))
@@ -4005,20 +4016,22 @@ for rf_transport_probe_mode in ('no_collision','interface'):
         rf_transport_probe_paths[rf_transport_probe_key].write_bytes(bytes.fromhex(rf_transport_files[rf_transport_probe_key]['hex']))
     rf_transport_probe_before={rf_transport_probe_key:rf_transport_probe_path.read_bytes() for rf_transport_probe_key,rf_transport_probe_path in rf_transport_probe_paths.items()}
     rf_transport_probe_output=rf_transport_probe_directory/'result.json';rf_transport_probe_census=rf_transport_probe_directory/'census.csv'
-    rf_transport_probe_arguments=['--comsol',str(rf_transport_probe_paths['comsol']),'--simion',str(rf_transport_probe_paths['simion']),
-        '--particles',str(rf_transport_probe_paths['particles']),'--particle-count','100','--output',str(rf_transport_probe_output),'--census-output',str(rf_transport_probe_census),
-        '--mode-contract',str(rf_transport_probe_paths['no_collision_mode' if rf_transport_probe_mode=='no_collision' else 'interface_mode'])]
-    if rf_transport_probe_mode=='no_collision':rf_transport_probe_arguments+=['--resolved',str(rf_transport_probe_paths['resolved']),'--particle-count-policy',str(rf_transport_probe_paths['particle_count_policy'])]
-    rf_transport_probe_request=dict(arguments=rf_transport_probe_arguments,blocked_roots=[str(rf_transport_probe_path) for rf_transport_probe_path in blocked_source_roots])
+    rf_transport_probe_mode_key='no_collision_mode' if rf_transport_probe_mode=='no_collision' else 'interface_mode'
+    rf_transport_probe_request=dict(paths={key:str(path) for key,path in rf_transport_probe_paths.items()},
+        output=str(rf_transport_probe_output),census=str(rf_transport_probe_census),
+        blocked_roots=[str(path) for path in blocked_source_roots])
+    rf_transport_probe_request['paths']['mode']=str(rf_transport_probe_paths[rf_transport_probe_mode_key])
     rf_transport_probe_command=[sys.executable,'-I','-B','-c',rf_transport_child]
     rf_transport_probe_run=subprocess.run(rf_transport_probe_command,cwd=root,input=json.dumps(rf_transport_probe_request),capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
     assert rf_transport_probe_run.returncode==0,rf_transport_probe_run.stdout+rf_transport_probe_run.stderr
     rf_transport_probe_origins=json.loads(rf_transport_probe_run.stdout)['origins']
-    assert json.loads(rf_transport_probe_output.read_text(encoding='utf-8'))==json.loads(bytes.fromhex(rf_transport_files[rf_transport_probe_mode+':result.json']['hex']))
+    rf_transport_probe_expected=json.loads(bytes.fromhex(rf_transport_files[rf_transport_probe_mode+':result.json']['hex']))
+    rf_transport_probe_expected.update(schema_version=3,mode=rf_transport_probe_expected.pop('workflow'))
+    assert json.loads(rf_transport_probe_output.read_text(encoding='utf-8'))==rf_transport_probe_expected
     assert rf_transport_probe_census.read_bytes()==bytes.fromhex(rf_transport_files[rf_transport_probe_mode+':census.csv']['hex'])
     assert {rf_transport_probe_key:rf_transport_probe_path.read_bytes() for rf_transport_probe_key,rf_transport_probe_path in rf_transport_probe_paths.items()}==rf_transport_probe_before
     rf_transport_origins=rf_transport_probe_origins
-for rf_transport_probe_name in ('msplatform.workflows.rf_transport_comparison','msplatform.io.file_identity'):
+for rf_transport_probe_name in ('msplatform.components.rf_multipole.transport_comparison','msplatform.io.file_identity'):
     rf_transport_probe_path=pathlib.Path(rf_transport_origins[rf_transport_probe_name]);rf_transport_probe_data=rf_transport_probe_path.read_bytes();rf_transport_probe_held=rf_transport_probe_path.with_suffix('.rf-transport-held')
     assert not rf_transport_probe_held.exists();rf_transport_probe_path.rename(rf_transport_probe_held)
     try:
@@ -4026,6 +4039,9 @@ for rf_transport_probe_name in ('msplatform.workflows.rf_transport_comparison','
         assert absent.returncode!=0 and rf_transport_probe_name in absent.stderr and ('ImportError:' in absent.stderr or 'ModuleNotFoundError:' in absent.stderr),absent.stdout+absent.stderr
     finally:rf_transport_probe_held.rename(rf_transport_probe_path)
     assert rf_transport_probe_path.read_bytes()==rf_transport_probe_data
+rf_transport_retired=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.rf_transport_comparison','--help'],
+    cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+assert rf_transport_retired.returncode != 0 and 'No module named' in rf_transport_retired.stderr,rf_transport_retired.stderr
 print('INSTALLED_RF_TRANSPORT_WORKFLOW=PASS')
 # RF_TRANSPORT_WORKFLOW_INSTALLED_END
 

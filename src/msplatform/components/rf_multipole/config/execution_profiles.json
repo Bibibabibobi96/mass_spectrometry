@@ -250,17 +250,16 @@
           "step_id": "cross_solver_comparison",
           "kind": "analyze",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/rf_native_transport.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": "{timestamp}__analysis__cross__rf-transport__interface-readiness",
           "arguments": [
-            "-Mode",
+            "rf-cross-solver",
+            "--mode",
             "transport_interface_readiness",
-            "-ComsolRunId",
-            "{comsol_run_id}",
-            "-SimionRunId",
-            "{simion_run_id}",
-            "-RunId",
-            "{cross_solver_comparison_run_id}",
+            "--comsol-manifest",
+            "{comsol_manifest_path}",
+            "--simion-manifest",
+            "{simion_manifest_path}",
             "--workspace",
             "{workspace}",
             "--execution-environment",
@@ -269,7 +268,8 @@
             "{environment_profile}",
             "--artifact-root",
             "{artifact_root}",
-            "cross-solver"
+            "--run-id",
+            "{cross_solver_comparison_run_id}"
           ]
         }
       ],
@@ -286,6 +286,8 @@
         "simion_solver_numerics_contract_path": "file",
         "operating_point_id": "string",
         "comsol_execution_limits_path": "file",
+        "comsol_manifest_path": "file",
+        "simion_manifest_path": "file",
         "workspace": "directory",
         "execution_environment": "file",
         "environment_profile": "string",

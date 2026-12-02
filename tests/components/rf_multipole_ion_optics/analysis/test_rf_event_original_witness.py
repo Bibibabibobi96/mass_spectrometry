@@ -176,67 +176,41 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RF event-table protocol, distinct from neutral transfer-state snapshots.", result.stdout)
 
-    def test_actual_cross_solver_contract_branch_uses_frozen_sources(self):
-        pwsh = shutil.which("pwsh")
-        if pwsh is None:
-            self.skipTest("PowerShell unavailable for frozen RF contract execution")
-        repo = Path(__file__).resolve().parents[4]
-        runner = repo / "src/msplatform/workflows/resources/compare_cross_solver.ps1"
-        content = runner.read_text(encoding="utf-8")
-        start = content.index("    foreach($entry in @([pscustomobject]@{Solver='COMSOL';State=")
-        end = content.index("    $base+=", start)
-        origin_check = """
-foreach($name in @('msplatform.applications.rf_event_validation','msplatform.results.rf_event_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source')){
- $row=@($contractExecution.frozen_modules|Where-Object name -eq $name)
- if($row.Count-ne1-or-not([IO.Path]::GetFullPath([string]$row[0].origin).StartsWith([IO.Path]::GetFullPath([string]$frozenPackage.code_root)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){throw 'Frozen origin differs: '+$name}
-}
-"""
-        branch = base64.b64encode((content[start:end] + origin_check).encode("utf-8")).decode("ascii")
+    def test_current_cross_solver_uses_exact_original_event_protocol(self):
+        from msplatform.applications import rf_cross_solver as app
+        from msplatform.analysis.particle_state_comparison import load_event_table
+        self.assertIs(app.validate_rf_event_rows, event_table.validate_rf_event_rows)
+        self.assertIs(app.read_ion11_source_states, source.read_ion11_source_states)
         capture = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        quote = lambda path: "'" + str(path).replace("'", "''") + "'"
-        with tempfile.TemporaryDirectory(prefix="rf_cross_contract_frozen_") as directory:
-            root = Path(directory)
+        with tempfile.TemporaryDirectory(prefix="rf-cross-event-witness-") as temporary:
+            root = Path(temporary)
             for item in capture["inputs"]:
-                (root / Path(item["path"]).name).write_bytes(bytes.fromhex(item["raw_hex"]))
-            for name, state in (("comsol", "state_ion11.csv"), ("simion", "state_valid.csv")):
-                target = root / name / "results"
-                target.mkdir(parents=True)
-                shutil.copyfile(root / state, target / "particle_state.csv")
-            # This real branch uses its original zero axial offset. The captured
-            # ION11 fixture used +7 mm, so express that same source at zero here.
-            comsol_state = root / "comsol/results/particle_state.csv"
-            with comsol_state.open(encoding="utf-8", newline="") as stream:
-                reader = csv.DictReader(stream)
-                columns = reader.fieldnames
-                rows = list(reader)
-            for row in rows:
-                row["axial_z_mm"] = str(float(row["axial_z_mm"]) - 7.)
-            with comsol_state.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=columns)
-                writer.writeheader()
-                writer.writerows(rows)
-            helper = repo / "src/msplatform/execution/resources/frozen_python_package.ps1"
-            command = f"""$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$repoRoot={quote(repo)};$projectRoot=Join-Path $repoRoot 'src/msplatform/components/rf_multipole';$python={quote(sys.executable)}
-. {quote(helper)}
-$frozenPackage=New-FrozenPythonPackage -SourceRoot $repoRoot -CodeRoot {quote(root / 'code')} -Python $python -PythonModules @('src/msplatform/workflows/rf_transport_comparison.py')
-. (Get-FrozenPythonPackageFile -Package $frozenPackage -RelativePath 'src/msplatform/execution/resources/frozen_python_package.ps1')
-$cr={quote(root / 'comsol')};$sr={quote(root / 'simion')};$FrequencyHz=1100000;$PhaseRad=0
-$identity=@{{ion11_path={quote(root / 'source.ion')};canonical10_path={quote(root / 'source.csv')}}}
-$actual=[scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{branch}')))
-& $actual
-foreach($relative in @('src/msplatform/applications/rf_event_validation.py','src/msplatform/components/rf_multipole/event_table.py','src/msplatform/adapters/simion/rf_ion11_source.py')){{
- $target=[IO.Path]::GetFullPath((Join-Path {quote(root / 'code')} $relative));$bytes=[IO.File]::ReadAllBytes($target);Remove-Item -LiteralPath $target
- try{{& $actual;throw 'Missing frozen module accepted'}}catch{{
-  if($_.Exception.Message-ne'COMSOL particle-state contract failed.'-or$null-eq$_.Exception.InnerException-or-not$_.Exception.InnerException.Message.Contains($target)){{throw}}
- }}finally{{[IO.File]::WriteAllBytes($target,$bytes)}}
-}}
-Write-Output 'RF_CROSS_FROZEN_CONTRACT=PASS'
-"""
-            result = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", command],
-                                    cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("RF_CROSS_FROZEN_CONTRACT=PASS", result.stdout)
+                data = bytes.fromhex(item["raw_hex"])
+                self.assertEqual(hashlib.sha256(data).hexdigest(), item["sha256"])
+                (root/Path(item["path"]).name).write_bytes(data)
+            original = {path:path.read_bytes() for path in root.iterdir()}
+            rows = load_event_table(root/"state_valid.csv")
+            expected = event_table.read_canonical_rf_source_expectations(root/"source.csv")
+            report = app.validate_rf_event_rows(list(rows.values()), expected, 1100000., 0.)
+            witness = next(record for record in capture["records"] if record["case"] == "event_valid")
+            self.assertEqual(report, witness["value"])
+            app.validate_recorded_event_columns(rows, event_table.PARTICLE_STATE_COLUMNS)
+            reordered = {key:dict(reversed(list(row.items()))) for key,row in rows.items()}
+            with self.assertRaisesRegex(ValueError, "particle-state columns differ"):
+                app.validate_recorded_event_columns(reordered, event_table.PARTICLE_STATE_COLUMNS)
+
+            # The captured ION11 witness explicitly used its original +7mm frame offset.
+            ion_rows = load_event_table(root/"state_ion11.csv")
+            ion_expected = source.read_ion11_source_states(root/"source.ion", 7.)
+            ion_witness = next(record for record in capture["records"] if record["case"].startswith("cli_ion11_") and record["returncode"] == 0)
+            ion_report = json.loads(bytes.fromhex(ion_witness["stdout_hex"]))
+            ion_report.pop("solver")
+            self.assertEqual(app.validate_rf_event_rows(list(ion_rows.values()), ion_expected, 1100000., 0.), ion_report)
+            self.assertEqual({path:path.read_bytes() for path in root.iterdir()}, original)
+            repo = Path(__file__).resolve().parents[4]
+            for relative in ("workflows/rf_transport_comparison.py", "workflows/resources/compare_cross_solver.ps1",
+                "workflows/resources/cross_solver_analysis_lifecycle.ps1", "workflows/resources/particle_table_identity.ps1"):
+                self.assertFalse((repo/"src/msplatform"/relative).exists())
 
     def test_retired_old_modules_have_no_live_alias(self):
         repo = Path(__file__).resolve().parents[4]

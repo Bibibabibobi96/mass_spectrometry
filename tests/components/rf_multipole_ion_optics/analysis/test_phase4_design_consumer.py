@@ -23,29 +23,17 @@ FORBIDDEN_RUNNER_TERMS = {
 
 class Phase4DesignConsumerTests(unittest.TestCase):
     def test_cross_solver_comparison_separates_physical_and_numerical_authority(self) -> None:
-        evaluator = (
-            REPO_ROOT / "src/msplatform/workflows/rf_transport_comparison.py"
-        ).read_text(encoding="utf-8")
-        runner = (
-            REPO_ROOT / "src/msplatform/workflows/resources/compare_cross_solver.ps1"
-        ).read_text(encoding="utf-8")
-        self.assertIn("transport_no_collision", evaluator)
-        self.assertIn("transport_interface_readiness", evaluator)
-        self.assertIn("ValidateSet('transport_no_collision','transport_interface_readiness')", runner)
-        self.assertIn("mode contract", evaluator)
-        lifecycle = (
-            REPO_ROOT
-            / "src/msplatform/workflows/resources/cross_solver_analysis_lifecycle.ps1"
-        ).read_text(encoding="utf-8").lower()
-        for forbidden in (
-            "transport_interface_readiness",
-            "transport_no_collision",
-            "minimum_transmission",
-            "threshold",
-            "rf_quadrupole_no_collision_cross_solver_result",
-            "rf_quadrupole_interface_readiness_cross_solver_result",
-        ):
-            self.assertNotIn(forbidden, lifecycle)
+        from msplatform.components.rf_multipole import transport_comparison
+        from msplatform.results import rf_cross_solver
+        import inspect
+        scientific = inspect.getsource(transport_comparison)
+        reader = inspect.getsource(rf_cross_solver)
+        self.assertIn("transport_no_collision", scientific)
+        self.assertIn("transport_interface_readiness", scientific)
+        self.assertIn("mode contract", scientific)
+        for forbidden in ("transport_interface_readiness", "transport_no_collision", "minimum_transmission",
+            "threshold", "rf_quadrupole_no_collision_cross_solver_result", "rf_quadrupole_interface_readiness_cross_solver_result"):
+            self.assertNotIn(forbidden, reader)
     def test_managed_plotters_bind_explicit_png_and_state_identity(self) -> None:
         managed = (
             REPO_ROOT

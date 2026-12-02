@@ -404,10 +404,65 @@ def _run_oa_recorded_aperture(args) -> int:
     return 0
 
 
+def _rf_analysis_actions():
+    from msplatform.applications import rf_transport_analysis as analysis
+
+    return {
+        "rf-cross-solver": (analysis.compare_rf_cross_solver, ("comsol-manifest", "simion-manifest")),
+    }
+
+
+def _rf_cli_context(args):
+    from msplatform.execution.context import load_environment
+    from msplatform.storage import ArtifactStore
+
+    return (load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile),
+            ArtifactStore(args.artifact_root.absolute()))
+
+
+def _run_rf_analysis(args) -> int:
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+
+    function, fields = _rf_analysis_actions()[args.command]
+    inputs = {field.replace("-", "_"): getattr(args, field.replace("-", "_")) for field in fields}
+    for field in ("solver", "mode", "particle_table", "frequency_hz", "phase_rad", "reextract_from_model", "stopped_receipt"):
+        if hasattr(args, field):
+            inputs[field] = getattr(args, field)
+    if args.output is not None:
+        output = args.output.resolve()
+        for path in (args.execution_environment, *inputs.values()):
+            if isinstance(path, Path) and (output == path.resolve() or (
+                    output.exists() and path.exists() and output.samefile(path))):
+                raise ValueError(f"RF analysis output aliases a declared input: {path}")
+    context, store = _rf_cli_context(args)
+    result = function(**inputs, context=context, artifact_store=store, run_id=args.run_id)
+    if args.output is not None:
+        write_json_atomic(args.output, result)
+    return _report_native_stage_result(result)
+
+
+def _add_rf_analysis_parsers(commands):
+    actions = {}
+    for name, (_, fields) in _rf_analysis_actions().items():
+        parser = actions[name] = commands.add_parser(name, help=name.replace("-", " "))
+        for field in (*fields, "execution-environment", "workspace", "artifact-root"):
+            parser.add_argument("--" + field, type=Path, required=True)
+        parser.add_argument("--environment-profile", required=True)
+        parser.add_argument("--run-id", required=True)
+        parser.add_argument("--output", type=Path)
+        parser.set_defaults(handler=_run_rf_analysis)
+    cross = actions["rf-cross-solver"]
+    cross.add_argument("--mode", choices=("transport_no_collision", "transport_interface_readiness"), required=True)
+    cross.add_argument("--particle-table", type=Path)
+    cross.add_argument("--frequency-hz", type=float)
+    cross.add_argument("--phase-rad", type=float, default=0.0)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
+    _add_rf_analysis_parsers(commands)
     events = commands.add_parser("mr-recorded-event-report", help="analyze one recorded MR SIMION flight")
     events.add_argument("--log", type=Path, required=True)
     events.add_argument("--recorded-input-manifest", type=Path, required=True)

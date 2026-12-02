@@ -14,7 +14,6 @@ REPO = Path(__file__).resolve().parents[2]
 ENTRIES = {
     "candidate": "adapters/simion/resources/register_candidate_layout_template.ps1",
     "multipole_template": "workflows/resources/register_simion_layout_template.ps1",
-    "cross_solver": "workflows/resources/compare_cross_solver.ps1",
     "responses": "workflows/resources/compare_responses.ps1",
 }
 
@@ -94,11 +93,8 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
     def test_comparison_entries_load_installed_support(self) -> None:
         support = self.package / "execution/resources/run_artifact_support.ps1"
         support.write_text("throw 'INSTALLED_COMPARISON_SUPPORT'\n", encoding="utf-8")
+        self.assertFalse((self.package / "workflows/resources/compare_cross_solver.ps1").exists())
         cases = {
-            "cross_solver": [
-                "-Mode", "transport_interface_readiness",
-                "-ComsolRunId", "unused", "-SimionRunId", "unused",
-            ],
             "responses": [
                 "-ComsolRunId", "unused", "-SimionRunId", "unused", "-L1RunId", "unused",
             ],
@@ -126,11 +122,11 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
             f". {quote(self.package / 'execution/resources/frozen_python_package.ps1')}\n"
             f"$package=New-FrozenPythonPackage -Python {quote(self.python)} "
             f"-SourceRoot {quote(self.package.parent)} -CodeRoot {quote(code_root)} "
-            "-PythonModules @('src/msplatform/workflows/rf_transport_comparison.py') "
+            "-PythonModules @('src/msplatform/components/rf_multipole/transport_comparison.py') "
             "-RelativePaths @('src/msplatform/contracts/particle_count_policy.json')\n"
             "Assert-FrozenPythonPackage -Package $package\n"
             "$module=Get-FrozenPythonPackageFile -Package $package "
-            "-RelativePath 'src/msplatform/workflows/rf_transport_comparison.py'\n"
+            "-RelativePath 'src/msplatform/components/rf_multipole/transport_comparison.py'\n"
             "if(-not(Test-Path -LiteralPath $module -PathType Leaf)){throw 'Installed module was not frozen'}\n"
             "Write-Output 'INSTALLED_FREEZE_PASS'\n",
             encoding="utf-8",
@@ -148,7 +144,7 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("INSTALLED_FREEZE_PASS", result.stdout)
         self.assertTrue(
-            (code_root / "src/msplatform/workflows/rf_transport_comparison.py").is_file()
+            (code_root / "src/msplatform/components/rf_multipole/transport_comparison.py").is_file()
         )
 
     def test_candidate_registration_reaches_installed_structure_verifier(self) -> None:

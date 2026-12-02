@@ -9,6 +9,16 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 跨求解器记录比较
+
+`msplatform rf-cross-solver` 接收明确的两份 Store 清单。`applications.rf_cross_solver` 使用公共 managed owner，
+`results.rf_cross_solver` 校验来源，组件 `transport_comparison` 执行原判据。独立旧 `cross-solver` 分派、旧模块、
+`compare_cross_solver.ps1` 及两套其专用辅助资源删除。现行项目 profile 指明两个来源清单及实际公开命令。
+离仓隔离源码真实公开命令在惰性同批 N100 上发布 80 个配对，输出拒绝覆盖原输入。相同科学算法对两个原见证通过。
+实际 writer 未停止、冻结实现缺失或篡改仍明确拒绝。Changed 选择实际 Store、组件判据和软件测试。
+证据见 `stage-rf-cross-solver/`。两种普通发行的早期整合诊断 `b6d73338db89596e2e61683e71fe4e9999c643a1`
+亦通过实际 CLI、两种原见证和旧入口缺席。该诊断是独立的固定范围，本阶段源码与最终整轮发行分别验收。
+
 ### D4 RF 退出诊断图
 
 有限三维 COMSOL、有限三维 SIMION 和现行 RF 记录比较使用 `msplatform.applications.rf_exit_diagnostic`。

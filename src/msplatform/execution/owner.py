@@ -422,6 +422,21 @@ def _retention_api(session: RunSession, completion_api: Callable[[], Any] | None
         retention_policy.validate_retention)
 
 
+def validate_recorded_writer_completions(manifest_paths: Sequence[Path]) -> None:
+    """Check retained writer exit and release facts from the selected runs."""
+    for manifest in manifest_paths:
+        if manifest.name != "run_manifest.json":
+            continue
+        completion_path = manifest.parent / "results/execution_completion.json"
+        if not completion_path.is_file():
+            continue
+        writer = _json(completion_path).get("writer_completion", {})
+        operations = writer.get("operations", [])
+        validate_writer_completion(writers_stopped=True,
+            expected_operation_ids=tuple(row.get("operation_id") for row in operations),
+            operations=operations, resource_releases=writer.get("resource_releases", []), powershell_owner=True)
+
+
 def validate_writer_completion(*, writers_stopped: bool, expected_operation_ids: tuple[str, ...],
                                operations: list[dict[str, Any]],
                                resource_releases: list[dict[str, Any]],
