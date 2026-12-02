@@ -9,7 +9,7 @@ from msplatform import assembly as assembly_api, components as component_api, ex
 from msplatform import particle_release as particle_release_api
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, project_resolved_drive
+from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
@@ -23,11 +23,11 @@ SOLUTION={'study_tag':'std1','solution_tag':'sol1','dataset_tag':'dset1','datase
 class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
-        case=example_api.load_example('rf_oatof_functional_v1')
+        case=example_api.load_example('rf_split_oatof_native_small_v1')
         parts={key:component_api.resolve_component(value) for key,value in case.component_requests.items()}
         assembly=assembly_api.assemble(case.recipe,parts)
         self.snapshot=dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,components_source=assembly.components_source)
-        # Historical read-only oracle: no retired public execution is started.
+        # Canonical split identity binder; no scalar-world execution is started.
         from msplatform.backends.simion.compiler import compile_geometry
         geometry_numerics=copy.deepcopy(case.geometry_numerics)
         geometry_numerics['geometry_build']['detector']['max_mib']=128.
@@ -35,10 +35,10 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
             components_resolved=assembly.components_resolved),numerics=geometry_numerics)
         packet=particle_release_api.sample_release(case.release).to_dict()
         pulse=dict(mode='timed',time_us=10.,width_us=2.)
-        drive=project_resolved_drive(compiled,compiled.components_resolved,pulse=pulse,clock=dict(packet['clock'],phase_reference_instrument_time_us=0.))
+        drive=dict(groups=case.drive['groups'], pulse=pulse, clock=dict(packet['clock'],phase_reference_instrument_time_us=0.))
         self.model=compile_prepared_model(compiled,compiled.components_resolved,drive=drive,physics=PHYSICS)
         numerics=copy.deepcopy(case.field_numerics);numerics.pop('downstream_convergence_v')
-        self.design=plan_solve_fields(self.model,numerics=numerics)['field_design'];self.geometry=compiled.frontend_geometry
+        self.design=plan_solve_fields(self.model,numerics=numerics)['field_design'];self.geometry=model_geometry(self.model, downstream_drive=True).frontend_geometry
         self.flight=dict(pulse=pulse,maximum_flight_us=200.,maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80)
         self.projection=project_assembly_geometry(self.snapshot,outer_box_mm={'min':[-10000]*3,'max':[10000]*3})
         self.vectors,_=_group_vectors(self.model.document['drive'])
@@ -88,6 +88,19 @@ class CarrierRfPulseScalarAdmissionTests(unittest.TestCase):
 
     def test_real_compiled_model_and_published_artifacts(self):
         actual=self.resolve();self.assertEqual(set(actual['bases']),{'carrier','rf_reference','pulse_delta'});self.assertEqual(actual['scope'],'identity_admission_only_not_coverage_or_qualification');self.assertNotEqual(actual['bases']['carrier']['grid']['origin_mm'],actual['bases']['rf_reference']['grid']['origin_mm']);self.assertEqual(actual['carrier_exterior_voltage_v'],7.)
+
+    def test_split_identity_admission_does_not_enable_scalar_world_execution(self):
+        from msplatform.backends.simion.tracing_execution import _resolve_scalar_basis
+        plan = dict(propagation=dict(scope='continuous_assembly'), rows=[{}], observations={})
+        with self.assertRaisesRegex(ValueError, 'only OA and TOF without RF'):
+            _resolve_scalar_basis(None, self.model, plan,
+                                  dict(geometry_artifact=self.geometry_ref, samples=self.sample_refs))
+        from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
+        with self.assertRaisesRegex(ValueError, 'composition plan6'):
+            resolve_carrier_rf_pulse_scalar_basis(model=self.model,
+                geometry=load_legacy_geometry()[2].frontend_geometry,
+                field_design=self.design, flight=self.flight,
+                geometry_artifact=self.geometry_ref, samples=self.sample_refs)
 
     def test_scalar_consumption_does_not_require_upstream_native_payload(self):
         for name in self.sample_refs:

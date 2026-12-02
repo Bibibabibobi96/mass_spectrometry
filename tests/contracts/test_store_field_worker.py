@@ -145,9 +145,14 @@ class StoreFieldWorkerTests(unittest.TestCase):
             compiled = compile_geometry(assembly, numerics=numerics)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
-            plan = plan_solve_fields(compiled, assembly['components_resolved'],
-                drive=dict(pulse_voltage_policy_id='all_accelerator_electrodes_zero_before_pulse_v1', rf_reference_voltage_v=10000.),
-                numerics=dict(boundary_policy='native_zero_neumann', frontend_domains=domains))
+            from msplatform import examples
+            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
+            study = examples.load_example('rf_split_oatof_native_small_v1')
+            drive = dict(groups=study.drive['groups'], pulse=study.drive['pulse'],
+                         clock=dict(study.drive['clock'], **study.release['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            plan = plan_solve_fields(model,
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains))
             plan['field_design']['domains'].append(dict(plan['field_design']['domains'][0],
                 domain_id='entrance_refinement', boundary_policy='parent_dirichlet'))
             resources = dict(operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'),
@@ -212,9 +217,14 @@ class StoreFieldWorkerTests(unittest.TestCase):
             compiled = compile_geometry(assembly, numerics=numerics)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
-            plan = plan_solve_fields(compiled, assembly['components_resolved'],
-                drive=dict(pulse_voltage_policy_id='all_accelerator_electrodes_zero_before_pulse_v1', rf_reference_voltage_v=10000.),
-                numerics=dict(boundary_policy='native_zero_neumann', frontend_domains=domains))
+            from msplatform import examples
+            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
+            study = examples.load_example('rf_split_oatof_native_small_v1')
+            drive = dict(groups=study.drive['groups'], pulse=study.drive['pulse'],
+                         clock=dict(study.drive['clock'], **study.release['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            plan = plan_solve_fields(model,
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=domains))
             resources = dict(operating_builder=native_resource_path('build_dirichlet_patch_operating_pa.lua'),
                 exporter=native_resource_path('export_detached_standalone_pa.lua'),
                 verifier=native_resource_path('audit_frontend_working_fields.lua'))

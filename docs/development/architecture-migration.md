@@ -69,6 +69,8 @@ DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前�
 
 分体示例加载器现在可直接读取包内独立 RF/OA/TOF 作者输入与显式场网格域。公共能力/STEP 夹具由三个当前组件直接装配；增加对 composite provider 不被调用的拒绝桩。capabilities、退役边界、分体模型、分体投影和单实体冷读共 24 项通过（14.384 s）。旧示例、注册与 plan5 producer 的剩余消费者单列迁移，当前尚有生产代码。
 
+编译器、prepared model、native plan、探测器、场工作台及 Store worker 定向八模块，合计 58 项通过（223.586 s）。carrier identity binder 接受 plan6 分体装配，绑定物理语义不变，原旧 plan5 拒绝。RF 分体 scalar-world 实际执行仍由公共预检拒绝。carrier/refinement 17 项（27.049 s）、身份边界 1 项（2.418 s）及追踪 5 项（8.657 s）通过。旧 plan5 比较使用两次捕获一致的只读 fixture，规范数据 SHA `9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77`，读取时不生产 plan5。旧 example、组件注册和编译分支仍须在其余调用方切换后删除。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

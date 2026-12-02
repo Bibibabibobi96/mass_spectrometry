@@ -6,7 +6,7 @@ from pathlib import Path
 from msplatform.backends.simion.downstream import compile_downstream_specs, split_downstream_targets
 from msplatform.backends.simion.frontend import split_frontend_instances
 from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
-from tests.contracts.test_simion_geometry_compiler import compiler_inputs
+from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
 
 
 class SplitTofSimionTests(unittest.TestCase):
@@ -21,45 +21,39 @@ class SplitTofSimionTests(unittest.TestCase):
             split_frontend_instances(plan)
 
     def test_real_downstream_template_projection_preserves_geometry_and_voltages(self):
-        with tempfile.TemporaryDirectory() as directory:
-            assembly, _, _ = compiler_inputs(Path(directory))
-            original = assembly["components_resolved"]["oatof"]
-            split = project_oatof_resolved_downstream(original)
-            split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
-                         simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
-            targets = split_downstream_targets(split)
-            self.assertEqual({item["domain"] for item in targets["common_ground"]},
-                             {"flight_tube", "reflectron", "detector"})
-            self.assertIn("reflectron_midgrid", targets)
-            before = copy.deepcopy(split)
-            old = compile_downstream_specs(original)
-            new = compile_downstream_specs(split, split=True)
-            self.assertEqual(split, before)
-            for previous, current in zip(old, new, strict=True):
-                self.assertEqual(previous["role"], current["role"])
-                self.assertEqual(previous["native_instance"], current["native_instance"])
-                self.assertEqual(previous["template_text"], current["template_text"])
-                left, right = copy.deepcopy(previous["template_variables"]), copy.deepcopy(current["template_variables"])
-                for variables in (left, right):
-                    component = variables.get("component")
-                    if component:
-                        for electrode in component["electrodes"]:
-                            electrode.pop("component_electrode_id")
-                self.assertEqual(left, right)
+        assembly, _, _ = load_legacy_geometry()
+        original = assembly["components_resolved"]["oatof"]
+        split = project_oatof_resolved_downstream(original)
+        split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
+                     simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
+        targets = split_downstream_targets(split)
+        self.assertEqual({item["domain"] for item in targets["common_ground"]},
+                         {"flight_tube", "reflectron", "detector"})
+        self.assertIn("reflectron_midgrid", targets)
+        before = copy.deepcopy(split)
+        old = compile_downstream_specs(original)
+        new = compile_downstream_specs(split, split=True)
+        self.assertEqual(split, before)
+        for previous, current in zip(old, new, strict=True):
+            self.assertEqual(previous["role"], current["role"])
+            self.assertEqual(previous["native_instance"], current["native_instance"])
+            self.assertEqual(previous["template_text"], current["template_text"])
+            left, right = copy.deepcopy(previous["template_variables"]), copy.deepcopy(current["template_variables"])
+            for variables in (left, right):
+                component = variables.get("component")
+                if component:
+                    for electrode in component["electrodes"]:
+                        electrode.pop("component_electrode_id")
+            self.assertEqual(left, right)
 
     def test_split_two_component_geometry_uses_real_provider_snapshots(self):
         from msplatform import assembly as api, components, examples
         from msplatform.backends.simion.compiler import compile_geometry
-        from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
-            resolve_accelerator_geometry, apply_side_opening, resolve_oa_provider)
         with tempfile.TemporaryDirectory() as directory:
-            original, numerics, _ = compiler_inputs(Path(directory))
-            old = components.resolve_component(examples.load_example("rf_oatof_functional_v1").component_requests["oatof"]).resolved_design
-            projection = apply_side_opening(resolve_accelerator_geometry(old, variant_id="three_zone_square"),
-                                            side_opening=old["mechanical_side_opening"])
-            source = resolve_oa_provider(old, projection=projection, geometry_profile_id=None)["source"]
-            oa = components.resolve_component({"provider_id": "orthogonal_accelerator", "design": {"instrument_geometry": source}})
-            tof = components.resolve_component({"provider_id": "single_reflection_tof", "design": project_oatof_resolved_downstream(old)})
+            original, numerics, _ = load_legacy_geometry()
+            case = examples.load_example('oa_split_tof_native_small_v1')
+            oa = components.resolve_component(case.component_requests['oa'])
+            tof = components.resolve_component(case.component_requests['tof'])
             def pose(frame):
                 return {"schema_version": 1, "role": "rigid_transform", "from_frame_id": frame,
                         "to_frame_id": "oatof_global", "rotation": [[1,0,0],[0,1,0],[0,0,1]], "translation_mm": [0,0,0]}
@@ -75,7 +69,7 @@ class SplitTofSimionTests(unittest.TestCase):
             inputs = {"composition_plan": instrument.composition_plan,
                       "components_resolved": {"oa": oa.resolved_design, "tof": tof.resolved_design}}
             # Original frozen coordinates differ at the upper face by one ULP.
-            original_numerics = examples.load_example("rf_oatof_functional_v1")._document["numerics"]["geometry"]
+            original_numerics = examples.load_example("rf_split_oatof_native_small_v1")._document["numerics"]["geometry"]
             # The existing detector grid forecasts 85.057 MiB; admit the same
             # geometry under an explicit 128 MiB engineering budget.
             original_numerics['geometry_build']['detector']['max_mib'] = 128.
@@ -111,12 +105,11 @@ class SplitTofSimionTests(unittest.TestCase):
                                 for row in model.document["native_drive_rows"]))
             self.assertTrue(any(row["instance_id"] == "tof" and row["electrode_group_id"] == "common_ground"
                                 for row in model.document["native_drive_rows"]))
-            study = examples.load_example("rf_oatof_functional_v1")
+            study = examples.load_example("rf_split_oatof_native_small_v1")
             rf = components.resolve_component(study.component_requests["multipole"])
             original_recipe = copy.deepcopy(study._document["recipe"])
             original_recipe["schema_version"] = 2
-            original_recipe["instances"][1] = recipe["instances"][0]
-            original_recipe["instances"].append(recipe["instances"][1])
+            original_recipe["instances"][1:] = recipe["instances"]
             original_recipe["connections"][0]["downstream"]["instance_id"] = "oa"
             original_recipe["containments"] = recipe["containments"]
             triple = api.assemble(original_recipe, {"multipole": rf, "oa": oa, "tof": tof})
@@ -194,7 +187,7 @@ class SplitTofSimionTests(unittest.TestCase):
             from msplatform.contracts.machine_contracts import ContractError
             clock = ClockIdentity("fixture", "0" * 64)
             empty_handoff = HandoffResult((), (), (), HandoffMother({}, ()), HandoffClock(clock, clock), "time_snapshot")
-            old_geometry = compile_geometry(original, numerics={k: v for k, v in compiler_inputs(root / "legacy")[1].items()})
+            old_geometry = load_legacy_geometry()[2]
             old_clock = {"clock_epoch_id": "fixture", "authority_sha256": "0" * 64, "phase_reference_instrument_time_us": 0.}
             old_drive = project_resolved_drive(old_geometry, original["components_resolved"], clock=old_clock,
                                                pulse={"mode": "timed", "time_us": 1., "width_us": 2.})
@@ -279,12 +272,11 @@ class SplitTofSimionTests(unittest.TestCase):
 
 
     def test_split_detector_marker_must_match_physical_face(self):
-        with tempfile.TemporaryDirectory() as directory:
-            assembly, _, _ = compiler_inputs(Path(directory))
-            original = assembly["components_resolved"]["oatof"]
-            split = project_oatof_resolved_downstream(original)
-            split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
-                         simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
-            split["simion_detector_marker"]["active_plane_z_mm"] += 1
-            with self.assertRaisesRegex(ValueError, "differs from the physical detector active face"):
-                compile_downstream_specs(split, split=True)
+        assembly, _, _ = load_legacy_geometry()
+        original = assembly["components_resolved"]["oatof"]
+        split = project_oatof_resolved_downstream(original)
+        split.update(simion_geometry_build=copy.deepcopy(original["simion_geometry_build"]),
+                     simion_detector_marker=copy.deepcopy(original["simion_detector_marker"]))
+        split["simion_detector_marker"]["active_plane_z_mm"] += 1
+        with self.assertRaisesRegex(ValueError, "differs from the physical detector active face"):
+            compile_downstream_specs(split, split=True)

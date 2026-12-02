@@ -16,19 +16,22 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
         self.basis_case.setUp()
         self.addCleanup(self.basis_case.doCleanups)
 
-    def test_real_admission_and_changed_source_refusal(self):
+    def test_split_identity_admission_and_changed_source_refusal(self):
         c = self.basis_case
         design = c.root/'selected_field_design.json'
         design.write_text(json.dumps(c.design), encoding='utf-8')
         source = SimpleNamespace(data_path=lambda name: design)
         selection = dict(geometry_artifact=c.geometry_ref, samples=c.sample_refs)
         plan = dict(propagation={'scope':'continuous_assembly'}, rows=[1], flight=c.flight)
-        actual = tracing_execution._resolve_scalar_basis(source, c.model, plan, selection)
+        def admit(chosen):
+            return fixture.resolve_carrier_rf_pulse_scalar_basis(model=c.model, geometry=c.geometry,
+                field_design=c.design, flight=c.flight, **chosen)
+        actual = admit(selection)
         self.assertEqual(actual, c.resolve())
         bad = copy.deepcopy(selection)
         bad['samples']['carrier']['manifest']['sha256'] = '0'*64
         with self.assertRaises(AssertionError):
-            tracing_execution._resolve_scalar_basis(source, c.model, plan, bad)
+            admit(bad)
         with self.assertRaisesRegex(ValueError, 'nonempty continuous'):
             tracing_execution._resolve_scalar_basis(source, c.model, dict(plan, rows=[]), selection)
 

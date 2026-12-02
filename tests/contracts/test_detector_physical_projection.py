@@ -20,7 +20,7 @@ class DetectorPhysicalProjectionTests(unittest.TestCase):
             before = copy.deepcopy((assembly, numerics))
             result = compile_geometry(assembly, numerics=numerics)
             detector = next(s for s in result.downstream_specs if s['role'] == 'detector')
-            body = assembly['components_resolved']['oatof']['geometry_mm']
+            body = assembly['components_resolved']['tof']['geometry_mm']
             marker = numerics['detector_marker']
             self.assertEqual(detector['template_variables']['radius'], body['detector_radius'])
             self.assertEqual(detector['template_variables']['absorber_thickness'], body['detector_thickness'])
@@ -28,8 +28,7 @@ class DetectorPhysicalProjectionTests(unittest.TestCase):
             self.assertEqual(marker['capture_depth_mm'], 0.02)
             self.assertEqual((assembly, numerics), before)
             row = next(x for x in result.frontend_geometry['downstream_pa_instances'] if x['role'] == 'detector')
-            self.assertEqual(row['physical_detector']['height_mm'], body['detector_thickness'])
-            self.assertEqual(row['numerical_marker'], marker)
+            self.assertEqual(detector['physical_detector']['height_mm'], body['detector_thickness'])
             self.assertEqual(row['z_mm'], marker['active_plane_z_mm'] - row['physical_back_cells'] * marker['cell_z_mm'])
             self.assertEqual(row['nz'], row['physical_back_cells'] + row['physical_front_cells'] + 1)
             self.assertGreaterEqual((row['nz'] - 1) * marker['cell_z_mm'], marker['front_margin_z_mm'] + body['detector_thickness'] + marker['back_margin_z_mm'])
@@ -78,10 +77,11 @@ class DetectorOffGridTests(unittest.TestCase):
     def test_nonintegral_thickness_keeps_active_plane_and_complete_body(self):
         from msplatform.backends.simion.downstream import compile_downstream_specs
         with tempfile.TemporaryDirectory() as directory:
-            assembly, _, _ = compiler_inputs(Path(directory))
-            resolved = assembly['components_resolved']['oatof']
+            assembly, numerics, _ = compiler_inputs(Path(directory))
+            resolved = assembly['components_resolved']['tof']
+            resolved.update(simion_geometry_build=copy.deepcopy(numerics['geometry_build']), simion_detector_marker=copy.deepcopy(numerics['detector_marker']))
             resolved['geometry_mm']['detector_thickness'] = 1.003
-            spec = next(s for s in compile_downstream_specs(resolved) if s['role'] == 'detector')
+            spec = next(s for s in compile_downstream_specs(resolved, split=True) if s['role'] == 'detector')
             marker = resolved['simion_detector_marker']
             row = spec['native_instance']
             self.assertEqual(spec['template_variables']['absorber_thickness'], 1.003)
@@ -96,18 +96,19 @@ class DetectorNondefaultFaceTests(unittest.TestCase):
     def test_nonzero_physical_face_and_radius_are_preserved(self):
         from msplatform.backends.simion.downstream import compile_downstream_specs
         with tempfile.TemporaryDirectory() as directory:
-            assembly, _, _ = compiler_inputs(Path(directory))
-            resolved = assembly["components_resolved"]["oatof"]
+            assembly, numerics, _ = compiler_inputs(Path(directory))
+            resolved = assembly["components_resolved"]["tof"]
+            resolved.update(simion_geometry_build=copy.deepcopy(numerics["geometry_build"]), simion_detector_marker=copy.deepcopy(numerics["detector_marker"]))
             resolved["geometry_mm"].update(detector_z=12.5, detector_radius=27.5)
             resolved["simion_detector_marker"].update(active_plane_z_mm=12.5, active_radius_mm=27.5)
-            spec = next(row for row in compile_downstream_specs(resolved) if row["role"] == "detector")
+            spec = next(row for row in compile_downstream_specs(resolved, split=True) if row["role"] == "detector")
             body, instance = spec["physical_detector"], spec["native_instance"]
             self.assertEqual(body["base_center_mm"][2] + body["height_mm"], 12.5)
             self.assertEqual(body["radius_mm"], 27.5)
             self.assertAlmostEqual(instance["z_mm"] + instance["physical_back_cells"] * .01, 12.5)
             resolved["simion_detector_marker"]["active_plane_z_mm"] = 0.
             with self.assertRaisesRegex(ValueError, "differs from the physical detector active face"):
-                compile_downstream_specs(resolved)
+                compile_downstream_specs(resolved, split=True)
 
 
 class DetectorNativePlanTests(unittest.TestCase):

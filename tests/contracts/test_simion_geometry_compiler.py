@@ -8,30 +8,27 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tests.workflows.single_reflection.test_single_reflection_zero_gap import direct_inputs, direct_source
 from msplatform.backends.simion import CompiledSimionGeometry
 from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.geometry import compile_frontend_geometry
 from msplatform.backends.simion.resources import gem_template_path
 
 
 def compiler_inputs(root):
-    sources = {"multipole":direct_source(shell=True)}
-    tof, options = direct_inputs(root, sources)
-    assembly = dict(composition_plan=options["composition_plan"], components_resolved={**sources, "oatof":tof})
-    numerics = dict(frontend_domains=options["numerical_domains"],
-        geometry_build=copy.deepcopy(tof["simion_geometry_build"]),
-        detector_marker=copy.deepcopy(tof["simion_detector_marker"]))
-    # The old provider's field-sample convenience input is not a geometry dependency.
-    del tof["particle_source"]
-    return assembly, numerics, options
+    """Current split geometry inputs; root retained for existing caller signatures."""
+    from msplatform import assembly as assembly_api, components, examples
+    case = examples.load_example('rf_split_oatof_native_small_v1')
+    parts = {name: components.resolve_component(request) for name, request in case.component_requests.items()}
+    instrument = assembly_api.assemble(case.recipe, parts)
+    snapshot = dict(composition_plan=instrument.composition_plan, components_resolved=instrument.components_resolved)
+    compiled = compile_geometry(snapshot, numerics=case.geometry_numerics)
+    return snapshot, case.geometry_numerics, dict(electrode_bindings=compiled.frontend_geometry['electrode_bindings'])
 
 
 def independent_rf_inputs(request=None):
     """Build two real RF instances from package inputs, without a TOF placeholder."""
     from msplatform import assembly as assembly_api, components as component_api, examples as example_api
     from msplatform.contracts.rigid_transform import RigidTransform
-    study = example_api.load_example('rf_oatof_functional_v1')
+    study = example_api.load_example('rf_split_oatof_native_small_v1')
     request = study.component_requests['multipole'] if request is None else request
     parts = {name: component_api.resolve_component(request) for name in ('first', 'second')}
     registered = assembly_api.mate_ports(parts['first'].port('mechanical_exit'),
@@ -56,7 +53,7 @@ def independent_rf_inputs(request=None):
 
 
 class SimionGeometryCompilerTests(unittest.TestCase):
-    def test_geometry_only_complete_specs_and_old_frontend_exact_bytes(self):
+    def test_geometry_only_complete_specs_and_split_frontend_exact_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             assembly, numerics, options = compiler_inputs(Path(directory))
             original = copy.deepcopy((assembly, numerics))
@@ -78,17 +75,29 @@ class SimionGeometryCompilerTests(unittest.TestCase):
                 self.assertNotIn("fly(", spec["template_text"])
             self.assertEqual(set(result.downstream_specs[0]["template_variables"]), {"mmgu_axial","mmgu_radial","component"})
             detector = result.downstream_specs[2]["template_variables"]
-            self.assertEqual(detector["radius"], assembly["components_resolved"]["oatof"]["geometry_mm"]["detector_radius"])
-            # Expert transport of the same actual labels must reproduce old frontend text exactly.
+            self.assertEqual(detector["radius"], assembly["components_resolved"]["tof"]["geometry_mm"]["detector_radius"])
+            # Explicit native labels preserve the canonical split frontend text.
+            canonical_gems = copy.deepcopy(result.frontend_gems)
             changed = copy.deepcopy(numerics)
             changed["electrode_group_native_ids"] = options["electrode_bindings"]
             result = compile_geometry(assembly, numerics=changed)
-            legacy_gems, _ = compile_frontend_geometry(
-                {"multipole":assembly["components_resolved"]["multipole"]}, assembly["components_resolved"]["oatof"], **options)
-            self.assertEqual(result.frontend_gems, legacy_gems)
+            self.assertEqual(result.frontend_gems, canonical_gems)
             for identity in result.provider_content_identities.values():
                 self.assertEqual(set(identity), {"resolved_content_sha256", "component_interface_sha256"})
                 self.assertTrue(all(len(value)==64 for value in identity.values()))
+
+    def test_frozen_plan5_payload_decodes_exact_recorded_bytes_without_generator(self):
+        import json
+        from dataclasses import asdict
+        from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
+        assembly, numerics, compiled = load_legacy_geometry()
+        payload = dict(assembly=assembly, numerics=numerics, compiled=asdict(compiled))
+        raw = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         '9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77')
+        self.assertEqual(compiled.frontend_geometry['composition_plan']['schema_version'], 5)
+        compiled.frontend_gems.clear()
+        self.assertTrue(load_legacy_geometry()[2].frontend_gems)
 
     def test_current_template_source_pins(self):
         expected = {
@@ -132,7 +141,7 @@ class SimionGeometryCompilerTests(unittest.TestCase):
                 changed = copy.deepcopy(assembly)
                 plan = changed["composition_plan"]
                 if kind == "gap":
-                    plan["recipe"]["connections"][0]["gap_mm"] = 1.
+                    plan["recipe"]["connections"][0]["gap_mm"] += 1.
                 else:
                     plan["connection_checks"] = []
                 before = copy.deepcopy(changed)
@@ -189,7 +198,7 @@ class SimionGeometryCompilerTests(unittest.TestCase):
     def test_independent_rf_four_six_eight_poles_share_one_compiler(self):
         from msplatform import examples as example_api
         from msplatform.backends import simion as simion_api
-        original = example_api.load_example('rf_oatof_functional_v1').component_requests['multipole']
+        original = example_api.load_example('rf_split_oatof_native_small_v1').component_requests['multipole']
         for variant, order, count in (('quadrupole', 2, 4), ('hexapole', 3, 6), ('octupole', 4, 8)):
             with self.subTest(variant=variant):
                 request = copy.deepcopy(original)

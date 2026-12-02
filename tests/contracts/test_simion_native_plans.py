@@ -16,7 +16,7 @@ from msplatform.backends.simion.native_plans import (
 )
 from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value, render_restart_fly2
-from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
+from msplatform.backends.simion.tof_geometry import resolve_split_physical_geometry
 from msplatform.execution.resources import resource_path
 
 
@@ -99,9 +99,14 @@ class NativePlanTests(unittest.TestCase):
             compiled=compile_geometry(assembly,numerics=numerics)
             field_domains=copy.deepcopy(numerics["frontend_domains"])
             field_domains["parent"]["refine_convergence_v"]=dict(carrier_off=.001,rf_reference=.002,pulse_delta=.003)
-            plan=plan_solve_fields(compiled,assembly["components_resolved"],
-                drive=dict(pulse_voltage_policy_id="all_accelerator_electrodes_zero_before_pulse_v1",rf_reference_voltage_v=10000.),
-                numerics=dict(boundary_policy="native_zero_neumann",frontend_domains=field_domains))
+            from msplatform import examples
+            from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
+            case = examples.load_example('rf_split_oatof_native_small_v1')
+            drive = dict(groups=case.drive['groups'], pulse=case.drive['pulse'],
+                         clock=dict(case.drive['clock'], **case.release['clock']))
+            model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
+            plan=plan_solve_fields(model,
+                numerics=dict(rf_reference_voltage_v=10000., frontend_domains=field_domains))
             self.assertEqual([r["member_id"] for r in plan["ordered_members"]],["carrier_off","rf_reference","pulse_delta"])
             identity=operating_member_identity(plan,domain_id="parent",member_id="rf_reference",tool_identity=TOOL)
             self.assertEqual(identity["boundary_policy"],"native_zero_neumann")
@@ -189,9 +194,9 @@ class NativePlanTests(unittest.TestCase):
             numerics["geometry_build"]["detector"]["max_mib"] = 128
             compiled=compile_geometry(assembly,numerics=numerics)
             contract=compiled.frontend_geometry["downstream_build_contract"]
-            provider=copy.deepcopy(assembly["components_resolved"]["oatof"])
+            provider=copy.deepcopy(assembly["components_resolved"]["tof"])
             provider.update(contract)
-            contract=dict(contract,physical_geometry=resolve_physical_geometry(provider))
+            contract=dict(contract,physical_geometry=resolve_split_physical_geometry(provider))
             for spec in compiled.downstream_specs:
                 role=spec["role"]
                 case=root/role;case.mkdir()
@@ -378,7 +383,7 @@ class IndependentRFPlanTests(unittest.TestCase):
         from tests.contracts.test_simion_geometry_compiler import independent_rf_inputs
         from msplatform import examples
         from msplatform.backends import simion
-        request = copy.deepcopy(examples.load_example('rf_oatof_functional_v1').component_requests['multipole'])
+        request = copy.deepcopy(examples.load_example('rf_split_oatof_native_small_v1').component_requests['multipole'])
         instrument, numerics = independent_rf_inputs(request)
         for row in numerics['component_domains'].values():
             row['cell_mm_xyz'] = dict(x=1000., y=1000., z=1000.)

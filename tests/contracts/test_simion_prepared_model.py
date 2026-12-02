@@ -27,8 +27,9 @@ def model_inputs(root):
     compiled = compile_geometry(assembly, numerics=numerics)
     clock = dict(clock_epoch_id='model_fixture_epoch', authority_sha256='A' * 64,
                  phase_reference_instrument_time_us=0.)
-    drive = project_resolved_drive(compiled, assembly['components_resolved'],
-        pulse=dict(mode='timed', time_us=10., width_us=2.), clock=clock)
+    from msplatform import examples
+    drive = dict(groups=examples.load_example('rf_split_oatof_native_small_v1').drive['groups'],
+                 pulse=dict(mode='timed', time_us=10., width_us=2.), clock=clock)
     return assembly, numerics, compiled, drive
 
 
@@ -130,15 +131,11 @@ class PreparedModelTests(unittest.TestCase):
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             for geometry in (compiled, permuted):
                 with self.subTest(permuted=geometry is permuted):
-                    explicit = project_resolved_drive(geometry, assembly['components_resolved'],
-                        pulse=drive['pulse'], clock=drive['clock'])
+                    explicit = copy.deepcopy(drive)
                     model = compile_prepared_model(geometry, assembly['components_resolved'], drive=explicit, physics=PHYSICS)
                     current = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
-                    legacy = plan_solve_fields(geometry, assembly['components_resolved'],
-                        drive=dict(pulse_voltage_policy_id=PHYSICS['pulse_voltage_policy_id'], rf_reference_voltage_v=10000.),
-                        numerics=dict(boundary_policy='native_zero_neumann', frontend_domains=domains))
-                    self.assertEqual(current['field_design'], legacy['field_design'])
-                    self.assertEqual(current['downstream_specs'], legacy['downstream_specs'])
+                    self.assertEqual([row['member_id'] for row in current['ordered_members']],
+                                     ['carrier_off', 'rf_reference', 'pulse_delta'])
                     self.assertEqual(set(model.document['drive']['groups']['multipole']), set(drive['groups']['multipole']))
             held = copy.deepcopy(drive)
             held['pulse'] = dict(mode='held_off')
@@ -155,15 +152,15 @@ class PreparedModelTests(unittest.TestCase):
             self.assertEqual((assembly, compiled, drive), before)
             self.assertEqual(document['source_status'], 'not_requested')
             self.assertEqual(document['field_status'], 'not_solved')
-            self.assertNotIn('particle_source', document['components_resolved']['oatof'])
+            self.assertNotIn('particle_source', document['components_resolved']['tof'])
             self.assertNotIn('rf_steps_per_period', render_model_configuration(model))
             self.assertNotIn('birth', render_model_configuration(model))
-            self.assertEqual(set(document['drive']['groups']), {'multipole', 'oatof'})
-            self.assertIn('reflectron_midgrid', document['drive']['groups']['oatof'])
-            self.assertIn('reflectron_backplate', document['drive']['groups']['oatof'])
+            self.assertEqual(set(document['drive']['groups']), {'multipole', 'oa', 'tof'})
+            self.assertIn('reflectron_midgrid', document['drive']['groups']['tof'])
+            self.assertIn('reflectron_backplate', document['drive']['groups']['tof'])
             ground = next(row for row in document['native_drive_rows'] if row['electrode_group_id'] == 'common_ground')
             self.assertEqual({row['domain'] for row in ground['native_targets']},
-                             {'parent', 'flight_tube', 'reflectron', 'detector'})
+                             {'flight_tube', 'reflectron', 'detector'})
             document['drive']['groups'].clear()
             self.assertTrue(model.document['drive']['groups'])
             tampered = model.document
@@ -178,15 +175,15 @@ class PreparedModelTests(unittest.TestCase):
             rf_group = next(key for key, row in drive['groups']['multipole'].items() if row['kind'] == 'rf')
             drive['groups']['multipole'][rf_group]['common_mode_v'] = 123.25
             drive['groups']['multipole'][rf_group]['dc_v'] = -7.5
-            drive['groups']['oatof']['accelerator_repeller']['on_voltage_v'] = 4321.
-            drive['groups']['oatof']['reflectron_midgrid']['voltage_v'] = 5678.
+            drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
+            drive['groups']['tof']['reflectron_midgrid']['voltage_v'] = 5678.
             model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
             domains = copy.deepcopy(numerics['frontend_domains'])
             domains['parent']['refine_convergence_v'] = dict(carrier_off=.001, rf_reference=.002, pulse_delta=.003)
             plan = plan_solve_fields(model, numerics=dict(frontend_domains=domains, rf_reference_voltage_v=10000.))
             points = {row['kind']: row for row in plan['field_design']['working_points']}
             rf_native = compiled.frontend_geometry['electrode_bindings']['multipole'][rf_group]
-            repeller = compiled.frontend_geometry['electrode_bindings']['oatof']['accelerator_repeller']
+            repeller = compiled.frontend_geometry['electrode_bindings']['oa']['repeller']
             self.assertEqual(points['carrier_off']['electrode_voltages_v'][str(rf_native)], 115.75)
             self.assertEqual(points['pulse_delta']['electrode_voltages_v'][str(repeller)], 4321.)
             self.assertEqual(plan['model_identity_sha256'], model.document['model_identity_sha256'])
@@ -217,14 +214,14 @@ class PreparedModelTests(unittest.TestCase):
             for case in ('missing', 'extra', 'alias', 'clock', 'phase_anchor', 'ground', 'waveform', 'bool', 'off', 'phase'):
                 invalid = copy.deepcopy(drive)
                 if case == 'missing': invalid['groups']['multipole'].pop(rf_group)
-                elif case == 'extra': invalid['groups']['oatof']['unknown'] = dict(kind='static', voltage_v=0.)
+                elif case == 'extra': invalid['groups']['tof']['unknown'] = dict(kind='static', voltage_v=0.)
                 elif case == 'alias': invalid['groups']['multipole']['1'] = invalid['groups']['multipole'].pop(rf_group)
                 elif case == 'clock': invalid['clock']['authority_sha256'] = 'bad'
                 elif case == 'phase_anchor': invalid['clock']['phase_reference_instrument_time_us'] = 1.
-                elif case == 'ground': invalid['groups']['oatof']['common_ground']['voltage_v'] = 1.
+                elif case == 'ground': invalid['groups']['tof']['common_ground']['voltage_v'] = 1.
                 elif case == 'waveform': invalid['groups']['multipole'][rf_group]['waveform'] = 'square'
                 elif case == 'bool': invalid['groups']['multipole'][rf_group]['frequency_hz'] = True
-                elif case == 'off': invalid['groups']['oatof']['accelerator_repeller']['off_voltage_v'] = 1.
+                elif case == 'off': invalid['groups']['oa']['repeller']['off_voltage_v'] = 1.
                 else: invalid['groups']['multipole'][rf_group].pop('phase_rad')
                 with self.subTest(case=case), self.assertRaises(ValueError):
                     compile_prepared_model(compiled, assembly['components_resolved'], drive=invalid, physics=PHYSICS)
@@ -243,7 +240,7 @@ class PreparedModelTests(unittest.TestCase):
             for row in drive['groups']['multipole'].values():
                 if row['kind'] == 'rf':
                     row.update(waveform='sine', frequency_hz=1e6, phase_rad=0., rf_amplitude_v=100., common_mode_v=7., dc_v=3.)
-            drive['groups']['oatof']['accelerator_repeller']['on_voltage_v'] = 4321.
+            drive['groups']['oa']['repeller']['on_voltage_v'] = 4321.
             model = compile_prepared_model(compiled, assembly['components_resolved'], drive=drive, physics=PHYSICS)
             config = root/'model.lua'
             config.write_text(render_model_configuration(model), encoding='utf-8')
@@ -265,9 +262,9 @@ for _,row in ipairs(config.groups) do
     assert(math.abs(group_at(.25,row.instance_id,row.electrode_group_id)-(10+row.polarity*100))<1e-12)
   end
 end
-assert(group_at(9.999,'oatof','accelerator_repeller')==0)
-assert(group_at(10,'oatof','accelerator_repeller')==4321)
-assert(group_at(12,'oatof','accelerator_repeller')==0)
+assert(group_at(9.999,'oa','repeller')==0)
+assert(group_at(10,'oa','repeller')==4321)
+assert(group_at(12,'oa','repeller')==0)
 assert(consumer.describe().model_identity_sha256==config.model_identity_sha256)
 print('MODEL_CONSUMER=PASS NOT_SOLVED=True SOURCE=False')
 ''', encoding='utf-8')

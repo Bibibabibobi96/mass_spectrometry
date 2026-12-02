@@ -1,4 +1,4 @@
-"""Admit explicit public scalar workpoints for an existing SFI model.
+"""Admit scalar workpoint identities for independent RF/OA/TOF models.
 
 Admission establishes source identities and geometry/drive agreement. It does
 not establish interpolation coverage, coupling, convergence or flight validity.
@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.simion.frontend import native_frontend_instances
+from msplatform.backends.simion.frontend import split_frontend_instances
 from msplatform.backends.simion.tracing_program import _bound_tracing_model, validate_native_flight
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
@@ -47,15 +47,17 @@ def resolve_carrier_rf_pulse_scalar_basis(*, model: Any, geometry: Mapping[str, 
                              flight: Mapping[str, Any], geometry_artifact: Mapping[str, Any] | OpenedArtifact,
                              samples: Mapping[str, Mapping[str, Any] | OpenedArtifact],
                              refinement_windows: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
-    """Verify public geometry and three scalar products for the existing SFI model.
+    """Verify public geometry and three scalar products for split RF/OA/TOF.
 
     All paths remain owned by their producers; callers must protect returned
     producer references and records through their existing managed owner.
+    Identity admission does not enable RF split scalar-world tracing, which has
+    its own execution support boundary.
     """
     if not isinstance(samples, Mapping) or set(samples) != set(_NAMES):
         raise ValueError('three explicit named scalar products required')
     flight = validate_native_flight(flight, requires_rf=True)
-    upstream, tof = native_frontend_instances(geometry['composition_plan'])
+    upstream, _, tof = split_frontend_instances(geometry['composition_plan'])
     doc0 = model.document
     document = _bound_tracing_model(model, {k: doc0['components_resolved'][k] for k in upstream},
                                      doc0['components_resolved'][tof], geometry, field_design, flight)
