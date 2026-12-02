@@ -214,7 +214,7 @@ def _validate_split_birth_instance(geometry, rows):
         raise ValueError('split births must originate in the declared first component')
 
 
-def _guard_complete_tof_flight(geometry, particles, propagation):
+def _guard_complete_tof_flight(geometry, propagation):
     """Keep complete TOF instruments on one original-birth continuous flight."""
     plan = geometry.get('composition_plan', {})
     components = plan.get('components', {})
@@ -222,7 +222,7 @@ def _guard_complete_tof_flight(geometry, particles, propagation):
     complete_tof = geometry.get('role') == 'simion_split_oa_tof_geometry' or any(
         components[instance].get('project_id') == 'single_reflection_oa_tof_mass_analyzer'
         for instance in scope)
-    if complete_tof and (type(particles).__name__ == 'HandoffResult' or not isinstance(propagation, Mapping)
+    if complete_tof and (not isinstance(propagation, Mapping)
                          or propagation.get('scope') != 'continuous_assembly'):
         raise ValueError('complete OA–TOF requires original births and continuous assembly propagation')
 
@@ -306,9 +306,8 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
     """
     document = require_prepared_model(model)
     raw_geometry = model_geometry(model).frontend_geometry
-    _guard_complete_tof_flight(raw_geometry, particles, propagation)
-    if (type(particles).__name__ == 'HandoffResult' or not isinstance(propagation, Mapping)
-            or propagation.get('scope') == 'state_relaunch'):
+    _guard_complete_tof_flight(raw_geometry, propagation)
+    if not isinstance(propagation, Mapping) or propagation.get('scope') == 'state_relaunch':
         raise ValueError('cross-component state relaunch is retired; use original births in one continuous assembly')
     source_rows = particles.get('rows', []) if isinstance(particles, Mapping) else []
     if any(type(row.get('particle_id')) is not int or not 0 < row['particle_id'] <= 2**31 - 1 for row in source_rows):
@@ -1004,7 +1003,7 @@ def _execute_tracing_units(session, *, model, plan, design, stored_bank, fronten
 
 
 def execute_tracing(session, *, fields_reference, particles, propagation, observations, numerics,
-                     limits, source_reference=None, allow_asynchronous_io=None, unit_size=None,
+                     limits, allow_asynchronous_io=None, unit_size=None,
                      recovery_reference=None, dispatch_profiles=(), birth_source_authority=None, hs1_request=None, expected_tracing_applicability=None,
                      scalar_field_basis=None, expected_scalar_basis=None, focus_testplane_record=None) -> dict:
     """Execute one explicit fixed-field cohort through the existing run owner.
@@ -1039,7 +1038,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         if scalar_field_basis is not None or expected_scalar_basis is not None:
             raise ValueError('neutral sampled field already owns its scalar basis')
         from .rf_tracing_execution import execute_neutral_sampled_tracing
-        return execute_neutral_sampled_tracing(session, source=source, model=model, document=document, particles=particles, propagation=propagation, observations=observations, numerics=numerics, limits=limits, source_reference=source_reference, allow_asynchronous_io=allow_asynchronous_io, unit_size=unit_size, recovery_reference=recovery_reference, dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority, hs1_request=hs1_request, expected_tracing_applicability=expected_tracing_applicability)
+        return execute_neutral_sampled_tracing(session, source=source, model=model, document=document, particles=particles, propagation=propagation, observations=observations, numerics=numerics, limits=limits, allow_asynchronous_io=allow_asynchronous_io, unit_size=unit_size, recovery_reference=recovery_reference, dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority, hs1_request=hs1_request, expected_tracing_applicability=expected_tracing_applicability)
     sampled_ip_mr = meta.get('field_representation') == 'assembly_sampled_basis_with_collision_geometry'
     if sampled_ip_mr:
         if geometry_role != 'simion_ip_mr_complete_geometry':
@@ -1049,7 +1048,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         from .rf_tracing_execution import execute_ip_mr_tracing
         return execute_ip_mr_tracing(session,source=source,model=model,document=document,particles=particles,
             propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-            source_reference=source_reference,allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
             recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,
             hs1_request=hs1_request,expected_tracing_applicability=expected_tracing_applicability)
     if geometry_role == 'simion_ip_mr_complete_geometry':
@@ -1060,7 +1059,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         from .rf_tracing_execution import execute_rf_tracing
         return execute_rf_tracing(session,source=source,model=model,document=document,particles=particles,
             propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-            source_reference=source_reference,allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+            allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
             recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request,expected_tracing_applicability=expected_tracing_applicability,focus_testplane_record=focus_testplane_record)
     compiled = model_geometry(model,downstream_drive=True)
     geometry = compiled.frontend_geometry
@@ -1109,7 +1108,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
         geometry=geometry,design=design,stored_bank=stored_bank,frontend=frontend,downstream=downstream,
         field_workbench=field_workbench,borrowed=borrowed,original_clock=original_clock,relative_epoch=relative_epoch,
         particles=particles,propagation=propagation,observations=observations,numerics=numerics,limits=limits,
-        source_reference=source_reference,allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
+        allow_asynchronous_io=allow_asynchronous_io,unit_size=unit_size,
         recovery_reference=recovery_reference,dispatch_profiles=dispatch_profiles,birth_source_authority=birth_source_authority,hs1_request=hs1_request,expected_tracing_applicability=expected_tracing_applicability,
         scalar_field_basis=scalar_field_basis,expected_scalar_basis=expected_scalar_basis)
 
@@ -1160,7 +1159,7 @@ def _publish_split_particle_data(session, plan, collection, geometry, document, 
 
 def _execute_tracing_bound_source(session,*,source,model,document,compiled,geometry,design,stored_bank,
         frontend,downstream,field_workbench,borrowed,original_clock,relative_epoch,particles,propagation,observations,
-        numerics,limits,source_reference,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
+        numerics,limits,allow_asynchronous_io,unit_size,recovery_reference,dispatch_profiles,birth_source_authority=None,hs1_request=None,expected_tracing_applicability=None,
         scalar_field_basis=None,expected_scalar_basis=None,ip_mr_admission=None,neutral_admission=None,focus_testplane_record=None):
     """The same unit runner and result publisher for verified TOF/RF source bindings."""
     import json
@@ -1397,8 +1396,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         raise ValueError('tracing graph differs from the admitted owner operations')
     from .tracing_units import require_tracing_executable_identity
     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
-    if source_reference is not None:
-        raise ValueError('cross-component state relaunch is retired; birth realization cannot claim a handoff producer')
     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
     small('source_realization',session.input_dir/'source_realization.json',value=particles)

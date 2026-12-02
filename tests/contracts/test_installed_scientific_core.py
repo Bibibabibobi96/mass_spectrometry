@@ -2867,13 +2867,18 @@ comparison_write('clock_authority.json',comparison['authority'])
 (comparison_root/'instrument_epoch_v1.json').write_bytes(bytes.fromhex(comparison['epoch_hex']))
 clock_records = dict(clock_authority=file_record(comparison_root/'clock_authority.json'),
     instrument_epoch=file_record(comparison_root/'instrument_epoch_v1.json'))
-from msplatform.assembly.handoff import HandoffMother
 from msplatform.contracts.clock import ClockIdentity
-from msplatform.backends.simion.source import project_source_states
+import msplatform.assembly.handoff as installed_historical_state_selection
+from inspect import signature as installed_signature
+assert not hasattr(installed_historical_state_selection, 'prepare_handoff_states')
+assert not hasattr(installed_historical_state_selection, 'HandoffResult')
+assert 'source_reference' not in installed_signature(simion_api.trace_particles).parameters
+assert importlib.util.find_spec('msplatform.assembly.ip_mr_handoff') is None
 clock = ClockIdentity(comparison['authority']['clock_epoch_id'],comparison['authority']['authority']['sha256'])
-mother = HandoffMother(comparison_mother_records(comparison['mother_records']),comparison['mother_fates'])
-_, provenance = project_source_states(comparison['states'],mother=mother,clock=clock,
-    state_kind='time_snapshot',clock_records=clock_records)
+provenance = copy.deepcopy(comparison['historical_provenance'])
+mother_records = comparison_mother_records(comparison['mother_records'])
+assert provenance['mother_records'] == list(mother_records.values())
+provenance['clock_records'] = clock_records
 data = dict(clock_records)
 data['source_provenance'] = comparison_write('source_provenance.json',provenance)
 data['canonical_source_states'] = comparison_write('canonical_source_states.json',comparison['states'])
@@ -6695,13 +6700,13 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             namespace = dict(root=Path(directory),fixture=json.loads(json.dumps({'comparison':self.comparison_probe_fixture()})),
                 sys=SimpleNamespace(argv=['probe','fixture.json','0']),file_record=file_record,
                 publish_terminal_state=publish_terminal_state,json=json,copy=copy,pathlib=__import__('pathlib'),patch=patch,
-                simion_api=simion_api)
+                simion_api=simion_api,importlib=importlib)
             # The real probe initializes stats in its earlier peak-metrics checks.
             # Preserve that prerequisite before guarding comparison execution.
             importlib.import_module('scipy.stats')
             exec(code,namespace)
             self.assertEqual(namespace['described']['status'],'comparison_completed')
-            self.assertTrue(all(type(pid) is int and pid==row['particle_id'] for pid,row in namespace['mother'].records.items()))
+            self.assertTrue(all(type(pid) is int and pid==row['particle_id'] for pid,row in namespace['mother_records'].items()))
 
     def test_installed_field_fit_probe_preserves_witness_contract(self) -> None:
         import ast
@@ -7708,8 +7713,8 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         case.setUp()
         try:
             return dict(authority=case.contract,epoch_hex=(case.root/'instrument_epoch_v1.json').read_bytes().hex(),
-                mother_records=dict(case.mother.records),mother_fates=list(case.mother.fates),states=case.states,
-                collection=case.collection,selection=case.selection)
+                mother_records=dict(case.mother.records),states=case.states,
+                historical_provenance=case.provenance, collection=case.collection,selection=case.selection)
         finally:
             case.doCleanups()
 

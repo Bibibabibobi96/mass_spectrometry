@@ -185,10 +185,10 @@ def _validate_clock_records(clock_records, authority_sha256):
 def project_source_states(states, *, mother, clock, state_kind, clock_records, consumed_plane_events=()):
     """Project existing CSV1 states, full mother and explicit clock into SIMION rows.
 
-    source_birth requires the entire original cohort at its actual original
-    birth times. Plane/snapshot rows are already selected, verified W3 states;
-    this is a format projection, never propagation, selection or resampling.
-    Native TOB remains0; its per-row origin is the actual start/arrival time.
+    Only the entire original cohort at its actual original birth times is
+    projected. Historical plane/snapshot provenance remains read-only in
+    execution_particle_ids; it cannot prepare a new native flight here.
+    Native TOB remains0; its per-row origin is the original birth time.
     Statistical weights remain metadata and never become SIMION charge factors.
     The outer owner validates producer completion and actual referenced files.
     """
@@ -198,15 +198,15 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
     from msplatform.contracts.particle_state import validate_component_particle_state_rows
     if not isinstance(mother, HandoffMother) or not isinstance(clock, ClockIdentity):
         raise ValueError("SIMION source requires canonical mother and clock objects")
-    if state_kind not in {"source_birth", "plane_crossing", "time_snapshot"}:
-        raise ValueError("unsupported canonical source state kind")
+    if state_kind != "source_birth":
+        raise ValueError("native source projection requires original source_birth states")
     _validate_mother(mother)
     _validate_clock_records(clock_records, clock.authority_sha256)
     canonical = validate_component_particle_state_rows(states).rows if states else []
     ids = [row["particle_id"] for row in canonical]
     if not mother.records or not set(ids) <= set(mother.records):
         raise ValueError("source states escape the complete original mother")
-    if state_kind == "source_birth" and ids != list(mother.records):
+    if ids != list(mother.records):
         raise ValueError("birth source must contain the full original mother in declared order")
     if len({row["frame_id"] for row in canonical}) > 1:
         raise ValueError("one SIMION source requires one explicit spatial frame")
@@ -218,7 +218,7 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
                       "lineage_birth_time_us", "particle_birth_time_us"):
             if row[field] != original[field]:
                 raise ValueError("source changes original mother lineage, species, weight or birth")
-        if state_kind == "source_birth" and (row["instrument_time_us"] != original["particle_birth_time_us"] or row["particle_age_us"] != 0):
+        if row["instrument_time_us"] != original["particle_birth_time_us"] or row["particle_age_us"] != 0:
             raise ValueError("birth source is not at each original birth with age0")
     rows = []
     for row in canonical:
@@ -230,17 +230,13 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
         item["kinetic_energy_eV"] = format(row["kinetic_energy_eV"], ".17g")
         rows.append({key: item[key] for key in GLOBAL_COLUMNS})
     consumed = validate_consumed_plane_events(consumed_plane_events, state_kind=state_kind, source_rows=rows)
-    for row, event in zip(canonical, consumed, strict=True) if state_kind == "plane_crossing" else ():
-        if row["state_event"] != event["observation_id"] + "." + event["direction"] + "." + str(event["occurrence"]):
-            raise ValueError("plane source state does not match its consumed event identity")
     provenance = dict(schema_version=2, role="single_reflection_canonical_source_provenance",
         state_kind=state_kind, consumed_plane_events=consumed, particle_count=len(rows), execution_particle_ids=ids,
         mother_particle_ids=list(mother.records), mother_records=[{**deepcopy(record), "particle_id": pid} for pid, record in mother.records.items()],
         mother_fates=deepcopy(list(mother.fates)), clock_epoch_id=clock.clock_epoch_id,
         clock_authority_sha256=clock.authority_sha256, clock_records=deepcopy(clock_records),
         target_frame_id=canonical[0]["frame_id"] if canonical else None,
-        state_time_semantics="original_birth_instrument_time" if state_kind == "source_birth" else
-                             "per_particle_arrival_instrument_time_without_original_birth_reset")
+        state_time_semantics="original_birth_instrument_time")
     execution_particle_ids(provenance, len(rows))
     return rows, provenance
 

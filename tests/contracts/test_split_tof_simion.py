@@ -181,11 +181,8 @@ class SplitTofSimionTests(unittest.TestCase):
             self.assertEqual(request["expected_operation_ids"], ("materialize_geometry", "build_model", "verify_model"))
             self.assertEqual(request["payload"]["model"]["drive"]["groups"], authored_drive["groups"])
             self.assertEqual(request["action"].keywords["seed_record"]["bytes"], SEED["bytes"])
-            from msplatform.assembly.handoff import HandoffClock, HandoffMother, HandoffResult
-            from msplatform.contracts.clock import ClockIdentity
             from msplatform.contracts.machine_contracts import ContractError
-            clock = ClockIdentity("fixture", "0" * 64)
-            empty_handoff = HandoffResult((), (), (), HandoffMother({}, ()), HandoffClock(clock, clock), "time_snapshot")
+            empty_handoff = {'role':'retired_state_handoff','rows':[]}
             from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
             old_model = load_legacy_prepared_model()
             for label, actual_model in (("split", triple_model), ("legacy", old_model)):
@@ -194,7 +191,7 @@ class SplitTofSimionTests(unittest.TestCase):
                 field_source = SimpleNamespace(kind="field_bundle", metadata={"backend": "simion", "field_status": "available",
                     "source_status": "not_requested", "model_identity_sha256": actual_model.document["model_identity_sha256"],
                     "clock": actual_model.document["drive"]["clock"]}, data_path=lambda _key: model_path)
-                for particle, scope in ((empty_handoff, "continuous_assembly"), ({}, "state_relaunch"), ({}, "segmented_upstream")):
+                for particle, scope in ((empty_handoff, "state_relaunch"), ({}, "segmented_upstream")):
                     with self.subTest(model=label, scope=scope),\
                          patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=field_source),\
                          patch("msplatform.execution.owner.run_managed_stage") as tracing_owner,\

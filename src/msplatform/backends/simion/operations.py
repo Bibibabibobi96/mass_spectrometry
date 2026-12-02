@@ -677,7 +677,6 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
           particles: ReleaseRealization | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
-          source_reference: OpenedArtifact | Mapping[str, Any] | None = None,
           unit_size: int | None = None, recovery_reference: Mapping[str, Any] | None = None,
           dispatch_profiles: Sequence[Mapping[str, Any]] = (),
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
@@ -689,7 +688,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
     from msplatform.execution.native_source_guard import guard_tracing_recovery
     from msplatform.execution.owner import current_managed_native_store
     options = dict(propagation=propagation, observations=observations, numerics=numerics, context=context,
-        source_reference=source_reference, unit_size=unit_size, recovery_reference=recovery_reference,
+        unit_size=unit_size, recovery_reference=recovery_reference,
         dispatch_profiles=dispatch_profiles, birth_source_authority=birth_source_authority,
         hs1_request=hs1_request, scalar_field_basis=scalar_field_basis, artifact_store=artifact_store)
     discovery = observations.get('pulse_discovery') if isinstance(observations, Mapping) else None
@@ -721,7 +720,6 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
           particles: ReleaseRealization | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
-          source_reference: OpenedArtifact | Mapping[str, Any] | None = None,
           unit_size: int | None = None, recovery_reference: Mapping[str, Any] | None = None,
           dispatch_profiles: Sequence[Mapping[str, Any]] = (),
           birth_source_authority: Mapping[str, Any] | None = None, hs1_request: Mapping[str, Any] | None = None,
@@ -780,8 +778,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             expected_bytes=focus_testplane_record['bytes'], expected_sha256=focus_testplane_record['sha256']))
         focus_records.append(focus_testplane_record)
     _reject_legacy_composite_execution(document['geometry']['frontend_geometry'])
-    if (type(particles).__name__ == 'HandoffResult'
-            or (isinstance(propagation, Mapping) and propagation.get('scope') == 'state_relaunch')):
+    if isinstance(propagation, Mapping) and propagation.get('scope') == 'state_relaunch':
         raise ContractError('cross-component state relaunch is retired; use original births in one continuous assembly')
     if meta.get("model_identity_sha256") != document["model_identity_sha256"] or meta.get("clock") != document["drive"]["clock"]:
         raise ContractError("tracing field model/clock identity differs")
@@ -921,8 +918,6 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             store_sources.append((original_ground, 'field_bundle'))
     if recovery is not None:
         references.append({"manifest_record": recovery})
-    if source_reference is not None:
-        raise ContractError("cross-component state relaunch is retired; birth realization cannot claim a handoff producer")
     if graph["native_requested"] and ("simion" not in context.tools or not context.tools["simion"].is_file()):
         raise ContractError("nonempty tracing requires an explicit available SIMION executable")
     stage, policy_record = read_stage_policy(context, "trace", required_roles=("solver_native_binary",))
@@ -961,7 +956,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             payload=dict(action="trace", fields=source.reference,
                 particles=packet,
                 propagation=copy.deepcopy(dict(propagation)), observations=copy.deepcopy(dict(observations)),
-                numerics=copy.deepcopy(dict(numerics)), source_reference=None,
+                numerics=copy.deepcopy(dict(numerics)),
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=copy.deepcopy(profiles),
                 **({'scalar_field_basis': graph['scalar_field_basis']} if scalar_field_basis is not None else {}),
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
@@ -974,7 +969,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             operation_dependencies=graph["operation_dependencies"],
             action=partial(execute_tracing, fields_reference=source, particles=packet,
                 propagation=graph["propagation"], observations=graph["observations"], numerics=graph["numerics"],
-                limits=stage["limits"], source_reference=None,
+                limits=stage["limits"],
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=profiles,
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'focus_testplane_record': focus_testplane_record} if focus_testplane_record is not None else {}),

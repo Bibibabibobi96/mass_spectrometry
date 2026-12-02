@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from msplatform.contracts.clock import age_us, instrument_time_us, seconds_to_microseconds
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.io.file_identity import file_sha256
 
@@ -98,6 +99,18 @@ class CanonicalClockAuthorityTests(unittest.TestCase):
             with self.subTest(confinement=True), self.assertRaisesRegex(ValueError, "escapes"):
                 canonical.validate_clock_authority(contract, root)
             self.assertEqual(epoch.read_bytes(), original)
+
+
+class ClockArithmeticTests(unittest.TestCase):
+    def test_nonzero_anchor_and_independent_arrival_birth(self):
+        self.assertEqual(instrument_time_us(43.,instrument_origin_us=100.,native_origin_us=40.),103.)
+        self.assertEqual(instrument_time_us(39.,instrument_origin_us=100.,native_origin_us=40.),99.)
+        self.assertEqual(seconds_to_microseconds(5e-6), 5.)
+        self.assertEqual(age_us(103.,birth_time_us=5.),98.)
+        for value in (True,float("nan"),float("inf")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                instrument_time_us(value,instrument_origin_us=0.,native_origin_us=0.)
+        with self.assertRaises(ValueError): age_us(4.,birth_time_us=5.)
 
 
 if __name__ == "__main__":

@@ -481,19 +481,19 @@ observed pre-pulse handoff or a native checkpoint. Existing SFI sources use thei
 absolute birth seconds with zero additional origin shift.
 
 `msplatform.backends.simion.trace_particles(fields, particles, propagation=..., observations=..., numerics=..., context=...,
-source_reference=None, unit_size=None, recovery_reference=None, dispatch_profiles=())`
+unit_size=None, recovery_reference=None, dispatch_profiles=())`
 将已发布SIMION FieldBundle接到同一运行owner；未求解model直接拒绝。
-`particles`为`ReleaseRealization`、其完整`to_dict()`或纯handoff的`HandoffResult`。handoff必须显式提供
-已发布`trajectory_result`的`source_reference`，backend从其原始观测复核实际来源，不仅信任调用者6D状态。
+`particles`为`ReleaseRealization`或其完整`to_dict()`，从完整母群的原始出生状态开始。
+已发布的 `trajectory_result` 可经分析入口按原 ID、时钟、母群读取历史观测。
 propagation版本1显式给出`scope`、`end_policy`、`consumed_plane_events`与`stop`；截止规则选择原出生以来
 的`maximum_particle_age_us`或共同仪器钟的`absolute_instrument_end_us`，不重置出生或RF相位。
 observations给出`plane_observations`及可选`observation_times_us`；numerics给出`maximum_step_us`、
-`trajectory_quality`及存在RF时的`rf_steps_per_period`。工程limits/retention来自独立`track` stage policy。
+`trajectory_quality`及存在RF时的`rf_steps_per_period`。工程 limits/retention 来自 `trace` stage policy。
 `unit_size=None`保留一个完整cohort单元；正整数按源行ordinal划分重放单元，不重编号原ID、不切割完整母群。
 `recovery_reference`为明确前驱`run_manifest.json`的完整文件record，不是Result或粒子checkpoint。
 原planner逐项验证直接前驱绑定、实际完成与输入字节，只复用完整单元；不完整单元整批重放，原失败保持。
 `dispatch_profiles`为显式已有资源profile列表；科学numerics不混入worker／调度设置，重计算仍受原公共准入控制。
-公共接线与原owner的四单元软件恢复已有分层回归；零handoff保完整母群且无原生调用。
+公共接线与原 owner 的四单元软件恢复已有分层回归，完整母群标识随各单元保留。
 普通安装后的真实Fly、真实SIMION角色的多单元派发与跨进程分析仍待验收，不能据接口存在宣布完成。
 
 `msplatform.backends.simion.analyze(result, selection=..., method=...)`只读已发布SIMION轨迹数据，不启动owner或工具。

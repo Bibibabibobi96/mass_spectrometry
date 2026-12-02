@@ -45,20 +45,18 @@ class SplitTofTracingTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), ['2147483647', '-2147483648'])
 
     def test_complete_tof_guard_is_limited_to_actual_instrument(self):
-        from msplatform.assembly.handoff import HandoffResult
         from msplatform.backends.simion.tracing_execution import _guard_complete_tof_flight
-        handoff = object.__new__(HandoffResult)
         composite = dict(role='frontend_geometry', composition_plan=dict(scope=dict(instance_ids=['analyzer']),
             components=dict(analyzer=dict(project_id='single_reflection_oa_tof_mass_analyzer'))))
         split = dict(role='simion_split_oa_tof_geometry')
         for geometry in (composite, split):
-            _guard_complete_tof_flight(geometry, {}, dict(scope='continuous_assembly'))
-            for particles, scope in ((handoff, 'continuous_assembly'), ({}, 'state_relaunch'), ({}, 'segmented_upstream')):
+            _guard_complete_tof_flight(geometry, dict(scope='continuous_assembly'))
+            for scope in ('state_relaunch', 'segmented_upstream'):
                 with self.assertRaises(ValueError):
-                    _guard_complete_tof_flight(geometry, particles, dict(scope=scope))
+                    _guard_complete_tof_flight(geometry, dict(scope=scope))
         unrelated = dict(role='independent_rf', composition_plan=dict(scope=dict(instance_ids=['rf']),
             components=dict(rf=dict(project_id='rf_multipole_ion_optics'))))
-        _guard_complete_tof_flight(unrelated, handoff, dict(scope='state_relaunch'))
+        _guard_complete_tof_flight(unrelated, dict(scope='state_relaunch'))
 
     def test_split_birth_source_and_real_pose(self):
         from msplatform.backends.simion.tracing_execution import _birth_states, _validate_split_birth_instance
@@ -235,7 +233,6 @@ end
                     self.assertIn('SCALAR_INTERVENTION_CALLBACK=PASS', executed.stdout)
 
     def test_split_plan_requires_actual_detector_and_rejects_relaunch(self):
-        from msplatform.assembly.handoff import HandoffResult
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
         from types import SimpleNamespace
         geometry = dict(detector_active_face=dict(instance_id='tof', surface_id='detector_active_face'),
@@ -256,8 +253,8 @@ end
         with patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value={}),\
              patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)):
             with self.assertRaisesRegex(ValueError, 'original births'):
-                plan_tracing_execution(None, particles=object.__new__(HandoffResult), clock_records={},
-                    propagation=propagation, observations=observations, numerics={})
+                plan_tracing_execution(None, particles={'role':'retired_state_handoff','rows':[]}, clock_records={},
+                    propagation=dict(propagation, scope='state_relaunch'), observations=observations, numerics={})
 
     @unittest.skipUnless(Path('C:/Program Files/SIMION-2020/lua.exe').is_file(), 'standalone Lua unavailable')
     def test_detector_surface_records_only_finite_disk_crossings(self):

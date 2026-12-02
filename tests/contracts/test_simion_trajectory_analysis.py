@@ -9,13 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.assembly.handoff import HandoffMother
-from msplatform.backends.simion.source import project_source_states
 from msplatform.backends.simion.trajectory_analysis import analyze, analyze_published_trajectory
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.results.artifacts import open_artifact
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
-from tests.contracts.test_handoff import state
 
 
 class PublishedTrajectoryAnalysisTests(unittest.TestCase):
@@ -31,11 +29,18 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.write("clock_authority.json", self.contract)
         self.clock_records = dict(clock_authority=file_record(self.root / "clock_authority.json"),
                                   instrument_epoch=file_record(self.root / "instrument_epoch_v1.json"))
-        records = {pid: state(pid) for pid in (7, 99, 123, 201)}
-        self.mother = HandoffMother(records, [dict(particle_id=pid, terminal_reason="unknown") for pid in records])
-        self.states = [state(pid) for pid in (7, 99, 123)]
-        _, self.provenance = project_source_states(self.states, mother=self.mother, clock=self.clock,
-            state_kind="time_snapshot", clock_records=self.clock_records)
+        # Exact pre-retirement synthetic state witness, never native flight evidence.
+        evidence = json.loads((Path(__file__).parent / 'test_support/historical_snapshot_source.json').read_text())
+        records = {row['particle_id']: row for row in evidence['mother_records']}
+        self.mother = HandoffMother(records, evidence['mother_fates'])
+        self.states = evidence['states']
+        self.provenance = dict(schema_version=2, role='single_reflection_canonical_source_provenance',
+            state_kind='time_snapshot', consumed_plane_events=[], particle_count=len(self.states),
+            execution_particle_ids=[row['particle_id'] for row in self.states],
+            mother_particle_ids=list(records), mother_records=evidence['mother_records'],
+            mother_fates=evidence['mother_fates'], clock_epoch_id=self.clock.clock_epoch_id,
+            clock_authority_sha256=self.clock.authority_sha256, clock_records=self.clock_records,
+            target_frame_id='source', state_time_semantics='per_particle_arrival_instrument_time_without_original_birth_reset')
         self.collection = dict(schema_version=1, role="simion_tracing_collection", native_complete=True,
             native_calls=3, clock_epoch_id="epoch", model_identity_sha256="B" * 64,
             original_mother={key: copy.deepcopy(self.provenance[key]) for key in
@@ -71,6 +76,13 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         publish_terminal_state(run, {"status": "failed"}, manifest)
         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory"),
                              expected_kind="trajectory_result")
+
+    def test_snapshot_history_does_not_authorize_a_new_native_source(self):
+        from msplatform.backends.simion.source import project_source_states
+        for state_kind in ('time_snapshot', 'plane_crossing'):
+            with self.subTest(state_kind=state_kind), self.assertRaisesRegex(ValueError, 'original source_birth'):
+                project_source_states(self.states, mother=self.mother, clock=self.clock,
+                                      state_kind=state_kind, clock_records=self.clock_records)
 
     def test_real_manifest_bound_data_no_tools_writes_or_producer_status_rewrite(self):
         source = self.opened()
@@ -112,8 +124,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
 
     def test_zero_handoff_no_fly_complete_claim_and_original_fates(self):
         self.states = []
-        _, self.provenance = project_source_states([], mother=self.mother, clock=self.clock,
-            state_kind="time_snapshot", clock_records=self.clock_records)
+        self.provenance.update(particle_count=0, execution_particle_ids=[], target_frame_id=None)
         self.collection.update(native_complete=None, native_calls=0, execution_status="not_requested_zero_handoff",
                                canonical_events=[])
         self.collection["original_mother"] = {key: copy.deepcopy(self.provenance[key]) for key in self.collection["original_mother"]}

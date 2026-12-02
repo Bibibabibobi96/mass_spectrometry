@@ -5,8 +5,6 @@ import unittest
 from msplatform import examples as example_api
 from msplatform import particle_release as particle_release_api
 from msplatform.backends import simion as simion_api
-from msplatform.assembly.handoff import HandoffMother,HandoffClock,HandoffResult,prepare_handoff_states,HandoffSelection
-from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution
 
@@ -369,20 +367,11 @@ class TracingExecutionPlanTests(unittest.TestCase):
         self.assertEqual(plan['role'], 'simion_tracing_plan')
         self.assertEqual(plan['flight']['tracing_kind'], 'split_oa_tof')
     def test_snapshot_and_empty_state_relaunch_are_rejected(self):
-        birth=self.plan()
-        clock=ClockIdentity(**self.packet['clock'])
-        records={row['particle_id']:row for row in birth['source_provenance']['mother_records']}
-        mother=HandoffMother(records,birth['source_provenance']['mother_fates'])
-        state=copy.deepcopy(birth['rows'][0]);start=5.
-        state.update(instrument_time_us=start,lineage_age_us=start-state['lineage_birth_time_us'],
-            particle_age_us=start-state['particle_birth_time_us'],last_component_elapsed_time_us=start-state['particle_birth_time_us'],state_event='snapshot')
-        identity=RigidTransform(state['frame_id'],state['frame_id'],((1,0,0),(0,1,0),(0,0,1)),(0,0,0))
-        handoff=prepare_handoff_states([state],transform=identity,clock=HandoffClock(clock,clock),
-            selection=HandoffSelection('time_snapshot',(state['particle_id'],),start),mother=mother)
+        handoff={'role':'retired_state_handoff','rows':[{'particle_id':7,'state_event':'snapshot'}]}
         policy=dict(self.policy,scope='state_relaunch')
         with self.assertRaisesRegex(ValueError, 'continuous assembly'):
             self.plan(particles=handoff,propagation=policy)
-        empty=HandoffResult((),(),tuple(records),mother,HandoffClock(clock,clock),'time_snapshot')
+        empty={'role':'retired_state_handoff','rows':[]}
         with self.assertRaisesRegex(ValueError, 'continuous assembly'):
             self.plan(particles=empty,propagation=policy)
     def test_workbench_transport_uses_structural_seed_and_solved_projection_without_refine(self):
@@ -634,19 +623,13 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertEqual(collection['original_mother']['mother_particle_ids'],self.case.release['particle_ids'])
             self.assertEqual(collection['native_calls'],3)
             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
-            clock=ClockIdentity(**self.packet['clock'])
-            source_mother=HandoffMother({row['particle_id']:row for row in collection['original_mother']['mother_records']},
-                collection['original_mother']['mother_fates'])
-            empty=HandoffResult((),(),tuple(source_mother.records),source_mother,HandoffClock(clock,clock),'time_snapshot')
-            parent=OpenedArtifact(kind='trajectory_result',product_id='trajectory',reference={'manifest':{'path':str(session.run_dir/'manifest.json')},'product_id':'trajectory'},
-                metadata=product['metadata'],records=product['data'],paths={key:Path(row['path']) for key,row in product['data'].items()},producer={})
+            empty={'role':'retired_state_handoff','rows':[]}
             zero=Session(root/'zero');zero.expected_operation_ids=();zero.operation_dependencies={}
             with patch('msplatform.backends.simion.model_execution._protected_source'),\
-                 patch('msplatform.results.artifacts.open_artifact',return_value=parent),\
                  self.assertRaisesRegex(ValueError,'continuous assembly'):
                 execute_tracing(zero,fields_reference=artifact,particles=empty,
                     propagation=dict(self.policy,scope='state_relaunch'),observations=self.observations,
-                    numerics=self.numerics,limits={},source_reference=parent.reference)
+                    numerics=self.numerics,limits={})
             self.assertEqual(zero.calls,[])
             wrong=OpenedArtifact(kind='prepared_model',product_id='model',reference=artifact.reference,metadata=metadata,
                 records=records,paths={key:Path(row['path']) for key,row in records.items()},producer={})

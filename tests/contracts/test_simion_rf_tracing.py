@@ -9,7 +9,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from msplatform.assembly.handoff import HandoffMother,HandoffClock,HandoffResult
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.contracts.particle_physics import AMU_KG,ELEMENTARY_CHARGE_C,kinetic_energy_ev,mass_to_charge_th
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs
@@ -292,10 +291,9 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                     unexecuted_fate_label_field=None),method=dict(schema_version=1,kind='census'))
                 self.assertEqual(analyzed['status'],'analysis_completed')
                 self.assertEqual(len(observed),3)  # Read-only analysis launches no supplier.
-                actual_clock=ClockIdentity(**packet['clock']);mother=HandoffMother({r['particle_id']:r for r in collection['original_mother']['mother_records']},collection['original_mother']['mother_fates'])
-                empty=HandoffResult((),(),(7,91),mother,HandoffClock(actual_clock,actual_clock),'time_snapshot')
+                empty={'role':'retired_state_handoff','rows':[]}
                 with self.assertRaisesRegex(Exception,'state relaunch is retired'):
-                    trace_particles(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
+                    trace_particles(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 self.assertEqual(len(observed),3)
                 remove_bootstrap[0]=True
                 removed=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
@@ -378,9 +376,7 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         self.assertEqual([r['particle_id'] for r in plan['source_provenance']['mother_records']],[7,91])
     def test_zero_survivor_state_relaunch_is_rejected(self):
         compiled,model,packet,clocks,propagation,numerics=rf_tracing_case()
-        clock=ClockIdentity(**packet['clock'])
-        mother=HandoffMother(packet['mother']['records'],[dict(particle_id=7,category='unknown'),dict(particle_id=91,category='lost')])
-        empty=HandoffResult((),(),(7,91),mother,HandoffClock(clock,clock),'time_snapshot')
+        empty={'role':'retired_state_handoff','rows':[]}
         with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
             plan_tracing_execution(model,particles=empty,clock_records=clocks,propagation=dict(propagation,scope='state_relaunch'),
                 observations=dict(plane_observations=[]),numerics=numerics)

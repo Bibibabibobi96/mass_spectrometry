@@ -385,10 +385,8 @@ class PlatformApiTests(unittest.TestCase):
     def test_tracing_dispatch_preserves_real_source_clock_graph_and_rejects_relaunch(self):
         from dataclasses import replace
         import hashlib
-        from msplatform.assembly.handoff import HandoffClock, HandoffMother, HandoffResult
         from msplatform.backends.simion.model import compile_prepared_model
         from msplatform.backends.simion.tracing_execution import execute_tracing
-        from msplatform.contracts.clock import ClockIdentity
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record
 
@@ -508,18 +506,15 @@ class PlatformApiTests(unittest.TestCase):
                 with self.assertRaisesRegex(ContractError, "FieldBundle"):
                     simion_api.trace_particles(unsolved, release, propagation=propagation, observations=observations, numerics=numerics, context=context)
                 owner.assert_not_called()
-                records = {row["particle_id"]: row for row in packet["mother"]["records"].values()}
-                mother = HandoffMother(records, packet["mother"]["fates"])
-                clock = ClockIdentity(**packet["clock"])
-                empty = HandoffResult((), (), tuple(records), mother, HandoffClock(clock, clock), "time_snapshot")
+                empty = {'role':'retired_state_handoff','rows':[]}
                 relaunch = dict(propagation, scope="state_relaunch")
                 with self.assertRaisesRegex(ContractError, "original births"):
                     simion_api.trace_particles(fields, empty, propagation=relaunch, observations=observations, numerics=numerics, context=context)
                 prior = OpenedArtifact(kind="trajectory_result", product_id="trajectory", reference=dict(reference, product_id="trajectory"),
                     metadata={}, records={}, paths={}, producer=dict(status="success"))
                 no_tool = replace(context, tools={})
-                with self.assertRaisesRegex(ContractError, 'original births'):
-                    simion_api.trace_particles(fields, empty, propagation=relaunch, observations=observations, numerics=numerics,
+                with self.assertRaisesRegex(TypeError, 'source_reference'):
+                    simion_api.trace_particles(fields, release, propagation=propagation, observations=observations, numerics=numerics,
                                      context=no_tool, source_reference=prior)
                 owner.assert_not_called()
             self.assertFalse(context.workspace.exists())

@@ -2034,11 +2034,17 @@
               {
                 "exact": "src/msplatform/contracts/particle_state.py",
                 "reason": "canonical_handoff_or_clock_changed"
+              },
+              {
+                "exact": "tests/contracts/test_support/historical_snapshot_source.json",
+                "reason": "historical_snapshot_witness_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_handoff.py",
-              "tests/contracts/test_component_particle_state.py"
+              "tests/contracts/test_canonical_clock_authority.py",
+              "tests/contracts/test_component_particle_state.py",
+              "tests/contracts/test_simion_trajectory_analysis.py",
+              "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
@@ -2793,7 +2799,6 @@
           "test_generic_scalar_tracing_renamed": 190.911115,
           "test_geometry_execution": 1.486279,
           "test_geometry_members": 2.745068,
-          "test_handoff": 0.67181,
           "test_host_context_transport": 1.358922,
           "test_immutable_input_process": 79.906717,
           "test_inert_tracing_grouping": 0.011374,
