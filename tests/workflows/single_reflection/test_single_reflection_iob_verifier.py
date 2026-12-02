@@ -12,9 +12,7 @@ import unittest
 from msplatform.execution.resources import resource_path
 from msplatform.backends.simion.source import lua_value as _lua_value
 from msplatform.backends.simion.field_validation import interface_field_probes, native_priority_occupancy_probes
-from tests.workflows.single_reflection.test_single_reflection_geometry import (
-    candidate_300mm_fixture, multipole_source, scientific_inputs,
-)
+from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -132,11 +130,8 @@ class FourSlotIobTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        self.interface_oatof = candidate_300mm_fixture()
-        upstream = multipole_source('octupole')
-        options, _ = scientific_inputs({'multipole':upstream}, self.interface_oatof, self.root/'providers')
-        _, self.geometry = compile_frontend_geometry({'multipole':upstream}, self.interface_oatof, **options)
+        recorded = load_transport_case('iob_octupole')
+        self.interface_oatof, self.geometry = recorded['oatof'], recorded['geometry']
         self.rows = []
         domains = {"flight_tube" if r["role"] == "flight_tube_shield" else r["role"]: r
                    for r in self.geometry["downstream_pa_instances"]}

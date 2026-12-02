@@ -251,15 +251,7 @@ def scientific_inputs(sources, oatof, root, *, local=False, legacy_inputs=None):
         provider_inputs={key:records[key] for key in selected}), legacy
 
 
-def rename_recipe_instances(recipe):
-    names = {"multipole": "guide_a", "oatof": "tof_b"}
-    for instance in recipe["instances"]:
-        instance["instance_id"] = names[instance["instance_id"]]
-    recipe["instances"].reverse()
-    for endpoint in ("upstream", "downstream"):
-        row = recipe["connections"][0][endpoint]
-        row["instance_id"] = names[row["instance_id"]]
-    return names
+from tests.workflows.single_reflection.test_support.legacy_transport import rename_recipe_instances
 
 
 class ScientificFrontendGeometryTests(unittest.TestCase):

@@ -85,6 +85,8 @@ paired static-field 当前只编译已验证的局部 OA GEM，使用原开口�
 
 联合 OA–反射器理想匹配归 `assembly/models/oa_tof/accelerator_reflectron.py`，独立反射器归 `components/single_reflection_tof/reflectron_theory.py`。旧两模块无转发。二区 `AcceleratorState` 与三区显式导数各有合同；冻结 worker 切换到真实数学依赖，活动 funnel 权威按同工具刷新身份，历史 witness 不改。曾只导入模块的预检命令现运行真实数学。76 项定向通过；实际合同生成 101 个样本。零商业调用。仍有其他联合科学消费者在原项目包，继续按实际依赖迁移。
 
+旧 Program/IOB 回归用五份具名记录共用一份验证 fixture，加载器仅验证 SHA 并返回记录。真实 callback、渲染、IOB 及失败保护断言仍执行。原 60 项中 2 项还在调用旧 fine 域编译，切换已记录输入后全 60 PASS（22.417 s）。记录新增 435849B，payload SHA `ca8861f2f1ab29264b676bad1325357025810e98d08e96de3b5e038280dbc132`；D2 留待清理旧 geometry、zero-gap 和 field 编译测试调用。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

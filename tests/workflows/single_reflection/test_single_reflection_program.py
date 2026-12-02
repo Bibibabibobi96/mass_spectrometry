@@ -1,4 +1,4 @@
-"""Current native Program behavior tests use backend-owned model fixtures."""
+"""Actual Program behavior on explicit current inputs and recorded legacy witnesses."""
 from __future__ import annotations
 
 import copy
@@ -25,10 +25,7 @@ from msplatform.backends.simion.tracing_program import (
 from msplatform.backends.simion.source import lua_value as _lua_value
 from msplatform.backends.simion.tof_geometry import derive_simion_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances
-from msplatform.backends.simion.fields import prepare_field_design, POLICY
-from tests.workflows.single_reflection.test_single_reflection_geometry import (
-    candidate_300mm_fixture, multipole_source, rename_recipe_instances, scientific_inputs,
-)
+from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -308,22 +305,9 @@ end
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        self.upstream = multipole_source('octupole')
-        self.oatof = candidate_300mm_fixture()
-        options, _ = scientific_inputs({'multipole':self.upstream}, self.oatof, self.root/'providers')
-        options['electrode_bindings']['multipole'] = dict(zip(
-            options['electrode_bindings']['multipole'], (17+7*index for index in range(8)), strict=True))
-        options['electrode_bindings']['oatof'] = dict(zip(
-            options['electrode_bindings']['oatof'],
-            (201+11*index for index in range(len(options['electrode_bindings']['oatof']))), strict=True))
-        options['numerical_domains']['parent']['refine_convergence_v'] = dict(
-            carrier_off=.001,rf_reference=.002,pulse_delta=.003)
-        _, self.geometry = compile_frontend_geometry({'multipole':self.upstream}, self.oatof, **options)
-        self.design = prepare_field_design({'multipole':self.upstream}, self.oatof, self.geometry,
-            variant_id='three_zone_square', pulse_voltage_policy_id=POLICY,
-            boundary_policy='native_zero_neumann', frontend_domains=options['numerical_domains'],
-            rf_reference_voltage_v=10000.)
+        recorded = load_transport_case('program_octupole')
+        self.upstream = recorded['providers']['multipole']
+        self.oatof, self.geometry, self.design = recorded['oatof'], recorded['geometry'], recorded['design']
         self.flight = dict(pulse=dict(mode="timed", time_us=10., width_us=3.), maximum_flight_us=200.,
                            maximum_step_us=.001, trajectory_quality=17, rf_steps_per_period=80)
         self.dynamic = dict(schema_version=STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,role=STANDALONE_DYNAMIC_FIELD_BANK_ROLE,
@@ -659,30 +643,10 @@ print('INJECTED_PUBLIC_EDGE_CAP=PASS')
                           "OATOF_PRE_PULSE_RAW_TRACE_PATH", "OATOF_SIMION_PROGRAM_LOAD_REPORT"):
             self.assertNotIn(transport,program)
     def multiple_provider_inputs(self, count):
-        """Compile real provider geometry/voltages; never construct physical PAs."""
-        from tests.workflows.single_reflection.test_single_reflection_geometry import (
-            scientific_inputs, multi_inputs, quadrupole_source, candidate_300mm_fixture,
-        )
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        from msplatform.backends.simion.fields import prepare_field_design, POLICY
-
-        parameters = ((4., 1., 1_000_000., .1), (4.5, 2., 1_100_000., .7),
-                      (5., 3., 1_200_000., 1.3))[:count]
-        sources = [quadrupole_source(r0=r0, dc=dc, frequency_hz=frequency, phase_rad=phase)
-                   for r0, dc, frequency, phase in parameters]
-        # Deliberately disagree with lexical instance/basename order: physical
-        # global electrode bindings determine each response's drive ordinal.
-        names = ['q_z', 'q_a', 'q_m'][:count]
-        providers = dict(reversed(list(zip(names, sources, strict=True))))
-        oatof = candidate_300mm_fixture()
-        options, _ = scientific_inputs(providers, oatof, self.root/f'multiple_{count}',
-            legacy_inputs=multi_inputs(sources, oatof, names=names))
-        _, geometry = compile_frontend_geometry(providers, oatof, **options)
-        design = prepare_field_design(providers, oatof, geometry,
-            variant_id='three_zone_square', pulse_voltage_policy_id=POLICY,
-            boundary_policy='native_zero_neumann', rf_reference_voltage_v=10000.,
-            frontend_domains={'parent': {'refine_convergence_v':
-                dict(carrier_off=.1, rf_reference=.1, pulse_delta=.1)}})
+        """Read recorded multi-RF inputs for actual callback/render assertions."""
+        recorded = load_transport_case('program_quadrupole_' + str(count))
+        providers, design, oatof = recorded['providers'], recorded['design'], recorded['oatof']
+        geometry, names = recorded['geometry'], recorded['names']
         dynamic = copy.deepcopy(self.dynamic)
         dynamic['dynamic_roles'][0]['rf_differential_pa_basenames'] = [
             'rf_z.pa', 'rf_a.pa', 'rf_m.pa'][:count]
@@ -958,26 +922,8 @@ print('MULTIPLE_INDEPENDENT_RF_PROGRAM=PASS COUNT='..#drives)
     def test_equal_time_diagnostic_observes_conflicting_pair(self):
         self.check_plain_lua_callbacks(False, reconciliation='equal_conflict')
     def use_entrance_refinement(self):
-        from msplatform.backends.simion.compiler import compile_geometry
-        parent = self.geometry['numerical_domains']['parent']
-        repeller = self.oatof['accelerator_topology']['planes_global_z_mm']['repeller']
-        domains = {'parent': dict(parent, pa_bounds_mm=parent['bounds_mm']),
-            'entrance_refinement': dict(cell_mm_xyz=dict(x=.15,y=.125,z=.05),
-                pa_bounds_mm=dict(parent['bounds_mm'],y_min=-21.5,y_max=21.5,
-                    z_min=repeller-20.,z_max=repeller+24.),guard_cells=2)}
-        compiled = compile_geometry(dict(composition_plan=self.geometry['composition_plan'],
-            components_resolved={'multipole':self.upstream,'oatof':self.oatof}), numerics=dict(
-                frontend_domains=domains, geometry_build=self.oatof['simion_geometry_build'],
-                detector_marker=self.oatof['simion_detector_marker'],
-                electrode_group_native_ids=self.geometry['electrode_bindings']))
-        self.geometry = compiled.frontend_geometry
-        field_domains = copy.deepcopy(domains)
-        for domain in field_domains.values():
-            domain['refine_convergence_v'] = self.design['domains'][0]['refine_convergence_v']
-        self.design = prepare_field_design({'multipole':self.upstream},self.oatof,self.geometry,
-            variant_id='three_zone_square',pulse_voltage_policy_id=POLICY,
-            boundary_policy='native_zero_neumann',frontend_domains=field_domains,
-            rf_reference_voltage_v=self.design['rf_reference_voltage_v'])
+        recorded = load_transport_case('program_octupole_fine')
+        self.geometry, self.design = recorded['geometry'], recorded['design']
         self.dynamic["dynamic_roles"].append(dict(role="entrance_refinement",instance_index=5,
             carrier_pa_basename="frontend_entrance_refinement.carrier_off.pa",
             rf_differential_pa_basenames=["frontend_entrance_refinement.rf_reference.pa"],
