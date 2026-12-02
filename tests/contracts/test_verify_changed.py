@@ -311,8 +311,7 @@ class ChangedGateContractTests(unittest.TestCase):
                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
                 self.assertEqual(modules, {
                     'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.' + name for name in (
-                        'test_solver_diagnostics', 'test_radial_compaction_campaign', 'test_candidate_n100_transport',
-                        'test_candidate_workflow', 'test_candidate_causal_workflow', 'test_candidate_postprocess_workflow')})
+                        'test_solver_diagnostics', 'test_radial_compaction_campaign', 'test_candidate_n100_transport')})
 
     def test_installed_particle_comparison_selects_both_real_analyzers(self):
         request, _ = self.plan(

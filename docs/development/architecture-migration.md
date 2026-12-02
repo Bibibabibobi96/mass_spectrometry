@@ -482,6 +482,12 @@ CAD 公开请求须有已成功同步且实际 GUI 保存完成的上游模型�
 
 IP–MR sampled 装配场的五项来源／Store／复用／发布职责归 `applications.ip_mr_fields`，真实碰撞、背景、IOB 物化和共享 priority 投影归 `adapters.simion.ip_mr_field_transport`。追踪与场生产调用同一 projection，旧 `backends/simion/ip_mr_field_execution.py` 删除。原 native preparation 操作和规范发布尾部 AST 比对等价，冻结记录保存两项现行真正源码。三个 fail-closed 小方法、隔离导入、实际选测和 AST 对账通过。已经验证的 3 个长 IP–MR 方法由最终同版发行／整仓覆盖迁移入口，不单独重复。外部 `simion-ip-mr-fields-proof.json` 保存具体条目。责任清单生成 1477 条。
 
+D6 集成版本 `9a49323fe55738fc4a3b9f402cdd440100178cf6`，tree `1bbece601b007d1f3a986511344d153c50f670a4`，当时本地、tracking 与远端一致。Repository 在干净检出 `C:/Users/Liao/msd6/9a49323f` 启动，4 worker／16 logical，解释器 `D:/msplatform-d-validation/repository-gate-python311/Scripts/python.exe`。外部 `9a49323f-isolated-repository/deployment.json` 保存验证命令与冻结路径。该版本已出现 OA 选测的四个失败方法。按评审将整仓运行受控取消，保存 `before-cancellation/`、原日志和 `cancellation-verification.json`。观察快照为 6 PASS、4 RUNNING、41 PENDING、12 NOT_APPLICABLE，两种离仓发行均无验收终态。取消后核对已登记进程实例及实际启动路径，无残留进程。独立诊断账本的历史记录保留。安装路径／依赖方向 17/17 PASS（18.635 s），IP–MR 选测／安装片段／实际冻结依赖 23/23 PASS（208.200 s），责任清单 1477 条通过，均归该集成范围。
+
+OA 三个现行 campaign 选测失败方法定向复验通过（28.527 s）。三个 detector census 源路径的实际消费选测在同一方法复验通过（9.824 s）。现行 OA 项目说明更新为三个独立计算；旧聚合测试和旧 owner 从现行选择预期去除。
+
+用户追加的 D 轮阻断条件覆盖所有仍能执行的旧架构、名称及近似变体。按 DA06、DA07、DA08、DA09、DA19 审查 actual callers、动态子进程、安装模块和资源、配置分支、门禁与现行文档。历史冻结字节和第三方固定标识只允许精确隔离读取；每项列证据。参考 `recipes/reference` 四个 TOML 只是作者配置，`run` 与 `run-batch` 均进入公共 `calculate`，`validate` 只解析、预检。MR study、OA radial、配对已接入的旧职责、静态场及 SIMION 技术路径、OA 本机 Candidate 命名和其它仍在运行的控制器有实际消费者，继续按科学、执行、适配和读写职责收口。正式全仓前先提交固定 SHA、迁移账、双发行内容账和新旧入口正反例供独立复核；复核后再启正式 Repository。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

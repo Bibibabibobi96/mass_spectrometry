@@ -1633,15 +1633,16 @@ $results|ConvertTo-Json -Depth 8 -Compress
             self.assertEqual(len(row['Modules']), len(set(row['Modules'])))
             self.assertTrue(all((REPO_ROOT / module).is_file() for module in row['Modules']))
 
-    def test_candidate_split_keeps_all_prior_mapped_tests_in_real_plans(self) -> None:
-        paths = (
-            'src/msplatform/execution/resources/frozen_python_package.ps1',
-            'tests/contracts/test_support/run_artifact_workflow.py',
-            'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m',
-        )
+    def test_oa_dependencies_select_current_consumers_in_real_plans(self) -> None:
+        cases = {
+            'src/msplatform/execution/resources/frozen_python_package.ps1': {
+                'test_two_zone_comsol_calculation', 'test_managed_candidate_pa'},
+            'tests/contracts/test_support/source_copy.py': {'test_managed_candidate_pa'},
+            'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m': {
+                'test_two_zone_comsol_calculation', 'test_paired_accelerator_field_adapters'},
+        }
+        paths = tuple(cases)
         prefix = 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.'
-        expected = {prefix + name for name in ('test_candidate_workflow',
-                    'test_candidate_causal_workflow', 'test_candidate_postprocess_workflow')}
         with tempfile.TemporaryDirectory(prefix='candidate_split_plans_') as directory:
             # Each request is still the real public PlanOnly entry with a distinct
             # output; script invocations have independent PowerShell script scope.
@@ -1676,6 +1677,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
                               or row['name'].startswith('single_reflection_oa_tof_mass_analyzer_static__tests_'))]
                     self.assertTrue(stages)
                     modules = [module for row in stages for module in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
+                    expected = {prefix + name for name in cases[path]}
                     self.assertTrue(expected <= set(modules), (path, modules))
                     self.assertEqual(len(modules), len(set(modules)))
 
@@ -2513,7 +2515,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 parent = next(x for x in selected if x["name"] == stage)
                 self.assertTrue(parent["command"]["parameters"]["PreflightOnly"], name)
                 shards = [x for x in selected if x["name"] != stage]
-                self.assertEqual(len(shards), 4, name)
+                self.assertEqual(len(shards), min(len(expected) + 1, 4), name)
                 actual = [m for x in shards for m in x["command"]["parameters"]["SelectedTestModules"]]
                 self.assertEqual(len(actual), len(set(actual)), name)
                 self.assertEqual(set(actual), expected | {"tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_unrelated"}, name)
@@ -2554,7 +2556,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
                 stages = [x for x in summary["stages"] if x["selected"] and x["name"].startswith("single_reflection")]
                 self.assertEqual(len(stages), 1)
                 self.assertEqual(stages[0]["status"], "FAIL" if failed else "PASS")
-                self.assertEqual(len(stages[0]["test_durations"]), 4)
+                self.assertEqual(len(stages[0]["test_durations"]), len(modules))
                 if failed:
                     self.assertIn("LEAF_FAILURE_PROPAGATED", outcome.stdout + outcome.stderr)
                     self.assertIn("TEST_FAILURE_IMMEDIATE=", outcome.stdout + outcome.stderr)

@@ -195,14 +195,16 @@ passed after switching from the retired project path; the old project module has
 no remaining production consumer. No native build/cache logic, PA, Refine, Fly
 or scientific qualification changed.
 
-`msplatform.workflows.oa_candidate` now owns the COMSOL, SIMION and CAD native
-stages, dispatcher, source freezer and detector-request validation. The real workflow and freezer consume the same
-installed implementation; the former project stage files are removed. Automatic
-source enumeration deduplicates identical source IDs without weakening missing
-or tamper checks. Valid explicit HostContext is required by native launch and
-raw-writer validation, and is no longer left to an ambient gate. Targeted
-negative and public-lifecycle regressions pass; the full three-module regression
-is pending. The Python host adapter now also has its sole production sources in
+The two-zone OA route is available through `msplatform oa-two-zone solve-comsol`,
+`evaluate-simion` and `export-cad`. The first two requests consume the same
+frozen particle release. CAD consumes the selected successfully saved COMSOL
+model. Each result is published by its own calculation owner. The current
+experiment runner records the selected results in a single receipt and uses
+those same public requests. The prior Candidate aggregate runner and its
+dedicated native stages have been retired. Explicit native host context and
+the frozen input identity checks apply to the current owners.
+
+The Python host adapter has its production sources in
 `msplatform.execution.host_resource_python` and its packaged resource directory;
 HostContext is transported with the selected worker environment. Its 37 protocol,
 managed-worker and real-scheduler tests pass. The existing single-process observer

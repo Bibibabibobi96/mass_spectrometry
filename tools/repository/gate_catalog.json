@@ -5779,7 +5779,7 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:workflows/oa_tof_design/(?:design_inputs|experiment_campaign|run_campaign)\\.py|contracts/schemas/oatof_experiment_campaign\\.schema\\.json|components/single_reflection_oa_tof/config/execution_profiles\\.json)$", "reason": "authorized_oa_design_and_campaign_consumers_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:workflows/oa_tof_design/design_inputs\\.py|components/single_reflection_oa_tof/config/execution_profiles\\.json)$", "reason": "authorized_oa_design_inputs_changed"}],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_design.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_experiment_campaign.py",
@@ -5900,13 +5900,19 @@
               {
                 "exact": "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
                 "reason": "campaign_leaf_and_canonical_consumers"
+              },
+              {
+                "exact": "src/msplatform/workflows/oa_tof_design/run_campaign.py",
+                "reason": "campaign_command_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oatof_experiment_campaign.schema.json",
+                "reason": "campaign_author_contract_changed"
               }
             ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_experiment_campaign.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_theory_experiment.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_c3_j3_mapping.py",
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_t5_simion_candidate.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_direct_composition.py"
             ],
             "dependency_profile": "locked"
           },
