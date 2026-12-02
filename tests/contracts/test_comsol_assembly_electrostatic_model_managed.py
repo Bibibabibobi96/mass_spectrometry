@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
-from msplatform.backends.comsol import assembly_electrostatic_model as subject
-from msplatform.backends.comsol import native_execution
+from msplatform.adapters.comsol import assembly_electrostatic_model as subject
+from msplatform.adapters.comsol import native_execution
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession
 from msplatform.execution.completion import no_particle_batch_completion_api
@@ -35,7 +35,7 @@ def source_action(session):
 
 class ManagedSyntheticModelTests(unittest.TestCase):
     # This inert fixture isolates process transport; provenance is covered separately.
-    @patch('msplatform.backends.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
+    @patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
     @patch.dict(os.environ, {'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': ''})
     def test_managed_owner_and_failure_order(self):
         for case in ('success', 'source_tamper', 'model_tamper', 'process_failure'):

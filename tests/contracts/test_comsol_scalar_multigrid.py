@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from tests.contracts import test_assembly_scalar_owner_fill as fixtures
-from msplatform.backends.comsol import assembly_field_export as subject
+from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.backends.simion.standalone_pa_composition import HEADER
 from msplatform.io.manifest_records import verify_record
 

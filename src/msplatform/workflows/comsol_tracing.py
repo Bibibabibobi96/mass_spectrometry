@@ -5,8 +5,8 @@ import copy
 import math
 from typing import Any
 
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 from msplatform.physics import CONSTANTS
 
@@ -116,9 +116,9 @@ def run_comsol_stages(recipe: dict, instrument: Any, particles: Any, *, context:
     ``stage_cache(name, key, kind, produce)`` returns a claimed artifact and
     receipt. Both workpoints are separate products of one protected manifest.
     """
-    from msplatform.backends.comsol.assembly_electrostatic_model import prepare_model
-    from msplatform.backends.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
-    from msplatform.backends.comsol.geometry_execution import build_geometry
+    from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
+    from msplatform.adapters.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
+    from msplatform.adapters.comsol.geometry_execution import build_geometry
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.results.artifacts import open_artifact
 

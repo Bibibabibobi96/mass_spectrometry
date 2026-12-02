@@ -1,7 +1,7 @@
 """Checks stationary readback independently of nonzero field values."""
 import copy
 import unittest
-from msplatform.backends.comsol.assembly_field_solution import _check_stationary_report, validate_solution_readback
+from msplatform.adapters.comsol.assembly_field_solution import _check_stationary_report, validate_solution_readback
 
 
 def _supported_field_source(root):
@@ -47,7 +47,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
         self.assertLess(readback, final)
 
     def test_save_optimization_runtime_contract(self):
-        from msplatform.backends.comsol.assembly_field_solution import _stationary_save_optimization
+        from msplatform.adapters.comsol.assembly_field_solution import _stationary_save_optimization
         self.assertEqual(_stationary_save_optimization({}),'speed')
         self.assertEqual(_stationary_save_optimization({'mph_save_optimization':'speed'}),'speed')
         self.assertEqual(_stationary_save_optimization({'mph_save_optimization':'size'}),'size')
@@ -56,7 +56,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
                 _stationary_save_optimization(bad)
 
     def test_reused_mesh_identity_requires_complete_exact_equal_digest(self):
-        from msplatform.backends.comsol.assembly_field_solution import _check_mesh_identity
+        from msplatform.adapters.comsol.assembly_field_solution import _check_mesh_identity
         identity={'schema_version':1,'role':'exact_mesh_identity','sha256':'a'*64,'types':['tet'],'vertex_shape':'3x4'}
         first={'mesh_before':identity,'mesh_identity':identity}
         _check_mesh_identity(first,first=None)
@@ -69,7 +69,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from unittest.mock import patch
-        from msplatform.backends.comsol.assembly_field_solution import solve_stationary
+        from msplatform.adapters.comsol.assembly_field_solution import solve_stationary
         from msplatform.results import artifacts
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); source,original=_supported_field_source(root)
@@ -82,7 +82,7 @@ class StationarySolutionReadbackTests(unittest.TestCase):
         from pathlib import Path
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.comsol.assembly_field_solution import _solve_stationary_guarded as solve_stationary
+        from msplatform.adapters.comsol.assembly_field_solution import _solve_stationary_guarded as solve_stationary
         from msplatform.execution import owner,stage_policy
         from msplatform.results import artifacts
         with tempfile.TemporaryDirectory() as temporary:
@@ -184,10 +184,10 @@ class StationarySolutionReadbackTests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.comsol import native_execution
+        from msplatform.adapters.comsol import native_execution
         from msplatform.execution import inputs
         from msplatform.io.manifest_records import file_record, verify_record
-        from msplatform.backends.comsol.assembly_field_solution import execute_stationary
+        from msplatform.adapters.comsol.assembly_field_solution import execute_stationary
 
         with TemporaryDirectory() as folder:
             root = Path(folder)

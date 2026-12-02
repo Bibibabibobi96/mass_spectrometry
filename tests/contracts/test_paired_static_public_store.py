@@ -164,7 +164,7 @@ model=out/'paired_accelerator_static.mph';model.write_bytes(b'INERT SOLVED NOT C
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class PairedPreparedRecoveryTests(unittest.TestCase):
     def test_failed_prepared_store_proof_and_new_run(self):
-        from msplatform.backends.comsol.paired_static_model_source import guard_paired_failed_prepared_model
+        from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         with tempfile.TemporaryDirectory(prefix='paired-prepared-') as directory:
             root=Path(directory);author=root/'author';author.mkdir()
             fixture=preparation.PairedAcceleratorStaticFieldPrepareTests();request=fixture._request(author)

@@ -31,7 +31,7 @@ def write_published_gas_fixture(root, *, cover_transport_domain=False, mass_bala
     """Publish an inert current gas product through the actual input/schema owners."""
     import csv
     import hashlib
-    from msplatform.backends.comsol.gas_flow import resolve_gas_flow_request
+    from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
     from msplatform.io.manifest_records import file_record
     from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
 

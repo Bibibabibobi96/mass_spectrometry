@@ -2,7 +2,7 @@
 from copy import deepcopy
 import json
 import unittest
-from msplatform.backends.comsol.rf_finite_extraction import project_finite_extraction_science as project
+from msplatform.components.rf_multipole.finite_extraction import project_finite_extraction_science as project
 
 
 def fixture():

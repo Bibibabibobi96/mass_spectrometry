@@ -65,7 +65,7 @@ class PreparedSupportOwnerTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from tests.contracts import test_assembly_scalar_owner_fill as fixtures
-        from msplatform.backends.comsol import assembly_field_export as owner
+        from msplatform.adapters.comsol import assembly_field_export as owner
         from msplatform.io.manifest_records import file_record
         a=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export'); a.setUp(); self.addCleanup(a.doCleanups)
         def call(f, **kwargs):
@@ -126,7 +126,7 @@ class PreparedSupportOwnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'classification accounting differs'):call(d,support_source=badcounts)
 
     def test_physical_grid_identity_components(self):
-        from msplatform.backends.comsol.assembly_field_export import _classification_grid_identity
+        from msplatform.adapters.comsol.assembly_field_export import _classification_grid_identity
         _,_,grid=fixture()
         grid.update(block_points=10,study_tag='s',solution_tag='v',dataset_tag='d',coordinate_sanity_mm=1e-6)
         identity=_classification_grid_identity(grid)
@@ -143,7 +143,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from tests.contracts import test_assembly_scalar_owner_fill as fixtures
-        from msplatform.backends.comsol import assembly_field_export as owner
+        from msplatform.adapters.comsol import assembly_field_export as owner
         from msplatform.io.manifest_records import file_record
         producer=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export');producer.setUp();self.addCleanup(producer.doCleanups)
         input_manifest=producer.root/'input-manifest.json';input_manifest.write_text('{}',encoding='utf-8')
@@ -175,7 +175,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
     def test_historical_writer_pair_missing_and_tamper_refuse(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.comsol import assembly_field_export as owner
+        from msplatform.adapters.comsol import assembly_field_export as owner
         from msplatform.io.manifest_records import file_record, verify_record
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);names=('field_v','field_valid','grid','projection','request',
@@ -200,7 +200,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
                     owner._derive_world_scalar_guarded(source,context=None,stage={},authority={},publish_prepared_support=False,prepared_support=None)
 
     def test_nested_solution_readback_required(self):
-        from msplatform.backends.comsol.assembly_field_export import _published_solution_readback
+        from msplatform.adapters.comsol.assembly_field_export import _published_solution_readback
         from tests.contracts.test_comsol_world_scalar_managed import SOLUTION
         grid={'study_tag':'std1','solution_tag':'sol1','dataset_tag':'dset1'}
         self.assertEqual(_published_solution_readback({'solution':SOLUTION},grid),SOLUTION)
@@ -216,7 +216,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
 
 class OriginalSourceStatusTests(unittest.TestCase):
     def test_public_derivation_requires_store_or_protected_scope(self):
-        from msplatform.backends.comsol import assembly_field_export as owner
+        from msplatform.adapters.comsol import assembly_field_export as owner
         with self.assertRaisesRegex(ValueError, 'explicit ArtifactStore'):
             owner.derive_world_scalar_support({}, context=None)
 
@@ -232,7 +232,7 @@ class OriginalSourceStatusTests(unittest.TestCase):
     def test_failed_immediate_and_support_producers_refused(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.backends.comsol import assembly_field_export as owner
+        from msplatform.adapters.comsol import assembly_field_export as owner
         failed=SimpleNamespace(producer={'status':'failed'})
         with patch.object(owner,'open_artifact',return_value=failed):
             with self.assertRaisesRegex(ValueError,'source samples producer must be successful'):

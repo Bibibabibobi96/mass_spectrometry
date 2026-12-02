@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from msplatform.backends.comsol.assembly_field_solution import validate_solution_readback
+from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.backends.simion.scalar_pa_payload import finalize_scalar_pair
 from msplatform.backends.simion.standalone_pa_composition import HEADER
-from msplatform.backends.comsol.native_execution import (
+from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
 from msplatform.contracts.machine_contracts import ContractError

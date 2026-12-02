@@ -29,13 +29,13 @@ providers retain physical geometry; the traversal retains source references,
 scientific groups and explicit instance poses. STEP applies its own representation
 checks before resource admission, including in capability queries.
 
-The public `msplatform.backends.comsol.geometry_execution.build_geometry`
+The public `msplatform.adapters.comsol.geometry_execution.build_geometry`
 accepts an existing complete `Assembly`, an explicit numerical outer box and
 explicit geometry-validation values. With `instrument` already assembled and
 `context` loaded from the machine deployment:
 
 ```python
-from msplatform.backends.comsol.geometry_execution import build_geometry
+from msplatform.adapters.comsol.geometry_execution import build_geometry
 
 geometry = build_geometry(
     instrument,
@@ -108,7 +108,7 @@ GUI parity or continuous flight.
 
 ### Complete Assembly electrostatic model
 
-`msplatform.backends.comsol.assembly_electrostatic_model.prepare_model` consumes a
+`msplatform.adapters.comsol.assembly_electrostatic_model.prepare_model` consumes a
 verified published COMSOL `geometry_artifact`, an explicit request and an execution
 context. The request supplies one voltage per selected scientific group, relative
 permittivity, exterior potential, mesh automatic level and electrode `hmax`, and a
@@ -128,7 +128,7 @@ field convergence, particle flight or scientific qualification.
 
 ### Stationary workpoints and read-only recovery
 
-`msplatform.backends.comsol.assembly_field_solution.solve_stationary` consumes
+`msplatform.adapters.comsol.assembly_field_solution.solve_stationary` consumes
 that verified unsolved model, explicit `{"kind": "comsol_stationary_default"}`
 solver numerics and a `solve_assembly_stationary` engineering policy. Its existing
 owner requests one Compute and an independent cold reopen. It saves a separate
@@ -161,7 +161,7 @@ model producer, and use the existing immutable-input guard during consumption.
 
 ### Saved Assembly scalar export
 
-`msplatform.backends.comsol.assembly_field_export.export_world_scalar` consumes a
+`msplatform.adapters.comsol.assembly_field_export.export_world_scalar` consumes a
 verified `field_solution`, an explicit world grid and an execution context with
 `export_assembly_world_scalar` policy.
 The grid declares the Assembly frame, origin and pitches in mm, dimensions,

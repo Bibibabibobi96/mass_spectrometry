@@ -667,7 +667,7 @@ parents with 159 successful records in 355.948 seconds. This is execution-resour
 migration, not a new runner, native result or scientific qualification.
 
 The shared frozen COMSOL static-model metadata reader now has its sole owner at
-`msplatform.backends.comsol.paired_static_model`; paired static and paired pulse
+`msplatform.adapters.comsol.paired_static_model`; paired static and paired pulse
 consume that installed implementation. The former
 `integrations/runtime/paired_accelerator_model.py` was removed without a forwarding
 bridge. Manifest binding, model/source identity and historical export reads are
@@ -1643,7 +1643,7 @@ Python owner 组合一次 `standalone_native_store` 与 `run_managed_stage`；�
 IOB build/reopen、整批 Fly／replay、保存 CPT 导出和比较，不再拥有旧 run package、容量台账或公共收尾。
 Current paired-pulse comparison is owned by installed
 `msplatform.analysis.paired_accelerator_pulse`; Cartesian pre-pulse replay export and its
-`python -m msplatform.backends.comsol.prepulse_replay` CLI are owned by the COMSOL backend.
+`python -m msplatform.adapters.comsol.prepulse_replay` CLI are owned by the COMSOL backend.
 The export uses the existing recorded-state selector in `results.single_reflection_source`;
 it preserves original IDs, mother, births, absolute clock, velocity conversion and original
 energy/serialization checks. Comparison retains its explicit time-grid outer pairing,

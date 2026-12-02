@@ -25,7 +25,7 @@ def _load_validator():
 
 
 def _contracts() -> tuple[dict, dict]:
-    from msplatform.backends.comsol.gas_flow import resolve_gas_flow_request
+    from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
     request = resolve_gas_flow_request(*(PROJECT_ROOT / "config" / name for name in (
         "baseline.json", "resolved_geometry.json", "gas_flow_science.json", "comsol_solver_numerics.json", "gas_environment.json")))
     return request["projected_science"], json.loads(NUMERICS_PATH.read_text(encoding="utf-8"))

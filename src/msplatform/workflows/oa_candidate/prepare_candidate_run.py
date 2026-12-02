@@ -856,7 +856,7 @@ def _select_postprocess_parent(source, guards) -> dict:
         save_state = context.get("model_save_state")
         if "model_save_state" in context and (not isinstance(save_state,str) or save_state not in {"raw_complete","gui_update_complete"}):
             raise ValueError("MODEL_SAVE_COMPLETION_UNKNOWN: same-path GUI model update is not confirmed; sufficient sealed CSV can still be analyzed, otherwise inspect the original saved/recovery data")
-        from msplatform.backends.comsol.historical_detector_extraction import validate_historical_save_completion
+        from msplatform.adapters.comsol.historical_detector_extraction import validate_historical_save_completion
         try:
             validate_historical_save_completion(source, require_final_pass="model_save_state" not in context)
         except ValueError as error:

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.adapters.comsol.resources import native_resource_path
-from msplatform.backends.comsol.rf_stationary_field import run_field_operations
+from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.workflows.rf_stationary import _field_runtime, solve_comsol
 from msplatform.cli import _build_parser
@@ -108,7 +108,7 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             points = session.input_dir / "points.csv"
             points.write_text("fixture", encoding="utf-8")
             samples = session.result_dir / "stationary_field_samples.csv"
-            with patch("msplatform.backends.comsol.rf_stationary_field.validate_source",
+            with patch("msplatform.adapters.comsol.rf_stationary_field.validate_source",
                        return_value={"role": "multipole_canonical_particle_source_metadata"}):
                 result = run_field_operations(session, runtime=runtime, science_task=science,
                                               points=points, samples=samples, limits={})
@@ -243,7 +243,7 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                   patch('msplatform.workflows.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':0}}),
                   patch('msplatform.workflows.rf_stationary._points',return_value=(root/'plan.json',root/'plan.json')),
                   patch('msplatform.workflows.rf_stationary._validation_document',side_effect=validate),
-                  patch('msplatform.backends.comsol.rf_stationary_field.run_field_operations',side_effect=inert)):
+                  patch('msplatform.adapters.comsol.rf_stationary_field.run_field_operations',side_effect=inert)):
                 result=solve_comsol(resolved_runtime=root/'resolved.json',preregistration=root/'prereg.json',
                     science_task=root/'science.m',sampling_plan=root/'plan.json',budget=root/'budget.json',
                     run_id='20261127_120000__sim__comsol__rf-store-fixture',source_id='fixture',context=context,artifact_store=store)

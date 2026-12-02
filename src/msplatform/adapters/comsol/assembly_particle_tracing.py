@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
 from msplatform.physics import CONSTANTS
@@ -268,7 +268,7 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
@@ -276,7 +276,7 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
     from msplatform.results.artifacts import open_artifact
 
     source = open_artifact(model, expected_kind='prepared_model')
-    from msplatform.backends.comsol.assembly_native_scope import require_supported_artifact
+    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
     require_supported_artifact(source)
     if (source.metadata.get('backend') != 'comsol' or source.metadata.get('scope') != 'assembly_electrostatic_unsolved'
             or source.metadata.get('native_reopen_verified') is not True):
@@ -309,7 +309,7 @@ def prepare_basis_model(model: Mapping[str, Any] | OpenedArtifact, *, on_request
 
 def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
                    projection: dict, maximum_mesh_elements: int, limits: dict) -> dict:
-    from msplatform.backends.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 
@@ -427,7 +427,7 @@ def trace_assembly_pulse(assembly: Assembly, background: Mapping[str, Any], on: 
 
     # The public boundary authenticates the incoming artifacts. Their owners'
     # references are then held by run_managed_stage while native children run.
-    from msplatform.backends.comsol.assembly_native_scope import require_supported_artifact, require_supported_assembly
+    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact, require_supported_assembly
     require_supported_assembly(assembly)
     background = open_artifact(background, expected_kind='field_solution')
     on = open_artifact(on, expected_kind='field_solution')
@@ -534,8 +534,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
                             epoch_us: float, position_atol_m: float, velocity_atol_m_s: float,
                             limits: dict) -> dict:
     import csv
-    from msplatform.backends.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
-    from msplatform.backends.comsol.particle_data import read_observations
+    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from msplatform.adapters.comsol.particle_data import read_observations
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
     from msplatform.physics import CONSTANTS
@@ -605,7 +605,7 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         if 'STATUS=PASS' not in report.read_text(encoding='utf-8-sig'):
             raise ValueError('COMSOL particle launcher failed')
         native_facts = json.loads(facts.read_text(encoding='utf-8-sig'))
-        from msplatform.backends.comsol.detector_facts import validate_comsol_particle_facts
+        from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
         version = validate_comsol_particle_facts(native_facts, plan, particle_count=len(initial))
         detector = plan.get('detector_active_face')
         result = read_observations(output, initial_states=initial, epoch_us=epoch_us,
@@ -774,9 +774,9 @@ def recover_basis_model(failed_manifest: Mapping[str, Any], *, context: Any,
 
 def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dict, model: dict,
                             report: dict, computed: dict, limits: dict, failed_manifest: dict) -> dict:
-    from msplatform.backends.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-    from msplatform.backends.comsol.assembly_field_solution import validate_solution_readback
+    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.io.manifest_records import file_record, verify_record
 

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.comsol.historical_detector_extraction import extract_historical_detector
+from msplatform.adapters.comsol.historical_detector_extraction import extract_historical_detector
 from msplatform.backends.simion.native_completion import retention_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import publish_run_manifest
@@ -106,7 +106,7 @@ sys.exit(int(sys.argv[3]))
                     stage='inert_cold_fixture', limits=kwargs['limits'],
                     immutable_input_records=kwargs['immutable_input_records'])
             with (patch.object(RunSession, 'run_process', transport),
-                  patch('msplatform.backends.comsol.historical_detector_extraction.require_launcher_completion')):
+                  patch('msplatform.adapters.comsol.historical_detector_extraction.require_launcher_completion')):
                 if fail:
                     from msplatform.execution.processes import ProcessExecutionError
                     with self.assertRaises(ProcessExecutionError) as caught:

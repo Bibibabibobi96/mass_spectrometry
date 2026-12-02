@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.comsol.corridor_field import (
+from msplatform.adapters.comsol.corridor_field import (
     TASK_SOURCE, compile_request, prepare, finalize, resolve_completed_provider,
 )
 from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
@@ -27,7 +27,7 @@ class CandidateAuthorityTest(unittest.TestCase):
             environment = dict(os.environ)
             environment.pop("PYTHONPATH", None)
             command = (
-                "& '" + sys.executable.replace("'", "''") + "' -I -B -m msplatform.backends.comsol.corridor_field --help; "
+                "& '" + sys.executable.replace("'", "''") + "' -I -B -m msplatform.adapters.comsol.corridor_field --help; "
                 "if ($LASTEXITCODE -ne 0) { throw 'Installed provider import failed' }"
             )
             result = subprocess.run(["pwsh", "-NoProfile", "-Command", command],
@@ -41,7 +41,7 @@ class CandidateAuthorityTest(unittest.TestCase):
         runner = (repo / "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1").read_text(encoding="utf-8-sig")
         for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe", "PackagePath"):
             self.assertIn(f"[Parameter(Mandatory=$true)][string]${parameter}", runner)
-        self.assertIn("& $python -I -B -m msplatform.backends.comsol.corridor_field", runner)
+        self.assertIn("& $python -I -B -m msplatform.adapters.comsol.corridor_field", runner)
         self.assertIn("-WorkspaceRoot \"'+$repo+'\"", runner)
         self.assertIn("-ArtifactRoot \"'+$artifactWorkspaceRoot+'\"", runner)
         self.assertIn("-PythonExe \"'+$python+'\"", runner)
@@ -179,7 +179,7 @@ class SourceMeshAndExportPlanTest(unittest.TestCase):
 
     def compile_fixture(self, *, mesh="mesh2", plan_name="diagnostic_plan.json",
                         legacy=False, mismatch=None, pitch=(.25,.25,.25), launcher_options=None):
-        module = "msplatform.backends.comsol.corridor_field"
+        module = "msplatform.adapters.comsol.corridor_field"
         root = Path("/provider-fixture")
         field, export = root / "field", root / "export"
         model = field / "source.mph"
@@ -384,8 +384,8 @@ class SealedSourceCompileTest(unittest.TestCase):
             value["simion"]["nonaccelerator_scale"] = 2
             return value
         with patch.object(provider,"read",side_effect=read_scaled), \
-             patch("msplatform.backends.comsol.corridor_field.read",side_effect=read_scaled), \
-             patch("msplatform.backends.comsol.corridor_field.load_binding",return_value=binding), \
+             patch("msplatform.adapters.comsol.corridor_field.read",side_effect=read_scaled), \
+             patch("msplatform.adapters.comsol.corridor_field.load_binding",return_value=binding), \
              patch.object(provider,"load_contract",side_effect=contract_scaled):
             plan = compile_request(request)
         variation = real_read(Path(request["mirror_voltage_variation_path"]))
@@ -405,8 +405,8 @@ class SealedSourceCompileTest(unittest.TestCase):
                 value["analyzer_electrode_voltages_v"][1] += 1
             return value
         with patch.object(provider,"read",side_effect=mismatch), \
-             patch("msplatform.backends.comsol.corridor_field.read",side_effect=mismatch), \
-             patch("msplatform.backends.comsol.corridor_field.load_binding",return_value=binding):
+             patch("msplatform.adapters.comsol.corridor_field.read",side_effect=mismatch), \
+             patch("msplatform.adapters.comsol.corridor_field.load_binding",return_value=binding):
             with self.assertRaisesRegex(ValueError,"source MPH mirror voltages"):
                 compile_request(request)
 
@@ -719,11 +719,11 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertIn("awaiting natural completion", finalizer)
         self.assertIn("$process.WaitForExit()", finalizer)
         self.assertNotIn("$process.Kill($true)", finalizer)
-        self.assertIn("& $python -I -B -m msplatform.backends.comsol.corridor_field --run-directory $RunDirectory --finalize", finalizer)
+        self.assertIn("& $python -I -B -m msplatform.adapters.comsol.corridor_field --run-directory $RunDirectory --finalize", finalizer)
         self.assertNotIn("Invoke-RunToolRootContext", finalizer)
 
     def test_run_finalizes_without_original_resources_or_installed_python_code(self):
-        module = "msplatform.backends.comsol.corridor_field"
+        module = "msplatform.adapters.comsol.corridor_field"
         resource_names = (
             "candidate_field.m", "update_corridor_workpoint_voltages.m",
             "export_corridor_scalar_field.m", "sample_scalar_grid_blocks.m",
@@ -750,7 +750,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
             "from pathlib import Path;"
             "root=Path(sys.argv[1]);sys.path.insert(0,str(root/'src'));"
             "sys.argv=['corridor_field','--run-directory',sys.argv[2],'--finalize'];"
-            "runpy.run_module('msplatform.backends.comsol.corridor_field',run_name='__main__')"
+            "runpy.run_module('msplatform.adapters.comsol.corridor_field',run_name='__main__')"
         )
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", bootstrap,
@@ -760,13 +760,13 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)["status"], "success")
         config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
-        frozen_module = inputs / "code/src/msplatform/backends/comsol/corridor_field.py"
+        frozen_module = inputs / "code/src/msplatform/adapters/comsol/corridor_field.py"
         frozen_key = frozen_module.relative_to(inputs).as_posix()
         self.assertIn(frozen_key, config["inputs"])
         self.assertEqual(Path(config["inputs"][frozen_key]), frozen_module)
 
     def test_prepare_rejects_missing_scalar_sampling_helper(self):
-        from msplatform.backends.comsol import corridor_field
+        from msplatform.adapters.comsol import corridor_field
         lookup = corridor_field.native_resource_path
         missing = self.root / "missing" / "sample_scalar_grid_blocks.m"
         with patch.object(corridor_field, "native_resource_path",
@@ -849,7 +849,7 @@ class RefinementWindowProviderTest(unittest.TestCase):
         self.publish(run)
         repo = Path(__file__).resolve().parents[4]
         request_path = self.root / "request10.json"
-        command = [sys.executable, "-m", "msplatform.backends.comsol.corridor_field",
+        command = [sys.executable, "-m", "msplatform.adapters.comsol.corridor_field",
                    "--resolve-completed-request", str(request_path),
                    "--completed-provider-manifest", str(run / "run_manifest.json")]
         result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=30)

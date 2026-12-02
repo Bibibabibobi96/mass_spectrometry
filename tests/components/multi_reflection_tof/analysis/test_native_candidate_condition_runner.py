@@ -1083,7 +1083,7 @@ class NativeConditionStoreTests(unittest.TestCase):
         with patch.dict(os.environ, environment), patch(
                 "msplatform.execution.run_session.RunSession.run_process", new=transport), patch(
                 "msplatform.workflows.oa_mr.store_workflow.run_oa_mr", new=fake_run_oa_mr), patch(
-                "msplatform.backends.comsol.corridor_field.compile_request", return_value={
+                "msplatform.adapters.comsol.corridor_field.compile_request", return_value={
                     "artifact_budget_bytes": 234567,
                     "artifact_retention": {"policy_version": 1, "class": "solver_review", "reason": "fixture"}}), patch(
                 "msplatform.backends.simion.native_static_field_provider.compile_request", return_value={

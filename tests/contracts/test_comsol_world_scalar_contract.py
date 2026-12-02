@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from msplatform.backends.comsol import assembly_field_export as subject
+from msplatform.adapters.comsol import assembly_field_export as subject
 
 HERE = Path(__file__).resolve().parent
 

@@ -278,7 +278,7 @@ if($caught-notlike'*frozen numerical contract*'){throw 'Centre projection omitte
             with patch("sys.argv", argv), \
                  patch("msplatform.backends.comsol.static_field_binding.load_binding",
                        side_effect=[full, actual]), \
-                 patch("msplatform.backends.comsol.corridor_field.derive_candidate_authority",
+                 patch("msplatform.adapters.comsol.corridor_field.derive_candidate_authority",
                        return_value=(actual["authority"], {})):
                 with self.assertRaisesRegex(ValueError, "materialization binds another field"):
                     exec(native_code, {})

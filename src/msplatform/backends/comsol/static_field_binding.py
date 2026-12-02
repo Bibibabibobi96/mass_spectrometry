@@ -1158,7 +1158,7 @@ def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,
     """Separate the saved mesh origin from a real parameterized solve; no equivalence claim."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
-    from msplatform.backends.comsol.corridor_field import compile_request
+    from msplatform.adapters.comsol.corridor_field import compile_request
     def read_sealed(owner: Path, path: Path) -> dict[str, Any]:
         _record(owner, path)
         return _load_object(path)
@@ -1251,7 +1251,7 @@ def _strict_saved_static_plan(binding: Mapping[str, Any], manifest: Path,
     """Consume an honestly sealed saved-field rerun; stopping changes are not mesh origins."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object, finite as _finite
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
-    from msplatform.backends.comsol.corridor_field import compile_request
+    from msplatform.adapters.comsol.corridor_field import compile_request
     def read(owner: Path, path: Path) -> dict[str, Any]:
         _record(owner, path)
         return _load_object(path)
@@ -1330,7 +1330,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
     from .candidate_authority import named_record as _named_record
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
-    from msplatform.backends.comsol.corridor_field import compile_request
+    from msplatform.adapters.comsol.corridor_field import compile_request
     manifest = Path(binding["export_manifest"])
     records = _load_object(manifest)["inputs"]
     parameterized = {"source_export_manifest", "parameter_source_manifest"} <= set(records)

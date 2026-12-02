@@ -160,10 +160,32 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
-        if source_module == "msplatform.workflows.rf_stationary" and target in {
-                "msplatform.adapters.comsol.resources",
-                "msplatform.adapters.comsol.resources.native_resource_path"}:
+        if source_domain in {"cli", "capabilities", "workflows"} and parts[1:3] == ["adapters", "comsol"]:
             return None
+        if source_module.startswith("msplatform.adapters.comsol."):
+            allowed = allowed | {"assembly", "execution", "physics", "results", "storage"}
+            # The field export still serializes validated samples for SIMION and
+            # corridor recovery still consumes the mixed binding reader.
+            temporary_backend_edges = {
+                "assembly_field_export": {
+                    "msplatform.backends.comsol.assembly_scalar_fill",
+                    "msplatform.backends.simion.collision_overlay",
+                    "msplatform.backends.simion.scalar_pa_payload",
+                    "msplatform.backends.simion.scalar_sample_binding",
+                    "msplatform.backends.simion.standalone_pa_composition",
+                },
+                "corridor_field": {
+                    "msplatform.backends.comsol.candidate_authority",
+                    "msplatform.backends.comsol.static_field_binding",
+                },
+                "historical_detector_extraction": {
+                    "msplatform.backends.simion.native_stage_completion",
+                },
+            }
+            if parts[1:2] == ["backends"] and (
+                    len(parts) == 3 and source_module.endswith(".assembly_field_export")
+                    or ".".join(parts[:4]) in temporary_backend_edges.get(source_module.rsplit(".", 1)[-1], set())):
+                return None
         if source_module == "msplatform.compute.api" and target in {
                 "msplatform.workflows.native_tracing", "msplatform.workflows.native_tracing.NativeTraceRequest",
                 "msplatform.workflows.native_tracing.run_native_trace"}:
@@ -416,6 +438,8 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
             ("msplatform.storage.store", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.__main__", "from msplatform.cli import main"),
+            ("msplatform.cli", "from msplatform.adapters.comsol.wehnelt_model import build_wehnelt_model"),
+            ("msplatform.adapters.comsol.model_execution", "from msplatform.execution.owner import run_managed_stage"),
         )
         rejected = (
             ("msplatform.physics.reference", "from msplatform.storage import ArtifactStore"),
@@ -435,6 +459,10 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.storage.other", "from msplatform.execution.file_lock import process_file_lock"),
             ("msplatform.storage.store", "from msplatform.execution import recovery"),
             ("msplatform.cli.unreviewed", "import math"),
+            ("msplatform.components.orthogonal_accelerator.ideal_field",
+             "from msplatform.adapters.comsol import assembly_field_solution"),
+            ("msplatform.adapters.comsol.model_execution", "from msplatform.workflows.comsol_tracing import run"),
+            ("msplatform.adapters.solidworks.session", "from msplatform.execution.owner import run_managed_stage"),
         )
         for module, source in allowed:
             with self.subTest(module=module):
@@ -457,7 +485,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
                             core_boundary_errors(provider, "msplatform.assembly.example", dependencies=set())))
         dynamic = "import importlib; importlib.import_module(name)"
         self.assertTrue(any("unresolved dynamic import" in error for error in
-                            core_boundary_errors(dynamic, "msplatform.backends.comsol.example", dependencies=set())))
+                            core_boundary_errors(dynamic, "msplatform.adapters.comsol.example", dependencies=set())))
 
     def test_component_imports_follow_the_declared_acyclic_provider_graph(self):
         sources = {".".join(path.relative_to(CORE_ROOT.parent).with_suffix("").parts):

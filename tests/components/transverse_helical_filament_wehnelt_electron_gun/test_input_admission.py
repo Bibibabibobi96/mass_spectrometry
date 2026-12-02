@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unittest
 
-from msplatform.backends.comsol.wehnelt_model import (
+from msplatform.adapters.comsol.wehnelt_model import (
     COMPILED_INPUT_PATHS,
     load_compiled_wehnelt_inputs,
     resolve_wehnelt_build_request,

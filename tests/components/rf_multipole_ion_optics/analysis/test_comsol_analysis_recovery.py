@@ -818,9 +818,9 @@ $caught=$null;try{Invoke-FiniteComsolSavedExtraction -Context $context -State $n
 if($null-eq$caught-or$caught.Exception.Message-notlike'*Saved-solution extraction failed; no solve was requested.*'){throw 'Actual wrapper failure was swallowed or replaced'}
 Remove-Item Env:RF_INERT_COLD_LAUNCHER_FAIL
 # The real projector must come from this selected snapshot, never host/author code.
-$projector=Join-Path $run 'inputs/code/src/msplatform/backends/comsol/rf_finite_extraction.py'
+$projector=Join-Path $run 'inputs/code/src/msplatform/components/rf_multipole/finite_extraction.py'
 $projectorHash=(Get-FileHash -LiteralPath $projector -Algorithm SHA256).Hash
-$originCheck='import sys;from pathlib import Path;import msplatform.backends.comsol.rf_finite_extraction as m;assert Path(m.__file__).resolve()==Path(sys.argv[1]).resolve()'
+$originCheck='import sys;from pathlib import Path;import msplatform.components.rf_multipole.finite_extraction as m;assert Path(m.__file__).resolve()==Path(sys.argv[1]).resolve()'
 Invoke-RunToolRootContext -RepoRoot (Join-Path $package.run_dir 'inputs/code') -Operation {
  & $Python -B -c $originCheck $projector
  if($LASTEXITCODE-ne0){throw 'SELECTED_PROJECTOR_ORIGIN_LOST'}

@@ -12,8 +12,8 @@ from tests.contracts.test_ip_mr_tracing_producer_admission import retained_on_fa
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context, publish_fixture
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.standalone_pa_composition import PaHeader

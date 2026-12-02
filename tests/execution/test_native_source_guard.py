@@ -203,7 +203,7 @@ class NativeSourceGuardTests(unittest.TestCase):
                 seal()
             from types import SimpleNamespace
             from unittest.mock import patch
-            from msplatform.backends.comsol import assembly_field_export
+            from msplatform.adapters.comsol import assembly_field_export
             from msplatform.execution.owner import standalone_native_store
             with standalone_native_store(store, task_key='source-retention', budget=100000) as scope:
                 work = store.root / store.run_status(scope['parent_run_id'])['work_path']

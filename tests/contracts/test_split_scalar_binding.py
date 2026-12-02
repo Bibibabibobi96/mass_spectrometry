@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from msplatform import assembly, components
 from msplatform.backends import simion
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.simion.model import compile_prepared_model
 from msplatform.backends.simion.split_scalar_binding import _workpoints, resolve_split_scalar_basis
 from msplatform.backends.simion.scalar_sample_binding import _co_resident_sources

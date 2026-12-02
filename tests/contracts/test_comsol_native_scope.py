@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 from msplatform import assembly, components
-from msplatform.backends.comsol.assembly_native_scope import require_supported_artifact, require_supported_plan
-from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact, require_supported_plan
+from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 from msplatform.io.manifest_records import file_record
 
 

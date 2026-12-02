@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.contracts import test_ip_mr_model as model_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as scalar_fixture
 from msplatform.assembly.factory import assemble
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
 from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis

@@ -100,7 +100,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             self.assertEqual(observed,[])
 
             # Reuse the same already-published 17 samples for the derived carrier.
-            from msplatform.backends.comsol.assembly_field_export import derive_world_scalar_support
+            from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
             from msplatform.backends.simion.ip_mr_field_execution import prepare_ip_mr_field_inputs
             from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields, protect_ip_mr_tracing_fields
             from msplatform.execution.capacity_protection import load_capacity_protection_leases

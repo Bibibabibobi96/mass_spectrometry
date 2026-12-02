@@ -67,7 +67,7 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertEqual(modules.count(module), 1)
 
     def test_stationary_workpoint_selects_actual_contract_and_recovery(self):
-        prefix = "src/msplatform/backends/comsol/"
+        prefix = "src/msplatform/adapters/comsol/"
         required = {
             "tests.contracts.test_comsol_assembly_field_solution",
             "tests.contracts.test_comsol_stationary_recovery_managed",
@@ -350,14 +350,14 @@ class ChangedGateContractTests(unittest.TestCase):
              {"transverse_helical_filament_wehnelt_electron_gun_static"}, behavior),
             ("src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/resolve_contract.py",
              {"transverse_helical_filament_wehnelt_electron_gun_static"}, set()),
-            ("src/msplatform/backends/comsol/ei_model.py",
+            ("src/msplatform/adapters/comsol/ei_model.py",
              {"apertured_tube_electron_impact_ion_source_static"}, behavior),
-            ("src/msplatform/backends/comsol/wehnelt_model.py",
+            ("src/msplatform/adapters/comsol/wehnelt_model.py",
              {"transverse_helical_filament_wehnelt_electron_gun_static"}, behavior),
-            ("src/msplatform/backends/comsol/model_execution.py",
+            ("src/msplatform/adapters/comsol/model_execution.py",
              {"apertured_tube_electron_impact_ion_source_static",
               "transverse_helical_filament_wehnelt_electron_gun_static"}, behavior),
-            ("src/msplatform/backends/comsol/native_execution.py",
+            ("src/msplatform/adapters/comsol/native_execution.py",
              {"apertured_tube_electron_impact_ion_source_static",
               "transverse_helical_filament_wehnelt_electron_gun_static"},
              behavior | {'tests.contracts.test_installed_scientific_core'}),
@@ -603,8 +603,8 @@ foreach($case in $cases){{
             "src/msplatform/analysis/particle_census.py",
             "src/msplatform/analysis/particle_styles.py",
             "src/msplatform/analysis/rf_transport_metrics.py",
-            "src/msplatform/backends/comsol/rf_finite_extraction.py",
-            "src/msplatform/backends/comsol/rf_stationary_field.py",
+            "src/msplatform/components/rf_multipole/finite_extraction.py",
+            "src/msplatform/adapters/comsol/rf_stationary_field.py",
             "src/msplatform/compute/rf_transport_metrics.py",
             "src/msplatform/backends/simion/resources/rf_drive.lua",
             "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
@@ -1527,7 +1527,7 @@ $result|ConvertTo-Json -Compress
 
     def test_installed_paired_pulse_analysis_routes_real_consumers(self) -> None:
         for path in ("src/msplatform/analysis/paired_accelerator_pulse.py",
-                     "src/msplatform/backends/comsol/prepulse_replay.py"):
+                     "src/msplatform/adapters/comsol/prepulse_replay.py"):
             with self.subTest(path=path):
                 self.assertEqual(set(self.routed_stages(path)),
                                  {"machine_contracts", "instrument_assembly"})

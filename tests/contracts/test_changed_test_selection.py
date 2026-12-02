@@ -2827,7 +2827,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
     def test_scalar_support_changes_select_actual_consumers(self) -> None:
         paths = ['src/msplatform/components/shape_query.py',
                  'src/msplatform/backends/comsol/assembly_scalar_fill.py',
-                 'src/msplatform/backends/comsol/assembly_field_export.py',
+                 'src/msplatform/adapters/comsol/assembly_field_export.py',
                  'src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m',
                  'src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m']
         selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
@@ -2893,9 +2893,9 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_shared_geometry_changes_select_cad_and_comsol_consumers(self) -> None:
         paths = ["src/msplatform/components/geometry_members.py",
-                 "src/msplatform/backends/comsol/assembly_geometry.py",
-                 "src/msplatform/backends/comsol/geometry_execution.py",
-                 "src/msplatform/backends/comsol/ip_prism.py",
+                 "src/msplatform/adapters/comsol/assembly_geometry.py",
+                 "src/msplatform/adapters/comsol/geometry_execution.py",
+                 "src/msplatform/adapters/comsol/ip_prism.py",
                  "src/msplatform/components/ion_processor/convex_geometry.py",
                  "src/msplatform/adapters/comsol/matlab/assembly_geometry_stage.m"]
         selected = self.selections(REPO_ROOT, [dict(stage="machine_contracts", paths=[path]) for path in paths])

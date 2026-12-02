@@ -5,7 +5,7 @@ from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 
-from msplatform.backends.comsol.paired_static_model import load_paired_static_model_source
+from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.file_identity import guarded_file_identity

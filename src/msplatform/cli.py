@@ -188,7 +188,7 @@ def _run_rf_stationary(arguments):
 
 def _run_wehnelt_build_only(args) -> int:
     """Compose the registered Wehnelt inputs, deployment and explicit Store."""
-    from msplatform.backends.comsol.wehnelt_model import (
+    from msplatform.adapters.comsol.wehnelt_model import (
         BUILD_ONLY_MODE,
         build_wehnelt_model,
         load_compiled_wehnelt_inputs,

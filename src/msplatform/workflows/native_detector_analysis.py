@@ -10,7 +10,7 @@ import pandas as pd
 from msplatform.analysis.native_detector_peak import analyze_native_detector_peak
 from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.analysis.single_reflection_plotting import plot_single
-from msplatform.backends.comsol.detector_facts import validate_comsol_particle_facts
+from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.results.particle_data import read_particle_data
 

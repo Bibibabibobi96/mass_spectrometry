@@ -8,7 +8,7 @@ import sys
 import sysconfig
 import tempfile
 import unittest
-from msplatform.backends.comsol.gas_flow import compiled_gas_flow_paths, resolve_gas_flow_request
+from msplatform.adapters.comsol.gas_flow import compiled_gas_flow_paths, resolve_gas_flow_request
 from msplatform.io.manifest_records import file_record
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
 
@@ -60,7 +60,7 @@ class GasFlowInputAdmissionTests(unittest.TestCase):
                     poison.mkdir(parents=True)
                     (poison / "gas_flow.py").write_text("raise RuntimeError('ACTIVE_REPO_FALLBACK')", encoding="utf-8")
                 code = """
-from msplatform.backends.comsol.gas_flow import resolve_gas_flow_request
+from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
 import numpy
 request=resolve_gas_flow_request(*map(pathlib.Path,sys.argv[3:8]))
 assert set(request['inputs'])=={'baseline','geometry','science','numerics','environment','species_data','constants_data','transport_data'}

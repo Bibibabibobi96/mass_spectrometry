@@ -9,8 +9,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.ip_model import compile_ip_mr_model
 from msplatform.backends.simion.model import model_geometry, require_prepared_model

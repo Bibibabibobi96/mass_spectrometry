@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from tests.contracts import test_static_world_model as toy_fixture
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as fixtures
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.simion.generic_scalar_binding import (
     admit_linear_samples,
 )

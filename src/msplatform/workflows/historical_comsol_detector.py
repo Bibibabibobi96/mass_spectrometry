@@ -211,7 +211,7 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
         if len(launchers) != 1:
             raise ValueError("failed cold launcher completion is missing or ambiguous")
         hold(launchers)
-        from msplatform.backends.comsol.historical_detector_extraction import validate_stopped_cold_launcher
+        from msplatform.adapters.comsol.historical_detector_extraction import validate_stopped_cold_launcher
         validate_stopped_cold_launcher(record_path(launchers[0]), manifest["run_id"])
         events = record_path(events_record)
         request_path = record_path(request_record)

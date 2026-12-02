@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from msplatform.backends.comsol import gas_flow
+from msplatform.adapters.comsol import gas_flow
 from msplatform.io.manifest_records import file_record
 from tests.contracts.test_support.comsol_model import InertComsolSession
 from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import (
@@ -118,7 +118,7 @@ class GasFlowTests(unittest.TestCase):
 
 class GasModelResumeTests(unittest.TestCase):
     def test_failed_export_model_requires_positive_writer_and_source_identity(self):
-        from msplatform.backends.comsol.gas_flow import read_gas_model
+        from msplatform.adapters.comsol.gas_flow import read_gas_model
 
         request = gas_flow.resolve_gas_flow_request(*input_paths())
         for scenario in (
@@ -325,7 +325,7 @@ class GasFlowCapabilityTests(unittest.TestCase):
         arguments = dict(zip(("baseline_path", "geometry_path", "science_path", "numerics_path", "environment_path"), paths))
         result = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
         self.assertEqual(result["contract_status"], "accepted")
-        self.assertEqual(result["validator"], "msplatform.backends.comsol.gas_flow.resolve_gas_flow_request")
+        self.assertEqual(result["validator"], "msplatform.adapters.comsol.gas_flow.resolve_gas_flow_request")
         self.assertEqual(result["native_qualification"], "not_granted")
         arguments["science_path"] = paths[0].parent / "does-not-exist.json"
         rejected = capabilities(dict(schema_version=1, operation="solve_axisymmetric_gas_flow", arguments=arguments))
@@ -340,7 +340,7 @@ class GasFlowOwnerTests(unittest.TestCase):
         from dataclasses import replace
         from unittest.mock import patch
         from msplatform.execution.processes import ProcessExecutionError
-        from msplatform.backends.comsol.gas_flow import read_gas_model
+        from msplatform.adapters.comsol.gas_flow import read_gas_model
         from tests.contracts import test_execution_runtime as runtime
 
         for failure, author_change in ((False, False), (True, False), (False, True)):

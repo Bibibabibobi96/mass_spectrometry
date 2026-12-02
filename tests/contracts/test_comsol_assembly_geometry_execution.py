@@ -7,13 +7,84 @@ import unittest
 from unittest.mock import patch
 
 from msplatform import assembly, components, examples
-from msplatform.backends.comsol import geometry_execution as subject
+from msplatform.adapters.comsol import geometry_execution as subject
 
 
 def real_assembly():
     case = examples.load_example('rf_split_oatof_native_small_v1')
     parts = {key: components.resolve_component(value) for key, value in case.component_requests.items()}
     return assembly.assemble(case.recipe, parts)
+
+
+class ComsolResourceOwnershipTests(unittest.TestCase):
+    def test_registered_resources_have_one_actual_adapter_owner(self):
+        import importlib.util
+        from msplatform.adapters.comsol import resources
+        root = Path(resources.__file__).parent
+        self.assertEqual(resources.native_resource_directory(), root / 'matlab')
+        for name in resources.NATIVE_RESOURCES | resources.LAUNCHER_RESOURCES:
+            directory = 'launcher' if name in resources.LAUNCHER_RESOURCES else 'matlab'
+            self.assertEqual(resources.native_resource_path(name), root / directory / name)
+            self.assertTrue(resources.native_resource_text(name))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.resources'))
+
+    def test_python_technology_has_one_actual_adapter_owner(self):
+        import importlib
+        import importlib.util
+        import msplatform.adapters.comsol as adapter
+        import msplatform.backends.comsol as remaining
+        modules = (
+            'native_execution', 'model_execution', 'ei_model', 'wehnelt_model',
+            'geometry_execution', 'assembly_geometry', 'assembly_native_scope',
+            'assembly_electrostatic_model', 'assembly_field_solution', 'assembly_field_export',
+            'assembly_particle_tracing', 'particle_data', 'detector_facts', 'ip_prism',
+            'gas_flow', 'historical_detector_extraction', 'paired_static_model',
+            'paired_static_model_source', 'prepulse_replay', 'rf_stationary_field', 'corridor_field',
+        )
+        for name in modules:
+            with self.subTest(module=name):
+                actual = importlib.import_module('msplatform.adapters.comsol.' + name)
+                self.assertEqual(Path(actual.__file__).parent, Path(adapter.__file__).parent)
+                self.assertIsNone(importlib.util.find_spec('msplatform.backends.comsol.' + name))
+        for name in adapter.__all__:
+            with self.subTest(operation=name):
+                self.assertTrue(getattr(adapter, name).__module__.startswith('msplatform.adapters.comsol.'))
+                self.assertFalse(hasattr(remaining, name))
+
+    def test_unknown_or_missing_resource_has_no_checkout_fallback(self):
+        from msplatform.adapters.comsol import resources
+        for name in ('../matlab/solve_assembly_stationary.m', 'future_unknown.m'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                resources.native_resource_path(name)
+        with TemporaryDirectory() as directory, patch.object(resources, 'files', return_value=Path(directory)):
+            with self.assertRaises(FileNotFoundError):
+                resources.native_resource_path('solve_assembly_stationary.m')
+            with self.assertRaises(FileNotFoundError):
+                resources.native_resource_directory()
+
+    def test_actual_freezer_uses_adapter_sources_and_refuses_changed_copy(self):
+        from msplatform.adapters.comsol.resources import native_resource_path
+        from msplatform.adapters.comsol.native_execution import freeze_native_sources
+        from msplatform.io.manifest_records import verify_record
+        with TemporaryDirectory() as directory:
+            inputs = []
+            session = SimpleNamespace(input_dir=Path(directory), declare_file=lambda path, role: path,
+                                      add_input=lambda name, record: inputs.append((name, record)))
+            launcher, records = freeze_native_sources(session, ('assembly_geometry_stage.m',))
+            expected = Path(directory) / 'native_sources/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
+            self.assertEqual(launcher, expected)
+            self.assertEqual(launcher.read_bytes(), native_resource_path('run_comsol_r2025b.ps1').read_bytes())
+            self.assertEqual(len(records), len(inputs))
+            implementation = Path(directory) / 'native_sources/msplatform/adapters/comsol/native_execution.py'
+            from msplatform.adapters.comsol import native_execution
+            self.assertEqual(implementation.read_bytes(), Path(native_execution.__file__).read_bytes())
+            self.assertFalse((Path(directory) / 'native_sources/msplatform/backends/comsol/native_execution.py').exists())
+            for record in records:
+                verify_record('frozen implementation', record)
+            selected = next(row for row in records if Path(row['path']) == launcher)
+            launcher.write_bytes(launcher.read_bytes() + b'\n# changed frozen copy\n')
+            with self.assertRaises(AssertionError):
+                verify_record('frozen implementation', selected)
 
 
 class ComsolAssemblyGeometryExecutionTests(unittest.TestCase):

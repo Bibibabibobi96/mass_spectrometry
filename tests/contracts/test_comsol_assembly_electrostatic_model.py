@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.backends.comsol import assembly_electrostatic_model as mod
+from msplatform.adapters.comsol import assembly_electrostatic_model as mod
 HERE = Path(__file__).resolve().parent
 
 def _supported_geometry(root):
@@ -11,7 +11,7 @@ def _supported_geometry(root):
     import copy
     from types import SimpleNamespace
     from msplatform import assembly, components, examples
-    from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+    from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
     from msplatform.io.manifest_records import file_record
 
     example = examples.load_example('rf_split_oatof_native_small_v1')
@@ -110,7 +110,7 @@ class ExplicitRequestTests(unittest.TestCase):
             self.assertEqual(args['operation_dependencies'],{'reopen_model':['build_model']})
 
     def test_missing_required_native_resource_refuses_before_copy(self):
-        from msplatform.backends.comsol import native_execution
+        from msplatform.adapters.comsol import native_execution
         from types import SimpleNamespace
         session=SimpleNamespace(input_dir=HERE/'not-created')
         with patch.object(native_execution,'native_resource_path',side_effect=FileNotFoundError('assembly_electrostatic_model.m')):

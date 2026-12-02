@@ -56,8 +56,8 @@ class ComsolWorkflowTests(unittest.TestCase):
         compiled = compile_comsol_inputs(self.recipe(), self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
-        with patch('msplatform.backends.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
-             patch('msplatform.backends.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan):
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve, \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan):
             trajectory, receipts = run_comsol_stages(self.recipe(), self.instrument, self.particles,
                 context=object(), invoke=lambda f: f(), stage_cache=cache,
                 implementation={'version': 'test'}, epoch_record={'sha256': 'epoch'})
@@ -81,8 +81,8 @@ class ComsolWorkflowTests(unittest.TestCase):
         compiled = compile_comsol_inputs(recipe, self.instrument, self.particles)
         plan = {'background': {'projection': compiled['projection'], 'request': compiled['requests']['off']},
                 'on': {'projection': compiled['projection'], 'request': compiled['requests']['on']}}
-        with patch('msplatform.backends.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan), \
-             patch('msplatform.backends.comsol.assembly_particle_tracing.prepare_basis_model') as solve:
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_assembly_pulse', return_value=plan), \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.prepare_basis_model') as solve:
             result, receipts = run_comsol_stages(recipe, self.instrument, self.particles, context=object(),
                 invoke=lambda f: f(), stage_cache=cache, implementation={'version': 'a'}, epoch_record={'sha256': 'epoch'})
             self.assertIs(result, trajectory)

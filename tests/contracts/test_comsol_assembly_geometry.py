@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 from tests.contracts.test_geometry_members import real_snapshot
 from msplatform.components.geometry_members import assembly_geometry_members
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 
 
 class ComsolAssemblyGeometryTests(unittest.TestCase):
@@ -22,10 +22,10 @@ class ComsolAssemblyGeometryTests(unittest.TestCase):
         for box in ({'min':[0,0,0],'max':[0,1,1]}, {'min':[0,0,0],'max':[1,1,1]}, {'min':[0,0],'max':[1,1,1]}):
             with self.subTest(box=box),self.assertRaises(ValueError):project_assembly_geometry(snapshot,outer_box_mm=box)
         members=list(assembly_geometry_members(snapshot));bad=copy.deepcopy(members);bad[0]['shape']['kind']='unsupported'
-        with patch('msplatform.backends.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
+        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
             with self.assertRaisesRegex(ValueError,'unsupported COMSOL'):project_assembly_geometry(snapshot,outer_box_mm=good)
         bad=copy.deepcopy(members);bad[0]['transform']['rotation']=[[.5,.5,0],[.5,-.5,0],[0,0,1]]
-        with patch('msplatform.backends.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
+        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members',return_value=bad):
             with self.assertRaisesRegex(ValueError,'axis-permutation'):project_assembly_geometry(snapshot,outer_box_mm=good)
 
 class ComsolOaMrPolygonTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
         from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
         from msplatform.assembly.factory import assemble
-        from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
         from msplatform.components.catalog import resolve_component
 
         _, plan, contract = _plans()
@@ -68,7 +68,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
         self.assertTrue(all(row['transform'] == poses[row['instance_id']] for row in expected_members))
 
     def test_exact_polygon_degeneracy_and_closure(self):
-        from msplatform.backends.comsol.assembly_geometry import _supported
+        from msplatform.adapters.comsol.assembly_geometry import _supported
         shape = {'kind': 'extruded_yz_polygon', 'x': [-2, 3], 'polygon_yz_mm': [[0, 0], [1, 0], [0, 1]]}
         for points in ([[0, 0], [1, 1], [2, 2]], [[1, 1], [1, 1], [1, 1]], [[0, 0], [1, 0], [0, 0]]):
             with self.subTest(points=points), self.assertRaisesRegex(ValueError, 'degenerate'):
@@ -90,7 +90,7 @@ class ComsolOaMrPolygonTests(unittest.TestCase):
         self.assertEqual(world_bounds(member), ([12, 18, 29], [17, 23, 34]))
         self.assertEqual(member, before)
         snapshot = {'composition_plan': {'assembly_frame_id': 'world'}}
-        with patch('msplatform.backends.comsol.assembly_geometry.assembly_geometry_members', return_value=[member]):
+        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members', return_value=[member]):
             accepted = project_assembly_geometry(snapshot, outer_box_mm={'min': [0, 0, 0], 'max': [40, 40, 40]})
             self.assertEqual(accepted['members'], [before])
             with self.assertRaisesRegex(ValueError, 'clips or touches'):

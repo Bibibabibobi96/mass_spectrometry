@@ -337,7 +337,7 @@ ConvertTo-Json -InputObject $rows -Depth 4 -Compress
             bundle = root/"resolved.json"
             bundle.write_text(json.dumps(dict(role="compiled_execution_inputs", project_id=project,
                                                root=str(private), files=records)))
-            from msplatform.backends.comsol.gas_flow import compiled_gas_flow_paths
+            from msplatform.adapters.comsol.gas_flow import compiled_gas_flow_paths
             selected = compiled_gas_flow_paths(bundle)
             self.assertEqual(len(selected), len(profile["fixed_inputs"]))
             for path in selected:

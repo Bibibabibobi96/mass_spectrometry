@@ -4,8 +4,8 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Mapping
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion.model import _validate_timing, resolve_ip_schedule_authorities
 from msplatform.backends.simion.scalar_sample_binding import (
     _read,

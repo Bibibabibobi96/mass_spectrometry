@@ -2,7 +2,7 @@
 import copy
 import unittest
 
-from msplatform.backends.comsol.detector_facts import validate_comsol_particle_facts
+from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
 
 
 class ComsolDetectorFactsTests(unittest.TestCase):

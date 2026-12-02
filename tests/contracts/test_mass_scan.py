@@ -98,7 +98,7 @@ class MassScanTests(unittest.TestCase):
 
     def test_comsol_unknown_detector_is_unavailable_after_publication(self):
         import csv
-        from msplatform.backends.comsol.particle_data import read_observations
+        from msplatform.adapters.comsol.particle_data import read_observations
         from tests.contracts.test_comsol_particle_tracing import COLUMNS
         source = [{'particle_id': 9, 'species_id': 'ion', 'time_s': 0.0,
                    'position_m': [.001, .002, .003], 'velocity_m_s': [1., 2., 3.],

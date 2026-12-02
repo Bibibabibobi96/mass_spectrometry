@@ -50,7 +50,7 @@ if($Child){
 if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Field provider must run outside a held SIMION/host lease; release the caller stage first.'}
 if(-not(Test-Path -LiteralPath $preparedConfig)){
     if(-not $RequestPath){throw 'New preparation requires RequestPath.'}
-    & $python -I -B -m msplatform.backends.comsol.corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'adapters/comsol/launcher/run_corridor_field_provider.ps1')
+    & $python -I -B -m msplatform.adapters.comsol.corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'adapters/comsol/launcher/run_corridor_field_provider.ps1')
     if($LASTEXITCODE -ne 0){throw 'Candidate field preparation failed.'}
 }elseif($RequestPath){throw 'Prepared input is frozen; omit RequestPath when approving that run.'}
 if(-not $Approved){return}
@@ -105,6 +105,6 @@ try{
     @{outcome=$outcome;failure_message=$failure;wall_seconds=$watch.Elapsed.TotalSeconds;peak_managed_memory_bytes=$peak;resource_threshold_action='warn';resource_warnings=$warnings} |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $inputs 'provider_usage.json') -Encoding utf8
     if($sourceGuard){$sourceGuard.Dispose();$sourceGuard=$null}
-    & $python -I -B -m msplatform.backends.comsol.corridor_field --run-directory $RunDirectory --finalize
+    & $python -I -B -m msplatform.adapters.comsol.corridor_field --run-directory $RunDirectory --finalize
     if($LASTEXITCODE -ne 0){throw 'Candidate provider scientific finalization failed; retain original run for Store recovery.'}
 }

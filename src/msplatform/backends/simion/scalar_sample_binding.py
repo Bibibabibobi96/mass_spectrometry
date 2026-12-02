@@ -6,9 +6,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.comsol.assembly_field_export import _check_report, _validate_field_solution_source
-from msplatform.backends.comsol.assembly_field_solution import validate_solution_readback
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_field_export import _check_report, _validate_field_solution_source
+from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.assembly.geometry_primitives import world_bounds
 from msplatform.components.shape_query import shape_relation
 from msplatform.io.manifest_records import record_path, require_completed_terminal_publication, validate_file_record, verify_record
@@ -155,7 +155,7 @@ def _co_resident_sources(manifest_record, selected_id):
     base = Path(manifest_record['path']).parent
     computed = _read(record_path(a['data']['solve_pulse_basis'], base_dir=base))
     reopened = _read(record_path(a['data']['reopen_pulse_basis'], base_dir=base))
-    from msplatform.backends.comsol.assembly_particle_tracing import _native_exact_count
+    from msplatform.adapters.comsol.assembly_particle_tracing import _native_exact_count
     fields = ('model_path', 'off_solution', 'on_solution', 'mesh_identity', 'mesh_element_count',
               'maximum_mesh_elements', 'group_keys', 'off_voltages_v', 'on_voltages_v', 'vacuum_domains')
     if (computed.get('operation') != 'compute' or computed.get('compute_calls') != 2

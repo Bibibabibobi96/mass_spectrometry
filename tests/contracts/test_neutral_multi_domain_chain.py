@@ -12,8 +12,8 @@ from unittest.mock import patch
 from tests.contracts import test_neutral_multi_domain as two_rf
 from tests.contracts.test_carrier_rf_pulse_scalar_binding import SOLUTION
 from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.native_plans import plan_geometry_build

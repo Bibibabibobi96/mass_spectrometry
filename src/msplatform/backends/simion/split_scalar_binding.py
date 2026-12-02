@@ -5,7 +5,7 @@ import copy
 import math
 from collections.abc import Mapping
 
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact
 from .frontend import split_frontend_instances

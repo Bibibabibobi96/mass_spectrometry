@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.comsol import corridor_field
+from msplatform.adapters.comsol import corridor_field
 from msplatform.workflows.mr_design.fixed_grid_workpoint import (
     _native_static_binding_problem, _static_field_problem, _transport_invariants, assert_trial_matches_jacobian,
 )
@@ -468,7 +468,7 @@ function Invoke-WorkpointScientificChild {param($Kind,$Arguments,$Operation)
 function Invoke-FixturePython {
     $supplied=@($args)
     if($supplied[2]-eq'-m'){
-        if($supplied[3]-ne'msplatform.backends.comsol.corridor_field'-or
+        if($supplied[3]-ne'msplatform.adapters.comsol.corridor_field'-or
            $supplied[4]-ne'--resolve-completed-request'-or$supplied[6]-ne'--completed-provider-manifest'){
             throw 'unexpected completed-provider CLI boundary'
         }

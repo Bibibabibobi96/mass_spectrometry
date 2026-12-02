@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
 from tests.contracts import test_comsol_assembly_electrostatic_model_managed as model_fixture
-from msplatform.backends.comsol import assembly_field_solution, native_execution
+from msplatform.adapters.comsol import assembly_field_solution, native_execution
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage
@@ -46,7 +46,7 @@ def source_action(session, *, geometry_reference):
 
 class StationaryManagedFailureTests(unittest.TestCase):
     # This inert fixture isolates process transport; provenance is covered separately.
-    @patch('msplatform.backends.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
+    @patch('msplatform.adapters.comsol.assembly_native_scope.require_supported_artifact', new=lambda _: None)
     @patch.dict(os.environ, {
         'MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN': '',
         'MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID': '',

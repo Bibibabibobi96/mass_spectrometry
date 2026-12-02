@@ -19,8 +19,8 @@ from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.contracts.particle_physics import AMU_KG
 from msplatform.io.manifest_records import record_path
 from msplatform.io.manifest_records import require_completed_terminal_publication
-from msplatform.backends.comsol.prepulse_replay import build_comsol_prepulse_replay
-from msplatform.backends.comsol.paired_static_model import load_paired_static_model_source
+from msplatform.adapters.comsol.prepulse_replay import build_comsol_prepulse_replay
+from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
 from msplatform.results.single_reflection_source import published_producer_input, require_producer_manifest_binding, select_timed_pre_pulse_states
 
 

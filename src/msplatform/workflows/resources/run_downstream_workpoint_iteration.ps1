@@ -500,7 +500,7 @@ print(json.dumps(str(p)))
     $completedBinding=$null
     if($CompletedFieldProviderManifest){
       $completed=& {
-        $resolved=((& $python -I -B -m msplatform.backends.comsol.corridor_field `
+        $resolved=((& $python -I -B -m msplatform.adapters.comsol.corridor_field `
           --resolve-completed-request $requestPath --completed-provider-manifest $CompletedFieldProviderManifest)-join"`n")
         if($LASTEXITCODE-ne0){throw 'Completed field provider validation failed.'}
         return ($resolved|ConvertFrom-Json)

@@ -77,7 +77,7 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
     from pathlib import Path
     from uuid import uuid4
     import json
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.execution.owner import run_managed_stage
@@ -87,7 +87,7 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
     if solver_numerics != {'kind': 'comsol_stationary_default'}:
         raise ValueError('explicit comsol_stationary_default solver numerics required')
     reuse = request is not None
-    from msplatform.backends.comsol.assembly_native_scope import require_supported_artifact
+    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
     require_supported_artifact(source)
     metadata = source.metadata
     expected_scope = 'single_stationary_workpoint' if reuse else 'assembly_electrostatic_unsolved'
@@ -137,7 +137,7 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
                        solver_numerics: Mapping[str, Any], limits: Mapping[str, Any], reuse: bool = False, upstream_record: Mapping[str, Any] | None = None, save_optimization: str = 'speed') -> dict[str, Any]:
     """Freeze the verified model, run one solve, then independently reopen it."""
     import json
-    from msplatform.backends.comsol.native_execution import (
+    from msplatform.adapters.comsol.native_execution import (
         declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
     )
     from msplatform.execution.inputs import freeze_file
@@ -448,7 +448,7 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
             raise ValueError('source input identity differs: ' + name)
     projection = json.loads(prepared.data_path('projection').read_text(encoding='utf-8-sig'))
     original_request = json.loads(prepared.data_path('request').read_text(encoding='utf-8-sig'))
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     if validate_request(projection, original_request) != original_request:
         raise ValueError('source request differs')
     new_request_record = None
@@ -490,7 +490,7 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
 
 def _execute_recovery(session, *, source, failed_manifest, selected_output, numeric_record, names, projection, limits, reuse=False, new_request_record=None, compute_report_record=None, upstream_record=None):
     import json
-    from msplatform.backends.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+    from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record, verify_record, record_path
     launcher, sources = freeze_native_sources(session, ('comsolstartup.m', 'solve_assembly_stationary.m', 'read_assembly_stationary_solution.m', 'verify_assembly_electrostatic_bindings.m', 'read_comsol_mesh_size_controls.m', *(('assembly_mesh_identity.m',) if reuse else ())))

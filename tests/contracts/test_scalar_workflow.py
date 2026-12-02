@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform import assembly, components
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.recipes import load_recipe
 from msplatform.workflows.scalar_tracing import compile_scalar_inputs
 from tests.contracts import test_split_scalar_binding as split_fixture
@@ -74,7 +74,7 @@ class ScalarWorkflowTests(unittest.TestCase):
             return self.solutions[next(name for name in ("background","on") if self.artifacts[name] is obj)]
         with patch("msplatform.workflows.scalar_tracing.open_artifact",side_effect=opened), \
              patch("msplatform.workflows.scalar_tracing._read",side_effect=read), \
-             patch("msplatform.backends.comsol.assembly_field_export._validate_field_solution_source",side_effect=solution):
+             patch("msplatform.adapters.comsol.assembly_field_export._validate_field_solution_source",side_effect=solution):
             return compile_scalar_inputs(self.recipe)
 
     def test_explicit_authorities_and_full_world_grid(self):
@@ -101,7 +101,7 @@ class ScalarWorkflowTests(unittest.TestCase):
 
     def test_inert_owner_runs_existing_exports_and_keeps_field_cache_independent_of_species(self):
         from msplatform.workflows.scalar_tracing import run_scalar_stages
-        from msplatform.backends.comsol import assembly_field_export
+        from msplatform.adapters.comsol import assembly_field_export
         from msplatform.backends import simion
         admitted = self.compile()
         captured = []

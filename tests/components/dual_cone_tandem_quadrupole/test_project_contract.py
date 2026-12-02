@@ -18,8 +18,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3] / "src/msplatform/components/
 
 class ProjectContractTests(unittest.TestCase):
     def test_actual_scheduler_source_table_loads_frozen_budget_observation(self) -> None:
-        from msplatform.backends.comsol.gas_flow import RESOURCES
-        from msplatform.backends.comsol.native_execution import freeze_native_sources
+        from msplatform.adapters.comsol.gas_flow import RESOURCES
+        from msplatform.adapters.comsol.native_execution import freeze_native_sources
         from tests.contracts.test_support.comsol_model import InertComsolSession
 
         with tempfile.TemporaryDirectory(prefix="dual_cone_budget_closure_") as directory:
@@ -80,7 +80,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
             encoding="utf-8"
         )
         for token in (
-            "msplatform.backends.comsol.gas_flow",
+            "msplatform.adapters.comsol.gas_flow",
             "--compiled-inputs $ResolvedInputsPath",
             "--deployment $DeploymentPath",
             "--workspace $Workspace",
@@ -95,7 +95,7 @@ if($null-ne$observation.usage){throw 'Unbudgeted observation created usage outpu
 
     def test_comsol_capacity_session_uses_public_owner(self) -> None:
         from unittest.mock import patch
-        from msplatform.backends.comsol import gas_flow
+        from msplatform.adapters.comsol import gas_flow
         from tests.components.dual_cone_tandem_quadrupole.test_comsol_gas_flow import input_paths
         from msplatform.execution import owner
 

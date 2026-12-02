@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _authored_detector_face, _declare_particle_outputs, prepare_assembly_pulse
-from msplatform.backends.comsol.assembly_field_export import _validate_field_solution_source, validate_grid
-from msplatform.backends.comsol.particle_data import read_observations
+from msplatform.adapters.comsol.assembly_particle_tracing import _basis_mesh_limit, _comsol_version_label, _freeze_particle_epoch, _native_exact_count, _rows, _validate_failed_basis_evidence, _authored_detector_face, _declare_particle_outputs, prepare_assembly_pulse
+from msplatform.adapters.comsol.assembly_field_export import _validate_field_solution_source, validate_grid
+from msplatform.adapters.comsol.particle_data import read_observations
 from msplatform.physics import CONSTANTS
 from tests.contracts.test_support.species import fixture_ion_species, fixture_ion_species_from_amu
 from msplatform.results.particle_data import write_particle_data, read_particle_data, summarize_particle_data
@@ -160,35 +160,35 @@ class ComsolParticleTracingTests(unittest.TestCase):
                       drive={'on_us': 1.0, 'off_us': 2.0}, source=source,
                       numerics={'maximum_step_us': .01, 'relative_tolerance': 1e-6, 'absolute_tolerance': 1e-7},
                       observation_times_us=[0.0, 1.0, 2.0, 3.0])
-        with patch('msplatform.backends.comsol.assembly_particle_tracing.Assembly', SimpleNamespace), \
-             patch('msplatform.backends.comsol.assembly_particle_tracing.project_assembly_geometry', return_value=projection), \
-             patch('msplatform.backends.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])), \
-             patch('msplatform.backends.comsol.assembly_particle_tracing._authored_detector_face', return_value=None):
-            with patch('msplatform.backends.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]):
+        with patch('msplatform.adapters.comsol.assembly_particle_tracing.Assembly', SimpleNamespace), \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.project_assembly_geometry', return_value=projection), \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing.validate_component_particle_state_rows', return_value=SimpleNamespace(rows=[row])), \
+             patch('msplatform.adapters.comsol.assembly_particle_tracing._authored_detector_face', return_value=None):
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]):
                 plan = prepare_assembly_pulse(assembly, None, None, **kwargs)
             self.assertEqual(plan['background']['request']['group_voltages'][1]['voltage_v'], 200)
             self.assertEqual(plan['native']['background_solution_tag'], 'sol_off')
             missing_species = {key: value for key, value in source.items() if key != 'species'}
-            with patch('msplatform.backends.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'explicit species'):
                 prepare_assembly_pulse(assembly, None, None, **{**kwargs, 'source': missing_species})
             wrong_species = copy.deepcopy(source)
             wrong_species['species'][0]['mass_kg'] *= 2
-            with patch('msplatform.backends.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, on]), \
                  self.assertRaisesRegex(ValueError, 'disagree with declared species'):
                 prepare_assembly_pulse(assembly, None, None, **{**kwargs, 'source': wrong_species})
             changed = copy.deepcopy(on)
             changed['request']['group_voltages'][1]['voltage_v'] = 0
-            with patch('msplatform.backends.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaises(ValueError):
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaises(ValueError):
                 prepare_assembly_pulse(assembly, None, None, **kwargs)
             changed = copy.deepcopy(on)
             changed['model']['sha256'] = 'b' * 64
-            with patch('msplatform.backends.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaisesRegex(ValueError, 'independent MPH'):
+            with patch('msplatform.adapters.comsol.assembly_particle_tracing._workpoint', side_effect=[off, changed]), self.assertRaisesRegex(ValueError, 'independent MPH'):
                 prepare_assembly_pulse(assembly, None, None, **kwargs)
 
     def test_authored_detector_frozen_from_validated_assembly(self):
         from msplatform import assembly, components
-        from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+        from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
         path = Path(__file__).resolve().parents[2] / 'src/msplatform/examples/oa_split_tof_native_small_v1.json'
         study = json.loads(path.read_text(encoding='utf8'))
         instrument = assembly.assemble(study['recipe'], {k: components.resolve_component(v)

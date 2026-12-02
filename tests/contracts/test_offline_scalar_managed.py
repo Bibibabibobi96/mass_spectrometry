@@ -3,7 +3,7 @@ from pathlib import Path
 from dataclasses import replace
 from functools import partial
 from unittest.mock import patch
-from msplatform.backends.comsol import assembly_field_export as subject, native_execution
+from msplatform.adapters.comsol import assembly_field_export as subject, native_execution
 from tests.contracts import test_comsol_world_scalar_managed as base
 from tests.contracts import test_execution_runtime as execution_fixture
 from tests.contracts.test_assembly_scalar_fill import fixture

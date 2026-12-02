@@ -14,8 +14,8 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 from tests.contracts.test_support.generic_scalar_owner_harness import make_inert
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.standalone_pa_composition import PaHeader

@@ -34,7 +34,7 @@ def prepare_run(run):
     source=Path(read(run/'run_config.json')['parameters']['request_source_path'])
     return prepare(run/'inputs/request.json',run/'inputs/bvp',source_snapshot_root=run/'inputs/sources',source_base_dir=source.parent)
 
-def completed_comsol_source(root):
+def completed_comsol_source(root, *, source_layout="backends"):
     import copy
     import pandas as pd
     from msplatform.io.manifest_records import file_record
@@ -46,9 +46,14 @@ def completed_comsol_source(root):
     previous=copy.deepcopy(plan);previous['sample_points']=dict(file_record(points),count=115)
     plan_path=producer/'inputs/bvp/paired_accelerator_static_field_plan.json'
     write(plan_path,previous);write(run/'inputs/bvp/paired_accelerator_static_field_plan.json',previous)
-    backend=Path('src/msplatform/backends/comsol/matlab/build_and_export_paired_accelerator_field.m')
+    backend=Path({
+        'project': 'projects/single_reflection_oa_tof_mass_analyzer/comsol/build_and_export_paired_accelerator_field.m',
+        'backends': 'src/msplatform/backends/comsol/matlab/build_and_export_paired_accelerator_field.m',
+        'adapters': 'src/msplatform/adapters/comsol/matlab/build_and_export_paired_accelerator_field.m',
+    }[source_layout])
     frozen=producer/'inputs/runtime_snapshot'/backend;frozen.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT/backend,frozen)
+    from msplatform.adapters.comsol.resources import native_resource_path
+    shutil.copyfile(native_resource_path("build_and_export_paired_accelerator_field.m"),frozen)
     model=producer/'comsol/paired_accelerator_static.mph';model.write_bytes(b'inert model identity only')
     solution=producer/'comsol/comsol_field_solution.json'
     write(solution,dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',status='solved_saved',

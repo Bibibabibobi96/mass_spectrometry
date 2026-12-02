@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from msplatform import cli
-from msplatform.backends.comsol import model_execution, wehnelt_model
+from msplatform.adapters.comsol import model_execution, wehnelt_model
 from tests.components.transverse_helical_filament_wehnelt_electron_gun.test_input_admission import write_compiled_inputs
 from tests.contracts.test_support.comsol_model import InertComsolSession
 

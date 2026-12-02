@@ -282,7 +282,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
             original_refs=[]
             windows=None
             if derived:
-                from msplatform.backends.comsol.assembly_field_export import derive_world_scalar_support
+                from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
                 base_samples={};window_samples={}
                 for name,row in owned_samples.items():
                     base=derive_world_scalar_support(row['reference'],context=context, artifact_store=store)

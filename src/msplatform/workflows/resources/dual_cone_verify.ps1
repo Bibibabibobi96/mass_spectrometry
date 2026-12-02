@@ -53,8 +53,8 @@ try {
       'src/msplatform/adapters/comsol/matlab/run_axisymmetric_gas_flow.m',
       'src/msplatform/backends/simion/dual_cone_transport.py',
       'src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua',
-      'src/msplatform/backends/comsol/gas_flow.py',
-      'src/msplatform/backends/comsol/native_execution.py',
+      'src/msplatform/adapters/comsol/gas_flow.py',
+      'src/msplatform/adapters/comsol/native_execution.py',
       'src/msplatform/results/gas_field.py',
       'src\msplatform\components\dual_cone_tandem_quadrupole\geometry.py',
       'src\msplatform\contracts\gas_field.py',
@@ -98,7 +98,7 @@ try {
         src/msplatform/backends/simion/dual_cone_transport_execution.py `
         src/msplatform/backends/simion/dual_cone_stages.py `
         src/msplatform/backends/simion/dual_cone_stage_execution.py `
-        src/msplatform/backends/comsol/gas_flow.py `
+        src/msplatform/adapters/comsol/gas_flow.py `
         src/msplatform/workflows/dual_cone_transport.py `
         src/msplatform/workflows/dual_cone_stages.py `
         tests/components/dual_cone_tandem_quadrupole

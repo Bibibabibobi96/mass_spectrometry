@@ -44,8 +44,8 @@ def sample_fixture(context, budget, retention, obj, members, groups):
     import struct
     from tests.contracts.test_carrier_rf_pulse_scalar_binding import CarrierRfPulseScalarAdmissionTests, SOLUTION
     from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
-    from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.backends.simion.standalone_pa_composition import PaHeader
     from msplatform.results.artifacts import open_artifact
     snap=dict(composition_plan=obj.composition_plan,components_resolved=obj.components_resolved,components_source=obj.components_source)

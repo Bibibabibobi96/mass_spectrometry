@@ -101,7 +101,7 @@ def execute_saved_comsol(session: Any, *, parent_manifest: Mapping[str, Any], mo
                          resolved_source: Path, plan_source: Path, limits: Mapping[str, Any],
                          source_id: str) -> dict[str, Any]:
     """Export an owned child from a protected saved model without Compute/save."""
-    from msplatform.backends.comsol.native_execution import (
+    from msplatform.adapters.comsol.native_execution import (
         declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
     )
     if session.expected_operation_ids != ("export_saved_stationary",):
@@ -263,7 +263,7 @@ def _field_runtime(path: Path, budget: Mapping[str, Any]) -> dict[str, Any]:
 
 def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_task: Path,
                           plan_source: Path, limits: Mapping[str, Any], source_id: str) -> dict[str, Any]:
-    from msplatform.backends.comsol.rf_stationary_field import run_field_operations
+    from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
     resolved_source = session.declare_file(session.input_dir / "stationary_resolved_design.json", "required_evidence")
     write_json_atomic(resolved_source, runtime["design_profile_resolution"]["resolved_design"])
     _owned_input(session, "stationary_sampling_plan", plan_source, "stationary_field_sampling_plan.json")
@@ -291,7 +291,7 @@ def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_t
 def solve_comsol(*, resolved_runtime: Path, preregistration: Path, science_task: Path,
                  sampling_plan: Path, budget: Path, run_id: str, source_id: str,
                  context: ExecutionContext, artifact_store=None) -> dict[str, Any]:
-    from msplatform.backends.comsol import rf_stationary_field
+    from msplatform.adapters.comsol import rf_stationary_field
     from msplatform.adapters.comsol.resources import native_resource_path
     from msplatform.execution.owner import current_managed_native_store
     parent = current_managed_native_store()

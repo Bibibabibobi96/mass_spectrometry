@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from tests.contracts import test_execution_runtime as execution_fixture
 from tests.contracts.test_assembly_scalar_fill import fixture
-from msplatform.backends.comsol import assembly_field_export as subject, native_execution
+from msplatform.adapters.comsol import assembly_field_export as subject, native_execution
 from msplatform.backends.simion.standalone_pa_composition import HEADER
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file

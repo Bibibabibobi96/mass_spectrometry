@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import shutil
 
-from msplatform.backends.comsol.native_execution import (
+from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
 from msplatform.execution.artifact_naming import validate_run_id

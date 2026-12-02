@@ -2560,7 +2560,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
                        source_binding_path="source.json", candidate_voltages_v=author["target_ps_voltages_v"])
         # No source_field_manifest, model_path, dataset_readback, or solve budget.
         with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=source), \
-                patch("msplatform.backends.comsol.corridor_field.compile_request",
+                patch("msplatform.adapters.comsol.corridor_field.compile_request",
                       side_effect=AssertionError("Must not prepare a new field solve")), \
                 patch("msplatform.backends.comsol.static_field_binding.scalar_binding_problem",
                       side_effect=lambda component, *args: component["fixture_family"]):

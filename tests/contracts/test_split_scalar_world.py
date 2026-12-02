@@ -328,7 +328,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         self.assertEqual([Path(value['path']).parent.name for value in owners],
             ['20261127_015508__sim__comsol__pulse-basis-fd136b758ffa',
              '20261127_012811__build__comsol__assembly-model-1339a08c0e14'])
-        with patch('msplatform.backends.comsol.assembly_field_export.resolve_model_source_manifests',return_value=(source.reference['manifest'],None)):
+        with patch('msplatform.adapters.comsol.assembly_field_export.resolve_model_source_manifests',return_value=(source.reference['manifest'],None)):
             with self.assertRaisesRegex(ValueError,'failed original owner'):_basis_original_owner_refs(source)
         other=SimpleNamespace(metadata={'scope':'single_stationary_workpoint'},data_records={})
         self.assertEqual(_basis_original_owner_refs(other),[])

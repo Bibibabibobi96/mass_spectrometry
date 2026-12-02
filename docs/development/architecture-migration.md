@@ -95,6 +95,14 @@ paired static-field 当前只编译已验证的局部 OA GEM，使用原开口�
 
 随后迁移 field 和 zero-gap 两条测试链。17 个 field 方法以已记录的 22 个私有几何案例运行实际 field/sample 运算（1.978 s 全通过），记录域顺序、稀疏共享对象和 SHA。6 个 zero-gap 方法改走实际组件面、接触判断和当前 RF 映射（2.174 s 全通过）；新增共面精度断言按现有几何 12 位小数精度复验。两组均无商业工具。旧私有 geometry 生产体仍有最后一组测试消费者。
 
+### D2 COMSOL Python 入口和 RF 提取归属
+
+21 个 COMSOL Python 技术模块及 7 个原有技术操作集中至 `adapters/comsol`，真实装配、场导出、粒子观测、EI、Wehnelt、历史 detector 与 RF 调用随之切换。原 Python 模块没有转发。电势样本到 SIMION PA、MR 场绑定和配对 BVP 仍各有尚待收敛的混合依赖，具名列在边界合同中。冻结的 `comsol/` 产物角色不改。paired saved-model 只读验证补齐历史工程、旧 backend MATLAB 与现 adapter 三个封存布局，必须恰有一个清单绑定的完整位置，混合、缺失及篡改均拒绝。
+
+运行 `.venv/Scripts/python.exe -m unittest` 的接续用例，27 项（3.918 s）、历史和资源 12 项（14.928 s）、CLI 原错误的 3 个方法（16.525 s）、受管模型/物理 BVP/RF 共 13 项（73.104 s）通过。原 40 项一轮（44.738 s）记录 7 个错误观察，分属 CLI 的漏改导入和旧冻结夹具的本机复制路径；两组受影响方法已按上述范围复验。四项 `test_verify_changed.ChangedGateContractTests` 实际选测通过（66.526 s），包括静态求场、源模型、配对脉冲、RF 选测。在隔离暂存树 `2a8f9c93a601494a87283c83ee0d068a4f3cb3e2` 执行 `python -m unittest tests.contracts.test_scientific_core_boundaries -q`，16 项通过（15.019 s）。Ruff、6 个 PowerShell 脚本语法、diff 检查通过。逐命令、重复和失败明细在仓库外 `comsol-python-adapter-evidence.json`。安装探针现要求新模块均由发行包加载，旧入口均缺失；双发行尚未执行。
+
+RF 科学提取投影归 `components/rf_multipole/finite_extraction.py`，与 `1e8a785b1` 源码字节相同。正常、保存解两条真实 PowerShell 调用和冻结的 projector 来源切换，native 数据集标签和源键未变。4 个纯合同通过，`test_comsol_analysis_recovery` 的唯一惰性冷读方法通过（21.613 s），真实冻结模块缺失拒绝从宿主补齐。该单元没有运行 COMSOL/SIMION 商业求解。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

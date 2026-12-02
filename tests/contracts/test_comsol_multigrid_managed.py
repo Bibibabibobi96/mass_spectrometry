@@ -7,7 +7,7 @@ from unittest.mock import patch
 from tests.contracts import test_comsol_world_scalar_managed as base
 from tests.contracts import test_execution_runtime as runtime_fixture
 from tests.contracts.test_assembly_scalar_fill import fixture
-from msplatform.backends.comsol import assembly_field_export as subject
+from msplatform.adapters.comsol import assembly_field_export as subject
 from msplatform.backends.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.run_session import RunSession

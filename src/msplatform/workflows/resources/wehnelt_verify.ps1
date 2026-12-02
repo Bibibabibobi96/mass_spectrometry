@@ -48,7 +48,7 @@ try {
     } else {
       & $PythonExe -m ruff check `
         $componentRoot `
-        src/msplatform/backends/comsol/wehnelt_model.py `
+        src/msplatform/adapters/comsol/wehnelt_model.py `
         tests/components/transverse_helical_filament_wehnelt_electron_gun
       if ($LASTEXITCODE -ne 0) {
         throw 'Wehnelt Ruff checks failed.'

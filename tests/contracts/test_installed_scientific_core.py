@@ -258,7 +258,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.workflows.historical_oa_focus_receipt': ('read_historical_oa_mr_receipt',),
         'msplatform.workflows.oa_focus_store_analysis': ('publish_focus_analysis', 'recover_focus_analysis_publication', 'guard_focus_analysis'),
         'msplatform.workflows.historical_comsol_detector': ('publish_historical_comsol_report', 'publish_failed_historical_comsol_report', 'publish_failed_extracted_comsol_report', 'publish_extracted_comsol_report'),
-        'msplatform.backends.comsol.historical_detector_extraction': ('extract_historical_detector',),
+        'msplatform.adapters.comsol.historical_detector_extraction': ('extract_historical_detector',),
         'msplatform.workflows.native_detector_analysis': ('publish_native_detector_peak', 'publish_public_run_detector_peak'),
         'msplatform.analysis.native_detector_peak': ('analyze_native_detector_peak',),
         'msplatform.results.public_detector_contract': ('read_public_detector_contract',),
@@ -1661,9 +1661,9 @@ assert not list(placed_source_only.rglob('*.gem')) and not list(placed_source_on
 
 
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
-from msplatform.backends.comsol import corridor_field
+from msplatform.adapters.comsol import corridor_field
 assert callable(corridor_field.compile_request)
-from msplatform.backends.comsol import rf_stationary_field
+from msplatform.adapters.comsol import rf_stationary_field
 assert callable(rf_stationary_field.run_field_operations)
 from msplatform.workflows import rf_stationary
 from msplatform.workflows.rf_mass_filter import research as rf_filter_research
@@ -1688,6 +1688,20 @@ matlab_directory = native_resource_directory().resolve()
 assert matlab_directory == pathlib.Path(comsol_adapter.__file__).resolve().parent / "matlab"
 assert matlab_directory.is_relative_to(pathlib.Path(sysconfig.get_path("purelib")).resolve())
 assert importlib.util.find_spec('msplatform.backends.comsol.resources') is None
+comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+for owner_name in (
+    'native_execution', 'model_execution', 'ei_model',
+    'wehnelt_model', 'geometry_execution', 'assembly_geometry',
+    'assembly_native_scope', 'assembly_electrostatic_model', 'assembly_field_solution',
+    'assembly_field_export', 'assembly_particle_tracing', 'particle_data',
+    'detector_facts', 'ip_prism', 'gas_flow',
+    'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source',
+    'prepulse_replay', 'rf_stationary_field', 'corridor_field',
+):
+    assert importlib.util.find_spec('msplatform.backends.comsol.' + owner_name) is None
+    owner_spec = importlib.util.find_spec('msplatform.adapters.comsol.' + owner_name)
+    assert pathlib.Path(owner_spec.origin).resolve() == comsol_pure / 'msplatform' / 'adapters' / 'comsol' / (owner_name + '.py')
+assert importlib.util.find_spec('msplatform.backends.comsol.rf_finite_extraction') is None
 assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "matlab").exists()
 assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "launcher").exists()
 from msplatform.adapters.comsol.resources import LAUNCHER_RESOURCES, NATIVE_RESOURCES
@@ -1697,7 +1711,7 @@ assert {'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
         'validate_assembly_reference_selections.m', 'classify_assembly_reference_faces.m'} <= NATIVE_RESOURCES
 assert {'build_wehnelt_model.m', 'verify_wehnelt_model.m',
         'wehnelt_contract_parameter_bindings.m', 'verify_wehnelt_contract_parameters.m'} <= NATIVE_RESOURCES
-assert callable(comsol_backend.build_ei_model) and callable(comsol_backend.build_wehnelt_model)
+assert callable(comsol_adapter.build_ei_model) and callable(comsol_adapter.build_wehnelt_model)
 assert LAUNCHER_RESOURCES == frozenset({'run_comsol_r2025b.ps1', 'resolve_comsol_64.ps1',
     'livelink_environment.ps1', 'livelink_failure_classification.ps1'})
 for name in NATIVE_RESOURCES | LAUNCHER_RESOURCES:
@@ -1750,9 +1764,9 @@ for cmesh_name,cmesh_size,cmesh_sha in cmesh_records:
     assert cmesh_path.read_bytes()==cmesh_bytes
 # COMSOL_MESH_RESOURCES_INSTALLED_END
 # Exercise the installed Assembly stages without invoking a solver.
-from msplatform.backends.comsol import assembly_electrostatic_model as asm_model
-from msplatform.backends.comsol import assembly_field_solution as asm_solution
-from msplatform.backends.comsol import assembly_field_export as asm_export
+from msplatform.adapters.comsol import assembly_electrostatic_model as asm_model
+from msplatform.adapters.comsol import assembly_field_solution as asm_solution
+from msplatform.adapters.comsol import assembly_field_export as asm_export
 asm_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 for asm_module in (asm_model, asm_solution, asm_export):
     assert pathlib.Path(asm_module.__file__).resolve().is_relative_to(asm_pure)
@@ -2257,8 +2271,8 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
                                                components_source=oa_assembly.components_source))
     assert len(oa_members) == 30
     assert sum(member['representation_role']=='physical_solid' for member in oa_members) == 25
-    from msplatform.backends.comsol import assembly_geometry as installed_comsol_geometry
-    from msplatform.backends.comsol import geometry_execution as installed_comsol_stage
+    from msplatform.adapters.comsol import assembly_geometry as installed_comsol_geometry
+    from msplatform.adapters.comsol import geometry_execution as installed_comsol_stage
     for module in (installed_comsol_geometry, installed_comsol_stage):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
     installed_comsol_snapshot = dict(composition_plan=actual_assembly.composition_plan,
@@ -2406,11 +2420,11 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert planned_fields['expected_operation_ids'][-2:] == ['build_fields','verify_fields']
 # Full installed RF–IP geometry request; the baseline comes from the existing
 # versioned IP fixture, and the physical selection is explicit.
-from msplatform.backends.comsol import ip_prism as installed_ip_prism
+from msplatform.adapters.comsol import ip_prism as installed_ip_prism
 from msplatform.components.geometry_members import assembly_geometry_members
 ip_comsol_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 ip_prism_path = pathlib.Path(installed_ip_prism.__file__).resolve()
-assert ip_prism_path == ip_comsol_pure/'msplatform/backends/comsol/ip_prism.py'
+assert ip_prism_path == ip_comsol_pure/'msplatform/adapters/comsol/ip_prism.py'
 ip_comsol_baseline = copy.deepcopy(ip['baseline'])
 ip_comsol_baseline['physical_design_selection'] = {'native_grid_mm':.1,'native_aux_segments':60}
 ip_comsol_baseline['electrode_contours'] = copy.deepcopy(ip['formed_contours'])
@@ -2449,12 +2463,12 @@ class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import '+fullname)
 sys.meta_path.insert(0,Deny())
-import msplatform.backends.comsol.ip_prism
+import msplatform.adapters.comsol.ip_prism
 """
     ip_prism_missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',ip_prism_child,
         json.dumps([str(p) for p in blocked_source_roots])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
     assert ip_prism_missing.returncode!=0 and not ip_prism_missing.stdout,ip_prism_missing.stderr
-    assert ip_prism_missing.stderr.splitlines()[-1:]==["ModuleNotFoundError: No module named 'msplatform.backends.comsol.ip_prism'"],ip_prism_missing.stderr
+    assert ip_prism_missing.stderr.splitlines()[-1:]==["ModuleNotFoundError: No module named 'msplatform.adapters.comsol.ip_prism'"],ip_prism_missing.stderr
 finally:
     ip_prism_held.rename(ip_prism_path)
 assert ip_prism_path.read_bytes()==ip_prism_bytes
@@ -2553,7 +2567,7 @@ from msplatform.execution.terminal_publication import publish_terminal_state
 
 # Explicit inert records exercise actual installed paired analysis and Cartesian CLI.
 from msplatform.analysis.paired_accelerator_pulse import compare_paired_accelerator_pulse
-from msplatform.backends.comsol.prepulse_replay import build_comsol_prepulse_replay
+from msplatform.adapters.comsol.prepulse_replay import build_comsol_prepulse_replay
 paired_fixture = fixture['paired_pulse_analysis']
 paired_output = root/('paired-analysis-'+sys.argv[2])
 paired_output.mkdir()
@@ -2570,7 +2584,7 @@ comparison_report = compare_paired_accelerator_pulse(pathlib.Path(paired_fixture
 assert (paired_output/'comparison/paired_pulse_differences.csv').read_text(encoding='utf-8') == paired_fixture['expected_differences']
 assert {k:v for k,v in comparison_report.items() if k!='differences_csv'} == {k:v for k,v in paired_fixture['expected_comparison'].items() if k!='differences_csv'}
 assert comparison_report['qualification'] == 'diagnostic_only'
-for module_name in ('msplatform.analysis.paired_accelerator_pulse','msplatform.backends.comsol.prepulse_replay'):
+for module_name in ('msplatform.analysis.paired_accelerator_pulse','msplatform.adapters.comsol.prepulse_replay'):
     assert pathlib.Path(sys.modules[module_name].__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 import subprocess
 cli_bootstrap = """
@@ -2585,9 +2599,9 @@ class RejectRepository(importlib.abc.MetaPathFinder):
     def find_spec(self,name,path=None,target=None):
         assert name.split('.')[0] not in {'common','projects','integrations'},name
 sys.meta_path.insert(0,RejectRepository())
-import msplatform.backends.comsol.prepulse_replay as replay
+import msplatform.adapters.comsol.prepulse_replay as replay
 assert pathlib.Path(replay.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
-sys.argv=['msplatform.backends.comsol.prepulse_replay',*sys.argv[1:]]
+sys.argv=['msplatform.adapters.comsol.prepulse_replay',*sys.argv[1:]]
 runpy.run_module(sys.argv[0],run_name='__main__')
 """
 cli_result = subprocess.run([sys.executable,'-I','-c',cli_bootstrap,json.dumps([str(p) for p in blocked_source_roots]),
@@ -2797,7 +2811,7 @@ assert importlib.util.find_spec('msplatform.backends.comsol.rf_transport_metrics
 import msplatform.examples
 example_path = pathlib.Path(msplatform.examples.__file__).with_name('rf_split_oatof_native_small_v1.json')
 # RF_FINITE_EXTRACTION_INSTALLED_BEGIN
-from msplatform.backends.comsol import rf_finite_extraction as rf_extraction_module
+from msplatform.components.rf_multipole import finite_extraction as rf_extraction_module
 rf_extraction_fixture=fixture['rf_finite_extraction']
 rf_extraction_path=pathlib.Path(rf_extraction_module.__file__).resolve()
 assert rf_extraction_path.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
@@ -2817,9 +2831,9 @@ rf_extraction_backup=rf_extraction_path.with_suffix('.missing')
 rf_extraction_path.rename(rf_extraction_backup)
 try:
     rf_extraction_missing=subprocess.run([sys.executable,'-I','-B','-c',
-        'from msplatform.backends.comsol.rf_finite_extraction import project_finite_extraction_science'],
+        'from msplatform.components.rf_multipole.finite_extraction import project_finite_extraction_science'],
         cwd=root,capture_output=True,timeout=30)
-    assert rf_extraction_missing.returncode!=0 and b'msplatform.backends.comsol.rf_finite_extraction' in rf_extraction_missing.stderr, rf_extraction_missing.stderr
+    assert rf_extraction_missing.returncode!=0 and b'msplatform.components.rf_multipole.finite_extraction' in rf_extraction_missing.stderr, rf_extraction_missing.stderr
 finally:
     rf_extraction_backup.rename(rf_extraction_path)
 assert hashlib.sha256(rf_extraction_path.read_bytes()).hexdigest()==rf_extraction_fixture['module_sha256']
@@ -2974,7 +2988,8 @@ with section_timing('ip_mr_sampled_public_planning',sys.argv[2]):
     ip_mr_probe['run'](dict(fixture['ip_mr_installed_fixture'],arm=sys.argv[2]))
 # Exercise the installed offline owner twice using the same published raw carrier.
 with section_timing('offline_scalar_support',sys.argv[2]):
-    from msplatform.backends.comsol import assembly_field_export as offline_export, assembly_scalar_fill as offline_fill
+    from msplatform.adapters.comsol import assembly_field_export as offline_export
+    from msplatform.backends.comsol import assembly_scalar_fill as offline_fill
     from msplatform.execution.context import ExecutionContext as OfflineContext
     from msplatform.execution.resources import resource_path as offline_resource
     from msplatform.execution.run_session import RunSession as OfflineSession
@@ -7149,7 +7164,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     def rf_finite_extraction_probe_fixture(self) -> dict:
         """Reuse the original artificial projection fixture, without native claims."""
         from tests.components.rf_multipole_ion_optics.domain.test_finite_extraction_context import fixture
-        from msplatform.backends.comsol import rf_finite_extraction
+        from msplatform.components.rf_multipole import finite_extraction as rf_finite_extraction
 
         arguments = fixture()
         module_bytes = Path(rf_finite_extraction.__file__).read_bytes()

@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
-from msplatform.backends.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
+from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
@@ -86,7 +86,7 @@ def prepare_model(geometry: Any, *, request: Mapping[str, Any], context: Any, ar
 
 
 def _prepare_model_guarded(source, *, request, context, stage, authority):
-    from msplatform.backends.comsol.assembly_native_scope import require_supported_artifact
+    from msplatform.adapters.comsol.assembly_native_scope import require_supported_artifact
     require_supported_artifact(source)
     if source.metadata.get('backend')!='comsol' or source.metadata.get('scope')!='geometry_only' or source.metadata.get('native_reopen_verified') is not True:raise ContractError('verified COMSOL geometry-only source required')
     paths={name:source.data_path(name) for name in ('projection','geometry_validation','descriptor','build_geometry','reopen_geometry')}

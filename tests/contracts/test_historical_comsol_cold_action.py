@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.comsol.historical_detector_extraction import (
+from msplatform.adapters.comsol.historical_detector_extraction import (
     _extract_action, validate_historical_save_completion, extract_historical_detector, validate_stopped_cold_launcher,
 )
 from msplatform.io.manifest_records import file_record
@@ -66,9 +66,9 @@ class ColdActionTests(unittest.TestCase):
                 arguments = dict(model=file_record(model), saved_context=file_record(context), geometry=file_record(geometry),
                     analysis_contract=file_record(contract), manifest_record=file_record(manifest),
                     source_root=source, source_status="success", label="test", limits={})
-                with (patch("msplatform.backends.comsol.historical_detector_extraction.freeze_native_sources", return_value=(launcher, [])),
-                      patch("msplatform.backends.comsol.historical_detector_extraction.require_launcher_completion"),
-                      patch("msplatform.backends.comsol.historical_detector_extraction.declare_runtime_files")):
+                with (patch("msplatform.adapters.comsol.historical_detector_extraction.freeze_native_sources", return_value=(launcher, [])),
+                      patch("msplatform.adapters.comsol.historical_detector_extraction.require_launcher_completion"),
+                      patch("msplatform.adapters.comsol.historical_detector_extraction.declare_runtime_files")):
                     if solve_count or type(solve_count) is bool:
                         with self.assertRaisesRegex(ValueError, "evidence differs"):
                             _extract_action(Session(), **arguments)
@@ -145,10 +145,10 @@ class ColdActionTests(unittest.TestCase):
             @contextmanager
             def guard(*args, **kwargs):
                 yield Source()
-            with (patch("msplatform.backends.comsol.historical_detector_extraction.read_stage_policy",
+            with (patch("msplatform.adapters.comsol.historical_detector_extraction.read_stage_policy",
                         return_value=({}, {})),
-                  patch("msplatform.backends.comsol.historical_detector_extraction.guard_historical_run", guard),
-                  patch("msplatform.backends.comsol.historical_detector_extraction.run_managed_stage") as owner):
+                  patch("msplatform.adapters.comsol.historical_detector_extraction.guard_historical_run", guard),
+                  patch("msplatform.adapters.comsol.historical_detector_extraction.run_managed_stage") as owner):
                 with self.assertRaisesRegex(ValueError, "not explicitly complete"):
                     extract_historical_detector({}, model_output="model", context_output="context",
                         geometry_input="geometry", analysis_contract_input="analysis", context=None, store=None)

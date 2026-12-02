@@ -8,8 +8,8 @@ from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model, require_prepared_model
 from msplatform.backends.simion.generic_scalar_binding import compile_linear_terms
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.io.file_identity import file_sha256
 
 ROOT=Path(fixture.__file__).resolve().parents[2]

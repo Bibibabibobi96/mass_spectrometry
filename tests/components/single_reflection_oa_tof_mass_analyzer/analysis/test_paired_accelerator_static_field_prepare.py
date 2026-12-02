@@ -127,7 +127,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         request["source_records"]["parent_manifest"]=_record(manifest_path)
 
     def test_oa_only_compiler_matches_frozen_gem_and_exact_comsol_bvp(self):
-        from msplatform.backends.comsol.paired_static_model import paired_comsol_inputs
+        from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
         witness = json.loads((Path(__file__).with_name("test_support") /
                               "paired_static_bvp_witness.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as directory:

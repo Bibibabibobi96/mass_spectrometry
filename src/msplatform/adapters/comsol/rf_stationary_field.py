@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.backends.comsol.native_execution import (
+from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
 from msplatform.components.rf_multipole.source_validation import validate_source

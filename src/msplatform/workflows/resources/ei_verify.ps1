@@ -48,7 +48,7 @@ try {
     } else {
       & $PythonExe -m ruff check `
         $componentRoot `
-        src/msplatform/backends/comsol/ei_model.py `
+        src/msplatform/adapters/comsol/ei_model.py `
         tests/components/apertured_tube_electron_impact_ion_source
       if ($LASTEXITCODE -ne 0) {
         throw 'EI-source Ruff checks failed.'

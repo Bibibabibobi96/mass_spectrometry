@@ -586,7 +586,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -1732,7 +1732,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/assembly_field_export.py",
+                "exact": "src/msplatform/adapters/comsol/assembly_field_export.py",
                 "reason": "assembly_scalar_export_changed"
               },
               {
@@ -1759,7 +1759,7 @@
           {
             "matches": [
               {
-                "regex": "^(?:src/msplatform/backends/comsol/(?:assembly_field_solution\\.py)|src/msplatform/adapters/comsol/(?:resources\\.py|matlab/(?:solve_assembly_stationary|assembly_mesh_identity)\\.m))$",
+                "regex": "^(?:src/msplatform/adapters/comsol/(?:assembly_field_solution\\.py)|src/msplatform/adapters/comsol/(?:resources\\.py|matlab/(?:solve_assembly_stationary|assembly_mesh_identity)\\.m))$",
                 "reason": "stationary_workpoint_consumer_changed"
               }
             ],
@@ -1895,7 +1895,7 @@
                 "reason": "shared_comsol_geometry_consumer_changed"
               },
               {
-                "regex": "^(?:src/msplatform/backends/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m))$",
+                "regex": "^(?:src/msplatform/adapters/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m))$",
                 "reason": "comsol_geometry_stage_changed"
               },
               {
@@ -2198,7 +2198,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/comsol/(?:ei_model|wehnelt_model|model_execution|native_execution)\\.py$",
+                "regex": "^src/msplatform/adapters/comsol/(?:ei_model|wehnelt_model|model_execution|native_execution)\\.py$",
                 "reason": "installed_build_only_model_owner_changed"
               },
               {
@@ -2216,7 +2216,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/native_execution.py",
+                "exact": "src/msplatform/adapters/comsol/native_execution.py",
                 "reason": "installed_native_execution_freezing_changed"
               },
               {
@@ -2420,7 +2420,7 @@
                 "reason": "generic_registered_geometry_source_changed"
               },
               {
-                "regex": "^src/msplatform/backends/comsol/(?:assembly_geometry|assembly_electrostatic_model|assembly_field_solution|assembly_field_export)\\.py$",
+                "regex": "^src/msplatform/adapters/comsol/(?:assembly_geometry|assembly_electrostatic_model|assembly_field_solution|assembly_field_export)\\.py$",
                 "reason": "generic_sampled_comsol_source_changed"
               },
               {
@@ -3118,7 +3118,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3218,7 +3218,7 @@
           "reason": "installed_frozen_python_executor_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/rf_stationary_field.py",
+          "exact": "src/msplatform/adapters/comsol/rf_stationary_field.py",
           "reason": "installed_rf_stationary_field_changed"
         },
         {
@@ -3226,7 +3226,7 @@
           "reason": "installed_rf_stationary_workflow_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/rf_finite_extraction.py",
+          "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
           "reason": "installed_rf_finite_extraction_changed"
         },
         {
@@ -3305,7 +3305,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/rf_finite_extraction.py",
+                "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
                 "reason": "installed_rf_finite_extraction_changed"
               }
             ],
@@ -3428,7 +3428,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3564,7 +3564,7 @@
           "reason": "scientific_csv_reader_changed"
         },
         {
-          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|backends/comsol/prepulse_replay)\\.py$",
+          "regex": "^src/msplatform/(?:analysis/paired_accelerator_pulse|adapters/comsol/prepulse_replay)\\.py$",
           "reason": "installed_paired_pulse_analysis_changed"
         },
         {
@@ -5537,7 +5537,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -5713,7 +5713,7 @@
           "reason": "installed_frozen_python_executor_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/rf_finite_extraction.py",
+          "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
           "reason": "installed_rf_finite_extraction_changed"
         },
         {
@@ -5968,7 +5968,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/rf_finite_extraction.py",
+                "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
                 "reason": "installed_rf_finite_extraction_changed"
               }
             ],
@@ -6114,7 +6114,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6271,7 +6271,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:compute/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6726,7 +6726,7 @@
           "reason": "wehnelt_contract_changed"
         },
         {
-          "regex": "^(?:src/msplatform/backends/comsol/(?:wehnelt_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m))$",
+          "regex": "^(?:src/msplatform/adapters/comsol/(?:wehnelt_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m))$",
           "reason": "wehnelt_model_implementation_changed"
         },
         {
@@ -6775,7 +6775,7 @@
           "reason": "ei_source_contract_changed"
         },
         {
-          "regex": "^(?:src/msplatform/backends/comsol/(?:ei_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text)\\.m))$",
+          "regex": "^(?:src/msplatform/adapters/comsol/(?:ei_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text)\\.m))$",
           "reason": "ei_source_model_implementation_changed"
         },
         {

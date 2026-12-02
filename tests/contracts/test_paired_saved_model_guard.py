@@ -4,12 +4,47 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.backends.comsol.paired_static_model_source import guard_paired_saved_model
+from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_model
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
 from tests.workflows.paired_accelerator.test_support import paired_fixtures as fixtures
 
 class PairedSavedModelGuardTests(unittest.TestCase):
+    def test_manifest_bound_historical_and_current_source_layouts_fail_closed(self):
+        from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
+        import shutil
+        for layout in ('project', 'backends', 'adapters'):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                _, producer, _, _, _, _ = fixtures.completed_comsol_source(root, source_layout=layout)
+                manifest_path = producer / 'run_manifest.json'
+                original = manifest_path.read_bytes()
+                document = json.loads(original)
+                backend = Path(document['inputs']['backend']['path'])
+                source_bytes = backend.read_bytes()
+                source = load_paired_static_model_source(manifest_path, manifest_path)
+                self.assertEqual(Path(source['backend']['path']), backend)
+                backend.write_bytes(source_bytes + b'\n% changed frozen source\n')
+                with self.assertRaises((ValueError, AssertionError)):
+                    load_paired_static_model_source(manifest_path, manifest_path)
+                backend.write_bytes(source_bytes)
+                # A second valid location is ambiguous even when byte-identical.
+                other_layout = 'backends' if layout == 'adapters' else 'adapters'
+                other = producer / ('inputs/runtime_snapshot/src/msplatform/' + other_layout +
+                    '/comsol/matlab/build_and_export_paired_accelerator_field.m')
+                other.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(backend, other)
+                document['inputs']['other_backend'] = file_record(other)
+                manifest_path.write_text(json.dumps(document), encoding='utf8')
+                with self.assertRaisesRegex(ValueError, 'exactly one'):
+                    load_paired_static_model_source(manifest_path, manifest_path)
+                manifest_path.write_bytes(original)
+                backend.unlink()
+                with self.assertRaises((ValueError, AssertionError, FileNotFoundError)):
+                    load_paired_static_model_source(manifest_path, manifest_path)
+                self.assertEqual(manifest_path.read_bytes(), original)
+                self.assertEqual(other.read_bytes(), source_bytes)
+
     def test_direct_published_model_is_held_and_failed_source_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -67,7 +102,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 self.assertEqual(source['asset_id'],asset_id)
                 self.assertTrue(source['claim_token'])
                 self.assertEqual(store.collect(100000)['released_bytes'],0)
-            from msplatform.backends.comsol.paired_static_model_source import guard_paired_saved_samples
+            from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_samples
             with guard_paired_saved_samples(store,manifest) as source:
                 self.assertEqual(source['asset_id'],asset_id)
             model.write_bytes(b'tampered')
@@ -98,7 +133,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 recover_paired_static_publication(None,artifact_store=store,stage_asset_id=identity,store_run_id=run_id)
 
     def test_completed_historical_samples_need_no_model_and_reject_tamper(self):
-        from msplatform.backends.comsol.paired_static_model_source import guard_paired_saved_samples
+        from msplatform.adapters.comsol.paired_static_model_source import guard_paired_saved_samples
         from msplatform.analysis.paired_static_samples import validate_samples
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -118,7 +153,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 with guard_paired_saved_samples(store,manifest_path): pass
 
     def test_failed_prepared_without_writer_proof_is_rejected(self):
-        from msplatform.backends.comsol.paired_static_model_source import guard_paired_failed_prepared_model
+        from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);store=ArtifactStore(root/'store')
             with store.inplace_asset('native_stage','fake-failed-prepared') as (_identity,asset,_claim,seal):
@@ -135,7 +170,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
 
     def test_flat_borrowed_success_requires_protected_original_and_unchanged_receipt(self):
         import shutil
-        from msplatform.backends.comsol.paired_static_model import load_paired_static_model_source
+        from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
         from msplatform.backends.simion.native_completion import retention_api
         from msplatform.execution.manifest_publication import build_run_manifest
         with tempfile.TemporaryDirectory() as directory:
@@ -169,7 +204,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
         import sys
         from types import SimpleNamespace
         from msplatform.backends.comsol.paired_static_field import prepare
-        from msplatform.backends.comsol.paired_static_model_source import guard_paired_failed_prepared_model
+        from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.resources import resource_path

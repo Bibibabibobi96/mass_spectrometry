@@ -121,9 +121,9 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 ruff = [row for row in self.calls() if row[0] == "ruff"]
                 expected_ruff = [f"src/msplatform/components/{project}"]
                 if project == RUFF_PROJECTS[0]:
-                    expected_ruff += ["src/msplatform/backends/comsol/ei_model.py"]
+                    expected_ruff += ["src/msplatform/adapters/comsol/ei_model.py"]
                 elif project == RUFF_PROJECTS[1]:
-                    expected_ruff += ["src/msplatform/backends/comsol/wehnelt_model.py"]
+                    expected_ruff += ["src/msplatform/adapters/comsol/wehnelt_model.py"]
                 else:
                     expected_ruff += [
                         "src/msplatform/backends/simion/dual_cone_geometry.py",
@@ -131,7 +131,7 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
                         "src/msplatform/backends/simion/dual_cone_stages.py",
                         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
-                        "src/msplatform/backends/comsol/gas_flow.py",
+                        "src/msplatform/adapters/comsol/gas_flow.py",
                         "src/msplatform/workflows/dual_cone_transport.py",
                         "src/msplatform/workflows/dual_cone_stages.py",
                     ]

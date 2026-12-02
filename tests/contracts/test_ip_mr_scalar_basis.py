@@ -7,7 +7,7 @@ from importlib.resources import files
 
 from tests.contracts import test_ip_mr_model as fixtures
 from msplatform.assembly.model import Assembly
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.artifacts import CompiledPreparedModel

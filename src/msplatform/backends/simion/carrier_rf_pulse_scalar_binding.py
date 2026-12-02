@@ -10,7 +10,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
 from msplatform.backends.simion.frontend import split_frontend_instances
 from msplatform.backends.simion.tracing_program import _bound_tracing_model, validate_native_flight
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record

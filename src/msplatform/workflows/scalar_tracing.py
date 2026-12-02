@@ -50,9 +50,9 @@ def compile_scalar_inputs(recipe: dict) -> dict:
     Reads published inputs; does not run a solver, create files or infer grids.
     A consuming owner must protect these source references before using them.
     """
-    from msplatform.backends.comsol.assembly_field_export import validate_grid, _validate_field_solution_source
-    from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-    from msplatform.backends.comsol.assembly_electrostatic_model import validate_request
+    from msplatform.adapters.comsol.assembly_field_export import validate_grid, _validate_field_solution_source
+    from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+    from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
     from msplatform.backends.simion.artifacts import CompiledPreparedModel
     from msplatform.backends.simion.model import compile_prepared_model, model_geometry, require_prepared_model
     from msplatform.backends.simion.scalar_sample_binding import preflight_scalar_representation
@@ -199,7 +199,7 @@ def run_scalar_stages(recipe: dict, instrument: Any, particles: Any, *, context:
     owner. This function never computes a COMSOL solution or refines a SIMION PA.
     """
     from msplatform.backends import simion
-    from msplatform.backends.comsol import assembly_field_export as comsol
+    from msplatform.adapters.comsol import assembly_field_export as comsol
     if not isinstance(implementation, Mapping) or set(implementation) != {"comsol", "simion"}:
         raise ValueError("scalar bridge requires separate COMSOL and SIMION implementation identities")
     admission = compile_scalar_inputs(recipe)

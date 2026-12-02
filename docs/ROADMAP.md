@@ -711,7 +711,7 @@ status table or a promise to preserve each historical workflow as a permanent pa
 | `Assembly`／装配／端口 | `assembly.model`与具名factory；完整／局部装配和集成测试 | 父设计、位姿和scope保持，旧总控装配入口退出 |
 | 出生源与释放实现 | `particle_release`；源、传播及母群测试 | ID／权重／clock／随机序列不变，无后端反向依赖 |
 | SIMION纯编译与原生操作 | `backends.simion`具名入口；当前P3链和后续独立器件 | 编译与副作用分层，唯一执行owner不变 |
-| 既有COMSOL操作 | `backends.comsol`具名入口；真实项目工作流与原生证据 | 只迁移实际能力，不以脚本或假模型冒充完成 |
+| 既有COMSOL操作 | `adapters.comsol`具名入口；真实项目工作流与原生证据 | 只迁移实际能力，不以脚本或假模型冒充完成 |
 | STEP导出／冷读 | `exporters`；CAD和独立几何检查 | 与后端并列消费完整Assembly，无默认GUI |
 | 结果读取／分析／比较 | `results`组合中立I/O与纯`analysis`；离线消费者 | 无隐藏重算／owner，缺失和篡改失败关闭 |
 | Independent OA model/field/tracking | Installed SIMION model, field and shared tracking owners; explicit drive, source/clock and original protected family | Source and ordinary-install software slices delivered; actual OA native field/Fly and coupled-field qualification stay OPEN. Detailed evidence belongs to the OA project state. |

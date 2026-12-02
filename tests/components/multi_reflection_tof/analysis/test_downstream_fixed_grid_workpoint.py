@@ -362,7 +362,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                     source_dataset={"solution_tag": "sol1", "dataset_tag": "dset1"})
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
              patch("msplatform.backends.comsol.static_field_binding._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
-             patch("msplatform.backends.comsol.corridor_field.compile_request", return_value=plan):
+             patch("msplatform.adapters.comsol.corridor_field.compile_request", return_value=plan):
             diagnostic = {}
             family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic)
             self.assertEqual(family["solver_numerics"], after)
@@ -423,7 +423,7 @@ class DownstreamFixedGridWorkpointTests(unittest.TestCase):
                 "source_dataset": {"dataset_tag": "dset1", "solution_tag": "sol1"}}
         with patch("msplatform.components.multi_reflection_tof.operating_authority.load_object", side_effect=lambda p: copy.deepcopy(data[p.as_posix()])), \
              patch("msplatform.backends.comsol.static_field_binding._record", side_effect=lambda owner, p: {"path": str(p), "bytes": 7}), \
-             patch("msplatform.backends.comsol.corridor_field.compile_request", return_value=plan) as compile_plan:
+             patch("msplatform.adapters.comsol.corridor_field.compile_request", return_value=plan) as compile_plan:
             diagnostic = {}
             family = scalar_binding_problem(binding, receipt, "binding.json", diagnostic)
             self.assertEqual(family["source_mesh_record"]["path"], "mesh/original.mph")

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.contracts import test_execution_runtime as execution_fixture
-from msplatform.backends.comsol import assembly_field_solution, native_execution
+from msplatform.adapters.comsol import assembly_field_solution, native_execution
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
@@ -24,7 +24,7 @@ from msplatform.storage.store import ArtifactStore
 def _prepared_source(helper, root, context, retention, store):
     """Publish an inert model bound to an actual supported Assembly projection."""
     from msplatform import assembly, components, examples
-    from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+    from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
 
     example = examples.load_example('rf_split_oatof_native_small_v1')
     recipe = copy.deepcopy(example.recipe)

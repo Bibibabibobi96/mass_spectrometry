@@ -66,12 +66,12 @@ def _component_views(operation: str, arguments: Mapping[str, Any], validated: An
         source = "actual_validated_component_baseline" if validated is not None else "requested_but_rejected_baseline"
         return [{"component_id": baseline.get("project_id"), "project_id": baseline.get("project_id"),
                  "variant_id": None, "model_id": baseline.get("model_id"), "identity_source": source,
-                 "implementation": "msplatform.backends.comsol." + ("ei_model" if operation == "build_ei_model" else "wehnelt_model")}]
+                 "implementation": "msplatform.adapters.comsol." + ("ei_model" if operation == "build_ei_model" else "wehnelt_model")}]
     if operation == "solve_axisymmetric_gas_flow" and isinstance(validated, Mapping):
         return [{"component_id": validated["project_id"], "project_id": validated["project_id"],
                  "variant_id": None, "model_id": validated["model_id"],
                  "identity_source": "actual_validated_gas_flow_request",
-                 "implementation": "msplatform.backends.comsol.gas_flow.resolve_gas_flow_request"}]
+                 "implementation": "msplatform.adapters.comsol.gas_flow.resolve_gas_flow_request"}]
     return []
 
 
@@ -168,22 +168,22 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         validator, scope = plan_geometry_build, "actual_native_geometry_operation_plan_not_built"
         result["execution_prerequisites"] = ["actual_seed_and_native_resource_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "build_comsol_geometry":
-        from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
         validator, scope = resolve_geometry_request, "canonical_assembly_geometry_request_not_built"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["geometry_only_no_fields_or_scientific_qualification"]
     elif operation == "build_ei_model":
-        from msplatform.backends.comsol.ei_model import resolve_ei_build_request
+        from msplatform.adapters.comsol.ei_model import resolve_ei_build_request
         validator, scope = resolve_ei_build_request, "resolved_EI_build_only_request_not_native_model"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["unsolved_collision_counting_model_not_heavy_ion_source_or_scientific_qualification"]
     elif operation == "solve_axisymmetric_gas_flow":
-        from msplatform.backends.comsol.gas_flow import resolve_gas_flow_request
+        from msplatform.adapters.comsol.gas_flow import resolve_gas_flow_request
         validator, scope = resolve_gas_flow_request, "validated_gas_flow_inputs_not_solved"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_CFD_and_MATLAB"]
         result["limitations"] = ["prototype_axisymmetric_empty_enclosure_gas_flow_not_ion_transport_or_scientific_qualification"]
     elif operation == "build_wehnelt_model":
-        from msplatform.backends.comsol.wehnelt_model import resolve_wehnelt_build_request
+        from msplatform.adapters.comsol.wehnelt_model import resolve_wehnelt_build_request
         validator, scope = resolve_wehnelt_build_request, "resolved_Wehnelt_build_only_request_not_native_model"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["unsolved_thermal_electron_model_not_beam_current_or_scientific_qualification"]

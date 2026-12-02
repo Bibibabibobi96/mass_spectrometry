@@ -8,8 +8,8 @@ from tests.components.ion_processor import test_electrode_contours as contours
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
 from msplatform.components.geometry_members import assembly_geometry_members
-from msplatform.backends.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.ip_prism import certify_ip_prism
+from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
+from msplatform.adapters.comsol.ip_prism import certify_ip_prism
 
 
 class IpComsolProjectionTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class IpComsolProjectionTests(unittest.TestCase):
         return projected
 
     def test_public_request_retains_complete_rf_ip_assembly(self):
-        from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
+        from msplatform.adapters.comsol.geometry_execution import resolve_geometry_request
         before = snapshot(self.assembly)
         expected = list(assembly_geometry_members(before))
         result = resolve_geometry_request(self.assembly, outer_box_mm=self.box,
@@ -82,7 +82,7 @@ class IpComsolProjectionTests(unittest.TestCase):
         downstream_members = list(assembly_geometry_members(snapshot(downstream)))
         mixed = upstream_members + downstream_members
         before = copy.deepcopy(mixed)
-        with patch('msplatform.backends.comsol.assembly_geometry.assembly_geometry_members', return_value=mixed):
+        with patch('msplatform.adapters.comsol.assembly_geometry.assembly_geometry_members', return_value=mixed):
             result = project_assembly_geometry({'composition_plan': {'assembly_frame_id': 'synthetic-dispatch-only'}},
                                                outer_box_mm=self.box)
         self.assertEqual(mixed, before)

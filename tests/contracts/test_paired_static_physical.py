@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.backends.comsol import paired_static_model as paired_accelerator_model
+from msplatform.adapters.comsol import paired_static_model as paired_accelerator_model
 from msplatform.analysis.paired_static_samples import validate_samples
 
 class PairedStaticPhysicalTests(unittest.TestCase):
