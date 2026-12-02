@@ -40,7 +40,7 @@ class StaticWorldModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):compile_(compiled=damaged)
 
     def test_static_field_graph_is_explicit(self):
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         graph=plan_fields_execution(model,numerics=dict(refine_policy='explicit_convergence',convergence_v={'world':1e-5}))
         self.assertEqual(graph['expected_operation_ids'],['materialize_geometry','refine_world','audit_family','export_operating','audit_fields'])

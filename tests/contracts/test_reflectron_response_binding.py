@@ -79,7 +79,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         self.assertEqual(result["fit_parameters"]["stage1_count"], 10)
 
     def test_rebias_composition_is_followed_by_fresh_native_audit(self):
-        from msplatform.backends.simion.field_execution import _run_rebias_operations
+        from msplatform.adapters.simion.field_worker import _run_rebias_operations
         from msplatform.adapters.simion.resources import native_resource_path
         root = self.root / "rebias"
         root.mkdir()
@@ -133,7 +133,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         self.assertEqual([item[0] for item in session.calls], ["compose_reflectron"])
 
     def test_store_field_action_holds_both_source_guards(self):
-        from msplatform.backends.simion.field_execution import execute_fields
+        from msplatform.applications.assembly_fields import execute_fields
         store = object()
         model_ref = {"manifest": {"path": "model"}, "product_id": "model"}
         field_ref = self.artifact().reference
@@ -157,7 +157,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
         limits = {'reserved_run_payload_bytes': 0}
         with patch("msplatform.execution.owner.current_managed_native_store", return_value={"store": store}), \
              patch("msplatform.execution.native_source_guard.guard_native_source", guard), \
-             patch("msplatform.backends.simion.field_execution._execute_fields", side_effect=body):
+             patch("msplatform.applications.assembly_fields._execute_fields", side_effect=body):
             result = execute_fields(session, model_reference=model_ref, numerics={}, limits=limits,
                 materialize_geometry=lambda *a, **k: None, materializer_record=materializer_record, compensated_basis=basis)
         self.assertEqual(result["status"], "fixture")
@@ -169,7 +169,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
                     materialize_geometry=lambda *a, **k: None, materializer_record=materializer_record, compensated_basis=basis)
 
     def test_compensated_field_graph_has_owned_composition_and_fresh_audit(self):
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         from tests.contracts.test_simion_field_action import public_case
         model, numerics, _clock, _root = public_case()
         requested = {"reference": self.artifact().reference, "fit": {"status": "success",

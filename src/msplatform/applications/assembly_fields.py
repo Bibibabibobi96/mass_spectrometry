@@ -1,171 +1,30 @@
-"""Explicit solved-field action planning; the existing RunSession remains sole owner."""
+"""Protect selected assembly field sources throughout the native field action."""
 from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from msplatform.adapters.simion import assembly_fields as simion_fields
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import verify_record
 
 from functools import partial
 import inspect
 import json
-from pathlib import Path
-from typing import Any, Callable, Mapping
-
+from msplatform.adapters.simion import field_worker
+from msplatform.adapters.simion.field_worker import run_member, _run_rebias_operations, run_field_workbench_operations
+from msplatform.adapters.simion.model_execution import _clock_reference
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.inputs import freeze_file
-from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.io.file_identity import file_sha256
-from .field_bank import field_bank
-from .field_closure import (load_field_model, data_record, downstream_identity, require_downstream_reuse,
-                            load_reflectron_response_records)
-from msplatform.adapters.simion.field_worker import run_member
-from .downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
-from .model import model_geometry, require_prepared_model
-from msplatform.adapters.simion.model_execution import _clock_reference
-from msplatform.adapters.simion.native_io import apply_native_io_mode
-from .native_plans import plan_solve_fields, _plan_downstream_solve_with_assets, plan_field_workbench
-from msplatform.adapters.simion.resources import native_resource_path
-
-
-def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None, compensated_basis=None) -> dict:
-    """Derive the actual stage-worker graph without source, I/O or native side effects.
-
-    Reuse still executes real member/downstream workers, copies an owned response
-    closure, and builds/reopens the new run's field workbench. It is not whole-run
-    zero-native reuse. Reference validation belongs to the admitted action.
-    """
-    document = require_prepared_model(model)
-    if compensated_basis is not None:
-        if (reuse_fields_reference is not None or not isinstance(compensated_basis, Mapping)
-                or set(compensated_basis) != {'reference', 'fit', 'regularization'}
-                or not isinstance(compensated_basis['reference'], Mapping)
-                or not isinstance(compensated_basis['fit'], Mapping)):
-            raise ValueError('compensated basis requires its explicit reference, fit and regularization; ordinary reuse is exclusive')
-        import math
-        regularization = compensated_basis['regularization']
-        if (type(regularization) not in (int, float) or not math.isfinite(regularization) or regularization < 0
-                or compensated_basis['fit'].get('status') != 'success'
-                or compensated_basis['fit'].get('role') != 'oatof_reflectron_monotone_axis_field_voltage_fit'):
-            raise ValueError('compensated basis requires a successful fit and explicit nonnegative regularization')
-        if model_geometry(model).frontend_geometry.get('role') != 'simion_split_oa_tof_geometry':
-            raise ValueError('compensated reflectron requires the explicit split OA–TOF model')
-    if (model_geometry(model).frontend_geometry.get('role') == 'simion_neutral_world_collision_geometry'
-            and any(row['kind'] != 'static' for row in document['native_drive_rows'])):
-        raise ValueError('dynamic neutral-world fields require a separately admitted scalar basis')
-    if model_geometry(model).frontend_geometry.get('role') in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry', 'simion_rf_ip_geometry', 'simion_neutral_world_collision_geometry'}:
-        from .rf_field_execution import plan_rf_fields
-        return plan_rf_fields(model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
-    if not isinstance(numerics, dict) or 'downstream_convergence_v' not in numerics:
-        raise ValueError('field numerics require explicit downstream convergence')
-    frontend = {key:value for key,value in numerics.items() if key != 'downstream_convergence_v'}
-    field_plan = plan_solve_fields(model, numerics=frontend)
-    # Reject unsupported field-container science before any expensive member,
-    # not after producing otherwise valid responses. The writer repeats these
-    # same canonical projections at its later input-publication boundary.
-    from .field_validation import interface_field_probes, native_priority_occupancy_probes
-    from .frontend import native_frontend_instances
-    geometry = model_geometry(model).frontend_geometry
-    if geometry.get('role') == 'simion_split_oa_tof_geometry':
-        tof = geometry['tof_instance_id']
-    else:
-        _, tof = native_frontend_instances(geometry['composition_plan'])
-    native_priority_occupancy_probes(geometry, field_plan['field_design'])
-    interface_field_probes(geometry, require_prepared_model(model)['components_resolved'][tof])
-    roles = {'flight_tube','reflectron','detector'}
-    convergence = numerics['downstream_convergence_v']
-    import math
-    if (not isinstance(convergence, dict) or set(convergence) != roles
-            or any(isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value <= 0
-                   for value in convergence.values())):
-        raise ValueError('downstream convergence requires three finite positive values')
-    ids = ['materialize_geometry']
-    dependencies = {}
-    if compensated_basis is not None:
-        ids.append('compose_reflectron')
-        dependencies['compose_reflectron'] = ['materialize_geometry']
-        ids.append('audit_rebiased_downstream')
-        dependencies['audit_rebiased_downstream'] = ['compose_reflectron']
-    for member in field_plan['ordered_members']:
-        domain, point = member['domain_id'], member['member_id']
-        name = 'frontend_' + domain + '_' + point
-        parents = ['materialize_geometry']
-        if member['requires_published_parent']:
-            parents.append('frontend_parent_' + member['requires_published_parent'])
-        dependencies[name] = parents
-        ids.append(name)
-    ids.extend(['downstream_fields','materialize_field_responses','build_fields','verify_fields'])
-    dependencies['downstream_fields'] = (['materialize_geometry', 'audit_rebiased_downstream']
-                                         if compensated_basis is not None else ['materialize_geometry'])
-    dependencies['materialize_field_responses'] = ids[1:-3]
-    dependencies['build_fields'] = ['materialize_field_responses']
-    dependencies['verify_fields'] = ['build_fields']
-    return dict(field_plan=field_plan, expected_operation_ids=ids, operation_dependencies=dependencies,
-        downstream_convergence_v=dict(convergence),
-        reuse_requested=reuse_fields_reference is not None or compensated_basis is not None,
-        compensated_basis_requested=compensated_basis is not None)
-
-
-FIELD_RESOURCES = (*DOWNSTREAM_RESOURCES, 'build_dirichlet_patch_operating_pa.lua',
-    'export_detached_standalone_pa.lua', 'audit_frontend_working_fields.lua', 'build_field_iob.lua', 'iob_core.lua',
-    'compose_standalone_pa.lua')
-
-
-def _copy_records(session, copies: list[dict], *, callback: Callable, operation_id: str) -> list[dict]:
-    """Consume the unique admitted payload worker's actual guarded-copy records."""
-    for row in copies:
-        session.declare_file(row['destination'], 'solver_native_binary')
-    actual = callback(copies, session=session, operation_id=operation_id)
-    operations = [row for row in session.operations if row['operation_id'] == operation_id]
-    if (len(operations) != 1 or operations[0]['observation'].get('exit_confirmed') is not True
-            or operations[0]['observation'].get('returncode') != 0 or not isinstance(actual, (list,tuple))
-            or len(actual) != len(copies)):
-        raise ValueError('field materializer did not complete its actual declared payload operation')
-    records = []
-    for copy, record in zip(copies, actual, strict=True):
-        path, source = session.canonical_path(copy['destination']), copy['source_record']
-        if (Path(record['path']).resolve() != path or not path.is_file() or path.is_symlink()
-                or path.stat().st_size != source['bytes'] or record.get('exists') is not True
-                or record['bytes'] != source['bytes'] or str(record['sha256']).upper() != str(source['sha256']).upper()
-                or path.samefile(source['path'])):
-            raise ValueError('field copy receipt differs from its independent declared source/destination')
-        records.append(dict(path=str(path), exists=True, bytes=record['bytes'], sha256=str(record['sha256']).upper(),
-                            retention_role='solver_native_binary'))
-    return records
-
-
-def _run_rebias_operations(session, *, reflectron_plan, rebias_plan, rebias_base, by_path, copied,
-                           resources, records, downstream_plan, limits, allow_asynchronous_io):
-    """Compose the owned operating PA and separately reopen the downstream inputs."""
-    target = session.declare_file(reflectron_plan['carrier_path'], 'solver_native_binary')
-    base = by_path[str(session.canonical_path(rebias_base))]
-    response_records = [by_path[str(session.canonical_path(path))] for path in reflectron_plan['response_paths']]
-    args = [str(session.context.tools['simion']), '--nogui', '--noprompt', 'lua',
-            str(resources['compose_standalone_pa.lua']), str(rebias_base), str(reflectron_plan['carrier_path'])]
-    for response, response_path in zip(rebias_plan['responses'], reflectron_plan['response_paths'], strict=True):
-        args.append(str(response_path)+','+format(response['coefficient'], '.17g'))
-    args = apply_native_io_mode(args, allow_asynchronous_io=allow_asynchronous_io)
-    session.run_process('compose_reflectron', executable=session.context.tools['simion'], arguments=args[1:],
-        role='SIMION', stage='prepare', limits=limits,
-        immutable_input_records=[records['resource_compose_standalone_pa.lua'], base, *response_records])
-    ordinal = session.expected_operation_ids.index('compose_reflectron') + 1
-    if b'STANDALONE_PA_COMPOSITION=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
-        raise ValueError('reflectron composition completion marker is absent')
-    composed = file_record(session.canonical_path(target), 'solver_native_binary')
-    by_path[str(session.canonical_path(target))] = composed
-    copied.append(composed)
-    audit_operation = downstream_plan.operations[-1]
-    planned_audit_spec = Path(audit_operation['arguments'][-1])
-    audit_spec = session.declare_file(planned_audit_spec, 'required_evidence')
-    audit_spec.parent.mkdir(parents=True, exist_ok=True)
-    audit_spec.write_text(downstream_plan.materializations[str(planned_audit_spec)], encoding='utf-8', newline='\n')
-    audit_output = session.declare_file(audit_operation['outputs'][0], 'required_evidence')
-    spec_record = file_record(session.canonical_path(audit_spec), 'required_evidence')
-    session.add_input('rebias_audit_spec', spec_record)
-    audit_args = apply_native_io_mode([str(session.context.tools['simion']), *audit_operation['arguments']],
-                                      allow_asynchronous_io=allow_asynchronous_io)
-    session.run_process('audit_rebiased_downstream', executable=session.context.tools['simion'],
-        arguments=audit_args[1:], role='SIMION', stage='prepare', limits=limits,
-        immutable_input_records=[records['resource_audit_downstream_fields.lua'], spec_record, *copied])
-    ordinal = session.expected_operation_ids.index('audit_rebiased_downstream') + 1
-    if b'DOWNSTREAM_NATIVE_AUDIT=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
-        raise ValueError('rebiased downstream audit completion marker is absent')
-    return file_record(session.canonical_path(audit_output), 'required_evidence')
+from msplatform.io.manifest_records import file_record
+from msplatform.backends.simion.field_bank import field_bank
+from msplatform.backends.simion.field_closure import (load_field_model, data_record, downstream_identity,
+    require_downstream_reuse, load_reflectron_response_records)
+from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
+from msplatform.backends.simion.model import model_geometry, require_prepared_model
+from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
 
 
 def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits: Mapping,
@@ -207,7 +66,10 @@ def execute_fields(session, *, model_reference: Mapping, numerics: dict, limits:
                 options['compensated_basis'] = dict(compensated_basis, reference=guarded.reference)
             else:
                 options['reuse_fields_reference'] = guarded.reference
+        stack.enter_context(guarded_file_identity(Path(simion_fields.__file__).resolve()))
+        stack.enter_context(guarded_file_identity(Path(field_worker.__file__).resolve()))
         return _execute_fields(session, **options)
+
 
 
 def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits: Mapping,
@@ -222,13 +84,17 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     creates a scheduler, samples particles, installs a Program, flies, or writes
     another manifest. Cache source keys remain protected through publication.
     """
+    session.add_input('simion_assembly_field_implementation',
+        file_record(Path(simion_fields.__file__).resolve(), 'required_evidence'))
+    session.add_input('simion_assembly_field_worker_implementation',
+        file_record(Path(field_worker.__file__).resolve(), 'required_evidence'))
     callback = materialize_geometry.func if isinstance(materialize_geometry, partial) else materialize_geometry
     source_file = inspect.getsourcefile(inspect.unwrap(callback))
     if source_file is None or Path(source_file).resolve() != Path(materializer_record['path']).resolve():
         raise ValueError('field payload materializer source differs from its bound record')
     source = load_field_model(model_reference)
     if model_geometry(source.model).frontend_geometry.get('role') in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry', 'simion_rf_ip_geometry', 'simion_neutral_world_collision_geometry'}:
-        from .rf_field_execution import execute_rf_fields
+        from msplatform.backends.simion.rf_field_execution import execute_rf_fields
         return execute_rf_fields(session, source=source, numerics=numerics, limits=limits,
             materialize_geometry=materialize_geometry, materializer_record=materializer_record,
             allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,
@@ -236,7 +102,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     if surface_validator_record is not None:
         raise ValueError("unexpected static surface validator record")
     model, document = source.model, require_prepared_model(source.model)
-    graph = plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse_fields_reference,
+    graph = simion_fields.plan_fields_execution(model, numerics=numerics, reuse_fields_reference=reuse_fields_reference,
                                   compensated_basis=compensated_basis)
     if tuple(graph['expected_operation_ids']) != session.expected_operation_ids:
         raise ValueError('field graph differs from its admitted original owner operations')
@@ -258,7 +124,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         session.add_input(name, record)
         return record
 
-    for name in FIELD_RESOURCES:
+    for name in simion_fields.FIELD_RESOURCES:
         records['resource_'+name] = small('field_source_'+name, frozen/name, source_path=native_resource_path(name))
     records['resource_native_run_path.lua'] = small('field_source_native_run_path', frozen/'native_run_path.lua',
                                                   source_path=resource_path('native_run_path.lua'))
@@ -275,7 +141,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
     _clock_reference(document, dict(contract=records['clock_authority'], authority=records['instrument_epoch'], data_root=str(clock_root)))
     records['field_design'] = small('field_design', session.input_dir/'field_design.json', value=graph['field_plan']['field_design'])
     records['field_numerics'] = small('field_numerics', session.input_dir/'field_numerics.json', value=numerics)
-    resources = {name:frozen/name for name in FIELD_RESOURCES}
+    resources = {name:frozen/name for name in simion_fields.FIELD_RESOURCES}
     executable = session.context.tools['simion']
     tool = dict(release='SIMION 2020', executable_bytes=executable.stat().st_size, executable_sha256=file_sha256(executable))
     member_tool = dict(simion_identity=tool, builder_identity=dict(
@@ -304,8 +170,8 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         reflectron_plan = next(row for row in asset_plan if row['role'] == 'reflectron')
         if compensated_basis is not None:
             from msplatform.results.artifacts import open_artifact
-            from .artifacts import CompiledPreparedModel
-            from .reflectron_response_binding import plan_compensated_reflectron
+            from msplatform.backends.simion.artifacts import CompiledPreparedModel
+            from msplatform.backends.simion.reflectron_response_binding import plan_compensated_reflectron
             reuse_source = open_artifact(compensated_basis['reference'], expected_kind='field_bundle')
             old_model = CompiledPreparedModel(reuse_source.data_path('compiled_model').read_text(encoding='utf-8-sig'))
             old_identity = downstream_identity(old_model, raw_assets=raw_static,
@@ -348,7 +214,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
                 response_paths = None
             reused_assets[role] = dict(carrier_path=row['carrier_path'], family_paths=row['family_paths'],
                 response_paths=response_paths)
-    copied = _copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
+    copied = simion_fields._copy_records(session, copies, callback=materialize_geometry, operation_id='materialize_geometry')
     by_path = {row['path']:row for row in copied}
     frontend_records = {name:by_path[str(session.canonical_path(path))] for name,path in frontend_raw.items()}
     if rebias_plan is not None:
@@ -395,7 +261,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         reuse_audit_record=records.get('reuse_downstream_audit'), allow_asynchronous_io=allow_asynchronous_io))
     response_copies = [dict(source_record=row['record'], destination=str(session.run_dir/'simion/fields/frontend'/
         row['domain_id']/Path(row['record']['path']).name)) for row in members]
-    owned_responses = _copy_records(session, response_copies, callback=materialize_geometry, operation_id='materialize_field_responses')
+    owned_responses = simion_fields._copy_records(session, response_copies, callback=materialize_geometry, operation_id='materialize_field_responses')
     carriers = {row['role']:row['carrier_record'] for row in downstream['assets']}
     frontend_meta, responses = {}, []
     field_design = graph['field_plan']['field_design']
@@ -450,15 +316,9 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         if key in unique_inputs and any(unique_inputs[key][name] != record[name] for name in ('bytes', 'sha256')):
             raise ValueError('field workbench input has conflicting frozen identities: ' + key)
         unique_inputs[key] = record
-    for operation in plan.operations:
-        arguments = [str(frozen/Path(value).name) if Path(value).name in FIELD_RESOURCES else value for value in operation['arguments']]
-        argv = apply_native_io_mode([str(executable),*arguments], allow_asynchronous_io=allow_asynchronous_io)
-        session.run_process(operation['operation_id'], executable=executable, arguments=argv[1:],
-            role=operation['role'], stage=operation['stage'], limits=limits,
-            immutable_input_records=list(unique_inputs.values()))
-        ordinal = session.expected_operation_ids.index(operation['operation_id'])+1
-        if operation['success_marker'].encode() not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
-            raise ValueError('field workbench actual completion marker is absent')
+    run_field_workbench_operations(session, plan=plan, executable=executable, frozen=frozen,
+        resource_names=simion_fields.FIELD_RESOURCES, immutable_input_records=list(unique_inputs.values()),
+        limits=limits, allow_asynchronous_io=allow_asynchronous_io)
     native_assets = {}
     response_basis = None
     for asset in downstream['assets']:

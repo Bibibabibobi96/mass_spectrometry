@@ -410,7 +410,8 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
     from functools import partial
     from uuid import uuid4
     from msplatform.backends.simion.field_closure import load_field_model
-    from msplatform.backends.simion.field_execution import execute_fields, plan_fields_execution
+    from msplatform.applications.assembly_fields import execute_fields
+    from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     from msplatform.adapters.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record

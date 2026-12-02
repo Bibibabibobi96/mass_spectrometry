@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.field_execution import _run_rebias_operations
+from msplatform.adapters.simion.field_worker import _run_rebias_operations
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext

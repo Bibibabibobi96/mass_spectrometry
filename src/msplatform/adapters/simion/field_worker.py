@@ -395,5 +395,59 @@ def main() -> None:
                 primary.add_note(f"Store worker request binding failed: {secondary!r}")
 
 
+def _run_rebias_operations(session, *, reflectron_plan, rebias_plan, rebias_base, by_path, copied,
+                           resources, records, downstream_plan, limits, allow_asynchronous_io):
+    """Compose the owned operating PA and separately reopen the downstream inputs."""
+    target = session.declare_file(reflectron_plan['carrier_path'], 'solver_native_binary')
+    base = by_path[str(session.canonical_path(rebias_base))]
+    response_records = [by_path[str(session.canonical_path(path))] for path in reflectron_plan['response_paths']]
+    args = [str(session.context.tools['simion']), '--nogui', '--noprompt', 'lua',
+            str(resources['compose_standalone_pa.lua']), str(rebias_base), str(reflectron_plan['carrier_path'])]
+    for response, response_path in zip(rebias_plan['responses'], reflectron_plan['response_paths'], strict=True):
+        args.append(str(response_path)+','+format(response['coefficient'], '.17g'))
+    args = apply_native_io_mode(args, allow_asynchronous_io=allow_asynchronous_io)
+    session.run_process('compose_reflectron', executable=session.context.tools['simion'], arguments=args[1:],
+        role='SIMION', stage='prepare', limits=limits,
+        immutable_input_records=[records['resource_compose_standalone_pa.lua'], base, *response_records])
+    ordinal = session.expected_operation_ids.index('compose_reflectron') + 1
+    if b'STANDALONE_PA_COMPOSITION=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
+        raise ValueError('reflectron composition completion marker is absent')
+    composed = file_record(session.canonical_path(target), 'solver_native_binary')
+    by_path[str(session.canonical_path(target))] = composed
+    copied.append(composed)
+    audit_operation = downstream_plan.operations[-1]
+    planned_audit_spec = Path(audit_operation['arguments'][-1])
+    audit_spec = session.declare_file(planned_audit_spec, 'required_evidence')
+    audit_spec.parent.mkdir(parents=True, exist_ok=True)
+    audit_spec.write_text(downstream_plan.materializations[str(planned_audit_spec)], encoding='utf-8', newline='\n')
+    audit_output = session.declare_file(audit_operation['outputs'][0], 'required_evidence')
+    spec_record = file_record(session.canonical_path(audit_spec), 'required_evidence')
+    session.add_input('rebias_audit_spec', spec_record)
+    audit_args = apply_native_io_mode([str(session.context.tools['simion']), *audit_operation['arguments']],
+                                      allow_asynchronous_io=allow_asynchronous_io)
+    session.run_process('audit_rebiased_downstream', executable=session.context.tools['simion'],
+        arguments=audit_args[1:], role='SIMION', stage='prepare', limits=limits,
+        immutable_input_records=[records['resource_audit_downstream_fields.lua'], spec_record, *copied])
+    ordinal = session.expected_operation_ids.index('audit_rebiased_downstream') + 1
+    if b'DOWNSTREAM_NATIVE_AUDIT=PASS' not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
+        raise ValueError('rebiased downstream audit completion marker is absent')
+    return file_record(session.canonical_path(audit_output), 'required_evidence')
+
+
+
+def run_field_workbench_operations(session, *, plan, executable, frozen, resource_names,
+                                   immutable_input_records, limits, allow_asynchronous_io):
+    """Run the declared native field IOB build/reopen graph under its existing owner."""
+    for operation in plan.operations:
+        arguments = [str(frozen/Path(value).name) if Path(value).name in resource_names else value for value in operation['arguments']]
+        argv = apply_native_io_mode([str(executable),*arguments], allow_asynchronous_io=allow_asynchronous_io)
+        session.run_process(operation['operation_id'], executable=executable, arguments=argv[1:],
+            role=operation['role'], stage=operation['stage'], limits=limits,
+            immutable_input_records=immutable_input_records)
+        ordinal = session.expected_operation_ids.index(operation['operation_id'])+1
+        if operation['success_marker'].encode() not in (session.log_dir/f'operation_{ordinal:04d}.stdout.log').read_bytes():
+            raise ValueError('field workbench actual completion marker is absent')
+
+
 if __name__ == "__main__":
     main()

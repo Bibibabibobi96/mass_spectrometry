@@ -10,7 +10,8 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import (
     model_plan, _InertModelSession, _inert_small_materialization, _clock_authority_reference,
 )
-from msplatform.backends.simion import field_closure, field_execution, rf_field_execution as family
+from msplatform.backends.simion import field_closure, rf_field_execution as family
+from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.adapters.simion import model_execution
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
@@ -139,7 +140,7 @@ class OaFieldTests(unittest.TestCase):
             valid=dict(model=source.model,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
             accepted=capabilities(dict(schema_version=1,operation='solve_fields',arguments=valid))
             self.assertEqual(accepted['contract_status'],'accepted',accepted)
-            self.assertEqual(accepted['validator'],'msplatform.backends.simion.field_execution.plan_fields_execution')
+            self.assertEqual(accepted['validator'],'msplatform.adapters.simion.assembly_fields.plan_fields_execution')
             self.assertEqual(accepted['native_qualification'],'not_granted')
             invalid=dict(valid,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001)))
             rejected=capabilities(dict(schema_version=1,operation='solve_fields',arguments=invalid))

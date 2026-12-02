@@ -514,7 +514,7 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
                                 ["one common birth time and species per native batch; no RF",
                                 "finite exterior potential differs from the SIMION Neumann boundary",
                                 "actual native fields and particle tracing remain separately qualified"])}
-    from msplatform.backends.simion.field_execution import plan_fields_execution
+    from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     study = recipe["study"]["document"]
     model = compile_simion_model(recipe)
     from msplatform.backends.simion.tracing_execution import plan_tracing_execution

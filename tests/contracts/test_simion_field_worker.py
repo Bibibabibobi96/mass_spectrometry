@@ -69,7 +69,7 @@ class StoreOnlyWorkerContractTests(unittest.TestCase):
 class NativeMemberPlanTests(unittest.TestCase):
     def _plan(self, root):
         from tests.contracts.test_simion_field_action import public_case
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         model, numerical, _clock, _root = public_case()
         plan = plan_fields_execution(model, numerics=numerical)['field_plan']
         resources = {key: native_resource_path(name) for key, name in (

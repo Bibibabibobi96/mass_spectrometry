@@ -2337,7 +2337,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:rf_field_execution|field_closure|field_execution|operations|model)\\.py$",
+                "regex": "^src/msplatform/(?:applications/assembly_fields|adapters/simion/assembly_fields|backends/simion/(?:rf_field_execution|field_closure|operations|model))\\.py$",
                 "reason": "independent_oa_field_stage_changed"
               },
               {
@@ -2609,7 +2609,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/simion/(?:resources|native_surface_state|standalone_pa_composition)|backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|collision_overlay|source))\\.py$",
+                "regex": "^src/msplatform/(?:applications/assembly_fields|adapters/simion/(?:resources|native_surface_state|standalone_pa_composition|assembly_fields)|backends/simion/(?:generic_geometry|assembly_geometry|model|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|collision_overlay|source))\\.py$",
                 "reason": "generic_sampled_simion_consumer_changed"
               },
               {
@@ -2820,6 +2820,17 @@
           {
             "matches": [{"exact": "src/msplatform/workflows/historical_field_diagnostic.py", "reason": "oa_historical_sweep_results_changed"}],
             "modules": ["tests/contracts/test_historical_field_diagnostic.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/assembly_fields|adapters/simion/(?:assembly_fields|field_worker))\\.py$", "reason": "managed_assembly_field_producer_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_field_action.py",
+              "tests/contracts/test_simion_fields_execution.py",
+              "tests/contracts/test_simion_field_worker.py",
+              "tests/contracts/test_compensated_store_action.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
             "dependency_profile": "locked"
           },
           {

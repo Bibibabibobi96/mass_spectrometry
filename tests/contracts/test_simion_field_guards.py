@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_simion_model_execution import model_plan
-from msplatform.backends.simion.field_execution import execute_fields
+from msplatform.applications.assembly_fields import execute_fields
 from msplatform.backends.simion.field_closure import load_field_model
 from msplatform.backends.simion.model import compile_prepared_model, model_geometry
 from msplatform.execution.inputs import freeze_file

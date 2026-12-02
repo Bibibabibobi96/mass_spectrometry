@@ -90,6 +90,39 @@ STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.oa_tof_design.source_comparison",
 }
 
+# The assembly field application protects the actual inputs, invokes the vendor
+# operations and publishes the bundle. Keep its unresolved legacy source
+# readers explicit until those readers leave the backend package.
+SIMION_FIELD_APPLICATION_EDGES = {
+    "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "_copy_records", "plan_fields_execution"},
+    "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
+    "adapters.simion.model_execution": {"_clock_reference"},
+    "backends.simion.artifacts": {"CompiledPreparedModel"},
+    "backends.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
+    "backends.simion.field_bank": {"field_bank"},
+    "backends.simion.field_closure": {"data_record", "downstream_identity", "load_field_model",
+                                     "load_reflectron_response_records", "require_downstream_reuse"},
+    "backends.simion.model": {"model_geometry", "require_prepared_model"},
+    "backends.simion.native_plans": {"_plan_downstream_solve_with_assets", "plan_field_workbench"},
+    "backends.simion.native_source_guard": {"guard_simion_native_source"},
+    "backends.simion.reflectron_response_binding": {"plan_compensated_reflectron"},
+    "backends.simion.rf_field_execution": {"execute_rf_fields"},
+}
+SIMION_FIELD_PLANNER_EDGES = {
+    "backends.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES"},
+    "backends.simion.field_validation": {"interface_field_probes", "native_priority_occupancy_probes"},
+    "backends.simion.frontend": {"native_frontend_instances"},
+    "backends.simion.model": {"model_geometry", "require_prepared_model"},
+    "backends.simion.native_plans": {"plan_solve_fields"},
+    "backends.simion.rf_field_execution": {"plan_rf_fields"},
+}
+
+
+def _named_field_edge(target: str, edges: dict[str, set[str]]) -> bool:
+    parts = target.removeprefix("msplatform.").split(".")
+    return (len(parts) == 3 and ".".join(parts) in edges
+            or len(parts) == 4 and parts[-1] in edges.get(".".join(parts[:3]), set()))
+
 
 def _qualified_name(node: ast.AST, aliases: dict[str, str]) -> str:
     if isinstance(node, ast.Name):
@@ -115,7 +148,7 @@ def _namespace_error(module: str) -> str | None:
     if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
-            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution"}:
+            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -125,6 +158,17 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if parts[0] == "msplatform":
         if error := _namespace_error(target):
             return error
+        if (source_module == "msplatform.applications.assembly_fields"
+                and _named_field_edge(target, SIMION_FIELD_APPLICATION_EDGES)
+                or source_module == "msplatform.adapters.simion.assembly_fields"
+                and _named_field_edge(target, SIMION_FIELD_PLANNER_EDGES)):
+            return None
+        if source_module == "msplatform.backends.simion.operations" and target in {
+                "msplatform.applications.assembly_fields", "msplatform.applications.assembly_fields.execute_fields"}:
+            return None
+        if source_module in {"msplatform.capabilities", "msplatform.workflows.native_tracing"} and target in {
+                "msplatform.adapters.simion.assembly_fields", "msplatform.adapters.simion.assembly_fields.plan_fields_execution"}:
+            return None
         if source_domain == "applications" and parts[1:3] == ["backends", "simion"]:
             allowed_preparation = {
                 "field_closure", "model", "model_view_preparation",
@@ -873,7 +917,7 @@ lib.import_module('.helper', __package__)
             (SOLIDWORKS_VIEWER_WORKER, "import ctypes"),
             (SOLIDWORKS_VIEWER_WORKER, "import multiprocessing"),
             (SOLIDWORKS_VIEWER_WORKER, "import sys; sys.path.append(author_checkout)"),
-            (SOLIDWORKS_VIEWER_WORKER, "from msplatform.backends.simion.field_execution import execute_fields"),
+            (SOLIDWORKS_VIEWER_WORKER, "from msplatform.applications.assembly_fields import execute_fields"),
             ("msplatform.applications.operations", "from msplatform.backends.simion.operations import trace_particles"),
             ("msplatform.applications.operations", "import importlib; importlib.import_module('msplatform.backends.simion.operations')"),
             ("msplatform.applications.operations", "import msplatform.backends.simion as simion; simion.trace_particles()"),

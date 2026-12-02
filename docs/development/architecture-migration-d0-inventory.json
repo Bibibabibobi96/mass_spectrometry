@@ -64,9 +64,9 @@
     ]
   },
   "scope": {
-    "tracked_files_considered": 2619,
-    "inventory_items": 1470,
-    "python_modules": 810,
+    "tracked_files_considered": 2620,
+    "inventory_items": 1471,
+    "python_modules": 811,
     "powershell_lua_matlab": 332,
     "json_schema_profile_config": 273,
     "production_test_or_support": 2,
@@ -4464,6 +4464,7 @@
         "src/msplatform/adapters/simion/detector_census.py",
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/scalar_binding_transport.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/comsol/static_field_binding.py",
         "src/msplatform/backends/simion/collision_overlay.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
@@ -4483,6 +4484,35 @@
         "src/msplatform/workflows/ion_processor/native_functional.py",
         "src/msplatform/workflows/oa_mr/store_workflow.py",
         "src/msplatform/workflows/paired_accelerator_pulse/store_workflow.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/assembly_fields.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Explicit solved-field action planning; the existing RunSession remains sole owner.",
+      "consumers": [
+        "src/msplatform/applications/assembly_fields.py",
+        "src/msplatform/backends/simion/operations.py",
+        "src/msplatform/backends/simion/rf_field_execution.py",
+        "src/msplatform/capabilities.py",
+        "src/msplatform/workflows/native_tracing.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -4595,8 +4625,8 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "One real field-member worker under the caller's protected native Store scope.",
       "consumers": [
-        "src/msplatform/backends/simion/downstream_fields_worker.py",
-        "src/msplatform/backends/simion/field_execution.py"
+        "src/msplatform/applications/assembly_fields.py",
+        "src/msplatform/backends/simion/downstream_fields_worker.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -4767,10 +4797,10 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Materialize a published geometry's unsolved model through the one run owner.",
       "consumers": [
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/ip_mr_tracing_admission.py",
         "src/msplatform/backends/simion/model_view_preparation.py",
@@ -4865,7 +4895,6 @@
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
@@ -5022,12 +5051,12 @@
         "src/msplatform/adapters/simion/rf_reference_geometry.py",
         "src/msplatform/adapters/simion/scalar_binding_transport.py",
         "src/msplatform/adapters/simion/workbench_seed.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/operations.py",
         "src/msplatform/backends/simion/downstream.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_gui_replay.py",
         "src/msplatform/backends/simion/ip_mr_collision_priority.py",
@@ -5444,8 +5473,8 @@
       "responsibility": "-- Read-only native domain and operating-point audit. Never Refine/Fast Adjust.",
       "consumers": [
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/simion/downstream_fields_worker.py",
-        "src/msplatform/backends/simion/field_execution.py"
+        "src/msplatform/applications/assembly_fields.py",
+        "src/msplatform/backends/simion/downstream_fields_worker.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -5472,8 +5501,9 @@
       "entry": "installed_package_resource",
       "responsibility": "-- SIMION 2020 ordinary operating-field audit. Bounded physical samples are",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/simion/field_execution.py"
+        "src/msplatform/applications/assembly_fields.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -5788,8 +5818,9 @@
       "entry": "installed_package_resource",
       "responsibility": "-- Refine one local operating-point PA from a solved parent operating PA.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/paired_static_store.py",
         "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
       ],
@@ -5818,8 +5849,8 @@
       "entry": "installed_package_resource",
       "responsibility": "-- Source-free solved workbench transport; no tracing Program or particle source.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/native_plans.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
@@ -6478,10 +6509,11 @@
       "entry": "installed_package_resource",
       "responsibility": "-- Compose detached solved PAs without opening or creating a native PA family.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
+        "src/msplatform/adapters/simion/field_worker.py",
         "src/msplatform/adapters/simion/pa_identity.py",
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/adapters/simion/scalar_binding_transport.py",
-        "src/msplatform/backends/simion/field_execution.py"
+        "src/msplatform/adapters/simion/scalar_binding_transport.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -6679,8 +6711,9 @@
       "entry": "installed_package_resource",
       "responsibility": "-- Detach one already-solved ordinary/controller PA into a fresh standalone PA.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/paired_static_store.py",
         "src/msplatform/backends/simion/rf_field_execution.py",
         "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
@@ -6766,8 +6799,8 @@
         "src/msplatform/adapters/simion/resources.py",
         "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1",
         "src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/native_corridor_response_bank.py",
         "src/msplatform/backends/simion/simion_component_pa_plan.py",
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
@@ -7033,6 +7066,7 @@
       "entry": "installed_package_resource",
       "responsibility": "-- Populate the public four/five-slot container from an explicit runtime build spec.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
         "src/msplatform/adapters/simion/resources.py",
@@ -7043,7 +7077,6 @@
         "src/msplatform/adapters/simion/resources/build_tracing_iob.lua",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
         "src/msplatform/backends/simion/split_scalar_workbench.py",
@@ -11786,6 +11819,31 @@
       }
     },
     {
+      "path": "src/msplatform/applications/assembly_fields.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Protect selected assembly field sources throughout the native field action.",
+      "consumers": [
+        "src/msplatform/backends/simion/operations.py"
+      ],
+      "scientific_owner": "msplatform.assembly_fields",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.assembly_fields explicit contracts",
+      "target": "msplatform.assembly_fields",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/applications/cad_execution.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Owned STEP export action and installed worker; no process or lifecycle owner.",
@@ -12642,9 +12700,9 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Narrow native result data; only the existing execution owner publishes these.",
       "consumers": [
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_model.py",
         "src/msplatform/backends/simion/ip_mr_tracing_admission.py",
@@ -12910,7 +12968,8 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "One real private three-role downstream stage, using the original SIMION plans.",
       "consumers": [
-        "src/msplatform/backends/simion/field_execution.py"
+        "src/msplatform/adapters/simion/assembly_fields.py",
+        "src/msplatform/applications/assembly_fields.py"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
       "execution_owner": "msplatform.execution through the technology adapter",
@@ -13156,7 +13215,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "The existing dynamic standalone field-bank protocol projection, without execution.",
       "consumers": [
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/split_scalar_workbench.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/workflows/simion_field_reference.py"
@@ -13184,9 +13243,9 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Published model/field data bindings and spatial reuse applicability, no execution.",
       "consumers": [
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/operations.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/generic_scalar_binding.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
@@ -13264,34 +13323,6 @@
       }
     },
     {
-      "path": "src/msplatform/backends/simion/field_execution.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Explicit solved-field action planning; the existing RunSession remains sole owner.",
-      "consumers": [
-        "src/msplatform/backends/simion/operations.py",
-        "src/msplatform/backends/simion/rf_field_execution.py",
-        "src/msplatform/capabilities.py",
-        "src/msplatform/workflows/native_tracing.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
       "path": "src/msplatform/backends/simion/field_identity.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "The sole physical Laplace-member identity projection, without cache I/O.",
@@ -13355,7 +13386,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Source-independent solved-field checks; no flight/source context is loaded.",
       "consumers": [
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/backends/simion/native_plans.py"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
@@ -13407,9 +13438,9 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Current frontend scope and native mapping projection, with no runtime receipt I/O.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/backends/simion/carrier_rf_pulse_scalar_binding.py",
         "src/msplatform/backends/simion/field_evidence.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/field_validation.py",
         "src/msplatform/backends/simion/fields.py",
         "src/msplatform/backends/simion/native_plans.py",
@@ -13924,12 +13955,13 @@
       "responsibility": "Compile an explicit physical drive into an unsolved SIMION model snapshot.",
       "consumers": [
         "src/msplatform/adapters/comsol/ip_mr_scalar_basis.py",
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/operations.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/generic_scalar_binding.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_model.py",
@@ -14426,12 +14458,13 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Real SIMION operation plans; the existing execution owner alone runs/publishes.",
       "consumers": [
+        "src/msplatform/adapters/simion/assembly_fields.py",
         "src/msplatform/adapters/simion/field_worker.py",
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_collision_lineage.py",
         "src/msplatform/backends/simion/ip_mr_collision_priority.py",
@@ -14471,9 +14504,9 @@
       "responsibility": "Protect SIMION native products and their producer-owned field families.",
       "consumers": [
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/model_view_preparation.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
@@ -15176,7 +15209,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Bind a public split-TOF field response basis to an explicit fit study.",
       "consumers": [
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/workflows/native_tracing.py",
         "src/msplatform/workflows/reflectron_compensation.py"
       ],
@@ -15302,7 +15335,8 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Linear fields published through the existing RunSession operation owner.",
       "consumers": [
-        "src/msplatform/backends/simion/field_execution.py",
+        "src/msplatform/adapters/simion/assembly_fields.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/rf_tracing_execution.py",
         "src/msplatform/workflows/simion_field_reference.py"
       ],
@@ -29537,11 +29571,11 @@
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
         "src/msplatform/adapters/simion/workbench_seed.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/model_execution.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/generic_geometry.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
@@ -29806,11 +29840,11 @@
         "src/msplatform/adapters/comsol/model_execution.py",
         "src/msplatform/adapters/simion/field_worker.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/model_execution.py",
         "src/msplatform/applications/operations.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_collision_lineage.py",
         "src/msplatform/backends/simion/ip_mr_tracing_admission.py",
@@ -30158,9 +30192,9 @@
         "src/msplatform/adapters/comsol/native_execution.py",
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
@@ -30492,9 +30526,9 @@
         "src/msplatform/adapters/simion/resources/build_iob.lua",
         "src/msplatform/adapters/simion/resources/ip_build_workbench.lua",
         "src/msplatform/adapters/simion/resources/ip_probe_native_field.lua",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/ip_gui_replay.py",
@@ -31623,13 +31657,13 @@
         "src/msplatform/adapters/solidworks/viewer_worker.py",
         "src/msplatform/analysis/generate_rf_multipole_family_mother_sample.py",
         "src/msplatform/analysis/mr_observations.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/backends/comsol/static_field_binding.py",
         "src/msplatform/backends/simion/downstream_fields_worker.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/field_audit.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/ip_compiler.py",
@@ -31872,6 +31906,7 @@
         "src/msplatform/analysis/mr_field_audit.py",
         "src/msplatform/analysis/paired_accelerator_pulse.py",
         "src/msplatform/analysis/recorded_joint_trial.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/cad_execution.py",
         "src/msplatform/applications/model_execution.py",
         "src/msplatform/applications/operations.py",
@@ -31887,7 +31922,6 @@
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
         "src/msplatform/backends/simion/field_audit.py",
         "src/msplatform/backends/simion/field_evidence.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/generic_scalar_binding.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
@@ -32846,12 +32880,12 @@
         "src/msplatform/adapters/comsol/model_execution.py",
         "src/msplatform/adapters/comsol/wehnelt_model.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/applications/assembly_fields.py",
         "src/msplatform/applications/model_execution.py",
         "src/msplatform/applications/operations.py",
         "src/msplatform/backends/simion/carrier_rf_pulse_scalar_binding.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
         "src/msplatform/backends/simion/ip_mr_collision_lineage.py",
         "src/msplatform/backends/simion/ip_mr_field_execution.py",

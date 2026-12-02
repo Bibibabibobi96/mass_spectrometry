@@ -15,7 +15,7 @@ from tests.contracts.test_simion_model_execution import model_plan
 from tests.contracts.test_simion_prepared_model import model_inputs
 from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.backends.simion.field_closure import downstream_identity
-from msplatform.backends.simion.field_execution import plan_fields_execution
+from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
 from msplatform.adapters.simion.resources import native_resource_path
@@ -56,7 +56,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
     def test_declared_downstream_resources_cover_real_literal_loads_without_lua(self):
         """Keep declaration coverage on CI where the plain Lua test is skipped."""
         import re
-        from msplatform.backends.simion.field_execution import FIELD_RESOURCES
+        from msplatform.adapters.simion.assembly_fields import FIELD_RESOURCES
         pending=list(DOWNSTREAM_RESOURCES)
         seen=set()
         while pending:
@@ -76,7 +76,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
         This is not a replacement/inert builder: its real loadfile/dofile and
         physical projection validation execute. No SIMION/PA API is executed.
         """
-        from msplatform.backends.simion.field_execution import FIELD_RESOURCES
+        from msplatform.adapters.simion.assembly_fields import FIELD_RESOURCES
         from msplatform.backends.simion.source import lua_value
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

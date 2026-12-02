@@ -210,7 +210,7 @@ class SplitTofSimionTests(unittest.TestCase):
             require_supported_split_interfaces(triple_result.frontend_geometry, design)
             self.assertTrue(native_priority_occupancy_probes(triple_result.frontend_geometry, design))
             self.assertEqual(len(interface_field_probes(triple_result.frontend_geometry, tof.resolved_design)), 2)
-            from msplatform.backends.simion.field_execution import plan_fields_execution
+            from msplatform.adapters.simion.assembly_fields import plan_fields_execution
             field_plan = plan_fields_execution(triple_model, numerics={"frontend_domains": {"parent": {
                 "refine_convergence_v": {"carrier_off": .1, "rf_reference": .1, "pulse_delta": .1}}},
                 "rf_reference_voltage_v": 100., "downstream_convergence_v": {"flight_tube": .1, "reflectron": .1, "detector": .1}})

@@ -220,17 +220,84 @@ function Get-ManagedSolverProcessSample {
       }
     }
   }
+  # A retained identity may have entered through an earlier unbound PPID row.
+  # Remove it only when this observation proves a live older foreign ancestor.
+  # CIM parent rows must name this exact child birth; the native snapshot binds
+  # only identities already born when its parent table was captured.
+  $relevant=[Collections.Generic.HashSet[int]]::new()
+  foreach($processId in $known){$null=$relevant.Add($processId)}
+  $rawParents=@{}
+  if($null-eq$ProcessSnapshot.parent_snapshot){
+    foreach($entry in $ProcessSnapshot.cim_processes){$rawParents[[int]$entry.ProcessId]=[int]$entry.ParentProcessId}
+  }else{
+    foreach($childId in $ProcessSnapshot.parent_snapshot.parents.Keys){$rawParents[[int]$childId]=[int]$ProcessSnapshot.parent_snapshot.parents[$childId]}
+  }
+  $changed=$true
+  while($changed){
+    $changed=$false
+    foreach($childId in @($relevant)){
+      if($RootProcessIds-contains[int]$childId){continue}
+      if($rawParents.ContainsKey([int]$childId)-and$relevant.Add([int]$rawParents[[int]$childId])){$changed=$true}
+    }
+  }
+  $provenParents=@{}
+  if($null-eq$ProcessSnapshot.parent_snapshot){
+    foreach($entry in $ProcessSnapshot.cim_processes){
+      $childId=[int]$entry.ProcessId
+      if(-not$relevant.Contains($childId)){continue}
+      $birth=& $readStarted $childId
+      if($null-ne$birth-and$entry.PSObject.Properties.Name-contains'CreationDate'-and$null-ne$entry.CreationDate){
+        $cimBirth=[int64]$entry.CreationDate.ToUniversalTime().Ticks
+        if([math]::Abs([int64]$birth-$cimBirth)-lt10){$provenParents[$childId]=[int]$entry.ParentProcessId}
+      }
+    }
+  }else{
+    foreach($childId in $ProcessSnapshot.parent_snapshot.parents.Keys){
+      if(-not$relevant.Contains([int]$childId)){continue}
+      $birth=& $readStarted ([int]$childId)
+      if($null-ne$birth-and[int64]$birth-le[int64]$ProcessSnapshot.parent_snapshot.started_at_utc_ticks){
+        $provenParents[[int]$childId]=[int]$ProcessSnapshot.parent_snapshot.parents[$childId]
+      }
+    }
+  }
+  $foreign=[Collections.Generic.HashSet[int]]::new()
+  if($allRootBirthsKnown){
+    foreach($processId in $relevant){
+      if($RootProcessIds-contains[int]$processId){continue}
+      $birth=& $readStarted ([int]$processId)
+      if($null-ne$birth-and[int64]$birth-lt[int64]$earliestRootBirth-and-not$staleProcessIds.Contains([int]$processId)){
+        $null=$foreign.Add([int]$processId)
+      }
+    }
+    $changed=$true
+    while($changed){
+      $changed=$false
+      foreach($childId in $provenParents.Keys){
+        $parentId=[int]$provenParents[$childId]
+        if($RootProcessIds-contains[int]$childId){continue}
+        if(-not$foreign.Contains($parentId)-or$staleProcessIds.Contains($parentId)-or$staleProcessIds.Contains([int]$childId)){continue}
+        $parentBorn=& $readStarted $parentId;$childBorn=& $readStarted ([int]$childId)
+        if($null-ne$parentBorn-and$null-ne$childBorn-and[int64]$parentBorn-le[int64]$childBorn){
+          if($foreign.Add([int]$childId)){$changed=$true}
+        }
+      }
+    }
+    foreach($processId in $foreign){
+      $null=$known.Remove($processId)
+      $null=$unknownAncestryProcessIds.Remove($processId)
+    }
+  }
   $changed=$true
   while($changed){
     $changed=$false
     foreach($childId in @($parentByChild.Keys)){
       $parentId=[int]$parentByChild[$childId]
-      if($beforeAllRoots.Contains([int]$childId)){continue}
+      if($beforeAllRoots.Contains([int]$childId)-or$foreign.Contains([int]$childId)){continue}
       if(-not$known.Contains($parentId)){
         # A retained child remains possible if its old intermediate PID was
         # reused; the new process cannot prove or disprove the old edge.
-        if($staleProcessIds.Contains($parentId) -and $known.Contains([int]$childId) -and
-           $TrackedProcessIds-contains[int]$childId -and $RootProcessIds-notcontains[int]$childId){
+        if($known.Contains([int]$childId) -and $TrackedProcessIds-contains[int]$childId -and
+           $RootProcessIds-notcontains[int]$childId){
           $null=$unknownAncestryProcessIds.Add([int]$childId)
         }
         continue

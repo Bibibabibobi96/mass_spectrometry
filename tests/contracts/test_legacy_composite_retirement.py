@@ -35,7 +35,7 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
 
     def test_public_execution_rejects_before_owner_and_pure_history_is_readable(self):
         # Import before stubbing model validation so module-level bindings stay real.
-        import msplatform.backends.simion.field_execution  # noqa: F401
+        import msplatform.adapters.simion.assembly_fields  # noqa: F401
         import msplatform.backends.simion.tracing_execution  # noqa: F401
         _, _, old = load_legacy_geometry()
         with self.assertRaisesRegex(ValueError, 'unknown example'):

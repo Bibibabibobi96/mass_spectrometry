@@ -235,7 +235,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
         verify_record('mirror OA surface validator', dict(surface_validator_record))
     elif surface_validator_record is not None:
         raise ValueError("unexpected static surface validator record")
-    from .field_execution import _copy_records
+    from msplatform.adapters.simion.assembly_fields import _copy_records
     _require_materializer(materialize_geometry, materializer_record)
     graph = plan_rf_fields(source.model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
     if (tuple(graph['expected_operation_ids']) != session.expected_operation_ids
@@ -542,7 +542,7 @@ def require_static_world_reuse(reference: Mapping, *, identity: Mapping,
 def _execute_static_world_fields_inner(session, *, source, numerics, limits, materialize_geometry,
                                  materializer_record, allow_asynchronous_io, reuse_fields_reference, surface_validator_record):
     """Produce or reuse one workpoint-bound standalone PA within the existing owner."""
-    from .field_execution import _copy_records
+    from msplatform.adapters.simion.assembly_fields import _copy_records
     _require_materializer(materialize_geometry, materializer_record)
     graph = plan_rf_fields(source.model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
     if (tuple(graph['expected_operation_ids']) != session.expected_operation_ids

@@ -2556,7 +2556,10 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert oa_model.document['field_status']=='not_solved' and oa_model.document['source_status']=='not_requested'
     assert set(oa_model.document['drive']['groups'])=={'two','three'} and 'downstream_geometry' not in oa_model.document
     assert not oa_model.document['geometry']['downstream_specs']
-    from msplatform.backends.simion.field_execution import plan_fields_execution
+    from msplatform.adapters.simion.assembly_fields import plan_fields_execution
+    from msplatform.applications.assembly_fields import execute_fields
+    assert callable(execute_fields)
+    assert importlib.util.find_spec('msplatform.backends.simion.field_execution') is None
     oa_field_graph=plan_fields_execution(oa_model,numerics=dict(refine_policy='vendor_default'))
     assert oa_field_graph['expected_operation_ids']==['materialize_geometry','refine_two','refine_three','audit_fields']
     assert plan_fields_execution(oa_model,numerics=dict(refine_policy='vendor_default'),reuse_fields_reference={})['expected_operation_ids']==['audit_fields']
@@ -2599,13 +2602,13 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     else:
         raise AssertionError('installed RF model accepted a missing required surface witness')
 
-    from msplatform.backends.simion.field_execution import plan_fields_execution
+    from msplatform.adapters.simion.assembly_fields import plan_fields_execution
     rf_field_plan = plan_fields_execution(rf_model, numerics=dict(refine_policy='vendor_default'))
     assert rf_field_plan['expected_operation_ids'] == ['materialize_geometry','refine_multipole','audit_fields']
     rf_field_query = query_capabilities(dict(schema_version=1, operation='solve_fields', arguments=dict(
         model=rf_model, numerics=dict(refine_policy='vendor_default'))))
     assert rf_field_query['contract_status'] == 'accepted' and rf_field_query['native_qualification'] == 'not_granted'
-    assert rf_field_query['validator'] == 'msplatform.backends.simion.field_execution.plan_fields_execution'
+    assert rf_field_query['validator'] == 'msplatform.adapters.simion.assembly_fields.plan_fields_execution'
     assert plan_fields_execution(rf_model, numerics=dict(refine_policy='explicit_convergence',
         convergence_v={'multipole':.001}), reuse_fields_reference={})['expected_operation_ids'] == ['audit_fields']
     from msplatform.adapters.simion.resources import native_resource_path

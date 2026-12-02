@@ -13,7 +13,7 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.recipes import load_recipe, validate_recipe
 from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.backends.simion.model import compile_prepared_model
-from msplatform.backends.simion.field_execution import plan_fields_execution
+from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.particle_release.dotnet_gaussian_box_ion11 import generate_particle_source
 
 

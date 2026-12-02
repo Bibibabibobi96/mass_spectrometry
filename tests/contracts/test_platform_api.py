@@ -519,7 +519,7 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual((release.to_dict(), propagation, observations, numerics), before)
 
     def test_example_field_numerics_expand_one_geometry_grid_without_mutation(self):
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         from msplatform.backends.simion.model import compile_prepared_model
 
         case, _, _, compiled = compile_example()
@@ -706,7 +706,7 @@ class PlatformApiTests(unittest.TestCase):
     def test_field_action_binds_real_model_graph_budget_and_explicit_reuse(self):
         from types import SimpleNamespace
         from msplatform.backends.simion.model import compile_prepared_model
-        from msplatform.backends.simion.field_execution import execute_fields
+        from msplatform.applications.assembly_fields import execute_fields
         from msplatform.io.manifest_records import file_record, verify_record
 
         case, _, _, compiled = split_example()

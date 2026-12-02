@@ -18,7 +18,8 @@ from unittest.mock import patch
 from tests.contracts.test_simion_field_worker import INERT_WORKER
 from tests.contracts.test_simion_fields_execution import inert_downstream_source
 from msplatform import examples as example_api
-from msplatform.backends.simion.field_execution import execute_fields, plan_fields_execution
+from msplatform.applications.assembly_fields import execute_fields
+from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.backends.simion.field_closure import load_field_model, load_reflectron_response_records
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution import owner

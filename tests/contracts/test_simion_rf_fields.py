@@ -14,7 +14,8 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs, clock_reference, assets_at
 from tests.contracts.test_simion_model_execution import _InertModelSession, _inert_small_materialization
-from msplatform.backends.simion import model as model_api, rf_field_execution as rf, field_execution, field_closure
+from msplatform.backends.simion import model as model_api, rf_field_execution as rf, field_closure
+from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
 from msplatform.io.manifest_records import file_record
@@ -22,6 +23,7 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.backends.simion.source import lua_value
 from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_simion_prepared_model import LUA
+from msplatform.applications import assembly_fields as field_actions
 
 
 def publish_terminal_state(run_root, summary, manifest):
@@ -121,7 +123,7 @@ def session_for(root,source,numerics,reuse=None):
 
 
 def execute(session,source,numerics,reuse=None):
-    return field_execution.execute_fields(session,model_reference=source.artifact.reference,numerics=numerics,
+    return field_actions.execute_fields(session,model_reference=source.artifact.reference,numerics=numerics,
         limits=dict(reserved_run_payload_bytes=1),materialize_geometry=_inert_small_materialization,
         materializer_record=file_record(Path(_inert_small_materialization.__code__.co_filename),'required_evidence'),
         allow_asynchronous_io=False,reuse_fields_reference=reuse)
@@ -252,7 +254,7 @@ class RfFieldTests(unittest.TestCase):
         arguments=dict(model=model,numerics=dict(refine_policy='vendor_default'))
         result=capabilities(dict(schema_version=1,operation='solve_fields',arguments=arguments))
         self.assertEqual(result['contract_status'],'accepted')
-        self.assertEqual(result['validator'],'msplatform.backends.simion.field_execution.plan_fields_execution')
+        self.assertEqual(result['validator'],'msplatform.adapters.simion.assembly_fields.plan_fields_execution')
         self.assertEqual(result['native_qualification'],'not_granted')
         arguments['numerics']={}
         self.assertEqual(capabilities(dict(schema_version=1,operation='solve_fields',arguments=arguments))['contract_status'],'rejected')
@@ -359,7 +361,7 @@ class RfFieldTests(unittest.TestCase):
             self.assertEqual(call['source_references'],[dict(manifest_record=source.artifact.reference['manifest']),
                 dict(manifest_record=selected_reference['manifest']),dict(manifest_record=producer_reference['manifest'])])
             self.assertEqual(call['expected_operation_ids'],('audit_fields',))
-            self.assertIs(call['action'].func,field_execution.execute_fields)
+            self.assertIs(call['action'].func,field_actions.execute_fields)
             self.assertEqual(call['action'].keywords['reuse_fields_reference'],selected_reference)
 
     @unittest.skipUnless(os.name=='nt' and shutil.which('pwsh'),'Windows process owner required')

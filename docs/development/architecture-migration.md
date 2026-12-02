@@ -444,6 +444,24 @@ IP 同结果、缺件、篡改、未登记、冲突和历史保留共 34 项（�
 
 2026-12-02 独立评审要求先退役仍运行的 OA Candidate 聚合、分离装配求场和推进 IP 规范边界，再用干净检出的目标版本定向复验原红项与选测。首次 Repository 仅用于问题定位；最终范围等待生产路径和红项收敛后冻结。OA 当前进一步实施独立 COMSOL 已存模型产物、SIMION 同母群受管求值与 saved-MPH CAD 接线。最新阶段没有再次启动 Repository。
 
+RF/IP `5f712e21cdc8ab2e8b5bd0a7d8ac788ec4d74a4e` 已普通推送，本地、tracking 和 `ls-remote` 一致。相同 SHA 独立检出在 `C:/Users/Liao/msd6/5f712e21`，tree `16cb855a60f350d4f6ad4f3180ed8506e84919e9`。`run-d-red-methods.ps1` 启动四个原配对场失败相关方法，先验证 `D:/msplatform-d-validation/targeted-red-python311/Scripts/python.exe -I` 只从此检出导入项目，无 editable 安装；独立上下文、进程命令与 stdout 在 `5f712e21-targeted-red-paired`。前两方法通过，后续见下方进程观察记录。整仓等待上述退役和定向复验。
+
+在同一干净检出用两条显式 RF 改动路径执行 `verify.ps1 -Scope Changed -PlanOnly -PlanPath .../5f712e21-rf-selected-plan.json -ChangedPath ...`。实际 `rf_multipole_domain_tests` 只选采样与现有求场两个模块，`static_field_comparison_tests` 选共享静态比较消费者。保守变更规则仍选其他 RF/装配阶段，本次仅生成计划。不得把选测计划或旧混合 Repository 当成通过。
+
+### SIMION 装配求场生产分工
+
+现有公共 `backends.simion.solve_fields` 的实际生产调用切到 `applications.assembly_fields`。该层准入 canonical model 和复用引用、持有源保护、管理已掌握的 lineage 并发布 `field_bundle`。`adapters.simion.assembly_fields` 只投影厂商操作与已准入复制的回执；同一 `adapters.simion.field_worker` 执行实际 rebias、workbench、既有命令与 marker。已删除 `backends/simion/field_execution.py`，无活动转发。能力查询、追踪预检与安装探针使用同一真实 planner。源保护覆盖实际 planner 与执行器来源字节，并登记到原子动作。现有 `backends` 中仍有具体 model、source guard、下游、RF 和补偿读手，保留用途见具名依赖。
+
+原 57 条审计诊断提示首切仍把 canonical 读写放在 adapter。已移到真实应用层，后续窄边由准确的调用函数/资源定义约束。12 项聚焦软件方法通过（8.434 s），6 个实际 owner 的依赖检查通过，3 条无关边明确拒绝；真实图方法 0.186 s 通过。原 native 计划、复制、rebias 与 workbench 运算 AST 对账未变。对同一物理字段/缓存引用的完整 Store 冷读复用验证在独立检出排程，原方法 456.465 s，仅使用惰性子过程及实际发布。
+
+独立 field 特定候选为 `4ad5fba6f1ab2592b2a8971970759d7cd56660c1`，tree `c8aae51f7e173a42274c388c6eead4f653ec9d56`，本地临时 detached 检出。`run-d-red-methods.ps1` 对三个真实方向/图方法通过（17.056 s）。同一树的 Changed `-PlanOnly` 选中现行求场动作、计划、worker、补偿与安装检查，并继续对未知装配范围保守选取。
+
+`5f712e21` 配对组第三方法在实际 `process_owner.ps1` 中等待进程采样。原处理进程的已绑定创建时刻为 `639318122747039535` ticks，系统查询已无此实例，外层仍列一项 Chrome 活动进程。其父 Chrome 创建于 `639318102133778960` ticks，早于本次绑定 root。实际创建身份及进程树复核后，仅结束了本轮的 unittest Python 及该轮 supervisor，浏览器及父进程在取消后以相同出生身份继续运行。原夹具、运行目录及观测保留。`5f712e21-targeted-red-paired/cancel-owned-diagnostic.json` 记录受控取消范围，外层用时 1204.881 s，exit −1，两项观察到 PASS，第三项中断，第四项尚未执行。首次误收轮询未保留，现有快照可证明该实例被继续错误保留。
+
+进程采样修复位于 `execution/resources/resource_process_support.ps1`。用现场快照分别调用旧/现实现，旧判定 `[63196]` 且失败，现实现确定受管集合为空。外来排除绑定实际子进程创建身份和早于全部绑定根的可证父系，逐级只沿已认证边传播。实际活根、真实孤儿以及缺失、重用或未能确认的父进程仍保留保护。`paired-foreign-lineage/implementation-evidence.json` 记录六个进程族方法（7.905 s）、三个真实托管 worker 回执方法（15.231 s）及两个实 OS 资源保护方法（18.835 s）均通过，使用独立 host SQLite。无主动缩短现有超时、无商业许可证调用。
+
+以独立冻结快照 `86ae3b1b56f419ceabb0c9823b73ce290e0165a3`（tree `44e5dadd19e40f0073fffa50c18742c0e04b2ef1`）串行复验两个未完成的配对方法和装配场公开 Store 冷启动／显式发布复用。`run-d-red-methods.ps1` 的确切命令和 `-I` 实际解释器绑定见外部 `86ae3b1b-targeted-red-paired-and-assembly/deployment.json`。已完成采样进入 Store、失败 prepared 模型恢复并新运行，及装配场 action 共 3/3 PASS，0 skip（unittest 580.525 s，外层 584.953 s）。装配场冷启动 8 个实际受管操作，包括 9 个 frontend 与 24 个 downstream 惰性子进程；分别显式复用当前和旧版已发表场时，各完成 8 个操作且两类求场子进程均为 0。两个已有 PASS 的原配对方法没有重跑。本组含真实 Store、受保护子进程、独立 host SQLite 及完整场清单，受控求场叶用惰性过程。最终 Repository 尚未启动。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

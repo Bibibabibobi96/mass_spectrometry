@@ -207,4 +207,74 @@ $reused=Get-ManagedSolverProcessSample -RootProcessIds @(100) -RootProcessStarte
         self.assertEqual(facts['empty_births']['200'],facts['child_ticks'])
 
 
+    def test_retained_foreign_parent_requires_exact_child_identity_and_preserves_owned_roots(self):
+        script = r"""
+function Test-HostResourceConsoleProcess {param($ImagePath) return $false}
+function Get-HostResourceNativeProcessCreationTicks {param($ProcessId) return $null}
+. $args[0]
+$tokens=$null;$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($args[1],[ref]$tokens,[ref]$errors)
+$lookup=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Get-HostResourceSnapshotParent'},$true)
+Invoke-Expression $lookup.Extent.Text
+function row($id,$ticks){[pscustomobject]@{Id=$id;StartTime=[datetime]::new([long]$ticks,[DateTimeKind]::Utc);Path='inert.exe';WorkingSet64=10;PrivateMemorySize64=10;TotalProcessorTime=[timespan]::Zero}}
+$rt=[long]639318122747039535;$ct=[long]639318122977316615;$pt=[long]639318102133778960
+$facts=@()
+foreach($fallback in @($false,$true)){
+ foreach($mode in @('foreign','unproven_descendant','child_mismatch','missing_parent','reused_parent','unknown_parent','live_root','true_orphan')){
+  $rows=@((row 63196 $ct),(row 35144 $pt),(row 64000 ($ct+1000)))
+  $entries=@([pscustomobject]@{ProcessId=63196;ParentProcessId=35144;CreationDate=[datetime]::new($ct,[DateTimeKind]::Utc)},[pscustomobject]@{ProcessId=35144;ParentProcessId=9;CreationDate=[datetime]::new($pt,[DateTimeKind]::Utc)},[pscustomobject]@{ProcessId=64000;ParentProcessId=63196;CreationDate=[datetime]::new(($ct+1000),[DateTimeKind]::Utc)})
+  $births=@{'63120'=$rt;'63196'=$ct;'64000'=($ct+1000)};$tracked=@(63120,63196,64000)
+  if($mode-eq'unproven_descendant'){$entries[2].CreationDate=[datetime]::new(($ct+5000),[DateTimeKind]::Utc)}
+  if($mode-eq'child_mismatch'){$entries[0].CreationDate=[datetime]::new(($ct+1000),[DateTimeKind]::Utc)}
+  if($mode-eq'missing_parent'){$rows=@($rows[0],$rows[2])}
+  if($mode-eq'reused_parent'){$births['35144']=$pt-1000;$tracked+=35144}
+  if($mode-eq'unknown_parent'){$rows[1].PSObject.Properties.Remove('StartTime');$rows[1]|Add-Member ScriptProperty StartTime {throw 'CONTROLLED_UNKNOWN'}}
+  if($mode-eq'live_root'){
+   $rows+=row 63120 $rt
+   $entries[0].ParentProcessId=63120
+   $entries+=[pscustomobject]@{ProcessId=63120;ParentProcessId=35144;CreationDate=[datetime]::new($rt,[DateTimeKind]::Utc)}
+  }
+  if($mode-eq'true_orphan'){$entries[0].ParentProcessId=63120}
+  $ps=$null
+  if($fallback){
+   $parents=[Collections.Generic.Dictionary[int,int]]::new();foreach($entry in $entries){$parents.Add([int]$entry.ProcessId,[int]$entry.ParentProcessId)}
+   $cutoff=$ct+10000
+   if($mode-eq'child_mismatch'){$cutoff=$ct-1}
+   # Parent table before the last child birth cannot prove that edge.
+   if($mode-eq'unproven_descendant'){$cutoff=$ct+500}
+   $ps=[pscustomobject]@{parents=$parents;complete=$true;started_at_utc_ticks=$cutoff}
+  }
+  $snapshot=[pscustomobject]@{processes=$rows;cim_processes=$entries;parent_snapshot=$ps}
+  $sample=Get-ManagedSolverProcessSample -RootProcessIds @(63120) -RootProcessStartedAtUtcTicks @{'63120'=$rt} -TrackedProcessIds $tracked -TrackedProcessStartedAtUtcTicks $births -ProcessSnapshot $snapshot
+  $facts+=@{fallback=$fallback;mode=$mode;active=@($sample.active_process_ids);complete=$sample.ancestry_complete;unknown=@($sample.unknown_ancestry_process_ids)}
+ }
+}
+ConvertTo-Json -InputObject @($facts) -Depth 6 -Compress
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'foreign-parent.ps1';path.write_text(script,encoding='utf-8')
+            result=subprocess.run([shutil.which('pwsh'),'-NoLogo','-NoProfile','-File',str(path),
+                str(resource_path('resource_process_support.ps1')),str(resource_path('host_execution_lease.ps1'))],
+                capture_output=True,timeout=30,cwd=directory)
+        self.assertEqual(result.returncode,0,result.stderr.decode('utf-8','replace'))
+        for facts in json.loads(result.stdout.decode('utf-8-sig')):
+            with self.subTest(fallback=facts['fallback'],mode=facts['mode']):
+                if facts['mode']=='foreign':
+                    self.assertEqual(facts['active'],[],facts)
+                    self.assertTrue(facts['complete'],facts)
+                elif facts['mode']=='unproven_descendant':
+                    self.assertEqual(facts['active'],[64000],facts)
+                    self.assertFalse(facts['complete'],facts)
+                elif facts['mode']=='live_root':
+                    self.assertEqual(facts['active'],[63120,63196,64000],facts)
+                    self.assertTrue(facts['complete'],facts)
+                elif facts['mode']=='true_orphan':
+                    self.assertEqual(facts['active'],[63196,64000],facts)
+                    self.assertTrue(facts['complete'],facts)
+                else:
+                    self.assertEqual(facts['active'],[63196,64000],facts)
+                    self.assertFalse(facts['complete'],facts)
+                    self.assertIn(63196,facts['unknown'],facts)
+
+
 if __name__=='__main__':unittest.main()

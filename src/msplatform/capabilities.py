@@ -148,7 +148,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         validator, scope = compile_prepared_model, "pure_drive_physics_binding_not_native_preparation"
         result["execution_prerequisites"] = ["published_geometry", "verified_clock_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "solve_fields":
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
         validator, scope = plan_fields_execution, "actual_field_operation_plan_not_solved"
         result["execution_prerequisites"] = ["published_prepared_model", "verified_payload_records", "execution_owner_and_stage_policy", "explicit_SIMION"]
     elif operation == "trace_reference":

@@ -174,7 +174,7 @@ class DynamicWorldTests(unittest.TestCase):
                 compile_prepared_model(
                     geometry, obj.components_resolved, drive=bad, physics=RF_PHYSICS
                 )
-        from msplatform.backends.simion.field_execution import plan_fields_execution
+        from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 
         with self.assertRaisesRegex(ValueError, "separately admitted scalar basis"):
             plan_fields_execution(model, numerics={"refine_policy": "vendor_default"})

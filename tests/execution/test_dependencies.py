@@ -411,11 +411,13 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
     def test_current_field_and_tracing_owners_form_a_dag(self) -> None:
         """Include deferred and relative imports among actual current owners."""
         import importlib.util
-        names = ('field_identity', 'field_bank', 'field_execution', 'native_plans',
+        names = ('field_identity', 'field_bank', 'native_plans',
                  'tracing_units', 'tracing_execution', 'tracing_collection', 'particle_data')
         paths = {'msplatform.backends.simion.' + name:
                  REPO_ROOT / 'src/msplatform/backends/simion' / (name + '.py') for name in names}
         paths['msplatform.results.particle_data'] = REPO_ROOT / 'src/msplatform/results/particle_data.py'
+        paths['msplatform.adapters.simion.assembly_fields'] = REPO_ROOT / 'src/msplatform/adapters/simion/assembly_fields.py'
+        paths['msplatform.applications.assembly_fields'] = REPO_ROOT / 'src/msplatform/applications/assembly_fields.py'
         graph = {}
         for name, source in paths.items():
             graph[name] = set()
