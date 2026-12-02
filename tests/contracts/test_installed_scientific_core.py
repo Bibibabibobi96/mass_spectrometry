@@ -1295,6 +1295,8 @@ for retired_module in (
     "msplatform.components.ion_processor.cooled_field_design",
     "msplatform.backends.simion.cooled_frontend_geometry",
     "msplatform.backends.simion.ip_frontend_geometry",
+    "msplatform.backends.simion.rf_finite_geometry",
+    "msplatform.analysis.vector_field_samples",
 ):
     assert installed_find_spec(retired_module) is None, retired_module
 from msplatform.backends.simion import tracing_program as installed_tracing_program
@@ -1308,6 +1310,7 @@ for simion_owner_name in (
     'native_surface_state', 'standalone_pa_composition', 'ion_table',
     'gem_primitives', 'gem_domain', 'rf_electrode_mapping',
     'tof_electrode_mapping', 'native_completion',
+    'rf_geometry', 'numerics',
 ):
     assert importlib.util.find_spec('msplatform.backends.simion.' + simion_owner_name) is None
     simion_spec = importlib.util.find_spec('msplatform.adapters.simion.' + simion_owner_name)
@@ -5474,16 +5477,20 @@ print('INSTALLED_MR_L0_DOMAIN_WORKFLOW=PASS')
 # Software-only PA API fixture; production compiler/resource own serialization/routing.
 import msplatform.backends.comsol.static_field_binding as scalar_compiler
 import msplatform.adapters.simion.resources as scalar_resources
+from msplatform.adapters.simion import scalar_binding_transport as scalar_wire
 scalar_fixture=fixture['scalar_adapter']
 scalar_purelib=pathlib.Path(sysconfig.get_paths()['purelib']).resolve()
 scalar_module_path=pathlib.Path(scalar_compiler.__file__).resolve()
+scalar_wire_path=pathlib.Path(scalar_wire.__file__).resolve()
 scalar_resources_module_path=pathlib.Path(scalar_resources.__file__).resolve()
 scalar_resource_path=scalar_resources.native_resource_path('scalar_field_adapter.lua').resolve()
 assert scalar_module_path==scalar_purelib/'msplatform/backends/comsol/static_field_binding.py'
+assert scalar_wire_path==scalar_purelib/'msplatform/adapters/simion/scalar_binding_transport.py'
 assert scalar_resources_module_path==scalar_purelib/'msplatform/adapters/simion/resources.py'
 assert scalar_resource_path==scalar_purelib/'msplatform/adapters/simion/resources/scalar_field_adapter.lua'
 assert not (scalar_purelib/'msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua').exists()
 for scalar_relative,scalar_path in (('backends/comsol/static_field_binding.py',scalar_module_path),
+                                    ('adapters/simion/scalar_binding_transport.py',scalar_wire_path),
                                     ('adapters/simion/resources.py',scalar_resources_module_path),
                                     ('adapters/simion/resources/scalar_field_adapter.lua',scalar_resource_path)):
     scalar_content=scalar_path.read_bytes()
@@ -5511,8 +5518,8 @@ scalar_samples=scalar_directory/'samples.csv'
 scalar_samples.write_text('name,x_mm,y_mm,z_mm\nfirst_min,.5,.25,1\nfirst_max,1,.5,2\noverlap,.875,.4375,1.75\nsecond_max,1.5,.75,3\noutside,1.8,.8,3.2\nplain,.875,.4375,1.75\n',encoding='utf-8')
 scalar_request=scalar_directory/'ordered.lua'
 scalar_plain_request=scalar_directory/'plain.lua'
-scalar_request.write_text(scalar_compiler.compile_sampling_request(scalar_ordered,scalar_reversed,scalar_samples,scalar_directory/'ordered.csv'),encoding='utf-8')
-scalar_plain_request.write_text(scalar_compiler.compile_sampling_request(scalar_base,scalar_ordered,scalar_samples,scalar_directory/'plain.csv'),encoding='utf-8')
+scalar_request.write_text(scalar_wire.compile_sampling_request(scalar_ordered,scalar_reversed,scalar_samples,scalar_directory/'ordered.csv'),encoding='utf-8')
+scalar_plain_request.write_text(scalar_wire.compile_sampling_request(scalar_base,scalar_ordered,scalar_samples,scalar_directory/'plain.csv'),encoding='utf-8')
 scalar_lua_source=scalar_directory/'fixture.lua'
 scalar_lua_source.write_text("\nlocal unknown=false;local calls={base=0,first=0,second=0};local assets={}\nlocal specs={base={12,12,12,1,1,1},first={9,9,9,.25,.125,.5},second={17,9,17,.125,.25,.25}}\nfor name,s in pairs(specs) do\n local pa={name=name,symmetry='3dplanar',nx=s[1],ny=s[2],nz=s[3],dx_mm=s[4],dy_mm=s[5],dz_mm=s[6]}\n function pa:potential() return 2 end\n function pa:save() error('PA save forbidden') end\n local mask={symmetry=pa.symmetry,nx=pa.nx,ny=pa.ny,nz=pa.nz,dx_mm=pa.dx_mm,dy_mm=pa.dy_mm,dz_mm=pa.dz_mm}\n function mask:potential() return (name=='first' and unknown) and 0 or 1 end\n assets[name..' V.pa']=pa;assets[name..' mask.pa']=mask\nend\nsimion={early_access=function() end,pas={},experimental={}}\nfunction simion.pas:open(path) return assert(assets[path],'transported PA path differs') end\nfunction simion.experimental.field_array(t)\n assert(t.type=='V' and t.antimirror=='')\n return {efield=function(x,y,z)\n  calls[t.V.name]=calls[t.V.name]+1\n  -- Different origins/pitches survive transport; FA receives physical local mm.\n  if t.V.name=='base' then assert(x>=4 and y>=4 and z>=4);return 1,2,3\n  elseif t.V.name=='first' then assert(x>=.5 and x<=1 and y>=.25 and y<=.5 and z>=1 and z<=2);return 11,12,13\n  else assert(x>=.875 and x<=1.625 and y>=.625 and y<=1 and z>=2 and z<=3.5);return 21,22,23 end\n end}\nend\nfunction simion.experimental.make_efield_adjust() error('legacy gradient conversion used') end\nlocal scalar_request=assert(loadfile(arg[1]))()\nlocal scalar_plain_request=assert(loadfile(arg[2]))()\nassert(scalar_request.schema_version==1 and scalar_plain_request.schema_version==1)\nassert(scalar_request.adapter==scalar_plain_request.adapter)\nassert(#scalar_request.samples==6 and #scalar_plain_request.samples==6)\nlocal apply=assert(loadfile(scalar_request.adapter))()\nlocal ordered_binding=scalar_request.a\nlocal reversed_binding=scalar_request.b\nlocal plain_binding=scalar_plain_request.a\n\nassert(ordered_binding.refinement_windows[1].name=='first' and ordered_binding.refinement_windows[2].name=='second')\nassert(ordered_binding.refinement_windows[1].pitch_mm[2]==.125 and ordered_binding.refinement_windows[2].pitch_mm[2]==.25)\nlocal inst={scale=2,pa={dx_mm=1,dy_mm=2,dz_mm=3}}\nfunction inst:wb_to_pa_orient(x,y,z) return y,-x,z end\nfunction inst:pa_to_wb_orient(x,y,z) return -y,x,z end\nlocal function check(f,x,y,z,value)\n local gx,gy,gz=f(inst,x,y,z)\n assert(gx==-2*(value+1) and gy==4*value and gz==-6*(value+2))\n local ex,ey,ez=inst:pa_to_wb_orient(-gx/2,-gy/4,-gz/6)\n assert(ex==value and ey==value+1 and ez==value+2)\nend\ncheck(apply(plain_binding),.875,.4375,1.75,1)\nlocal field=apply(ordered_binding)\ncheck(field,.5,.25,1,11);check(field,1,.5,2,11) -- inclusive first-window corners\ncheck(field,.875,.4375,1.75,11) -- overlap goes to the first serialized window\ncheck(field,1.5,.75,3,21) -- inclusive second-window maximum with its own halo\ncheck(field,1.8,.8,3.2,1)\ncheck(apply(reversed_binding),.875,.4375,1.75,21)\nlocal beforeBase,beforeSecond=calls.base,calls.second\nunknown=true\nlocal ok,err=pcall(field,inst,.875,.4375,1.75)\nassert(not ok and tostring(err):find('V_SUPPORT_UNKNOWN',1,true))\nassert(calls.base==beforeBase and calls.second==beforeSecond,'serialized window silently fell back')\nprint('GENERATED_SCALAR_TRANSPORT_FIXTURE_PASS')\n",encoding='utf-8')
 scalar_child=subprocess.run([str(scalar_executable),str(scalar_lua_source),str(scalar_request),str(scalar_plain_request)],
@@ -5525,7 +5532,7 @@ assert not scalar_held.exists()
 scalar_resource_path.rename(scalar_held)
 try:
     try:
-        scalar_compiler.compile_sampling_request(scalar_ordered,scalar_reversed,scalar_samples,scalar_directory/'missing.csv')
+        scalar_wire.compile_sampling_request(scalar_ordered,scalar_reversed,scalar_samples,scalar_directory/'missing.csv')
     except FileNotFoundError as scalar_error:
         assert 'scalar_field_adapter.lua' in str(scalar_error)
         missing_rejected.append('scalar_field_adapter')
@@ -6642,7 +6649,8 @@ class InstalledScientificCoreTests(unittest.TestCase):
                                       bytes=len(scalar_provider_bytes),
                                       sha256=hashlib.sha256(scalar_provider_bytes).hexdigest())
         scalar_source_records = {}
-        for scalar_relative in ('backends/comsol/static_field_binding.py', 'adapters/simion/resources.py',
+        for scalar_relative in ('backends/comsol/static_field_binding.py', 'adapters/simion/scalar_binding_transport.py',
+                                'adapters/simion/resources.py',
                                 'adapters/simion/resources/scalar_field_adapter.lua'):
             scalar_source_bytes = (REPO_ROOT/'src/msplatform'/scalar_relative).read_bytes()
             scalar_source_records[scalar_relative] = dict(bytes=len(scalar_source_bytes),

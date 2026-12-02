@@ -282,11 +282,6 @@ class CandidateFixtures:
             run_root = Path(plan["run_root"])
             if fail_stage == stage_id:
                 raise RuntimeError(f"injected {stage_id} failure")
-            if stage_id == "static_inputs":
-                path = Path(stage["pending_output"])
-                seed = plan["run_instance"]["particle_source_seed"]
-                path.write_text(f"particle:{seed}\n", encoding="utf-8")
-                return {"particle_table": str(path)}
             if stage_id == "comsol_candidate":
                 import csv
                 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path

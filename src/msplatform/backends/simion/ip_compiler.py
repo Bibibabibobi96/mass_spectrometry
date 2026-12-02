@@ -14,9 +14,9 @@ from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa
 from msplatform.backends.simion.geometry import MULTIPOLE_ROTATION
 from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
-from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
-from msplatform.backends.simion.rf_geometry import render_physical_gem
+from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from msplatform.components.ion_processor.convex_geometry import contains_shape, convex_planes
 from msplatform.components.shape_query import shape_bounds
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology

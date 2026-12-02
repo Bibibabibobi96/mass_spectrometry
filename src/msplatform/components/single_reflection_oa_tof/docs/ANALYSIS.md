@@ -141,7 +141,8 @@ input bytes are unchanged; root workflow/controller closure remains separate P4 
 - `msplatform.workflows.oa_tof_design.comsol_detector_events`：COMSOL原始事件请求到规范单反射分析的适配器及CLI；结果协议4与receipt协议2保持不变。
 - `msplatform.results.historical_mass_spectrum`：五质量标定、峰形与探测落点比较。
 - `compare_field_profiles.py`：同坐标轴场比较。
-- `msplatform.analysis.vector_field_samples`：同坐标三维场分量比较及静场样本校验。
+- `msplatform.analysis.vector_comparison`：同坐标三维场分量比较及静场样本校验。
+  配对和记录诊断通过 `msplatform.compute.vector_field_samples` 发布单份带单位的比较 Parquet、指标和图。原生采样 CSV 按其来源证据保留。
 - `compare_particle_trajectories.py`：代表粒子轨迹和关键面到达时间。
 - `analyze_longitudinal_closure.py`：纵向场与逐粒子TOF差解释。
 - `analyze_accelerator_transverse_field_uniformity.py`：轴心/偏轴场均匀性诊断。

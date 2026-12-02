@@ -159,6 +159,8 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertEqual(stage[0]['command']['arguments'][2:], [
             'tests.analysis.test_static_field_comparison',
             'tests.analysis.test_static_field_consumers',
+            'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_compare_vector_field_samples',
+            'tests.contracts.test_vector_field_comparison_product',
         ])
         modules = {value.removesuffix('.py').replace('/', '.')
                    for row in selected if row['name'].startswith('machine_contracts')
@@ -166,7 +168,10 @@ class ChangedGateContractTests(unittest.TestCase):
         self.assertIn('tests.contracts.test_installed_scientific_core', modules)
         for caller in (
             'src/msplatform/workflows/rf_stationary.py',
-            'src/msplatform/analysis/vector_field_samples.py',
+            'src/msplatform/analysis/vector_comparison.py',
+            'src/msplatform/compute/vector_field_samples.py',
+            'src/msplatform/visualization/vector_field_samples.py',
+            'src/msplatform/results/vector_field_comparison.py',
         ):
             with self.subTest(caller=caller):
                 self.assertIn('static_field_comparison_tests', self.routed_stages(caller))
@@ -1427,7 +1432,8 @@ exit 0
             cases.append((('-ChangedPath', parent + name), full if name.endswith('.schema.json') else expected))
         path = 'tests/assembly/oa_mr_execute/test_oa_mr_execute.py'
         cases.append((('-ChangedPath', source, path), source_expected | {path[:-3].replace('/', '.')}))
-        retired = 'tests/execution/test_dependencies.py'
+        # This is the retired module probe, not the current dependency freezer test.
+        retired = 'tests/execution/test_native_completion.py'
         self.assertFalse((REPO_ROOT / retired).exists())
         cases.append((('-ChangedPath', source, retired), full))
         cases += [(('-Scope', 'Owner', '-Owner', 'instrument_assembly'), full),
@@ -1600,7 +1606,7 @@ $result|ConvertTo-Json -Compress
         # These newly consumed geometry/export paths previously escaped L1 routing.
         paths = [
             "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-            "src/msplatform/analysis/vector_field_samples.py",
+            "src/msplatform/analysis/vector_comparison.py",
             "src/msplatform/analysis/field_comparison.py",
             "src/msplatform/adapters/comsol/matlab/build_and_export_paired_accelerator_field.m",
             "src/msplatform/adapters/comsol/matlab/oatof_build_accelerator_geometry.m",
@@ -1622,6 +1628,17 @@ $result|ConvertTo-Json -Compress
                         "oatof_build_accelerator_geometry.m", "oatof_build_grid_geometry.m"}:
                     self.assertFalse(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
                     self.assertIn("single_reflection_oa_tof_mass_analyzer_static", selected_stages)
+                    continue
+                if path.endswith("/export_paired_accelerator_field.lua"):
+                    # Static-field production now belongs to the current Store operation;
+                    # the pulse integration owner does not consume this sampler.
+                    self.assertIn("single_reflection_oa_tof_mass_analyzer_static", selected_stages)
+                    request, _ = self.plan('-ChangedPath', path)
+                    contracts = [row for row in request['stages'] if row['name'].startswith('machine_contracts')]
+                    common = [contract_test_path(value) for row in contracts
+                              for value in row['command'].get('arguments', [])]
+                    self.assertIn('tests/contracts/test_paired_static_public_store.py', common)
+                    self.assertFalse(any(name.startswith('instrument_assembly') for name in selected_stages))
                     continue
                 self.assertIn("instrument_assembly", result.stdout)
                 self.assertTrue(any(name == "instrument_assembly" or name.startswith("instrument_assembly__tests_") for name in selected_stages), selected[1])
@@ -2168,7 +2185,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "src/msplatform/workflows/rf_design_profiles.py",
             "src/msplatform/workflows/rf_campaign_analysis.py",
             "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m",
-            "src/msplatform/backends/simion/rf_finite_geometry.py",
+            "src/msplatform/adapters/simion/rf_geometry.py",
+            "src/msplatform/adapters/simion/numerics.py",
             "src/msplatform/components/rf_multipole/family_contract.json",
             "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1.json",
         ):

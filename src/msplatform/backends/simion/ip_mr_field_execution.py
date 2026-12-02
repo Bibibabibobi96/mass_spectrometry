@@ -238,7 +238,8 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     resources={name:native_resource_path(name) for name in native_names}
     resources['native_run_path.lua']=resource_path('native_run_path.lua')
     from . import (ip_mr_field_execution, ip_mr_collision_lineage, ip_mr_collision_priority,
-                   ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state)
+                   ip_mr_scalar_binding, scalar_sample_binding, field_closure)
+    from msplatform.adapters.simion import native_surface_state
     code_guards=[]
     for module in (ip_mr_field_execution, ip_mr_collision_lineage, ip_mr_collision_priority,
                    ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state):

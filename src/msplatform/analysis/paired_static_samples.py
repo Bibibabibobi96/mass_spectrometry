@@ -1,7 +1,7 @@
 """Validate one paired static common-point sample set."""
 from pathlib import Path
 import pandas as pd
-from msplatform.analysis.vector_field_samples import _require_static_samples
+from msplatform.analysis.vector_comparison import _require_static_samples
 from msplatform.analysis.field_comparison import merge_complete_samples
 
 

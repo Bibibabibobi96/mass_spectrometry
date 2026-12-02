@@ -11,7 +11,6 @@
   "acceptance": {
     "scope": "structural_build_and_contract",
     "required_stages": [
-      "static_inputs",
       "comsol_candidate",
       "simion_candidate",
       "cad_candidate",

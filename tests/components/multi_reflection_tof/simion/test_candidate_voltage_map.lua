@@ -1,6 +1,6 @@
 -- Plain Lua regression: native-corridor runtime only; no SIMION process or PA mutation.
 local repo=assert(arg[1],'repository root required')
-local directory=repo..'/src/msplatform/backends/simion/resources/'
+local directory=repo..'/src/msplatform/adapters/simion/resources/'
 -- Exercise the production CSV writer; the fixture owns only this temporary file.
 local events_path=os.tmpname()
 -- MSVC tmpnam may return a drive-root-relative name; keep test CSVs writable.
@@ -22,8 +22,8 @@ local function test_priority() return {schema_version=1,role='mrtof_native_corri
     {role='accelerator',priority_number=3},{role='detector',priority_number=4}},
   corridor_voltage_groups={{2,7},{3,8},{4,9},{5,10},{11,12},{13,14},{16},{17}}} end
 local priority=test_priority()
-local point={scientific_event_output={csv_writer_path=repo..'/src/msplatform/backends/simion/resources/scientific_event_csv.lua',
-  reconciliation_path=repo..'/src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua',
+local point={scientific_event_output={csv_writer_path=repo..'/src/msplatform/adapters/simion/resources/scientific_event_csv.lua',
+  reconciliation_path=repo..'/src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua',
   events_path=events_path,environment_required=false},mirror_voltages_v={0,-10,20,30,50},stripe_biases_v={-4,6},
   prism_voltages_v={141.3329402510257,0}, accelerator_voltages_v={40,30,0},
   accelerator_ring_voltages_v={45,42,39,36,33,30,27,24,21,18,15,12,9,6,3}, nonaccelerator_scale=0.5,
@@ -70,7 +70,7 @@ for _,bad in ipairs({0/0,math.huge,-math.huge}) do
 end
 assert(expected.analyser[15]==0 and expected.analyser[18]==0 and expected.analyser[20]==0
   and expected.analyser[19]==nil and expected.analyser[25]==nil)
-local program_file=assert(io.open(repo..'/src/msplatform/backends/simion/resources/mrtof_candidate.lua','rb'))
+local program_file=assert(io.open(repo..'/src/msplatform/adapters/simion/resources/mrtof_candidate.lua','rb'))
 local program_text=program_file:read('*a'); program_file:close()
 local calls={}
 local function pa(index)
@@ -83,10 +83,10 @@ simion={wb={instances={
   {filename='virtual/mrtof_detector.pa#',pa=pa(4)}}}}
 function simion.workbench_program() segment={} end
 loadfile=function(path)
-  if path=='virtual/source.voltage_waveforms.lua' then return original_loadfile(repo..'/src/msplatform/backends/simion/resources/voltage_waveforms.lua') end
+  if path=='virtual/source.voltage_waveforms.lua' then return original_loadfile(repo..'/src/msplatform/adapters/simion/resources/voltage_waveforms.lua') end
   if path=='virtual/source.operating_point.lua' then return function() return point end end
   if path=='virtual/source.voltage_map.lua' then return function() return map end end
-  if path=='virtual/source.mirror_cycle_counter.lua' then return original_loadfile(repo..'/src/msplatform/backends/simion/resources/mirror_cycle_counter.lua') end
+  if path=='virtual/source.mirror_cycle_counter.lua' then return original_loadfile(repo..'/src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua') end
   if path=='virtual/source.priority.lua' then return function() return priority end end
   if path=='virtual/source.scalar_field_adapter.lua' then return function()
     return function() return function() end end

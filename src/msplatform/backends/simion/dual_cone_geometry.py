@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from msplatform.backends.simion.rf_geometry import render_grouped_rod_array_gem
+from msplatform.adapters.simion.rf_geometry import render_grouped_rod_array_gem
 
 
 def device_to_workbench_offsets(numerics: dict[str, Any]) -> tuple[float, float, float]:

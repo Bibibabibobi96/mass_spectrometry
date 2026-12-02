@@ -14,7 +14,7 @@ from .compiler import CompiledSimionGeometry
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
-from .numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 from .oa_compiler import _samples
 from .accelerator_renderer import render_accelerator_local_geometry
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
@@ -79,7 +79,7 @@ def compile_split_geometry(assembly, *, numerics):
         from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
         from .geometry import MULTIPOLE_ROTATION, _require_multipole_domain_contains
         from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
-        from .rf_geometry import render_physical_gem
+        from msplatform.adapters.simion.rf_geometry import render_physical_gem
         from msplatform.adapters.simion.gem_primitives import format_number
         name = rf[0]
         interface = plan["components"][name]

@@ -148,10 +148,10 @@ def _action(session, *, caller_record, request_record, source_records, source_ba
     validate_samples(plan,samples)
     comparison = session.result_dir/'comparison'
     products = [session.declare_file(comparison/name,'required_evidence') for name in (
-        'accelerator_vector_field_comparison.csv','accelerator_vector_field_metrics.json',
+        'accelerator_vector_field_comparison.parquet','accelerator_vector_field_metrics.json',
         'accelerator_vector_field_comparison.png')]
     session.run_process('paired_analysis',executable=session.context.python_executable,
-        arguments=['-I','-B','-m','msplatform.analysis.vector_field_samples',str(samples),
+        arguments=['-I','-B','-m','msplatform.compute.vector_field_samples',str(samples),
                    str(simion['sample_record']['path']),'--output',str(comparison)],
         role='GATE',stage='postprocess',limits=limits,
         immutable_input_records=[file_record(samples,'required_evidence'),simion['sample_record']])

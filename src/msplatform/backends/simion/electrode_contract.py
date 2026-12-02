@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from msplatform.backends.simion.rf_geometry import physical_electrode_view
+from msplatform.adapters.simion.rf_geometry import physical_electrode_view
 from msplatform.components.rf_multipole.drive import (
     scientific_multipole_drive as _component_multipole_drive,
     multipole_voltage_rows,

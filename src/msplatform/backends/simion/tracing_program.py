@@ -9,7 +9,7 @@ import re
 from typing import Any, Mapping
 
 from msplatform.contracts.rigid_transform import FramedPosition, PlaneSurface, RigidTransform, relative_transform
-from msplatform.backends.simion.rf_geometry import segmented_rod_electrode_ids
+from msplatform.adapters.simion.rf_geometry import segmented_rod_electrode_ids
 from msplatform.backends.simion.source import validate_native_particle_ids, canonical_clock_lua, lua_number as _lua_number, lua_value as _lua_value
 from msplatform.backends.simion.electrode_contract import (
     ROD_ELECTRODE_IDS,

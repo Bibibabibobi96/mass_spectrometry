@@ -15,7 +15,7 @@ from msplatform.components.rf_multipole.design_request_files import (
 )
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
-from msplatform.backends.simion.rf_finite_geometry import render_physical_gem
+from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request, multipole_catalog
 
 

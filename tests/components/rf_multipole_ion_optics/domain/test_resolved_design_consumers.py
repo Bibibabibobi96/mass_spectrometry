@@ -9,7 +9,7 @@ from pathlib import Path
 
 from msplatform.analysis.analyze_round_rod_screen import analyze
 from msplatform.workflows.rf_design_profiles import resolve_design_profile
-from msplatform.backends.simion.rf_finite_geometry import render_gem
+from msplatform.adapters.simion.rf_geometry import render_gem
 
 
 ROOT = Path(__file__).parents[4]

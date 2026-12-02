@@ -348,10 +348,10 @@ Repository, installation or other scientific acceptance.
 
 ## Generic vector-field comparison owner
 
-`msplatform.analysis.vector_field_samples` now owns static-sample validation,
-comparison and the existing comparison CLI. Paired static-field execution and
-this project's cross-solver diagnostics use that installed implementation; the
-old project module is retired. Numerical values, complete-coverage and source
+`msplatform.analysis.vector_comparison` owns static-sample validation and
+comparison. Paired static-field execution and this project's cross-solver
+diagnostics call `msplatform.compute.vector_field_samples` and publish a single
+comparison Parquet. Numerical values, complete-coverage and source
 identity checks are unchanged, and RF stationary comparison remains the distinct
 non-OA consumer. Thirty-six focused consumer/owner tests pass; final installation,
 Repository and scientific acceptance are separate open obligations.

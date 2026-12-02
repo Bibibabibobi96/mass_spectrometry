@@ -26,7 +26,7 @@ from msplatform.io.manifest_records import require_completed_terminal_publicatio
 from msplatform.execution import stage_reuse as candidate_stage_reuse
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path, verify_candidate_source_closure
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
-    freeze_pa_producer_handoffs, plan_pa_producer_handoffs, validate_artifact_capacity,
+    freeze_pa_producer_handoffs, plan_pa_producer_handoffs, validate_artifact_capacity, verify_prepared_particle_source,
 )
 from msplatform.backends.simion.simion_component_pa_plan import compile_component_pa_plan, sum_component_commitments
 
@@ -182,6 +182,7 @@ def start_candidate_run(plan_path: Path, *, initialized_config_path: Path | None
     if plan["formal_baseline_sha256_at_planning"].lower() != sha256(baseline).lower():
         raise ValueError("formal baseline changed after candidate planning; regenerate the plan")
     verify_candidate_source_closure(plan.get("execution_source_closure", {}))
+    verify_prepared_particle_source(plan)
     config_template = load_json(planning_root / "run_config.template.json")
     if plan.get("campaign_binding") != config_template.get("campaign_binding"):
         raise ValueError("candidate plan and run config campaign bindings differ")
@@ -513,35 +514,9 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
     closure = plan.get("execution_source_closure")
     if closure is not None:
         verify_candidate_source_closure(closure)
-    if stage_id == "static_inputs":
-        if closure is None:
-            raise RuntimeError("candidate source closure is required")
-        output = Path(stage["pending_output"])
-        output.parent.mkdir(parents=True, exist_ok=True)
-        from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
-        from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
-        arguments = stage["arguments"]
-        write_particle_source(
-            source_path=output,
-            particle_count=arguments["N"],
-            mass_amu=arguments["MassAmu"],
-            charge=arguments["Charge"],
-            energy_mean_ev=arguments["EnergyMeanEv"],
-            energy_std_ev=arguments["EnergyStdEv"],
-            half_width_xyz_mm=(
-                arguments["HalfWidthXmm"],
-                arguments["HalfWidthYmm"],
-                arguments["HalfWidthZmm"],
-            ),
-            center_xyz_mm=(arguments["CenterXmm"], arguments["CenterYmm"], arguments["CenterZmm"]),
-            seed=arguments["Seed"],
-            validator=validate_particle_source,
-        )
-        return {"particle_table": str(output)}
     if stage_id == "structural_acceptance":
         evidence = {item["stage_id"]: item.get("evidence", {}) for item in plan["stage_results_so_far"]}
         required = {
-            "static_inputs": ("particle_table",),
             "comsol_candidate": ("model", "sync_report", "analysis_request", "analysis_receipt"),
             "simion_candidate": (
                 "iob", "ion_n100", "stage_summary", "runtime_report",
@@ -554,7 +529,10 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
                 path = Path(evidence.get(source_stage, {}).get(key, ""))
                 if not path.is_file():
                     raise RuntimeError(f"cross-stage evidence is missing: {source_stage}.{key}")
-        comsol_ion = Path(evidence["static_inputs"]["particle_table"])
+        source_record = plan["candidate_inputs"]["candidate_particle_table"]
+        comsol_ion = Path(source_record["path"])
+        if not comsol_ion.is_file() or sha256(comsol_ion) != str(source_record["sha256"]).upper():
+            raise RuntimeError("frozen candidate particle source is missing or changed")
         simion_ion = Path(evidence["simion_candidate"]["ion_n100"])
         functional = assess_transport_files(TransportAcceptanceRequest(
             transport_summary=Path(evidence["simion_candidate"]["transport_summary"]),
@@ -1046,20 +1024,6 @@ def _execute_candidate_stages(
     runtime_plan["_identity_guards"] = identity_guards
     runtime_plan["_model_guard_stack"] = reuse_guard_stack
     try:
-        static_stage = stages[0]
-        if static_stage["stage_id"] != "static_inputs":
-            raise RuntimeError("candidate workflow must begin with static_inputs")
-        current_stage = "static_inputs"
-        runtime_plan["stage_results_so_far"] = results
-        static_evidence = stage_executor(static_stage, runtime_plan, simion_exe)
-        results.append(
-            {
-                "stage_id": "static_inputs",
-                "status": "success",
-                "execution": "executed",
-                "evidence": static_evidence,
-            }
-        )
         reused: dict[str, dict[str, str]] = {}
         reused_records: dict[str, dict[str, dict[str, Any]]] = {}
         reuse_set = set(REUSABLE_STAGES[:REUSABLE_STAGES.index(reuse_through)+1]) if reuse_through else set()
@@ -1144,7 +1108,7 @@ def _execute_candidate_stages(
                 )
                 _declare_context_inputs(run_root, contexts, provenance=reuse_set)
 
-        for stage in stages[1:]:
+        for stage in stages:
             current_stage = stage["stage_id"]
             runtime_plan["stage_results_so_far"] = results
             _verify_frozen_run_inputs(run_root)
@@ -1371,6 +1335,7 @@ def _prepare_execution_request(
         path = Path(record["path"])
         if not path.is_file() or sha256(path) != str(record["sha256"]).upper():
             raise ValueError(f"planned candidate input changed before admission: {name}")
+    verify_prepared_particle_source(plan)
     code_root = Path(closure["code_root"]).resolve(strict=True)
     resolved_path = Path(plan["candidate_inputs"]["candidate_resolved_geometry.json"]["path"])
     runtime_path = Path(plan["candidate_inputs"]["candidate_runtime.json"]["path"])

@@ -67,7 +67,7 @@ def check_variant(variant):
         dict(x=0.1, y=0.1, z=0.1),
     )
     assert "\n".join(body) in result.frontend_gems["parent"]
-    from msplatform.backends.simion.rf_geometry import render_physical_gem
+    from msplatform.adapters.simion.rf_geometry import render_physical_gem
 
     rf_body = render_physical_gem(
         rf.resolved_design,

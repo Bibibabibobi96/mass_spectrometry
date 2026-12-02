@@ -859,9 +859,9 @@ foreach($scope in @('Owner','Repository')){
             "src/msplatform/backends/simion/" + name + ".py"
             for name in ("ip_mr_field_execution", "ip_mr_collision_lineage",
                          "ip_mr_collision_priority", "ip_mr_scalar_binding",
-                         "field_closure", "operations", "resources")
-        ] + [
-            "src/msplatform/backends/simion/resources/" + name + ".lua"
+                         "field_closure", "operations")
+        ] + ["src/msplatform/adapters/simion/resources.py"] + [
+            "src/msplatform/adapters/simion/resources/" + name + ".lua"
             for name in ("raw_collision_pa", "create_numerical_background",
                          "reopen_numerical_background", "iob_core", "build_geometry_iob")
         ]
@@ -2153,11 +2153,16 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             dict(stage="simion_backend", paths=["src/msplatform/adapters/simion/standalone_pa_response_set.py"]),
             dict(stage="machine_contracts", paths=["src/msplatform/adapters/simion/scalar_pa_payload.py"]),
             dict(stage="multi_reflection_tof_static", paths=["src/msplatform/adapters/comsol/static_field_source.py"]),
+            dict(stage="machine_contracts", paths=["src/msplatform/adapters/simion/scalar_binding_transport.py"]),
+            dict(stage="multi_reflection_tof_static", paths=["src/msplatform/adapters/simion/scalar_binding_transport.py"]),
         ]
         required = [
             {"tests/simion/test_standalone_pa_response_set.py"},
             {"tests/contracts/test_scalar_pa_payload.py", "tests/contracts/test_installed_scientific_core.py"},
             {MR + "/analysis/test_static_field_binding.py", MR + "/analysis/test_native_static_field_provider_runner.py"},
+            {"tests/contracts/test_installed_scientific_core.py"},
+            {MR + "/analysis/test_static_field_binding.py", MR + "/analysis/test_native_static_field_provider_runner.py",
+             MR + "/analysis/test_two_prism_simion_trial.py"},
         ]
         for expected, selection in zip(required, self.selections(REPO_ROOT, cases), strict=True):
             self.assertIsNotNone(selection)

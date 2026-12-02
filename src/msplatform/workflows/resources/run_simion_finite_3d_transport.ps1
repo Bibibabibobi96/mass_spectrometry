@@ -639,7 +639,7 @@ try{
         [int]$batchPlanDocument.particle_count-ne[int]$sourceMeta.particle_count){
       throw 'SIMION shared single-wave batch plan differs from the canonical source.'
     }
-    & $python -m msplatform.backends.simion.rf_finite_geometry --resolved-design $resolved `
+    & $python -m msplatform.adapters.simion.rf_geometry --resolved-design $resolved `
       --cell-mm-x $resolvedCellMmX --cell-mm-y $resolvedCellMmY `
       --cell-mm-z $resolvedCellMmZ --output $gem
     if($LASTEXITCODE-ne 0){throw 'SIMION GEM projection failed.'}

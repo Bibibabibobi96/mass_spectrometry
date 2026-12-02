@@ -8,7 +8,7 @@ import math
 
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
 from msplatform.components.rf_multipole.face_sections import local_face_conductor_sections
-from msplatform.backends.simion.rf_geometry import render_physical_gem
+from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from msplatform.adapters.simion.gem_primitives import format_number as _fmt
 from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
 

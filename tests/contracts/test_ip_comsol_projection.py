@@ -17,12 +17,12 @@ class IpComsolProjectionTests(unittest.TestCase):
         fixture = fixtures.IpCompilerTests(); fixture.setUp(); self.assembly = fixture.assembly
         self.box = {'min':[-10000]*3, 'max':[10000]*3}
 
-    def check(self, assembly):
+    def check(self, assembly, *, ip_instance_id='ion_processor'):
         data = snapshot(assembly); before = copy.deepcopy(data)
         projected = project_assembly_geometry(data, outer_box_mm=self.box)
         self.assertEqual(data, before)
         self.assertEqual(projected['members'], list(assembly_geometry_members(data)))
-        ip = [m for m in projected['members'] if m['instance_id'] == 'ion_processor']
+        ip = [m for m in projected['members'] if m['instance_id'] == ip_instance_id]
         self.assertEqual(len(ip), 15)
         self.assertEqual(len({m['electrode_group_id'] for m in ip}), 15)
         self.assertEqual(len(projected['native_shapes']), len(projected['members']))
@@ -135,11 +135,17 @@ class IpComsolProjectionTests(unittest.TestCase):
         row = copy.deepcopy(next(r for r in recipe['instances'] if r['instance_id']=='ion_processor'))
         row['instance_id']='ion_processor_2'; row['transform']['translation_mm'][0] += 500
         row['transform']['rotation']=[[0,-1,0],[1,0,0],[0,0,1]]
-        recipe['instances'].append(row)
-        combined = assemble(recipe,dict(self.assembly.components,ion_processor=ip,ion_processor_2=ip))
-        value = self.check(combined)
+        value = self.check(assemble(recipe, dict(self.assembly.components, ion_processor=ip)))
+        disconnected = dict(recipe, instances=[*recipe['instances'], row])
+        with self.assertRaisesRegex(ValueError, 'connected by real mating or containment'):
+            assemble(disconnected, dict(self.assembly.components, ion_processor=ip, ion_processor_2=ip))
+        # A separate posed component is projected independently, with no invented
+        # mating relation to the connected RF-IP instrument.
+        separate_recipe = dict(recipe, instances=[row], connections=[], containments=[])
+        separate = assemble(separate_recipe, {'ion_processor_2': ip})
+        second_value = self.check(separate, ip_instance_id='ion_processor_2')
         first=[m for m in value['members'] if m['instance_id']=='ion_processor']
-        second=[m for m in value['members'] if m['instance_id']=='ion_processor_2']
+        second=[m for m in second_value['members'] if m['instance_id']=='ion_processor_2']
         self.assertEqual(len(second),15)
         self.assertEqual([m['shape'] for m in first],[m['shape'] for m in second])
         self.assertNotEqual(first[0]['transform'],second[0]['transform'])

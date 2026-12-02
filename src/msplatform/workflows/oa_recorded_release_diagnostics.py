@@ -188,7 +188,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
     _run_python(session, "axis_analysis", "msplatform.workflows.oa_tof_design.compare_field_profiles",
         [str(comsol_axis), str(simion_axis), "--output", str(axis_result), "--contract", str(resolved)],
         stage_limits, [comsol_axis, simion_axis, resolved])
-    _run_python(session, "vector_analysis", "msplatform.analysis.vector_field_samples",
+    _run_python(session, "vector_analysis", "msplatform.compute.vector_field_samples",
         [str(comsol_vector), str(simion_vector), "--output", str(vector_result)],
         stage_limits, [comsol_vector, simion_vector])
     _run_python(session, "trajectory_analysis", "msplatform.workflows.oa_tof_design.compare_particle_trajectories",

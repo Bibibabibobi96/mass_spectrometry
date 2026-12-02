@@ -101,7 +101,6 @@ def model_plan(root, *, independent_oa=False, independent_rf=False, rf_instance_
             import copy
             recipe = copy.deepcopy(assembly.composition_plan['recipe'])
             recipe['instances'][0]['instance_id'] = rf_instance_id
-            recipe['connections'][0]['upstream']['instance_id'] = rf_instance_id
             assembly = assemble(recipe, {rf_instance_id: assembly.components['first'],
                                          'second': assembly.components['second']})
             numerics['component_domains'][rf_instance_id] = numerics['component_domains'].pop('first')

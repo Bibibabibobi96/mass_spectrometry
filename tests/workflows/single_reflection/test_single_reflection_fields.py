@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from msplatform.backends.simion.fields import prepare_field_design, POLICY
-from msplatform.backends.simion.rf_finite_geometry import physical_electrode_view
+from msplatform.adapters.simion.rf_geometry import physical_electrode_view
 from msplatform.backends.simion.frontend import native_frontend_instances
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
 from tests.workflows.single_reflection.test_support.legacy_fields import load_field_case

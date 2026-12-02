@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.rf_finite_geometry import (
+from msplatform.adapters.simion.rf_geometry import (
     render_grouped_rod_array_gem,
 )
 from msplatform.adapters.simion.resources import native_resource_path

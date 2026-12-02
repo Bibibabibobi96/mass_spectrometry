@@ -184,7 +184,7 @@ class CurrentAssemblyGeometryTests(unittest.TestCase):
 
 class DirectGeometryKernelTests(unittest.TestCase):
     def test_provider_endcaps_and_real_hole_overrun_are_rendered(self):
-        from msplatform.backends.simion.rf_geometry import render_physical_gem
+        from msplatform.adapters.simion.rf_geometry import render_physical_gem
         recorded = load_field_case('asymmetric_unsegmented')
         source = recorded['providers']['multipole']
         body = render_physical_gem(source, dict(x=.25,y=.1,z=.3),
@@ -230,7 +230,7 @@ class DirectGeometryKernelTests(unittest.TestCase):
         recorded = load_transport_case('iob_octupole')['geometry']
         _, oa = frontend_electrode_maps(recorded)
         module = 'msplatform.backends.simion.geometry'
-        from msplatform.backends.simion.rf_geometry import render_physical_gem
+        from msplatform.adapters.simion.rf_geometry import render_physical_gem
         with patch(module+'.render_physical_gem', wraps=render_physical_gem) as renderer:
             body = render_frontend_body(multipoles, accelerator_projection=recorded['accelerator_projection'],
                 cell_mm_xyz=dict(x=.3,y=.25,z=.1), accelerator_electrodes=oa,

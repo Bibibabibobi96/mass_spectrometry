@@ -21,13 +21,13 @@ from unittest.mock import patch
 from msplatform.components.multi_reflection_tof.native_field_science import _pure_axis_authority
 from msplatform.backends.comsol.static_field_binding import (
     load_binding, verify_joint_asset_records,
-    _resolve_voltage_responses, validate_response_candidate, compile_sampling_request,
-    compile_composition_plan, _load_materialized_response, _load_export,
+    _resolve_voltage_responses, validate_response_candidate,
+    _load_materialized_response, _load_export,
     main as binding_main,
     _load_native_level, native_numerics_match,
 )
-from msplatform.workflows.oa_mr.prism_trial import (
-    _scalar_field_lua_fields, _scalar_refinement_windows_lua,
+from msplatform.adapters.simion.scalar_binding_transport import (
+    compile_sampling_request, compile_composition_plan, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
 )
 
 
@@ -35,8 +35,24 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 class ScalarAdapterResourceTest(unittest.TestCase):
+    def test_scalar_transport_has_one_adapter_owner_and_frozen_source(self):
+        from importlib.resources import files
+        from msplatform.adapters.simion import scalar_binding_transport as transport
+        from msplatform.backends.comsol import static_field_binding as reader
+
+        for name in ('_lua_vector', '_scalar_field_lua_fields', '_scalar_refinement_windows_lua',
+                     'compile_sampling_request', 'compile_composition_plan', '_compile_composition_plan'):
+            self.assertFalse(hasattr(reader, name))
+            self.assertEqual(getattr(transport, name).__module__, 'msplatform.adapters.simion.scalar_binding_transport')
+        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn("scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py')", launcher)
+        with patch.object(Path, 'open', side_effect=AssertionError('wire serializer read a source')), \
+             patch('subprocess.Popen', side_effect=AssertionError('wire serializer launched process')):
+            self.assertEqual(transport._lua_vector([-0., 1.25]), '{ -0, 1.25 }')
+            self.assertEqual(transport._scalar_refinement_windows_lua([]), '{  }')
+
     def test_actual_backend_resource_origin_and_missing_selected_resource(self):
-        from msplatform.backends.simion import resources
+        from msplatform.adapters.simion import resources
 
         import sysconfig
 
@@ -1670,7 +1686,7 @@ print('SHARED_MASK_QUERY_PASS')
             self.assertIn("SHARED_MASK_QUERY_PASS", completed.stdout)
 
     def test_public_serializer_without_dimensions_uses_header_for_sharing(self):
-        from msplatform.backends.comsol.static_field_binding import _scalar_field_lua_fields
+        from msplatform.adapters.simion.scalar_binding_transport import _scalar_field_lua_fields
         lua = Path(os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1") or "")
         if not lua.is_file():
             self.skipTest("standalone Lua unavailable")
@@ -2918,7 +2934,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                 return content_identity(path)
 
             with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
-                    patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+                    patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                           side_effect=AssertionError("current generator lookup forbidden")) as current_lookup, \
                     patch.object(operating_pa_cache, "native_resource_path",
                                  side_effect=AssertionError("implicit generator lookup forbidden")) as implicit_lookup, \
@@ -2941,7 +2957,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
         with tempfile.TemporaryDirectory() as directory:
             binding, source, run, _ = self.fixture(Path(directory))
             selected = native_resource_path("compose_standalone_pa.lua")
-            with patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+            with patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                        return_value=selected) as lookup, \
                     patch.object(operating_pa_cache, "file_content_identity",
                                  wraps=operating_pa_cache.file_content_identity) as identities:
@@ -2955,14 +2971,14 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
     def test_new_planning_refuses_missing_selected_generator(self):
         with tempfile.TemporaryDirectory() as directory:
             binding, source, run, _ = self.fixture(Path(directory))
-            with patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+            with patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                        side_effect=FileNotFoundError("selected installed composer is missing")):
                 with self.assertRaisesRegex(FileNotFoundError, "selected installed composer is missing"):
                     compile_composition_plan(binding, source, run / "results")
             for invalid_terms in (None, [], [{}], [{}] * 6):
                 invalid = copy.deepcopy(binding)
                 invalid["response_terms"] = invalid_terms
-                with patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+                with patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                            side_effect=FileNotFoundError("must not precede original term guard")) as lookup:
                     with self.assertRaisesRegex(ValueError, "baseline and one to four resolved response axes"):
                         compile_composition_plan(invalid, source, run / "results")
@@ -2998,7 +3014,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                 manifest_value["outputs"][0] = file_record(plan_path)
                 manifest.write_text(json.dumps(manifest_value), encoding="utf-8")
                 with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
-                        patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+                        patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                               side_effect=AssertionError("generator fallback forbidden")) as lookup:
                     with self.assertRaises(ValueError):
                         _load_materialized_response({"response_binding": str(source), "materialization_manifest": str(manifest)})
@@ -3016,7 +3032,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             original_manifest = manifest.read_bytes()
             plan_path.write_bytes(altered)
             with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
-                    patch("msplatform.backends.comsol.static_field_binding.simion_native_resource_path",
+                    patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                           side_effect=AssertionError("generator fallback forbidden")) as lookup:
                 with self.assertRaisesRegex(AssertionError, "composition_plan SHA-256 changed"):
                     _load_materialized_response({"response_binding": str(source), "materialization_manifest": str(manifest)})

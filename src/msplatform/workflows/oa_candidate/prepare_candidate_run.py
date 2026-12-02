@@ -4,20 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 from pathlib import Path
 
 
 from msplatform.execution.artifact_naming import validate_run_id, validate_task_id
-from msplatform.execution.inputs import python_import_roots
 from msplatform.execution.resources.workspace_paths import resolve_platform_artifact_path, resolve_run_artifact_root
 from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
 from msplatform.execution.process_observation import run_observed_process
 from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
 from msplatform.workflows.oa_candidate.candidate_source_closure import (
     freeze_candidate_source_closure,
-    frozen_source_path,
+    frozen_source_path, verify_candidate_source_closure,
 )
 from msplatform.workflows.oa_tof_design.science_paths import CandidateSciencePaths, PROJECT_ID
 
@@ -490,23 +488,40 @@ def prepare_candidate_run(
         frozen["candidate_simion_template_registration_manifest"] = manifest_target
 
     prepared_dir = inputs_dir / "prepared_consumers"
+    candidate_ion = inputs_dir / "oatof_candidate_N100.ion"
     compiler_logs = planning_root / "logs"
     compiler_logs.mkdir(exist_ok=True)
     stdout, stderr = compiler_logs / "prepare_consumers.stdout.log", compiler_logs / "prepare_consumers.stderr.log"
     process, _ = run_observed_process([
-        source_closure["runtime"]["python_executable"], "-B", "-c",
+        source_closure["runtime"]["python_executable"], "-I", "-B", "-c",
         "import sys,json;from pathlib import Path;"
+        "root=Path(sys.argv[6]).resolve();sys.path[:0]=[str(root/'src'),str(root)];"
+        "from msplatform.execution.inputs import python_import_roots;sys.path[:2]=python_import_roots(root);"
         "from msplatform.compute import oa_simion_inputs as operation;"
         "from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage;"
         "load=lambda p:json.loads(Path(p).read_text(encoding='utf-8'));"
         "verify_routing_coverage(load(sys.argv[4]),load(sys.argv[5]));"
-        "operation.prepare_simion_inputs(operation.SimionInputsRequest(load(sys.argv[1]),Path(sys.argv[2]),int(sys.argv[3])));"
-        "print('SIMION_STATIC_INPUTS=READY SOURCE='+str(Path(operation.__file__).resolve()))",
+        "contract=load(sys.argv[1]);"
+        "operation.prepare_simion_inputs(operation.SimionInputsRequest(contract,Path(sys.argv[2]),int(sys.argv[3])));"
+        "from msplatform.particle_release import dotnet_gaussian_box_ion11 as provider;"
+        "from msplatform.workflows.oa_tof_design import particle_source as policy;"
+        "assert Path(provider.__file__).resolve()==root/'src/msplatform/particle_release/dotnet_gaussian_box_ion11.py';"
+        "assert Path(policy.__file__).resolve()==root/'src/msplatform/workflows/oa_tof_design/particle_source.py';"
+        "source=contract['particle_source'];target=contract['validation_target'];"
+        "validation=provider.write_particle_source(source_path=Path(sys.argv[7]),particle_count=100,"
+        "mass_amu=target['mass_amu'],charge=1,energy_mean_ev=target['initial_energy_mean_ev'],"
+        "energy_std_ev=target['initial_energy_sigma_ev'],"
+        "half_width_xyz_mm=tuple(source['size_'+axis+'_mm']/2 for axis in 'xyz'),"
+        "center_xyz_mm=tuple(source['center_'+axis+'_mm'] for axis in 'xyz'),"
+        "seed=int(sys.argv[3]),validator=policy.validate_particle_source);"
+        "Path(sys.argv[7]+'.validation.json').write_text(json.dumps(validation,indent=2)+'\\n',encoding='utf-8');"
+        "assert all(Path(module.__file__).resolve().is_relative_to(root) for name,module in tuple(sys.modules.items()) "
+        "if (name=='msplatform' or name.startswith('msplatform.')) and getattr(module,'__file__',None));"
+        "print('SIMION_STATIC_INPUTS=READY SOURCE='+str(Path(operation.__file__).resolve()));"
+        "print('PARTICLE_SOURCE=READY PROVIDER='+str(Path(provider.__file__).resolve()))",
         str(frozen["candidate_resolved_geometry.json"]), str(prepared_dir), str(particle_source_seed),
-        str(paths.consumers), str(paths.catalog),
-    ], cwd=frozen_code_root, stdout=stdout, stderr=stderr,
-        environment_overrides={"PYTHONPATH": os.pathsep.join(python_import_roots(frozen_code_root))},
-        warning_seconds=30)
+        str(paths.consumers), str(paths.catalog), str(frozen_code_root), str(candidate_ion),
+    ], cwd=frozen_code_root, stdout=stdout, stderr=stderr, warning_seconds=30)
     if process.returncode != 0:
         # Keep the actual final diagnostic after a temporary planning tree exits,
         # with the same 4 KiB bound used for public failure diagnostics.
@@ -521,12 +536,11 @@ def prepare_candidate_run(
     generated = {"resolved_lua": prepared_dir / "simion/oatof_resolved.lua",
                  "program": prepared_dir / "simion/oatof_ideal_grounded.lua",
                  "fly2": prepared_dir / "simion/oatof_ideal_grounded.fly2"}
+    verify_candidate_source_closure(source_closure)
     frozen.update({f"candidate_simion_{key}": path for key, path in generated.items()})
-    resolved_contract = load_json(frozen["candidate_resolved_geometry.json"])
-    source = resolved_contract["particle_source"]
-    target = resolved_contract["validation_target"]
+    frozen["candidate_particle_table"] = candidate_ion
+    frozen["candidate_particle_source_validation"] = Path(str(candidate_ion) + ".validation.json")
     comsol_model = run_root / "comsol" / "single_reflection_oa_tof_mass_analyzer__candidate.mph"
-    candidate_ion = inputs_dir / "oatof_candidate_N100.ion"
     report_dir = run_root / "logs"
     workflow_plan = {
         "schema_version": 1,
@@ -547,27 +561,6 @@ def prepare_candidate_run(
         "execution_source_closure": source_closure,
         "artifact_capacity": artifact_capacity,
         "stages": [
-            {
-                "stage_id": "static_inputs",
-                "status": "prepared_except_particle_table",
-                "prepared_outputs": [str(path) for path in generated.values()],
-                "pending_output": str(candidate_ion),
-                "arguments": {
-                    "N": 100,
-                    "MassAmu": target["mass_amu"],
-                    "Charge": 1,
-                    "EnergyMeanEv": target["initial_energy_mean_ev"],
-                    "EnergyStdEv": target["initial_energy_sigma_ev"],
-                    "HalfWidthXmm": source["size_x_mm"] / 2,
-                    "HalfWidthYmm": source["size_y_mm"] / 2,
-                    "HalfWidthZmm": source["size_z_mm"] / 2,
-                    "CenterXmm": source["center_x_mm"],
-                    "CenterYmm": source["center_y_mm"],
-                    "CenterZmm": source["center_z_mm"],
-                    "Seed": particle_source_seed,
-                    "Output": str(candidate_ion),
-                },
-            },
             {
                 "stage_id": "comsol_candidate",
                 "status": "not_run",
@@ -660,6 +653,24 @@ def prepare_candidate_run(
         json.dumps(run_config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return workflow_plan
+
+
+def verify_prepared_particle_source(plan: dict) -> None:
+    """Admit the existing deterministic-source report as a frozen input, not a stage."""
+    inputs = plan["candidate_inputs"]
+    source = inputs["candidate_particle_table"]
+    validation = inputs["candidate_particle_source_validation"]
+    if sha256(Path(source["path"])) != str(source["sha256"]).upper() or sha256(Path(validation["path"])) != str(validation["sha256"]).upper():
+        raise ValueError("prepared particle source or validation changed")
+    report = load_json(Path(validation["path"]))
+    providers = [row for row in plan["execution_source_closure"]["sources"]
+                 if row["source_id"] == "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py"]
+    if (len(providers) != 1 or report.get("role") != "oa_tof_deterministic_particle_source_validation"
+            or report.get("status") != "success" or report.get("particle_count") != 100
+            or report.get("seed") != plan["run_instance"]["particle_source_seed"]
+            or str(report.get("source_sha256", "")).upper() != str(source["sha256"]).upper()
+            or str(report.get("generator_sha256", "")).upper() != str(providers[0]["sha256"]).upper()):
+        raise ValueError("prepared particle source validation differs from its frozen seed or provider")
 
 
 def main() -> None:

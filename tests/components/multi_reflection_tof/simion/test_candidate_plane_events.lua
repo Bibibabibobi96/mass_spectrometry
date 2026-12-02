@@ -1,6 +1,6 @@
 -- Plain-Lua callback regression, not a native trajectory or timing result.
 local repo=assert(arg[1],'repository root required')
-local directory=repo..'/src/msplatform/backends/simion/resources/'
+local directory=repo..'/src/msplatform/adapters/simion/resources/'
 -- Exercise the production CSV writer; the fixture owns only this temporary file.
 local events_path=os.tmpname()
 -- MSVC tmpnam may return a drive-root-relative name; keep test CSVs writable.
@@ -18,15 +18,15 @@ end
 local original_loadfile,original_print=loadfile,print
 local original_flush,flush_count=io.flush,0
 io.flush=function() flush_count=flush_count+1; return original_flush() end
-local program_file=assert(io.open(repo..'/src/msplatform/backends/simion/resources/mrtof_candidate.lua','rb'))
+local program_file=assert(io.open(repo..'/src/msplatform/adapters/simion/resources/mrtof_candidate.lua','rb'))
 local program=program_file:read('*a'); program_file:close()
 local map=assert(loadfile(directory..'candidate_voltage_map.lua'))()
 local priority={schema_version=1,role='mrtof_native_corridor_iob_priority_contract',
   instances={{role='global_fallback',priority_number=1},{role='native_corridor',priority_number=2},
     {role='accelerator',priority_number=3},{role='detector',priority_number=4}},
   corridor_voltage_groups={{2,7},{3,8},{4,9},{5,10},{11,12},{13,14},{16},{17}}}
-local point={scientific_event_output={csv_writer_path=repo..'/src/msplatform/backends/simion/resources/scientific_event_csv.lua',
-  reconciliation_path=repo..'/src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua',
+local point={scientific_event_output={csv_writer_path=repo..'/src/msplatform/adapters/simion/resources/scientific_event_csv.lua',
+  reconciliation_path=repo..'/src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua',
   events_path=events_path,environment_required=false},mirror_voltages_v={0,-10,20,30,50},stripe_biases_v={-4,6},
   prism_voltages_v={141.3329402510257,0},
   accelerator_voltages_v={40,30,0},accelerator_ring_voltages_v={25,20,15,10,5},
@@ -40,11 +40,11 @@ local point={scientific_event_output={csv_writer_path=repo..'/src/msplatform/bac
   target_drift_period_ratio=25.5,target_half_oscillation_count=51,trajectory_quality=8,maximum_step_us=0.002,
   full_path_timeout_us=1000}
 loadfile=function(path)
-  if path=='virtual/source.voltage_waveforms.lua' then return original_loadfile(repo..'/src/msplatform/backends/simion/resources/voltage_waveforms.lua') end
+  if path=='virtual/source.voltage_waveforms.lua' then return original_loadfile(repo..'/src/msplatform/adapters/simion/resources/voltage_waveforms.lua') end
   if path=='virtual/source.operating_point.lua' then return function() return point end end
   if path=='virtual/source.voltage_map.lua' then return function() return map end end
   if path=='virtual/source.mirror_cycle_counter.lua' then
-    return assert(original_loadfile(repo..'/src/msplatform/backends/simion/resources/mirror_cycle_counter.lua'))
+    return assert(original_loadfile(repo..'/src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua'))
   end
   if path=='virtual/source.priority.lua' then
     return function() return priority end

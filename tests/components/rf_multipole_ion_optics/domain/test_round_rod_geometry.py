@@ -15,13 +15,13 @@ from msplatform.components.rf_multipole.round_rod_geometry import (
     build_round_rod_array,
     points_inside_rods,
 )
-from msplatform.backends.simion.rf_finite_geometry import (
+from msplatform.adapters.simion.rf_geometry import (
     render_axis_mapped_segmented_rod_array_gem,
     render_gem,
     render_grouped_rod_array_gem,
     render_segmented_rod_array_gem,
 )
-from msplatform.backends.simion import rf_finite_geometry as simion_geometry
+from msplatform.adapters.simion import rf_geometry as simion_geometry
 ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -244,7 +244,7 @@ class RoundRodGeometryTest(unittest.TestCase):
                     render_axis_mapped_segmented_rod_array_gem(segmented, **kwargs)
 
     def test_production_render_gem_uses_shared_local_segmented_primitive(self):
-        from msplatform.backends.simion import rf_geometry
+        from msplatform.adapters.simion import rf_geometry
 
         for family in ("quadrupole", "hexapole", "octupole"):
             resolved = json.loads(

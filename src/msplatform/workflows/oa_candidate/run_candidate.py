@@ -108,7 +108,7 @@ def write_candidate(proposal_path: Path, output_dir: Path, *,
     resolved_path = output_dir / "candidate_resolved_geometry.json"
     numerics_path = output_dir / "candidate_solver_numerics.json"
     report_path = output_dir / "candidate_diff.json"
-    baseline_path.write_text(json.dumps(candidate, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    baseline_path.write_text(serialized(candidate), encoding="utf-8", newline="\n")
     # Freeze the selected pure-data contract once; all resolution consumes this
     # copy rather than later external/default values. Validation stays with the
     # existing geometry/numerics resolver and its original policies.
@@ -239,7 +239,7 @@ def _verify_preview_inputs(plan: dict[str, Any], plan_path: Path) -> dict[str, P
     required = {"design_request.json", "candidate_proposal.json", "candidate_diff.json",
                 "candidate_baseline.json", "candidate_resolved_geometry.json", "candidate_solver_numerics.json",
                 "candidate_runtime.json", "candidate_analysis_contract.json", "candidate_simion_resolved_lua",
-                "candidate_simion_program", "candidate_simion_fly2"}
+                "candidate_simion_program", "candidate_simion_fly2", "candidate_particle_table", "candidate_particle_source_validation"}
     if not isinstance(inputs, dict) or not required <= inputs.keys():
         raise ValueError("Candidate preparation lacks required frozen inputs; use a new run identity")
     resolved = {}
@@ -262,6 +262,8 @@ def _verify_preview_inputs(plan: dict[str, Any], plan_path: Path) -> dict[str, P
     if not Path(closure["code_root"]).resolve().is_relative_to(plan_path.parent / "inputs"):
         raise ValueError("Candidate source closure escapes its prepared inputs")
     verify_candidate_source_closure(closure)
+    from .prepare_candidate_run import verify_prepared_particle_source
+    verify_prepared_particle_source(plan)
     return resolved
 
 
@@ -277,15 +279,14 @@ def _consume_preview(
             or Path(plan.get("planning_root", "")).resolve() != plan_path.parent.resolve()
             or Path(plan.get("run_root", "")).resolve() != artifact_root / "runs" / run_id
             or [stage["stage_id"] for stage in plan.get("stages", [])] != [
-                "static_inputs", "comsol_candidate", "simion_candidate", "cad_candidate", "structural_acceptance"]):
+                "comsol_candidate", "simion_candidate", "cad_candidate", "structural_acceptance"]):
         raise ValueError("Candidate preparation is incomplete or has a different identity; use a new run identity")
     entry = plan.get("entry_request", {})
     request_sha256 = sha256(request)
     proposal_sha256 = sha256(proposal)
     if Path(entry.get("path", "")).resolve() != request or entry.get("sha256", "").upper() != request_sha256:
         raise ValueError("Candidate preview request differs from this invocation; use a new run identity")
-    if (plan.get("run_instance", {}).get("particle_source_seed") != particle_source_seed
-            or plan["stages"][0].get("arguments", {}).get("Seed") != particle_source_seed):
+    if plan.get("run_instance", {}).get("particle_source_seed") != particle_source_seed:
         raise ValueError("Candidate preview particle source seed differs; use a new run identity")
     frozen = _verify_preview_inputs(plan, plan_path)
     if request_sha256 != plan["candidate_inputs"]["design_request.json"]["sha256"].upper():
@@ -381,7 +382,6 @@ def prepare_execution(
     document = load_json(plan_path)
     stages = document["stages"]
     if [item["stage_id"] for item in stages] != [
-        "static_inputs",
         "comsol_candidate",
         "simion_candidate",
         "cad_candidate",

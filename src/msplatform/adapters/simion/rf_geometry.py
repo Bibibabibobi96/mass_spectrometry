@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import math
+from pathlib import Path
 from typing import Any, Mapping
 
 from msplatform.components.rf_multipole.connector_geometry import CONNECTOR_SHAPES
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
-from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 
 
 _GLOBAL_X_ROTATION_AXIS_SELECTOR = 1
@@ -704,3 +707,35 @@ def _append_connector(
             "}",
         ]
     )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resolved-design", required=True, type=Path)
+    parser.add_argument("--cell-mm", type=float)
+    parser.add_argument("--cell-mm-x", type=float)
+    parser.add_argument("--cell-mm-y", type=float)
+    parser.add_argument("--cell-mm-z", type=float)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    axis_values = (args.cell_mm_x, args.cell_mm_y, args.cell_mm_z)
+    if args.cell_mm is not None and any(value is not None for value in axis_values):
+        parser.error("--cell-mm is mutually exclusive with three-axis cell spacing")
+    if args.cell_mm is None and not all(value is not None for value in axis_values):
+        parser.error("provide --cell-mm or all of --cell-mm-x/y/z")
+    cell_mm_xyz: dict[str, float] | float = (
+        args.cell_mm
+        if args.cell_mm is not None
+        else {"x": args.cell_mm_x, "y": args.cell_mm_y, "z": args.cell_mm_z}
+    )
+    resolved = json.loads(args.resolved_design.read_text(encoding="utf-8-sig"))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(
+        render_gem(resolved, cell_mm_xyz),
+        encoding="ascii",
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

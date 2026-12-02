@@ -14,8 +14,9 @@ from unittest.mock import patch
 import pandas as pd
 from PIL import Image
 
-from msplatform.analysis import vector_field_samples as comparison
-from msplatform.analysis.vector_field_samples import (
+from msplatform.compute import vector_field_samples as comparison
+from msplatform.visualization import vector_field_samples as vector_figures
+from msplatform.compute.vector_field_samples import (
     main,
 )
 
@@ -39,7 +40,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
             metrics = json.loads((out/'accelerator_vector_field_metrics.json').read_text())
             self.assertEqual(metrics['sample_points'], 2)
             self.assertEqual(metrics['aggregate']['Ex']['difference_max_abs_V_per_m'], 0.)
-            merged = pd.read_csv(out/'accelerator_vector_field_comparison.csv', float_precision='round_trip')
+            merged = pd.read_parquet(out/'accelerator_vector_field_comparison.parquet')
             self.assertEqual(list(merged.x_mm), [float(a) for a, _ in pairs])
             self.assertTrue((out/'accelerator_vector_field_comparison.png').is_file())
             changed = math.nextafter(float(pairs[0][0]), math.inf)
@@ -60,7 +61,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
         simion = comsol.copy()
         simion['Ez_V_per_m'] += 2.
         figures = []
-        subplots = comparison.plt.subplots
+        subplots = vector_figures.plt.subplots
         def capture(*args, **kwargs):
             figure, axes = subplots(*args, **kwargs)
             figures.append(figure)
@@ -71,7 +72,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
             comsol.to_csv(c, index=False)
             simion.iloc[::-1].to_csv(s, index=False)
             with patch.object(sys, 'argv', ['compare', str(c), str(s), '--output', str(out)]), \
-                    patch.object(comparison.plt, 'subplots', side_effect=capture):
+                    patch.object(vector_figures.plt, 'subplots', side_effect=capture):
                 main()
             figure = figures[0]
             self.assertEqual(len(figure.axes), 3)
@@ -84,7 +85,7 @@ class CompareVectorFieldSamplesTests(unittest.TestCase):
                     self.assertEqual(list(line.get_xdata()), identifiers)
                     self.assertEqual(list(line.get_ydata()), list(source[f'{component}_V_per_m']/1000))
                     self.assertEqual(line.get_linestyle(), 'None')
-            merged = pd.read_csv(out/'accelerator_vector_field_comparison.csv')
+            merged = pd.read_parquet(out/'accelerator_vector_field_comparison.parquet')
             self.assertEqual(len(merged), count)
             self.assertEqual(set(merged.point_id), set(identifiers))
             metrics = json.loads((out/'accelerator_vector_field_metrics.json').read_text())

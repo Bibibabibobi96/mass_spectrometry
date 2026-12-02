@@ -66,9 +66,9 @@ from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
     CONVERGING_PRISM_ENERGY_RESIDUAL, converging_design_potential_delta_v,
     resolve_converging_prism_target,
 )
-from msplatform.backends.comsol.static_field_binding import (
-    load_binding, _lua_vector, _scalar_field_lua_fields,
-    _scalar_refinement_windows_lua,
+from msplatform.backends.comsol.static_field_binding import load_binding
+from msplatform.adapters.simion.scalar_binding_transport import (
+    _lua_vector, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,

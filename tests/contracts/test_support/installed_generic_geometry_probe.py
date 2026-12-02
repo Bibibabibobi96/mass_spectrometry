@@ -11,8 +11,9 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     import subprocess
     import sysconfig
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
+    from msplatform.adapters.simion import resources
     from msplatform.backends.simion import (model, generic_scalar_binding, neutral_sampled_field,
-        rf_tracing_program, tracing_execution, tracing_units, tracing_collection, resources)
+        rf_tracing_program, tracing_execution, tracing_units, tracing_collection)
     from msplatform.backends.simion.source import lua_value
 
     from msplatform.io.manifest_records import verify_record
@@ -240,7 +241,8 @@ def run_neutral_ip(root, lua_provider):
     import subprocess
     from msplatform import assembly, components
     from msplatform.adapters.comsol import assembly_geometry, assembly_electrostatic_model
-    from msplatform.backends.simion import model, generic_scalar_binding, rf_tracing_program, resources
+    from msplatform.adapters.simion import resources
+    from msplatform.backends.simion import model, generic_scalar_binding, rf_tracing_program
 
     from msplatform.io.manifest_records import verify_record
 

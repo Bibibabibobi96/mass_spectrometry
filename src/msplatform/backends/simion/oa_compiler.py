@@ -13,7 +13,7 @@ from msplatform.components.orthogonal_accelerator.two_zone_geometry import Shiel
 from .bare_three_zone_component import render_bare_three_zone_electrode_body
 from msplatform.io.file_identity import canonical_json_sha256
 from .compiler import CompiledSimionGeometry
-from .numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 from .physical_samples import sample_node
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 from .two_zone_candidate import ResolvedClosedTwoZoneElectrodes, render_closed_two_zone_electrode_body

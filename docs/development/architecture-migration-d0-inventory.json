@@ -64,9 +64,9 @@
     ]
   },
   "scope": {
-    "tracked_files_considered": 2610,
-    "inventory_items": 1464,
-    "python_modules": 804,
+    "tracked_files_considered": 2614,
+    "inventory_items": 1467,
+    "python_modules": 807,
     "powershell_lua_matlab": 332,
     "json_schema_profile_config": 273,
     "production_test_or_support": 2,
@@ -4411,6 +4411,7 @@
         "src/msplatform/backends/simion/collision_overlay.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/grounded_runtime.py",
+        "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/native_corridor_response_bank.py",
         "src/msplatform/backends/simion/native_static_field_provider.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
@@ -4838,9 +4839,42 @@
       "consumers": [
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/backends/simion/ip_mr_collision_lineage.py",
+        "src/msplatform/backends/simion/ip_mr_field_execution.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
         "src/msplatform/backends/simion/operations.py",
         "src/msplatform/backends/simion/rf_field_execution.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/numerics.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Normalize SIMION cell spacing to the canonical three-axis contract.",
+      "consumers": [
+        "src/msplatform/adapters/simion/rf_geometry.py",
+        "src/msplatform/backends/simion/ip_compiler.py",
+        "src/msplatform/backends/simion/mr_compiler.py",
+        "src/msplatform/backends/simion/oa_compiler.py",
+        "src/msplatform/backends/simion/rf_compiler.py",
+        "src/msplatform/backends/simion/rf_oa_compiler.py",
+        "src/msplatform/backends/simion/split_compiler.py",
+        "src/msplatform/workflows/rf_runtime_profiles.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -4927,9 +4961,9 @@
       "consumers": [
         "src/msplatform/adapters/simion/geometry_execution.py",
         "src/msplatform/adapters/simion/model_execution.py",
+        "src/msplatform/adapters/simion/scalar_binding_transport.py",
         "src/msplatform/adapters/simion/workbench_seed.py",
         "src/msplatform/applications/operations.py",
-        "src/msplatform/backends/comsol/static_field_binding.py",
         "src/msplatform/backends/simion/downstream.py",
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
@@ -6388,7 +6422,7 @@
       "responsibility": "-- Compose detached solved PAs without opening or creating a native PA family.",
       "consumers": [
         "src/msplatform/adapters/simion/resources.py",
-        "src/msplatform/backends/comsol/static_field_binding.py",
+        "src/msplatform/adapters/simion/scalar_binding_transport.py",
         "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/operating_pa_cache.py"
       ],
@@ -8835,7 +8869,7 @@
         "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
         "src/msplatform/adapters/simion/resources/run_iob_flight.lua",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
-        "src/msplatform/backends/comsol/static_field_binding.py",
+        "src/msplatform/adapters/simion/scalar_binding_transport.py",
         "src/msplatform/backends/simion/mr_field_audit.py",
         "src/msplatform/backends/simion/rf_tracing_program.py",
         "src/msplatform/backends/simion/tracing_execution.py",
@@ -9553,6 +9587,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "SIMION capacity and numbering for provider-owned RF electrical groups.",
       "consumers": [
+        "src/msplatform/adapters/simion/rf_geometry.py",
         "src/msplatform/backends/simion/electrode_contract.py",
         "src/msplatform/backends/simion/frontend.py",
         "src/msplatform/backends/simion/ip_assembly_geometry.py",
@@ -9560,9 +9595,44 @@
         "src/msplatform/backends/simion/mr_geometry.py",
         "src/msplatform/backends/simion/oa_compiler.py",
         "src/msplatform/backends/simion/rf_compiler.py",
-        "src/msplatform/backends/simion/rf_geometry.py",
         "src/msplatform/backends/simion/rf_oa_compiler.py",
         "src/msplatform/backends/simion/split_compiler.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/rf_geometry.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Export one canonical multipole resolved design to a SIMION GEM file.",
+      "consumers": [
+        "src/msplatform/backends/simion/bare_frontend_geometry.py",
+        "src/msplatform/backends/simion/dual_cone_geometry.py",
+        "src/msplatform/backends/simion/electrode_contract.py",
+        "src/msplatform/backends/simion/fields.py",
+        "src/msplatform/backends/simion/geometry.py",
+        "src/msplatform/backends/simion/ip_compiler.py",
+        "src/msplatform/backends/simion/rf_assembly_interface.py",
+        "src/msplatform/backends/simion/rf_compiler.py",
+        "src/msplatform/backends/simion/rf_oa_compiler.py",
+        "src/msplatform/backends/simion/split_compiler.py",
+        "src/msplatform/backends/simion/tracing_program.py",
+        "src/msplatform/workflows/rf_simion_geometry.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -9590,6 +9660,33 @@
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
         "src/msplatform/workflows/oa_recorded_release_diagnostics.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/scalar_binding_transport.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Compile admitted scalar binding data to SIMION Lua and composition plans.",
+      "consumers": [
+        "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
+        "src/msplatform/backends/comsol/static_field_binding.py",
+        "src/msplatform/workflows/oa_mr/prism_trial.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -10419,7 +10516,8 @@
       "responsibility": "Shared data-integrity and numerical contracts for field comparisons.",
       "consumers": [
         "src/msplatform/analysis/paired_static_samples.py",
-        "src/msplatform/analysis/vector_field_samples.py",
+        "src/msplatform/analysis/vector_comparison.py",
+        "src/msplatform/compute/vector_field_samples.py",
         "src/msplatform/workflows/oa_tof_design/analyze_longitudinal_closure.py",
         "src/msplatform/workflows/oa_tof_design/compare_field_profiles.py",
         "src/msplatform/workflows/rf_stationary.py"
@@ -11589,16 +11687,17 @@
       }
     },
     {
-      "path": "src/msplatform/analysis/vector_field_samples.py",
+      "path": "src/msplatform/analysis/vector_comparison.py",
       "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Compare COMSOL and SIMION vector fields at identical coordinates.",
+      "responsibility": "Pure vector sample pairing and descriptive numerical comparisons.",
       "consumers": [
-        "src/msplatform/analysis/paired_static_samples.py"
+        "src/msplatform/analysis/paired_static_samples.py",
+        "src/msplatform/compute/vector_field_samples.py"
       ],
-      "scientific_owner": "msplatform.vector_field_samples",
+      "scientific_owner": "msplatform.vector_comparison",
       "execution_owner": "not_applicable_pure_domain",
-      "data_owner": "msplatform.vector_field_samples explicit contracts",
-      "target": "msplatform.vector_field_samples",
+      "data_owner": "msplatform.vector_comparison explicit contracts",
+      "target": "msplatform.vector_comparison",
       "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
       "exception": null,
       "verification": {
@@ -11606,7 +11705,7 @@
         "status": "D0 selection only; no new PASS inferred",
         "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
       },
-      "relation": "not_a_scientific_workflow",
+      "relation": "analysis_or_product_selection",
       "review": {
         "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
         "semantic_status": "owner_and_disposition_assigned",
@@ -12382,7 +12481,6 @@
         "src/msplatform/backends/simion/mr_field_audit.py",
         "src/msplatform/backends/simion/native_static_field_provider.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
-        "src/msplatform/backends/simion/rf_finite_geometry.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/backends/simion/tracing_units.py",
         "src/msplatform/capabilities.py",
@@ -14498,38 +14596,6 @@
       }
     },
     {
-      "path": "src/msplatform/backends/simion/numerics.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Normalize SIMION cell spacing to the canonical three-axis contract.",
-      "consumers": [
-        "src/msplatform/backends/simion/ip_compiler.py",
-        "src/msplatform/backends/simion/mr_compiler.py",
-        "src/msplatform/backends/simion/oa_compiler.py",
-        "src/msplatform/backends/simion/rf_compiler.py",
-        "src/msplatform/backends/simion/rf_geometry.py",
-        "src/msplatform/backends/simion/rf_oa_compiler.py",
-        "src/msplatform/backends/simion/split_compiler.py",
-        "src/msplatform/workflows/rf_runtime_profiles.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
       "path": "src/msplatform/backends/simion/oa_compiler.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Independent OA raw geometry over the existing provider-owned CSG.",
@@ -14719,6 +14785,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Content-addressed cache for composed standalone SIMION operating PAs.",
       "consumers": [
+        "src/msplatform/adapters/simion/scalar_binding_transport.py",
         "src/msplatform/backends/comsol/static_field_binding.py"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
@@ -15192,67 +15259,6 @@
         "src/msplatform/backends/simion/field_execution.py",
         "src/msplatform/backends/simion/rf_tracing_execution.py",
         "src/msplatform/workflows/simion_field_reference.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/backends/simion/rf_finite_geometry.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Legacy CLI and one-way renderer bridge; native compilation lives in msplatform.",
-      "consumers": [
-        "src/msplatform/workflows/rf_simion_geometry.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/backends/simion/rf_geometry.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Export one canonical multipole resolved design to a SIMION GEM file.",
-      "consumers": [
-        "src/msplatform/backends/simion/bare_frontend_geometry.py",
-        "src/msplatform/backends/simion/dual_cone_geometry.py",
-        "src/msplatform/backends/simion/electrode_contract.py",
-        "src/msplatform/backends/simion/fields.py",
-        "src/msplatform/backends/simion/geometry.py",
-        "src/msplatform/backends/simion/ip_compiler.py",
-        "src/msplatform/backends/simion/rf_assembly_interface.py",
-        "src/msplatform/backends/simion/rf_compiler.py",
-        "src/msplatform/backends/simion/rf_finite_geometry.py",
-        "src/msplatform/backends/simion/rf_oa_compiler.py",
-        "src/msplatform/backends/simion/split_compiler.py",
-        "src/msplatform/backends/simion/tracing_program.py"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
       "execution_owner": "msplatform.execution through the technology adapter",
@@ -21232,7 +21238,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Validate solver-neutral grounded connector cross sections.",
       "consumers": [
-        "src/msplatform/backends/simion/rf_geometry.py",
+        "src/msplatform/adapters/simion/rf_geometry.py",
         "src/msplatform/components/rf_multipole/compile_design_request.py"
       ],
       "scientific_owner": "rf_multipole",
@@ -21360,12 +21366,12 @@
       "responsibility": "Provider-owned electrical groups referencing one resolved RF geometry.",
       "consumers": [
         "src/msplatform/adapters/simion/rf_electrode_mapping.py",
+        "src/msplatform/adapters/simion/rf_geometry.py",
         "src/msplatform/backends/simion/electrode_contract.py",
         "src/msplatform/backends/simion/fields.py",
         "src/msplatform/backends/simion/ip_compiler.py",
         "src/msplatform/backends/simion/physical_samples.py",
         "src/msplatform/backends/simion/rf_compiler.py",
-        "src/msplatform/backends/simion/rf_geometry.py",
         "src/msplatform/backends/simion/rf_oa_compiler.py",
         "src/msplatform/backends/simion/split_compiler.py",
         "src/msplatform/components/rf_multipole/assembly_interface.py",
@@ -25993,6 +25999,29 @@
       }
     },
     {
+      "path": "src/msplatform/compute/vector_field_samples.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Compare explicitly selected field sample records and compose current products.",
+      "consumers": [],
+      "scientific_owner": "msplatform.vector_field_samples",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.vector_field_samples explicit contracts",
+      "target": "msplatform.vector_field_samples",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "owner resource/import validation; no direct Python/profile consumer discovered",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/compute/wehnelt_model.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Calculate an explicit Wehnelt unsolved model through the existing native owner.",
@@ -26818,7 +26847,6 @@
         "src/msplatform/analysis/mr_field_audit.py",
         "src/msplatform/analysis/plane_crossings.py",
         "src/msplatform/analysis/terminal_plane.py",
-        "src/msplatform/analysis/vector_field_samples.py",
         "src/msplatform/assembly/containment.py",
         "src/msplatform/assembly/ip_mr_connection.py",
         "src/msplatform/assembly/port_mating.py",
@@ -26853,6 +26881,7 @@
         "src/msplatform/components/multi_reflection_tof/resolved_geometry.py",
         "src/msplatform/components/rf_multipole/stationary_field_sampling.py",
         "src/msplatform/components/shape_query.py",
+        "src/msplatform/compute/vector_field_samples.py",
         "src/msplatform/contracts/gas.py",
         "src/msplatform/contracts/particle_state.py",
         "src/msplatform/gas/field.py",
@@ -31841,6 +31870,7 @@
         "src/msplatform/compute/cad.py",
         "src/msplatform/compute/gas_flow.py",
         "src/msplatform/compute/paired_static_field.py",
+        "src/msplatform/compute/vector_field_samples.py",
         "src/msplatform/compute/wehnelt_model.py",
         "src/msplatform/contracts/gas.py",
         "src/msplatform/execution/capacity_policy.py",
@@ -31875,6 +31905,7 @@
         "src/msplatform/results/public_detector_contract.py",
         "src/msplatform/results/single_reflection_continuation.py",
         "src/msplatform/results/single_reflection_particle_table.py",
+        "src/msplatform/results/vector_field_comparison.py",
         "src/msplatform/workflows/dual_cone_stages.py",
         "src/msplatform/workflows/dual_cone_transport.py",
         "src/msplatform/workflows/field_idealization_sweep.py",
@@ -31990,10 +32021,10 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Small, fail-closed primitives for machine-contract JSON readers.",
       "consumers": [
-        "src/msplatform/analysis/vector_field_samples.py",
         "src/msplatform/backends/simion/rf_continuation.py",
         "src/msplatform/backends/simion/rf_field_checkpoint.py",
         "src/msplatform/cli.py",
+        "src/msplatform/compute/vector_field_samples.py",
         "src/msplatform/results/component_exit_history.py",
         "src/msplatform/workflows/mr_design/measured_component_source.py",
         "src/msplatform/workflows/paired_accelerator_pulse/prepare.py",
@@ -32190,6 +32221,7 @@
         "src/msplatform/particle_release/dotnet_box.py",
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
+        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py",
         "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py",
         "src/msplatform/workflows/oa_tof_design/particle_source.py"
       ],
@@ -33802,6 +33834,31 @@
       }
     },
     {
+      "path": "src/msplatform/results/vector_field_comparison.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Typed paired vector samples; native sample CSV inputs remain separate evidence.",
+      "consumers": [
+        "src/msplatform/compute/vector_field_samples.py"
+      ],
+      "scientific_owner": "msplatform.vector_field_comparison",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.vector_field_comparison explicit contracts",
+      "target": "msplatform.vector_field_comparison",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "analysis_or_product_selection",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/storage/__init__.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Managed local artifact storage for the reference workflow.",
@@ -33949,6 +34006,31 @@
         "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
       },
       "relation": "analysis_or_product_selection",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/visualization/vector_field_samples.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Vector sample figures using the already computed comparison table and report.",
+      "consumers": [
+        "src/msplatform/compute/vector_field_samples.py"
+      ],
+      "scientific_owner": "msplatform.vector_field_samples",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.vector_field_samples explicit contracts",
+      "target": "msplatform.vector_field_samples",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
       "review": {
         "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
         "semantic_status": "owner_and_disposition_assigned",
@@ -37358,7 +37440,7 @@
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
-        "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py"
+        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py"
       ],
       "scientific_owner": "Assembly OA–TOF science",
       "execution_owner": "msplatform.execution and ArtifactStore",

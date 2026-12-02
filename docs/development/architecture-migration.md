@@ -303,6 +303,26 @@ README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开�
 
 该固定候选运行中发现两处已移动 HS1 模块的 Markdown 链接，以及 OA 选测夹具缺少真实预检新增的 longitudinal 测试和源码。链接改至当前适配器后 StructureOnly 通过（323 个当前文件、0 错误）。预检夹具补上原理论、物性、实际作者配置与断言，保持原 `oatof_verify.ps1` 的真调用。第一次修复定向已执行 3 个原理论方法，随后暴露夹具缺 `expected_values` 导入。补齐后原方法 1 项通过（20.750 s），包含接受和故意失败的真实路由。原固定候选的失败日志仍保持，未用复验改写。SolidWorks 2022 实际部署解析找到 `D:/SW2022/SOLIDWORKS Corp2022/SOLIDWORKS/SLDWORKS.exe`，仅校验可执行文件，原生 COM 或许可证尚未启动验证。
 
+同一固定候选的普通 wheel、sdist 和重建 wheel 均已构建，离仓探针在准备 IP–MR 样本场时失败（306.471 s），两个已安装消费进程未进入完整验收。样本场发布和采样追踪准入各另有一次相同错误。三个调用均到达 `execute_ip_mr_sampled_fields`，其延迟导入仍指向已删除的 `backends.simion.native_surface_state`。直接导入 `adapters.simion.native_surface_state` 后继续冻结所用实际源码。针对 D0 移除的 76 个模块检查了 790 个活动 Python 源的绝对、相对和常量动态导入，未发现同类导入。独立 host SQLite 下复跑原 `SampledFieldExecutionTests.test_owner_publication_failure_and_source_guards`，1 项通过（572.692 s）。经过真 Store 发布、失败和源码保护，命中完整碰撞产品时记录 `native_operations=0`、`store_state=ready`，逻辑文件 1,250,464 B。该复验使用惰性子进程。原失败目录、双发行文件和门禁日志保持原样，当前仍需离仓复验与下游追踪对账。
+
+SIMION 标量 transport 将六个 Lua/plan 格式函数原样迁入 `adapters.simion.scalar_binding_transport`。MR 来源准入和递归 lineage 仍在原绑定 loader，现有 CLI、materialized 冷读和 OA–MR prism 消费新的 transport，原 Python 符号消失。native 脚本的实际源码冻结指向新文件。20 个唯一软件方法通过，其中首次一项因 Lua 环境跳过，显式使用本机 Lua 后通过。嵌入的双发行探针现对账安装位置和源码 SHA，结合真选测两项通过（2.735 s）。`operating_pa_cache` 仍提供原科学身份和密封记录，未扩张均匀场或 materialization 能力。
+
+同一 SIMION 技术适配器现在拥有 RF GEM 生成和数值步距输入合同。有限输运 PowerShell 直接用 `adapters.simion.rf_geometry` 产生原 GEM，删除旧 `rf_geometry`、`rf_finite_geometry` 和 `numerics` 三个 backend 模块。26 个渲染函数 AST 相同，步距代码原字节，三项库/CLI 实例的 GEM 字节相同（523/782/768 bytes）。15 项定向几何/CLI 测试通过（2.168 s）。附加的 18 项装配和模型测试及安装探针 lint 通过，RF 选测断言复现固定候选已有的一条遗漏，`rf_drive.lua` 尚缺 `instrument_assembly` 路由。该次共 20 项、17.113 s、1 FAIL，继续按实际消费者复验。文档 StructureOnly 323 个当前文件、0 错误。原生 GEM 资源数据、求场和 Fly 仍按原行为，尚无本切换的真实商业 Fly 证据。
+
+已按实际消费者修复固定候选的七项选测问题。SIMION `compose_standalone_pa.lua`、`iob_core.lua` 和 `rf_drive.lua` 进入实际 Assembly owner，后两项保留对应模型、程序及几何侦测测试。配对导出 Lua 进入当前 paired Store/OA owner。SolidWorks owner 采用等价前缀以参与真实源文件枚举。六处 IP–MR 夹具现在给出适配器实际路径，NativeTraceRequest 合同交由已有 machine owner。真实定向共 7 项通过（5 项 32.411 s、2 项 67.940 s），`gate-d5-repository-followup` 保存前置失败及复验。原 Repository 候选另记。
+
+OA Candidate 的当前 `static_inputs` 生产阶段与配置/CLI 路由已删除。已冻结的准备子进程调用 `particle_release.dotnet_gaussian_box_ion11.write_particle_source` 和原 OA 验证器，生成既有三份控制及同一粒子表、原验证角色的报告。源文件 100 行、CRLF，SHA-256 `6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E`。预览和准入绑定实际生成器、原 seed/count、源 SHA，错配拒绝。复验初次暴露 Windows 新生成 baseline 的 CRLF 与直接编译器 LF 哈希不符，当前写手改用正确 LF。冻结 baseline 未修改，物理量保持。源码缺件、原字节、篡改和接受四个用例通过（37.702、15.193、0.075、19.794 s），原失败耗时 1.912 s。当前二区 COMSOL、全 N100/Q8 SIMION、saved-MPH SolidWorks 和结构接受四个工作阶段仍有实际消费者。
+
+定向合入检查移除 `-I` 子进程已经忽略的 `PYTHONPATH`，同一普通执行入口消费完成预览的方法再次通过（20.662 s），父执行 mock 及其 scope 维持。真实源准备仍在受验证的冻结路径，用到的 `msplatform` 源全部在闭包内。
+
+配对静电和记录出生诊断的向量比较只发布一张 `accelerator_vector_field_comparison.parquet`。真实两条进程入口改用 `compute.vector_field_samples`，保留的科学计算归 `analysis.vector_comparison`，绘图归 `visualization.vector_field_samples`，格式与冷读归 `results.vector_field_comparison`。旧分析 CLI 模块与默认比较 CSV writer 均已删除，两个 native 采样源 CSV 继续作为实际证据。产品版本 1 保留采样合同、int64 身份、binary64 值、mm/us/V/m 和独立原采样身份。匹配 `44c6aae25` 基线的静点和轨迹表值/顺序、指标及 PNG 字节，指标只新增产品引用。具名权威的描述型 JSON 路径和输出字节保持。16 项定向通过，其中实际 `calculate` → 惰性 SIMION → 比较子进程 → Store 与冷读 1 项（56.362 s），未启动 COMSOL，另两个昂贵来源变体待 Repository 对账。
+
+物理删除旧 CLI 模块后，场比较与产品/authority 的 15 项复验通过（25.556 s）。四路径实际选测 1 项通过（5.174 s），公用 plan 选中 9 个唯一实际模块、0 重复。原生产端的两份原生 CSV 和未来完整 COMSOL 证据分别对账。
+
+针对真实门禁后续发现，MR 三个 Lua 夹具的 13 处加载路径转向现行适配器。复跑原 MR/OA PowerShell 入口的 PATH、显式选择、缺件及退出证据，1 项通过（11.624 s，实际 Lua，无商用求解）。manifest 测试及两份诊断脚本改用 `adapters.simion.native_completion`。首次只修模块级 import 的 34 项复验仍报 14 项失败，发现同一旧路径在子进程代码中，修完后原 34 个 manifest 检查和标量源路径 1 项合计 35 项通过（12.273 s），两份 native 夹具脚本解析通过。安装 generic geometry 的两处埋入资源导入也转向适配器，仍待真双发行。对应固定候选错误保持原样。
+
+两项原装配夹具已按 D2 的真实语义复验（2 项，9.717 s）。RF 独立请求无连接，移除过时的 `connections[0]` 写入后实际执行原 16 个 Lua 程序/clock/preload 断言。扰动 IP 的第一份投影继续使用物理相连 RF–IP。追加未连接实例的负例明确拒绝，第二个原 500 mm/90° 位姿走独立单实例；两份各 15 个实体保持实际来源及轮廓比较。未更改代码准入或新增虚假物理连接。
+
 同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
 
 | CLOC 口径 | Files | Blank | Comment | Code |

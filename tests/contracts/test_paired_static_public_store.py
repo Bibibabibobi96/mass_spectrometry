@@ -123,6 +123,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                 operations.append(operation_id)
                 if operation_id=='paired_simion':kwargs['arguments']=['-I','-B',str(simion),kwargs['arguments'][-1]]
                 return actual(session,operation_id,**kwargs)
+            original_samples = samples.read_bytes()
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
@@ -131,6 +132,15 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
             self.assertEqual(operations,['paired_simion','paired_analysis'])
             from msplatform.compute import paired_static_field
             run = Path(result['run_directory'])
+            from msplatform.results.vector_field_comparison import read_vector_field_comparison
+            comparison = run/'results/comparison'
+            metrics = json.loads((comparison/'accelerator_vector_field_metrics.json').read_text(encoding='utf8'))
+            table = read_vector_field_comparison(comparison, metrics['comparison_product'])
+            self.assertEqual(table['point_id'].to_pylist(), sorted(int(row['point_id']) for row in points))
+            self.assertFalse((comparison/'accelerator_vector_field_comparison.csv').exists())
+            self.assertEqual(samples.read_bytes(), original_samples)
+            self.assertTrue(store.inspect_run(result['store_run_id']).is_dir())
+
             self.assertEqual((run/'inputs/paired_calculation.py').read_bytes(),
                              Path(paired_static_field.__file__).read_bytes())
             self.assertEqual(json.loads((run/'run_config.json').read_text())['parameters']['comsol_source'],

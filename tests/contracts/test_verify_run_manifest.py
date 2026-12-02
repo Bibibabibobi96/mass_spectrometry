@@ -5,7 +5,7 @@ import msplatform.execution.retention as _canonical_retention
 import msplatform.execution.manifest_publication as _canonical_manifest_publication
 import msplatform.io.manifest_records as _canonical_manifest_records
 import msplatform.execution.manifest_verification as _canonical_manifest_verification
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 import json
 import os
 import shutil
@@ -300,7 +300,7 @@ Write-VerifiedRunManifest -Python $Python -RepoRoot $Repo -RunConfig $Config -St
             manifest = root / "run_manifest.json"
             self.assertEqual(len(json.loads(manifest.read_text(encoding="utf-8"))["outputs"]), 240)
             verified = subprocess.run(
-                [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', str(manifest), "--require-status", "success"],
+                [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', str(manifest), "--require-status", "success"],
                 cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=20,
             )
             self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
@@ -602,7 +602,7 @@ class VerifyRunManifestIntegrationTests(unittest.TestCase):
         return subprocess.run(
             [
                 sys.executable,
-                "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',
+                "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)',
                 str(self.manifest),
                 "--require-status",
                 "success",
@@ -694,7 +694,7 @@ class VerifyRunManifestIntegrationTests(unittest.TestCase):
         result = subprocess.run(
             [
                 sys.executable,
-                "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',
+                "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)',
                 str(self.manifest),
                 "--require-status",
                 "checkpoint",

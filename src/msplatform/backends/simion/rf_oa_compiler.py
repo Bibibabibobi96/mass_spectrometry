@@ -13,14 +13,14 @@ from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.backends.simion.native_plans import rigid_iob_placement
-from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.oa_compiler import _extent, _inside, _samples, render_accelerator_body
 from msplatform.backends.simion.physical_samples import sample_node, standalone_rf_samples
 from msplatform.adapters.simion.rf_electrode_mapping import (
     build_simion_electrode_map,
     SIMION_MAX_ADJUSTABLE_ELECTRODE_ID,
 )
-from msplatform.backends.simion.rf_geometry import render_physical_gem
+from msplatform.adapters.simion.rf_geometry import render_physical_gem
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
 from msplatform.contracts.rigid_transform import RigidTransform

@@ -9,7 +9,7 @@ import math
 
 from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
 from msplatform.backends.simion.physical_samples import box_sample, cylinder_sample, sample_node
-from msplatform.backends.simion.rf_geometry import physical_electrode_view
+from msplatform.adapters.simion.rf_geometry import physical_electrode_view
 from msplatform.backends.simion.electrode_contract import (
     physical_multipole_voltages,
     multipole_rod_pieces,

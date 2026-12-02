@@ -51,7 +51,7 @@ typed operating-mode registry 只声明同一机械 base 上的电气差异。�
 
 ## SIMION实体与独立PA
 
-[`simion_geometry.py`](../../../backends/simion/rf_finite_geometry.py)的`render_physical_gem(resolved, cell_mm_xyz, electrode_ids=...)`
+[`rf_geometry.py`](../../../adapters/simion/rf_geometry.py)的`render_physical_gem(resolved, cell_mm_xyz, electrode_ids=...)`
 与独立器件运行的`render_gem`共用同一实体生成器。前者只输出提供者局部mm坐标下的真实杆系与
 显式壳体／端盖，不包含`pa_define`、PA原点平移或数值吸收面。当前组件API接受裸杆或显式接地圆柱壳，
 支持连续及分段杆；矩形专用reference保留独立workflow，不作为组件API的隐含光学或兼容外壳。

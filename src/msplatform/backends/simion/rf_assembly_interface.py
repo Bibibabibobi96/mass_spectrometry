@@ -5,7 +5,7 @@ from typing import Any, Mapping
 
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
-from msplatform.backends.simion.rf_geometry import physical_electrode_view
+from msplatform.adapters.simion.rf_geometry import physical_electrode_view
 
 
 def build_component_geometry_interface(resolved_design: Mapping[str, Any], *, geometry_profile_id: str,

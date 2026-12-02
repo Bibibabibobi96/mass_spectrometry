@@ -242,7 +242,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             request = self._request(root)
-            with patch("msplatform.backends.simion.rf_geometry.render_physical_gem",
+            with patch("msplatform.adapters.simion.rf_geometry.render_physical_gem",
                        side_effect=AssertionError("OA-only GEM must not render an unselected multipole")):
                 plan = prepare(self._write_request(root, request), root / "output")
 

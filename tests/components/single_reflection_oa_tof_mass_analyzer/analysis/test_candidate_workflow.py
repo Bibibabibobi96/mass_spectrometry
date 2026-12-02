@@ -5,6 +5,7 @@ from msplatform.adapters.simion.native_completion import retention_api as _manif
 
 import hashlib
 import json
+import copy
 import os
 import shutil
 import subprocess
@@ -167,7 +168,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 return {**_canonical_retention.file_record(index), "frozen_input_records": [
                     _canonical_retention.file_record(proof), _canonical_retention.file_record(index)]}
             def stop(stage, plan, _simion):
-                self.assertEqual(stage["stage_id"], "static_inputs")
+                self.assertEqual(stage["stage_id"], "comsol_candidate")
                 config = load_json(Path(plan["run_root"]) / "run_config.json")
                 self.assertEqual(plan["producer_handoff_path"], config["pa_producer_handoffs"]["path"])
                 for name in ("pa_producer_handoff_0", "pa_producer_handoff_1"):
@@ -1093,7 +1094,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 {"candidate_baseline.json", "candidate_resolved_geometry.json", "candidate_solver_numerics.json", "candidate_diff.json", "candidate_analysis_contract.json",
                  "candidate_runtime.json",
                  "candidate_proposal.json", "design_request.json",
-                 "candidate_simion_resolved_lua", "candidate_simion_program", "candidate_simion_fly2"},
+                 "candidate_simion_resolved_lua", "candidate_simion_program", "candidate_simion_fly2",
+                 "candidate_particle_table", "candidate_particle_source_validation"},
             )
             analysis_input = plan["candidate_inputs"]["candidate_analysis_contract.json"]
             self.assertEqual(analysis_input["sha256"], sha256(Path(analysis_input["path"])))
@@ -1410,7 +1412,6 @@ print('FROZEN_ION_CONSUMER_PASS')
             self.assertEqual(
                 [stage["stage_id"] for stage in plan["stages"]],
                 [
-                    "static_inputs",
                     "comsol_candidate",
                     "simion_candidate",
                     "cad_candidate",
@@ -1797,22 +1798,44 @@ print('FROZEN_ION_CONSUMER_PASS')
 
 
     def test_static_particle_source_uses_public_release_owner(self):
+        from msplatform.workflows.oa_candidate.prepare_candidate_run import verify_prepared_particle_source
         with tempfile.TemporaryDirectory() as root:
             _, _, plan = self.materialize_candidate_run(Path(root))
-            runtime_plan = load_json(Path(plan["run_root"]) / "candidate_workflow_plan.json")
-            stage = runtime_plan["stages"][0]
-            with mock.patch.object(
-                candidate_workflow, "_run_command",
-                side_effect=AssertionError("source generation must not launch a subprocess"),
-            ):
-                evidence = execute_stage(stage, runtime_plan, "unused")
-            output = Path(evidence["particle_table"])
-            self.assertEqual(
-                sha256(output).upper(),
-                "6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E",
-            )
-            with self.assertRaises(FileExistsError):
-                execute_stage(stage, runtime_plan, "unused")
+            record = plan["candidate_inputs"]["candidate_particle_table"]
+            output = Path(record["path"])
+            self.assertEqual(sha256(output).upper(),
+                "6287A54475008111A7F8AF87329F8AD08911066A564C508CFD424577D693229E")
+            self.assertEqual(len(output.read_bytes().splitlines()), 100)
+            self.assertEqual(output.read_bytes().count(b"\r\n"), 100)
+            self.assertNotIn("static_inputs", [stage["stage_id"] for stage in plan["stages"]])
+            verify_prepared_particle_source(plan)
+            with mock.patch.object(candidate_workflow, "_run_command", side_effect=AssertionError("no native")):
+                with self.assertRaisesRegex(ValueError, "unsupported candidate native stage"):
+                    execute_stage({"stage_id": "static_inputs"}, plan, "unused")
+            changed = copy.deepcopy(plan)
+            changed["run_instance"]["particle_source_seed"] += 1
+            with self.assertRaisesRegex(ValueError, "frozen seed or provider"):
+                verify_prepared_particle_source(changed)
+            output.write_bytes(output.read_bytes() + b"changed")
+            with self.assertRaisesRegex(ValueError, "source or validation changed"):
+                verify_prepared_particle_source(plan)
+
+
+    def test_prepared_source_refuses_missing_frozen_provider_without_live_fallback(self):
+        from msplatform.workflows.oa_candidate import prepare_candidate_run as preparation
+        freeze = preparation.freeze_candidate_source_closure
+        def without_provider(*args, **kwargs):
+            closure = freeze(*args, **kwargs)
+            provider = "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py"
+            (Path(closure["code_root"]) / provider).unlink()
+            closure["sources"] = [row for row in closure["sources"] if row["source_id"] != provider]
+            return closure
+        with tempfile.TemporaryDirectory() as root:
+            with mock.patch.object(preparation, "freeze_candidate_source_closure", side_effect=without_provider):
+                with self.assertRaisesRegex(ValueError, "frozen Candidate consumer compiler failed") as caught:
+                    self.prepared_workflow_plan(Path(root), "20261202_180100")
+            self.assertIn("dotnet_gaussian_box_ion11", str(caught.exception))
+            self.assertFalse(list(Path(root).rglob("oatof_candidate_N100.ion")))
 
 
     def test_frozen_candidate_source_tamper_blocks_stage_and_finalize(self):
@@ -1851,7 +1874,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             run_root, summary = run_candidate_workflow(
                 plan_path, sys.executable, stage_executor=fake_executor
             )
-            expected = ["static_inputs", "comsol_candidate", "simion_candidate", "cad_candidate", "structural_acceptance"]
+            expected = ["comsol_candidate", "simion_candidate", "cad_candidate", "structural_acceptance"]
             self.assertEqual(observed, expected)
             self.assertEqual([item["stage_id"] for item in summary["stages"]], expected)
             self.assertEqual(summary["acceptance_scope"], "structural_build_and_contract")
@@ -1931,8 +1954,9 @@ print('FROZEN_ION_CONSUMER_PASS')
             files["transport_summary"] = str(transport_summary)
             plan = {
                 "run_root": str(run_root),
+                "candidate_inputs": {"candidate_particle_table": {
+                    "path": files["particle_table"], "sha256": sha256(Path(files["particle_table"]))}},
                 "stage_results_so_far": [
-                    {"stage_id": "static_inputs", "evidence": {"particle_table": files["particle_table"]}},
                     {"stage_id": "comsol_candidate", "evidence": {
                         "model": files["model"], "sync_report": files["sync_report"],
                         "analysis_request": files["analysis_request"], "analysis_receipt": files["analysis_receipt"],
@@ -1962,6 +1986,9 @@ print('FROZEN_ION_CONSUMER_PASS')
             )
             Path(files["ion_n100"]).write_text("different", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "particle tables differ"):
+                execute_stage(stage, plan, "unused")
+            Path(files["particle_table"]).write_text("changed frozen reference", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "frozen candidate particle source"):
                 execute_stage(stage, plan, "unused")
 
 
@@ -2406,7 +2433,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             observed = []
             child, summary = run_candidate_workflow(child_plan, sys.executable,
                 stage_executor=self.native_fake_executor(observed), reuse_parent=parent, reuse_through='cad_candidate')
-            self.assertEqual(observed, ['static_inputs','structural_acceptance'])
+            self.assertEqual(observed, ['structural_acceptance'])
             self.assertTrue(all(item['execution'] == 'reused' for item in summary['stages']
                 if item['stage_id'] in ('comsol_candidate','simion_candidate','cad_candidate')))
             self.assertEqual({p:p.read_bytes() for p in before}, before)
@@ -2417,7 +2444,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             observed = []
             _, cad_summary = run_candidate_workflow(cad_plan, sys.executable,
                 stage_executor=self.native_fake_executor(observed), reuse_parent=parent, reuse_through='simion_candidate')
-            self.assertEqual(observed, ['static_inputs', 'cad_candidate', 'structural_acceptance'])
+            self.assertEqual(observed, ['cad_candidate', 'structural_acceptance'])
             self.assertEqual([item['stage_id'] for item in cad_summary['stages'] if item['execution'] == 'reused'],
                 ['comsol_candidate', 'simion_candidate'])
             self.assertEqual({p:p.read_bytes() for p in before}, before)
@@ -2439,7 +2466,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             with self.assertRaises(CandidateWorkflowError):
                 run_candidate_workflow(changed_plan, sys.executable,
                     stage_executor=self.native_fake_executor(observed), reuse_parent=parent, reuse_through='cad_candidate')
-            self.assertEqual(observed, ['static_inputs'])
+            self.assertEqual(observed, [])
             self.assertEqual({p:p.read_bytes() for p in before}, before)
 
 
@@ -2473,7 +2500,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             )
             self.assertEqual(
                 observed,
-                ["static_inputs", "cad_candidate", "structural_acceptance"],
+                ["cad_candidate", "structural_acceptance"],
             )
             statuses = {item["stage_id"]: item for item in summary["stages"]}
             self.assertEqual(statuses["comsol_candidate"]["execution"], "reused")
@@ -2503,27 +2530,15 @@ print('FROZEN_ION_CONSUMER_PASS')
             )
             observed = []
 
-            def changed_static(stage, plan, simion):
-                evidence = self.native_fake_executor(observed)(stage, plan, simion)
-                if stage["stage_id"] == "static_inputs":
-                    Path(evidence["particle_table"]).write_text(
-                        "changed particle\n", encoding="utf-8"
-                    )
-                return evidence
+            child = load_json(child_plan)
+            Path(child["candidate_inputs"]["candidate_particle_table"]["path"]).write_text(
+                "changed particle\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "planned candidate input changed"):
+                run_candidate_workflow(child_plan, sys.executable,
+                    stage_executor=self.native_fake_executor(observed), reuse_parent=parent,
+                    reuse_through="simion_candidate")
+            self.assertEqual(observed, [])
 
-            with self.assertRaises(CandidateWorkflowError) as caught:
-                run_candidate_workflow(
-                    child_plan,
-                    sys.executable,
-                    stage_executor=changed_static,
-                    reuse_parent=parent,
-                    reuse_through="simion_candidate",
-                )
-            self.assertEqual(observed, ["static_inputs"])
-            self.assertEqual(
-                load_json(caught.exception.run_root / "summary.json")["status"],
-                "failed",
-            )
 
 
     def test_entry_reuse_is_run_id_independent_but_seed_sensitive(self):
@@ -2570,9 +2585,9 @@ print('FROZEN_ION_CONSUMER_PASS')
                         reuse_through="simion_candidate")
             self.assertEqual(
                 same_seed_observed,
-                ["static_inputs", "cad_candidate", "structural_acceptance"],
+                ["cad_candidate", "structural_acceptance"],
             )
-            self.assertEqual(different_seed_observed, ["static_inputs"])
+            self.assertEqual(different_seed_observed, [])
             self.assertIn("input", str(caught.exception))
             self.assertIn("changed", str(caught.exception))
             parent_config = load_json(parent / "run_config.json")
@@ -2644,7 +2659,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 )
             self.assertEqual(
                 observed,
-                ["static_inputs", "comsol_candidate", "simion_candidate"],
+                ["comsol_candidate", "simion_candidate"],
             )
 
 
@@ -2677,7 +2692,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                     sys.executable,
                     stage_executor=tamper_input,
                 )
-            self.assertEqual(observed, ["static_inputs", "comsol_candidate"])
+            self.assertEqual(observed, ["comsol_candidate"])
 
 
     def test_native_rechecks_candidate_mph_after_cad_executor(self):
@@ -2708,7 +2723,6 @@ print('FROZEN_ION_CONSUMER_PASS')
             self.assertEqual(
                 observed,
                 [
-                    "static_inputs",
                     "comsol_candidate",
                     "simion_candidate",
                     "cad_candidate",
@@ -3006,7 +3020,7 @@ class CandidateStoreLifecycleTests(CandidateFixtures, unittest.TestCase):
             self.assertTrue(recovered["run_recovered"])
             self.assertFalse(candidate_workflow.recover_candidate_finalization(self.store_context(root),
                 artifact_store=store, stage_asset_id=asset_id, store_run_id=store_id)["run_recovered"])
-            self.assertEqual(observed, ["static_inputs", "comsol_candidate", "simion_candidate",
+            self.assertEqual(observed, ["comsol_candidate", "simion_candidate",
                                         "cad_candidate", "structural_acceptance"])
             with self.assertRaises(FileExistsError):
                 run_candidate_workflow(plan_path, sys.executable, self.native_fake_executor(observed))
@@ -3029,7 +3043,7 @@ class CandidateStoreLifecycleTests(CandidateFixtures, unittest.TestCase):
             self.assertFalse(recovered["stage_recovered"])
             self.assertFalse(recovered["run_recovered"])
             self.assertEqual(recovered["stage"]["state"], "failed")
-            self.assertEqual(observed, ["static_inputs", "comsol_candidate", "simion_candidate"])
+            self.assertEqual(observed, ["comsol_candidate", "simion_candidate"])
 
     def test_failed_parent_reuse_uses_real_worker_evidence_without_parent_mutation(self):
         with tempfile.TemporaryDirectory() as directory:

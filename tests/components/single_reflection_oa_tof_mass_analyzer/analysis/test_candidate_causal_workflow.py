@@ -68,7 +68,7 @@ class CandidateAnalysisReuseTests(CandidateFixtures, unittest.TestCase):
                             stage_executor=self.native_fake_executor(child_observed),reuse_parent=parent,reuse_through="cad_candidate")
                     native.assert_not_called()
                     stage=next(item for item in summary["stages"] if item["stage_id"]=="comsol_candidate")
-                    self.assertEqual(child_observed,["static_inputs","structural_acceptance"])
+                    self.assertEqual(child_observed,["structural_acceptance"])
                     self.assertEqual(stage["native_execution"],"reused")
                     self.assertEqual(stage["analysis_execution"],"reused" if case=="same" else "executed")
                     self.assertEqual(analyze.call_count,0 if case=="same" else 1)
@@ -130,7 +130,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 child, summary = run_candidate_workflow(child_plan, sys.executable,
                     stage_executor=self.native_fake_executor(calls), reuse_parent=parent, reuse_through='cad_candidate')
             self.assertEqual(len(reads), 2, reads)  # Store claim verification + live model guard
-            self.assertEqual(calls, ['static_inputs','structural_acceptance'])
+            self.assertEqual(calls, ['structural_acceptance'])
             self.assertEqual(summary['status'], 'success')
             child_origins = workflow._comsol_phase_sources(child)
             self.assertEqual({row['owner_directory'] for row in child_origins.values()}, {str(parent)})
@@ -174,7 +174,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 calls = []
                 child, summary = run_candidate_workflow(second_plan, sys.executable,
                     stage_executor=self.native_fake_executor(calls), reuse_parent=parent, reuse_through='cad_candidate')
-                self.assertEqual(calls, ['static_inputs','structural_acceptance'])
+                self.assertEqual(calls, ['structural_acceptance'])
                 comsol = next(stage for stage in summary['stages'] if stage['stage_id']=='comsol_candidate')
                 self.assertEqual(comsol['phase_execution'], {'native':'reused','export':'reused','analysis':'executed','sync':'reused'})
                 self.assertTrue(Path(comsol['evidence']['analysis_receipt']).is_relative_to(child))

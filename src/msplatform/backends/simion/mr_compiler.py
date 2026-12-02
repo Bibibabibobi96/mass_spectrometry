@@ -28,7 +28,7 @@ from msplatform.backends.simion.oa_compiler import compile_independent_accelerat
 from msplatform.backends.simion.rf_compiler import compile_independent_multipoles
 from msplatform.backends.simion.physical_samples import box_sample, sample_node
 from msplatform.adapters.simion.gem_domain import _numerical_box
-from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
+from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
 from msplatform.backends.simion.ip_compiler import _ip_physical_samples
 from msplatform.components.shape_query import shape_bounds
