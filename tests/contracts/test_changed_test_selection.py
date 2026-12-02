@@ -2128,6 +2128,26 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         ])
         self.assertIsNone(old_selection)
 
+    def test_simion_stage_adapters_select_their_moved_consumers(self) -> None:
+        modules = {
+            "field_worker": ["tests/contracts/test_simion_field_worker.py",
+                             "tests/contracts/test_store_field_worker.py"],
+            "geometry_execution": ["tests/contracts/test_geometry_execution.py",
+                                   "tests/contracts/test_joint_geometry_plan.py",
+                                   "tests/contracts/test_platform_api.py"],
+            "runtime_materialization": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_stage_formal_simion_runtime.py"],
+            "rf_batch_completion": ["tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",
+                                    "tests/contracts/test_simion_tracing_units.py"],
+        }
+        cases = [dict(stage="machine_contracts", paths=[f"src/msplatform/adapters/simion/{name}.py"])
+                 for name in modules]
+        shared = [f"tests/contracts/test_{name}.py" for name in (
+            "architecture_inventory", "installed_scientific_core", "python_dependency_contract",
+            "scientific_core_boundaries")]
+        for expected, selection in zip(modules.values(), self.selections(REPO_ROOT, cases), strict=True):
+            self.assertIsNotNone(selection)
+            self.assertCountEqual(selection["Modules"], expected + shared)
+
     def test_support_file_matches_exact_path(self) -> None:
         script = (
             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "

@@ -63,7 +63,7 @@ class JointGeometryPlanTests(unittest.TestCase):
             self.assertEqual(request["payload"]["compiled_geometry"]["frontend_geometry"]["role"],"simion_rf_ip_geometry")
 
     def test_actual_geometry_owner_materializes_declared_assets_with_inert_process(self):
-        from msplatform.backends.simion.geometry_execution import execute_geometry
+        from msplatform.adapters.simion.geometry_execution import execute_geometry
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
 

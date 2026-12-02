@@ -2,7 +2,7 @@
 import tempfile, unittest
 from pathlib import Path
 from msplatform.backends.simion.compiler import CompiledSimionGeometry
-from msplatform.backends.simion.geometry_execution import execute_geometry
+from msplatform.adapters.simion.geometry_execution import execute_geometry
 from msplatform.io.manifest_records import file_record
 
 class SurfaceValidatorSourceTests(unittest.TestCase):

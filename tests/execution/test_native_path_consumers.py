@@ -24,12 +24,12 @@ class NativePathConsumerTests(unittest.TestCase):
             self._check_canonical_member_native_facts(Path(temporary))
 
     def _check_canonical_member_native_facts(self, root):
-        from msplatform.backends.simion import field_worker
+        from msplatform.adapters.simion import field_worker
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.processes import ProcessExecutionError
         worker_path = Path(field_worker.__file__).resolve()
-        expected_source = REPO / 'src/msplatform/backends/simion/field_worker.py'
-        installed_source = Path(sysconfig.get_path('purelib')) / 'msplatform/backends/simion/field_worker.py'
+        expected_source = REPO / 'src/msplatform/adapters/simion/field_worker.py'
+        installed_source = Path(sysconfig.get_path('purelib')) / 'msplatform/adapters/simion/field_worker.py'
         self.assertIn(worker_path, (expected_source.resolve(), installed_source.resolve()))
         self.assertEqual(hashlib.sha256(worker_path.read_bytes()).digest(),
                          hashlib.sha256(expected_source.read_bytes()).digest(),

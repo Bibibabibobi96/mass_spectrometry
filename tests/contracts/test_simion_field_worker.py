@@ -7,8 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion import field_worker
-from msplatform.backends.simion.field_worker import run_member
+from msplatform.adapters.simion import field_worker
+from msplatform.adapters.simion.field_worker import run_member
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
@@ -18,7 +18,7 @@ INERT_WORKER = r'''
 """TEST ONLY: replace native command transport with inert Python file producers."""
 import json,sys
 from pathlib import Path
-from msplatform.backends.simion import field_worker as worker
+from msplatform.adapters.simion import field_worker as worker
 original=worker._native_operation
 def inert(context,op,**kwargs):
     # Preserve canonical plan/identity/audit and only replace native transport.

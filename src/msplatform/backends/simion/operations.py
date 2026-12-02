@@ -126,7 +126,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.backends.simion.geometry_execution import execute_geometry
+    from msplatform.adapters.simion.geometry_execution import execute_geometry
     from msplatform.backends.simion.native_plans import plan_geometry_build
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.adapters.simion import native_completion

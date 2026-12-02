@@ -17,7 +17,7 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import file_sha256
 from .artifacts import CompiledPreparedModel
-from .field_worker import _native_operation
+from msplatform.adapters.simion.field_worker import _native_operation
 from .model import require_prepared_model
 from .native_plans import _plan_downstream_solve_with_assets
 from .field_closure import downstream_identity

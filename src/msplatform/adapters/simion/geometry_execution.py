@@ -11,8 +11,8 @@ from msplatform.io.manifest_records import file_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 
-from .compiler import CompiledSimionGeometry
-from .native_plans import plan_geometry_build
+from msplatform.backends.simion.compiler import CompiledSimionGeometry
+from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -111,7 +111,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
             source_guards.extend([dict(surface_validator_record), copied])
         frozen_sources[str(source)] = str(target)
     if compiled.frontend_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-        from .generic_geometry import multi_domain_source_paths
+        from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
         expected=multi_domain_source_paths(compiled)
         if not isinstance(provider_source_records, Mapping) or set(provider_source_records)!=set(expected):
             raise ValueError('multi-domain provider source closure differs')

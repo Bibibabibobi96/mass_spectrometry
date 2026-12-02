@@ -18,9 +18,9 @@ from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.processes import ProcessExecutionError, run_observed_process, inherited_host_token
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.io.file_identity import file_sha256
-from .field_audit import audit_input_identity
-from .field_identity import render_audit_spec
-from .native_plans import operating_member_identity, plan_operating_member
+from msplatform.backends.simion.field_audit import audit_input_identity
+from msplatform.backends.simion.field_identity import render_audit_spec
+from msplatform.backends.simion.native_plans import operating_member_identity, plan_operating_member
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 
 

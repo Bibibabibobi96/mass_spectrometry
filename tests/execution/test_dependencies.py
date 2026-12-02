@@ -687,7 +687,8 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
             statement = """
 import importlib.util,json,sys
 from pathlib import Path
-from msplatform.backends.simion import field_worker,native_plans,tracing_collection,tracing_execution
+from msplatform.backends.simion import native_plans, tracing_collection, tracing_execution
+from msplatform.adapters.simion import field_worker
 from msplatform.workflows import native_tracing
 root=Path.cwd()
 assert all(Path(module.__file__).resolve().is_relative_to(root) for module in (

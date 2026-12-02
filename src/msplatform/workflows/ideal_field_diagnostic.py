@@ -149,7 +149,7 @@ def run_ideal_field_matrix(context: ExecutionContext, *, artifact_store: Artifac
 
 
 def _prepare_and_run(session, **kwargs):
-    from msplatform.backends.simion.runtime_materialization import stage_verified_simion_runtime
+    from msplatform.adapters.simion.runtime_materialization import stage_verified_simion_runtime
     runtime = session.run_dir / "simion_runtime"
     receipt = session.declare_file(session.input_dir / "formal_simion_runtime_receipt.json", "required_evidence")
     _, paths = stage_verified_simion_runtime(artifact_project_root=kwargs.pop("artifact_project_root"),

@@ -14,7 +14,7 @@ from msplatform.io.file_identity import file_sha256
 from .field_bank import field_bank
 from .field_closure import (load_field_model, data_record, downstream_identity, require_downstream_reuse,
                             load_reflectron_response_records)
-from .field_worker import run_member
+from msplatform.adapters.simion.field_worker import run_member
 from .downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from .model import model_geometry, require_prepared_model
 from .model_execution import _clock_reference

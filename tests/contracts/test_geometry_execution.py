@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 from tests.contracts.test_simion_native_plans import SEED
 from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.geometry_execution import execute_geometry, GEOMETRY_RESOURCES
+from msplatform.adapters.simion.geometry_execution import execute_geometry, GEOMETRY_RESOURCES
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.io.manifest_records import verify_record
 
@@ -128,7 +128,7 @@ class GeometryExecutionTests(unittest.TestCase):
             self.assertFalse(session.run_dir.exists())
             session.expected_operation_ids = tuple(op["operation_id"] for op in session.plan.operations)
             session.plan.materializations[str(Path(directory) / "escaped.lua")] = "return {}"
-            with patch("msplatform.backends.simion.geometry_execution.plan_geometry_build", return_value=session.plan):
+            with patch("msplatform.adapters.simion.geometry_execution.plan_geometry_build", return_value=session.plan):
                 with self.assertRaisesRegex(ValueError, "escapes"):
                     execute_geometry(session, compiled=compiled, seed_record=SEED, limits={})
             self.assertFalse(session.run_dir.exists())

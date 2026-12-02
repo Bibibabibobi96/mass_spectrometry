@@ -70,7 +70,7 @@ function Write-RfSimionPreparedBatchCompletion {
     $count=[int]$BatchRun.batch.particle_id_max-[int]$BatchRun.batch.particle_id_min+1
     Push-Location $RepositoryRoot
     try{
-        & $PythonExe -m msplatform.backends.simion.rf_batch_completion `
+        & $PythonExe -m msplatform.adapters.simion.rf_batch_completion `
             --stdout $Record.specification.stdout --state $BatchRun.state --summary $BatchRun.summary --particle-count $count | Out-Null
         if($LASTEXITCODE-ne0){throw 'RF prepared batch completion is invalid.'}
     }finally{Pop-Location}

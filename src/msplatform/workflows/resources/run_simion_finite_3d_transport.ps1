@@ -1270,7 +1270,7 @@ return config
               }
             }
           }
-          $check=@('-m','msplatform.backends.simion.rf_batch_completion',
+          $check=@('-m','msplatform.adapters.simion.rf_batch_completion',
             '--stdout',[string]$completedRecord.specification.stdout,'--state',[string]$completedBatch.state,
             '--summary',[string]$completedBatch.summary,'--particle-count',[string]$completedRecord.specification.scheduler_batch.count)
           if($mechanicalExitEnabled){$check+=@('--mechanical',[string]$completedBatch.mechanical)}

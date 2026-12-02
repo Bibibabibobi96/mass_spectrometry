@@ -819,7 +819,7 @@ class PlatformApiTests(unittest.TestCase):
             self.assertFalse(context.workspace.exists())
 
     def test_geometry_action_dispatches_the_bound_plan_budget_and_owner_only(self):
-        from msplatform.backends.simion.geometry_execution import execute_geometry
+        from msplatform.adapters.simion.geometry_execution import execute_geometry
         _, _, _, compiled = split_example()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

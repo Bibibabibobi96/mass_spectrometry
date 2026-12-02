@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.runtime_materialization import stage_verified_simion_runtime
+from msplatform.adapters.simion.runtime_materialization import stage_verified_simion_runtime
 
 PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
 
@@ -53,7 +53,7 @@ class StageFormalSimionRuntimeTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'Windows immutable handle semantics required')
     def test_materialization_cli_runs_from_outside_checkout(self) -> None:
-        result = subprocess.run([sys.executable, '-I', '-m', 'msplatform.backends.simion.runtime_materialization',
+        result = subprocess.run([sys.executable, '-I', '-m', 'msplatform.adapters.simion.runtime_materialization',
             '--artifact-root', str(self.artifact), '--destination', str(self.destination),
             '--receipt', str(self.receipt), '--project-id', PROJECT_ID],
             cwd=self.temp.name, capture_output=True, text=True, timeout=30, check=False)
@@ -123,7 +123,7 @@ for name in ("msplatform.backends.simion.formal_runtime", "msplatform.workflows.
                     self.fail(f'guard did not protect {path}')
             return original_copy(source, destination)
 
-        with mock.patch('msplatform.backends.simion.runtime_materialization.shutil.copy2', side_effect=inspect_copy):
+        with mock.patch('msplatform.adapters.simion.runtime_materialization.shutil.copy2', side_effect=inspect_copy):
             stage_verified_simion_runtime(artifact_project_root=self.artifact,
                 destination=self.destination, receipt=self.receipt, project_id=PROJECT_ID)
         self.assertEqual(len(blocked), 2)

@@ -1870,6 +1870,42 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/field_worker.py", "reason": "simion_field_worker_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_field_worker.py",
+              "tests/contracts/test_store_field_worker.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
+            "modules": [
+              "tests/contracts/test_geometry_execution.py",
+              "tests/contracts/test_joint_geometry_plan.py",
+              "tests/contracts/test_platform_api.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/runtime_materialization.py", "reason": "simion_runtime_materialization_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_stage_formal_simion_runtime.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/adapters/simion/rf_batch_completion.py", "reason": "simion_rf_completion_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_simion_batch_completion.py",
+              "tests/contracts/test_simion_tracing_units.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "regex": "^src/msplatform/(?:api\\.py|applications/|adapters/solidworks/(?:session|viewer_worker)\\.py$)",
@@ -3747,7 +3783,7 @@
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/geometry_execution.py",
+                "exact": "src/msplatform/adapters/simion/geometry_execution.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
@@ -6561,7 +6597,7 @@
           "reason": "ion_processor_preparation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/collision_hs1.py",
+          "exact": "src/msplatform/adapters/simion/collision_hs1.py",
           "reason": "official_hs1_adapter_changed"
         },
         {

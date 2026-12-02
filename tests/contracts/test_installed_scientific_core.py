@@ -262,10 +262,18 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.workflows.native_detector_analysis': ('publish_native_detector_peak', 'publish_public_run_detector_peak'),
         'msplatform.analysis.native_detector_peak': ('analyze_native_detector_peak',),
         'msplatform.results.public_detector_contract': ('read_public_detector_contract',),
+        'msplatform.adapters.simion.collision_hs1': ('adapt_hs1_for_repeat_fly',),
+        'msplatform.adapters.simion.field_worker': ('main',),
+        'msplatform.adapters.simion.geometry_execution': ('execute_geometry',),
+        'msplatform.adapters.simion.rf_batch_completion': ('main',),
+        'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
     }.items():
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
+    for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution',
+                                 'rf_batch_completion', 'runtime_materialization'):
+        assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
     from msplatform.adapters.comsol.resources import native_resource_path as installed_comsol_resource
     from msplatform.adapters.simion.resources import native_resource_path as installed_simion_resource
     focus_observer_resource = installed_simion_resource('oa_focus_observer.lua')
@@ -1152,7 +1160,7 @@ with section_timing('tof_mass_study', sys.argv[2]):
     from msplatform.workflows import historical_mass_analysis as mass_study
     from msplatform.execution import historical_mass_spectrum_worker as mass_worker
     from msplatform.results import historical_mass_spectrum as mass_reader
-    from msplatform.backends.simion.runtime_materialization import stage_verified_simion_runtime
+    from msplatform.adapters.simion.runtime_materialization import stage_verified_simion_runtime
     runtime_purelib = pathlib.Path(sysconfig.get_path('purelib'))
     assert not (runtime_purelib / 'msplatform/backends/simion/formal_runtime.py').exists()
     assert not (runtime_purelib / 'msplatform/workflows/oa_formal/stage_formal_simion_runtime.py').exists()

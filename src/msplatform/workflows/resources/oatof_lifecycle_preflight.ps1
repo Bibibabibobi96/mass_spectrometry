@@ -33,7 +33,7 @@ function New-OaTofFormalSimionRuntime {
   if (-not $destinationFull.StartsWith("$scratchFull\", [StringComparison]::OrdinalIgnoreCase)) {
     throw "Formal SIMION runtime must remain under project scratch: $destinationFull"
   }
-  & $PythonExe -m msplatform.backends.simion.runtime_materialization `
+  & $PythonExe -m msplatform.adapters.simion.runtime_materialization `
     --artifact-root $artifactFull --destination $destinationFull --receipt $Receipt --project-id 'single_reflection_oa_tof_mass_analyzer' |
     ForEach-Object { Write-Host $_ }
   if ($LASTEXITCODE -ne 0) { throw 'Formal SIMION runtime staging failed.' }

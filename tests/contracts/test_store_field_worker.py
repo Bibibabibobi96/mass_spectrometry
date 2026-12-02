@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.field_worker import run_member
+from msplatform.adapters.simion.field_worker import run_member
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
@@ -28,7 +28,7 @@ from tests.contracts.test_simion_geometry_compiler import compiler_inputs
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class StoreFieldWorkerTests(unittest.TestCase):
     def test_store_worker_rejects_receipt_outside_owner_run(self):
-        from msplatform.backends.simion import field_worker
+        from msplatform.adapters.simion import field_worker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             run = root/'run'
@@ -46,7 +46,7 @@ class StoreFieldWorkerTests(unittest.TestCase):
             self.assertEqual(outside.read_text(encoding='utf8'), '{"sentinel":true}')
 
     def test_store_request_preflight_rejects_tool_and_builder_tampering(self):
-        from msplatform.backends.simion import field_worker
+        from msplatform.adapters.simion import field_worker
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             resources = {}
@@ -103,7 +103,7 @@ class StoreFieldWorkerTests(unittest.TestCase):
                     self.assertIn(expected, report['exception']['message'])
 
     def test_store_member_metadata_and_audit_tampering_fail_closed(self):
-        from msplatform.backends.simion.field_worker import _store_cache_result, _store_member_key
+        from msplatform.adapters.simion.field_worker import _store_cache_result, _store_member_key
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             filename = 'frontend.carrier_off.pa'
@@ -256,6 +256,11 @@ class StoreFieldWorkerTests(unittest.TestCase):
                             retention_preserve_paths=[], manifest_extra_fields={})
             original = RunSession.run_process
             def transport(session, operation_id, **kwargs):
+                self.assertEqual(kwargs['arguments'][:6],
+                    ['-I', '-B', '-X', 'utf8', '-m', 'msplatform.adapters.simion.field_worker'])
+                worker_source = Path(sys.modules[run_member.__module__].__file__).resolve()
+                self.assertEqual(worker_source, Path(__file__).resolve().parents[2] /
+                    'src/msplatform/adapters/simion/field_worker.py')
                 kwargs['arguments'] = ['-I','-B','-X','utf8',str(script),kwargs['arguments'][-1]]
                 return original(session, operation_id, **kwargs)
             env = dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='', MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',

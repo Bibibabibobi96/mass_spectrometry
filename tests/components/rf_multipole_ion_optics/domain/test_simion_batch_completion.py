@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.rf_batch_completion import validate_batch_completion
+from msplatform.adapters.simion.rf_batch_completion import validate_batch_completion
 
 
 class SimionBatchCompletionTests(unittest.TestCase):

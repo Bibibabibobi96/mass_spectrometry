@@ -189,7 +189,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
     def test_actual_owner_materializes_plan_with_inert_process(self):
         import tempfile
         from types import SimpleNamespace
-        from msplatform.backends.simion.geometry_execution import execute_geometry
+        from msplatform.adapters.simion.geometry_execution import execute_geometry
         from msplatform.backends.simion.native_plans import plan_geometry_build
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
@@ -234,7 +234,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
             session = Session()
             result = execute_geometry(session, compiled=compiled, seed_record=seed, limits={})
             self.assertEqual(session.calls, list(session.expected_operation_ids))
-            from msplatform.backends.simion.geometry_execution import native_resource_path
+            from msplatform.adapters.simion.geometry_execution import native_resource_path
 
             for name in (
                 "gem2pa_geometry.lua",

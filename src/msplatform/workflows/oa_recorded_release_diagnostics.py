@@ -123,7 +123,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
         simion_scripts[name] = target
     runtime = session.run_dir / "simion_runtime"
     receipt = session.declare_file(session.input_dir / "recorded_release_simion_runtime_receipt.json", "required_evidence")
-    from msplatform.backends.simion.runtime_materialization import stage_verified_simion_runtime
+    from msplatform.adapters.simion.runtime_materialization import stage_verified_simion_runtime
     _, runtime_paths = stage_verified_simion_runtime(artifact_project_root=Path(formal["project_root"]),
         destination=runtime, receipt=receipt, project_id=PROJECT)
     for path in runtime_paths:

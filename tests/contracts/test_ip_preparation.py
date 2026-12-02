@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from msplatform.workflows.ion_processor import preparation
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
+from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 from msplatform.backends.simion.ip_geometry import render_gem
 from msplatform.particle_release.release import generate_release_states
 from tests.components.ion_processor.test_functional import load_config, HS1_SOURCE_FIXTURE

@@ -302,7 +302,7 @@ def _prepare_ip_hs1(model: CompiledPreparedModel, request: Mapping[str, Any], *,
     """Validate explicit gas and vendor inputs and derive a deterministic runtime."""
     import hashlib
     from dataclasses import asdict
-    from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
+    from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
     from msplatform.io.manifest_records import validate_file_record, verify_record
     from .model import require_prepared_model
 

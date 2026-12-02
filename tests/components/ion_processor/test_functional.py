@@ -30,7 +30,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
+from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 from msplatform.contracts.particle_count_policy import POLICY_PATH
 from msplatform.execution.inputs import enumerate_python_sources, python_import_roots
 from msplatform.particle_release.release import generate_release_states
@@ -553,7 +553,7 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         code = self.run / 'inputs/code'
         frozen = code / 'src/msplatform/workflows/ion_processor/functional.py'
         self.assertEqual(frozen.read_bytes(), Path(functional.__file__).read_bytes())
-        self.assertTrue((code / 'src/msplatform/backends/simion/collision_hs1.py').is_file())
+        self.assertTrue((code / 'src/msplatform/adapters/simion/collision_hs1.py').is_file())
         self.assertFalse((code / 'src/msplatform/components/ion_processor/tests/test_functional.py').exists())
         self.assertEqual((code / 'src/msplatform/contracts/rigid_transform.py').read_bytes(),
                          (PROJECT.parents[3] / 'src/msplatform/contracts/rigid_transform.py').read_bytes())

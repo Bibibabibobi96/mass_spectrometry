@@ -163,8 +163,23 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
                 and (len(parts) == 3 or parts[3] in {
                     "resources", "gem_primitives", "lua_serialization", "native_completion",
-                    "standalone_pa_composition", "workbench_seed"})):
+                    "runtime_materialization", "standalone_pa_composition", "workbench_seed"})):
             return None
+        if source_module == "msplatform.workflows.ion_processor.preparation" and target in {
+                "msplatform.adapters.simion.collision_hs1",
+                "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:
+            return None
+        simion_stage_dependencies = {
+            "field_worker": {"field_audit", "field_identity", "native_plans"},
+            "geometry_execution": {"compiler", "generic_geometry", "native_plans"},
+            "runtime_materialization": set(),
+        }
+        if source_module.startswith("msplatform.adapters.simion."):
+            stage = source_module.rsplit(".", 1)[-1]
+            if stage in simion_stage_dependencies and (
+                    parts[1] == "execution" or parts[1:3] == ["backends", "simion"]
+                    and len(parts) > 3 and parts[3] in simion_stage_dependencies[stage]):
+                return None
         if source_module == "msplatform.adapters.simion.native_completion" and (
                 target == "msplatform.execution" or ".".join(parts[:3]) in {
                     "msplatform.execution.retention", "msplatform.execution.artifact_retention"}):
