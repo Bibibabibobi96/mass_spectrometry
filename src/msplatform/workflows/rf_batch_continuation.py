@@ -11,7 +11,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
-from msplatform.backends.simion.rf_continuation import ancestry
+from msplatform.results.rf_continuation import read_rf_ancestry
 
 
 def read(path: Path) -> dict:
@@ -27,7 +27,7 @@ def prepare(run: Path, predecessor: Path, cases: list[str], retention: str, mech
     if run == predecessor:
         raise ValueError("RF continuation requires a new run")
     current = read(run / "run_config.json")
-    chain = ancestry(predecessor, current["project"], current["mode"])
+    chain = read_rf_ancestry(predecessor, current["project"], current["mode"], record_verifier=verify_record)
     manifest = read(predecessor / "run_manifest.json")
     verify_record("RF predecessor configuration", manifest["run_config"], base_dir=predecessor)
     previous = read(predecessor / "run_config.json")
@@ -191,7 +191,7 @@ def main() -> None:
     parser.add_argument("--input", action="append", dest="input_names")
     parser.add_argument("--output-layout", choices=("finite", "prepared"), default="finite")
     args = parser.parse_args()
-    result = ancestry(args.predecessor, args.project, args.mode) if args.run_dir is None else prepare(
+    result = read_rf_ancestry(args.predecessor, args.project, args.mode, record_verifier=verify_record) if args.run_dir is None else prepare(
         args.run_dir, args.predecessor, args.case, args.retention, args.mechanical,
         args.input_names, args.output_layout)
     print(json.dumps([str(item) for item in result] if isinstance(result, list) else result))

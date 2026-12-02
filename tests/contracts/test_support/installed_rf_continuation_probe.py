@@ -11,8 +11,10 @@ def run(root, arm, timer, blocked_roots):
     from msplatform.adapters.simion.native_completion import retention_api
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.manifest_publication import build_run_manifest
+    from msplatform.execution.retention import verify_record
     from msplatform.execution.terminal_publication import publish_terminal_state
     from msplatform.io.strict_json import StrictJsonError
+    from msplatform.results.rf_continuation import read_rf_ancestry
     from msplatform.workflows import rf_batch_continuation as continuation
 
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
@@ -71,7 +73,7 @@ runpy.run_module('msplatform.workflows.rf_batch_continuation',run_name='__main__
         return subprocess.run([sys.executable,'-I','-B','-c',bootstrap,blocked,*arguments],cwd=base,
             capture_output=True,text=True,encoding='utf8',timeout=30,check=False)
     with timer('rf_continuation_installed',str(arm)):
-        assert continuation.ancestry(parent,project,mode)==[parent.resolve()]
+        assert read_rf_ancestry(parent,project,mode,record_verifier=verify_record)==[parent.resolve()]
         result=continuation.prepare(direct,parent,[case],'compact',False,names,'prepared')
         assert [unit['action'] for unit in result['replay']['units']]==['replay','reuse']
         assert (direct/'inputs/simion_whole_unit_replay_plan.json').is_file()
@@ -94,7 +96,7 @@ runpy.run_module('msplatform.workflows.rf_batch_continuation',run_name='__main__
         manifest_path=parent/'run_manifest.json';old_manifest=manifest_path.read_bytes()
         try:
             manifest_path.unlink()
-            try: continuation.ancestry(parent,project,mode)
+            try: read_rf_ancestry(parent,project,mode,record_verifier=verify_record)
             except StrictJsonError as error:
                 assert f'cannot read {manifest_path}' in str(error),str(error)
                 assert isinstance(error.__cause__,FileNotFoundError),repr(error.__cause__)
