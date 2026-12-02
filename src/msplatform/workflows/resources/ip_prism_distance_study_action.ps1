@@ -1,167 +1,36 @@
 [CmdletBinding()]
 param(
- [Parameter(Mandatory)][string]$PackagePath
+ [Parameter(Mandatory)][string]$RunPath,
+ [Parameter(Mandatory)][string]$ContractPath,
+ [Parameter(Mandatory)][string]$PythonExe,
+ [Parameter(Mandatory)][string]$SimionExe
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json
-$studyArguments=$package.arguments
-$repoRoot=$package.workspace_root
-$artifactRoot=$package.artifact_root
-$python=$package.python_exe
-$RunId=$package.run_id
-$ContractPath=[string]$studyArguments.ContractPath
-$SimionExe=[string]$package.simion_exe
-$packageRootText=& $python -I -B -c 'from pathlib import Path;import msplatform;print(Path(msplatform.__file__).resolve().parent)'
-if($LASTEXITCODE-ne0-or[string]::IsNullOrWhiteSpace([string]$packageRootText)){throw 'Installed msplatform package is unavailable.'}
-$packageRoot=(Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
-$executionResources=Join-Path $packageRoot 'execution/resources'
-. (Join-Path $executionResources 'require_powershell7.ps1')
-. (Join-Path $executionResources 'run_artifact_support.ps1')
-$pathContext=Resolve-WorkspacePaths -SourceRoot $repoRoot -ArtifactRoot $artifactRoot -Python $python
-$artifactRoot=[string]$pathContext.artifact_root
-$hostContext=@{workspace=$repoRoot;python_executable=$python;host_state_path=[string]$pathContext.host_resource_state_path;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $executionResources 'resource_process_support.ps1')
-. (Join-Path $executionResources 'simion_dispatch_support.ps1')
-$module='msplatform.workflows.mr_design.ip_prism_distance_study'
-$projectId='multi_reflection_tof'
-$resourceProfileRunsRoot=if($studyArguments.PSObject.Properties['ResourceProfileRunsRoot']-and[string]$studyArguments.ResourceProfileRunsRoot){[string]$studyArguments.ResourceProfileRunsRoot}else{Join-Path $repoRoot 'artifacts/components/multi_reflection_tof/runs'}
+$python=(Resolve-Path -LiteralPath $PythonExe).Path
+$simion=(Resolve-Path -LiteralPath $SimionExe).Path
 $contract=(Resolve-Path -LiteralPath $ContractPath).Path
-$author=Get-Content -LiteralPath $contract -Raw|ConvertFrom-Json
-if($author.role-eq'ip_prism_recorded_aperture_comparison'){
- throw 'Recorded aperture comparison is analysis-only: use the existing Python prepare/analyze operations in a new analysis run, not the native simulation runner.'
+$author=Get-Content -LiteralPath $contract -Raw -Encoding UTF8|ConvertFrom-Json
+if($author.role-ne'ip_prism_local_replay_package'){
+ throw 'Cross-component exit relaunch is retired; this action accepts only assembly-only replay packages.'
 }
-if(-not $SimionExe){$SimionExe=Join-Path $env:ProgramFiles 'SIMION-2020/simion.exe'}
-$SimionExe=(Resolve-Path -LiteralPath $SimionExe).Path
-$commitment=[long]$author.committed_new_bytes
-if($commitment-le0){throw 'Study requires a positive predeclared committed_new_bytes.'}
-
-function Invoke-StudyPython {
- param([string[]]$Arguments)
- & $python -I -B @Arguments|Out-Host
- if($LASTEXITCODE-ne0){throw "IP/Prism study Python failed: $($Arguments -join ' ')"}
+$module='msplatform.workflows.mr_design.ip_prism_distance_study'
+& $python -I -B -m $module prepare --run $RunPath --contract $contract|Out-Host
+if($LASTEXITCODE-ne0){throw 'Replay preparation failed.'}
+$run=(Resolve-Path -LiteralPath $RunPath).Path
+$study=Get-Content -LiteralPath (Join-Path $run 'inputs/resolved_study.json') -Raw -Encoding UTF8|ConvertFrom-Json -Depth 60
+if($study.role-ne'resolved_ip_prism_local_replay_package'){throw 'Only assembly-only replay can be executed.'}
+$lines=[Collections.Generic.List[string]]::new()
+foreach($case in $study.assembly_cases){
+ $script=[IO.Path]::GetFullPath([string]$case.script)
+ if(-not(Test-Path -LiteralPath $script -PathType Leaf)){throw "Missing frozen replay case script: $script"}
+ $escaped=$script.Replace('\','/').Replace('"','\"')
+ $lines.Add('assert(loadfile("'+$escaped+'"))("assemble")')
 }
-function New-StudyProcessSpecification {
- param($Batch,[ValidateSet('combined','build','fly','assemble')][string]$Phase='combined')
- $phaseCases=if($Phase-eq'build'){@($study.build_cases)}elseif($Phase-eq'fly'){@($study.flight_cases)}elseif($Phase-eq'assemble'){@($study.assembly_cases)}else{@($study.cases)}
- $first=[int]$Batch.work_item_id_min;$last=[int]$Batch.work_item_id_max
- if($first-lt1-or$last-lt$first-or$last-gt$phaseCases.Count-or[int]$Batch.count-ne($last-$first+1)){
-  throw 'Public work-item interval does not cover declared study cases.'
- }
- $directory=Join-Path $run ('simion_{0}_batch_{1:D4}'-f$Phase,[int]$Batch.index)
- $null=New-Item -ItemType Directory -Path $directory -Force
- $scriptPath=Join-Path $directory 'run_batch.lua'
- $lines=[Collections.Generic.List[string]]::new()
- $lines.Add('-- Ordered complete cases from the repository work-item dispatch plan.')
- for($index=$first;$index-le$last;$index++){
-  $script=[IO.Path]::GetFullPath([string]$phaseCases[$index-1].script)
-  if(-not(Test-Path -LiteralPath $script -PathType Leaf)){throw "Missing frozen case script: $script"}
-  $escaped=$script.Replace('\','/').Replace('"','\"')
-  if($Phase-eq'combined'){$lines.Add('dofile("'+$escaped+'")')}
-  else{$lines.Add('assert(loadfile("'+$escaped+'"))("'+$Phase+'")')}
- }
- [IO.File]::WriteAllText($scriptPath,($lines-join "`n")+"`n",[Text.UTF8Encoding]::new($false))
- $scheduled=[pscustomobject]@{index=[int]$Batch.index;execution_unit='independent_work_items';work_item_id_min=$first;work_item_id_max=$last;count=[int]$Batch.count}
- return [pscustomobject]@{
-  name=('ip_prism_{0}_batch_{1:D4}'-f$Phase,[int]$Batch.index);scheduler_batch=$scheduled
-  file_path=$SimionExe;working_directory=$directory;environment=@{}
-  stdout=(Join-Path $package.log_dir ('{0}_batch_{1:D4}.log'-f$Phase,[int]$Batch.index))
-  stderr=(Join-Path $package.log_dir ('{0}_batch_{1:D4}.stderr.log'-f$Phase,[int]$Batch.index))
-  argument_list=[string[]]@('--nogui','--noprompt','lua',$scriptPath)
- }
-}
-
-function Invoke-StudyDispatchPhase {
- param([Parameter(Mandatory)][ValidateSet('combined','build','fly','assemble')][string]$Phase)
- $build=$Phase-eq'build'
- $request=Join-Path $package.input_dir $(if($build){'simion_build_dispatch_request.json'}else{'simion_dispatch_request.json'})
- $prefix=if($build){'simion_build'}else{'simion'}
- $profiles=Join-Path $package.result_dir ($prefix+'_resource_profiles.json')
- $dispatch=Join-Path $package.result_dir ($prefix+'_repository_dispatch_plan.json')
- $usage=Join-Path $package.result_dir ($prefix+'_batch_resource_usage.json')
- Invoke-StudyPython -Arguments @('-m','msplatform.execution.resource_profile','discover','--runs-root',$resourceProfileRunsRoot,'--output',$profiles)
- Invoke-StudyPython -Arguments @('-m','msplatform.execution.simion_dispatch','--request',$request,'--profiles',$profiles,'--output',$dispatch)
- $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 40
- $expected=if($build){$study.build_cases.Count}else{$study.cases.Count}
- if($plan.dispatch_unit-ne'independent_work_items'-or[int]$plan.work_item_count-ne$expected){throw 'Dispatch identity differs from complete phase work items.'}
- $observedIndex=$null
- $script:existing=@()
- if($plan.estimation.kind-eq'initial_observation'){
-  $first=$plan.waves[0].batches[0];$observedIndex=[int]$first.index
-  $completeObservation=$Phase-ne'combined'
-  if($completeObservation-and$study.dispatch_policy.initial_observation-ne'wait_for_natural_completion'){
-   throw 'Prepared contour dispatch must observe the complete largest-field observed case.'
-  }
-  $observed=Start-InitialObservationProcess -DispatchPlanPath $dispatch -ProcessSpecification (New-StudyProcessSpecification $first $Phase) `
-   -WaitForNaturalCompletionAfterObservation:$completeObservation
-  $script:existing=@($observed.process_record)
-  if($observed.resource_budget_exceeded-or($observed.process_record.completed-and(-not$observed.completed_naturally-or[int]$observed.exit_code-ne0))){throw "Initial observed local $Phase work item failed."}
-  $adaptive=@('-m','msplatform.execution.simion_dispatch','--request',$request,'--profiles',$profiles,'--output',$dispatch,
-   '--observed-initial-peak-bytes',"$($observed.observed_peak_process_tree_working_set_bytes)",
-   '--observed-initial-cpu-percent',"$($observed.observed_process_cpu_percent)",
-   '--observed-background-cpu-percent',"$($observed.observed_background_cpu_percent)",
-   '--available-memory-bytes',"$($observed.available_memory_bytes)",
-   '--total-physical-memory-bytes',"$($observed.total_physical_memory_bytes)")
-  if($observed.process_record.completed){$adaptive+='--first-batch-completed'}
-  Invoke-StudyPython -Arguments $adaptive
-  $plan=Get-Content -LiteralPath $dispatch -Raw|ConvertFrom-Json -Depth 40
- }
- $pending=@($plan.waves|ForEach-Object{$_.batches}|Where-Object{$null-eq$observedIndex-or[int]$_.index-ne$observedIndex}|ForEach-Object{New-StudyProcessSpecification $_ $Phase})
- $wave=Invoke-ResourceBudgetedProcesses -DispatchPlanPath $dispatch -RunDir $run -UsagePath $usage -ProcessSpecifications $pending -ExistingProcessRecords $script:existing
- if($wave.resource_budget_exceeded-or@($wave.processes|Where-Object{[int]$_.exit_code-ne0}).Count){throw "Local $Phase dispatch failed; original logs retained."}
- Complete-ResourceUsage -RunDir $run -UsagePath $usage|Out-Null
- $script:existing=@()
-}
-$lease=$null;$succeeded=$false;$stage='prepare_local_study'
-$existing=@()
-try {
- $run=[string]$package.run_dir
- Copy-VerifiedRunInput (Join-Path $packageRoot 'workflows/resources/ip_prism_distance_study_action.ps1') (Join-Path $package.input_dir 'ip_prism_distance_study_action.ps1')|Out-Null
- $stage='prepare_local_study'
- Invoke-StudyPython -Arguments @('-m',$module,'prepare','--run',$run,'--contract',$contract)
- $study=Get-Content -LiteralPath (Join-Path $package.input_dir 'resolved_study.json') -Raw|ConvertFrom-Json -Depth 60
- if([long]$study.committed_new_bytes-ne$commitment){throw 'Prepared study changed the declared capacity commitment.'}
- $configuration=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
- foreach($file in Get-ChildItem -LiteralPath $package.input_dir -Recurse -File){$configuration.inputs[$file.FullName]=$file.FullName}
- Write-RunJson -Path $package.run_config -Depth 60 -Value $configuration
- $frozenCode=Join-Path $package.input_dir 'code'
- if(-not(Test-Path -LiteralPath $frozenCode -PathType Container)){throw 'Study preparation did not freeze its Python source closure.'}
- # Unique fields are refined once. Fly-only work items then share their
- # ordinary PA without saving it; the public scheduler learns each phase.
- $lease=Enter-HostExecutionLease -Role SIMION -Stage pa_refine
- if($study.role-eq'resolved_ip_prism_local_replay_package'){
-  $stage='private_local_workbench_assembly_no_refine_no_fly'
-  Invoke-StudyDispatchPhase -Phase assemble
- }elseif($study.role-eq'resolved_ip_prism_contour_focus_study'){
-  $stage='local_unique_field_build'
-  if($study.build_cases.Count-gt0){Invoke-StudyDispatchPhase -Phase build}
-  $lease=Update-HostResourceStage -Lease $lease -Stage postprocess -Budget (Get-HostResourceBudget -Role SIMION -Stage postprocess) -RetainedMemoryBytes 0
-  $stage='native_field_payload_validation'
-  Invoke-StudyPython -Arguments @('-m',$module,'validate-fields','--run',$run)
-  $lease=Update-HostResourceStage -Lease $lease -Stage flight -Budget (Get-HostResourceBudget -Role SIMION -Stage flight) -RetainedMemoryBytes 0
-  $stage='local_fixed_cohort_flight'
-  Invoke-StudyDispatchPhase -Phase fly
- }else{
-  $stage='local_native_field_and_flight'
-  Invoke-StudyDispatchPhase -Phase combined
- }
- $lease=Update-HostResourceStage -Lease $lease -Stage postprocess -Budget (Get-HostResourceBudget -Role SIMION -Stage postprocess) -RetainedMemoryBytes 0
- $stage='automatic_local_diagnostics'
- Invoke-StudyPython -Arguments @('-m',$module,'analyze','--run',$run)
- $succeeded=$true
- Write-Output "IP_PRISM_DISTANCE_STUDY=PASS RUN=$run GUI=False FULL_ANALYZER=False"
-} catch {
- # A parent-stage failure does not make an already admitted solver unsafe.
- # Stop launching new work by leaving the dispatch path, then retain its natural terminal evidence.
- foreach($record in @($existing)){
-  if($record.active-and-not$record.process.HasExited){
-   Write-Warning "IP/Prism observed worker $($record.root_process_id) has not reported a native failure; awaiting natural completion."
-   $record.process.WaitForExit()
-  }
- }
- if($null-ne$package){Write-RunJson -Path $package.summary -Value @{schema_version=1;role='ip_prism_distance_study_summary';status='failed';stage=$stage;reason=$_.Exception.Message;gui_executed=$false;full_analyzer_flight_executed=$false}}
- throw
-} finally {
- if($null-ne$lease){Exit-HostExecutionLease -Lease $lease -Outcome $(if($succeeded){'success'}else{'failed'}) -RunId $RunId;$lease=$null}
-}
+$wrapper=Join-Path $run 'simion/assemble_replay.lua'
+[IO.File]::WriteAllText($wrapper,($lines-join "`n")+"`n",[Text.UTF8Encoding]::new($false))
+& $simion --nogui --noprompt lua $wrapper|Out-Host
+if($LASTEXITCODE-ne0){throw 'Replay workbench assembly failed; original native output is retained.'}
+& $python -I -B -m $module analyze --run $run|Out-Host
+if($LASTEXITCODE-ne0){throw 'Replay assembly verification failed.'}
+Write-Output "IP_PRISM_REPLAY_ASSEMBLY=PASS RUN=$run REFINE=False FLY=False"

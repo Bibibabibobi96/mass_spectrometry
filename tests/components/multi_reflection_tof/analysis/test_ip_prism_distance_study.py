@@ -1,4 +1,4 @@
-"""Frozen measured-source and local numerical contracts; no vendor process."""
+"""Recorded IP/Prism analysis and assembly-only replay; no new production."""
 from __future__ import annotations
 
 import copy
@@ -9,88 +9,20 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import struct
 import tempfile
-import types
 import unittest
 from unittest.mock import patch
 
 from msplatform.workflows.mr_design.ip_prism_distance_study import (
-    lua_literal, read_source, validate_contract, validate_contour_contract, validate_replay_contract, prepare_replay_package, analyze_replay_package,
-    prepare, prepare_recorded_analysis, validate_fields, main, freeze_code, FROZEN_SCIENTIFIC_BRIDGE_MODULES, _contour_source_tables, _contour_geometry_and_voltage, _freeze_recorded_contour_source, _freeze_completed_field_source,
+    lua_literal, read_source, validate_contour_contract, validate_replay_contract,
+    prepare_replay_package, analyze_replay_package, prepare, prepare_recorded_analysis,
 )
 from msplatform.execution.retention import file_record
-from msplatform.io.file_identity import file_sha256
-from tests.components.multi_reflection_tof.analysis.test_ip_prism_local_geometry import fixture
 
 MODULE = "msplatform.workflows.mr_design.ip_prism_distance_study"
 
 
 class FrozenStudySourceTests(unittest.TestCase):
-    def test_real_source_snapshot_and_runner_use_selected_installed_core(self):
-        repo = Path(__file__).resolve().parents[4]
-        runner = repo / "src/msplatform/workflows/resources/ip_prism_distance_study_action.ps1"
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            inputs = root / "inputs"
-            inputs.mkdir()
-            with patch.dict(sys.modules, study_source_alias=sys.modules[MODULE],
-                            study_test_alias=sys.modules[__name__]):
-                freeze_code(inputs)
-            code = inputs / "code"
-            for relative in FROZEN_SCIENTIFIC_BRIDGE_MODULES:
-                self.assertEqual((code / relative).read_bytes(), (Path(str(files("msplatform"))).parent / relative.removeprefix("src/")).read_bytes())
-            self.assertFalse(any("tests" in path.relative_to(code).parts for path in code.rglob("*.py")))
-            probe = r'''
-import pathlib, sys
-root = pathlib.Path(sys.argv[1]).resolve()
-sys.path[:0] = [str(root / 'src'), str(root)]
-from msplatform.execution.inputs import python_import_roots
-sys.path[:0] = python_import_roots(root)
-from msplatform.workflows.mr_design import ip_prism_distance_study as study
-from msplatform.contracts.particle_physics import kinetic_energy_ev as legacy_energy
-from msplatform.contracts.particle_physics import kinetic_energy_ev
-assert legacy_energy is kinetic_energy_ev
-assert pathlib.Path(study.__file__).resolve().is_relative_to(root)
-assert study.lua_literal({'vz': -40, 'frame': 'MR'}) == '{["vz"]=-40,["frame"]="MR"}'
-origins = [pathlib.Path(module.__file__).resolve() for name, module in tuple(sys.modules.items())
-           if (name == 'msplatform' or name.startswith('msplatform.')) and getattr(module, '__file__', None)]
-assert origins and all(origin.is_relative_to(root / 'src') for origin in origins), origins
-print('FROZEN_STUDY_SOURCE=PASS')
-'''
-            result = subprocess.run(
-                [sys.executable, "-I", "-B", "-c", probe, str(code)], cwd=root,
-                capture_output=True, text=True, encoding="utf-8", errors="backslashreplace", timeout=60, check=False)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("FROZEN_STUDY_SOURCE=PASS", result.stdout)
-            script = r'''
-param($Runner,$Python)
-$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$null)
-$node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Invoke-StudyPython'},$true)
-Invoke-Expression $node.Extent.Text
-$python=$Python
-Invoke-StudyPython -Arguments @('-m','msplatform.workflows.mr_design.ip_prism_distance_study','--help')
-'''
-            script_path = root / "invoke_study.ps1"
-            script_path.write_text(script, encoding="utf-8", newline="\n")
-            command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script_path),
-                       str(runner), sys.executable]
-            admitted = subprocess.run(command, cwd=root, capture_output=True, text=True,
-                                      encoding="utf-8", errors="backslashreplace", timeout=60, check=False)
-            self.assertEqual(admitted.returncode, 0, admitted.stdout + admitted.stderr)
-            (code / "src/msplatform/__init__.py").unlink()
-            independent = subprocess.run(command, cwd=root, capture_output=True, text=True,
-                                         encoding="utf-8", errors="backslashreplace", timeout=60, check=False)
-            self.assertEqual(independent.returncode, 0, independent.stdout + independent.stderr)
-            runner_source = runner.read_text(encoding="utf-8-sig")
-            self.assertIn("[Parameter(Mandatory)][string]$PackagePath", runner_source)
-            for parameter in ("WorkspaceRoot", "ArtifactRoot", "PythonExe"):
-                self.assertNotIn(f"[Parameter(Mandatory)][string]${parameter}", runner_source)
-            self.assertNotIn("PYTHONPATH", runner_source)
-            self.assertNotIn("SIMULATION_PYTHON_EXE", runner_source)
-
-
     def test_external_selected_core_provider_is_frozen_without_checkout_fallback(self):
         """Source harness: real regular package outside checkout, no installer."""
         repo = Path(__file__).resolve().parents[4]
@@ -198,17 +130,6 @@ class DistanceContractTests(unittest.TestCase):
                            trajectory_quality=8,probe_step_mm=.1),observation_planes=[dict(name="p1_exit",z_mm=-98)],
                            committed_new_bytes=1000,limits={},claim="local fixed measured states",official_sources=[])
 
-    def test_physical_controls_are_explicit(self):
-        validate_contract(self.contract)
-        invalid=copy.deepcopy(self.contract)
-        del invalid["numerics"]["maximum_step_us"]
-        with self.assertRaisesRegex(ValueError,"complete local numerical"):
-            validate_contract(invalid)
-        invalid=copy.deepcopy(self.contract)
-        invalid["distances_mm"]=[10,10]
-        with self.assertRaisesRegex(ValueError,"distinct positive"):
-            validate_contract(invalid)
-
     def test_lua_projection_rejects_nonfinite(self):
         self.assertIn('["vz"]=-40',lua_literal({"vz":-40,"frame":"MR"}))
         with self.assertRaises(ValueError):
@@ -233,7 +154,26 @@ class DistanceContractTests(unittest.TestCase):
                 read_source(root/"source.csv",root/"census.csv")
 
 
-class ContourPreparationTests(unittest.TestCase):
+class RetiredProductionContractTests(unittest.TestCase):
+    def test_exit_relaunch_contracts_create_no_run_or_plan(self):
+        for role in ("ip_prism_distance_experiment", "ip_prism_contour_focus_experiment"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                contract = root / "contract.json"
+                contract.write_text(json.dumps({"role": role}), encoding="utf-8")
+                run = root / "new-run"
+                with self.assertRaisesRegex(ValueError, "exit relaunch is retired"):
+                    prepare(run, contract)
+                self.assertFalse(run.exists())
+
+    def test_v6_is_recorded_only(self):
+        contract = ContourContractFixture().contract()
+        with self.assertRaisesRegex(ValueError, "unsupported contour"):
+            validate_contour_contract(contract)
+        validate_contour_contract(contract, recorded_author=True)
+
+
+class ContourContractFixture:
     def contract(self):
         numerical = DistanceContractTests()
         numerical.setUp()
@@ -250,79 +190,6 @@ class ContourPreparationTests(unittest.TestCase):
                                              center_y_mm=-55, slit_x_half_width_mm=None, reference_case_id="B", frame="reference_normal"),
                     plain_lua_executable="lua.exe", committed_new_bytes=1000, claim="local actual-field comparison",
                     official_sources=[])
-
-    def test_explicit_contour_contract_and_invalid_fields(self):
-        contract = self.contract()
-        validate_contour_contract(contract)
-        self.assertNotIn("limits", contract)
-        for update in (lambda c: c.update(extra="unknown"),
-                       lambda c: c.update(schema_version=1),
-                       lambda c: c.update(schema_version=2, limits={}),
-                       lambda c: c.update(schema_version=3),
-                       lambda c: c.update(schema_version=4),
-                       lambda c: c.update(field_sources={}),
-                       lambda c: c.update(field_sources={"B_field":{"action":"reuse","source_run":"relative","source_field_case_id":"B"}}),
-                       lambda c: c.update(limits={}),
-                       lambda c: c["cases"][0].pop("physical_aperture"),
-                       lambda c: c["cases"][0].update(physical_aperture=True),
-                       lambda c: c["cases"][0].pop("lens_elements"),
-                       lambda c: c["cases"][0].update(lens_elements=None),
-                       lambda c: c["cases"][0].update(lens_elements=[True]),
-                       lambda c: c["source_registration"]["translation_mm"].__setitem__(2, 1),
-                       lambda c: c["cases"][1].update(case_id="B"),
-                       lambda c: c["cases"][0].update(pitch_mm=[.1, float("nan"), .2]),
-                       lambda c: c["aperture_comparison"].update(plane_names=["unrecorded"]),
-                       lambda c: c["aperture_comparison"].update(frame="implicit"),
-                       lambda c: c["aperture_comparison"].update(reference_case_id="missing")):
-            invalid = copy.deepcopy(contract)
-            update(invalid)
-            with self.assertRaises(ValueError):
-                validate_contour_contract(invalid)
-
-    def test_recorded_v2_author_is_readonly_and_not_an_active_prepare_contract(self):
-        contract=dict(self.contract(), schema_version=2, limits={"transient_run_directory_bytes":1000})
-        contract.pop("field_sources"); contract.pop("electrode_collision_model")
-        for row in contract["cases"]:
-            row.pop("lens_elements")
-        validate_contour_contract(contract, recorded_author=True)
-        with self.assertRaises(ValueError):
-            validate_contour_contract(contract)
-        del contract["limits"]
-        with self.assertRaises(ValueError):
-            validate_contour_contract(contract, recorded_author=True)
-        third=self.contract();third["schema_version"]=3;third.pop("field_sources"); third.pop("electrode_collision_model")
-        for row in third["cases"]:
-            row.pop("lens_elements")
-        validate_contour_contract(third,recorded_author=True)
-        with self.assertRaises(ValueError):
-            validate_contour_contract(third)
-
-    def test_explicit_collision_model_and_recorded_v5(self):
-        for model in ("native_pa", "canonical_lens_first_contact"):
-            contract = self.contract()
-            contract["electrode_collision_model"] = model
-            validate_contour_contract(contract)
-        for model in (None, "nearest_node", ""):
-            contract = self.contract()
-            contract["electrode_collision_model"] = model
-            with self.assertRaises(ValueError):
-                validate_contour_contract(contract)
-        old = self.contract()
-        old["schema_version"] = 5
-        old.pop("electrode_collision_model")
-        validate_contour_contract(old, recorded_author=True)
-        with self.assertRaises(ValueError):
-            validate_contour_contract(old)
-
-    def test_recorded_v4_is_readonly_and_retains_original_fields(self):
-        fourth = self.contract()
-        fourth["schema_version"] = 4
-        fourth.pop("electrode_collision_model")
-        for row in fourth["cases"]:
-            row.pop("lens_elements")
-        validate_contour_contract(fourth, recorded_author=True)
-        with self.assertRaises(ValueError):
-            validate_contour_contract(fourth)
 
     def source_case(self, path):
         path.mkdir()
@@ -341,314 +208,6 @@ class ContourPreparationTests(unittest.TestCase):
                      source=dict(species=dict(mass_amu=524, charge_state=1)), native_timing=dict(pulse_start_us=7500.2))
         return dict(run=str(path), config=model, sources={1: rows[0], 2: rows[-1]}, exits={1: rows[1]},
                     terminals={1: rows[2], 2: rows[3]}, source_records=[dict(path=str(path/"simion/events.csv"), sha256="ABC")])
-
-    def test_recorded_tables_keep_failed_mother_identity_clock_and_velocity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            case = self.source_case(Path(directory)/"source")
-            source, census = _contour_source_tables(case, self.contract()["source_registration"])
-            self.assertEqual(source[0]["position_y_mm"], -55)
-            self.assertEqual(source[0]["instrument_time_us"], 7600.7)
-            self.assertEqual(source[0]["velocity_z_m_s"], -40000)
-            self.assertEqual(census[1]["transfer_status"], "not_transferred")
-            self.assertEqual(census[1]["terminal_reason"], "solver_stop")
-            self.assertEqual(census[1]["raw_line_number"], 5)
-            self.assertEqual(len(census[1]["raw_line_sha256"]), 64)
-
-    def test_missing_original_placeholder_fails_without_adjacent_seed_fallback(self):
-        original_copy=shutil.copyfile
-        placeholder=Path(str(files('msplatform')))/'backends/simion/resources/iob_seed_placeholder_01.pa0'
-        attempted=[]
-        def missing_original(source,destination,*args,**kwargs):
-            if Path(source).resolve()==placeholder.resolve():
-                attempted.append(Path(source).resolve())
-                raise FileNotFoundError(str(placeholder))
-            return original_copy(source,destination,*args,**kwargs)
-        with patch(MODULE+'.shutil.copyfile',side_effect=missing_original):
-            with self.assertRaisesRegex(FileNotFoundError,'iob_seed_placeholder_01'):
-                self.test_prepare_materializes_case_specific_sources_and_shared_field_identity()
-        self.assertEqual(attempted,[placeholder.resolve()])
-
-    def test_prepare_materializes_case_specific_sources_and_shared_field_identity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run = root/"run";run.mkdir();(run/"inputs").mkdir()
-            (run/"run_config.json").write_text(json.dumps(dict(inputs={}, parameters={})))
-            contract = self.contract()
-            source_run = root/"native"
-            case = self.source_case(source_run)
-            for row in contract["cases"]:
-                row["source_run"] = str(source_run)
-            cp = root/"contract.json";cp.write_text(json.dumps(contract))
-            geometry = fixture()
-            gf = root/"geometry.json";gf.write_text(json.dumps(geometry))
-            vf = root/"voltages.json";vf.write_text(json.dumps(dict(analyzer_electrode_voltages_v=list(range(25)))))
-            mock_diagnostics = types.ModuleType("msplatform.workflows.mr_design.ip_prism_focus_diagnostics")
-            mock_diagnostics.analyze_focus_study = lambda _: {}
-            projection = dict(values_v15=list(range(15)), source_native_drive=dict(sha256="schedule"))
-            with patch.dict(sys.modules, {mock_diagnostics.__name__: mock_diagnostics}), \
-                 patch(MODULE+".freeze_references", return_value=dict(geometry=gf, voltages=vf)), \
-                 patch(MODULE+"._freeze_recorded_contour_source", return_value=case) as loader, \
-                 patch(MODULE+"._contour_geometry_and_voltage", return_value=(geometry, projection)), \
-                 patch(MODULE+".load_particle_count_policy", return_value=dict(functional_check_count=2)), \
-                 patch(MODULE+".freeze_code"):
-                result = prepare(run, cp)
-                placeholder=Path(__file__).resolve().parents[4]/'src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0'
-                copied=run/'inputs/iob_seed_placeholder_01.pa0'
-                self.assertEqual(copied.stat().st_size,placeholder.stat().st_size)
-                self.assertEqual(file_sha256(copied),file_sha256(placeholder))
-                self.assertIn(str(copied),json.loads((run/'run_config.json').read_text(encoding='utf-8'))['inputs'].values())
-                self.assertEqual(loader.call_count, 1)
-                physical = copy.deepcopy(contract)
-                plate = dict(frame_id="test_frame", shape="circle", center_mm=[0, -55, -45],
-                             normal=[0, 0, -1], thickness_mm=.4, outer_half_widths_mm=[3, 1],
-                             voltage_v=0, connection="prism_ground_shield", radius_mm=.3)
-                physical["cases"][1].update(case_id="B_circle", field_case_id="B_circle_field", physical_aperture=plate)
-                slit = copy.deepcopy(physical["cases"][1])
-                slit.update(case_id="B_slit", field_case_id="B_slit_field")
-                slit["physical_aperture"].update(shape="y_slit", half_widths_mm=[.8, .3])
-                slit["physical_aperture"].pop("radius_mm")
-                physical["cases"].append(slit)
-                physical["field_sources"]={r["field_case_id"]:{"action":"build"} for r in physical["cases"]}
-                cp.write_text(json.dumps(physical))
-                physical_run=root/"physical_run";physical_run.mkdir();(physical_run/"inputs").mkdir()
-                (physical_run/"run_config.json").write_text(json.dumps(dict(inputs={}, parameters={})))
-                plates=prepare(physical_run,cp)
-                self.assertEqual(len(plates["build_cases"]),3)
-                self.assertEqual(len({row["field_path"] for row in plates["cases"]}),3)
-                for row in plates["cases"][1:]:
-                    saved=json.loads((Path(row["directory"])/"geometry.json").read_text())
-                    self.assertEqual(saved["geometry"]["aperture_electrodes"][0]["specification"],row["physical_aperture"])
-                    self.assertIn("namespace=physical_aperture",(Path(row["directory"])/"field.gem").read_text())
-                    self.assertEqual(Path(row["source_csv"]).read_bytes(),Path(plates["cases"][0]["source_csv"]).read_bytes())
-                heterogeneous=copy.deepcopy(contract)
-                fine=copy.deepcopy(heterogeneous["cases"][0])
-                fine.update(case_id="B_fine",field_case_id="B_fine_field",pitch_mm=[.05,.1,.1])
-                heterogeneous["cases"].append(fine)
-                heterogeneous["field_sources"]={r["field_case_id"]:{"action":"build"} for r in heterogeneous["cases"]}
-                cp.write_text(json.dumps(heterogeneous))
-                mixed_run=root/"mixed_run";mixed_run.mkdir();(mixed_run/"inputs").mkdir()
-                (mixed_run/"run_config.json").write_text(json.dumps(dict(inputs={},parameters={})))
-                mixed=prepare(mixed_run,cp)
-                self.assertNotIn("limits",mixed)
-                self.assertEqual([c["case_id"] for c in mixed["cases"]],["B","B_half_dt","B_fine"])
-                self.assertEqual(mixed["build_cases"][0]["case_id"],"B_fine")
-                self.assertEqual(mixed["flight_cases"][0]["case_id"],"B_fine")
-                self.assertGreater(mixed["flight_cases"][0]["field_node_count"],mixed["flight_cases"][-1]["field_node_count"])
-                self.assertEqual(mixed["dispatch_policy"]["initial_observation"],"wait_for_natural_completion")
-                mixed_request=json.loads((mixed_run/"inputs/simion_dispatch_request.json").read_text())
-                self.assertEqual(mixed_request["frontend_cell_mm_xyz"],[.05,.1,.1])
-                lens_contract = copy.deepcopy(contract)
-                for row in lens_contract["cases"]:
-                    row["distance_mm"] = 52.828
-                lens_case = lens_contract["cases"][1]
-                lens_case["field_case_id"] = "B_quadrupole_field"
-                lens_case["lens_elements"] = [dict(name="Q1", frame_id="test_frame", center_mm=[0, -55, -13],
-                    length_mm=5, inscribed_radius_mm=1.4, rod_radius_mm=.2, voltage_v=1)]
-                lens_contract["field_sources"] = {r["field_case_id"]: {"action": "build"} for r in lens_contract["cases"]}
-                cp.write_text(json.dumps(lens_contract))
-                lens_run=root/"lens_run";lens_run.mkdir();(lens_run/"inputs").mkdir()
-                (lens_run/"run_config.json").write_text(json.dumps(dict(inputs={}, parameters={})))
-                lens_result = prepare(lens_run, cp)
-                self.assertEqual(len(lens_result["field_owners"]), 2)
-                no_lens, with_lens = lens_result["cases"]
-                self.assertEqual(Path(no_lens["source_csv"]).read_bytes(), Path(with_lens["source_csv"]).read_bytes())
-                rod_geometry = json.loads((Path(with_lens["directory"])/"geometry.json").read_text())
-                self.assertEqual(len(rod_geometry["geometry"]["lens_electrodes"]), 4)
-                self.assertEqual(rod_geometry["geometry"]["lens_electrodes"][0]["specification"], lens_case["lens_elements"][0])
-                lens_case["field_case_id"] = lens_contract["cases"][0]["field_case_id"]
-                lens_contract["field_sources"].pop("B_quadrupole_field")
-                cp.write_text(json.dumps(lens_contract))
-                bad_lens=root/"bad_lens";bad_lens.mkdir();(bad_lens/"inputs").mkdir()
-                (bad_lens/"run_config.json").write_text(json.dumps(dict(inputs={}, parameters={})))
-                with self.assertRaisesRegex(ValueError, "shared field_case_id"):
-                    prepare(bad_lens, cp)
-                conflicting = root/"conflicting_run";conflicting.mkdir();(conflicting/"inputs").mkdir()
-                (conflicting/"run_config.json").write_text(json.dumps(dict(inputs={}, parameters={})))
-                contract["cases"][1]["pitch_mm"] = [.2, .2, .2]
-                cp.write_text(json.dumps(contract))
-                with self.assertRaisesRegex(ValueError, "shared field_case_id"):
-                    prepare(conflicting, cp)
-            self.assertEqual(result["role"], "resolved_ip_prism_contour_focus_study")
-            first, second = result["cases"]
-            self.assertEqual((first["source_count"], first["mother_count"]), (1, 2))
-            self.assertEqual(second["maximum_step_us"], .0005)
-            self.assertEqual(first["field_case_id"], second["field_case_id"])
-            self.assertEqual(first["field_path"], second["field_path"])
-            self.assertEqual(result["build_cases"], [first])
-            lua_config=(Path(second["directory"])/"case_config.lua").read_text()
-            self.assertIn('["field_path"]=',lua_config)
-            self.assertEqual((Path(first["directory"])/"field.gem").read_bytes(), (Path(second["directory"])/"field.gem").read_bytes())
-            self.assertTrue(Path(first["source_census_csv"]).is_file())
-            states = json.loads((Path(first["directory"])/"source_states.json").read_text())
-            self.assertEqual(states[0]["vz_mm_us"], -40)
-            self.assertEqual(states[0]["t_us"], 7600.7)
-            self.assertAlmostEqual(states[0]["z_mm"], -42.828)
-            request = json.loads((run/"inputs/simion_dispatch_request.json").read_text())
-            self.assertEqual(request["work_item_count"], 2)
-            self.assertEqual(request["workload_topology_id"],"shared_ordinary_static_local_field_fly_only")
-            build=json.loads((run/"inputs/simion_build_dispatch_request.json").read_text())
-            self.assertEqual(build["work_item_count"],1)
-            self.assertEqual(build["workload_topology_id"],"one_local_static_refine_per_unique_field")
-            self.assertNotEqual(build["field_loading_policy_id"],request["field_loading_policy_id"])
-
-    def test_current_voltage_schedule_mismatch_fails_before_plain_lua(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory);source_inputs=root/"inputs";(source_inputs/"simion").mkdir(parents=True)
-            (source_inputs/"simion/native_drive.lua").write_text("old")
-            current = root/"src/msplatform/backends/simion/resources/native_drive.lua"
-            current.parent.mkdir(parents=True);current.write_text("changed")
-            case = dict(config=dict(coordinate_transform=dict(from_frame_id="native", to_frame_id="IP-world"),
-                                    native_projection=dict(frame_id="native")))
-            with patch("msplatform.backends.simion.provider_voltage_projection.project_provider_voltages") as projection:
-                with self.assertRaisesRegex(ValueError, "schedule differs"):
-                    _contour_geometry_and_voltage(case, self.contract()["source_registration"], fixture(), source_inputs, root/"lua.exe")
-                projection.assert_not_called()
-
-    def test_current_waveforms_mismatch_fails_before_plain_lua(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory); inputs = root/'inputs'; (inputs/'simion').mkdir(parents=True)
-            native = root/'src/msplatform/backends/simion/resources/native_drive.lua'
-            native.parent.mkdir(parents=True); native.write_text('return {}')
-            (inputs/'simion/native_drive.lua').write_text('return {}')
-            (root/'src/msplatform/backends/simion/resources').mkdir(parents=True, exist_ok=True)
-            (root/'src/msplatform/backends/simion/resources/voltage_waveforms.lua').write_text('return {changed=true}')
-            (inputs/'simion/voltage_waveforms.lua').write_text('return {producer=731}')
-            case = dict(config=dict(coordinate_transform=dict(from_frame_id='native',to_frame_id='IP-world'),
-                native_projection=dict(frame_id='native')))
-            helper = 'msplatform.backends.simion.provider_voltage_projection.project_provider_voltages'
-            with patch(MODULE+'.installed_resource', side_effect=lambda relative: root/relative), \
-                 patch(helper) as projection, self.assertRaisesRegex(ValueError, 'voltage_waveforms'):
-                _contour_geometry_and_voltage(case, self.contract()['source_registration'], fixture(), inputs, root/'lua.exe')
-            projection.assert_not_called()
-
-    def test_failed_source_freezes_verified_small_projection_without_relabeling(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);source=root/"native";source.mkdir();(source/"inputs").mkdir();(source/"simion").mkdir()
-            (source/"inputs/resolved_model.json").write_text("{}")
-            (source/"simion/native_drive.lua").write_text("return {}")
-            (source/"simion/voltage_waveforms.lua").write_text("return {producer=731}")
-            waveform=file_record(source/"simion/voltage_waveforms.lua")
-            record=file_record(source/"inputs/resolved_model.json")
-            schedule=file_record(source/"simion/native_drive.lua")
-            manifest=dict(status="failed",role="simulation_run_manifest",run_id=source.name,
-                          project="ion_processor",inputs={"model":record},outputs=[schedule,waveform])
-            (source/"run_manifest.json").write_text(json.dumps(manifest))
-            original=(source/"run_manifest.json").read_bytes()
-            case=dict(source_records=[record], terminals={1: {}, 2: {}})
-            loader="msplatform.workflows.ion_processor.extraction_phase_space_comparison.load_recorded_case"
-            with patch(loader, return_value=case) as measured:
-                result=_freeze_recorded_contour_source(source, "B", root/"frozen")
-            measured.assert_called_once_with(source, "B", allow_failed=True)
-            self.assertIs(result,case)
-            binding=json.loads((root/"frozen/consumption_binding.json").read_text())
-            self.assertEqual(binding["producer_status"],"failed")
-            self.assertEqual(binding["physical_terminal_count"],2)
-            self.assertEqual(binding["source_manifest"]["sha256"],binding["producer_manifest"]["sha256"])
-            self.assertEqual((source/"run_manifest.json").read_bytes(),original)
-            self.assertEqual((root/"frozen/inputs/resolved_model.json").read_bytes(),b"{}")
-            self.assertEqual(binding["records"][-2]["frozen"]["sha256"],schedule["sha256"])
-            with patch(loader, return_value=case):
-                # The schedule may be an input instead of an output; ownership remains IP.
-                manifest["inputs"]["drive"]=schedule;manifest["inputs"]["waveforms"]=waveform;manifest["outputs"]=[]
-                (source/"run_manifest.json").write_text(json.dumps(manifest))
-                _freeze_recorded_contour_source(source,"B",root/"input_bound")
-                (source/"simion/native_drive.lua").write_text("return []")
-                with self.assertRaisesRegex(AssertionError,"SHA-256 changed"):
-                    _freeze_recorded_contour_source(source,"B",root/"tampered")
-                (source/"simion/native_drive.lua").unlink()
-                with self.assertRaisesRegex(AssertionError,"is missing"):
-                    _freeze_recorded_contour_source(source,"B",root/"missing_payload")
-                manifest["inputs"].pop("drive")
-                (source/"run_manifest.json").write_text(json.dumps(manifest))
-                with self.assertRaisesRegex(ValueError,"not manifest-bound"):
-                    _freeze_recorded_contour_source(source,"B",root/"unbound")
-
-    def test_validate_fields_cli_runs_mesh_only_after_successful_contour_validation(self):
-        with tempfile.TemporaryDirectory() as directory:
-            run=Path(directory);(run/"inputs").mkdir()
-            resolved=run/"inputs/resolved_study.json"
-            resolved.write_text(json.dumps(dict(role="resolved_ip_prism_contour_focus_study")))
-            arguments=["study","validate-fields","--run",str(run)]
-            mesh="msplatform.workflows.mr_design.ip_prism_mesh_diagnostics.export_mesh_diagnostics"
-            theory="msplatform.workflows.mr_design.ip_prism_field_theory.export_field_theory"
-            with patch.object(sys,"argv",arguments), patch(MODULE+".validate_fields") as validate,patch(mesh) as export,patch(theory) as predict:
-                order=[];validate.side_effect=lambda _:order.append("validate");export.side_effect=lambda _:order.append("mesh");predict.side_effect=lambda _:order.append("theory")
-                main()
-                self.assertEqual(order,["validate","mesh","theory"])
-                export.assert_called_once_with(run)
-                predict.assert_called_once_with(run)
-            with patch.object(sys,"argv",arguments),patch(MODULE+".validate_fields",side_effect=ValueError("bad PA")),patch(mesh) as export,patch(theory) as predict:
-                with self.assertRaisesRegex(ValueError,"bad PA"):
-                    main()
-                export.assert_not_called()
-                predict.assert_not_called()
-            with patch.object(sys,"argv",arguments),patch(MODULE+".validate_fields"),patch(mesh,side_effect=ValueError("bad topology")),patch(theory) as predict:
-                with self.assertRaisesRegex(ValueError,"bad topology"):
-                    main()
-                predict.assert_not_called()
-            resolved.write_text(json.dumps(dict(role="resolved_ip_prism_distance_study")))
-            with patch.object(sys,"argv",arguments),patch(MODULE+".validate_fields"),patch(mesh) as export:
-                main()
-                export.assert_not_called()
-
-    def test_voltage_projection_reuses_native_schedule_and_exact_convex_pose(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory);inputs=root/"inputs";(inputs/"simion").mkdir(parents=True)
-            native=root/"src/msplatform/backends/simion/resources/native_drive.lua"
-            native.parent.mkdir(parents=True);native.write_text("return {}")
-            (inputs/"simion/native_drive.lua").write_text("return {}")
-            (root/"src/msplatform/backends/simion/resources").mkdir(parents=True, exist_ok=True)
-            (root/"src/msplatform/backends/simion/resources/voltage_waveforms.lua").write_text("return {}")
-            (inputs/"simion/voltage_waveforms.lua").write_text("return {}")
-            dependency=root/"src/msplatform/components/multi_reflection_tof/config/ion_processor_dependency.json"
-            dependency.parent.mkdir(parents=True);dependency.write_text("{}")
-            shape=dict(shape="convex_polyhedron", vertices_mm=[[0,0,0],[2,0,0],[0,3,0],[0,0,4]])
-            model=dict(coordinate_transform=dict(from_frame_id="native",to_frame_id="IP-world",
-                       rotation=[[0,0,-1],[1,0,0],[0,-1,0]],translation_mm=[0,0,9.8]),
-                       native_projection=dict(frame_id="native",electrodes=[dict(electrode_id=11,solids=[shape],cutouts=[])]),
-                       source=dict(species=dict(mass_amu=524,charge_state=1)),native_operating_point=dict(lift_v=4480))
-            case=dict(config=model,exits={1:dict(vz_mm_us=-40)})
-            projection=dict(values_v15=list(range(15)),evaluated_native_operating_point=model["native_operating_point"])
-            helper="msplatform.backends.simion.provider_voltage_projection.project_provider_voltages"
-            with patch(MODULE+'.installed_resource', side_effect=lambda relative: root/relative), \
-                 patch(helper,return_value=projection) as native_projection:
-                geometry,actual=_contour_geometry_and_voltage(case,self.contract()["source_registration"],fixture(),inputs,root/"lua.exe")
-            arguments=native_projection.call_args.args
-            self.assertEqual(arguments[1]["policies"]["energy_adjustment"],"preserve_measured_workpoint")
-            self.assertGreater(arguments[1]["target"]["axial_energy_per_charge_v"],4000)
-            self.assertIs(actual,projection)
-            moved=geometry["ion_processor_electrodes"][0]["solids"][0]
-            self.assertEqual(moved["shape"],"convex_polyhedron")
-            self.assertEqual(moved["vertices_mm"],[[0,-225,9.8],[0,-223,9.8],[0,-225,6.800000000000001],[-4,-225,9.8]])
-            self.assertEqual(shape["vertices_mm"][0],[0,0,0])
-
-    def test_all_new_field_nodes_and_grid_checked_before_flight(self):
-        with tempfile.TemporaryDirectory() as directory:
-            run=Path(directory);(run/"inputs").mkdir();folder=run/"case";folder.mkdir()
-            path=folder/"field.pa"
-            case=dict(case_id="B",field_case_id="B_field",field_path=str(path),directory=str(folder))
-            (run/"inputs/resolved_study.json").write_text(json.dumps(dict(cases=[case,case],build_cases=[case])))
-            checks=dict(grid_dimensions=[3,2,2],pitch_mm=[.1,.2,.1],boundary_mode="grounded_five_faces_x_mirror")
-            (folder/"geometry.json").write_text(json.dumps(dict(geometry_checks=checks)))
-            header=struct.pack('<iidiiiiddd',-2,1,100,3,2,2,1,.1,.2,.1)
-            path.write_bytes(header+struct.pack('<12d',*range(12)))
-            valid=validate_fields(run)
-            self.assertEqual(len(valid["fields"]),1)
-            self.assertEqual(valid["fields"][0]["validated_nodes"],12)
-            self.assertFalse(valid["fields"][0]["full_pa_hash_performed"])
-            for bad in (float("nan"),301.):
-                path.write_bytes(header+struct.pack('<12d',*([0]*11+[bad])))
-                with self.subTest(bad=bad),self.assertRaises(ValueError):
-                    validate_fields(run)
-                failed=json.loads((run/"results/pa_payload_validation.json").read_text())
-                self.assertEqual(failed["status"],"FAIL")
-                self.assertEqual(failed["failed_field_path"],str(path))
-            path.write_bytes(header+struct.pack('<12d',*range(12)))
-            checks["pitch_mm"][2]=.2
-            (folder/"geometry.json").write_text(json.dumps(dict(geometry_checks=checks)))
-            with self.assertRaisesRegex(ValueError,"grid or x-mirror"):
-                validate_fields(run)
-
 
 class RecordedContourAnalysisTests(unittest.TestCase):
     def _failed_native_source(self):
@@ -745,7 +304,7 @@ class RecordedContourAnalysisTests(unittest.TestCase):
             case=dict(case_id="B",source_run="original-IP-producer",directory=str(folder),source_csv=str(cohort),source_census_csv=str(paths[-2]),
                       field_path=str(folder/"absent-field.pa"))
             study=source/"inputs/resolved_study.json"
-            native_contract=dict(ContourPreparationTests().contract(), schema_version=2,
+            native_contract=dict(ContourContractFixture().contract(), schema_version=2,
                                  limits={"transient_run_directory_bytes":34359738368,
                                          "transient_run_directory_sample_interval_seconds":30})
             native_contract.pop("field_sources"); native_contract.pop("electrode_collision_model")
@@ -797,105 +356,6 @@ class RecordedContourAnalysisTests(unittest.TestCase):
                 prepare_recorded_analysis(destination,source)
 
 
-class CompletedFieldReuseTests(unittest.TestCase):
-    def producer(self, root):
-        owner=root/"failed_field_producer";folder=owner/"simion/case_01"
-        folder.mkdir(parents=True);(owner/"inputs").mkdir()
-        geometry=dict(geometry={},geometry_checks=dict(grid_dimensions=[3,2,2],pitch_mm=[.1,.2,.2],
-                      convergence_v=1e-5,nominal_y_mm=0,boundary_mode="grounded_five_faces_x_mirror"),
-                      delta_z_mm=0,exit_z_mm=0,gap_mm=1)
-        (folder/"geometry.json").write_text(json.dumps(geometry))
-        (folder/"field.gem").write_text("; small contract fixture field\n",newline="\n")
-        path=folder/"field.pa"
-        path.write_bytes(struct.pack('<iidiiiiddd',-2,1,100,3,2,2,1,.1,.2,.2)+struct.pack('<12d',*range(12)))
-        (folder/"field.pa-surf").write_bytes(b"surface fixture")
-        case=dict(case_id="source_case",field_case_id="source_field",directory=str(folder),field_path=str(path))
-        identity=dict(gem_sha256=file_record(folder/"field.gem")["sha256"],convergence_v=1e-5,source_native_drive_sha256="schedule")
-        (owner/"inputs/resolved_study.json").write_text(json.dumps(dict(role="resolved_ip_prism_contour_focus_study",
-             cases=[case],build_cases=[case],field_cases={"source_field":identity})))
-        validate_fields(owner)
-        (owner/"run_config.json").write_text(json.dumps(dict(inputs={})))
-        self.refresh(owner)
-        return owner,geometry,identity
-
-    def refresh(self, owner):
-        manifest=dict(project="multi_reflection_tof",status="failed",run_config=file_record(owner/"run_config.json"),inputs={},
-                      outputs=[file_record(p) for p in owner.rglob("*") if p.is_file() and p.name not in {"run_config.json","run_manifest.json"}])
-        (owner/"run_manifest.json").write_text(json.dumps(manifest))
-
-    def test_failed_producer_complete_field_is_consumable_without_relabeling(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);owner,_,identity=self.producer(root)
-            before={str(p):p.read_bytes() for p in owner.rglob("*") if p.is_file()}
-            result=_freeze_completed_field_source(owner,"source_field",root/"frozen")
-            self.assertEqual(result["producer_status"],"failed")
-            self.assertEqual(result["field_identity"],identity)
-            self.assertEqual(len(result["inventory"]),2)
-            self.assertEqual(before,{str(p):p.read_bytes() for p in owner.rglob("*") if p.is_file()})
-
-    def test_incomplete_validation_missing_or_changed_payload_rejected(self):
-        for mode in ("incomplete","missing","drift","unbound_surface"):
-            with self.subTest(mode=mode),tempfile.TemporaryDirectory() as temporary:
-                root=Path(temporary);owner,_,_=self.producer(root)
-                path=owner/"simion/case_01/field.pa"
-                if mode=="incomplete":
-                    report=owner/"results/pa_payload_validation.json";value=json.loads(report.read_text())
-                    value["fields"][0]["finite_nodes"]-=1;report.write_text(json.dumps(value));self.refresh(owner)
-                elif mode=="missing":path.unlink()
-                elif mode=="drift":path.write_bytes(b"X"+path.read_bytes()[1:])
-                else:
-                    m=json.loads((owner/"run_manifest.json").read_text());m["outputs"]=[r for r in m["outputs"] if not r["path"].endswith("-surf")]
-                    (owner/"run_manifest.json").write_text(json.dumps(m))
-                if mode=="drift":
-                    source=_freeze_completed_field_source(owner,"source_field",root/"frozen")
-                    from msplatform.execution.cache_generation import materialize_direct_inventory
-                    with self.assertRaisesRegex(RuntimeError,"differs"):
-                        materialize_direct_inventory(path.parent,root/"copy",source["inventory"])
-                else:
-                    with self.assertRaises((ValueError,AssertionError)):
-                        _freeze_completed_field_source(owner,"source_field",root/"frozen")
-
-    def test_all_reuse_deduplicates_shared_field_and_still_validates_complete_inventory(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);owner,geometry,_=self.producer(root)
-            contract=ContourPreparationTests().contract();contract["committed_new_bytes"]=100_000_000
-            contract["field_sources"]={"B_field":dict(action="reuse",source_run=str(owner),source_field_case_id="source_field")}
-            run=root/"new";(run/"inputs").mkdir(parents=True);(run/"run_config.json").write_text(json.dumps(dict(inputs={})))
-            cp=root/"contract.json";cp.write_text(json.dumps(contract))
-            case=ContourPreparationTests().source_case(root/"native")
-            geometry["gem"]=(owner/"simion/case_01/field.gem").read_text()
-            gf=root/"geometry.json";gf.write_text("{}")
-            vf=root/"voltage.json";vf.write_text(json.dumps(dict(analyzer_electrode_voltages_v=list(range(20)))))
-            projection=dict(values_v15=list(range(15)),source_native_drive=dict(sha256="schedule"))
-            with patch(MODULE+".freeze_references",return_value=dict(geometry=gf,voltages=vf)), \
-                 patch(MODULE+"._freeze_recorded_contour_source",return_value=case), \
-                 patch(MODULE+"._contour_geometry_and_voltage",return_value=({},projection)), \
-                 patch(MODULE+".prepare_geometry",side_effect=lambda *a,**k:copy.deepcopy(geometry)), \
-                 patch(MODULE+".load_particle_count_policy",return_value=dict(functional_check_count=2)), \
-                 patch(MODULE+".freeze_code"):
-                result=prepare(run,cp)
-            self.assertEqual(result["build_cases"],[])
-            self.assertEqual(len(result["field_owners"]),1)
-            self.assertEqual(len(result["cases"]),2)
-            self.assertEqual(result["cases"][0]["field_path"],result["cases"][1]["field_path"])
-            self.assertFalse((run/"inputs/simion_build_dispatch_request.json").exists())
-            receipt=json.loads((run/"results/field_reuse_materialization.json").read_text())
-            self.assertEqual(len(receipt["fields"]),1)
-            validated=validate_fields(run)
-            self.assertEqual(len(validated["fields"]),1)
-            self.assertEqual(validated["fields"][0]["validated_nodes"],12)
-            # Changing a compiled field's voltage/GEM identity is not a legal reuse.
-            other=root/"mismatch";(other/"inputs").mkdir(parents=True);(other/"run_config.json").write_text(json.dumps(dict(inputs={})))
-            geometry["gem"]+="; changed voltage\n"
-            with patch(MODULE+".freeze_references",return_value=dict(geometry=gf,voltages=vf)), \
-                 patch(MODULE+"._freeze_recorded_contour_source",return_value=case), \
-                 patch(MODULE+"._contour_geometry_and_voltage",return_value=({},projection)), \
-                 patch(MODULE+".prepare_geometry",side_effect=lambda *a,**k:copy.deepcopy(geometry)), \
-                 patch(MODULE+".load_particle_count_policy",return_value=dict(functional_check_count=2)), \
-                 patch(MODULE+".freeze_code"),self.assertRaisesRegex(ValueError,"geometry, voltage, grid or convergence"):
-                prepare(other,cp)
-
-
 class ReplayPackageTests(unittest.TestCase):
     def fixture(self, root):
         source=root/"producer";folder=source/"simion/case_01";folder.mkdir(parents=True)
@@ -916,7 +376,7 @@ class ReplayPackageTests(unittest.TestCase):
                   source_csv=str(cohort),source_census_csv=str(census),field_path=str(folder/"field.pa"),
                   source_count=1,mother_count=100,delta_z_mm=10,exit_z_mm=10,distance_mm=15,source_epoch_us=20,
                   pitch_mm=[.1,.1,.1],maximum_step_us=.01,field_case_id="B-field")
-        numerics=ContourPreparationTests().contract()["numerics"]
+        numerics=ContourContractFixture().contract()["numerics"]
         (inputs/"resolved_study.json").write_text(json.dumps(dict(role="resolved_ip_prism_contour_focus_study",cases=[case],numerics=numerics,
               contract=dict(schema_version=5, observation_planes=[dict(name="p1_exit",z_mm=-60)]))))
         (source/"summary.json").write_text(json.dumps(dict(status="success")))

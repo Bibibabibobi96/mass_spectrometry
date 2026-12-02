@@ -58,6 +58,20 @@ class ArchitectureInventoryTests(unittest.TestCase):
             tracked = paths + ["src/msplatform/producer.py", "tests/support/payload.py"]
             self.assertIn("tests/support/payload.py", selected_paths(root, tracked))
 
+    def test_project_registry_has_real_python_powershell_and_compiler_consumers(self) -> None:
+        items = {item["path"]: item for item in build_inventory()["items"]}
+        consumers = set(items["config/project_registry.json"]["consumers"])
+        expected = {
+            "src/msplatform/workflows/design_request.py",
+            "src/msplatform/workflows/rf_design_profiles.py",
+            "src/msplatform/workflows/oa_tof_design/science_paths.py",
+            "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1",
+            "tools/repository/build_project_registry.py",
+            "tools/repository/compile_execution_plan.py",
+            "tools/repository/plan_design_request.py",
+        }
+        self.assertTrue(expected <= consumers, sorted(expected - consumers))
+
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = build_inventory()
         items = {item["path"]: item for item in document["items"]}

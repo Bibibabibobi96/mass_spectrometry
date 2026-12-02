@@ -92,28 +92,23 @@ OA PA 以 `x=0` 为镜像面，只存半域；实例原点必须保留镜像面�
 数值 PA 包络可为优先级而重叠，导体实体不得相交。位姿不属于独立 PA 的生成输入时，
 只新建飞行身份并重新评估残差，不据此重建 corridor family。
 
-### IP到P1的局部距离对照
+### IP 出口记录的只读分析
 
-`python -m msplatform.workflows.mr_study_store run --study ip_prism_distance_study --request <request.json> ...`
-的请求`run_id`与`arguments.ContractPath`对应原`RunId/ContractPath`，Store根、workspace、Python、PowerShell及SIMION为独立执行参数。
-只求解IP出口与第一Prism的小域静电场，并在合同的`p1_exit`面停止，不进入镜组或整机闭合。
-合同显式冻结五份封存来源（几何、电压、实测出口、完整母群、提取时序）、距离列表、局部盒／网格、
-Refine精度、最大积分步长、观测面和容量承诺。`analysis/ip_prism_distance_study.py`验证并准备输入；
-`ip_prism_local_geometry.py`复用canonical CSG，P1固定、IP与屏蔽延长段同步平移，保持1mm机械间隙。
-距离指名义束轴处离轴三角电极的投影近端，不冒充尖锐的电场入口；实际场剖面随运行输出。
+旧 IP→P1 距离和轮廓生产链曾把出口/plane 状态改写成局部 source，再创建新场和 Fly。D1 已删除其
+producer、Store 注册、PowerShell 调度和原生执行分支；旧 CLI 不得启动新运行。历史合同、原始母群、
+终态和科学结论保持原字节，不把 `not_recorded` 改写成到达或损失。
 
-入口复用公共主机许可、资源画像和独立工作项调度；每工况原生GEM→普通PA Refine→保存重载IOB→Fly，
-自动并发由首工况实测决定。历史资源画像默认从`<workspace>/artifacts/components/multi_reflection_tof/runs`读取，
-也可由请求`arguments.ResourceProfileRunsRoot`显式指定；该只读来源不再是输出根或旧run回退。同一进程分配多个工况时按公共计划串行执行，没有嵌套并行。
-测得的出口六维状态与绝对时间保持，仅位置作刚体平移；原母群未交接离子继续登记为上游损失。
-`ip_prism_local_diagnostics.py`自动输出全部损失原行身份、共同ID与各自到达群的相空间／时间宽度、
-共同时间空间云及静态K+qV漂移；时间宽度采用人口SD，不据此给出整机R或高斯FWHM。
-局部五面接地／x镜像边界是独立小域近似，截断导体清单显式保留，不继承旧几何父场；
-它不验证近移屏蔽对上游捕获／引出状态的反馈，也不代表GUI、CAD或MR接受度资格。
+现行 `ip_prism_distance_study.py` 只提供既有记录的只读分析、显式孔径数学比较和 assembly-only replay。
+replay 只加载已有 PA、核对源/身份并保存重开 IOB，不运行 GEM、Refine 或 Fly。需要新的跨组件科学结果时，
+必须使用同一 Assembly 中保留原 ID、出生和时钟的公共连续追踪；不能用旧局部重释代替。
 
-### IP轮廓、时间焦点与接受度局部验证
+### 历史 IP 轮廓、时间焦点与接受度局部验证
 
-同一局部入口接受schema version 5的`ip_prism_contour_focus_experiment`合同；它以每行明确的来源、几何、网格及步长，
+以下生产机制描述只用于解释既有运行，不是当前可启动入口。活动 v6 及旧 v2–v5 的读取均不得创建新局部
+source、场或 Fly；旧 `validate-fields`、Refine 和生产调度已删除。后文保留的 recorded analysis、孔径比较和
+replay 是当前仍支持的只读/装配能力。
+
+历史 schema version 5 的`ip_prism_contour_focus_experiment`合同曾以每行明确的来源、几何、网格及步长，
 消费B／C／D各自完整出口与母群，而不是把旧平板场用于新轮廓。来源诊断失败时，只有完整物理事件和
 实际消费记录通过身份核验才允许交接；保留原producer状态，不将其改为成功。
 电压通过冻结的IP原生Lua时序投影，不在Python复制电压公式。跨项目依赖由
@@ -309,13 +304,10 @@ provider科学动作保留源文件／run的share-read保护、GEM／Refine／cr
 [GEM接口](https://simion.com/info/gem_geometry_file.html)，实际版本为SIMION 2020；这是基于官方接口的项目局部碰撞表示，
 其适用范围由同源步长对照及修正后的真实飞行证据分别限定。
 
-`build_native_corridor_iob.lua --measured-source <workbench_build.lua>`实现IP的四个角色
-`global_fallback → native_corridor → ion_processor_collision → detector`；旧OA四角色协议保持。
-局部碰撞网格对照可在原四角色后追加显式`analyzer_collision_patch`，使用已有五实例种子；
-它在完整盒内接管碰撞判定，包括真空，实际电场仍由同一标量场回调提供。
-独立IP细碰撞PA避免0.5/1/1 mm背景网格漏掉薄辅助电极；细网格0.05/0.10/0.05 mm覆盖完整15电极。
-场输入必须全部来自替换OA后的新装配，不能混用旧OA的父场、中央层或镜边界。
-全域碰撞GEM保留金属，移除数值边界接地面；网格表达不等于数值收敛资格。
+`build_native_corridor_iob.lua` 当前只接受原出生 OA–MR 的四角色
+`global_fallback → native_corridor → accelerator → detector`。旧 measured-source、第五实例 overlay 及其
+source runtime 已删除，不能通过历史请求创建新飞行。既有 IP 替换场、overlay 和碰撞记录仅作历史证据；
+其网格表达和旧科学资格不转移到当前入口。
 
 镜场可按冻结数值合同已有`stored_xmax_mm`派生显式`memory_consumer_crop`；源PA完整尺寸、
 消费尺寸及完整插值halo均记录在本次收据。使用官方`pa:crop(...,false)`仅裁进程内的非Workbench镜场对象，
@@ -413,9 +405,9 @@ Windows使用`_commit`（查阅2026-10-13）；这不保证硬件缓存持久化
 `simion/gui_workbench/` 的 IOB、Fly2、Lua 和小型收据，飞行后绑定稳定只读 PA。
 没有要求的共享 checkpoint 时不得为 GUI 重建整套 family；实际模式限制以入口校验为准。
 GUI 重载通过只证明装配可检查，不能代替场精度、飞行或性能资格。
-候选场builder从独立`measured_source/source.fly2`读取粒子定义，保存IOB后恢复运行用`joint.fly2`，
-避免`wb:save`覆写同名文件。批次合并收据绑定实际FLY2、逐批收据、日志及ID覆盖；
-后处理只在内存组合发射证据并核验出生时间，不改写冻结准备输入。
+当前 builder 只消费本次原始出生 FLY2 和四角色场；旧 measured-source 的输入改道已删除。批次合并收据继续
+绑定实际 FLY2、逐批收据、日志及原 ID 覆盖，合法恢复不改写冻结输入。历史 measured-source 文件只供精确
+只读分析，不得成为新 source 或启动旧生产链。
 
 [单中心步长对照](../../../workflows/mr_study_store.py)经
 `--study single_center_timestep_convergence`要求三份 success

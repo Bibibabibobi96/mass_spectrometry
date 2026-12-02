@@ -1573,7 +1573,6 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_measured_source_dependencies_select_their_real_consumers(self) -> None:
         paths = (
             "src/msplatform/assembly/ip_mr_connection.py",
-            "src/msplatform/backends/simion/resources/mrtof_measured_source_runtime.lua",
             "src/msplatform/io/strict_json.py",
         )
         with tempfile.TemporaryDirectory(prefix="measured_source_consumer_plans_") as directory:

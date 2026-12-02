@@ -460,67 +460,6 @@ class TwoPrismSimionTrialTest(unittest.TestCase):
         self.assertIn("design_effective_potential_delta_v",result)
         self.assertAlmostEqual(result[two_prism_simion_trial.CONVERGING_PRISM_ENERGY_RESIDUAL],-.36835835613722345)
 
-    def test_launcher_preloads_overlay_occupancy_without_refine_save_or_duplicate_open(self) -> None:
-        lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
-        if not lua.is_file():
-            self.skipTest("plain vendor Lua unavailable; no commercial execution")
-        launcher = native_resource_path("run_iob_flight.lua")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            iob = root/"joint.iob"
-            for suffix in ("lua","fly2"):
-                iob.with_suffix('.'+suffix).write_text('')
-            iob.with_suffix('.operating_point.lua').write_text("return {accelerator_provider='ion_processor',"
-                "field_assembly_verified=true,static_field={collision_pa_path='C:/frozen/collision.pa',"
-                "collision_geometry_pa_paths={'C:/ip/ip_collision.pa','C:/detector/detector.pa',"
-                "'c:/IP/ip_collision.pa','c:/FROZEN/collision.pa'},"
-                "collision_overlay={schema_version=1,role='mrtof_analyzer_collision_overlay',pa_path='C:/patch/patch.pa'}}}")
-            harness = root/"fixture.lua"
-            harness.write_text(r'''
-local launcher,iob,mode=unpack(arg)
-local function forbidden() error('occupancy may not be refined, saved, closed or discarded') end
-local coarse={path='c:\\FROZEN\\collision.pa',refinable=true,refined=false,save=forbidden,refine=forbidden}
-local patch={path='C:/patch/patch.pa',refinable=true,refined=false,save=forbidden,refine=forbidden}
-local ip={path='C:/ip/ip_collision.pa',refinable=true,refined=false,save=forbidden,refine=forbidden}
-local detector={path='C:/detector/detector.pa',refinable=true,refined=false,save=forbidden,refine=forbidden}
-local unrelated={path='C:/different/patch.pa',refinable=true}
-local inventory={coarse,unrelated}
-if mode~='cold' then inventory[#inventory+1]=patch end
-if mode=='all_warm' then inventory[#inventory+1]=ip;inventory[#inventory+1]=detector end
-if mode=='ambiguous' then inventory[#inventory+1]={path='c:\\PATCH\\patch.pa'} end
-local opens,commands=0,0
-function inventory:open(path)
-  opens=opens+1
-  for _,pa in ipairs({patch,ip,detector}) do
-    if path==pa.path then self[#self+1]=pa;return pa end
-  end
-  error('coarse and duplicate paths must be reused by full normalized path')
-end
-inventory.close=forbidden
-simion={pas=inventory,command=function(command)
-  commands=commands+1
-  assert(command:match('--remove%-pas=0'))
-  assert(not coarse.refinable and not patch.refinable)
-  assert(not ip.refinable and not detector.refinable)
-  assert(not coarse.refined and not patch.refined and not ip.refined and not detector.refined and unrelated.refinable)
-  assert(#inventory==5,'each carrier must occur once in resident inventory')
-end}
-arg={iob};local ok,err=pcall(assert(loadfile(launcher)))
-if mode=='ambiguous' then
-  assert(not ok and err:match('ambiguous collision PA inventory') and commands==0 and opens==0)
-else
-  local expected_opens=mode=='cold' and 3 or (mode=='warm' and 2 or 0)
-  assert(ok,err);assert(commands==1 and opens==expected_opens)
-end
-print('OVERLAY_COLLISION_PRELOAD_PASS')
-''')
-            for mode in ('cold','warm','all_warm','ambiguous'):
-                with self.subTest(mode=mode):
-                    actual = subprocess.run([str(lua),str(harness),str(launcher),str(iob),mode],
-                                            cwd=root,capture_output=True,text=True,timeout=30)
-                    self.assertEqual(actual.returncode,0,actual.stdout+actual.stderr)
-                    self.assertIn('OVERLAY_COLLISION_PRELOAD_PASS',actual.stdout)
-
     def test_launcher_preloads_only_static_ordinary_collision_without_saving(self) -> None:
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():

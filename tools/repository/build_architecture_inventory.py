@@ -32,7 +32,8 @@ def tracked_files(root: Path) -> list[str]:
         "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
         "src", "tools", "tests", "recipes", "config", "pyproject.toml",
     ], cwd=root, check=True, capture_output=True, timeout=60).stdout
-    return sorted(item.decode("utf-8") for item in result.split(b"\0") if item)
+    return sorted(item.decode("utf-8") for item in result.split(b"\0")
+                  if item and (root / item.decode("utf-8")).is_file())
 
 
 def module_name(path: str) -> str | None:
@@ -114,6 +115,25 @@ def profile_entrypoints(root: Path, paths: list[str]) -> dict[str, list[str]]:
                 target = step.get("entrypoint")
                 if target in paths:
                     result[target].add(path + "#" + profile.get("profile_id", "unknown"))
+    return {path: sorted(values) for path, values in result.items()}
+
+
+def referenced_consumers(root: Path, paths: list[str]) -> dict[str, list[str]]:
+    """Resolve unambiguous cross-language filename references in production sources."""
+    import re
+    by_name: dict[str, list[str]] = defaultdict(list)
+    for path in paths:
+        by_name[PurePosixPath(path).name].append(path)
+    unique = {name: values[0] for name, values in by_name.items() if len(values) == 1}
+    pattern = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:json|toml|py|ps1|lua|m|csv|ion|iob|gem|fly2)")
+    result: dict[str, set[str]] = defaultdict(set)
+    for source in paths:
+        if PurePosixPath(source).suffix not in {".py", ".ps1", ".lua", ".m"}:
+            continue
+        for match in pattern.finditer(read_source(root / source)):
+            target = unique.get(match.group(0))
+            if target is not None and target != source:
+                result[target].add(source)
     return {path: sorted(values) for path, values in result.items()}
 
 
@@ -386,11 +406,12 @@ def build_inventory(root: Path = REPO_ROOT) -> dict[str, Any]:
     paths = selected_paths(root, tracked)
     imports = python_consumers(root, paths)
     profiles = profile_entrypoints(root, paths)
+    references = referenced_consumers(root, paths)
     packages = package_memberships(root, paths)
     entries = []
     for path in paths:
         scientific, execution, data, target = owners(path)
-        consumers = sorted(set(imports.get(path, []) + profiles.get(path, [])))
+        consumers = sorted(set(imports.get(path, []) + profiles.get(path, []) + references.get(path, [])))
         suffix = PurePosixPath(path).suffix
         entry = ("registered_profile_entrypoint" if path in profiles else
                  "installed_package_resource" if path in packages else

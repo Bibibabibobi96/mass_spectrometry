@@ -245,22 +245,6 @@ def project_source_states(states, *, mother, clock, state_kind, clock_records, c
     return rows, provenance
 
 
-def project_handoff_source(handoff, *, clock_records, consumed_plane_events=()):
-    """Project the actual W3 result through the same sole source-state projector.
-
-    Zero transfer returns no rows/full mother; the outer owner must not Fly an
-    empty source or serialize a fabricated nonempty canonical transfer table.
-    """
-    from msplatform.assembly.handoff import HandoffResult
-    if not isinstance(handoff, HandoffResult) or handoff.state_kind not in {"plane_crossing", "time_snapshot"}:
-        raise ValueError("SIMION handoff source requires an actual supported W3 result")
-    rows, provenance = project_source_states(handoff.rows, mother=handoff.mother, clock=handoff.clock.target,
-        state_kind=handoff.state_kind, clock_records=clock_records, consumed_plane_events=consumed_plane_events)
-    if provenance["execution_particle_ids"] != list(handoff.selected_particle_ids):
-        raise ValueError("handoff selected-ID declaration differs from actual states")
-    return rows, provenance
-
-
 MAX_EXACT_NATIVE_PARTICLE_ID = 2**53 - 1
 
 
@@ -274,62 +258,6 @@ def validate_native_particle_ids(ids):
             or len(set(ids)) != len(ids)):
         raise ValueError("SIMION numeric particle-ID ABI requires unique integers in1..2^53-1")
     return list(ids)
-
-
-def prepare_plane_handoff_states(observations, *, observation_id, direction, occurrence,
-                                 source_instance_id, target_instance_id, frame_id,
-                                 transform, clock, mother, producer_completed):
-    """Select one genuinely observed occurrence into existing CSV1/W3 state.
-
-    The outer owner verifies original producer completion and file identities.
-    Position/velocity are the declared accepted-step interpolation estimate,
-    not an exact native landing or qualified integration error bound.
-    """
-    from msplatform.assembly.handoff import HandoffSelection, prepare_handoff_states
-    from msplatform.contracts.clock import age_us
-    from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_charge_th
-    if (producer_completed is not True or observations.get("schema_version") != 1
-            or observations.get("role") != "single_reflection_plane_observations"
-            or observations.get("status") != "complete"
-            or direction not in {"outward", "inward"} or type(occurrence) is not int or occurrence < 1):
-        raise ValueError("plane handoff requires completed producer and explicit complete event occurrence")
-    declared = [row for row in observations["definitions"] if row["observation_id"] == observation_id]
-    if len(declared) != 1 or declared[0]["source_instance_id"] != source_instance_id:
-        raise ValueError("plane handoff observation/source definition differs")
-    selected = [row for row in observations["rows"] if row["observation_id"] == observation_id
-                and row["direction"] == direction and row["occurrence"] == occurrence]
-    by_id = {}
-    for row in selected:
-        pid = row["particle_id"]
-        if pid in by_id or pid not in mother.records:
-            raise ValueError("plane selection duplicates or escapes the original mother")
-        if row["method"] != "accepted_step_linear_interpolation":
-            raise ValueError("unsupported plane event localization")
-        by_id[pid] = row
-    ids = [pid for pid in mother.records if pid in by_id]
-    states = []
-    for pid in ids:
-        observed, original = by_id[pid], mother.records[pid]
-        time = observed["instrument_time_us"]
-        mass, charge = original["mass_amu"], original["charge_state"]
-        velocity = [observed["v" + axis + "_mm_per_us"] * 1000 for axis in "xyz"]
-        state = {key: original[key] for key in ("parent_particle_id", "generation", "species_id", "particle_weight",
-                                                 "lineage_birth_time_us", "particle_birth_time_us")}
-        state.update(particle_id=pid, source_component_id=source_instance_id, target_component_id=target_instance_id,
-            state_event=observation_id + "." + direction + "." + str(occurrence), frame_id=frame_id,
-            clock_epoch_id=clock.source.clock_epoch_id, instrument_time_us=time,
-            lineage_age_us=age_us(time, birth_time_us=original["lineage_birth_time_us"]),
-            particle_age_us=age_us(time, birth_time_us=original["particle_birth_time_us"]),
-            last_component_elapsed_time_us=age_us(time, birth_time_us=original["source_component_entry_time_us"]),
-            mass_amu=mass, charge_state=charge, mass_to_charge_Th=mass_to_charge_th(mass, charge),
-            kinetic_energy_eV=kinetic_energy_ev(mass, *velocity), phase_reference_id=None, phase_rad=None)
-        # Phase is deliberately not fabricated from a TRACE position. The same
-        # field/clock authority drives the receiver; no phase sample is claimed.
-        state.update({"position_" + a + "_mm": observed[a + "_mm"] for a in "xyz"})
-        state.update({"velocity_" + a + "_m_s": value for a, value in zip("xyz", velocity, strict=True)})
-        states.append(state)
-    return prepare_handoff_states(states, transform=transform, clock=clock,
-        selection=HandoffSelection("plane_crossing", tuple(ids)), mother=mother)
 
 
 def validate_consumed_plane_events(events, *, state_kind, source_rows):

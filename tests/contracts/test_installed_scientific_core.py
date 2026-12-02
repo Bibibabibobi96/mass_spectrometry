@@ -6680,7 +6680,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def recorded_joint_diagnostics_probe_fixture(self) -> list[dict]:
         from tests.components.multi_reflection_tof.analysis.test_recorded_joint_diagnostics import RecordedJointDiagnosticsTests
-        from msplatform.backends.simion.mrtof_batch_flight import merge_measured_event_logs
+        from msplatform.backends.simion.mrtof_batch_flight import _merge_structured_batches
         result = []
         for structured in (False, True):
             case = RecordedJointDiagnosticsTests()
@@ -6688,14 +6688,19 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
             self.addCleanup(case.doCleanups)
             fields, binding = case._prepare_sealed_native_binding()
             pairs = case._prepare_completed_source_batches(structured=structured)
-            merge = merge_measured_event_logs(batches=pairs, preparation_path=case.preparation,
-                output_path=case.log, receipt_path=case.root/'batch_log_merge_receipt.json')
+            if structured:
+                receipts = [json.loads(receipt.read_text(encoding='utf-8')) for _, receipt in pairs]
+                merge = _merge_structured_batches(batches=[(log, 0, 1) for log, _ in pairs],
+                    declarations=[receipt['scientific_event_output'] for receipt in receipts],
+                    particle_count=2, particle_id_min=1, output_path=case.log,
+                    receipt_path=case.root/'batch_log_merge_receipt.json',
+                    batch_original_ids=[receipt['original_particle_ids'] for receipt in receipts])
             for path in fields.rglob('*'):
                 if path.is_file() and path.name.endswith(('.pa','.pa-surf')):
                     path.rename(path.with_name(path.name+'.unavailable'))
             result.append(dict(kind='declared_csv' if structured else 'legacy_log',
                 preparation=str(case.preparation), log=str(case.log), binding=str(binding),
-                trajectory=merge.get('scientific_event_output',{}).get('trajectory_path'),
+                trajectory=merge.get('scientific_event_output',{}).get('trajectory_path') if structured else None,
                 input_sha256={str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                     for path in case.root.rglob('*') if path.is_file()}))
         return result

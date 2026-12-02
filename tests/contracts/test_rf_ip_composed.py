@@ -76,7 +76,7 @@ class ComposedRfIpHs1Tests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'empty plane'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,propagation=public_propagation,
                     observations=dict(plane_observations=[{'observation_id':'unbound'}]),numerics=numerics,hs1_request=request)
-            with self.assertRaisesRegex(ValueError,'continuous original-birth'):
+            with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
                 plan_tracing_execution(model,particles=packet,clock_records=clocks,
                     propagation=dict(public_propagation,scope='state_relaunch'),
                     observations=dict(plane_observations=[]),numerics=numerics,hs1_request=request)

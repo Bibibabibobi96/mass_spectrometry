@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Mapping
 
-from msplatform.assembly.handoff import HandoffMother, HandoffResult
+from msplatform.assembly.handoff import HandoffMother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.execution.executable_identity import windows_binary_version
 from msplatform.contracts.particle_physics import kinetic_energy_ev
@@ -16,7 +16,7 @@ from msplatform.contracts.particle_state import validate_component_particle_stat
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform, relative_transform
 from .artifacts import NativeStagePlan
 from .model import require_prepared_model, model_geometry
-from .source import project_source_states, project_handoff_source, lua_value, render_restart_fly2
+from .source import project_source_states, lua_value, render_restart_fly2
 from .tracing_program import validate_native_flight, validate_propagation_stop
 
 
@@ -222,7 +222,7 @@ def _guard_complete_tof_flight(geometry, particles, propagation):
     complete_tof = geometry.get('role') == 'simion_split_oa_tof_geometry' or any(
         components[instance].get('project_id') == 'single_reflection_oa_tof_mass_analyzer'
         for instance in scope)
-    if complete_tof and (isinstance(particles, HandoffResult) or not isinstance(propagation, Mapping)
+    if complete_tof and (type(particles).__name__ == 'HandoffResult' or not isinstance(propagation, Mapping)
                          or propagation.get('scope') != 'continuous_assembly'):
         raise ValueError('complete OA–TOF requires original births and continuous assembly propagation')
 
@@ -307,11 +307,14 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
     document = require_prepared_model(model)
     raw_geometry = model_geometry(model).frontend_geometry
     _guard_complete_tof_flight(raw_geometry, particles, propagation)
-    source_rows = particles.rows if isinstance(particles, HandoffResult) else particles.get('rows', []) if isinstance(particles, Mapping) else []
+    if (type(particles).__name__ == 'HandoffResult' or not isinstance(propagation, Mapping)
+            or propagation.get('scope') == 'state_relaunch'):
+        raise ValueError('cross-component state relaunch is retired; use original births in one continuous assembly')
+    source_rows = particles.get('rows', []) if isinstance(particles, Mapping) else []
     if any(type(row.get('particle_id')) is not int or not 0 < row['particle_id'] <= 2**31 - 1 for row in source_rows):
         raise ValueError('SIMION Lua numeric log ABI requires particle IDs in 1..2147483647')
     species_registry = None
-    if source_rows and not isinstance(particles, HandoffResult):
+    if source_rows:
         from msplatform.particle_release.authoring import resolved_birth_species
         species_registry = resolved_birth_species(particles)
         if any(row['species_kind'] == 'electron' for row in species_registry):
@@ -367,7 +370,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
     geometry = (dict(raw_geometry,native_frame_id=document['native_frame_id']) if independent_component else
                 model_geometry(model,downstream_drive=True).frontend_geometry)
     if static_world:
-        if isinstance(particles, HandoffResult) or not isinstance(propagation, Mapping) or propagation.get('scope') != 'continuous_assembly':
+        if propagation.get('scope') != 'continuous_assembly':
             raise ValueError('static world tracing requires original births in one continuous assembly')
         geometry['composition_plan'] = copy.deepcopy(raw_geometry['source_snapshot']['composition_plan'])
     expected = {'schema_version','scope','end_policy','consumed_plane_events','stop'}
@@ -376,8 +379,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
     focus = focus_authority is not None
     if publication is not None:
         valid_publication = (publication == 'original_birth_si_v1' and joint_ip) or (publication == 'oa_focus_original_birth_si_v1' and focus and raw_geometry.get('role') == 'simion_independent_oa_geometry')
-        if (not valid_publication or isinstance(particles, HandoffResult)
-                or propagation.get('scope') != 'continuous_assembly' or propagation.get('stop') is not None
+        if (not valid_publication or propagation.get('scope') != 'continuous_assembly' or propagation.get('stop') is not None
                 or propagation.get('consumed_plane_events') != []):
             raise ValueError('RF–IP SI publication requires one continuous original-birth cohort')
         expected.add('publication_contract')
@@ -387,7 +389,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
             raise ValueError('RF tracing requires explicit collision-free nonrelativistic external-field dynamics')
     if (not isinstance(propagation,Mapping) or set(propagation) != expected
             or type(propagation['schema_version']) is not int or propagation['schema_version'] != 1
-            or propagation['scope'] not in {'continuous_assembly','segmented_upstream','state_relaunch'}):
+            or propagation['scope'] not in {'continuous_assembly','segmented_upstream'}):
         raise ValueError('explicit supported tracing propagation policy required')
     if (not isinstance(observations,Mapping) or 'plane_observations' not in observations
             or set(observations)-{'plane_observations','observation_times_us','native_field_observation','field_intervention','pulse_discovery','oa_focus_authority','oa_focus_field_mode'} or not isinstance(observations['plane_observations'],list)):
@@ -446,50 +448,35 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
         raise ValueError('only explicit segmented upstream propagation may request a cut stop')
     clock = ClockIdentity(document['drive']['clock']['clock_epoch_id'],document['drive']['clock']['authority_sha256'])
     consumed = propagation['consumed_plane_events']
-    if isinstance(particles,HandoffResult):
-        if birth_source_authority is not None:
-            raise ValueError('birth source authority cannot be used for a handoff')
-        if propagation['scope'] != 'state_relaunch':
-            raise ValueError('handoff/snapshot propagation must declare state_relaunch')
-        require_same_clock(particles.clock.source,particles.clock.target)
-        require_same_clock(particles.clock.target,clock)
-        rows = copy.deepcopy(list(particles.rows))
-        if any(row['frame_id'] != geometry['native_frame_id'] for row in rows):
-            raise ValueError('handoff must already be explicitly mapped to the native tracing frame')
-        native,provenance = project_handoff_source(particles,clock_records=clock_records,consumed_plane_events=consumed)
-        mother = particles.mother
-    else:
-        if propagation['scope']=='state_relaunch':
-            raise ValueError('state_relaunch requires an actual canonical handoff result')
-        rows,mother,source_clock = _birth_states(particles,geometry)
-        if split:
-            _validate_split_birth_instance(raw_geometry, rows)
-        if static_world:
-            if raw_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
-                grid = neutral_admission['basis']['grid']
-                domain = dict(minimum_mm=grid['origin_mm'], maximum_mm=[
-                    grid['origin_mm'][i] + (grid['dimensions'][i] - 1) * grid['pitch_mm'][i]
-                    for i in range(3)])
-            else:
-                domain = raw_geometry['domain']
-            for row in rows:
-                if any(not domain['minimum_mm'][i] <= row['position_'+axis+'_mm'] <= domain['maximum_mm'][i]
-                       for i, axis in enumerate('xyz')):
-                    raise ValueError('static world birth is outside the explicit field domain')
-        require_same_clock(source_clock,clock)
-        native,provenance = project_source_states(rows,mother=mother,clock=clock,state_kind='source_birth',
-            clock_records=clock_records,consumed_plane_events=consumed)
-        if publication is not None:
-            ids = [row['particle_id'] for row in rows]
-            if (not ids or provenance.get('mother_particle_ids') != ids
-                    or provenance.get('execution_particle_ids') != ids
-                    or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids
-                    or any(row['instrument_time_us'] != row['particle_birth_time_us'] for row in rows)):
-                raise ValueError('RF–IP SI publication requires the complete original-birth mother')
-        if particles.get('role') == 'canonical_recorded_birth_realization':
-            provenance['recorded_birth_source'] = copy.deepcopy(particles['recorded_source'])
-        if birth_source_authority is not None:
-            provenance['birth_source_authority'] = validate_birth_authority(birth_source_authority, particles)
+    rows,mother,source_clock = _birth_states(particles,geometry)
+    if split:
+        _validate_split_birth_instance(raw_geometry, rows)
+    if static_world:
+        if raw_geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
+            grid = neutral_admission['basis']['grid']
+            domain = dict(minimum_mm=grid['origin_mm'], maximum_mm=[
+                grid['origin_mm'][i] + (grid['dimensions'][i] - 1) * grid['pitch_mm'][i]
+                for i in range(3)])
+        else:
+            domain = raw_geometry['domain']
+        for row in rows:
+            if any(not domain['minimum_mm'][i] <= row['position_'+axis+'_mm'] <= domain['maximum_mm'][i]
+                   for i, axis in enumerate('xyz')):
+                raise ValueError('static world birth is outside the explicit field domain')
+    require_same_clock(source_clock,clock)
+    native,provenance = project_source_states(rows,mother=mother,clock=clock,state_kind='source_birth',
+        clock_records=clock_records,consumed_plane_events=consumed)
+    if publication is not None:
+        ids = [row['particle_id'] for row in rows]
+        if (not ids or provenance.get('mother_particle_ids') != ids
+                or provenance.get('execution_particle_ids') != ids
+                or [row.get('particle_id') for row in provenance.get('mother_records', [])] != ids
+                or any(row['instrument_time_us'] != row['particle_birth_time_us'] for row in rows)):
+            raise ValueError('RF–IP SI publication requires the complete original-birth mother')
+    if particles.get('role') == 'canonical_recorded_birth_realization':
+        provenance['recorded_birth_source'] = copy.deepcopy(particles['recorded_source'])
+    if birth_source_authority is not None:
+        provenance['birth_source_authority'] = validate_birth_authority(birth_source_authority, particles)
     policy = propagation['end_policy']
     if not isinstance(policy,Mapping) or set(policy) not in ({'maximum_particle_age_us'},{'absolute_instrument_end_us'}):
         raise ValueError('tracing end_policy must select exactly one absolute-clock rule')
@@ -550,7 +537,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
         if split:
             flight.update(tracing_kind='split_oa_tof', detector_instance=detector_instance)
     if 'native_field_observation' in observations:
-        if independent_component or isinstance(particles,HandoffResult) or not rows:
+        if independent_component or not rows:
             raise ValueError('native field observation requires a nonempty original-birth assembly flight')
         from .frontend import native_frontend_instances, split_frontend_instances
         from .tracing_program import validate_native_field_observation
@@ -563,8 +550,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
             domain_ids=[*geometry['numerical_domains'],'flight_tube','reflectron','detector'],clock_epoch_id=clock.clock_epoch_id,flight=flight)
         if any(row['source_component_id'] != spec['source_instance_id'] for row in rows):
             raise ValueError('native field observation source differs from the original births')
-    from dataclasses import asdict
-    result = dict(source_realization=asdict(particles) if isinstance(particles,HandoffResult) else copy.deepcopy(particles),
+    result = dict(source_realization=copy.deepcopy(particles),
         schema_version=1,role='simion_tracing_plan',model_identity_sha256=document['model_identity_sha256'],
         execution_profile='explicit_one_complete_cohort_unit_v1' if unit_size is None else 'explicit_fixed_ordinal_tracing_units_v1',
         rows=rows,native_source_rows=native,source_provenance=provenance,
@@ -579,7 +565,7 @@ def plan_tracing_execution(model, *, particles, clock_records: Mapping, propagat
     if discovery_resolution is not None:
         result['discovery_resolution'] = discovery_resolution
         result['discovery_field_product_id'] = field_product_id
-    if ip_mr and (isinstance(particles,HandoffResult) or propagation['scope'] != 'continuous_assembly'):
+    if ip_mr and propagation['scope'] != 'continuous_assembly':
         raise ValueError('IP–MR requires one continuous original-birth cohort')
     if neutral_sampled:
         result['scalar_field_basis'] = copy.deepcopy(neutral_admission['basis'])
@@ -636,7 +622,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
     from .resources import structural_seed_path, STRUCTURAL_SEEDS, native_resource_path
     from .field_identity import _require_sha256
     if not native_source_rows:
-        raise ValueError('zero handoff must not construct a native tracing workbench')
+        raise ValueError('empty birth cohort must not construct a native tracing workbench')
     root = Path(run_directory)
     if not root.is_absolute() or not str(root).isascii():
         raise ValueError('tracing requires the existing owner absolute ASCII native projection')
@@ -705,7 +691,7 @@ def _render_tracing_controls(model, plan: dict, *, field_design: dict, stored_ba
     from .tracing_program import build_successor_program, DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION
 
     if not plan['rows']:
-        raise ValueError('zero handoff has no native Program or particle file')
+        raise ValueError('empty birth cohort has no native Program or particle file')
     document = require_prepared_model(model)
     compiled = model_geometry(model,downstream_drive=True)
     geometry = compiled.frontend_geometry
@@ -821,87 +807,6 @@ def _unique_inputs(records):
             raise ValueError('immutable tracing inputs contain conflicting file identities')
         result[path] = dict(row,path=path)
     return list(result.values())
-
-
-def _verified_handoff_source(session, source_reference, particles, plan, geometry):
-    """Bind actual incoming states to published observations, not caller assertions."""
-    import json
-    from msplatform.results.artifacts import open_artifact
-    from .model_execution import _protected_source
-    from .source import prepare_plane_handoff_states
-    from msplatform.contracts.particle_state import binary64_serialization_close
-
-    if source_reference is None:
-        raise ValueError('state relaunch requires its published trajectory source reference')
-    source = open_artifact(source_reference,expected_kind='trajectory_result')
-    _protected_source(session,source.reference['manifest'])
-    collection = json.loads(source.data_path('collection').read_text(encoding='utf-8-sig'))
-    if collection.get('native_complete') is not True:
-        raise ValueError('handoff source lacks completed actual native observation evidence')
-    if collection.get('model_identity_sha256') != plan['model_identity_sha256']:
-        raise ValueError('current fixed-field relaunch requires the same model operator')
-    # Re-read the actual manifest-bound raw wire, source and frozen control
-    # facts using C's unique collector. Published6D alone is not observation.
-    from .tracing_collection import collect_tracing_logs
-    original_rows = json.loads(source.data_path('canonical_source_states').read_text(encoding='utf-8-sig'))
-    original_provenance = json.loads(source.data_path('source_provenance').read_text(encoding='utf-8-sig'))
-    controls = json.loads(source.data_path('native_controls').read_text(encoding='utf-8-sig'))
-    stdout_keys = controls.get('stdout_data_keys',['native_stdout'])
-    actual_collection = collect_tracing_logs([source.data_path(key) for key in stdout_keys],
-        source_rows={row['particle_id']:row for row in original_rows},source_provenance=original_provenance,
-        flight=controls['flight'],batches=controls['batches'])
-    original = actual_collection.get('original_mother')
-    if not isinstance(original,dict):
-        raise ValueError('handoff source lacks the complete original mother')
-    records = {row['particle_id']:row for row in original['mother_records']}
-    if (records != dict(particles.mother.records) or original['mother_fates'] != list(particles.mother.fates)
-            or original['clock_authority_sha256'].upper() != particles.clock.source.authority_sha256.upper()):
-        raise ValueError('handoff reshapes published original mother or clock authority')
-    require_same_clock(particles.clock.source,ClockIdentity(collection['clock_epoch_id'],original['clock_authority_sha256']))
-    events = plan['propagation']['consumed_plane_events']
-    if particles.state_kind=='plane_crossing':
-        observations = actual_collection.get('plane_observations')
-        if not isinstance(observations,dict) or observations.get('status') != 'complete':
-            raise ValueError('plane relaunch requires complete published original plane wire')
-        if not events:
-            if particles.rows:
-                raise ValueError('nonempty plane handoff lacks consumed event identities')
-            policy = actual_collection.get('propagation_stop')
-            if not policy:
-                raise ValueError('empty plane handoff lacks its published first-outward selection policy')
-            selection = policy['observation_id'],policy['direction'],policy['occurrence']
-        else:
-            selections = {(event['observation_id'],event['direction'],event['occurrence']) for event in events}
-            if len(selections) != 1:
-                raise ValueError('current relaunch supports one explicit plane occurrence selection')
-            selection = next(iter(selections))
-        definition = [row for row in observations['definitions'] if row['observation_id']==selection[0]]
-        if len(definition) != 1:
-            raise ValueError('handoff selection is not a published plane definition')
-        native = geometry['native_frame_id']
-        transform = RigidTransform(native,native,((1,0,0),(0,1,0),(0,0,1)),(0,0,0))
-        targets = {row['target_component_id'] for row in particles.rows}
-        if len(targets)>1:
-            raise ValueError('current plane handoff requires one declared receiving component')
-        target = next(iter(targets)) if targets else definition[0]['source_instance_id']
-        expected = prepare_plane_handoff_states(observations,observation_id=selection[0],direction=selection[1],occurrence=selection[2],
-            source_instance_id=definition[0]['source_instance_id'],target_instance_id=target,frame_id=native,
-            transform=transform,clock=particles.clock,mother=particles.mother,producer_completed=True)
-        if expected.rows != particles.rows or expected.selected_particle_ids != particles.selected_particle_ids:
-            raise ValueError('handoff states differ from the original published plane wire')
-    else:
-        shared = actual_collection.get('native_shared_states',[])
-        for row in particles.rows:
-            matches = [value for value in shared if value['particle_id']==row['particle_id']
-                       and value['instrument_time_us']==row['instrument_time_us']]
-            if len(matches) != 1:
-                raise ValueError('snapshot state lacks its unique actual published shared-time observation')
-            actual = matches[0]
-            for axis in 'xyz':
-                if (not binary64_serialization_close(row['position_'+axis+'_mm'],actual[axis+'_mm'])
-                        or not binary64_serialization_close(row['velocity_'+axis+'_m_s'],actual['v'+axis+'_mm_per_us']*1000)):
-                    raise ValueError('snapshot 6D state differs from actual published observation')
-    return source
 
 
 def _collect_unit_field_observation(plan, batches, logs, render_unit):
@@ -1259,7 +1164,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         scalar_field_basis=None,expected_scalar_basis=None,ip_mr_admission=None,neutral_admission=None,focus_testplane_record=None):
     """The same unit runner and result publisher for verified TOF/RF source bindings."""
     import json
-    from dataclasses import asdict
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.resources import resource_path
@@ -1493,14 +1397,11 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         raise ValueError('tracing graph differs from the admitted owner operations')
     from .tracing_units import require_tracing_executable_identity
     executable_identity = require_tracing_executable_identity(plan,recovery,session.context.tools.get('simion'))
-    parent_source = None
-    if isinstance(particles,HandoffResult):
-        parent_source = _verified_handoff_source(session,source_reference,particles,plan,geometry)
-    elif source_reference is not None:
-        raise ValueError('new birth realization cannot claim a handoff producer reference')
+    if source_reference is not None:
+        raise ValueError('cross-component state relaunch is retired; birth realization cannot claim a handoff producer')
     small('field_reference',session.input_dir/'field_reference.json',value=source.reference)
     small('compiled_model',session.input_dir/'compiled_model.json',source_path=source.data_path('compiled_model'))
-    small('source_realization',session.input_dir/'source_realization.json',value=asdict(particles) if isinstance(particles,HandoffResult) else particles)
+    small('source_realization',session.input_dir/'source_realization.json',value=particles)
     small('canonical_source_states',session.input_dir/'canonical_source_states.json',value=plan['rows'])
     small('source_provenance',session.input_dir/'source_provenance.json',value=plan['source_provenance'])
     small('propagation',session.input_dir/'propagation.json',value=plan['propagation'])
@@ -1512,13 +1413,11 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         for module in (rf_tracing_execution,rf_tracing_program,rf_tracing_collection):
             small('rf_source_'+module.__name__.rsplit('.',1)[-1],session.input_dir/'native_sources'/Path(module.__file__).name,
                 source_path=Path(inspect.getsourcefile(module)))
-    if parent_source is not None:
-        small('source_reference',session.input_dir/'source_reference.json',value=parent_source.reference)
     output = session.declare_file(session.result_dir/'collection.json','required_evidence')
     output.parent.mkdir(parents=True,exist_ok=True)
     if not plan['rows']:
         collection = dict(schema_version=1,role='simion_tracing_collection',native_complete=None,
-            execution_status='not_requested_zero_handoff',native_calls=0,canonical_events=[],native_terminals=[],
+            execution_status='not_requested_empty_birth_cohort',native_calls=0,canonical_events=[],native_terminals=[],
             original_mother={key:plan['source_provenance'][key] for key in
                 ('mother_particle_ids','mother_records','mother_fates','clock_authority_sha256','clock_records')})
     else:

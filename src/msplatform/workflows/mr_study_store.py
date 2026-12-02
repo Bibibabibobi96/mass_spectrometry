@@ -41,7 +41,6 @@ _RUN_ID_SUFFIXES = {
     "mirror_fixed_grid_voltage_correction": "mrtof-fixed-grid-voltage-correction",
     "single_center_timestep_convergence": "mrtof-single-center-timestep-convergence",
     "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
-    "ip_prism_distance_study": "ip-prism-distance-study",
     "resolved_cad_export": "mrtof-resolved-cad-export",
 }
 _MODES = {
@@ -51,7 +50,6 @@ _MODES = {
     "mirror_fixed_grid_voltage_correction": "fixed_grid_multifidelity_voltage_correction",
     "single_center_timestep_convergence": "single_center_timestep_convergence",
     "freeze_bunch_pulse_schedule": "bunch_global_pulse_schedule_freeze",
-    "ip_prism_distance_study": "ip_prism_distance_study",
     "resolved_cad_export": "resolved_engineering_cad_export",
 }
 _CAD_SWITCHES = ("CheckOnly", "Smoke", "Approved", "InspectMachiningHoles", "OmitMountingHoles",
@@ -154,7 +152,6 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
         "single_center_timestep_convergence": ("RunManifestPaths",),
         "freeze_bunch_pulse_schedule": ("BunchSourceRunManifest", "StaticPilotRunManifest",
                                          "PilotTrialReceiptPath", "PilotLogPath"),
-        "ip_prism_distance_study": ("ContractPath",),
         "resolved_cad_export": ("FieldRunPath", "AssemblyRunPath"),
     }.get(study, ())
     for name in required:
@@ -234,58 +231,6 @@ def _guard_manifest_path(stack: ExitStack, manifest_path: Path, target: Path) ->
 
 def _guard_manifest_output(stack: ExitStack, manifest_path: Path, relative: str) -> dict[str, Any]:
     return _guard_manifest_path(stack, manifest_path, manifest_path.parent / relative)
-
-
-def _ip_author(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    author = _read(Path(arguments["ContractPath"]).resolve(strict=True))
-    if not isinstance(author, dict) or author.get("role") == "ip_prism_recorded_aperture_comparison":
-        raise ValueError("Recorded aperture comparison is analysis-only and has no native Store stage")
-    committed = author.get("committed_new_bytes")
-    if type(committed) is not int or committed <= 0:
-        raise ValueError("IP/Prism study requires a positive author committed_new_bytes")
-    return author
-
-
-def _guard_ip_sources(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
-    from msplatform.results.mr_reference import verified_reference
-    author = _ip_author(arguments)
-    records = []
-    references = author.get("references", {})
-    if isinstance(references, Mapping):
-        for reference in references.values():
-            if not isinstance(reference, Mapping):
-                raise ValueError("IP/Prism source reference must be an object")
-            run = Path(reference["run"]).resolve(strict=True)
-            manifest_path = run / "run_manifest.json"
-            records.append(_hold(stack, manifest_path))
-            require_completed_terminal_publication(manifest_path)
-            selected = verified_reference(run, reference["relative"],
-                required_status=reference.get("required_status", "success"))
-            records.append(_hold(stack, selected))
-            manifest = _read(manifest_path)
-            config_record = manifest.get("run_config")
-            if isinstance(config_record, Mapping):
-                config_path = record_path(config_record, base_dir=run)
-                stack.enter_context(guarded_file_identity(config_path,
-                    expected_bytes=config_record["bytes"], expected_sha256=config_record["sha256"]))
-    source_runs = []
-    if author.get("role") == "ip_prism_local_replay_package":
-        source_runs.extend(case["source_run"] for case in author.get("cases", []))
-    if author.get("role") == "ip_prism_contour_focus_experiment":
-        source_runs.extend(source["source_run"] for source in author.get("field_sources", {}).values()
-                           if source.get("action") == "reuse")
-    for value in source_runs:
-        run = Path(value).resolve(strict=True)
-        manifest_path = run / "run_manifest.json"
-        records.append(_hold(stack, manifest_path))
-        require_completed_terminal_publication(manifest_path)
-        manifest = _read(manifest_path)
-        config_record = manifest.get("run_config")
-        if isinstance(config_record, Mapping):
-            config_path = record_path(config_record, base_dir=run)
-            stack.enter_context(guarded_file_identity(config_path,
-                expected_bytes=config_record["bytes"], expected_sha256=config_record["sha256"]))
-    return records
 
 
 def _cad_commitment(arguments: Mapping[str, Any]) -> int:
@@ -399,8 +344,6 @@ def _study_source_records(stack: ExitStack, study: str,
                                  "results/native_transverse_l1_probe_contract.json"):
                     if (manifest.parent / relative).is_file():
                         records.append(_guard_manifest_output(stack, manifest, relative))
-    elif study == "ip_prism_distance_study":
-        records.extend(_guard_ip_sources(stack, arguments))
     elif study == "resolved_cad_export":
         records.extend(_guard_cad_sources(stack, arguments))
     return list({str(Path(record["path"]).resolve()): record for record in records}.values())
@@ -471,9 +414,8 @@ def _execute(session: RunSession, *, study: str, script: Path, request_path: Pat
             session.run_process(_OPERATION, executable=session.context.powershell_executable,
                 arguments=["-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
                            "-PackagePath", str(package)],
-                role="SIMION" if study == "ip_prism_distance_study" else "GATE",
-            stage=("pa_refine" if study == "ip_prism_distance_study" else
-                   ("cad_delivery_publication" if arguments.get("PublishCadRunPath") else "cad_export")
+                role="GATE",
+            stage=(("cad_delivery_publication" if arguments.get("PublishCadRunPath") else "cad_export")
                    if study == "resolved_cad_export" else "theory_compute"),
             limits=limits, immutable_input_records=unique)
         except BaseException as failure:
@@ -548,18 +490,9 @@ def _annotate_failure(failure: BaseException, scope: Mapping[str, Any] | None) -
 
 
 def _study_software(study: str, arguments: Mapping[str, Any]) -> list[str]:
-    if study == "ip_prism_distance_study":
-        return ["SIMION 2020", "Python 3.11"]
     if study == "resolved_cad_export":
         return ["Python 3.11"] if arguments.get("PublishCadRunPath") else ["SolidWorks 2022"]
     return ["Python 3.11", "SciPy"] if study in _SCIPY_STUDIES else ["Python 3.11"]
-
-
-def _study_completion_api(study: str):
-    if study == "ip_prism_distance_study":
-        from msplatform.backends.simion import native_completion
-        return lambda: native_completion
-    return no_particle_batch_completion_api
 
 
 def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, study: str,
@@ -577,15 +510,7 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
         _validate_required_inputs(study, arguments)
         source_records = _study_source_records(guards, study, arguments)
         stage, policy = read_stage_policy(context, "mr_" + study)
-        if study == "ip_prism_distance_study":
-            simion = context.tools.get("simion")
-            if simion is None or not simion.is_file():
-                raise ValueError("IP/Prism study requires an explicit available SIMION executable")
-            author_commitment = _ip_author(arguments)["committed_new_bytes"]
-            if request.get("committed_new_bytes", author_commitment) != author_commitment:
-                raise ValueError("IP/Prism reservation must equal its author commitment")
-            committed = author_commitment
-        elif study == "resolved_cad_export":
+        if study == "resolved_cad_export":
             committed = _cad_commitment(arguments)
             if request.get("committed_new_bytes", committed) != committed:
                 raise ValueError("CAD reservation is derived from its export/publication scope")
@@ -596,7 +521,7 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
         mode = _study_mode(study, arguments)
         run_id = request.get("run_id")
         if run_id is None:
-            if study in {"ip_prism_distance_study", "resolved_cad_export"}:
+            if study == "resolved_cad_export":
                 raise ValueError("This MR study requires an explicit run_id")
             from datetime import datetime
             suffix = _RUN_ID_SUFFIXES[study]
@@ -626,7 +551,7 @@ def run_mr_study(context: ExecutionContext, *, artifact_store: ArtifactStore, st
                             request_path=request_path, request_record=request_record, arguments=arguments,
                             limits=stage["limits"], source_records=source_records),
                         action_record=file_record(Path(__file__).resolve(), "required_evidence"),
-                        completion_api=_study_completion_api(study), use_short_execution_path=True)
+                        completion_api=no_particle_batch_completion_api, use_short_execution_path=True)
                     scope["reported_status"] = result["status"]
                 except BaseException as failure:
                     scope["reported_status"] = "failed"

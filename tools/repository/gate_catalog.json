@@ -3538,10 +3538,6 @@
           "reason": "installed_measured_source_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/mrtof_measured_source_runtime.lua",
-          "reason": "installed_measured_source_consumer_changed"
-        },
-        {
           "exact": "src/msplatform/io/strict_json.py",
           "reason": "installed_measured_source_consumer_changed"
         },
@@ -3750,10 +3746,6 @@
             "matches": [
               {
                 "exact": "src/msplatform/assembly/ip_mr_connection.py",
-                "reason": "installed_measured_source_consumer_changed"
-              },
-              {
-                "exact": "src/msplatform/backends/simion/resources/mrtof_measured_source_runtime.lua",
                 "reason": "installed_measured_source_consumer_changed"
               },
               {
@@ -4202,10 +4194,6 @@
           "reason": "installed_measured_source_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/mrtof_measured_source_runtime.lua",
-          "reason": "installed_measured_source_consumer_changed"
-        },
-        {
           "exact": "src/msplatform/io/strict_json.py",
           "reason": "installed_measured_source_consumer_changed"
         },
@@ -4290,7 +4278,6 @@
           "test_managed_analysis_runner_contracts": 4.958845,
           "test_measured_component_analysis": 6.775128,
           "test_measured_component_source": 4.072216,
-          "test_measured_runtime_adapter": 0.020998,
           "test_mirror_convergence_geometry": 24.959128,
           "test_mirror_exact_k_operating_point": 5.940628,
           "test_mirror_fixed_grid_voltage_correction": 4.274534,
@@ -4435,10 +4422,6 @@
                 "reason": "installed_measured_source_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/mrtof_measured_source_runtime.lua",
-                "reason": "installed_measured_source_consumer_changed"
-              },
-              {
                 "exact": "src/msplatform/io/strict_json.py",
                 "reason": "installed_measured_source_consumer_changed"
               }
@@ -4450,7 +4433,6 @@
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py",
               "tests/components/multi_reflection_tof/analysis/test_ion_processor_handoff.py",
               "tests/assembly/multi_reflection_tof/analysis/test_ion_processor_assembly.py",
-              "tests/components/multi_reflection_tof/analysis/test_measured_runtime_adapter.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py"
             ],
             "dependency_profile": "locked"

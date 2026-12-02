@@ -38,15 +38,11 @@ unchanged. Real solver-free fixtures publish N=100 pulse schedule success, rejec
 pilot without replaying recovery, and compare three sealed timestep runs. The three former
 PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
 
-IP/Prism local native studies now enter through `mr_study_store --study ip_prism_distance_study`.
-The author `committed_new_bytes` is the actual Store reservation, SIMION/pa_refine admission and native
-completion apply, and solver-review retention preserves the local fields and complete diagnostics.
-The action-only controller retains ordered case dispatch, split worker logs, first-case observation,
-stop-new-dispatch and natural drain. Source references and replay/reuse producer manifests are guarded;
-preparation still verifies and privately materializes their selected payloads. Store finalization replaces
-`publish-manifest`, capacity-session exit and stopped-payload sealing. Focused tests cover author budget,
-SIMION metadata, failed-stage recovery without replay, analysis-only rejection and the original dispatch
-fixtures; no commercial SIMION run or new local-field/flight qualification follows.
+IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口已在 D1 实际退役，不再经
+`mr_study_store` 注册或启动。当前实现只保留既有记录的只读分析、孔径数学比较和 assembly-only replay；
+这些功能不重新求场或飞行，原 run/合同/粒子身份不变。合法整机连续追踪仍从原始出生经公共 Assembly
+执行，完整批次和受支持恢复不回退到旧重释。D1 定向测试覆盖旧请求在 Store 登记前拒绝、历史分析和
+replay 正向路径；未启动商业求解器。
 
 Resolved engineering CAD now uses `mr_study_store --study resolved_cad_export`. No-run CheckOnly
 preserves the existing physical/exporter preflight; approved actual export or publication enters the

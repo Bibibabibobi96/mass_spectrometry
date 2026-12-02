@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
 from msplatform.backends.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows
@@ -165,112 +164,6 @@ def _merge_structured_batches(*, batches, declarations, particle_count, particle
         result["scientific_event_output"]["trajectory_record"]=trajectory_record
         result["scientific_event_records"]["trajectory"]=trajectory_record
     receipt_path.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
-    return result
-
-
-def _validate_measured_batch_source(*, batch_receipt_path, preparation):
-    batch = json.loads(batch_receipt_path.read_text(encoding="utf-8-sig"))
-    ids = batch["original_particle_ids"]
-    count = batch["count"]
-    if (batch.get("schema_version") != 1 or batch.get("role") != "mrtof_measured_source_batch"
-            or count < 1 or len(ids) != count or len(set(ids)) != count):
-        raise ValueError("Measured batch IDs do not close")
-    if batch["solver_epoch_instrument_time_us"] != preparation["solver_epoch_instrument_time_us"]:
-        raise ValueError("Measured batch epoch differs from full source")
-    fly_path = batch_receipt_path.parent / "joint.fly2"
-    verify_record("actual launched batch FLY2", dict(batch["outputs"]["source"], path=str(fly_path.resolve())),
-                  base_dir=batch_receipt_path.parent)
-    return ids, batch, fly_path
-
-
-def validate_measured_batch_terminal(*, log_path: Path, batch_receipt_path: Path,
-                                    preparation: dict[str, Any], scientific_event_output=None) -> tuple[list[int], dict[str, Any], Path]:
-    """Validate one complete measured-source batch without materializing its log."""
-    ids, batch, fly_path = _validate_measured_batch_source(batch_receipt_path=batch_receipt_path, preparation=preparation)
-    count = len(ids)
-    if scientific_event_output is not None:
-        batch = dict(batch, scientific_event_output=scientific_event_output)
-    completions, terminal_ids = 0, set()
-    if "scientific_event_output" in batch:
-        events, finished, _ = read_scientific_events(log_path,scientific_event_output=batch["scientific_event_output"])
-        if len(finished)!=1 or finished[0].splats!=count:
-            raise ValueError("Measured native completion differs from plan")
-        completions=len(finished)
-        for event in events:
-            particle=int(event["ion"])
-            if particle not in ids: raise ValueError("Measured event ID is outside original batch")
-            if event["kind"]=="terminal":
-                if particle in terminal_ids: raise ValueError("Duplicate measured terminal event")
-                terminal_ids.add(particle)
-    else:
-        with log_path.open(encoding="utf-8-sig") as source:
-            for line in source:
-                completion = parse_fly_completed_line(line)
-                if completion:
-                    completions += 1
-                    if completion.splats != count:
-                        raise ValueError("Measured batch completion differs from its plan")
-                    continue
-                if line.startswith(("MRTOF_EVENT ", "MRTOF_TRAJECTORY ")):
-                    match = _ION_FIELD.search(line)
-                    if match is None or int(match[2]) not in ids:
-                        raise ValueError("Measured event ID is outside its original-ID batch")
-                    if line.startswith("MRTOF_EVENT terminal "):
-                        if int(match[2]) in terminal_ids:
-                            raise ValueError("Duplicate measured terminal event")
-                        terminal_ids.add(int(match[2]))
-    if completions != 1 or terminal_ids != set(ids):
-        raise ValueError("Measured batch lacks exact terminal coverage")
-    return ids, batch, fly_path
-
-
-def merge_measured_event_logs(*, batches: list[tuple[Path, Path]], preparation_path: Path,
-                              output_path: Path, receipt_path: Path) -> dict[str, Any]:
-    """Stream original-ID events/trajectory samples; never ordinal-rebase measured IDs."""
-    preparation = json.loads(preparation_path.read_text(encoding="utf-8-sig"))
-    expected = preparation["expected_particle_ids"]
-    batch_receipts=[json.loads(receipt.read_text(encoding="utf-8-sig")) for _,receipt in batches]
-    if any("scientific_event_output" in receipt for receipt in batch_receipts):
-        if not all("scientific_event_output" in receipt for receipt in batch_receipts):
-            raise ValueError("mixed scientific event representations need explicit historical conversion")
-        validated=[_validate_measured_batch_source(batch_receipt_path=receipt,preparation=preparation) for _,receipt in batches]
-        all_ids=[particle for ids,_,_ in validated for particle in ids]
-        if all_ids!=expected: raise ValueError("Measured batches differ from frozen original-ID order")
-        result=_merge_structured_batches(batches=[(log,0,len(ids)) for (log,_),(ids,_,_) in zip(batches,validated,strict=True)],
-            declarations=[receipt["scientific_event_output"] for receipt in batch_receipts],particle_count=len(expected),
-            particle_id_min=1,output_path=output_path,receipt_path=receipt_path,batch_original_ids=[ids for ids,_,_ in validated])
-        result.update(role="mrtof_measured_batch_log_merge",preparation=file_record(preparation_path),
-            mother_particle_count=preparation["mother_particle_count"],original_particle_ids=expected,
-            solver_epoch_instrument_time_us=preparation["solver_epoch_instrument_time_us"],id_rebasing_applied=False)
-        result["batches"]=[dict(log=dict(path=merged["path"], exists=True, bytes=merged["bytes"], sha256=merged["sha256"]),batch_receipt=file_record(receipt),fly2=file_record(fly),
-            scientific_event_output=batch["scientific_event_output"]) for (log,receipt),(_,batch,fly),merged in zip(batches,validated,result["batches"],strict=True)]
-        receipt_path.write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
-        return result
-    covered: list[int] = []
-    records = []
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="\n") as output:
-        for path, batch_receipt_path in batches:
-            ids, batch, fly_path = validate_measured_batch_terminal(
-                log_path=path, batch_receipt_path=batch_receipt_path, preparation=preparation,
-            )
-            with path.open(encoding="utf-8-sig") as source:
-                for line in source:
-                    if parse_fly_completed_line(line) is None:
-                        output.write(line)
-            covered.extend(ids)
-            records.append(dict(log=file_record(path), batch_receipt=file_record(batch_receipt_path),
-                                fly2=file_record(fly_path)))
-        if covered != expected or len(set(covered)) != len(expected):
-            raise ValueError("Measured batches do not cover the transferred cohort exactly once")
-        output.write(f"status,Fly completed. {len(expected)} splats\n")
-    result = dict(schema_version=1, role="mrtof_measured_batch_log_merge", status="success",
-                  preparation=file_record(preparation_path),
-                  particle_count=len(expected), mother_particle_count=preparation["mother_particle_count"],
-                  original_particle_ids=expected, all_batch_losses_retained=True,
-                  solver_epoch_instrument_time_us=preparation["solver_epoch_instrument_time_us"],
-                  id_rebasing_applied=False, batches=records, merged_log=file_record(output_path))
-    receipt_path.write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8", newline="\n")
     return result
 
 

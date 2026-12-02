@@ -7,34 +7,15 @@ local program_path = debug.getinfo(1, 'S').source:sub(2)
 local waveforms = assert(loadfile(program_path:gsub('%.lua$', '.voltage_waveforms.lua')))()
 local operating_point_path = assert(program_path:gsub('%.lua$', '.operating_point.lua'))
 local operating_point = assert(loadfile(operating_point_path), 'missing run-local operating-point sidecar: '..operating_point_path)()
-local accelerator_provider = operating_point.accelerator_provider or 'orthogonal_accelerator'
-assert(accelerator_provider == 'orthogonal_accelerator'
-    or accelerator_provider == 'ion_processor', 'unknown accelerator provider')
-local measured_mode = accelerator_provider == 'ion_processor'
+assert(operating_point.accelerator_provider == nil
+    or operating_point.accelerator_provider == 'orthogonal_accelerator',
+  'MR candidate accepts only the original OA birth chain')
 local static_field = operating_point.static_field
-local measured_source
-if measured_mode then
-  assert(operating_point.field_assembly_verified == true
-      and operating_point.measured_source_matches_workpoint == true,
-    'IP flight requires verified replacement fields and measured source matching')
-  assert(static_field and static_field.accelerator_provider == accelerator_provider
-      and static_field.assembly_scope == 'full_c0_ion_processor_replacement',
-    'measured IP source requires its full C0 replacement static field')
-  assert(operating_point.runtime_fast_adjust_enable == false,
-    'measured IP source forbids runtime Fast Adjust')
-  assert(type(operating_point.measured_source_directory) == 'string'
-      and #operating_point.measured_source_directory > 0, 'measured source directory required')
-  measured_source = assert(loadfile(program_path:gsub('%.lua$', '.source_runtime.lua')))().load(
-    operating_point.measured_source_directory)
-end
--- Official SIMION initialize/time globals; source projection owns the single
--- epoch mapping (https://simion.com/info/time.html, reviewed 2026-10-16).
+-- Official SIMION initialize/time globals; original births use solver time zero.
 local function instrument_time_us()
-  if measured_source then return measured_source.instrument_time_us(ion_time_of_flight) end
   return ion_time_of_flight
 end
 local function event_id()
-  if measured_source then return measured_source.source_id(ion_number) end
   return ion_number
 end
 -- The frozen sidecar explicitly declares per-batch persistent science files.
@@ -130,29 +111,12 @@ assert(type(native_corridor_roles) == 'table'
     and native_corridor_roles.role == 'mrtof_native_corridor_iob_priority_contract'
     and native_corridor_roles.schema_version == 1,
   'native-corridor priority sidecar has the wrong role or schema')
-local collision_overlay = static_field and static_field.collision_overlay
-local role_count = collision_overlay and 5 or 4
-if collision_overlay then
-  assert(measured_mode and collision_overlay.schema_version == 1
-      and collision_overlay.role == 'mrtof_analyzer_collision_overlay'
-      and native_corridor_roles.collision_overlay
-      and native_corridor_roles.collision_overlay.patch_plan_path == collision_overlay.patch_plan_path
-      and native_corridor_roles.collision_overlay.pa_path == collision_overlay.pa_path,
-    'fifth collision instance requires matching verified overlay projections')
-else
-  assert(native_corridor_roles.collision_overlay == nil, 'undeclared collision overlay in priority contract')
-end
+assert(native_corridor_roles.collision_overlay == nil, 'undeclared collision overlay in priority contract')
 assert(type(native_corridor_roles.instances) == 'table'
-    and #native_corridor_roles.instances == role_count,
+    and #native_corridor_roles.instances == 4,
   'native-corridor priority sidecar has wrong instance count')
-if measured_mode then
-  assert(native_corridor_roles.accelerator_provider == accelerator_provider,
-    'priority sidecar must identify the IP replacement assembly')
-end
 local native_corridor_instances = {}
-local expected_roles = measured_mode and {'global_fallback', 'native_corridor', 'ion_processor_collision', 'detector'}
-  or {'global_fallback', 'native_corridor', 'accelerator', 'detector'}
-if collision_overlay then expected_roles[5] = 'analyzer_collision_patch' end
+local expected_roles = {'global_fallback', 'native_corridor', 'accelerator', 'detector'}
 for index, expected_role in ipairs(expected_roles) do
   local definition = native_corridor_roles.instances[index]
   assert(type(definition) == 'table'
@@ -164,10 +128,7 @@ end
 local native_corridor_voltage_groups = native_corridor_roles.corridor_voltage_groups
 local applied_native_corridor_values, applied_accelerator_values
 local voltage_map_path = program_path:gsub('%.lua$', '.voltage_map.lua')
-local voltage_map
-if not measured_mode then
-  voltage_map = assert(loadfile(voltage_map_path), 'missing run-local voltage mapper: '..voltage_map_path)()
-end
+local voltage_map = assert(loadfile(voltage_map_path), 'missing run-local voltage mapper: '..voltage_map_path)()
 local cycle_counter_path = program_path:gsub('%.lua$', '.mirror_cycle_counter.lua')
 local mirror_cycle_counter = assert(loadfile(cycle_counter_path), 'missing run-local mirror-cycle counter: '..cycle_counter_path)()
 local mirror_voltages = assert(operating_point.mirror_voltages_v, 'operating point has no mirror-voltage table')
@@ -197,11 +158,9 @@ assert(#detector_box == 6 and detector_box[1] < detector_box[4]
   'numerical detector box must be positive')
 assert(type(first_prism_l0.target_plane_z_mm) == 'number', 'P1 interface needs a z plane')
 assert(#stripe_biases == 2 and #prism_voltages == 2, 'two Stripe and prism voltages required')
-if not measured_mode then
-  assert(type(accelerator_voltages) == 'table' and #accelerator_voltages == 3
-      and type(accelerator_ring_voltages) == 'table' and #accelerator_ring_voltages > 0,
-    'OA requires three endpoint and nonempty stage-2 ring voltages')
-end
+assert(type(accelerator_voltages) == 'table' and #accelerator_voltages == 3
+    and type(accelerator_ring_voltages) == 'table' and #accelerator_ring_voltages > 0,
+  'OA requires three endpoint and nonempty stage-2 ring voltages')
 for index,value in ipairs(prism_voltages) do
   assert(type(value)=='number' and value==value and math.abs(value)<math.huge,
     'prism voltage '..index..' must be finite')
@@ -240,11 +199,6 @@ assert(accelerator_field_gate_requested == nil
 local accelerator_pulse_mode = operating_point.accelerator_pulse_mode or 'static'
 local accelerator_safe_exit_only = operating_point.accelerator_safe_exit_only or false
 local accelerator_exit_plane_z = operating_point.accelerator_exit_plane_project_z_mm
-if measured_mode then
-  assert(accelerator_pulse_mode == 'static' and not accelerator_safe_exit_only
-      and not accelerator_field_gate_requested and accelerator_exit_plane_z == nil,
-    'measured IP handoff forbids OA launch and safe-exit controls')
-end
 assert(type(accelerator_safe_exit_only) == 'boolean',
   'accelerator_safe_exit_only must be boolean')
 assert(accelerator_pulse_mode == 'static'
@@ -307,7 +261,6 @@ local accelerator_safe_exit_observed = {}
 local accelerator_geometric_exit_observed = {}
 local p2_low_field_reference_emitted = {}
 local detector_native_contacts = {}
-local solver_birth_times = {}
 
 local function role_instance(role)
   return assert(native_corridor_instances[role],
@@ -315,7 +268,6 @@ local function role_instance(role)
 end
 
 local function accelerator_instance_number()
-  if measured_mode then return nil end
   return role_instance('accelerator')
 end
 
@@ -476,7 +428,6 @@ function segment.initialize_run()
   initialize_scientific_output()
   science_reconciler.reset()
   trajectory_sample_buckets = {}
-  solver_birth_times = {}
   detector_native_contacts = {}
   applied_native_corridor_values, applied_accelerator_values = nil, nil
   sim_trajectory_quality = trajectory_quality
@@ -502,41 +453,19 @@ function segment.initialize_run()
       'native-corridor role '..role..' has no PA filename')
     assert(type(filename) == 'string' and #filename > 0,
       'native-corridor role '..role..' has an empty PA filename')
-    if role == 'analyzer_collision_patch' then
-      local function normalized(path) return path:gsub('\\','/'):lower() end
-      local pa_path = assert(simion.wb.instances[instance].pa.path, 'collision patch PA path is unavailable')
-      assert(normalized(pa_path) == normalized(collision_overlay.pa_path),
-        'flight collision patch PA differs from its verified projection')
-    end
   end
   -- SIMION does not invoke fast_adjust automatically when a PA0 controller is
   -- loaded without adj_elect globals.  Apply both consumed voltage tables once
   -- here, immediately before the run, without saving either PA.
   segment.fast_adjust()
   if static_field then
-    print('MRTOF_CANDIDATE: status=prototype geometry='..tostring(role_count)..'_collision_instances field='..(static_field.mode or 'comsol_static_scalar_v')..' fast_adjust=false gui_field_queries_equivalent=false')
+    print('MRTOF_CANDIDATE: status=prototype geometry=native_corridor_4_instance field='..(static_field.mode or 'comsol_static_scalar_v')..' fast_adjust=false gui_field_queries_equivalent=false')
   else
     print('MRTOF_CANDIDATE: status=prototype geometry=native_corridor_4_instance corridor_fast_adjust=8_channel accelerator_fast_adjust=profile_sized')
   end
 end
 
 function segment.fast_adjust()
-  if measured_mode then
-    assert(runtime_fast_adjust_enable == 0, 'measured IP field cannot be Fast Adjusted')
-    local frozen = assert(static_field.analyzer_voltages_v)
-    assert(#frozen == 20, 'IP replacement needs twenty analyzer voltage slots')
-    local function same(index, value)
-      assert(type(frozen[index]) == 'number' and math.abs(frozen[index]-value) <= 1e-9,
-        'static IP field does not match analyzer voltage '..index)
-    end
-    local mirrors = {0,V_mirror_B,V_mirror_C,V_mirror_D,V_mirror_E}
-    for i=1,5 do same(i,mirrors[i]*V_nonaccelerator_scale); same(i+5,mirrors[i]*V_nonaccelerator_scale) end
-    same(11,V_stripe_1*V_nonaccelerator_scale); same(12,V_stripe_1*V_nonaccelerator_scale)
-    same(13,V_stripe_2*V_nonaccelerator_scale); same(14,V_stripe_2*V_nonaccelerator_scale)
-    same(16,V_prism_1); same(17,V_prism_2)
-    for _,i in ipairs({15,18,19,20}) do same(i,0) end
-    return
-  end
   local current_mirror_voltages = {0,V_mirror_B,V_mirror_C,V_mirror_D,V_mirror_E}
   local values=voltage_map.physical_voltages(current_mirror_voltages,{V_stripe_1,V_stripe_2},{V_prism_1,V_prism_2},
     {V_repeller,V_grid1,V_grid2},accelerator_ring_voltages,V_nonaccelerator_scale)
@@ -603,7 +532,7 @@ function segment.efield_adjust()
 end
 
 function segment.instance_adjust()
-  if not measured_mode and static_field and ion_instance == accelerator_instance_number()
+  if static_field and ion_instance == accelerator_instance_number()
       and ion_pz_mm < static_field.accelerator_front_z_mm then
     ion_instance = 0 -- Leave only the frozen OA numerical front padding.
   end
@@ -620,19 +549,6 @@ end
 
 function segment.initialize()
   local birth_time_us = instrument_time_us()
-  if measured_source then
-    -- Reserved variables belong to this workbench environment, not the pure
-    -- loadfile module: https://simion.com/info/lua_scope.html (2026-10-16).
-    local source_state = measured_source.initialize(ion_number)
-    ion_mass, ion_charge = source_state.mass, source_state.charge
-    ion_time_of_birth = source_state.t
-    ion_px_mm, ion_py_mm, ion_pz_mm = source_state.x, source_state.y, source_state.z
-    ion_vx_mm, ion_vy_mm, ion_vz_mm = source_state.vx, source_state.vy, source_state.vz
-    -- SIMION 2020 can expose TOF=0 in initialize before applying FLY2 TOB.
-    -- The frozen source owns this observation epoch; never assign engine TOF.
-    solver_birth_times[ion_number] = source_state.t
-    birth_time_us = measured_source.instrument_time_us(source_state.t)
-  end
   -- Retain the release state so a first-step plane crossing is not omitted.
   if previous_z[ion_number] == nil then
     record_trajectory_sample('birth', birth_time_us)
@@ -642,7 +558,6 @@ function segment.initialize()
       mirror_regions, phase_origin_mirror_side, return_mirror_side,
       target_half_oscillation_count)
     prism_stage[ion_number] = 'awaiting_p1_exit'
-    if measured_mode then accelerator_safe_exit_observed[ion_number] = true end
     emit_cycle_events(cycle_counters[ion_number]:sample(cycle_sample(
       ion_px_mm, ion_py_mm, ion_pz_mm, ion_vx_mm, ion_vy_mm, ion_vz_mm, birth_time_us)))
   end
@@ -693,9 +608,8 @@ function segment.other_actions()
       record_scientific('instance_transition', {ion=scientific_particle_id(event_id()), t_us=instrument_time_us(), instance=string.format('%d',ion_instance), x_mm=ion_px_mm, y_mm=ion_py_mm, z_mm=ion_pz_mm})
       selected_instances[ion_number] = ion_instance
   end
-  -- Timeout is elapsed downstream flight, independent of instrument epoch
-  -- and differing measured handoff times within the packet.
-  local elapsed_us = ion_time_of_flight - (solver_birth_times[ion_number] or 0)
+  -- Timeout is elapsed original-birth flight, independent of instrument epoch.
+  local elapsed_us = ion_time_of_flight
   if elapsed_us >= full_path_timeout_us and ion_splat == 0 then
     splat_codes[ion_number] = 2
     record_scientific('splat', {ion=scientific_particle_id(event_id()), code=2, t_us=instrument_time_us(), x_mm=ion_px_mm, y_mm=ion_py_mm, z_mm=ion_pz_mm, turns=string.format('%d',turns[ion_number] or 0), central_crossings=string.format('%d',crossings[ion_number] or 0)})

@@ -1,4 +1,4 @@
-"""Compile a measured-source MR workbench and new field-build inputs, without Fly."""
+"""Compile and reduce recorded MR field observations without launching Fly."""
 from __future__ import annotations
 
 import json
@@ -363,40 +363,6 @@ def prepare_event_field_audit(controller_projection: Path, candidate_binding: Pa
     return request
 
 
-
-
-def render_measured_operating_point(reference_path: Path, source_directory: Path, native_field: dict, *, numerics: dict[str, float],
-                                    field_assets_verified: bool = False, source_identity_verified: bool = False,
-                                    native_path_projection: bool = False) -> str:
-    """Retain the MR core operating point, removing every OA launch-only field."""
-    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
-
-    voltages = native_field["analyzer_voltages_v"]
-    # Finalization may bind a closed P/S candidate after the design was frozen.
-    # The sealed field, rather than its historical sidecar, owns these settings.
-    ps = {name: voltages[ids[0]-1] for name, ids in PS_GROUPS.items()}
-    transport = (
-        "local directory=assert(debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\\\])'))\n"
-        "local native_path=assert(loadfile(directory..'native_run_path.lua'))()\n"
-        if native_path_projection else "local native_path=function(path) return path end\n")
-    return (
-        "-- Generated measured-state handoff; old OA fields are not consumed.\n" + transport +
-        "local t=assert(loadfile(native_path(" + _lua(str(reference_path)) + ")))()\n"
-        "t.accelerator_provider='ion_processor'\n"
-        "t.measured_source_directory=native_path(" + _lua(str(source_directory)) + ")\n"
-        + "".join("t." + name + "=" + _lua(numerics[name]) + "\n"
-                  for name in ("trajectory_quality", "maximum_step_us", "full_path_timeout_us")) +
-        "t.field_assembly_verified=" + _lua(field_assets_verified) + ";t.measured_source_matches_workpoint=" + _lua(source_identity_verified) + "\n"
-        "t.accelerator_voltages_v=nil;t.accelerator_ring_voltages_v=nil\n"
-        "t.accelerator_exit_plane_project_z_mm=nil\n"
-        "t.measured_source_match_scope='provider_configuration_identity_only'\n"
-        "t.energy_target_acceptance='not_declared';t.six_dimensional_match_qualified=false;t.time_focus_qualified=false\n"
-        "t.runtime_fast_adjust_enable=false;t.runtime_accelerator_field_gate_enable=false\n"
-        "t.accelerator_pulse_mode='static';t.accelerator_safe_exit_only=false\n"
-        "t.stripe_biases_v=" + _lua([ps["s1"], ps["s2"]]) + "\n"
-        "t.prism_voltages_v=" + _lua([ps["p1"], ps["p2"]]) + "\n"
-        "t.accelerator_pulse_off_time_us=nil;t.static_field=" + _lua(native_field) + "\nreturn t\n"
-    )
 
 
 def freeze_field_reference(reference_run: Path, inputs: Path, *, compiler_contract: dict[str, Any]) -> dict[str, Any]:

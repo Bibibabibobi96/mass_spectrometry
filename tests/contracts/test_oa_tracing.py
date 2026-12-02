@@ -89,16 +89,15 @@ class OaTracingTests(unittest.TestCase):
                 self.assertEqual([r[2] for r in rows],[.5,2.,.5,10.] if mode=='timed' else [10.]*4)
                 self.assertEqual(controls['build_metadata']['tracing_kind'],'independent_oa')
 
-    def test_zero_handoff_and_recovery_identity_keep_full_original_mother(self):
+    def test_state_relaunch_is_rejected_and_recovery_identity_keeps_original_mother(self):
         from msplatform.assembly.handoff import HandoffResult,HandoffMother,HandoffClock
         from msplatform.contracts.clock import ClockIdentity
         from msplatform.backends.simion.tracing_units import tracing_applicability
         _,_,packet,plan=oa_plan()
         clock=ClockIdentity(**packet['clock']);mother=HandoffMother(packet['mother']['records'],packet['mother']['fates'])
         zero=HandoffResult((),(),(7,91),mother,HandoffClock(clock,clock),'time_snapshot')
-        _,_,_,empty=oa_plan(particles=zero,propagation=dict(plan['propagation'],scope='state_relaunch'))
-        self.assertFalse(empty['native_requested']);self.assertEqual(empty['expected_operation_ids'],[])
-        self.assertEqual(empty['source_provenance']['mother_particle_ids'],[7,91])
+        with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
+            oa_plan(particles=zero,propagation=dict(plan['propagation'],scope='state_relaunch'))
         original=tracing_applicability(plan)
         changed=copy.deepcopy(plan);changed['source_provenance']['mother_records'][0]['particle_weight']+=1
         self.assertNotEqual(tracing_applicability(changed),original)

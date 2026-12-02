@@ -209,7 +209,7 @@ class SplitTofSimionTests(unittest.TestCase):
                     with self.subTest(model=label, scope=scope),\
                          patch("msplatform.backends.simion.operations.artifact_reader.open_artifact", return_value=field_source),\
                          patch("msplatform.execution.owner.run_managed_stage") as tracing_owner,\
-                         self.assertRaisesRegex(ContractError, "historical read-only" if label == "legacy" else "continuous_assembly"):
+                         self.assertRaisesRegex(ContractError, "historical read-only" if label == "legacy" else "continuous_assembly" if scope == "segmented_upstream" else "state relaunch is retired"):
                         simion.trace_particles({}, particle, propagation={"scope": scope}, observations={}, numerics={}, context=context)
                     tracing_owner.assert_not_called()
 

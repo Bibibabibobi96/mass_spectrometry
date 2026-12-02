@@ -1,7 +1,7 @@
-"""Freeze and analyze a bounded IP-to-first-prism placement experiment.
+"""Read recorded IP/Prism observations and assemble private replay workbenches.
 
-The measured source is held fixed. This workflow solves an independent local
-electrostatic boundary problem and stops after P1; it never closes or flies MR.
+New production from component-exit states is retired. Recorded analysis and
+mathematical comparisons never launch a solver; replay assembly never flies.
 """
 from __future__ import annotations
 
@@ -23,12 +23,8 @@ from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import verify_record
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution import retention as artifact_retention
-from msplatform.execution import resource_profile
-from msplatform.backends.simion import particle_batching
 from msplatform.execution import simion_dispatch as resource_scheduler
-from msplatform.backends.simion.source import render_standard_beams
 from msplatform.results.mr_reference import verified_reference
-from msplatform.workflows.mr_design.ip_prism_local_geometry import prepare_geometry
 
 
 # Installed scientific dependencies used by native geometry, OA timing and IP
@@ -65,20 +61,6 @@ def lua_literal(value) -> str:
     raise ValueError("unsupported Lua projection value")
 
 
-def validate_contract(contract: dict) -> None:
-    """Reject ambiguous source, observation or numerical experiment definitions."""
-    required={"schema_version","role","references","distances_mm","numerics","observation_planes",
-              "committed_new_bytes","limits","claim","official_sources"}
-    if set(contract)!=required or contract["schema_version"]!=1 or contract["role"]!="ip_prism_distance_experiment":
-        raise ValueError("unsupported distance experiment contract")
-    if set(contract["references"])!={"geometry","voltages","component_particle_state","source_census","native_timing"}:
-        raise ValueError("five explicit sealed references required")
-    distances=contract["distances_mm"]
-    if not distances or len(set(distances))!=len(distances) or any(isinstance(v,bool) or not math.isfinite(v) or v<=0 for v in distances):
-        raise ValueError("distinct positive distances required")
-    _validate_local_controls(contract["numerics"], contract["observation_planes"], contract["committed_new_bytes"])
-
-
 def _validate_local_controls(n: dict, planes: list, committed_new_bytes: int) -> None:
     """Share numerical, ordered-plane and capacity semantics between local authors."""
     if set(n)!={"box_mm","pitch_mm","convergence_v","maximum_step_us","sample_interval_us","maximum_flight_us","trajectory_quality","probe_step_mm"}:
@@ -94,23 +76,6 @@ def _validate_local_controls(n: dict, planes: list, committed_new_bytes: int) ->
         raise ValueError("planes must follow the negative-z beam direction")
     if committed_new_bytes<=0:
         raise ValueError("positive capacity commitment required")
-
-
-def freeze_references(contract: dict, inputs: Path) -> dict:
-    """Verify and freeze exact small sealed records, without reading historical PA."""
-    values={};receipts={}
-    for role,reference in contract["references"].items():
-        owner=Path(reference["run"])
-        source=verified_reference(owner,reference["relative"],required_status=reference["required_status"])
-        target=inputs/(role+source.suffix)
-        shutil.copyfile(source,target)
-        record=file_record(source)
-        if file_record(target)["sha256"]!=record["sha256"]:
-            raise ValueError("frozen reference differs")
-        receipts[role]={"owner_manifest":file_record(owner/"run_manifest.json"),"source":record,"frozen":file_record(target)}
-        values[role]=target
-    write_json(inputs/"source_binding.json",receipts)
-    return values
 
 
 def read_source(path: Path, census_path: Path) -> tuple[list, list]:
@@ -170,10 +135,10 @@ def freeze_code(inputs: Path) -> None:
 
 
 def validate_contour_contract(contract: dict, *, recorded_author: bool = False) -> None:
-    """Validate active v6 authors, or explicitly read frozen v2/v3/v4/v5 selectors.
+    """Read frozen v2/v3/v4/v5/v6 selectors without admitting new production.
 
     The historical v2 limits were inert metadata. They remain immutable when
-    consuming an already recorded run; new preparation never accepts them.
+    consuming an already recorded run; no schema version admits new preparation.
     """
     required = {"schema_version", "role", "references", "source_registration", "cases", "numerics",
                 "observation_planes", "aperture_comparison", "plain_lua_executable", "committed_new_bytes", "claim", "official_sources"}
@@ -182,7 +147,7 @@ def validate_contour_contract(contract: dict, *, recorded_author: bool = False) 
         required.add("limits")
     elif recorded_author and version == 3:
         pass
-    elif version == 6:
+    elif recorded_author and version == 6:
         required.update({"field_sources", "electrode_collision_model"})
     elif recorded_author and version in (4, 5):
         required.add("field_sources")
@@ -268,154 +233,12 @@ def validate_contour_contract(contract: dict, *, recorded_author: bool = False) 
         raise ValueError("aperture reference case not declared")
 
 
-def _freeze_recorded_contour_source(run: Path, label: str, destination: Path) -> dict:
-    """Consume a complete physical cohort, retaining failed diagnostic identity."""
-    from msplatform.workflows.ion_processor.extraction_phase_space_comparison import load_recorded_case
-    from msplatform.io.manifest_records import record_path
-    from msplatform.execution.retention import verify_record
-
-    case = load_recorded_case(run, label, allow_failed=True)
-    destination.mkdir(parents=True, exist_ok=False)
-    bindings = []
-    for record in case["source_records"]:
-        original = Path(record["path"])
-        target = destination / original.relative_to(run.resolve())
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(original, target)
-        frozen = file_record(target)
-        if frozen["sha256"] != record["sha256"].upper() or frozen["bytes"] != record["bytes"]:
-            raise ValueError("frozen native source differs from consumed identity")
-        bindings.append(dict(source=record, frozen=frozen))
-    producer_manifest = file_record(run / "run_manifest.json")
-    shutil.copyfile(run / "run_manifest.json", destination / "producer_manifest.json")
-    if file_record(destination / "producer_manifest.json")["sha256"] != producer_manifest["sha256"]:
-        raise ValueError("frozen producer manifest differs")
-    # Bind the exact source voltage schedule as well as its resolved configuration.
-    manifest = read_json(run / "run_manifest.json")
-    for relative in ("simion/native_drive.lua", "simion/voltage_waveforms.lua"):
-        original = (run / relative).resolve()
-        matches = [record for record in [*manifest["inputs"].values(), *manifest["outputs"]]
-                   if record_path(record, base_dir=run) == original]
-        if not matches:
-            raise ValueError(f"native source schedule is not manifest-bound: {original}")
-        record = matches[0]
-        if any((other["bytes"], str(other["sha256"]).upper()) !=
-               (record["bytes"], str(record["sha256"]).upper()) for other in matches[1:]):
-            raise ValueError(f"conflicting native source schedule identity: {original}")
-        verify_record(relative, record, base_dir=run)
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(original, target)
-        frozen = file_record(target)
-        if frozen["bytes"] != record["bytes"] or frozen["sha256"] != str(record["sha256"]).upper():
-            raise ValueError(f"frozen native source schedule differs: {target}")
-        bindings.append(dict(source=dict(record, path=str(original)), frozen=frozen))
-    write_json(destination / "consumption_binding.json", dict(source_manifest=producer_manifest,
-               producer_manifest=file_record(destination / "producer_manifest.json"),
-               producer_status=manifest["status"], records=bindings, physical_terminal_count=len(case["terminals"])))
-    return case
-
-
-def _write_rows(path: Path, rows: list[dict]) -> None:
-    """Write a nonempty canonical local table without changing source values."""
-    if not rows:
-        raise ValueError("cannot materialize an empty local source table")
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def _contour_source_tables(case: dict, registration: dict) -> tuple[list[dict], list[dict]]:
-    """Project recorded world-frame exits by translation only, preserving all IDs."""
-    from msplatform.contracts.particle_physics import kinetic_energy_ev
-
-    model = case["config"]
-    transform = model["coordinate_transform"]
-    if transform["to_frame_id"] != registration["from_frame_id"]:
-        raise ValueError("registered source frame differs from recorded IP frame")
-    epoch = model["baseline"]["clock"]["epoch_us"]
-    mass = model["source"]["species"]["mass_amu"]
-    charge = model["source"]["species"]["charge_state"]
-    event_path = Path(case["run"]) / "simion/events.csv"
-    identity = next(r["sha256"] for r in case["source_records"] if Path(r["path"]) == event_path)
-    raw_lines = event_path.read_bytes().splitlines(keepends=True)
-    parsed = list(csv.DictReader([line.decode("utf-8-sig") for line in raw_lines]))
-    terminal_lines = {int(row["particle_id"]): index for index, row in enumerate(parsed, 2) if row["event"] == "terminal"}
-    rows, census = [], []
-    for pid, terminal in sorted(case["terminals"].items()):
-        number = terminal_lines[pid]
-        census.append(dict(particle_id=pid, transfer_status="transferred" if pid in case["exits"] else "not_transferred",
-                           terminal_reason=terminal["reason"], instrument_time_us=epoch + float(terminal["t_us"]),
-                           raw_path=str(event_path), raw_sha256=identity, raw_line_number=number,
-                           raw_line_sha256=hashlib.sha256(raw_lines[number-1]).hexdigest().upper()))
-        if pid not in case["exits"]:
-            continue
-        raw = case["exits"][pid]
-        position = [float(raw[f"{axis}_mm"]) + registration["translation_mm"][index] for index, axis in enumerate("xyz")]
-        velocity = [float(raw[f"v{axis}_mm_us"]) * 1000 for axis in "xyz"]
-        if position[2] != 0 or velocity[2] >= 0 or float(raw["t_us"]) < model["native_timing"]["pulse_start_us"]:
-            raise ValueError("registered measured exit must be z0, forward and after extraction pulse")
-        row = dict(particle_id=pid, instrument_time_us=epoch + float(raw["t_us"]), mass_amu=mass,
-                   charge_state=charge, frame_id=registration["to_frame_id"], kinetic_energy_eV=kinetic_energy_ev(mass, *velocity))
-        row.update({f"position_{axis}_mm": position[index] for index, axis in enumerate("xyz")})
-        row.update({f"velocity_{axis}_m_s": velocity[index] for index, axis in enumerate("xyz")})
-        rows.append(row)
-    if not rows:
-        raise ValueError("no recorded exit to propagate")
-    return rows, census
-
-
-def _contour_geometry_and_voltage(case: dict, registration: dict, geometry: dict,
-                                  inputs: Path, lua_executable: Path) -> tuple[dict, dict]:
-    """Project exact native CSG and evaluate the unchanged sole Lua voltage schedule."""
-    import copy
-    from msplatform.contracts.particle_physics import kinetic_energy_ev
-    from msplatform.components.ion_processor.assembly_geometry import transform_shape
-    from msplatform.backends.simion.provider_voltage_projection import project_provider_voltages
-
-    model = case["config"]
-    if geometry["frame_id"] != registration["to_frame_id"]:
-        raise ValueError("MR reference and registration destination frames differ")
-    transform = model["coordinate_transform"]
-    if transform["to_frame_id"] != registration["from_frame_id"]:
-        raise ValueError("IP and registration source frames differ")
-    if model["native_projection"]["frame_id"] != transform["from_frame_id"]:
-        raise ValueError("native projection and coordinate transform source frames differ")
-    for source_relative, current_relative in (
-            ("simion/native_drive.lua", "src/msplatform/backends/simion/resources/native_drive.lua"),
-            ("simion/voltage_waveforms.lua", "src/msplatform/backends/simion/resources/voltage_waveforms.lua")):
-        if file_record(inputs / source_relative)["sha256"] != file_record(installed_resource(current_relative))["sha256"]:
-            raise ValueError("current native voltage schedule differs from frozen source schedule: " + source_relative)
-    shutil.copyfile(installed_resource(
-        "src/msplatform/components/multi_reflection_tof/config/ion_processor_dependency.json"),
-                    inputs / "accelerator_dependency.json")
-    mass = model["source"]["species"]["mass_amu"]
-    charge = model["source"]["species"]["charge_state"]
-    if charge <= 0:
-        raise ValueError("local IP voltage projection requires positive ion charge")
-    measured = sum(kinetic_energy_ev(mass, 0, 0, float(row["vz_mm_us"])*1000) / charge
-                   for row in case["exits"].values()) / len(case["exits"])
-    request = dict(policies=dict(energy_adjustment="preserve_measured_workpoint"),
-                   target=dict(axial_energy_per_charge_v=measured),
-                   current_measured_baseline=dict(directional_energy=dict(z=dict(mean=measured))))
-    projection = project_provider_voltages(model, request, inputs, lua_executable)
-    if projection["evaluated_native_operating_point"] != model["native_operating_point"]:
-        raise ValueError("local voltage projection changed source operating point")
-    translation = [a+b for a, b in zip(transform["translation_mm"], registration["translation_mm"])]
-    local = copy.deepcopy(geometry)
-    local["ion_processor_electrodes"] = [dict(e, solids=[transform_shape(s, transform["rotation"], translation) for s in e["solids"]],
-                                            cutouts=[transform_shape(s, transform["rotation"], translation) for s in e["cutouts"]])
-                                         for e in model["native_projection"]["electrodes"]]
-    return local, projection
-
-
 def _collision_config(contract: dict, geometry: dict) -> dict:
     """Derive absorption numerics and rods from the same frozen author/CSG.
 
     Frozen pre-v6 contour authors and the distance workflow used native PA
-    absorption; this explicit historical interpretation is never a new-author
-    fallback. Active v6 authors must choose their collision representation.
+    absorption. Replay preserves that historical interpretation; v6 replays
+    consume their recorded collision model without admitting new production.
     """
     model = (contract["electrode_collision_model"] if contract["schema_version"] == 6
              else "native_pa")
@@ -423,306 +246,10 @@ def _collision_config(contract: dict, geometry: dict) -> dict:
                 lens_electrodes=geometry.get("geometry", geometry).get("lens_electrodes", []))
 
 
-def _materialize_contour_case(run: Path, index: int, row: dict, prepared: dict,
-                              source: list[dict], census: list[dict], model: dict, contract: dict,
-                              field_path: Path) -> dict:
-    """Write one complete local vendor case; no solver is invoked here."""
-    folder = run / "simion" / f"case_{index:02d}"
-    folder.mkdir(parents=True, exist_ok=False)
-    case_inputs = run / "inputs" / "cases" / row["case_id"]
-    case_inputs.mkdir(parents=True, exist_ok=False)
-    source_csv, census_csv = case_inputs / "source.csv", case_inputs / "source_census.csv"
-    _write_rows(source_csv, source)
-    _write_rows(census_csv, census)
-    epoch = min(r["instrument_time_us"] for r in source)
-    states, beams = [], []
-    for original in source:
-        state = dict(particle_id=original["particle_id"], mass_amu=original["mass_amu"], charge_state=original["charge_state"],
-                     t_us=original["instrument_time_us"], x_mm=original["position_x_mm"], y_mm=original["position_y_mm"],
-                     z_mm=original["position_z_mm"]+prepared["delta_z_mm"],
-                     **{f"v{a}_mm_us": original[f"velocity_{a}_m_s"]/1000 for a in "xyz"})
-        states.append(state)
-        beams.append(dict(n=1, tob=state["t_us"]-epoch, mass=state["mass_amu"], charge=state["charge_state"],
-                          x=state["x_mm"], y=state["y_mm"], z=state["z_mm"], ke=original["kinetic_energy_eV"],
-                          direction=[state[f"v{a}_mm_us"] for a in "xyz"], cwf=1, color=1))
-    numerics = dict(contract["numerics"], pitch_mm=row["pitch_mm"], maximum_step_us=row["maximum_step_us"])
-    config = dict(numerics, case_id=row["case_id"], distance_mm=row["distance_mm"], source_epoch_us=epoch, source=states,
-                  workbench_seed_path=str((run/"inputs/workbench_seed.iob").resolve()),
-                  observation_planes=contract["observation_planes"], nominal_y_mm=prepared["geometry_checks"]["nominal_y_mm"],
-                  exit_z_mm=prepared["exit_z_mm"], field_case_id=row["field_case_id"], field_path=str(field_path),
-                  **_collision_config(contract, prepared))
-    (folder/"case_config.lua").write_text("return "+lua_literal(config)+"\n", encoding="utf-8", newline="\n")
-    (folder/"field.gem").write_text(prepared.pop("gem"), encoding="utf-8", newline="\n")
-    write_json(folder/"geometry.json", prepared)
-    write_json(folder/"source_states.json", states)
-    (folder/"local.fly2").write_text(render_standard_beams(beams), encoding="utf-8", newline="\n")
-    for original, target in (("ip_prism_local.lua", "local.lua"), ("run_ip_prism_local_case.lua", "run_case.lua"), ("ip_prism_lens_contact.lua", "lens_contact.lua")):
-        shutil.copyfile(installed_resource("src/msplatform/backends/simion/resources")/original, folder/target)
-    return dict(row, directory=str(folder), script=str(folder/"run_case.lua"), exit_z_mm=prepared["exit_z_mm"],
-                delta_z_mm=prepared["delta_z_mm"], gap_mm=prepared["gap_mm"], source_count=len(source), mother_count=len(census),
-                sample_interval_us=numerics["sample_interval_us"], source_epoch_us=epoch,
-                mass_u=model["source"]["species"]["mass_amu"], charge_state=model["source"]["species"]["charge_state"],
-                pulse_time_us=model["baseline"]["clock"]["epoch_us"]+model["native_timing"]["pulse_start_us"],
-                source_csv=str(source_csv), source_census_csv=str(census_csv), field_path=str(field_path),
-                field_node_count=math.prod(prepared["geometry_checks"]["grid_dimensions"]))
-
-
-def _freeze_completed_field_source(owner: Path, field_id: str, destination: Path) -> dict:
-    """Consume a manifest-bound completed field stage, retaining failed run status.
-
-    Overall success is deliberately not a field qualification. The exact local
-    field identity and complete finite/range result qualify this payload only.
-    """
-    from msplatform.io.manifest_records import record_path
-    from msplatform.execution.retention import verify_record
-    from msplatform.io.manifest_records import require_completed_terminal_publication
-
-    owner = owner.resolve()
-    require_completed_terminal_publication(owner/"run_manifest.json")
-    manifest = read_json(owner/"run_manifest.json")
-    if (manifest.get("project") != "multi_reflection_tof"
-            or manifest.get("status") not in {"success", "failed"}):
-        raise ValueError("field reuse requires a terminal successful or failed local producer")
-    destination.mkdir(parents=True, exist_ok=False)
-    records = [manifest["run_config"], *manifest["inputs"].values(), *manifest["outputs"]]
-    bindings = []
-    def freeze(path: Path) -> Path:
-        path = path.resolve()
-        if owner not in path.parents:
-            raise ValueError("field stage input escapes producer")
-        matches = [r for r in records if record_path(r, base_dir=owner) == path]
-        if not matches:
-            raise ValueError(f"field stage input is not manifest-bound: {path}")
-        identity = {(r["bytes"],str(r["sha256"]).upper()) for r in matches}
-        if len(identity) != 1:
-            raise ValueError("conflicting completed field input identity")
-        verify_record("completed field source", matches[0], base_dir=owner)
-        target = destination/path.relative_to(owner)
-        target.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(path,target)
-        frozen = file_record(target)
-        if (frozen["bytes"],frozen["sha256"]) != next(iter(identity)):
-            raise ValueError("frozen completed field source differs")
-        bindings.append(dict(source=dict(matches[0],path=str(path)),frozen=frozen))
-        return target
-    freeze(owner/"run_config.json")
-    resolved = read_json(freeze(owner/"inputs/resolved_study.json"))
-    if resolved["role"] != "resolved_ip_prism_contour_focus_study":
-        raise ValueError("field source must be a local contour study")
-    owners = resolved.get("field_owners", resolved["build_cases"])
-    selected = [r for r in owners if r["field_case_id"] == field_id]
-    if len(selected) != 1:
-        raise ValueError("completed source field owner is not unique")
-    selected = selected[0]
-    geometry = read_json(freeze(Path(selected["directory"])/"geometry.json"))
-    gem = freeze(Path(selected["directory"])/"field.gem")
-    validation = read_json(freeze(owner/"results/pa_payload_validation.json"))
-    passed = [r for r in validation["fields"] if r["field_case_id"] == field_id]
-    if (validation.get("role") != "ip_prism_local_pa_payload_validation"
-            or validation.get("status") != "PASS" or len(passed) != 1):
-        raise ValueError("source field stage is incomplete or failed")
-    passed = passed[0]
-    dimensions = geometry["geometry_checks"]["grid_dimensions"]
-    count = math.prod(dimensions)
-    field = Path(selected["field_path"]).resolve()
-    if (owner not in field.parents or count <= 0 or passed.get("role") != "simion_standalone_pa_payload_validation"
-            or passed.get("status") != "PASS" or passed.get("encoded_range_valid") is not True
-            or any(passed.get(k) != count for k in ("expected_nodes", "validated_nodes", "finite_nodes"))
-            or passed.get("dimensions") != dimensions
-            or passed.get("pitch_mm") != geometry["geometry_checks"]["pitch_mm"]
-            or Path(passed["path"]).resolve() != field):
-        raise ValueError("source field stage lacks complete matching finite/grid validation")
-    identity = resolved["field_cases"][field_id]
-    if (identity["gem_sha256"].upper() != file_record(gem)["sha256"]
-            or identity["convergence_v"] != geometry["geometry_checks"]["convergence_v"]):
-        raise ValueError("completed field geometry or refine identity differs")
-    inventory = _replay_payload_inventory(owner, field)
-    if inventory[0]["bytes"] != passed["bytes"]:
-        raise ValueError("completed field payload length differs from validation")
-    producer_record = file_record(owner/"run_manifest.json")
-    shutil.copyfile(owner/"run_manifest.json",destination/"producer_manifest.json")
-    if file_record(destination/"producer_manifest.json")["sha256"] != producer_record["sha256"]:
-        raise ValueError("frozen completed field manifest differs")
-    result = dict(producer_status=manifest["status"],producer_manifest=producer_record,
-                  frozen_manifest=file_record(destination/"producer_manifest.json"),records=bindings,
-                  field_identity=identity,source_field_path=str(field),inventory=inventory)
-    write_json(destination/"field_stage_binding.json",result)
-    return result
-
-
-def prepare_contour_study(run: Path, contract_path: Path) -> dict:
-    """Freeze B/C/D measured cohorts and exact local fields without executing SIMION."""
-    from msplatform.workflows.mr_design import ip_prism_focus_diagnostics
-    from msplatform.workflows.mr_design import ip_prism_local_field_diagnostics
-    from msplatform.backends.simion import standalone_pa_composition
-    from msplatform.workflows.mr_design import ip_prism_mesh_diagnostics
-    from msplatform.workflows.mr_design import ip_prism_field_theory
-    from msplatform.execution.cache_generation import materialize_direct_inventory
-
-    assert callable(ip_prism_focus_diagnostics.analyze_focus_study)
-    assert callable(ip_prism_local_field_diagnostics.export_field_diagnostics)
-    assert callable(standalone_pa_composition.validate_standalone_pa_payload)
-    assert callable(ip_prism_mesh_diagnostics.export_mesh_diagnostics)
-    assert callable(ip_prism_field_theory.export_field_theory)
-    contract = read_json(contract_path)
-    validate_contour_contract(contract)
-    run = run.resolve()
-    inputs = run / "inputs"
-    shutil.copyfile(contract_path, inputs/"experiment_contract.json")
-    refs = freeze_references(contract, inputs)
-    geometry, authority = (read_json(refs[k]) for k in ("geometry", "voltages"))
-    prism_voltage = authority["analyzer_electrode_voltages_v"][15]
-    seed = installed_resource("src/msplatform/backends/simion/resources/1_instance_seed.iob")
-    shutil.copyfile(seed, inputs/"workbench_seed.iob")
-    shutil.copyfile(installed_resource("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"), inputs/"iob_seed_placeholder_01.pa0")
-    source_cache, fields, field_paths, pending = {}, {}, {}, []
-    reused, reuse_cache, reuse_paths = {}, {}, {}
-    policy = load_particle_count_policy()
-    for index, row in enumerate(contract["cases"], 1):
-        source_run = Path(row["source_run"]).resolve()
-        if source_run not in source_cache:
-            destination = inputs/"native_sources"/f"source_{len(source_cache)+1:02d}"
-            case = _freeze_recorded_contour_source(source_run, row["label"], destination)
-            source, census = _contour_source_tables(case, contract["source_registration"])
-            if len(census) != policy["functional_check_count"]:
-                raise ValueError("contour study requires the complete functional mother cohort")
-            local, projection = _contour_geometry_and_voltage(case, contract["source_registration"], geometry,
-                                 destination, Path(contract["plain_lua_executable"]))
-            source_cache[source_run] = (case, source, census, local, projection)
-        case, source, census, local, projection = source_cache[source_run]
-        prepared = prepare_geometry(local, projection["values_v15"], prism_voltage, row["distance_mm"],
-                                   contract["numerics"]["box_mm"], row["pitch_mm"], contract["numerics"]["convergence_v"],
-                                   physical_aperture=row["physical_aperture"],
-                                   lens_elements=row["lens_elements"],
-                                   downstream_observation_z_mm=contract["observation_planes"][-1]["z_mm"])
-        if contract["observation_planes"][0]["z_mm"] >= prepared["exit_z_mm"]:
-            raise ValueError("contour observation plane lies upstream of registered source")
-        identity = hashlib.sha256(prepared["gem"].encode("utf-8")).hexdigest().upper()
-        field_identity = dict(gem_sha256=identity, convergence_v=contract["numerics"]["convergence_v"],
-                              source_native_drive_sha256=projection["source_native_drive"]["sha256"])
-        if row["field_case_id"] in fields and fields[row["field_case_id"]] != field_identity:
-            raise ValueError("shared field_case_id refers to different geometry, voltage or numerical field")
-        fields[row["field_case_id"]] = field_identity
-        field_paths.setdefault(row["field_case_id"], run/"simion"/f"case_{index:02d}"/"field.pa")
-        pending.append((index, row, prepared, source, census, case["config"]))
-    for field_id, identity in fields.items():
-        origin = contract["field_sources"][field_id]
-        if origin["action"] == "build":
-            continue
-        key = (str(Path(origin["source_run"]).resolve()),origin["source_field_case_id"])
-        owner = Path(key[0])
-        if owner == run or owner in run.parents or run in owner.parents:
-            raise ValueError("reused field producer must be independent of the new run")
-        if key not in reuse_cache:
-            reuse_cache[key] = _freeze_completed_field_source(owner,key[1],inputs/"field_sources"/f"field_{len(reuse_cache)+1:02d}")
-        source_field = reuse_cache[key]
-        if source_field["field_identity"] != identity:
-            raise ValueError("reused field geometry, voltage, grid or convergence differs from compiled case")
-        reused[field_id] = source_field
-        # A private inventory directory keeps every associated surface adjacent.
-        reuse_paths.setdefault(key,field_paths[field_id].parent/"field"/Path(source_field["source_field_path"]).name)
-        field_paths[field_id] = reuse_paths[key]
-    cases = [_materialize_contour_case(run, index, row, prepared, source, census, model, contract,
-                                     field_paths[row["field_case_id"]])
-             for index, row, prepared, source, census, model in pending]
-    build_owners = {}
-    for case in cases:
-        build_owners.setdefault(case["field_case_id"], case)
-    # A coarse first case cannot measure the larger PA's memory requirement.
-    # Separate execution order leaves the declared scientific case table intact.
-    flight_cases=sorted(cases,key=lambda c:c["field_node_count"],reverse=True)
-    field_owners=sorted(build_owners.values(),key=lambda c:c["field_node_count"],reverse=True)
-    build_cases=[c for c in field_owners if contract["field_sources"][c["field_case_id"]]["action"] == "build"]
-    resolved = dict(schema_version=1, role="resolved_ip_prism_contour_focus_study", contract=contract,
-                    numerics=contract["numerics"], cases=cases, build_cases=build_cases, field_owners=field_owners, flight_cases=flight_cases,
-                    dispatch_policy=dict(work_item_order="descending_field_node_count",initial_observation="wait_for_natural_completion"),
-                    field_cases=fields, particle_count_policy=policy,
-                    committed_new_bytes=contract["committed_new_bytes"],
-                    prism_voltage_v=prism_voltage, gui_executed=False, full_analyzer_flight_executed=False)
-    write_json(inputs/"resolved_study.json", resolved)
-    request = dict(solver="SIMION", field_kind="electrostatic", work_item_count=len(cases), independent_work_items=True,
-                   frontend_grid_profile_id="ip_p1_local_static", frontend_cell_mm_xyz=flight_cases[0]["pitch_mm"],
-                   trajectory_quality=contract["numerics"]["trajectory_quality"], trajectory_quality_profile_id="local_exit_cohort",
-                   time_integration_profile_id="bounded_static_maximum_step", workload_topology_id="shared_ordinary_static_local_field_fly_only",
-                   field_loading_policy_id="shared_readonly_ordinary_local_field_per_process",
-                   case_input_sha256=hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest().upper())
-    resource_scheduler.plan_simion_dispatch(request, [])
-    write_json(inputs/"simion_dispatch_request.json", request)
-    if build_cases:
-        build_request = dict(request, work_item_count=len(build_cases),frontend_cell_mm_xyz=build_cases[0]["pitch_mm"],
-                             workload_topology_id="one_local_static_refine_per_unique_field",
-                             field_loading_policy_id="one_ordinary_static_pa_per_field_owner")
-        resource_scheduler.plan_simion_dispatch(build_request, [])
-        write_json(inputs/"simion_build_dispatch_request.json", build_request)
-    freeze_code(inputs)
-    config = read_json(run/"run_config.json")
-    config["inputs"] = {str(p.relative_to(run)): str(p) for root in (inputs, run/"simion") for p in root.rglob("*") if p.is_file()}
-    config["parameters"] = dict(workflow="ip_prism_contour_focus_study", claim=contract["claim"],
-                                gui_executed=False, full_analyzer_flight_executed=False)
-    write_json(run/"run_config.json", config)
-    # Capacity protection is entered by the public runner before preparation.
-    # Bind source metadata above, then snapshot each unique immutable inventory
-    # once; large source PAs are never pre-hashed or opened for writing.
-    copies, copied = [], {}
-    required = sum(sum(r["bytes"] for r in item["inventory"]) for item in reuse_cache.values())
-    if required and sum(p.stat().st_size for p in run.rglob("*") if p.is_file())+required > contract["committed_new_bytes"]:
-        raise ValueError("reused private field inventories exceed declared capacity commitment")
-    for owner in field_owners:
-        field_id = owner["field_case_id"]
-        if field_id not in reused:
-            continue
-        source_field = reused[field_id]
-        key = source_field["source_field_path"]
-        if key not in copied:
-            target = Path(owner["field_path"]).parent
-            actual = materialize_direct_inventory(Path(key).parent,target,source_field["inventory"])
-            copied[key] = str(target/Path(key).name)
-            copies.append(dict(field_case_id=field_id,source=source_field,destination=str(target),inventory=actual))
-        elif copied[key] != owner["field_path"]:
-            raise ValueError("one source field must resolve to one private payload path")
-    write_json(run/"results/field_reuse_materialization.json",dict(role="ip_prism_completed_field_stage_reuse",fields=copies,
-               reuse_field_count=len(reused),build_field_count=len(build_cases),source_runs_relabelled=False))
-    return resolved
-
-
-def validate_fields(run: Path) -> dict:
-    """Validate every newly built unique ordinary field before any local Fly."""
-    from msplatform.backends.simion.standalone_pa_composition import (
-        read_pa_header, validate_standalone_pa_payload,
-    )
-
-    study = read_json(run/"inputs/resolved_study.json")
-    owners = study.get("field_owners", study.get("build_cases", study["cases"]))
-    if not owners:
-        raise ValueError("local field validation requires nonempty build cases")
-    results = []
-    report = dict(schema_version=1, role="ip_prism_local_pa_payload_validation", status="PASS", fields=results,
-                  qualification="Full native node finite/range and declared grid validation; not field convergence")
-    for case in owners:
-        path = Path(case.get("field_path", str(Path(case["directory"])/"field.pa")))
-        record = dict(field_case_id=case.get("field_case_id", case["case_id"]), path=str(path))
-        results.append(record)
-        try:
-            checks = read_json(Path(case["directory"])/"geometry.json")["geometry_checks"]
-            header = read_pa_header(path)
-            if ([header.nx, header.ny, header.nz] != checks["grid_dimensions"] or
-                    [header.dx_mm, header.dy_mm, header.dz_mm] != checks["pitch_mm"] or
-                    header.symmetry != 1 or header.raw_mirror & 7 != 1):
-                raise ValueError(f"local ordinary PA grid or x-mirror differs from frozen geometry: {path}")
-            record.update(validate_standalone_pa_payload(path), dimensions=list(checks["grid_dimensions"]),
-                          pitch_mm=list(checks["pitch_mm"]), boundary_mode=checks["boundary_mode"])
-        except (OSError, ValueError, KeyError) as error:
-            report.update(status="FAIL", failed_field_path=str(path), error=str(error))
-            record.update(status="FAIL", error=str(error))
-            write_json(run/"results/pa_payload_validation.json", report)
-            raise
-    write_json(run/"results/pa_payload_validation.json", report)
-    return report
-
-
 def prepare(run: Path, contract_path: Path) -> dict:
-    """Freeze full experiment inputs and vendor projections before any solver."""
-    if read_json(contract_path).get("role") == "ip_prism_recorded_aperture_comparison":
+    """Prepare recorded analysis, mathematical comparison or assembly-only replay."""
+    role = read_json(contract_path).get("role")
+    if role == "ip_prism_recorded_aperture_comparison":
         from msplatform.workflows.mr_design.ip_prism_aperture_diagnostics import prepare_aperture_comparison
         run = run.resolve()
         result = prepare_aperture_comparison(run, contract_path)
@@ -735,80 +262,9 @@ def prepare(run: Path, contract_path: Path) -> dict:
         if sum(p.stat().st_size for p in run.rglob("*") if p.is_file()) > result["committed_new_bytes"]:
             raise ValueError("recorded aperture observations plus frozen code exceed declared capacity commitment")
         return result
-    if read_json(contract_path).get("role") == "ip_prism_local_replay_package":
+    if role == "ip_prism_local_replay_package":
         return prepare_replay_package(run, contract_path)
-    if read_json(contract_path).get("role") == "ip_prism_contour_focus_experiment":
-        return prepare_contour_study(run, contract_path)
-    from msplatform.workflows.mr_design import ip_prism_local_diagnostics
-    from msplatform.workflows.mr_design import ip_prism_local_field_diagnostics
-    assert callable(ip_prism_local_diagnostics.analyze_study)
-    assert callable(ip_prism_local_field_diagnostics.export_field_diagnostics)
-    assert artifact_retention
-    assert resource_profile.PROFILE_ROLE and resource_scheduler.RESOURCE_IDENTITY_KEYS and particle_batching
-    contract=read_json(contract_path);validate_contract(contract)
-    run=run.resolve();inputs=run/"inputs"
-    shutil.copyfile(contract_path,inputs/"experiment_contract.json")
-    refs=freeze_references(contract,inputs)
-    source,census=read_source(refs["component_particle_state"],refs["source_census"])
-    geometry,authority,timing=[read_json(refs[k]) for k in ("geometry","voltages","native_timing")]
-    masses={float(r["mass_amu"]) for r in source};charges={int(r["charge_state"]) for r in source}
-    if len(masses)!=1 or len(charges)!=1:
-        raise ValueError("this local metric workflow requires one species")
-    policy=load_particle_count_policy()
-    epoch=min(float(r["instrument_time_us"]) for r in source)
-    ip_voltage=[next(v["voltage_v"] for v in authority["component_voltages_v"] if v["component_namespace"]=="ion_processor" and v["component_electrode_id"]==k) for k in range(1,16)]
-    prism_voltage=authority["analyzer_electrode_voltages_v"][15]
-    seed=installed_resource("src/msplatform/backends/simion/resources/1_instance_seed.iob")
-    shutil.copyfile(seed,inputs/"workbench_seed.iob")
-    shutil.copyfile(installed_resource("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"),inputs/"iob_seed_placeholder_01.pa0")
-    cases=[]
-    for index,distance in enumerate(contract["distances_mm"],1):
-        prepared=prepare_geometry(geometry,ip_voltage,prism_voltage,distance,contract["numerics"]["box_mm"],contract["numerics"]["pitch_mm"],contract["numerics"]["convergence_v"])
-        folder=run/"simion"/f"case_{index:02d}";folder.mkdir(parents=True)
-        if contract["observation_planes"][0]["z_mm"]>=prepared["exit_z_mm"]:
-            raise ValueError("observation plane lies upstream of source")
-        states=[];beams=[]
-        for row in source:
-            state=dict(particle_id=int(row["particle_id"]),mass_amu=float(row["mass_amu"]),charge_state=int(row["charge_state"]),
-                       t_us=float(row["instrument_time_us"]),x_mm=float(row["position_x_mm"]),y_mm=float(row["position_y_mm"]),
-                       z_mm=float(row["position_z_mm"])+prepared["delta_z_mm"],
-                       **{a+"_mm_us":float(row["velocity_"+a[1]+"_m_s"])/1000 for a in ("vx","vy","vz")})
-            states.append(state)
-            beams.append(dict(n=1,tob=state["t_us"]-epoch,mass=state["mass_amu"],charge=state["charge_state"],
-                              x=state["x_mm"],y=state["y_mm"],z=state["z_mm"],ke=float(row["kinetic_energy_eV"]),
-                              direction=[state[k] for k in ("vx_mm_us","vy_mm_us","vz_mm_us")],cwf=1,color=1))
-        config=dict(case_id=f"distance_{distance:g}mm",distance_mm=distance,source_epoch_us=epoch,source=states,
-                    workbench_seed_path=str((inputs/"workbench_seed.iob").resolve()),observation_planes=contract["observation_planes"],
-                    nominal_y_mm=prepared["geometry_checks"]["nominal_y_mm"],exit_z_mm=prepared["exit_z_mm"],
-                    **contract["numerics"], **_collision_config(contract, prepared))
-        (folder/"case_config.lua").write_text("return "+lua_literal(config)+"\n",encoding="utf-8")
-        (folder/"field.gem").write_text(prepared.pop("gem"),encoding="utf-8")
-        write_json(folder/"geometry.json",prepared)
-        write_json(folder/"source_states.json",states)
-        (folder/"local.fly2").write_text(render_standard_beams(beams),encoding="utf-8")
-        for original,target in (("ip_prism_local.lua","local.lua"),("run_ip_prism_local_case.lua","run_case.lua"),("ip_prism_lens_contact.lua","lens_contact.lua")):
-            shutil.copyfile(installed_resource("src/msplatform/backends/simion/resources")/original,folder/target)
-        cases.append(dict(case_id=config["case_id"],distance_mm=distance,directory=str(folder),script=str(folder/"run_case.lua"),
-                          exit_z_mm=prepared["exit_z_mm"],delta_z_mm=prepared["delta_z_mm"],gap_mm=prepared["gap_mm"]))
-    resolved=dict(schema_version=1,role="resolved_ip_prism_distance_study",contract=contract,cases=cases,
-                  source_epoch_us=epoch,pulse_time_us=timing["pulse_start_us"],mother_particle_count=len(census),source_count=len(source),
-                  mass_u=masses.pop(),charge_state=charges.pop(),committed_new_bytes=contract["committed_new_bytes"],limits=contract["limits"],
-                  particle_count_policy=policy,prism_voltage_v=prism_voltage,gui_executed=False,full_analyzer_flight_executed=False)
-    write_json(inputs/"resolved_study.json",resolved)
-    request=dict(solver="SIMION",field_kind="electrostatic",work_item_count=len(cases),independent_work_items=True,
-                 frontend_grid_profile_id="ip_p1_local_static",frontend_cell_mm_xyz=contract["numerics"]["pitch_mm"],
-                 trajectory_quality=contract["numerics"]["trajectory_quality"],trajectory_quality_profile_id="local_exit_cohort",
-                 time_integration_profile_id="bounded_static_maximum_step",workload_topology_id="single_ordinary_pa_local_ip_p1_refine_and_fly",
-                 field_loading_policy_id="one_ordinary_static_pa_per_complete_case",
-                 case_input_sha256=hashlib.sha256(json.dumps(resolved,sort_keys=True).encode()).hexdigest().upper())
-    resource_scheduler.plan_simion_dispatch(request,[])
-    write_json(inputs/"simion_dispatch_request.json",request)
-    freeze_code(inputs)
-    config=read_json(run/"run_config.json")
-    config["inputs"]={str(path.relative_to(run)).replace("/","_"):str(path) for root in (inputs,run/"simion") for path in root.rglob("*") if path.is_file()}
-    config["parameters"]={"workflow":"ip_prism_distance_study","claim":contract["claim"],"gui_executed":False,"full_analyzer_flight_executed":False}
-    write_json(run/"run_config.json",config)
-    return resolved
+    raise ValueError("cross-component exit relaunch is retired; only recorded analysis, mathematical comparison and assembly-only replay remain")
 
 
 def validate_replay_contract(contract: dict) -> None:
@@ -1186,7 +642,7 @@ def prepare_recorded_analysis(run: Path, source_run: Path, contract_path: Path |
 
 def main() -> None:
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation",choices=("prepare","prepare-recorded-analysis","validate-fields","analyze","publish-manifest"))
+    parser.add_argument("operation",choices=("prepare","prepare-recorded-analysis","analyze","publish-manifest"))
     parser.add_argument("--run",type=Path,required=True)
     parser.add_argument("--contract",type=Path)
     parser.add_argument("--status",choices=("success","failed"))
@@ -1198,13 +654,6 @@ def main() -> None:
     elif args.operation=="prepare-recorded-analysis":
         if args.source_run is None: parser.error("recorded analysis requires --source-run")
         prepare_recorded_analysis(args.run,args.source_run,args.contract)
-    elif args.operation=="validate-fields":
-        validate_fields(args.run)
-        if read_json(args.run/"inputs/resolved_study.json")["role"] == "resolved_ip_prism_contour_focus_study":
-            from msplatform.workflows.mr_design.ip_prism_mesh_diagnostics import export_mesh_diagnostics
-            export_mesh_diagnostics(args.run)
-            from msplatform.workflows.mr_design.ip_prism_field_theory import export_field_theory
-            export_field_theory(args.run)
     elif args.operation=="analyze":
         if read_json(args.run/"inputs/resolved_study.json")["role"] == "resolved_ip_prism_recorded_aperture_comparison":
             from msplatform.workflows.mr_design.ip_prism_aperture_diagnostics import analyze_aperture_comparison

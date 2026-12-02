@@ -1,13 +1,11 @@
 """Preparation must bind replacement fields and preserve OA builder behavior."""
 from pathlib import Path
-from msplatform.execution.resources import resource_path
 import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import json
-import os
 
 from msplatform.backends.simion.mr_prepared_field import audit_field_coverage
 from msplatform.backends.simion.resources import native_resource_path
@@ -15,7 +13,7 @@ from msplatform.execution.retention import file_record
 from msplatform.io.file_identity import file_sha256
 
 from msplatform.backends.simion.mr_field_audit import (
-    _lua, render_measured_operating_point, freeze_field_reference,
+    _lua, freeze_field_reference,
     prepare_interface_field_audit, prepare_event_field_audit,
 )
 from msplatform.analysis.mr_field_audit import (
@@ -52,150 +50,9 @@ class JointPreparationTests(unittest.TestCase):
                 (REPO / 'src/msplatform/backends/simion/resources/voltage_waveforms.lua').read_bytes())
             self.assertEqual(json.loads((inputs / 'provider_voltage_projection.json').read_text()), result)
 
-    def test_five_role_builder_checks_saved_patch_occupancy_and_boundary_priority(self):
-        lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
-        if not Path(lua).is_file():
-            self.skipTest('plain Lua unavailable')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            overlay = dict(schema_version=1,role='mrtof_analyzer_collision_overlay',patch_plan_path='sealed_plan.json',
-                pa_path='patch.pa',box_mm=[0,2,2,2,4,4],pitch_mm=[1,1,1],dimensions=[3,3,3],
-                priority_probes=[dict(label=label,point_mm=p,expected_instance=instance,expected_electrode=metal)
-                    for label,p,instance,metal in [('metal',[.5,2.5,2.5],5,True),('vacuum',[1.5,2.5,2.5],5,False),
-                        ('boundary_inside',[1.9,3,3],5,False),('boundary_outside',[2.1,3,3],2,False)]])
-            roles = ['global_fallback','native_corridor','ion_processor_collision','detector','analyzer_collision_patch']
-            request = dict(schema_version=1,role='mrtof_measured_source_workbench_build',seed='5_instance_seed.iob',
-                paths=['global.pa','corridor.pa','ip.pa','detector.pa','patch.pa'],
-                origins=[[0,0,0],[0,0,0],[0,8,0],[0,0,8],[0,2,2]],output=str(root/'out.iob'),
-                program=str(root/'program.lua'),fly2=str(root/'source.fly2'),operating=str(root/'operating.lua'),
-                priority=str(root/'priority.lua'))
-            priority = dict(schema_version=1,role='mrtof_native_corridor_iob_priority_contract',
-                accelerator_provider='ion_processor',collision_overlay=overlay,
-                instances=[dict(role=role,priority_number=i) for i,role in enumerate(roles,1)])
-            operating = dict(accelerator_provider='ion_processor',field_assembly_verified=True,
-                measured_source_matches_workpoint=True,static_field=dict(assembly_scope='full_c0_ion_processor_replacement',
-                                                                        collision_overlay=overlay))
-            for name,value in [('request.lua',request),('priority.lua',priority),('operating.lua',operating)]:
-                (root/name).write_text('return '+_lua(value))
-            for name in ('program.lua','program.mirror_cycle_counter.lua', 'program.voltage_waveforms.lua','program.source_runtime.lua','source.fly2'):
-                (root/name).write_text('-- fixture')
-            (root/'fixture.lua').write_text(r'''
-local root,builder,fault=unpack(arg)
-local instances={}
-for i=1,5 do
-  local pa={nx=11,ny=11,nz=11,dx_mm=1,dy_mm=1,dz_mm=1,symmetry='3dplanar[x]'}
-  if i==3 then pa.ny=3 elseif i==4 then pa.nz=3 elseif i==5 then pa.nx=3;pa.ny=3;pa.nz=3 end
-  if i==5 then pa.refinable=false end
-  pa.load=function(self,path) self.path=path end
-  instances[i]={pa=pa,_debug_update_size=function() end}
-end
-local loads,saves,probes=0,0,0
-simion={wb={instances=instances}}
-function simion.wb:load(path)
-  loads=loads+1;self.filename=path
-  if loads==2 and fault=='saved_grid' then instances[5].pa.nx=4 end
-  if loads==2 and fault=='saved_refinable' then instances[5].pa.refinable=true end
-end
-function simion.wb:save() saves=saves+1 end
-function simion.wb:find_at(x,y,z)
-  probes=probes+1
-  if probes<=3 then return 0,probes+1 end
-  if fault=='priority' then return 0,2 end
-  if fault=='metal' then return 0,5 end
-  if fault=='boundary' and x>2 then return 0,5 end
-  return x==.5 and 1 or 0,x>2 and 2 or 5
-end
-arg={'--measured-source',root..'/request.lua'}
-dofile(builder)
-assert(loads==2 and saves==1 and probes==7,'save/reload plus metal/vacuum/boundary probes required')
-assert(instances[3].pa.path=='ip.pa' and instances[4].pa.path=='detector.pa' and instances[5].pa.path=='patch.pa')
-print('FIVE_ROLE_BUILDER_MOCK=PASS')
-''')
-            for fault in ('none','saved_grid','saved_refinable','priority','metal','boundary'):
-                with self.subTest(fault=fault):
-                    actual = subprocess.run([lua,str(root/'fixture.lua'),str(root),str(native_resource_path("build_native_corridor_iob.lua")),fault],
-                                            cwd=root,capture_output=True,text=True,timeout=30)
-                    if fault=='none':
-                        self.assertEqual(actual.returncode,0,actual.stdout+actual.stderr)
-                        self.assertIn('IOB_BUILD=PASS instances=5',actual.stdout)
-                    else:
-                        self.assertNotEqual(actual.returncode,0)
-
     def test_accelerator_interface_has_no_private_powershell_run_id_owner(self):
         entry = PROJECT.parents[3] / 'src/msplatform/workflows/resources/accelerator_interface.ps1'
         self.assertFalse(entry.exists())
-
-    def test_generated_sidecar_removes_inherited_oa_launch_plane(self):
-        lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
-        if not Path(lua).is_file() and shutil.which(lua) is None:
-            self.skipTest('plain Lua unavailable')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            reference = root / 'reference.lua'
-            reference.write_text('return {accelerator_exit_plane_project_z_mm=0,accelerator_voltages_v={1,2,3},mirror_voltages_v={0,1,2,3,4}}', encoding='utf-8')
-            (root / 'generated.lua').write_text(render_measured_operating_point(
-                reference, root, dict(assembly_scope='new', analyzer_voltages_v=[0.]*20),
-                numerics=dict(trajectory_quality=7,maximum_step_us=.003,full_path_timeout_us=123)), encoding='utf-8')
-            check = "local t=dofile(arg[1]);assert(t.accelerator_exit_plane_project_z_mm==nil and t.accelerator_voltages_v==nil and t.mirror_voltages_v[5]==4 and not t.field_assembly_verified and not t.measured_source_matches_workpoint);assert(t.trajectory_quality==7 and t.maximum_step_us==.003 and t.full_path_timeout_us==123)"
-            (root / 'check.lua').write_text(check, encoding='utf-8')
-            result = subprocess.run([lua, str(root / 'check.lua'), str(root / 'generated.lua')], cwd=root, capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_measured_sidecar_keeps_canonical_sources_across_execution_representations(self):
-        lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'
-        if not Path(lua).is_file():
-            self.skipTest('plain Lua unavailable')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            canonical = root/'persistent'
-            canonical.mkdir()
-            reference = canonical/'reference.lua'
-            reference.write_text('return {mirror_voltages_v={0,1,2,3,4}}', encoding='utf-8')
-            mapper = resource_path('native_run_path.lua')
-            source = canonical/'source'
-            generated = canonical/'generated.lua'
-            first_bytes = None
-            for prepared_early in (False, True):
-                early = root/'early-alias'
-                with patch.dict(os.environ, MASS_SPECTROMETRY_RUN_DIRECTORY=str(canonical),
-                                MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(early if prepared_early else canonical)):
-                    rendered = render_measured_operating_point(reference, source,
-                        dict(assembly_scope='new', analyzer_voltages_v=[0.]*20),
-                        numerics=dict(trajectory_quality=7, maximum_step_us=.003, full_path_timeout_us=123),
-                        native_path_projection=True)
-                self.assertNotIn(str(early), rendered)
-                self.assertIn(_lua(str(reference)), rendered)
-                if first_bytes is None:
-                    first_bytes = rendered
-                self.assertEqual(rendered, first_bytes)
-                generated.write_text(rendered, encoding='utf-8')
-                for suffix in ('first-execution', 'cold-execution'):
-                    execution = root/suffix
-                    execution.mkdir()
-                    shutil.copyfile(generated, execution/'generated.lua')
-                    shutil.copyfile(reference, execution/'reference.lua')
-                    shutil.copyfile(mapper, execution/'native_run_path.lua')
-                    check = execution/'check.lua'
-                    check.write_text(r"""local original=loadfile
-local canonical,expected=arg[2],arg[3]
-loadfile=function(path)
- assert(path~=canonical,'inner reference bypassed native projection')
- return original(path)
-end
-local t=dofile(arg[1])
-assert(t.mirror_voltages_v[5]==4 and t.trajectory_quality==7)
-assert(t.measured_source_directory==expected)
-print('CANONICAL_INNER_SOURCE_REOPEN=PASS')
-""", encoding='utf-8')
-                    result = subprocess.run([lua, str(check), str(execution/'generated.lua'),
-                        str(reference), execution.as_posix()+'/source'], cwd=root,
-                        env=dict(os.environ, MASS_SPECTROMETRY_RUN_DIRECTORY=str(canonical),
-                            MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=execution.as_posix()),
-                        capture_output=True, text=True, encoding='utf-8', timeout=30)
-                    self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-                    self.assertIn('CANONICAL_INNER_SOURCE_REOPEN=PASS', result.stdout)
-                    shutil.rmtree(execution)  # Old execution representation is absent before cold read.
-                self.assertEqual(reference.read_text(encoding='utf-8'), 'return {mirror_voltages_v={0,1,2,3,4}}')
 
     def test_reference_json_binds_real_compiler_and_derives_timeout_without_lua_numerics(self):
         import copy
@@ -258,62 +115,6 @@ print('CANONICAL_INNER_SOURCE_REOPEN=PASS')
                         full_path_timeout_us=_full_path_timeout_us(contract,contract["particle_source"],2.5)))
                     self.assertEqual(Path(result["reference_materialization"]["path"]).read_bytes(),
                                      (reference/"results/two_prism_trial_materialization.json").read_bytes())
-
-    def test_measured_builder_uses_four_real_roles_and_rejects_unverified_inputs(self):
-        lua = shutil.which('lua') or shutil.which('lua5.1') or str(Path('C:/Program Files/SIMION-2020/lua.exe'))
-        if not Path(lua).is_file() and shutil.which(lua) is None:
-            self.skipTest('plain Lua unavailable; no solver fallback')
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            def write(name, content):
-                (root / name).write_text(content, encoding='utf-8')
-            for name in ('program.lua', 'program.mirror_cycle_counter.lua', 'program.voltage_waveforms.lua', 'program.source_runtime.lua', 'source.fly2'):
-                write(name, '-- test companion\n')
-            request = dict(schema_version=1, role='mrtof_measured_source_workbench_build', seed='4_instance_seed.iob',
-                           paths=['global.pa', 'collision.pa', 'ip_collision.pa', 'detector.pa'], origins=[[0, 0, 0]] * 4,
-                           output=str(root / 'result.iob'), program=str(root / 'program.lua'),
-                           fly2=str(root / 'source.fly2'), operating=str(root / 'operating.lua'), priority=str(root / 'priority.lua'))
-            write('request.lua', 'return ' + _lua(request))
-            provider = 'ion_processor'
-            priority = dict(role='mrtof_native_corridor_iob_priority_contract', schema_version=1, accelerator_provider=provider,
-                            instances=[dict(role=role, priority_number=index) for index, role in enumerate(
-                                ('global_fallback', 'native_corridor', 'ion_processor_collision', 'detector'), 1)])
-            write('priority.lua', 'return ' + _lua(priority))
-            operating = dict(accelerator_provider=provider, field_assembly_verified=True, measured_source_matches_workpoint=True,
-                             static_field=dict(assembly_scope='full_c0_ion_processor_replacement'))
-            fixture = r'''
-local root,builder=arg[1],arg[2]
-local instances={}
-for i=1,4 do
-  instances[i]={x=0,y=0,z=0,scale=1,pa={nx=11,ny=11,nz=11,dx_mm=1,dy_mm=1,dz_mm=1}}
-  instances[i].pa.load=function(self,path) self.path=path end
-  instances[i]._debug_update_size=function() end
-end
-simion={wb={instances=instances,load=function(self,path) self.filename=path end,
-save=function() end,find_at=function() return 0, _G.probe==nil and 2 or 3 end}}
--- The first overlap must choose corridor, the second detector.
-local n=0
-function simion.wb:find_at() n=n+1;return 0,n+1 end
-arg={'--measured-source',root..'/request.lua'}
-dofile(builder)
-assert(instances[1].pa.path=='global.pa' and instances[2].pa.path=='collision.pa'
-  and instances[3].pa.path=='ip_collision.pa' and instances[4].pa.path=='detector.pa')
-assert(n==3,'actual overlap probes required')
-print('MEASURED_BUILDER_MOCK=PASS')
-'''
-            write('fixture.lua', fixture)
-            for verified in (True, False):
-                operating['field_assembly_verified'] = verified
-                write('operating.lua', 'return ' + _lua(operating))
-                result = subprocess.run([lua, str(root / 'fixture.lua'), str(root), str(native_resource_path("build_native_corridor_iob.lua"))],
-                                        cwd=root, capture_output=True, text=True, timeout=30, check=False)
-                if verified:
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn('MEASURED_BUILDER_MOCK=PASS', result.stdout)
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn('verified new fields', result.stderr)
-
 
     def test_default_oa_builder_preserves_four_roles_and_voltage_guards(self):
         lua = shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe'

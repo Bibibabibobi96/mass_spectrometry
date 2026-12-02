@@ -1218,8 +1218,8 @@ and 87 outcomes before the final dynamics addition. The new eleven-parent RF sui
 21 outcomes in 42.861 seconds, including plain Lua callback/kernel/clock tests, actual proper-plane
 recrossing/cap/cut wire, and a real managed owner with an explicitly inert supplier. That owner
 test verifies original-family write denial, actual process exit/release, strict artifact reading,
-full mother and signed species, read-only census and a zero-survivor successor with no extra
-process. It is not SIMION evidence. Earlier new-fixture failures remain recorded: an invalid
+full mother and signed species/read-only census；其中旧 zero-survivor successor 用例现由明确拒绝旧重释的
+回归替代，不能作为当前生产入口。它们都不是 SIMION evidence。Earlier new-fixture failures remain recorded: an invalid
 track-stage reserve key, an invented aggregate writer flag, provider port/velocity wiring and an
 incorrect analysis status expectation. Production guards and existing assertions were preserved.
 
@@ -1231,10 +1231,9 @@ installation round correctly rejected a new typed-source fixture's empty CSV par
 the fixture now explicitly uses null, preserving the canonical validator. That failure remains.
 Actual RF Fly functional evidence is recorded below; scientific accuracy qualification remains open.
 Existing finite/interface/mass-filter project workflows and checkpoint consumers remain
-active until their complete scientific outputs and callers are migrated. Existing state_relaunch
-rules still require explicit native-frame mapping and verified producer/model identity; the
-current cut policy remains the existing segmented_upstream scope. No new native-checkpoint or
-cross-model continuation claim is made.
+active until their complete scientific outputs and callers are migrated. D1 已删除通用 `state_relaunch`
+的新生产 plan/Fly、来源认证和 Store 分支；旧请求在运行前拒绝。合法 `segmented_upstream` 观测/数学分段、
+完整原始出生批次和受支持恢复继续由现行实现承担，不新增 native checkpoint 或跨模型续飞声明。
 
 The first ordinary-wheel native tracking attempt,
 `20261109_214329__sim__simion__track-89ef1f49e4e5`, failed before Fly. IOB construction exited

@@ -107,42 +107,6 @@ class ReleaseAuthoringTests(unittest.TestCase):
         spec["sampling"]["seed"]=0
         self.assertEqual(result["realization"]["spec"],before)
 
-    def test_actual_authored_birth_mother_feeds_plane_handoff_without_resetting_entry(self):
-        from msplatform.assembly.handoff import HandoffClock, HandoffMother
-        from msplatform.backends.simion.source import prepare_plane_handoff_states
-        from msplatform.contracts.rigid_transform import RigidTransform
-        authored=self.author(_spec(2),particle_ids=[11,1009],relative_weights={11:.5,1009:2.})
-        mother=HandoffMother(**authored['mother'])
-        observations=dict(schema_version=1,role='single_reflection_plane_observations',status='complete',
-            definitions=[dict(observation_id='rf_exit',source_instance_id='rf')],rows=[])
-        for row,delay in zip(authored['rows'],(3.,7.),strict=True):
-            self.assertEqual(mother.records[row['particle_id']]['source_component_entry_time_us'],row['particle_birth_time_us'])
-            observations['rows'].append(dict(particle_id=row['particle_id'],observation_id='rf_exit',direction='outward',occurrence=1,
-                instrument_time_us=row['particle_birth_time_us']+delay,method='accepted_step_linear_interpolation',
-                **{a+'_mm':row['position_'+a+'_mm'] for a in 'xyz'},
-                **{'v'+a+'_mm_per_us':row['velocity_'+a+'_m_s']/1000 for a in 'xyz'}))
-        clock=ClockIdentity(**authored['clock'])
-        frame=authored['rows'][0]['frame_id']
-        result=prepare_plane_handoff_states(observations,observation_id='rf_exit',direction='outward',occurrence=1,
-            source_instance_id='rf',target_instance_id='oa',frame_id=frame,
-            transform=RigidTransform(frame,frame,((1,0,0),(0,1,0),(0,0,1)),(0,0,0)),
-            clock=HandoffClock(clock,clock),mother=mother,producer_completed=True)
-        self.assertEqual([r['particle_id'] for r in result.rows],[11,1009])
-        for row,original,delay in zip(result.rows,authored['rows'],(3.,7.),strict=True):
-            self.assertEqual(row['particle_birth_time_us'],original['particle_birth_time_us'])
-            self.assertEqual(row['instrument_time_us'],original['particle_birth_time_us']+delay)
-            self.assertAlmostEqual(row['particle_age_us'],delay,places=13)
-            self.assertAlmostEqual(row['last_component_elapsed_time_us'],delay,places=13)
-            self.assertEqual(row['particle_weight'],original['particle_weight'])
-        # Later entry is explicit, never inferred from arrival or original birth.
-        changed=copy.deepcopy(authored['mother']);changed['records'][11]['source_component_entry_time_us']+=1
-        later=prepare_plane_handoff_states(observations,observation_id='rf_exit',direction='outward',occurrence=1,
-            source_instance_id='rf',target_instance_id='oa',frame_id=frame,
-            transform=RigidTransform(frame,frame,((1,0,0),(0,1,0),(0,0,1)),(0,0,0)),
-            clock=HandoffClock(clock,clock),mother=HandoffMother(**changed),producer_completed=True)
-        self.assertAlmostEqual(later.rows[0]['last_component_elapsed_time_us'],2.,places=13)
-        self.assertEqual(later.rows[0]['particle_birth_time_us'],result.rows[0]['particle_birth_time_us'])
-
     def test_default_ids_and_existing_family_prefix_remain_exact(self):
         for make in (_spec, halton_spec):
             small, large = make(3), make(5)

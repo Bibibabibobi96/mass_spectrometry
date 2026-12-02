@@ -17,7 +17,6 @@ from .rf_compiler import compile_independent_multipoles
 from .oa_compiler import compile_independent_accelerators
 
 if TYPE_CHECKING:
-    from msplatform.assembly.handoff import HandoffResult
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.execution.context import ExecutionContext
     from msplatform.particle_release.authoring import ReleaseRealization
@@ -675,7 +674,7 @@ def _guard_focus_tracing_authority(focus, document, scope):
 
 
 def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
-          particles: ReleaseRealization | HandoffResult | Mapping[str, Any], *,
+          particles: ReleaseRealization | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
           source_reference: OpenedArtifact | Mapping[str, Any] | None = None,
@@ -719,7 +718,7 @@ def trace_particles(fields: OpenedArtifact | Mapping[str, Any],
 
 
 def _trace(fields: OpenedArtifact | Mapping[str, Any],
-          particles: ReleaseRealization | HandoffResult | Mapping[str, Any], *,
+          particles: ReleaseRealization | Mapping[str, Any], *,
           propagation: Mapping[str, Any], observations: Mapping[str, Any],
           numerics: Mapping[str, Any], context: ExecutionContext,
           source_reference: OpenedArtifact | Mapping[str, Any] | None = None,
@@ -729,9 +728,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
           scalar_field_basis: Mapping[str, Any] | None = None, artifact_store=None) -> OpenedArtifact:
     """Publish an explicit fixed-field flight, preserving its original cohort/clock.
 
-    A release realization starts at birth; a HandoffResult requires its published
-    trajectory producer. The backend verifies the actual observed source before
-    relaunch. Zero handoff publishes full mother facts without launching tools.
+    Every release realization starts at original birth in one continuous field.
     unit_size fixes ordinal replay boundaries without changing original IDs or
     the full mother. recovery_reference is one explicit predecessor manifest
     file record: complete units are verified and reused, incomplete units fully
@@ -743,11 +740,9 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     and velocities; the outer field must cover the complete parent. This route
     requires sequential grouped=0 and never restarts particles at gas boundaries.
     """
-    from dataclasses import asdict
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.assembly.handoff import HandoffResult
     from msplatform.backends.simion.artifacts import CompiledPreparedModel
     from msplatform.backends.simion.model import require_prepared_model
     from msplatform.backends.simion.tracing_execution import execute_tracing, plan_tracing_execution, validate_birth_authority
@@ -785,6 +780,9 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             expected_bytes=focus_testplane_record['bytes'], expected_sha256=focus_testplane_record['sha256']))
         focus_records.append(focus_testplane_record)
     _reject_legacy_composite_execution(document['geometry']['frontend_geometry'])
+    if (type(particles).__name__ == 'HandoffResult'
+            or (isinstance(propagation, Mapping) and propagation.get('scope') == 'state_relaunch')):
+        raise ContractError('cross-component state relaunch is retired; use original births in one continuous assembly')
     if meta.get("model_identity_sha256") != document["model_identity_sha256"] or meta.get("clock") != document["drive"]["clock"]:
         raise ContractError("tracing field model/clock identity differs")
     tracing_geometry = document["geometry"]["frontend_geometry"]
@@ -794,8 +792,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     legacy_oa_tof = any(interfaces.get(name, {}).get("project_id") == "single_reflection_oa_tof_mass_analyzer"
                         for name in selected)
     if (tracing_geometry.get("role") == "simion_split_oa_tof_geometry" or legacy_oa_tof) and (
-            isinstance(particles, HandoffResult) or
-            (isinstance(propagation, Mapping) and propagation.get("scope") in {"segmented_upstream", "state_relaunch"})):
+            isinstance(propagation, Mapping) and propagation.get("scope") == "segmented_upstream"):
         raise ContractError("OA–TOF requires original births and continuous_assembly; cross-component relaunch is retired")
     sampled_neutral = meta.get('field_representation') in {'neutral_sampled_basis_with_collision_geometry','neutral_multi_sampled_basis_with_collision_geometry'}
     neutral_admission = None
@@ -839,7 +836,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
                     **({'focus_testplane_record': focus_testplane_record} if focus_testplane_record is not None else {}))
     graph = plan_tracing_execution(model, **planning)
     if scalar_field_basis is not None:
-        if isinstance(packet, HandoffResult) or hs1_request is not None:
+        if hs1_request is not None:
             raise ContractError('scalar basis requires an original-birth SFI flight')
         from msplatform.backends.simion.tracing_execution import _resolve_scalar_basis
         graph['scalar_field_basis'] = _resolve_scalar_basis(source, model, graph, scalar_field_basis)
@@ -851,7 +848,6 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
         graph = plan_tracing_execution(model, **planning, reused_unit_keys=inspected["reused_unit_keys"])
         if scalar_field_basis is not None:
             graph['scalar_field_basis'] = _resolve_scalar_basis(source, model, graph, scalar_field_basis)
-    predecessor = None
     references = [{"manifest_record": source.reference["manifest"]}]
     store_sources = [(source, 'field_bundle')]
     discovery = observations.get('pulse_discovery')
@@ -925,16 +921,8 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             store_sources.append((original_ground, 'field_bundle'))
     if recovery is not None:
         references.append({"manifest_record": recovery})
-    if isinstance(packet, HandoffResult):
-        if source_reference is None:
-            raise ContractError("state relaunch requires its published trajectory source reference")
-        predecessor = (source_reference if isinstance(source_reference, OpenedArtifact)
-                       else artifact_reader.open_artifact(source_reference, expected_kind="trajectory_result"))
-        if predecessor.kind != "trajectory_result":
-            raise ContractError("handoff producer must be a published trajectory result")
-        references.append({"manifest_record": predecessor.reference["manifest"]})
-    elif source_reference is not None:
-        raise ContractError("birth realization cannot claim a handoff producer")
+    if source_reference is not None:
+        raise ContractError("cross-component state relaunch is retired; birth realization cannot claim a handoff producer")
     if graph["native_requested"] and ("simion" not in context.tools or not context.tools["simion"].is_file()):
         raise ContractError("nonempty tracing requires an explicit available SIMION executable")
     stage, policy_record = read_stage_policy(context, "trace", required_roles=("solver_native_binary",))
@@ -958,8 +946,6 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             store_sources.append((ip_mr_admission['collision_reference'], 'field_bundle'))
     if isinstance(discovery, Mapping) and discovery.get('phase') == 'selected':
         store_sources.append((discovery['pilot'], 'trajectory_result'))
-    if predecessor is not None:
-        store_sources.append((predecessor, 'trajectory_result'))
     store_sources.extend(_scalar_sources(scalar_field_basis))
     guarded_records = []
     if birth_authority is not None:
@@ -973,9 +959,9 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             descriptor=dict(project="instrument_assembly", mode="tracing", software=["SIMION"]),
             run_id=datetime.now().strftime("%Y%m%d_%H%M%S") + "__sim__simion__trace-" + uuid4().hex[:12],
             payload=dict(action="trace", fields=source.reference,
-                particles=asdict(packet) if isinstance(packet, HandoffResult) else packet,
+                particles=packet,
                 propagation=copy.deepcopy(dict(propagation)), observations=copy.deepcopy(dict(observations)),
-                numerics=copy.deepcopy(dict(numerics)), source_reference=predecessor.reference if predecessor else None,
+                numerics=copy.deepcopy(dict(numerics)), source_reference=None,
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=copy.deepcopy(profiles),
                 **({'scalar_field_basis': graph['scalar_field_basis']} if scalar_field_basis is not None else {}),
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
@@ -988,7 +974,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
             operation_dependencies=graph["operation_dependencies"],
             action=partial(execute_tracing, fields_reference=source, particles=packet,
                 propagation=graph["propagation"], observations=graph["observations"], numerics=graph["numerics"],
-                limits=stage["limits"], source_reference=predecessor.reference if predecessor else None,
+                limits=stage["limits"], source_reference=None,
                 unit_size=unit_size, recovery_reference=recovery, dispatch_profiles=profiles,
                 **({'birth_source_authority': birth_authority} if birth_authority is not None else {}),
                 **({'focus_testplane_record': focus_testplane_record} if focus_testplane_record is not None else {}),

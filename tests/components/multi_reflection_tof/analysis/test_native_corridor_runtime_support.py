@@ -111,7 +111,7 @@ try{
             self.skipTest('standalone Lua unavailable')
         builder = (PROJECT.parents[3]/'src/msplatform/backends/simion/resources/build_native_corridor_iob.lua').read_text()
         copies = builder[builder.index('local function copy(source, target)'):]
-        native_path = builder[builder.index('local native_path='):builder.index('local seed, paths, output')]
+        native_path = builder[builder.index('local native_path='):builder.index('local seed =')]
         waveform = PROJECT.parents[3]/'src/msplatform/backends/simion/resources/voltage_waveforms.lua'
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -119,10 +119,10 @@ try{
             original.mkdir()
             for name in ('program.lua', 'source.fly2', 'priority.lua', 'operating.lua',
                          'voltage_map.lua', 'program.mirror_cycle_counter.lua',
-                         'program.scalar_field_adapter.lua', 'program.source_runtime.lua'):
+                         'program.scalar_field_adapter.lua'):
                 (original/name).write_text('return {}\n')
             (original/'program.voltage_waveforms.lua').write_bytes(waveform.read_bytes())
-            for kind, measured in (('temporary', False), ('worker', True), ('gui', False)):
+            for kind in ('temporary', 'worker', 'gui'):
                 target = root/kind
                 target.mkdir()
                 output = target/'retained.iob'
@@ -131,7 +131,7 @@ try{
                                voltage_map_path=str(original/'voltage_map.lua'), output=str(output))
                 preamble = '\n'.join(f'local {key}={json.dumps(value)}' for key,value in context.items())
                 script = root/'copy.lua'
-                script.write_text(preamble+'\nlocal measured_mode='+str(measured).lower()+
+                script.write_text(preamble+
                     '\nlocal offset=0\n'+native_path+'\nlocal operating={static_field=true}\nlocal paths={1,2,3,4}\n'+copies+
                     '\nassert(assert(loadfile(output:gsub("%.iob$", ".voltage_waveforms.lua")))().cap_before_edge(10,3,12)==2)\n')
                 result = subprocess.run([str(lua), str(script)], cwd=target,

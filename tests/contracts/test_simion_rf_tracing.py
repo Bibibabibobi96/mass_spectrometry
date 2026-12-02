@@ -294,10 +294,9 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual(len(observed),3)  # Read-only analysis launches no supplier.
                 actual_clock=ClockIdentity(**packet['clock']);mother=HandoffMother({r['particle_id']:r for r in collection['original_mother']['mother_records']},collection['original_mother']['mother_fates'])
                 empty=HandoffResult((),(),(7,91),mother,HandoffClock(actual_clock,actual_clock),'time_snapshot')
-                zero=trace_particles(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
-                zero_collection=json.loads(zero.data_path('collection').read_text())
-                self.assertEqual(len(observed),3);self.assertEqual(zero_collection['native_calls'],0)
-                self.assertEqual(zero_collection['original_mother']['mother_records'],collection['original_mother']['mother_records'])
+                with self.assertRaisesRegex(Exception,'state relaunch is retired'):
+                    trace_particles(reference,empty,propagation=dict(propagation,scope='state_relaunch'),observations=dict(plane_observations=[]),numerics=numerics,context=context,source_reference=current.reference,artifact_store=store)
+                self.assertEqual(len(observed),3)
                 remove_bootstrap[0]=True
                 removed=trace_particles(reference,packet,propagation=propagation,observations=dict(plane_observations=[]),numerics=numerics,context=context,artifact_store=store)
                 open_artifact(removed.reference,expected_kind='trajectory_result')
@@ -347,10 +346,10 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 provenance=json.loads(recorded_run.data_path('source_provenance').read_text())
                 self.assertEqual(provenance['birth_source_authority']['manifest'],birth['manifest'])
             for path,before in originals.items():self.assertEqual(Path(path).read_bytes(),before)
-            for product in (current,zero,removed,recorded_run):
+            for product in (current,removed,recorded_run):
                 completion=json.loads((product.manifest_location.parent/'results/execution_completion.json').read_text())
                 writer=completion['writer_completion']
-                self.assertEqual(len(writer['operations']),0 if product is zero else 3)
+                self.assertEqual(len(writer['operations']),3)
                 self.assertTrue(all(r['observation']['exit_confirmed'] and r['observation']['returncode']==0 for r in writer['operations']))
                 self.assertTrue(all(r['completion_receipt']['host_release']['result']['status']=='released' for r in writer['resource_releases']))
                 result_path=next((root/'store').rglob('native-result-'+product.manifest_location.parent.name+'.json'))
@@ -377,16 +376,14 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
         self.assertEqual(plan['absolute_deadlines_us_by_particle_id'],{7:6.25,91:6.25})
         self.assertEqual([u['expected_particle_ids'] for u in plan['units']],[[7],[91]])
         self.assertEqual([r['particle_id'] for r in plan['source_provenance']['mother_records']],[7,91])
-    def test_zero_survivor_keeps_full_mother_without_native(self):
+    def test_zero_survivor_state_relaunch_is_rejected(self):
         compiled,model,packet,clocks,propagation,numerics=rf_tracing_case()
         clock=ClockIdentity(**packet['clock'])
         mother=HandoffMother(packet['mother']['records'],[dict(particle_id=7,category='unknown'),dict(particle_id=91,category='lost')])
         empty=HandoffResult((),(),(7,91),mother,HandoffClock(clock,clock),'time_snapshot')
-        plan=plan_tracing_execution(model,particles=empty,clock_records=clocks,propagation=dict(propagation,scope='state_relaunch'),
-            observations=dict(plane_observations=[]),numerics=numerics)
-        self.assertFalse(plan['native_requested']);self.assertEqual(plan['expected_operation_ids'],[])
-        self.assertEqual(len(plan['source_provenance']['mother_records']),2)
-        self.assertEqual(plan['source_provenance']['mother_fates'],list(mother.fates))
+        with self.assertRaisesRegex(ValueError,'state relaunch is retired'):
+            plan_tracing_execution(model,particles=empty,clock_records=clocks,propagation=dict(propagation,scope='state_relaunch'),
+                observations=dict(plane_observations=[]),numerics=numerics)
     def test_wrong_pulse_numerics_and_clock_fail_without_native(self):
         _,_,_,_,_,numerics=rf_tracing_case()
         for change in [dict(numerics,pulse=dict(mode='held_off')),dict(numerics,maximum_step_us=0),dict(numerics,rf_steps_per_period=True)]:

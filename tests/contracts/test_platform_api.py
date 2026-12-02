@@ -382,7 +382,7 @@ class PlatformApiTests(unittest.TestCase):
             self.assertEqual(list((store.root / 'work').iterdir()), [])
             self.assertEqual(list((other.root / 'work').iterdir()), [])
 
-    def test_tracing_dispatch_preserves_real_source_clock_graph_and_zero_handoff(self):
+    def test_tracing_dispatch_preserves_real_source_clock_graph_and_rejects_relaunch(self):
         from dataclasses import replace
         import hashlib
         from msplatform.assembly.handoff import HandoffClock, HandoffMother, HandoffResult

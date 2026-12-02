@@ -17,7 +17,6 @@ from unittest.mock import patch
 from msplatform.execution.retention import file_record
 from msplatform.contracts.particle_state import load_component_particle_state_csv
 from tests.contracts.test_support.historical_measured_fixture import captured_measured_fixture
-from msplatform.backends.simion.mrtof_batch_flight import merge_measured_event_logs
 from msplatform.workflows.historical_joint_analysis import main, analyze_recorded_joint_flight
 from functools import partial
 from msplatform.results.mr_joint_output import save_figure
@@ -467,55 +466,6 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
             pairs.append((log, receipt_path))
         return pairs
 
-    def test_default_cli_transports_real_batches_without_mutating_preparation(self) -> None:
-        pairs = self._prepare_completed_source_batches()
-        before = self.preparation.read_bytes()
-        merge_path = self.root / "batch_log_merge_receipt.json"
-        merged = merge_measured_event_logs(batches=pairs, preparation_path=self.preparation,
-                                          output_path=self.log, receipt_path=merge_path)
-        # The normal CLI must consume the merge role without a second entrypoint.
-        with patch.object(sys, "argv", ["mrtof_batch_flight", "analyze-joint", "--preparation", str(self.preparation),
-                                        "--log", str(self.log), "--output", str(self.output)]):
-            self.assertEqual(main(), 0)
-        self.assertEqual(self.preparation.read_bytes(), before)
-        result = json.loads((self.output / "diagnostics_receipt.json").read_text())
-        self.assertEqual(result["counts"]["mother_source"], 3)
-        self.assertEqual(result["birth_clock_projection"]["projected_particle_ids"], [7])
-        self.assertEqual(result["inputs"]["batch_log_merge_receipt"], file_record(merge_path))
-        for path in self.output.glob("*.metadata.json"):
-            metadata = json.loads(path.read_text())
-            self.assertEqual(metadata["inputs"]["batch_log_merge_receipt"], file_record(merge_path))
-        self.assertEqual(len(list(self.output.glob("*.png"))), 4)
-        evidence = result["birth_clock_projection"]["authority"]["actual_launch_evidence"]
-        self.assertEqual(evidence["verified_particle_count"], 2)
-        self.assertEqual([row["verified_particle_ids"] for row in evidence["batches"]], [[1], [7]])
-        # Independently reject changed prep/log, missing records, and duplicate IDs.
-        for name in ("preparation", "merged_log", "missing_source", "bad_source", "missing_log", "empty", "duplicate", "wrong_mother", "conflict"):
-            with self.subTest(name=name):
-                value = json.loads(json.dumps(merged))
-                if name in ("preparation", "merged_log"):
-                    value[name]["sha256"] = "0" * 64
-                elif name == "missing_source":
-                    del value["batches"][0]["fly2"]
-                elif name == "bad_source":
-                    value["batches"][0]["fly2"]["sha256"] = "0" * 64
-                elif name == "missing_log":
-                    del value["batches"][0]["log"]
-                elif name == "empty":
-                    value["batches"] = []
-                elif name == "duplicate":
-                    value["batches"][1] = value["batches"][0]
-                elif name == "wrong_mother":
-                    value["mother_particle_count"] += 1
-                else:
-                    self.prepared["completed_source_batches"] = list(reversed(value["batches"]))
-                    self.preparation.write_text(json.dumps(self.prepared))
-                    value["preparation"] = file_record(self.preparation)
-                merge_path.write_text(json.dumps(value))
-                with self.assertRaises((ValueError, AssertionError, KeyError)):
-                    analyze_recorded_joint_flight(self.preparation, self.log, self.root / f"reject_{name}",
-                                                 merge_receipt=merge_path)
-
     def test_signed_angle_uses_full_quadrant_and_preserves_raw_repeats(self) -> None:
         source = self.fixture.fixture.rows[0]
         states = {1: source}
@@ -644,24 +594,6 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
         source["outputs"]["source"] = file_record(fly_path)
         with self.assertRaisesRegex(ValueError, "birth offset differs"):
             validate_birth_clock_projection(source, states, self.source)
-
-
-    def test_structured_recorded_pipeline_keeps_complete_source_and_declared_trajectory(self):
-        pairs = self._prepare_completed_source_batches(structured=True)
-        merge_path = self.root / "batch_log_merge_receipt.json"
-        merged = merge_measured_event_logs(batches=pairs, preparation_path=self.preparation,
-            output_path=self.log, receipt_path=merge_path)
-        for record, (log, _) in zip(merged["batches"], pairs, strict=True):
-            self.assertEqual(record["log"]["bytes"], log.stat().st_size)
-            self.assertEqual(record["log"]["sha256"].upper(), file_record(log)["sha256"])
-        result = analyze_recorded_joint_flight(self.preparation, self.log, self.output, merge_receipt=merge_path)
-        self.assertEqual(result["counts"]["mother_source"], 3)
-        self.assertEqual(result["counts"]["detected"], 1)
-        self.assertEqual(result["counts"]["downstream_loss"], 1)
-        self.assertEqual(result["prism_statistics"]["p2_fixed_plane"]["outside_aperture_ids"], [7])
-        self.assertEqual(result["trajectory"]["trajectory_csv"], merged["scientific_event_output"]["trajectory_path"])
-        self.assertNotIn("MRTOF_EVENT", self.log.read_text())
-        self.assertNotIn("MRTOF_TRAJECTORY", self.log.read_text())
 
 
 if __name__ == "__main__":

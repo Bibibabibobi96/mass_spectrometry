@@ -27,6 +27,16 @@ OA 新增唯一 `ideal_field.two_zone_ideal_field()`，将既有二区理论投�
 
 实际低成本案例为 +1、100 u，100/50/0 V，4/6 mm 二区加 2 mm 漂移。公共 DOP853 穿过两个观察面并在检测面正常终止；独立匀加速/能量守恒 oracle 给答案。实测终态时间误差约 1.87e-13 s、速度误差约 3.86e-6 m/s，完整粒子 ID 和 6D 状态保留。能力组 17 tests、理想场/参考组合 27 tests 及后续电子 8 tests 均 PASS；不支持模式、来源不一致和空区域负例通过。该结果不授予 RF、任意几何、原生、碰撞、GUI/CAD 或收集率资格。详见 [TRACING](../TRACING.md)。
 
+### D1.3 跨组件重释实际退出
+
+通用 SIMION `HandoffResult/state_relaunch` 的新 source、plan、Store stage、来源重读、序列化和 Fly 生产体已删除；`project_handoff_source`、`prepare_plane_handoff_states` 一并退出。OA–MR 的 measured-source 状态覆盖、时钟/ID 改道、运行时资源、sidecar producer 和 measured-only 合并函数已删除；通用四角色 IOB builder 的 measured/overlay 分支也实际移除，不以 guard 代替退役。
+
+IP→局部 Prism 的 distance/v6 contour 新 source、GEM/FLY2、场复用生产、Store native 注册、PowerShell 调度及 `combined/build/fly` 已删除。保留历史精确冷读、孔径数学比较、recorded analysis、assembly-only replay、同一模拟的合法 checkpoint、完整原始出生分批和 `segmented_upstream` 观测/数学分区。旧请求在运行/Store 登记前拒绝，不保留别名或转发壳。
+
+Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19、RF/连续/split 13/13；安装资源 93 项可解析且已删资源明确拒绝。主 Agent 独立复验 43 项时 42 项通过，唯一缺 `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` 的环境错误在补隔离参数后由原用例 6.660 s PASS；IP 历史/重放 29/29 PASS。通用 builder 的 plain-Lua 正向 companion-copy 通过，两个 native opt-in 用例明确 skip。以上均为软件、plain-Lua 或 inert 证据，未启动商业求解器，不构成科学/native 资格。
+
+门禁目录中的 6 处已删资源/测试引用同步移除，MR/RF 当前文档区分历史生产记录与现行只读能力。D0 附件加入跨语言文件名引用，注册表现实消费者包括 `design_request`、RF profile、OA 科学路径、执行编译器及 PowerShell；该修正回应独立复核，不再把注册表调用方列为空。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

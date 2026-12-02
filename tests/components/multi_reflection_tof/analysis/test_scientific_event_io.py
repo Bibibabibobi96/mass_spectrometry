@@ -292,48 +292,6 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
             with self.assertRaises(FileNotFoundError):
                 source_z._load_selected_events([(log, 10, 1, declaration)])
 
-    def test_measured_merge_reads_each_science_once_and_bound_recovery_rejects_damage(self):
-        from msplatform.execution.retention import file_record
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            preparation = dict(expected_particle_ids=[11, 45], mother_particle_count=100, solver_epoch_instrument_time_us=7)
-            prep = root / 'preparation.json'
-            prep.write_text(json.dumps(preparation))
-            batches = []
-            for ion in (11, 45):
-                folder = root / str(ion)
-                folder.mkdir()
-                log = folder / 'native.log'
-                log.write_text('status,Fly completed. 1 splats\n')
-                events = folder / 'events.csv'
-                row = _mrtof_observations.parse_events(f'MRTOF_EVENT terminal ion={ion} splat=0 instance=1 volts=0 t_us=7 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1 turns=0 central_crossings=0\n')[0]
-                with events.open('w', newline='') as stream:
-                    writer = csv.DictWriter(stream, fieldnames=list(row))
-                    writer.writeheader()
-                    writer.writerow(row)
-                fly = folder / 'joint.fly2'
-                fly.write_text('frozen source representation')
-                batch = dict(schema_version=1, role='mrtof_measured_source_batch', original_particle_ids=[ion], count=1, solver_epoch_instrument_time_us=7, outputs=dict(source=file_record(fly)), scientific_event_output=dict(events_path=str(events)))
-                receipt = folder / 'batch_receipt.json'
-                receipt.write_text(json.dumps(batch))
-                batches.append((log, receipt))
-            with patch.object(merger, 'read_scientific_events', wraps=_native_observations.read_scientific_events) as read:
-                result = merger.merge_measured_event_logs(batches=batches, preparation_path=prep, output_path=root / 'merged.log', receipt_path=root / 'merge.json')
-                self.assertEqual(read.call_count, 2)
-            self.assertEqual(result['original_particle_ids'], [11, 45])
-            log, receipt = batches[0]
-            declaration = json.loads(receipt.read_text())['scientific_event_output']
-            events = Path(declaration['events_path'])
-            manifest = dict(inputs={}, outputs=[file_record(events)])
-            bound = continuation._bound_scientific_output(declaration, manifest, root)
-            self.assertIsNotNone(bound)
-            merger.validate_measured_batch_terminal(log_path=log, batch_receipt_path=receipt, preparation=preparation, scientific_event_output=bound)
-            events.write_text(events.read_text() + '\n')
-            with self.assertRaises(ValueError):
-                merger.validate_measured_batch_terminal(log_path=log, batch_receipt_path=receipt, preparation=preparation, scientific_event_output=bound)
-            events.unlink()
-            self.assertIsNone(continuation._bound_scientific_output(declaration, manifest, root))
-
     def test_actual_oa_batch_locator_is_frozen_before_dispatch(self):
         import subprocess
         import shutil

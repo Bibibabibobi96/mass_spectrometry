@@ -365,7 +365,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         self.assertEqual(plan['expected_operation_ids'],['build_tracing_iob','verify_tracing_iob','tracing_fly'])
         self.assertEqual(plan['role'], 'simion_tracing_plan')
         self.assertEqual(plan['flight']['tracing_kind'], 'split_oa_tof')
-    def test_snapshot_arrival_does_not_reset_birth_deadline_and_zero_has_no_native(self):
+    def test_snapshot_and_empty_state_relaunch_are_rejected(self):
         birth=self.plan()
         clock=ClockIdentity(**self.packet['clock'])
         records={row['particle_id']:row for row in birth['source_provenance']['mother_records']}
@@ -417,7 +417,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             for operation in plan.operations:
                 self.assertNotIn('refine',operation['arguments'])
                 self.assertNotIn('gem2pa',operation['arguments'])
-            with self.assertRaisesRegex(ValueError,'zero handoff'):
+            with self.assertRaisesRegex(ValueError,'empty birth cohort'):
                 plan_tracing_workbench(compiled,field_design=design,components_resolved=assembly['components_resolved'],
                     carriers=carriers,response_fields=responses,field_workbench_record=fields,run_directory=root/'run',
                     program='-- unused',native_source_rows=[],native_path_resource=NATIVE_PATH)

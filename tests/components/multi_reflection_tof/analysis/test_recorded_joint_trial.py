@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.mrtof_batch_flight import merge_measured_event_logs
 from msplatform.analysis.recorded_joint_trial import compare_trajectory_representation
 
 
@@ -167,67 +166,6 @@ class RecordedJointBatchTests(unittest.TestCase):
         targets[0]["stored_xmax_mm"]=1.0
         with self.assertRaisesRegex(ValueError,"halo"):
             compile_memory_consumer_crops(contract,reference,binding)
-
-
-    def test_merge_preserves_noncontiguous_original_ids_and_absolute_clock(self):
-        from msplatform.execution.retention import file_record
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            preparation = root / "preparation.json"
-            preparation.write_text(json.dumps(dict(expected_particle_ids=[1,7],mother_particle_count=3,
-                                                   solver_epoch_instrument_time_us=7500.5)))
-            batches = []
-            for ordinal, identifier in enumerate([1,7], 1):
-                batch_dir = root / f"batch{ordinal}"
-                batch_dir.mkdir()
-                log, receipt = batch_dir / "flight.log", batch_dir / "batch_receipt.json"
-                fly = batch_dir / "joint.fly2"
-                fly.write_text("particles { standard_beam { tob = 0.01, } }")
-                log.write_text(f"MRTOF_TRAJECTORY ion={identifier} phase=birth t_us=7500.51\n"
-                               f"MRTOF_EVENT terminal ion={identifier} t_us=7501.5 splat=-1\n"
-                               "status,Fly completed. 1 splats\n")
-                receipt.write_text(json.dumps(dict(schema_version=1, role="mrtof_measured_source_batch",
-                                                   outputs=dict(source=file_record(fly)), count=1,original_particle_ids=[identifier],
-                                                   solver_epoch_instrument_time_us=7500.5)))
-                batches.append((log,receipt))
-            result = merge_measured_event_logs(batches=batches, preparation_path=preparation,
-                                               output_path=root/"merged.log", receipt_path=root/"merged.json")
-            self.assertEqual(result["original_particle_ids"], [1,7])
-            self.assertEqual(result["mother_particle_count"], 3)
-            self.assertFalse(result["id_rebasing_applied"])
-            self.assertEqual(result["preparation"], file_record(preparation))
-            self.assertEqual(len(result["batches"]), 2)
-            self.assertTrue(all("fly2" in row for row in result["batches"]))
-            self.assertIn("ion=7 t_us=7501.5", (root/"merged.log").read_text())
-            for changed in ("wrong_id", "missing_terminal", "wrong_epoch", "duplicate_batch"):
-                with self.subTest(changed=changed):
-                    log, receipt = batches[-1]
-                    original_log, original_receipt = log.read_text(), receipt.read_text()
-                    selected = batches
-                    if changed == "wrong_id":
-                        log.write_text(original_log.replace("ion=7", "ion=2"))
-                    elif changed == "missing_terminal":
-                        log.write_text(original_log.replace("MRTOF_EVENT terminal", "IGNORED terminal"))
-                    elif changed == "wrong_epoch":
-                        value=json.loads(original_receipt); value["solver_epoch_instrument_time_us"]=7500.6
-                        receipt.write_text(json.dumps(value))
-                    else:
-                        selected = [batches[0],batches[0]]
-                    with self.assertRaises(ValueError):
-                        merge_measured_event_logs(batches=selected,preparation_path=preparation,
-                                                  output_path=root/"bad.log",receipt_path=root/"bad.json")
-                    log.write_text(original_log); receipt.write_text(original_receipt)
-            fly = batches[-1][1].parent / "joint.fly2"
-            original = fly.read_bytes()
-            for content in (b"tampered", None):
-                if content is None:
-                    fly.unlink()
-                else:
-                    fly.write_bytes(content)
-                with self.assertRaisesRegex(AssertionError, "actual launched batch FLY2"):
-                    merge_measured_event_logs(batches=batches, preparation_path=preparation,
-                                             output_path=root/"bad.log", receipt_path=root/"bad.json")
-                fly.write_bytes(original)
 
 
 class RecordedJointEvidenceTests(unittest.TestCase):
