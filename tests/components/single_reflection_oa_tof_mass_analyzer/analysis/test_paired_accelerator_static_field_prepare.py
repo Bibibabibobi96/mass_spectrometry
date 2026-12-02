@@ -15,18 +15,22 @@ from msplatform.backends.simion.accelerator_projection import project_side_openi
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.components.single_reflection_oa_tof.assembly_interface import resolve_assembly_interface
-from tests.workflows.single_reflection.test_single_reflection_geometry import candidate_300mm_fixture, reframe_parent
 from msplatform.backends.comsol.paired_static_field import prepare
 
 
 def three_zone_fixture() -> dict:
-    catalog_path = (
-        Path(__file__).resolve().parents[4]
-        / "src/msplatform/components/single_reflection_oa_tof/config/design_variables.json"
-    )
-    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    with patch("tests.workflows.frontend.frontend_fixtures._design_catalog", return_value=catalog):
-        return candidate_300mm_fixture()
+    """Read exact inert pre-migration physical input; never invoke old authoring."""
+    return json.loads((Path(__file__).with_name("test_support") /
+                       "paired_static_bvp_witness.json").read_text(encoding="utf-8"))["oatof_resolved"]
+
+
+def reframe_parent(plan, *, rotation=((1.,0.,0.),(0.,1.,0.),(0.,0.,1.)), translation=(0.,0.,0.)):
+    recipe = copy.deepcopy(plan["recipe"])
+    parent = RigidTransform(recipe["assembly_frame_id"], "laboratory", rotation, translation)
+    recipe["assembly_frame_id"] = parent.to_frame_id
+    for instance in recipe["instances"]:
+        instance["transform"] = RigidTransform.from_contract(instance["transform"]).then(parent).to_contract()
+    return compile_assembly_layout(recipe, plan["components"], local_scope=plan.get("local_scope"))
 
 
 def _record(path: Path) -> dict[str, object]:
@@ -121,6 +125,23 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         manifest["inputs"]["frontend_geometry"]=_record(path)
         manifest_path.write_text(json.dumps(manifest)+"\n",encoding="utf-8")
         request["source_records"]["parent_manifest"]=_record(manifest_path)
+
+    def test_oa_only_compiler_matches_frozen_gem_and_exact_comsol_bvp(self):
+        from msplatform.backends.comsol.paired_static_model import paired_comsol_inputs
+        witness = json.loads((Path(__file__).with_name("test_support") /
+                              "paired_static_bvp_witness.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = self._request(root)
+            self.assertNotIn("compile_frontend_geometry", prepare.__globals__)
+            with patch("subprocess.Popen", side_effect=AssertionError("paired preparation is solver-free")):
+                plan = prepare(self._write_request(root, request), root / "prepared")
+            gem = Path(plan["native_geometry_compilation"]["gem_record"]["path"]).read_bytes()
+            self.assertEqual(gem, witness["gem_utf8"].encode("utf-8"))
+            self.assertEqual(hashlib.sha256(gem).hexdigest(), witness["gem_sha256"])
+            self.assertEqual(paired_comsol_inputs(plan), witness["bvp"])
+            compiled = json.loads(Path(plan["native_geometry_compilation"]["geometry_record"]["path"]).read_text(encoding="utf-8"))
+            self.assertNotIn("downstream_pa_instances", compiled)
 
     def test_rejects_sources_not_bound_by_declared_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -222,7 +243,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             request = self._request(root)
-            with patch("msplatform.backends.simion.geometry.render_physical_gem",
+            with patch("msplatform.backends.simion.rf_geometry.render_physical_gem",
                        side_effect=AssertionError("OA-only GEM must not render an unselected multipole")):
                 plan = prepare(self._write_request(root, request), root / "output")
 

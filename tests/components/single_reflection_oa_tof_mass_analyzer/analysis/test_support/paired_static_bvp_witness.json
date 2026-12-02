@@ -1,0 +1,623 @@
+{
+  "schema_version": 1,
+  "role": "frozen_paired_static_bvp_witness",
+  "source_sha": "5652a7bf3da70fcb5b5a80c09c9f1e017137714f",
+  "source": "backends/comsol/paired_static_field.prepare with original full frontend compiler; inert geometry only",
+  "oatof_resolved": {
+    "schema_version": 1,
+    "role": "oa_tof_resolved_contract_do_not_edit",
+    "inputs": {
+      "baseline": "config/baseline.json",
+      "baseline_sha256": "4248B3D34CF3784F3F00FF6E64B0EB734CD20ECF1D82DEDF9A7BA11C7EF98B67",
+      "mode": "config/modes/current_design.json",
+      "mode_sha256": "4E068292E199188E3959848988D53CFCB082252DB875C0D548BFBBC77F910DEB",
+      "solver_numerics": "config/solver_numerics.json",
+      "solver_numerics_sha256": "F1D2A004A57A45479C3CE1ED1596AEF79DC144CC537E10A0127E4C687EE7A534"
+    },
+    "coordinate_convention": {
+      "frame_id": "oatof_global",
+      "units": "mm",
+      "origin": "diagnostic symmetric injection-energy-scaled accelerator/detector layout",
+      "reflectron_axis": [
+        0,
+        0
+      ],
+      "accelerator_axis_x": -48.8,
+      "detector_x": 48.8,
+      "z_axis": "positive from accelerator toward reflectron",
+      "software_contract": "COMSOL and CAD use this global frame directly; SIMION PA files may use local coordinates only when their IOB instance transforms map exactly into this frame"
+    },
+    "geometry_derivation": {
+      "accelerator": {
+        "topology_id": "three_zone_accelerator_ideal_v1",
+        "geometry_id": "three_zone_focus_origin_planes_v1",
+        "d1_mm": 7.0,
+        "d2_mm": 293.0,
+        "zone2_length_mm": 56.1,
+        "zone3_length_mm": 236.9,
+        "canonical_repeller_z_mm": -342.74261546154855,
+        "canonical_grid1_z_mm": -335.74261546154855,
+        "canonical_intermediate2_z_mm": -279.64261546154853,
+        "canonical_grid2_z_mm": -42.742615461548496,
+        "canonical_focus_z_mm": 0.0,
+        "focus_drift_after_grid2_mm": 42.742615461548496,
+        "source_center_from_repeller_mm": 3.5,
+        "source_release_full_width_mm": 4.0,
+        "rule": "Consume the hash-bound three-zone Candidate and preserve its exact four-plane topology.",
+        "realization_id": "square_3d",
+        "outer_envelope_min_z_mm": -352.74261546154855
+      },
+      "reflectron": {
+        "total_field_free_length_mm": 1200.0,
+        "outbound_field_free_length_mm": 600.0,
+        "return_field_free_length_mm": 600.0,
+        "stage1_length_mm": 120.0,
+        "stage2_margin_fraction": 1.0,
+        "engineering_length_decimals_mm": 4,
+        "engineering_voltage_decimals_V": 4,
+        "rule": "Consume the hash-bound Candidate U_R1 and F_R2; retain the published reflectron lengths.",
+        "model_id": "oatof.three_zone_t5_frozen_reflectron.v1",
+        "nominal_energy_per_charge_V": 2000.0,
+        "source_release_full_width_mm": 4.0,
+        "spatial_energy_half_range_V": 80.0,
+        "intrinsic_axial_energy_per_charge_half_range_V": 0.0,
+        "energy_min_V": 1920.0,
+        "energy_max_V": 2080.0,
+        "stage2_margin_basis": "full_energy_envelope_high_tail_penetration",
+        "stage2_margin_absolute_mm": 0.0,
+        "stage1_voltage_drop_V": 1600.0,
+        "stage2_field_V_per_mm": 10.0
+      }
+    },
+    "geometry_mm": {
+      "L_accel": 300.0,
+      "accelerator_repeller_z": -342.74261546154855,
+      "accelerator_grid1_z": -335.74261546154855,
+      "accelerator_grid2_z": -42.742615461548496,
+      "accelerator_focus_z": 0.0,
+      "detector_z": 0.0,
+      "L_flight": 600.0,
+      "L_stage1": 120.0,
+      "L_stage2": 96.1563,
+      "L_reflectron": 216.1563,
+      "detector_radius": 40.0,
+      "detector_thickness": 1.0,
+      "bore_r": 250.0,
+      "ring_outer_r": 300.0,
+      "flight_tube_r": 350.0,
+      "flight_tube_wall": 10.0,
+      "shield_endcap_thickness": 10.0,
+      "shield_near_endcap_gap": 20.0,
+      "ring_thickness": 5.0,
+      "shield_axial_gap": 50.0,
+      "accelerator_shield_wall": 4,
+      "accelerator_rear_clearance": 5,
+      "accelerator_repeller_thickness": 1,
+      "accelerator_ring_thickness": 1,
+      "accelerator_front_vacuum_margin": 0.2,
+      "accelerator_bore_half": 60,
+      "accelerator_ring_width": 5,
+      "accelerator_insulation_gap": 5,
+      "accelerator_exit_grid_half_width": 15.0,
+      "shield_bore_z_min": -372.74261546154855,
+      "shield_bore_z_max": 871.1563,
+      "shield_outer_z_min": -382.74261546154855,
+      "shield_outer_z_max": 881.1563
+    },
+    "particle_source": {
+      "center_x_mm": -48.8,
+      "center_y_mm": 0.0,
+      "center_z_mm": -339.24261546154855,
+      "center_z_rule": "accelerator_topology.planes_global_z_mm.repeller + geometry_derivation.accelerator.source_center_from_repeller_mm",
+      "size_x_mm": 1.0,
+      "size_y_mm": 1.0,
+      "size_z_mm": 4.0,
+      "direction_x": 1.0,
+      "direction_y": 0.0,
+      "direction_z": 0.0
+    },
+    "electrodes_V": {
+      "repeller": 2140.0,
+      "grid1": 1860.0,
+      "grid2": 0.0,
+      "entgrid": 0.0,
+      "midgrid": 1600.0,
+      "backplate": 2561.563,
+      "shield": 0.0,
+      "intermediate2": 372.96685170832035
+    },
+    "rings": {
+      "accelerator_count": 20,
+      "stage1_count": 10,
+      "stage2_count": 5,
+      "stage1_voltage_rule": "V_mid*k/(N1+1), k=1..N1",
+      "stage2_voltage_rule": "V_mid+(V_mirror-V_mid)*k/(N2+1), k=1..N2",
+      "stage1_center_rule_mm": "L_flight+k*L_stage1/(N1+1), k=1..N1",
+      "stage2_center_rule_mm": "L_flight+L_stage1+k*L_stage2/(N2+1), k=1..N2",
+      "accelerator_placement": {
+        "policy_id": "three_zone_zonewise_equal_subdivision_v1",
+        "zone_ring_counts": {
+          "zone2": 4,
+          "zone3": 16
+        },
+        "minimum_grid_to_ring_edge_clearance_mm": 1.0,
+        "minimum_observed_grid_to_ring_edge_clearance_mm": 10.720000000000027,
+        "ring_z_mm": [
+          -324.5226154615485,
+          -313.30261546154856,
+          -302.0826154615485,
+          -290.86261546154856,
+          -265.70732134390147,
+          -251.7720272262544,
+          -237.83673310860735,
+          -223.9014389909603,
+          -209.96614487331323,
+          -196.03085075566617,
+          -182.0955566380191,
+          -168.16026252037204,
+          -154.22496840272498,
+          -140.28967428507792,
+          -126.35438016743086,
+          -112.4190860497838,
+          -98.48379193213674,
+          -84.54849781448968,
+          -70.61320369684262,
+          -56.67790957919556
+        ]
+      }
+    },
+    "validation_target": {
+      "mass_amu": 524.0,
+      "charge_state": 1,
+      "particles": 1000,
+      "initial_energy_mean_ev": 5.0,
+      "initial_energy_sigma_ev": 0.4
+    },
+    "particle_count_policy": {
+      "default_check_count": 100,
+      "statistical_count": 1000,
+      "specialty_counts_require_explicit_purpose": true
+    },
+    "grid_policy": {
+      "baseline": "zero-grid-unit-thick one-row full-aperture 100%-transmission ideal electrode sheet",
+      "nonideal_grid": "separate high-resolution local wire-cell model plus transmission/kick map",
+      "forbidden_baseline_approximation": "solid plate with a large aperture"
+    },
+    "simion_runtime": {
+      "trajectory_quality": 8,
+      "ideal_grid_model": "simion_one_row_zero_width_native_transmission",
+      "program_required": true,
+      "trajectory_log_default_enabled": false,
+      "geometry_build": {
+        "accelerator": {
+          "cell_xy_mm": 0.25,
+          "cell_z_mm": 0.05,
+          "vacuum_margin_mm": 0.0,
+          "back_domain_margin_mm": 0.0,
+          "front_domain_margin_mm": 0.0,
+          "grid_phase_z_mm": 0.0,
+          "max_gib": 3.5
+        },
+        "reflectron": {
+          "cell_axial_mm": 0.25,
+          "cell_radial_mm": 1.0,
+          "max_gib": 0.5
+        },
+        "flight_tube": {
+          "cell_axial_mm": 1.0,
+          "cell_radial_mm": 1.0,
+          "max_gib": 0.1
+        },
+        "detector": {
+          "margin_xy_mm": 1.0,
+          "max_mib": 128.0
+        }
+      },
+      "detector_marker": {
+        "role": "GUI-visible numerical absorber marking the detector active plane; not the mechanical detector body",
+        "active_plane_z_mm": 0.0,
+        "active_radius_mm": 40.0,
+        "absorber_thickness_mm": 0.1,
+        "front_margin_z_mm": 0.2,
+        "back_margin_z_mm": 0.05,
+        "cell_xy_mm": 0.5,
+        "cell_z_mm": 0.01,
+        "crossing_step_control_enabled": true,
+        "capture_arm_distance_mm": 100.0,
+        "capture_depth_mm": 0.02
+      },
+      "routine_particles": 1000
+    },
+    "simion_geometry_build": {
+      "accelerator": {
+        "cell_xy_mm": 0.25,
+        "cell_z_mm": 0.05,
+        "vacuum_margin_mm": 0.0,
+        "back_domain_margin_mm": 0.0,
+        "front_domain_margin_mm": 0.0,
+        "grid_phase_z_mm": 0.0,
+        "max_gib": 3.5
+      },
+      "reflectron": {
+        "cell_axial_mm": 0.25,
+        "cell_radial_mm": 1.0,
+        "max_gib": 0.5
+      },
+      "flight_tube": {
+        "cell_axial_mm": 1.0,
+        "cell_radial_mm": 1.0,
+        "max_gib": 0.1
+      },
+      "detector": {
+        "margin_xy_mm": 1.0,
+        "max_mib": 128.0
+      }
+    },
+    "comsol_runtime": {
+      "routine_reflectron_hmax_mm": 15.0,
+      "routine_accelerator_hmax_mm": 1.0,
+      "convergence_accelerator_hmax_mm": 0.5,
+      "local_reflectron_edge_refinement_enabled": false,
+      "local_reflectron_edge_hmax_floor_mm": 3.0,
+      "local_reflectron_edge_hmax_divisor": 3.0,
+      "fallback_time_factor": 8.0,
+      "fallback_end_padding_us": 1.0,
+      "fine_output_step_ns": 0.2,
+      "field_free_output_step_ns": 50.0,
+      "accelerator_window_margin_us": 0.5,
+      "reflectron_window_margin_us": 2.0,
+      "detector_window_margin_us": 0.5,
+      "global_fine_step_phase_alignment_required": true,
+      "store_extra_wall_times": false,
+      "store_particle_status_data": false,
+      "solver_steps": "free",
+      "times_to_store": "tlist"
+    },
+    "simion_detector_marker": {
+      "role": "GUI-visible numerical absorber marking the detector active plane; not the mechanical detector body",
+      "active_plane_z_mm": 0.0,
+      "active_radius_mm": 40.0,
+      "absorber_thickness_mm": 0.1,
+      "front_margin_z_mm": 0.2,
+      "back_margin_z_mm": 0.05,
+      "cell_xy_mm": 0.5,
+      "cell_z_mm": 0.01,
+      "crossing_step_control_enabled": true,
+      "capture_arm_distance_mm": 100.0,
+      "capture_depth_mm": 0.02
+    },
+    "derived": {
+      "simion_instances": [
+        {
+          "role": "flight_tube_shield",
+          "workbench_index": 1,
+          "priority_number": 1,
+          "name": "flight_tube_ground.pa0",
+          "x_mm": 0,
+          "y_mm": 0,
+          "z_mm": -382.74261546154855,
+          "az_deg": -90.0,
+          "nx": 984,
+          "ny": 361,
+          "nz": 1,
+          "cell_mm": 1.0
+        },
+        {
+          "role": "reflectron",
+          "workbench_index": 2,
+          "priority_number": 2,
+          "name": "reflectron.pa0",
+          "x_mm": 0,
+          "y_mm": 0,
+          "z_mm": 600.0,
+          "az_deg": -90.0,
+          "nx": 1126,
+          "ny": 361,
+          "nz": 1,
+          "cell_mm": 0.25
+        },
+        {
+          "role": "accelerator",
+          "workbench_index": 3,
+          "priority_number": 3,
+          "name": "accelerator.pa0",
+          "x_mm": -122.8,
+          "y_mm": -74,
+          "z_mm": -352.74261546154855,
+          "az_deg": 0.0,
+          "nx": 593,
+          "ny": 593,
+          "nz": 6205,
+          "cell_mm": 0.25
+        },
+        {
+          "role": "detector",
+          "workbench_index": 4,
+          "priority_number": 4,
+          "name": "detector_ground.pa0",
+          "x_mm": 7.799999999999997,
+          "y_mm": -41.0,
+          "z_mm": -1.05,
+          "az_deg": 0.0,
+          "nx": 165,
+          "ny": 165,
+          "nz": 126,
+          "cell_mm": 0.5,
+          "physical_back_cells": 105,
+          "physical_front_cells": 20
+        }
+      ],
+      "field_sample_points_mm": {
+        "source_center": [
+          -48.8,
+          0.0,
+          -339.24261546154855
+        ],
+        "accelerator_mid": [
+          -48.8,
+          0.0,
+          -189.24261546154852
+        ],
+        "accelerator_exit": [
+          -48.8,
+          0.0,
+          -42.79261546154849
+        ],
+        "drift_mid": [
+          0,
+          0,
+          300.0
+        ],
+        "reflectron_stage1": [
+          0,
+          0,
+          660.0
+        ],
+        "reflectron_stage2": [
+          0,
+          0,
+          768.07815
+        ]
+      }
+    },
+    "accelerator_topology": {
+      "topology_id": "three_zone_accelerator_ideal_v1",
+      "planes_global_z_mm": {
+        "repeller": -342.74261546154855,
+        "intermediate1": -335.74261546154855,
+        "intermediate2": -279.64261546154853,
+        "exit": -42.742615461548496
+      },
+      "potentials_v": {
+        "repeller": 2140.0,
+        "intermediate1": 1860.0,
+        "intermediate2": 372.96685170832035,
+        "exit": 0.0
+      }
+    },
+    "single_flight_layout_derivation": {
+      "layout_profile_id": "test_explicit_instrument",
+      "architecture_generation_id": "test_explicit_instrument",
+      "method": "t5_frozen_three_zone_candidate_v1",
+      "reference_injection_energy_eV": 5.0,
+      "target_injection_energy_eV": 5.0,
+      "speed_scale": 1.0,
+      "base_accelerator_axis_x_mm": -48.8,
+      "accelerator_axis_x_mm": -48.8,
+      "accelerator_negative_x_face_mm": -122.8,
+      "detector_x_mm": 48.8,
+      "entry_port_x_mm": -122.8,
+      "claim_status": "CANDIDATE_ONLY",
+      "design_compilation": {
+        "method": "t5_frozen_three_zone_candidate_v1",
+        "candidate": {
+          "path": "test_candidate.json",
+          "sha256": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+        },
+        "candidate_campaign_id": "test_explicit_instrument",
+        "candidate_plan_sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "changed_variables": [
+          "three_zone_accelerator_topology",
+          "source_release_full_width",
+          "reflectron_voltage",
+          "accelerator_ring_placement"
+        ],
+        "rebuild_effects": [
+          "accelerator_geometry",
+          "accelerator_voltage",
+          "accelerator_axial_position",
+          "reflectron_voltage"
+        ],
+        "accelerator_realization_id": "square_3d",
+        "candidate_axial_translation_z_mm": 0.0,
+        "simion_rebuild_plan": {
+          "frontend_pa": true,
+          "flight_tube_pa": true,
+          "reflectron_pa": false
+        }
+      }
+    }
+  },
+  "gem_sha256": "6a7aaf100dacf3008458824d3afc9955b73063bdd419bbb8de9bab961963d920",
+  "gem_utf8": "; Provider-native bodies, direct assembly poses; geometry preparation only.\npa_define(1685,1685,3305,planar,none,electrostatic,,0.1,0.1,0.1,surface=none)\nlocate(133,84.2,362.9) {\n  e(1) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-197.742615462,148,148,310) }\n    notin { centered_box3D(-48.8,0,-197.742615462,140,140,310) }\n    notin_inside_or_on { centered_box3D(-120.8,0,-340.742615462,4.2,1,4) }\n  } }\n  e(1) { fill { within_inside_or_on { centered_box3D(-48.8,0,-350.742615462,148,148,4) } } }\n  e(2) { fill { within_inside_or_on { centered_box3D(-48.8,0,-343.242615462,130,130,1) } } }\n  ; Zero-grid-unit sheets are one-row ideal 100% transmission grids.\n  e(3) { fill { within_inside_or_on { centered_box3D(-48.8,0,-335.742615462,130,130,0) } } }\n  e(4) { fill { within_inside_or_on { centered_box3D(-48.8,0,-279.642615462,130,130,0) } } }\n  e(6) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-324.522615462,130,130,1) }\n    notin { centered_box3D(-48.8,0,-324.522615462,120,120,1.1) }\n  } }\n  e(7) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-313.302615462,130,130,1) }\n    notin { centered_box3D(-48.8,0,-313.302615462,120,120,1.1) }\n  } }\n  e(8) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-302.082615462,130,130,1) }\n    notin { centered_box3D(-48.8,0,-302.082615462,120,120,1.1) }\n  } }\n  e(9) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-290.862615462,130,130,1) }\n    notin { centered_box3D(-48.8,0,-290.862615462,120,120,1.1) }\n  } }\n  e(10) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-265.707321344,130,130,1) }\n    notin { centered_box3D(-48.8,0,-265.707321344,120,120,1.1) }\n  } }\n  e(11) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-251.772027226,130,130,1) }\n    notin { centered_box3D(-48.8,0,-251.772027226,120,120,1.1) }\n  } }\n  e(12) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-237.836733109,130,130,1) }\n    notin { centered_box3D(-48.8,0,-237.836733109,120,120,1.1) }\n  } }\n  e(13) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-223.901438991,130,130,1) }\n    notin { centered_box3D(-48.8,0,-223.901438991,120,120,1.1) }\n  } }\n  e(14) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-209.966144873,130,130,1) }\n    notin { centered_box3D(-48.8,0,-209.966144873,120,120,1.1) }\n  } }\n  e(15) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-196.030850756,130,130,1) }\n    notin { centered_box3D(-48.8,0,-196.030850756,120,120,1.1) }\n  } }\n  e(16) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-182.095556638,130,130,1) }\n    notin { centered_box3D(-48.8,0,-182.095556638,120,120,1.1) }\n  } }\n  e(17) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-168.16026252,130,130,1) }\n    notin { centered_box3D(-48.8,0,-168.16026252,120,120,1.1) }\n  } }\n  e(18) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-154.224968403,130,130,1) }\n    notin { centered_box3D(-48.8,0,-154.224968403,120,120,1.1) }\n  } }\n  e(19) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-140.289674285,130,130,1) }\n    notin { centered_box3D(-48.8,0,-140.289674285,120,120,1.1) }\n  } }\n  e(20) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-126.354380167,130,130,1) }\n    notin { centered_box3D(-48.8,0,-126.354380167,120,120,1.1) }\n  } }\n  e(21) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-112.41908605,130,130,1) }\n    notin { centered_box3D(-48.8,0,-112.41908605,120,120,1.1) }\n  } }\n  e(22) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-98.4837919321,130,130,1) }\n    notin { centered_box3D(-48.8,0,-98.4837919321,120,120,1.1) }\n  } }\n  e(23) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-84.5484978145,130,130,1) }\n    notin { centered_box3D(-48.8,0,-84.5484978145,120,120,1.1) }\n  } }\n  e(24) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-70.6132036968,130,130,1) }\n    notin { centered_box3D(-48.8,0,-70.6132036968,120,120,1.1) }\n  } }\n  e(25) { fill {\n    within_inside_or_on { centered_box3D(-48.8,0,-56.6779095792,130,130,1) }\n    notin { centered_box3D(-48.8,0,-56.6779095792,120,120,1.1) }\n  } }\n  e(5) { fill { within_inside_or_on { centered_box3D(-48.8,0,-42.7426154615,140,140,0) } } }\n}\n",
+  "bvp": {
+    "schema_version": 2,
+    "accelerator_variant": "three_zone_square",
+    "oatof_instance_id": "oatof",
+    "coordinate_frame": "oatof_global",
+    "accelerator_electrical": {
+      "schema_version": 1,
+      "role": "oatof_accelerator_electrical_design",
+      "variant_id": "three_zone_square",
+      "frame_id": "oatof_global",
+      "planes_z_mm": {
+        "repeller": -342.74261546154855,
+        "grid1": -335.74261546154855,
+        "intermediate2": -279.64261546154853,
+        "grid2": -42.742615461548496
+      },
+      "ring_z_mm": [
+        -324.5226154615485,
+        -313.30261546154856,
+        -302.0826154615485,
+        -290.86261546154856,
+        -265.70732134390147,
+        -251.7720272262544,
+        -237.83673310860735,
+        -223.9014389909603,
+        -209.96614487331323,
+        -196.03085075566617,
+        -182.0955566380191,
+        -168.16026252037204,
+        -154.22496840272498,
+        -140.28967428507792,
+        -126.35438016743086,
+        -112.4190860497838,
+        -98.48379193213674,
+        -84.54849781448968,
+        -70.61320369684262,
+        -56.67790957919556
+      ],
+      "operating_voltages_v": {
+        "repeller": 2140.0,
+        "grid1": 1860.0,
+        "intermediate2": 372.96685170832035,
+        "grid2": 0.0,
+        "rings": [
+          1562.5933703416636,
+          1265.1867406833285,
+          967.7801110249919,
+          670.373481366657,
+          351.0276251372427,
+          329.088398566165,
+          307.14917199508733,
+          285.2099454240097,
+          263.270718852932,
+          241.33149228185434,
+          219.39226571077668,
+          197.453039139699,
+          175.51381256862135,
+          153.57458599754366,
+          131.635359426466,
+          109.69613285538833,
+          87.75690628431067,
+          65.81767971323302,
+          43.878453142155365,
+          21.939226571077654
+        ],
+        "shield": 0.0
+      }
+    },
+    "numerical_domain": {
+      "pa_bounds_mm": {
+        "x_min": -133.0,
+        "x_max": 35.4,
+        "y_min": -84.2,
+        "y_max": 84.2,
+        "z_min": -362.9,
+        "z_max": -32.5
+      },
+      "boundary_policy": "native_zero_neumann",
+      "comsol_outer_boundary": "zero_charge",
+      "comsol_mesh": {
+        "global_automatic_level": 6,
+        "electrode_boundary_maximum_element_size_mm": 0.5,
+        "electrode_boundary_growth_rate": 1.4
+      }
+    },
+    "accelerator_geometry": {
+      "cross_section": "square",
+      "axis_x_mm": -48.8,
+      "axis_y_mm": 0.0,
+      "shield_center_z_mm": -197.74261546154852,
+      "shield_outer_width_mm": 148.0,
+      "shield_inner_width_mm": 140.0,
+      "shield_span_z_mm": 310.00000000000006,
+      "negative_x_face_mm": -122.8,
+      "shield_wall_mm": 4.0,
+      "shield_back_z_mm": -352.74261546154855,
+      "electrode_width_mm": 130.0,
+      "bore_width_mm": 120.0,
+      "repeller_front_z_mm": -342.74261546154855,
+      "repeller_thickness_mm": 1.0,
+      "grid1_z_mm": -335.74261546154855,
+      "grid2_z_mm": -42.742615461548496,
+      "ring_count": 20,
+      "ring_z_mm": [
+        -324.5226154615485,
+        -313.30261546154856,
+        -302.0826154615485,
+        -290.86261546154856,
+        -265.70732134390147,
+        -251.7720272262544,
+        -237.83673310860735,
+        -223.9014389909603,
+        -209.96614487331323,
+        -196.03085075566617,
+        -182.0955566380191,
+        -168.16026252037204,
+        -154.22496840272498,
+        -140.28967428507792,
+        -126.35438016743086,
+        -112.4190860497838,
+        -98.48379193213674,
+        -84.54849781448968,
+        -70.61320369684262,
+        -56.67790957919556
+      ],
+      "ring_thickness_mm": 1.0,
+      "ring_placement": {
+        "policy_id": "three_zone_zonewise_equal_subdivision_v1",
+        "zone_ring_counts": {
+          "zone2": 4,
+          "zone3": 16
+        },
+        "minimum_grid_to_ring_edge_clearance_mm": 1.0,
+        "minimum_observed_grid_to_ring_edge_clearance_mm": 10.720000000000027
+      },
+      "intermediate2_z_mm": -279.64261546154853,
+      "intermediate2_grid_provider": "accelerator_main",
+      "port_center_y_mm": 0.0,
+      "port_center_z_mm": -340.74261546154855
+    },
+    "side_opening": {
+      "center_mm": [
+        -122.8,
+        0.0,
+        -340.74261546154855
+      ],
+      "shape": "rectangle",
+      "width_mm": 1.0,
+      "height_mm": 4.0
+    },
+    "role_voltages": {
+      "common_ground": 0.0,
+      "accelerator_repeller": 2140.0,
+      "accelerator_intermediate_grid_1": 1860.0,
+      "accelerator_intermediate_grid_2": 372.96685170832035,
+      "accelerator_exit_grid": 0.0,
+      "accelerator_rings": [
+        1562.5933703416636,
+        1265.1867406833285,
+        967.7801110249919,
+        670.373481366657,
+        351.0276251372427,
+        329.088398566165,
+        307.14917199508733,
+        285.2099454240097,
+        263.270718852932,
+        241.33149228185434,
+        219.39226571077668,
+        197.453039139699,
+        175.51381256862135,
+        153.57458599754366,
+        131.635359426466,
+        109.69613285538833,
+        87.75690628431067,
+        65.81767971323302,
+        43.878453142155365,
+        21.939226571077654
+      ]
+    }
+  }
+}

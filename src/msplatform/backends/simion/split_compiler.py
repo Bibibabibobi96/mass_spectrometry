@@ -13,7 +13,7 @@ from msplatform.io.file_identity import canonical_json_sha256
 from .compiler import CompiledSimionGeometry
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
-from .geometry import _numerical_box, render_frontend_domain
+from .gem_domain import _numerical_box, render_frontend_domain
 from .numerics import normalize_cell_mm_xyz
 from .oa_compiler import _samples
 from .accelerator_renderer import render_accelerator_local_geometry

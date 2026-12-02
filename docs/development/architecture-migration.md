@@ -79,6 +79,8 @@ SolidWorks 的 COM、原生保存、模型查看进程与 MATLAB/PowerShell 资�
 
 复验公共/capabilities/退役 49 项通过（19.139 s），prepared/current split 22 项通过（13.570 s），边界+退役 20 项通过（10.221 s）。旧宽组 27（433.501 s）失败证据保留：部分 full 100 样本假设转换遗漏、两例缺 host DB；正确样本数以及独立 host SQLite 下复跑追踪 alias 与原 COMSOL 两个恢复方法均通过（150.808 s），未启动 COMSOL 或 SIMION 商业求解器。普通发行尚待。
 
+paired static-field 当前只编译已验证的局部 OA GEM，使用原开口栅格化、理想网格和电极映射，移除整机旧编译调用及无关 PA 描述。canonical split compiler 共用纯 GEM 域操作。原局部 GEM 4248B 与冻结 SHA `6a7aaf100dacf3008458824d3afc9955b73063bdd419bbb8de9bab961963d920` 完全相同，COMSOL 边值问题整个文档相等。旧 plan3/5 父输入仍经精确来源验证。paired 预检 21 项（16.430 s）和 split/Store 惰性整合 7 项（218.560 s）通过。该证据未启动商业求解器；paired 作者接口仍引用历史父输入，不能推及全部新分体作者。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

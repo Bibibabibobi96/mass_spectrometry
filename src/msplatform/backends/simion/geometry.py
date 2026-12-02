@@ -18,6 +18,7 @@ from msplatform.backends.simion.rf_assembly_interface import build_component_geo
 from msplatform.backends.simion.rf_geometry import render_physical_gem
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.gem_primitives import format_number as _fmt
+from msplatform.backends.simion.gem_domain import _numerical_box, render_frontend_domain
 from msplatform.backends.simion.frontend import _electrodes, native_frontend_instances
 from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
@@ -31,21 +32,6 @@ from msplatform.backends.simion.tof_assembly_interface import resolve_provider_a
 
 FRAME = "oatof_global"
 MULTIPOLE_ROTATION = ((0., 0., 1.), (1., 0., 0.), (0., 1., 0.))
-
-
-def _numerical_box(bounds: dict, cells: dict) -> tuple[dict, dict]:
-    if set(bounds) != {f"{axis}_{end}" for axis in "xyz" for end in ("min", "max")}:
-        raise ValueError("pa_bounds_mm requires exactly x/y/z_min/max")
-    box = {key: float(value) for key, value in bounds.items()}
-    dimensions = {}
-    for axis in "xyz":
-        lower, upper = box[f"{axis}_min"], box[f"{axis}_max"]
-        count = (upper - lower) / cells[axis]
-        if (not all(math.isfinite(value) for value in (lower, upper)) or count <= 0
-                or not math.isclose(count, round(count), rel_tol=0, abs_tol=1e-8)):
-            raise ValueError("PA bounds must be finite, increasing and span whole cells")
-        dimensions["n" + axis] = round(count) + 1
-    return box, dimensions
 
 
 def _require_domain_contains(box: dict, multipoles: list[tuple[dict, tuple]], accelerator: dict,
@@ -118,28 +104,6 @@ def render_frontend_body(
     # Official locate order: rt about X, el about Z, az about Y. Ry90 Rz90
     # equals the validated single recipe rotation; no numerical origin is here.
     return "\n".join([*native_lines, *accelerator_body])
-
-
-def render_frontend_domain(
-    body: str, *, dimensions: dict, cell_mm_xyz: dict, pa_origin_mm: dict,
-) -> str:
-    """Wrap one unchanged body in an already validated numerical PA domain.
-
-    This serializer neither resolves providers nor changes component poses,
-    electrodes, openings or sheets. Domain coverage is the planner's contract.
-    """
-    # surface=none's ordinary within expands fills beyond the physical solid.
-    # Use the supported node-inside-or-on instruction for these generated bodies;
-    # preserve all explicit hole operators and the original provider body.
-    # https://simion.com/info/gem_geometry_file.html (SIMION 8.1.1.25+).
-    body = body.replace(" within {", " within_inside_or_on {")
-    return "\n".join([
-        "; Provider-native bodies, direct assembly poses; geometry preparation only.",
-        f"pa_define({dimensions['nx']},{dimensions['ny']},{dimensions['nz']},planar,none,electrostatic,,"
-        f"{_fmt(cell_mm_xyz['x'])},{_fmt(cell_mm_xyz['y'])},{_fmt(cell_mm_xyz['z'])},surface=none)",
-        "locate(" + ",".join(_fmt(-pa_origin_mm[axis]) for axis in "xyz") + ") {",
-        body, "}", "",
-    ])
 
 
 def _multipole_face_sections(resolved: dict, pose: RigidTransform, side: str) -> list[tuple]:

@@ -15,7 +15,8 @@ from typing import Any
 
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.backends.simion.accelerator_projection import project_side_opening
-from msplatform.backends.simion.geometry import compile_frontend_geometry
+from msplatform.backends.simion.paired_accelerator_geometry import compile_paired_accelerator
+from msplatform.components.single_reflection_oa_tof.electrode_topology import resolve_frontend_field_domain
 from msplatform.backends.simion.tof_assembly_interface import resolve_provider_assembly_interface
 from msplatform.components.single_reflection_oa_tof.accelerator_electrical import (
     resolve_accelerator_electrical_design,
@@ -305,11 +306,12 @@ def prepare(request_path: Path, output_dir: Path, *, source_snapshot_root: Path 
     _validate_box_covers_provider(box, projection, policy["metal_clearance_mm"])
     electrical = resolve_accelerator_electrical_design(oatof, variant_id=request["accelerator_variant"], schema_version=1)
     points = _validate_points(request["sample_points"], box=box, geometry=projection, policy=policy)
-    gems, compiled = compile_frontend_geometry({}, oatof, composition_plan=scope,
-        accelerator_variant=request["accelerator_variant"],
-        numerical_domains={"parent": dict(pa_bounds_mm=box, cell_mm_xyz=pitch)},
-        electrode_bindings={oatof_id: bindings},
-        provider_inputs={oatof_id: request["source_records"]["oatof_resolved"]})
+    frontend_domain = resolve_frontend_field_domain(oatof, projection=provider,
+        geometry_profile_id=scope["components"][oatof_id]["geometry_profile_id"])
+    gem, compiled = compile_paired_accelerator(projection, composition_plan=scope,
+        instance_id=oatof_id, frontend_domain=frontend_domain, bindings=bindings,
+        provider_record=request["source_records"]["oatof_resolved"],
+        bounds_mm=box, cell_mm_xyz=pitch)
     grid = compiled["numerical_domains"]["parent"]
     if (compiled["accelerator_projection"] != projection or compiled["composition_plan"] != scope
             or grid["bounds_mm"] != box or grid["cell_mm_xyz"] != pitch):
@@ -317,7 +319,7 @@ def prepare(request_path: Path, output_dir: Path, *, source_snapshot_root: Path 
     on_voltages = _on_voltages(electrical, compiled["electrode_bindings"][oatof_id])
     output_dir.mkdir(parents=True, exist_ok=True)
     gem_path = output_dir / "paired_accelerator.gem"
-    gem_path.write_text(gems["parent"], encoding="utf-8", newline="\n")
+    gem_path.write_text(gem, encoding="utf-8", newline="\n")
     geometry_path = output_dir / "paired_accelerator_geometry.json"
     geometry_path.write_text(json.dumps(compiled, indent=2, allow_nan=False)+"\n", encoding="utf-8", newline="\n")
     point_path = output_dir / "paired_accelerator_field_points.csv"
