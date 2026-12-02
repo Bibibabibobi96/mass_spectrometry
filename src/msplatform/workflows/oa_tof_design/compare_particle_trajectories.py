@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from typing import Any, Mapping, Sequence
 from pathlib import Path
 
 import matplotlib
@@ -18,6 +19,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+from msplatform.results.paired_source_mapping import read_paired_source_mapping
 
 DEFAULT_CONTRACT = Path(__file__).resolve().parents[2] / "components/single_reflection_oa_tof/config" / "resolved_geometry.json"
 
@@ -143,26 +146,27 @@ def _same_z_transverse(
     return np.concatenate(output_z), np.concatenate(output_dx), np.concatenate(output_dy)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("comsol", type=Path)
-    parser.add_argument("simion_log", type=Path)
-    parser.add_argument("--arrivals", type=Path, required=True)
-    parser.add_argument("--particle-ids", default="18,52,97")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--contract", type=Path, default=DEFAULT_CONTRACT)
-    args = parser.parse_args()
-    contract = json.loads(args.contract.read_text(encoding="utf-8"))
+def compare_particle_trajectories(comsol_path: Path, simion_log: Path, *,
+                                  arrivals_reference: Mapping[str, Any], arrivals_base: Path,
+                                  particle_ids: Sequence[int], output: Path,
+                                  contract_path: Path = DEFAULT_CONTRACT) -> dict[str, Any]:
+    """Compare trajectories using one verified current paired observation product.
+
+    The recorded initial coordinates seed the existing plot's zero-time initial
+    row; this visualization convention does not certify a native birth clock.
+    """
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
     geometry = contract["geometry_mm"]
 
-    particle_ids = [int(value) for value in args.particle_ids.split(",")]
+    particle_ids = list(particle_ids)
     selected = set(particle_ids)
-    comsol = pd.read_csv(args.comsol)
-    simion = parse_simion_log(args.simion_log, selected)
-    arrivals = pd.read_csv(args.arrivals).set_index("particle_id")
+    comsol = pd.read_csv(comsol_path)
+    simion = parse_simion_log(simion_log, selected)
+    arrivals = read_paired_source_mapping(arrivals_base, arrivals_reference,
+        expected_labels=("COMSOL", "SIMION")).to_pandas().set_index("particle_id")
     initial_columns = {"initial_x_mm", "initial_y_mm", "initial_z_mm"}
     if not initial_columns <= set(arrivals.columns):
-        raise ValueError(f"Arrival/source CSV misses {sorted(initial_columns)}")
+        raise ValueError(f"Paired observation product misses {sorted(initial_columns)}")
     initial_rows = []
     for particle_id in particle_ids:
         source = arrivals.loc[particle_id]
@@ -183,7 +187,8 @@ def main() -> None:
     simion = pd.concat([pd.DataFrame(initial_rows), simion], ignore_index=True)
     simion = simion.sort_values(["particle_id", "time_us"]).reset_index(drop=True)
 
-    metrics: dict[str, object] = {"status": "PASS", "particles": {}}
+    metrics: dict[str, object] = {"status": "PASS", "particles": {},
+                                  "arrivals_product": dict(arrivals_reference)}
     merged_outputs: list[pd.DataFrame] = []
     figure, axes = plt.subplots(
         3, len(particle_ids), figsize=(5.2 * len(particle_ids), 11), squeeze=False,
@@ -287,18 +292,36 @@ def main() -> None:
             axes[row, column].grid(True, alpha=0.3)
             axes[row, column].legend()
 
-    args.output.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     pd.concat(merged_outputs, ignore_index=True).to_csv(
-        args.output / "trajectory_comparison_samples.csv", index=False
+        output / "trajectory_comparison_samples.csv", index=False
     )
-    (args.output / "trajectory_metrics.json").write_text(
+    (output / "trajectory_metrics.json").write_text(
         json.dumps(metrics, indent=2), encoding="utf-8"
     )
     figure.savefig(
-        args.output / "representative_trajectory_comparison.png", dpi=220,
+        output / "representative_trajectory_comparison.png", dpi=220,
         facecolor="white",
     )
     plt.close(figure)
+    return metrics
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("comsol", type=Path)
+    parser.add_argument("simion_log", type=Path)
+    parser.add_argument("--arrivals", type=Path, required=True,
+                        help="comparison_metrics.json containing the current paired product reference")
+    parser.add_argument("--particle-ids", default="18,52,97")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--contract", type=Path, default=DEFAULT_CONTRACT)
+    args = parser.parse_args()
+    report = json.loads(args.arrivals.read_text(encoding="utf-8"))
+    compare_particle_trajectories(args.comsol, args.simion_log,
+        arrivals_reference=report["source_mapping_product"], arrivals_base=args.arrivals.parent,
+        particle_ids=[int(value) for value in args.particle_ids.split(",")], output=args.output,
+        contract_path=args.contract)
     print("TRAJECTORY_COMPARISON_STATUS=PASS")
 
 

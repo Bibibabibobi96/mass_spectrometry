@@ -20,6 +20,7 @@ from msplatform.execution.retention import classify_file
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.manifest_records import file_record, record_path
 from msplatform.storage import ArtifactStore
+from msplatform.results.paired_source_mapping import read_paired_source_mapping
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
 MODE = "recorded_release_cross_solver_diagnostics"
@@ -138,9 +139,10 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
         ["compare", formal["comsol_csv"], formal["simion_csv"], "--mass", "524", "--output", str(pairing),
          "--left-label", "COMSOL", "--right-label", "SIMION", "--require-paired-particle-ids"],
         stage_limits, [Path(formal["comsol_csv"]), Path(formal["simion_csv"])])
-    arrivals = pairing / "source_mapping_particles.csv"
-    if not arrivals.is_file():
-        raise ValueError("Formal particle pairing did not emit source_mapping_particles.csv")
+    arrivals = pairing / "comparison_metrics.json"
+    reference = _json(arrivals)["source_mapping_product"]
+    read_paired_source_mapping(pairing, reference, expected_labels=("COMSOL", "SIMION"), columns=["particle_id"])
+    arrivals_table = pairing / reference["path"]
     comsol_axis = session.declare_file(output / "comsol_axis_field.csv", "required_evidence")
     comsol_trajectory = session.declare_file(output / "comsol_selected_trajectories.csv", "required_evidence")
     common = {"OATOF_PROJECT_ROOT": str(science_root), "OATOF_COMSOL_MODEL_PATH": formal["model"]}
@@ -192,7 +194,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
     _run_python(session, "trajectory_analysis", "msplatform.workflows.oa_tof_design.compare_particle_trajectories",
         [str(comsol_trajectory), source["trace"], "--arrivals", str(arrivals),
          "--particle-ids", ",".join(map(str, PARTICLE_IDS)), "--output", str(trajectory_result),
-         "--contract", str(resolved)], stage_limits, [comsol_trajectory, Path(source["trace"]), arrivals, resolved])
+         "--contract", str(resolved)], stage_limits, [comsol_trajectory, Path(source["trace"]), arrivals, arrivals_table, resolved])
     summary = session.declare_file(session.run_dir / "summary.json", "required_evidence")
     summary.write_text(json.dumps({"schema_version": 1, "role": "oatof_recorded_release_cross_solver_diagnostics_summary",
         "status": "success", "source_recorded_release_run_id": formal_validation["run_id"],

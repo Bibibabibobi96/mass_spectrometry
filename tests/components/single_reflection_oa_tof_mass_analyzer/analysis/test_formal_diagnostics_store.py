@@ -37,6 +37,10 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
         }
         for name, path in payloads.items():
             path.write_bytes(("inert formal " + name).encode())
+        # Actual recorded-row fixtures now exercise the real paired producer.
+        for name in ("comsol_csv", "simion_csv"):
+            payloads[name].write_text("Ion,TofUs,X0Mm,Y0Mm,Z0Mm,EnergyEv\n"
+                "18,5.0,0,0,0,5\n52,5.01,0,0,1,5\n97,5.02,0,0,-1,5\n", encoding="utf-8")
         records = {name: {"path": str(path.relative_to(formal)).replace(os.sep, "/"),
                           "bytes": path.stat().st_size, "sha256": sha256(path)}
                    for name, path in payloads.items()}
@@ -122,10 +126,7 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
 from pathlib import Path
 r=Path(sys.argv[1]); operation=sys.argv[2]; contract=json.loads(Path(sys.argv[3]).read_text())
 d=r/'results'; l=r/'logs'; d.mkdir(exist_ok=True); l.mkdir(exist_ok=True)
-if operation == 'particle_pairing':
- p=d/'particle_pairing'; p.mkdir(exist_ok=True)
- (p/'source_mapping_particles.csv').write_text('particle_id,initial_x_mm,initial_y_mm,initial_z_mm,COMSOL_tof_us,SIMION_tof_us\n'+''.join(f'{i},0,0,0,5,5\n' for i in (18,52,97)))
-elif operation.startswith('comsol_'):
+if operation.startswith('comsol_'):
  if operation == 'comsol_axis_export':
   g=contract['geometry_mm']; s=contract['particle_source']; zf=g['L_flight']
   rows=[('accelerator_source',1,0,s['center_z_mm']),('accelerator_full',1,0,g['accelerator_repeller_z']+0.3),('reflectron',1,0,zf+0.5)]
@@ -147,7 +148,7 @@ else:
  (l/'simion_accelerator_vector_field.txt').write_text('STATUS=PASS\n')
 '''
             def transport(session, operation, **kwargs):
-                if operation in {"axis_analysis", "vector_analysis", "trajectory_analysis"}:
+                if operation in {"particle_pairing", "axis_analysis", "vector_analysis", "trajectory_analysis"}:
                     return original(session, operation, **kwargs)
                 return original(session, operation, executable=Path(sys.executable),
                     arguments=["-c", native_script, str(session.run_dir), operation,
@@ -165,6 +166,11 @@ else:
             self.assertEqual(summary["particle_ids"], [18, 52, 97])
             self.assertFalse(summary["solver_rerun"])
             self.assertFalse(summary["recorded_release_modified"])
+            pairing = run / "results/particle_pairing"
+            paired = load_json(pairing / "comparison_metrics.json")["source_mapping_product"]
+            from msplatform.results.paired_source_mapping import read_paired_source_mapping
+            self.assertEqual(read_paired_source_mapping(pairing, paired)["particle_id"].to_pylist(), [18, 52, 97])
+            self.assertFalse((pairing / "source_mapping_particles.csv").exists())
             self.assertEqual(load_json(run / "results/axis_field/axis_field_metrics.json")["status"], "PASS")
             self.assertEqual(load_json(run / "results/accelerator_vector_field/accelerator_vector_field_metrics.json")["sample_points"], 3)
             self.assertEqual(load_json(run / "results/selected_trajectories/trajectory_metrics.json")["status"], "PASS")

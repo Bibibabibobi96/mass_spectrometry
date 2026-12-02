@@ -209,6 +209,10 @@ Wehnelt 的独立 build-only 请求走 `calculate(WehneltBuildRequest(...), cont
 
 ### D4 历史谱重分析的当前产品
 
+记录源成对比较只发布一张 `source_mapping_particles.parquet`，`comparison_metrics.json` 保留小型引用。当前 producer、受保护的 `--arrivals comparison_metrics.json` 和比较 API 均验证同一引用；保留原始 int64 粒子 ID、binary64 数据、单位、标签和完整发布身份。该产品只含两侧确切配对的选中检测者，TOF 与记录初始坐标的原科学资格不变。旧默认 `source_mapping_particles.csv` 的写读链均移除，历史字节不变。独立比较的其他曲线、拟合、轨迹采样与图各有具体消费者和科学用途。
+
+受控旧版对照的统计字典（除新增文件引用）、三张 PNG、曲线/拟合/采样文件完全相同。现行生产保留原 binary64，任意历史十进制 CSV 重新解析仍可能差 1 ULP。codec/真实 producer、API/CLI 3 项（3.216 s），配对回归 4 项（2.335 s），真实诊断 Store 发布及冷读 2 项（85.357 s）通过。收紧版本类型、行数及母群声明后 3 项 codec/分析及探针导入共 4 项通过（4.404 s）。发行探针包含超出 IEEE 754 整数精确范围的 ID 冷读与旧 CSV 缺席；普通双发行和商业求解未在此单元运行。
+
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。
 
 旧夹具经现行 writer 和 cold reader 对比，表统计等于旧 JSON，数值等于旧 CSV，两张 PNG 的 SHA 与旧记录相同。所用为安装探针中的对账片段在源码环境执行（8.284 s 外层），普通双发行尚未运行。定向谱测试 8 项（18.697 s）、标定 5 项（0.354 s，1 项重复）及产品 codec 1 项（0.059 s）通过。该切面关闭本谱产品的默认表副本。其他分析归属及 D4 全仓数据消费者继续迁移。

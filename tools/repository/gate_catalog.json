@@ -1742,6 +1742,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping|workflows/oa_tof_design/(?:single_reflection_analysis|compare_particle_trajectories)|workflows/oa_recorded_release_diagnostics)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
+            "modules": [
+              "tests/contracts/test_paired_source_mapping.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_formal_diagnostics_store.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/scalar_fill.py",

@@ -821,6 +821,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
         self.assertEqual(
             result["comparison"]["sample_relationship"], "independent_runs"
         )
+        self.assertIsNone(result["source_mapping_product"])
         self.assertIsNone(
             result["comparison"]["paired_standardized_tof_correlation"]
         )

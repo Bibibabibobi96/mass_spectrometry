@@ -1798,6 +1798,19 @@ detector_receipt = installed_calculate(DetectorAnalysisRequest(detector_request)
 detector_metrics = json.loads((detector_output / 'metrics.json').read_text(encoding='utf-8'))
 assert detector_receipt['status'] == 'PASS' and detector_metrics['metrics']['particles'] == 3
 from msplatform.results.peak_spectrum import read_peak_spectrum
+from msplatform.results import paired_source_mapping as installed_paired_mapping
+from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison as installed_compare_sources
+assert pathlib.Path(installed_paired_mapping.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
+paired_input = root / ('paired-recorded-input-' + sys.argv[2] + '.csv')
+paired_input.write_text('Ion,TofUs,X0Mm,Y0Mm,Z0Mm,EnergyEv\n9007199254740993,5,0,0,0,5\n17,5.01,0.125,0,-1,5\n91,5.02,0.25,0,1,5\n', encoding='utf-8')
+paired_analysis = root / ('paired-source-comparison-' + sys.argv[2])
+paired_report = installed_compare_sources(paired_input, paired_input, paired_analysis, 524., 'COMSOL', 'SIMION',
+    paired_particle_ids_required=True)
+paired_table = installed_paired_mapping.read_paired_source_mapping(paired_analysis, paired_report['source_mapping_product'],
+    expected_labels=('COMSOL', 'SIMION'), columns=['particle_id', 'SIMION_minus_COMSOL_tof_ns'])
+assert paired_table['particle_id'].to_pylist() == [9007199254740993, 17, 91]
+assert paired_table['SIMION_minus_COMSOL_tof_ns'].to_pylist() == [0., 0., 0.]
+assert not (paired_analysis / 'source_mapping_particles.csv').exists()
 detector_table = read_peak_spectrum(detector_output, detector_metrics['spectrum_product'], columns=['mass_grid_Da'])
 assert detector_table.column_names == ['mass_grid_Da']
 assert detector_table.num_rows == detector_metrics['spectrum_product']['rows'] == 4001

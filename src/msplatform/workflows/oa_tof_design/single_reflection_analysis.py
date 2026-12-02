@@ -31,6 +31,7 @@ from msplatform.analysis.peak_metrics import (
     compute_source_mapping_metrics,
 )
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.paired_source_mapping import write_paired_source_mapping
 from msplatform.compute import oa_peak_analysis
 
 
@@ -660,6 +661,26 @@ def analyze_comparison(
         "runtime": oa_peak_analysis.runtime_provenance(contract_path),
     }
     output_dir.mkdir(parents=True, exist_ok=True)
+    result["source_mapping_product"] = None
+    if source_frame is not None and left_source_arrays is not None and right_source_arrays is not None:
+        paired_observations = pd.DataFrame(
+            {
+                "particle_id": left_frame["particle_id"].to_numpy(),
+                "initial_x_mm": source_frame["initial_x_mm"].to_numpy(),
+                "initial_y_mm": source_frame["initial_y_mm"].to_numpy(),
+                "initial_z_mm": source_frame["initial_z_mm"].to_numpy(),
+                "initial_energy_eV": source_frame["initial_energy_eV"].to_numpy(),
+                f"{left_label}_tof_us": left_frame["tof_us"].to_numpy(),
+                f"{right_label}_tof_us": right_frame["tof_us"].to_numpy(),
+                f"{right_label}_minus_{left_label}_tof_ns": paired_tof_delta_ns,
+            }
+        )
+        result["source_mapping_product"] = write_paired_source_mapping(
+            output_dir, paired_observations, left_label=left_label, right_label=right_label,
+            provenance={"sample_relationship": comparison["sample_relationship"],
+                        "left": result["left"], "right": result["right"],
+                        "nominal_mass_Da": nominal_mass_Da,
+                        "source_label": right_label if source_frame is right_frame else left_label})
     oa_peak_analysis.write_json(output_dir / "comparison_metrics.json", result)
     pd.DataFrame(
         {
@@ -734,22 +755,6 @@ def analyze_comparison(
         and left_source_arrays is not None
         and right_source_arrays is not None
     ):
-        pd.DataFrame(
-            {
-                "particle_id": left_frame["particle_id"].to_numpy(),
-                "initial_x_mm": source_frame["initial_x_mm"].to_numpy(),
-                "initial_y_mm": source_frame["initial_y_mm"].to_numpy(),
-                "initial_z_mm": source_frame["initial_z_mm"].to_numpy(),
-                "initial_energy_eV": source_frame["initial_energy_eV"].to_numpy(),
-                f"{left_label}_tof_us": left_frame["tof_us"].to_numpy(),
-                f"{right_label}_tof_us": right_frame["tof_us"].to_numpy(),
-                f"{right_label}_minus_{left_label}_tof_ns": 1.0e3
-                * (
-                    right_frame["tof_us"].to_numpy()
-                    - left_frame["tof_us"].to_numpy()
-                ),
-            }
-        ).to_csv(output_dir / "source_mapping_particles.csv", index=False)
         pd.DataFrame(
             {
                 "initial_z_mm": left_source_arrays["z_plot_mm"],
