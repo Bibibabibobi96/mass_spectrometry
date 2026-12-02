@@ -12,6 +12,8 @@ from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
+from msplatform.results.mass_spectrum import write_mass_spectrum_tables
+
 from msplatform.analysis.peak_metrics import AnalysisSettings, compare_peak_shapes, compute_detector_metrics
 
 
@@ -310,9 +312,10 @@ def analyze_mass_spectrum(*, mode: dict[str, Any], comsol_particles: dict[str, p
     )
     summary = summary.sort_values(["mz", "solver"]).reset_index(drop=True)
     output_dir.mkdir(parents=True, exist_ok=True)
-    particles.to_csv(output_dir / "mass_spectrum_particles.csv", index=False)
-    summary.to_csv(output_dir / "mass_spectrum_summary.csv", index=False)
-    peak_shapes.to_csv(output_dir / "mass_peak_shape_comparison.csv", index=False)
+    table_references = write_mass_spectrum_tables(
+        output_dir, tables={"particles": particles, "species": summary,
+                            "peak_shape_comparisons": peak_shapes},
+        provenance={"inputs": input_hashes, "species": mode["species"]})
 
     colors = {"COMSOL": "#1f77b4", "SIMION": "#d62728"}
     species_count = len(mode["species"])
@@ -404,7 +407,7 @@ def analyze_mass_spectrum(*, mode: dict[str, Any], comsol_particles: dict[str, p
     )
 
     result = {
-        "schema_version": 2,
+        "schema_version": 3,
         "status": "PASS",
         "role": "oa_tof_candidate_mass_spectrum_analysis",
         "resolution_claim_allowed": False,
@@ -450,10 +453,10 @@ def analyze_mass_spectrum(*, mode: dict[str, Any], comsol_particles: dict[str, p
         "python": python_version,
         "inputs": input_hashes,
         "calibration": calibrations,
-        "peak_shape_comparisons": peak_shapes.to_dict(orient="records"),
-        "species": summary.to_dict(orient="records"),
+        "tables": table_references,
+        "species_count": len(mode["species"]),
     }
     (output_dir / "mass_spectrum_metrics.json").write_text(
-        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
     )
     return result

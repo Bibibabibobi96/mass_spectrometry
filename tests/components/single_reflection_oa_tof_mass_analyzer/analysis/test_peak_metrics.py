@@ -615,7 +615,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             frame["Ion"] = [f"{value}.0" for value in frame["Ion"]]
             frame.to_csv(simion, index=False)
             analyze_mass_spectrum(mode, comsol, simion, root / "output")
-            particles = pd.read_csv(root / "output/mass_spectrum_particles.csv")
+            particles = pd.read_parquet(root / "output/mass_spectrum_particles.parquet")
             self.assertEqual(particles.loc[particles.solver == "COMSOL", "particle_id"].tolist(), [4, 1, 3] * 5)
             self.assertEqual(particles.loc[particles.solver == "SIMION", "particle_id"].tolist(), list(range(1, 16)))
             source = next(comsol.glob("*.csv"))
@@ -644,7 +644,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             miss["Ion"], miss["Hit"], miss["TofUs"] = str(large + 2), False, np.nan
             pd.concat([frame.iloc[:1], miss, frame.iloc[1:]]).to_csv(simion, index=False)
             analyze_mass_spectrum(mode, comsol, simion, root / "output")
-            particles = pd.read_csv(root / "output/mass_spectrum_particles.csv", dtype={"particle_id": str})
+            particles = pd.read_parquet(root / "output/mass_spectrum_particles.parquet").astype({"particle_id": str})
             self.assertEqual(particles.loc[particles.solver == "COMSOL", "particle_id"].tolist(),
                              [str(value) for value in (maximum, large, large + 2)] * 5)
             self.assertEqual(particles.loc[particles.solver == "SIMION", "particle_id"].tolist(),
@@ -690,7 +690,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             result = canonical_mass_spectrum(mode, comsol, simion, root / "selected", selected, python_version="test")
             import hashlib
             self.assertEqual(result["inputs"]["resolved_geometry"], hashlib.sha256(selected.read_bytes()).hexdigest().upper())
-            particles = pd.read_csv(root / "selected/mass_spectrum_particles.csv")
+            particles = pd.read_parquet(root / "selected/mass_spectrum_particles.parquet")
             simion_rows = particles[particles["solver"] == "SIMION"]
             np.testing.assert_allclose(simion_rows["detector_x_mm"], -10.0, rtol=0, atol=1e-12)
             comsol_rows = particles[particles["solver"] == "COMSOL"]
@@ -747,14 +747,14 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             self.assertTrue(
                 (output / "mass_detector_landing_comparison.png").is_file()
             )
-            self.assertTrue((output / "mass_peak_shape_comparison.csv").is_file())
+            self.assertTrue((output / "mass_peak_shape_comparison.parquet").is_file())
             self.assertFalse((output / "mass_peak_local_comparison.png").exists())
-            self.assertEqual(len(pd.read_csv(output / "mass_spectrum_summary.csv")), 10)
-            shapes = pd.read_csv(output / "mass_peak_shape_comparison.csv")
+            self.assertEqual(len(pd.read_parquet(output / "mass_spectrum_summary.parquet")), 10)
+            shapes = pd.read_parquet(output / "mass_peak_shape_comparison.parquet")
             self.assertEqual(len(shapes), len(species))
             np.testing.assert_allclose(shapes["standardized_kde_overlap"], 1.0)
-            self.assertEqual(len(result["peak_shape_comparisons"]), len(species))
-            summary = pd.read_csv(output / "mass_spectrum_summary.csv")
+            self.assertEqual(result["tables"]["peak_shape_comparisons"]["rows"], len(species))
+            summary = pd.read_parquet(output / "mass_spectrum_summary.parquet")
             self.assertTrue(
                 {
                     "impact_centroid_x_mm", "impact_centroid_y_mm",

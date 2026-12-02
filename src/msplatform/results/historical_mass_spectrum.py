@@ -15,12 +15,12 @@ import numpy as np
 import pandas as pd
 
 from msplatform.io.file_identity import file_sha256
+from msplatform.results.mass_spectrum import TABLE_NAMES
 from msplatform.results import single_reflection_particle_table as particle_table
 from msplatform.contracts.particle_identity import parse_charge_state
 
 
-OUTPUT_NAMES = ("mass_spectrum_particles.csv", "mass_spectrum_summary.csv",
-    "mass_peak_shape_comparison.csv", "mass_spectrum_metrics.json",
+OUTPUT_NAMES = (*TABLE_NAMES.values(), "mass_spectrum_metrics.json",
     "mass_spectrum_comparison.png", "mass_detector_landing_comparison.png")
 
 

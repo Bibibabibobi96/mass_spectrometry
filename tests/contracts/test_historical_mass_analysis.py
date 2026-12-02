@@ -81,6 +81,7 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
         from msplatform.execution.historical_mass_spectrum_worker import _verify_required_sources
         required = ('msplatform/execution/historical_mass_spectrum_worker.py',
             'msplatform/results/historical_mass_spectrum.py', 'msplatform/analysis/mass_spectrum.py',
+            'msplatform/results/mass_spectrum.py',
             'msplatform/results/single_reflection_particle_table.py',
             'src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json')
         with tempfile.TemporaryDirectory() as directory:

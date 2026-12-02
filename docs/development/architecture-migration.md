@@ -71,6 +71,14 @@ RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示�
 
 MATLAB MCP `runtests` 的首次三类（70 个发现结果）因三处测试使用迁移前的目录，在 setup 失败且未进入科学断言。将夹具指向真实仓库 COMSOL MATLAB 资源后，从同三个测试类定向选择终态原因、导出、末样本和 GUI 快照合同共 12 项，12 PASS（11.423 s），含旧 MAT 冷读前后字节一致、诊断等价和两项版本拒绝。COMSOL 求解器未启动；该证据为 MATLAB 与 stub。
 
+### D4 历史谱重分析的当前产品
+
+`analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。
+
+旧夹具经现行 writer 和 cold reader 对比，表统计等于旧 JSON，数值等于旧 CSV，两张 PNG 的 SHA 与旧记录相同。所用为安装探针中的对账片段在源码环境执行（8.284 s 外层），普通双发行尚未运行。定向谱测试 8 项（18.697 s）、标定 5 项（0.354 s，1 项重复）及产品 codec 1 项（0.059 s）通过。该切面关闭本谱产品的默认表副本。其他分析归属及 D4 全仓数据消费者继续迁移。
+
+`.venv/Scripts/python.exe -m unittest -v tests.contracts.test_historical_mass_analysis` 6 项通过（123.801 s），包括真实受管子进程、独立 observer、冻结源拒绝及 Store 重读。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

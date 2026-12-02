@@ -1001,10 +1001,12 @@ with section_timing('ip_missing_owners', sys.argv[2]):
 # TOF_MASS_SPECTRUM_INSTALLED_BEGIN
 with section_timing('tof_mass_spectrum', sys.argv[2]):
     import base64 as tms_base64
+    import io as tms_io
     import platform as tms_platform
     import pandas as tms_pd
     from msplatform.analysis import mass_spectrum as tms_fit
     from msplatform.results import historical_mass_spectrum as tms_owner
+    from msplatform.results import mass_spectrum as tms_products
     from msplatform.results import single_reflection_particle_table as tms_reader
     tms_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.analysis.mass_spectrum')
@@ -1055,25 +1057,34 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     assert json.loads(tms_metrics_raw) == tms_result
     assert tms_result['python'] == tms_platform.python_version()
     tms_expected = tms_old['result']
-    assert set(tms_result) == set(tms_expected)
+    assert tms_result['schema_version'] == 3
+    assert tms_result['species_count'] == len({row['species_id'] for row in tms_expected['species']})
     assert set(tms_result['inputs']) == set(tms_expected['inputs']) | {'resolved_geometry'}
     assert tms_result['inputs']['resolved_geometry'] == hashlib.sha256(tms_before[tms_geometry]).hexdigest().upper()
     assert {key:value for key,value in tms_result['inputs'].items() if key != 'resolved_geometry'} == tms_expected['inputs']
-    assert {key:value for key,value in tms_result.items() if key not in {'python','inputs'}} == {key:value for key,value in tms_expected.items() if key not in {'python','inputs'}}
-    tms_canonical = dict(tms_result,python=tms_expected['python'],inputs=tms_expected['inputs'])
+    tms_common = {'python','inputs','schema_version','tables','species_count','species','peak_shape_comparisons'}
+    assert {key:value for key,value in tms_result.items() if key not in tms_common} == {key:value for key,value in tms_expected.items() if key not in tms_common}
     tms_metrics_record = tms_old['outputs']['mass_spectrum_metrics.json']
     tms_old_metrics = tms_base64.b64decode(tms_metrics_record['base64'],validate=True)
     assert len(tms_old_metrics) == tms_metrics_record['bytes'] and hashlib.sha256(tms_old_metrics).hexdigest() == tms_metrics_record['sha256']
-    # The original Windows text-write capture used CRLF; CSV bytes remain unmodified.
-    assert (json.dumps(tms_canonical,indent=2,ensure_ascii=False)+'\n').replace('\n','\r\n').encode('utf-8') == tms_old_metrics
+    assert json.loads(tms_old_metrics) == tms_expected
     assert (json.dumps(tms_result,indent=2,ensure_ascii=False)+'\n').replace('\n',os.linesep).encode('utf-8') == tms_metrics_raw
-    assert set(path.name for path in tms_output.iterdir()) == set(tms_old['outputs'])
+    assert set(path.name for path in tms_output.iterdir()) == set(tms_owner.OUTPUT_NAMES)
+    assert set(tms_result['tables']) == set(tms_products.TABLE_NAMES)
+    for kind, reference in tms_result['tables'].items():
+        table = tms_products.read_mass_spectrum_table(tms_output,reference)
+        if kind in {'species','peak_shape_comparisons'}:
+            assert table.to_pylist() == tms_expected[kind]
+        old_csv = pathlib.Path(reference['path']).with_suffix('.csv').name
+        record = tms_old['outputs'][old_csv]
+        data = tms_base64.b64decode(record['base64'],validate=True)
+        assert len(data) == record['bytes'] and hashlib.sha256(data).hexdigest() == record['sha256']
+        expected = tms_pd.read_csv(tms_io.BytesIO(data),float_precision='round_trip')
+        tms_pd.testing.assert_frame_equal(table.to_pandas(),expected,check_dtype=False,
+                                          check_exact=False,rtol=1e-14,atol=0.0)
     for name, record in tms_old['outputs'].items():
-        data = (tms_output/name).read_bytes()
-        if name.endswith('.csv'):
-            assert data == tms_base64.b64decode(record['base64'],validate=True), name
-            assert len(data) == record['bytes'] and hashlib.sha256(data).hexdigest() == record['sha256']
-        elif name.endswith('.png'):
+        if name.endswith('.png'):
+            data = (tms_output/name).read_bytes()
             assert data.startswith(b'\x89PNG\r\n\x1a\n') and len(data)>8
             print('TOF_MASS_SPECTRUM_PNG_IDENTITY='+json.dumps(dict(name=name,old_sha256=record['sha256'],
                 old_bytes=record['bytes'],actual_sha256=hashlib.sha256(data).hexdigest(),actual_bytes=len(data))),flush=True)

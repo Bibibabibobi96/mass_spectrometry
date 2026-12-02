@@ -18,6 +18,7 @@ def _verify_required_sources(root: Path, selection: dict) -> None:
         "msplatform/execution/historical_mass_spectrum_worker.py",
         "msplatform/results/historical_mass_spectrum.py",
         "msplatform/analysis/mass_spectrum.py",
+        "msplatform/results/mass_spectrum.py",
         "msplatform/results/single_reflection_particle_table.py",
         "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
     )
@@ -70,7 +71,7 @@ def main() -> None:
     args = parser.parse_args()
     result = run_frozen_analysis(selection_path=args.selection, output=args.output,
                                  code_root=args.code_root)
-    print(json.dumps(dict(status=result["status"], species=len(result["species"]) // 2)))
+    print(json.dumps(dict(status=result["status"], species=result["species_count"])))
 
 
 if __name__ == "__main__":

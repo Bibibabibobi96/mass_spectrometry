@@ -1042,7 +1042,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:analysis/mass_spectrum|results/historical_mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/mass_spectrum|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
                 "reason": "historical_mass_pipeline_changed"
               },
               {
@@ -1056,6 +1056,7 @@
             ],
             "modules": [
               "tests/contracts/test_historical_mass_analysis.py",
+              "tests/contracts/test_mass_spectrum_products.py",
               "tests/contracts/test_retired_comsol_execution.py"
             ],
             "dependency_profile": "locked"
@@ -5036,6 +5037,10 @@
         {
           "exact": "src/msplatform/analysis/mass_spectrum.py",
           "reason": "migrated_actual_consumer_changed"
+        },
+        {
+          "exact": "src/msplatform/results/mass_spectrum.py",
+          "reason": "installed_mass_spectrum_product_changed"
         },
         {
           "exact": "src/msplatform/results/single_reflection_particle_table.py",
