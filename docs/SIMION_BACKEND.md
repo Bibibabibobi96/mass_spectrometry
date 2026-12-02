@@ -44,7 +44,7 @@ Python／PowerShell合成夹具及外层default-vs-false诊断不被自动改写
 
 | 任务 | 入口 |
 |---|---|
-| 将已冻结的粒子状态投影和序列化为 FLY2 | [粒子序列化](../src/msplatform/backends/simion/source.py)：`project_direct_velocity`共用6D、时间及直接速度投影；坐标变换、原ID映射和科学能量仍由消费者拥有 |
+| 将已冻结的粒子状态投影和序列化为 FLY2 | [粒子序列化](../src/msplatform/adapters/simion/particle_source_wire.py)：`project_direct_velocity`共用6D、时间及直接速度投影；坐标变换、原ID映射和科学能量仍由消费者拥有 |
 | 序列化几何、检查孔拓扑 | [几何与 Workbench](#几何与-workbench) |
 | 冻结工作台seed小配套、定义独立Laplace成员 | [共用工作台种子与独立场成员](#共用工作台种子与独立场成员) |
 | 缓存 PA family、导出 standalone 工作点 | [PA 缓存与工作点](#pa-缓存与工作点) |

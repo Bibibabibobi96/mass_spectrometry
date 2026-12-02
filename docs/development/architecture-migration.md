@@ -18,6 +18,11 @@
 真实离仓命令另有五个进程验证，原／现正常图及回执逐字一致，原覆盖缺陷可复现，现行及旧入口反例通过。
 证据见 `stage-rf-exit-diagnostic/{targeted.json,offcheckout-parity.json}`。RF 比较前置的实际科学和产物选择仍继续收口。
 
+GitHub Changed 46981165420 在文档阶段失败，两条原粒子源链接仍指向退役 SIMION 模块，Repository 作业跳过。
+旧入口日志保存在 `stage-rf-exit-diagnostic/remote-changed-failed.log`。两处说明改指拥有
+`project_direct_velocity` 的 `adapters.simion.particle_source_wire`。干净分支检出 `verify_documentation.ps1 -StructureOnly`
+针对这两页复验，323 份规范文档链接零错误。证据见 `stage-particle-source-links/structure.log`。纯文档，CLOC_DELTA=N/A。
+
 ### D4 RF 输运判定
 
 有限三维 COMSOL 和 SIMION 的现用 PowerShell 调用 `python -m msplatform.applications.rf_transport_evidence`。
