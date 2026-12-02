@@ -152,11 +152,16 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.backends.simion.tof_geometry",
                 "msplatform.backends.simion.tof_geometry.resolve_oatof_contract_documents"}:
             return None
+        if source_module == "msplatform.compute.oa_simion_inputs" and target in {
+                "msplatform.backends.simion.oatof_inputs",
+                "msplatform.backends.simion.oatof_inputs.render_static_input_package"}:
+            return None
         if source_module == "msplatform.workflows.tracing" and target in {
                 "msplatform.compute.api", "msplatform.compute.api.ReferenceTraceRequest",
                 "msplatform.compute.api.calculate"}:
             return None
-        if source_module in {"msplatform.workflows.oa_candidate.run_candidate",
+        if source_module in {"msplatform.workflows.oa_candidate.radial_compaction",
+                             "msplatform.workflows.oa_candidate.run_candidate",
                              "msplatform.workflows.oa_candidate.candidate_simion_stage",
                              "msplatform.workflows.oa_candidate.run_candidate_workflow"}:
             allowed = allowed | {"compute"}

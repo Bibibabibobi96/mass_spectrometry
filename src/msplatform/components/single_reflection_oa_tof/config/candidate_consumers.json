@@ -12,7 +12,7 @@
     },
     "simion": {
       "input": "candidate_resolved_geometry.json",
-      "entrypoint": "workflows/design_candidate/prepare_candidate_consumers.py",
+      "entrypoint": "msplatform.compute.oa_simion_inputs.prepare_simion_inputs",
       "binding": "generated self-contained Lua and Fly2; a future IOB layout template is an explicit non-Formal run input",
       "output": "candidate SIMION text package; IOB build remains blocked without a non-Formal template"
     },

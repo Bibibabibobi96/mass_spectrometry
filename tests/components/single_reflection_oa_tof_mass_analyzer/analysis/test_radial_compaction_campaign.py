@@ -229,7 +229,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "freeze_candidate_source_closure": {"side_effect": freeze},
                 "_prepare_execution_request": {"side_effect": request},
                 "_run_guarded_flight": {"side_effect": fly},
-                "prepare": {},
+                "prepare_simion_inputs": {},
                 "_build_case": {"side_effect": build},
                 "run_observed_process": {"side_effect": observe},
                 "plan_simion_case_dispatch": {"side_effect": dispatch},
@@ -1058,12 +1058,10 @@ def run(case_root, run_id, context, managed):
         mesh = self.config["fixed_contract"]["default_reflectron_mesh_mm"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(radial, "prepare") as prepare:
+            with patch.object(radial, "prepare_simion_inputs") as prepare:
                 prepared = radial._prepare_case(case, root, self.baseline, 17, mesh)
-            prepare.assert_called_once_with(
-                prepared["resolved_path"], prepared["case_root"] / "prepared",
-                particle_source_seed=17, science_root=radial.PROJECT_ROOT,
-            )
+            prepare.assert_called_once_with(radial.SimionInputsRequest(
+                load_json(prepared["resolved_path"]), prepared["case_root"] / "prepared", 17))
             contracts = prepared["baseline_path"].parent
             self.assertEqual({path.name for path in contracts.iterdir()}, {
                 "candidate_baseline.json", "candidate_resolved_geometry.json",
@@ -1073,7 +1071,7 @@ def run(case_root, run_id, context, managed):
             baseline_bytes = prepared["baseline_path"].read_bytes()
             resolved_bytes = prepared["resolved_path"].read_bytes()
             with patch.object(radial, "compile_design_overrides") as compiler, \
-                    patch.object(radial, "prepare") as prepare:
+                    patch.object(radial, "prepare_simion_inputs") as prepare:
                 with self.assertRaisesRegex(ValueError, "new run identity"):
                     radial._prepare_case(case, root, self.baseline, 17, mesh)
             compiler.assert_not_called()
@@ -1086,7 +1084,7 @@ def run(case_root, run_id, context, managed):
         mesh = self.config["fixed_contract"]["default_reflectron_mesh_mm"]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with patch.object(radial, "prepare"):
+            with patch.object(radial, "prepare_simion_inputs"):
                 prepared = radial._prepare_case(case, root, self.baseline, 17, mesh)
             (prepared["baseline_path"].parent / "candidate_solver_numerics.json").unlink()
             changed = {**case, "shared_shield_inner_radius_mm": 250.0}

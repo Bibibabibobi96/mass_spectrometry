@@ -19,3 +19,16 @@ def load_legacy_geometry():
     document = payload['compiled']
     document['downstream_specs'] = tuple(document['downstream_specs'])
     return payload['assembly'], payload['numerics'], CompiledSimionGeometry(**document)
+
+
+def load_legacy_oatof_resolved():
+    """Decode the exact recorded former composite design for historical comparisons."""
+    path = Path(__file__).resolve().parents[1] / 'fixtures/legacy_oatof_resolved.json'
+    fixture = json.loads(path.read_text(encoding='utf-8'))
+    if fixture['schema_version'] != 1 or fixture['role'] != 'frozen_legacy_oatof_resolved':
+        raise ValueError('unsupported frozen OA/TOF resolved fixture')
+    resolved = fixture['resolved']
+    raw = json.dumps(resolved, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    if hashlib.sha256(raw).hexdigest() != fixture['resolved_sha256']:
+        raise ValueError('frozen OA/TOF resolved identity differs')
+    return resolved

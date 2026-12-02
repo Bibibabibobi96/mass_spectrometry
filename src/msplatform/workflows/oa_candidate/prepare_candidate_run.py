@@ -494,11 +494,16 @@ def prepare_candidate_run(
     compiler_logs.mkdir(exist_ok=True)
     stdout, stderr = compiler_logs / "prepare_consumers.stdout.log", compiler_logs / "prepare_consumers.stderr.log"
     process, _ = run_observed_process([
-        source_closure["runtime"]["python_executable"], "-B", "-m",
-        "msplatform.workflows.oa_candidate.prepare_candidate_consumers",
-        "--contract", str(frozen["candidate_resolved_geometry.json"]), "--output-dir", str(prepared_dir),
-        "--particle-source-seed", str(particle_source_seed),
-        "--science-root", str(science_root),
+        source_closure["runtime"]["python_executable"], "-B", "-c",
+        "import sys,json;from pathlib import Path;"
+        "from msplatform.compute import oa_simion_inputs as operation;"
+        "from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage;"
+        "load=lambda p:json.loads(Path(p).read_text(encoding='utf-8'));"
+        "verify_routing_coverage(load(sys.argv[4]),load(sys.argv[5]));"
+        "operation.prepare_simion_inputs(operation.SimionInputsRequest(load(sys.argv[1]),Path(sys.argv[2]),int(sys.argv[3])));"
+        "print('SIMION_STATIC_INPUTS=READY SOURCE='+str(Path(operation.__file__).resolve()))",
+        str(frozen["candidate_resolved_geometry.json"]), str(prepared_dir), str(particle_source_seed),
+        str(paths.consumers), str(paths.catalog),
     ], cwd=frozen_code_root, stdout=stdout, stderr=stderr,
         environment_overrides={"PYTHONPATH": os.pathsep.join(python_import_roots(frozen_code_root))},
         warning_seconds=30)

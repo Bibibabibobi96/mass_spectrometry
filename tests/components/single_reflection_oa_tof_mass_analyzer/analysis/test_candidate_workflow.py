@@ -20,7 +20,7 @@ from msplatform.workflows.oa_candidate.run_candidate_workflow import start_candi
 from msplatform.execution.inputs import enumerate_python_sources
 from msplatform.storage import ArtifactStore
 from msplatform.workflows.oa_candidate.candidate_source_closure import RELATIVE_PATHS, freeze_candidate_source_closure, frozen_source_path, verify_candidate_source_closure, _execution_resource_source_ids
-from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare
+from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
 from msplatform.workflows.oa_candidate.prepare_candidate_run import _registered_candidate_template, prepare_candidate_run, validate_artifact_capacity, validate_workflow
 from msplatform.workflows.oa_candidate import run_candidate as candidate_entry
 from msplatform.workflows.oa_candidate import run_candidate_workflow as candidate_workflow
@@ -317,8 +317,8 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 
     def test_candidate_freeze_loads_installed_solidworks_and_rejects_drift(self):
         installed = (
-            "src/msplatform/exporters/solidworks/import_step_to_solidworks.py",
-            "src/msplatform/exporters/solidworks/installation.py",
+            "src/msplatform/adapters/solidworks/import_step_to_solidworks.py",
+            "src/msplatform/adapters/solidworks/installation.py",
         )
         retired = (
             "common/solidworks/import_step_to_solidworks.py",
@@ -336,7 +336,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             program = (
                 "import sys; from pathlib import Path; root = Path(sys.argv[1]); "
                 "sys.path.insert(0, str(root / 'src')); "
-                "from msplatform.exporters.solidworks import import_step_to_solidworks, installation; "
+                "from msplatform.adapters.solidworks import import_step_to_solidworks, installation; "
                 "assert Path(import_step_to_solidworks.__file__).resolve().is_relative_to(root); "
                 "assert Path(installation.__file__).resolve().is_relative_to(root); "
                 "print('FROZEN_SOLIDWORKS_IMPORT=PASS')"
@@ -764,15 +764,15 @@ print('FROZEN_ION_CONSUMER_PASS')
             root = Path(directory)
             closure = freeze_candidate_source_closure(root / "code", root / "artifacts", science_root=REPO_ROOT)
             source_ids = {item["source_id"] for item in closure["sources"]}
-            self.assertIn("src/msplatform/exporters/solidworks/import_step_to_solidworks.py", source_ids)
-            self.assertIn("src/msplatform/exporters/solidworks/installation.py", source_ids)
+            self.assertIn("src/msplatform/adapters/solidworks/import_step_to_solidworks.py", source_ids)
+            self.assertIn("src/msplatform/adapters/solidworks/installation.py", source_ids)
             self.assertNotIn("common/solidworks/import_step_to_solidworks.py", source_ids)
             self.assertNotIn("common/solidworks/installation.py", source_ids)
             code_root = Path(closure["code_root"])
             probe = (
                 "import importlib,json,sys;"
                 f"sys.path.insert(0,{str(code_root / 'src')!r});"
-                "module=importlib.import_module('msplatform.exporters.solidworks.import_step_to_solidworks');"
+                "module=importlib.import_module('msplatform.adapters.solidworks.import_step_to_solidworks');"
                 f"assert __import__('pathlib').Path(module.__file__).resolve().is_relative_to({str(code_root)!r});"
                 "print(json.dumps({'module':module.__file__}))"
             )
@@ -782,7 +782,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             loaded = Path(json.loads(result.stdout)["module"]).resolve()
-            self.assertEqual(loaded, code_root / "src/msplatform/exporters/solidworks/import_step_to_solidworks.py")
+            self.assertEqual(loaded, code_root / "src/msplatform/adapters/solidworks/import_step_to_solidworks.py")
 
     def test_source_closure_rejects_invalid_extras_before_copy(self):
         for extra in (
@@ -960,7 +960,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             artifact_root = root_path / "artifacts" / "projects" / "single_reflection_oa_tof_mass_analyzer"
             run_id = "20260720_120000__build__cross__design-candidate__zero-change"
             with mock.patch(
-                "msplatform.workflows.oa_candidate.prepare_candidate_consumers.prepare",
+                "msplatform.compute.oa_simion_inputs.prepare_simion_inputs",
                 side_effect=AssertionError("live compiler must not execute"),
             ):
                 plan = prepare_candidate_run(
@@ -970,7 +970,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             run_root = Path(plan["run_root"])
             planning_root = Path(plan["planning_root"])
             code_root = Path(plan["execution_source_closure"]["code_root"])
-            compiler = code_root / "src/msplatform/workflows/oa_candidate/prepare_candidate_consumers.py"
+            compiler = code_root / "src/msplatform/compute/oa_simion_inputs.py"
             compiler_log = planning_root / "logs/prepare_consumers.stdout.log"
             self.assertIn(f"SOURCE={compiler}", compiler_log.read_text(encoding="utf-8"))
             frozen_resolved = json.loads((planning_root / "inputs/candidate_resolved_geometry.json").read_text())
@@ -1096,11 +1096,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                     root_path / "artifacts" / "projects" / "single_reflection_oa_tof_mass_analyzer",
                  science_root=REPO_ROOT)
             with self.assertRaisesRegex(ValueError, "explicit particle source seed"):
-                prepare(
-                    PROJECT_ROOT / "config" / "resolved_geometry.json",
-                    root_path / "prepared",
-                    science_root=REPO_ROOT,
-                )
+                prepare_simion_inputs(SimionInputsRequest(
+                    load_json(PROJECT_ROOT / "config/resolved_geometry.json"), root_path / "prepared", None))
 
 
     def test_candidate_comsol_adapter_uses_contract_and_run_config_authorities(self):

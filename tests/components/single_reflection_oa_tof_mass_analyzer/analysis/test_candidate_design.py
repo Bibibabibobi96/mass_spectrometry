@@ -10,12 +10,13 @@ import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
-from msplatform import components, examples
+from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof_resolved
 from msplatform.components.single_reflection_oa_tof.design_compilation import EnvelopeReviewRequired
 from msplatform.components.single_reflection_oa_tof.split_projection import project_split_component_requests
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.workflows.oa_candidate.run_candidate import write_candidate as _write_candidate
-from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare as _prepare, verify_routing_coverage
+from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
+from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
     CandidateFixtures,
@@ -24,7 +25,6 @@ from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_suppo
 )
 
 write_candidate = partial(_write_candidate, science_root=REPO_ROOT)
-prepare = partial(_prepare, science_root=REPO_ROOT)
 
 
 class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
@@ -50,10 +50,9 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
     def test_candidate_rejects_missing_or_different_example_opening_source(self):
         with tempfile.TemporaryDirectory() as directory:
             candidate = load_json(self.candidate_run_inputs(Path(directory))[1])
-        example = examples.load_example("rf_oatof_functional_v1")
-        example_resolved = components.resolve_component(
-            example.component_requests["oatof"]
-        ).resolved_design
+        # Frozen plan5 geometry is a deliberately different historical input,
+        # never a current composite author or executable provider.
+        example_resolved = load_legacy_oatof_resolved()
         before = copy.deepcopy(candidate)
         self.assertNotEqual(candidate["geometry_mm"], example_resolved["geometry_mm"])
         with self.assertRaisesRegex(ValueError, "explicit mechanical side opening"):
@@ -252,11 +251,8 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
     def test_candidate_generates_nonformal_simion_text_from_frozen_contract(self):
         with tempfile.TemporaryDirectory() as root:
             output = Path(root) / "prepared"
-            generated = prepare(
-                PROJECT_ROOT / "config" / "resolved_geometry.json",
-                output,
-                particle_source_seed=20260713,
-            )
+            generated = prepare_simion_inputs(SimionInputsRequest(
+                load_json(PROJECT_ROOT / "config/resolved_geometry.json"), output, 20260713))
             resolved = (output / "simion" / "oatof_resolved.lua").read_text(encoding="utf-8")
             fly2 = (output / "simion" / "oatof_ideal_grounded.fly2").read_text(encoding="utf-8")
             frozen = json.loads(
@@ -278,17 +274,14 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             candidate["geometry_mm"]["accelerator_ring_width"] = 6.0
             contract_path = root_path / "candidate_resolved_geometry.json"
             contract_path.write_text(json.dumps(candidate), encoding="utf-8")
-            generated = prepare(
-                contract_path,
-                root_path / "prepared",
-                particle_source_seed=20260713,
-            )
+            generated = prepare_simion_inputs(SimionInputsRequest(
+                load_json(contract_path), root_path / "prepared", 20260713))
             program = generated["program"]
             self.assertIn("adjustable accelerator_ring_width_mm=6.0", program.read_text(encoding="utf-8"))
 
 
     def test_solidworks_step_import_binds_clean_part_template_temporarily(self):
-        source = (REPO_ROOT / "src/msplatform/exporters/solidworks" / "import_step_to_solidworks.py").read_text(
+        source = (REPO_ROOT / "src/msplatform/adapters/solidworks" / "import_step_to_solidworks.py").read_text(
             encoding="utf-8"
         )
         self.assertIn("CLEAN_PART_TEMPLATE", source)
@@ -300,10 +293,10 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 
 
     def test_solidworks_bridge_uses_module_context_for_frozen_code_root(self):
-        bridge = REPO_ROOT / "src/msplatform/exporters/solidworks/resources/import_step_to_solidworks.m"
+        bridge = REPO_ROOT / "src/msplatform/adapters/solidworks/resources/import_step_to_solidworks.m"
         source = bridge.read_text(encoding="utf-8")
         self.assertIn("moduleRoot = resolve_source_root()", source)
-        self.assertIn("fullfile(sourceRoot, 'msplatform', 'exporters', 'solidworks')", source)
+        self.assertIn("fullfile(sourceRoot, 'msplatform', 'adapters', 'solidworks')", source)
         self.assertNotIn("resolve_code_root", source)
         self.assertNotIn(".venv", source)
         self.assertIn("OATOF_CANDIDATE_PYTHON_EXECUTABLE", source)
@@ -315,10 +308,10 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root:
             code_root = Path(root) / "frozen_code"
-            solidworks = code_root / "src/msplatform/exporters/solidworks"
+            solidworks = code_root / "src/msplatform/adapters/solidworks"
             solidworks.mkdir(parents=True)
             for name in ("__init__.py", "import_step_to_solidworks.py", "installation.py"):
-                shutil.copy2(REPO_ROOT / "src/msplatform/exporters/solidworks" / name, solidworks / name)
+                shutil.copy2(REPO_ROOT / "src/msplatform/adapters/solidworks" / name, solidworks / name)
             for package in ("msplatform", "msplatform/exporters"):
                 target = code_root / "src" / package / "__init__.py"
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -336,7 +329,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             loader = (
                 "import runpy,sys;sys.path.insert(0,"
                 + json.dumps(str(code_root / "src"))
-                + ");runpy.run_module('msplatform.exporters.solidworks.import_step_to_solidworks',run_name='__main__')"
+                + ");runpy.run_module('msplatform.adapters.solidworks.import_step_to_solidworks',run_name='__main__')"
             )
             result = subprocess.run(
                 [sys.executable, "-I", "-B", "-c", loader, "--help"],
@@ -355,7 +348,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             self.assertFalse(any(code_root.rglob("*.pyc")))
 
             interference = Path(root) / "external_same_name"
-            foreign = interference / "msplatform/exporters/solidworks"
+            foreign = interference / "msplatform/adapters/solidworks"
             foreign.mkdir(parents=True)
             (foreign / "import_step_to_solidworks.py").write_text("raise RuntimeError('foreign module selected')", encoding="utf-8")
             environment["PYTHONPATH"] = os.pathsep.join((str(code_root / "src"), str(interference)))
@@ -363,7 +356,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             program = (
                 "import sys; from pathlib import Path; "
                 "sys.path.insert(0, sys.argv[2]); "
-                "from msplatform.exporters.solidworks import import_step_to_solidworks as bridge; "
+                "from msplatform.adapters.solidworks import import_step_to_solidworks as bridge; "
                 "expected = Path(sys.argv[1]).resolve(); "
                 "actual = Path(bridge.__file__).resolve(); "
                 "assert actual == expected, (actual, expected); "
@@ -500,8 +493,8 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 with patch("msplatform.compute.oa_design.compile_design_overrides",
                            side_effect=AssertionError("consumer must reuse resolved design")):
                     with self.assertRaisesRegex(ValueError, "explicit particle source seed"):
-                        prepare(resolved_path, root / "rejected")
-                    outputs = prepare(resolved_path, root / "ready", particle_source_seed=73)
+                        prepare_simion_inputs(SimionInputsRequest(load_json(resolved_path), root / "rejected", None))
+                    outputs = prepare_simion_inputs(SimionInputsRequest(load_json(resolved_path), root / "ready", 73))
                     self.assertTrue(all(path.is_file() for path in outputs.values()))
                 self.assertEqual(resolved_path.read_bytes(), before)
                 self.assertFalse((root / "rejected").exists())

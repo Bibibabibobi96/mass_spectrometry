@@ -16,6 +16,11 @@ SIMION 完成检查共用 `compute.oa_acceptance` 的证据读取。结构检查
 源身份验证与未知损失仍保持。SIMION 阶段复用绑定新验证代码；COMSOL/CAD 阶段身份不变。
 定向10项通过，含惰性整合发布和冻结源防篡改。适用范围是本功能检查。
 
+原 `prepare_candidate_consumers.py` 及 CLI 已退役。Candidate 冻结子进程与径向研究使用
+`compute.oa_simion_inputs` 的显式设计和 seed。渲染由 SIMION adapter 执行，组件保有路由覆盖
+校验。两种设计的 Lua/Fly2 wire 逐字节一致。31 项定向软件通过，输出仅是原生输入准备。
+Candidate 的 MPH→SolidWorks 现有交付检查仍有不同合同，继续单独维护至实际替代。
+
 2026-12-02：公共 e/u 常量修正后的 solver-free 回归已重新建立当前参考：活动三区 funnel v2 仅通过
 `render_campaign_authorities` 刷新源码身份，科学作者字段不变；Arm8 中心到达时间参考为
 31.17087043066573 us，原 1e-9 us 容差不变。理想接受度的固定源/几何测试根用公共 u 重解，

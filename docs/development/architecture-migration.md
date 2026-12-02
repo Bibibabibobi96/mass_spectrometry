@@ -87,6 +87,8 @@ OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 ra
 
 定向命令 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_reference_workflow tests.contracts.test_reference_species tests.contracts.test_public_recipe_entry` 14 项通过（12.214 s），含可独立求解的轨道、作者字节、直接输入冻结后改外部对象、缓存重用和三类粒子。OA Candidate 设计与接受度两测试模块 28 项通过（4.254 s）；原定向接受度 10 项通过，含冻结源篡改及惰性整合发布（其中两项 89.283 s），部分方法与 28 项重复。普通双发行、真实 native 和全部 D3 工作未完成。
 
+OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、seed 和输出目录。旧 `prepare_candidate_consumers.py` 与 CLI 删除；原有冻结子进程、radial 及机器路由改用同一 app，SIMION adapter 渲染 wire，组件负责覆盖约束。31 个定向测试通过，覆盖不同设计逐字节相同的 Lua/Fly2、冻结源及 seed、拒绝无效输入和旧入口缺席。MPH→SolidWorks 的既有交付合同仍单独验证。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

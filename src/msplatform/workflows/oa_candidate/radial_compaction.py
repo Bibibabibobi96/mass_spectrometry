@@ -56,7 +56,8 @@ from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract
 from msplatform.backends.simion.simion_component_pa_plan import COMPONENTS, compile_component_pa_plan, sum_component_commitments
 from msplatform.workflows.oa_tof_design.sync_geometry_contract import package_repository_view
 from msplatform.workflows.oa_tof_design import radial_analysis as analysis
-from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare
+from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
+from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
 )
@@ -583,7 +584,9 @@ def _prepare_case(
     _write_json(numerics_path, numerics)
     resolved_path.write_text(serialized(resolved), encoding="utf-8")
     prepared = case_root / "prepared"
-    prepare(resolved_path, prepared, particle_source_seed=seed, science_root=PROJECT_ROOT)
+    verify_routing_coverage(load_json(PROJECT_ROOT / "config/candidate_consumers.json"),
+                            load_json(PROJECT_ROOT / "config/design_variables.json"))
+    prepare_simion_inputs(SimionInputsRequest(resolved, prepared, seed))
     return {
         **case,
         "case_root": case_root,
