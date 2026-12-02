@@ -496,10 +496,28 @@ def _add_rf_analysis_parsers(commands):
     integration.set_defaults(handler=_run_rf_interface_assessment)
 
 
+def _run_oa_truncation(args) -> int:
+    from msplatform.applications.oa_truncation import analyze_truncation
+
+    geometry = {"geometry_path": args.geometry} if args.geometry is not None else {}
+    result = analyze_truncation(args.left, args.right, args.settings, args.output,
+                                args.left_label, args.right_label, args.mass, **geometry)
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
+    truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
+    for field in ("left", "right", "settings", "output"):
+        truncation.add_argument("--" + field, type=Path, required=True)
+    truncation.add_argument("--geometry", type=Path)
+    truncation.add_argument("--left-label", default="COMSOL")
+    truncation.add_argument("--right-label", default="SIMION")
+    truncation.add_argument("--mass", type=float, default=524.0)
+    truncation.set_defaults(handler=_run_oa_truncation)
     _add_rf_analysis_parsers(commands)
     events = commands.add_parser("mr-recorded-event-report", help="analyze one recorded MR SIMION flight")
     events.add_argument("--log", type=Path, required=True)

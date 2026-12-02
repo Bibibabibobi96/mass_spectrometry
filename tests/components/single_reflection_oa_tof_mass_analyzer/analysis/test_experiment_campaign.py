@@ -546,7 +546,7 @@ class ExperimentCampaignTests(unittest.TestCase):
                 validate_campaign(campaign_path)
 
     def test_mass_spectrum_points_remain_one_joint_condition(self):
-        mode = load_json(PROJECT_ROOT / "config" / "modes" / "mass_spectrum.json")
+        mode = load_json(REPO_ROOT / "docs/history/projects/single_reflection_oa_tof_mass_analyzer/frozen_inputs/mass_spectrum.json")
         profiles = load_json(PROJECT_ROOT / "config" / "execution_profiles.json")["profiles"]
         self.assertEqual(len(mode["species"]), 5)
         self.assertTrue(mode["particle_source"]["paired_initial_conditions_across_species"])

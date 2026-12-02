@@ -43,3 +43,5 @@
 - [oa-TOF SIMION 验证与进展记录](SIMION_VALIDATION.md)
 - [oa-TOF 已被取代的验证结果](SUPERSEDED_RESULTS.md)
 - [oaTOF 旧身份产物迁移与减容审计（2026-08-01）](20260801__oatof-legacy-artifact-migration-audit.md)
+
+- [宽质量谱及截断的原作者控制文件](frozen_inputs/mass_spectrum.json)

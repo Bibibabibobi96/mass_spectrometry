@@ -146,7 +146,9 @@ input bytes are unchanged; root workflow/controller closure remains separate P4 
 - `compare_particle_trajectories.py`：代表粒子轨迹和关键面到达时间。
 - `analyze_longitudinal_closure.py`：纵向场与逐粒子TOF差解释。
 - `analyze_accelerator_transverse_field_uniformity.py`：轴心/偏轴场均匀性诊断。
-- `truncation_diagnostics.py`：能量窗、检测半径和源宽截断。
+- `msplatform oa-truncation --left <comsol.csv> --right <simion.csv> --settings <truncation_settings.json> --output <directory>` 比较能量窗、检测半径和源宽截断。
+  [原截断阈值](../config/truncation_settings.json)可直接使用。可选 `--geometry <resolved.json>`，省略时使用安装包的解析几何。
+  汇总记录四份输入及唯一指标 CSV 的 SHA，图从同一组指标生成。
 
 <details>
 <summary>Paper 1 专用源模型、候选与阶段分析接口</summary>

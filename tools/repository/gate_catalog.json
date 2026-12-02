@@ -1070,6 +1070,16 @@
           {
             "matches": [
               {
+                "regex": "^src/msplatform/(?:(?:analysis|applications)/oa_truncation\\.py|components/single_reflection_oa_tof/config/truncation_settings\\.json)$",
+                "reason": "oa_truncation_consumer_changed"
+              }
+            ],
+            "modules": ["tests/contracts/test_truncation_diagnostics.py"],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths|mass_spectrum))|compute/mass_spectrum|visualization/(?:__init__|mass_spectrum)|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
                 "reason": "historical_mass_pipeline_changed"
               },

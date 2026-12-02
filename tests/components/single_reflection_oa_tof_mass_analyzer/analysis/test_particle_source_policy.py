@@ -19,8 +19,8 @@ from msplatform.workflows.oa_tof_design.particle_source import validate_particle
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
-MODE = PROJECT_ROOT / "config" / "modes" / "mass_spectrum.json"
 REPO_ROOT = Path(__file__).resolve().parents[4]
+MODE = REPO_ROOT / "docs/history/projects/single_reflection_oa_tof_mass_analyzer/frozen_inputs/mass_spectrum.json"
 
 
 class ParticleSourcePolicyTests(unittest.TestCase):

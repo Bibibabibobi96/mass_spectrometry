@@ -9,6 +9,15 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 OA 已记录探测结果的截断诊断
+
+`msplatform oa-truncation` 用显式两表、解析几何及当前截断设置走原阈值与峰形算法。
+旧执行模块删除。原混合质量谱作者文件按原字节移入历史，当前只读取专用截断设置。
+诊断表只写 `truncation_metrics.csv`，schema 2 的汇总记录实际输入身份及表的字节和 SHA。
+隔离阶段检出 7 个方法通过（2.120 s）。首次测试导入因历史夹具路径常量声明顺序失败，更正后复验。
+离仓三次真实 CLI 调用验证 N30 的八条指标、源硬链接保护及退役模块不可启动。Ruff 和单文件 Changed 计划通过。
+见仓库外 `stage-oa-truncation/`。计划未执行其它门禁，无商业求解。
+
 ### D4 RF 相位诊断与接口评估
 
 `msplatform rf-phase-diagnostics` 使用显式两轨迹、诊断设计和接口记录，保留原统计、图和观测范围。

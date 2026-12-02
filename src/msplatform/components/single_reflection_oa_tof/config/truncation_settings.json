@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "role": "oa_tof_truncation_settings",
+  "truncation_diagnostic": {
+    "bootstrap_resamples": 200,
+    "bootstrap_seed": 20260718,
+    "energy_windows_ev": [[null, null], [4.0, 6.0], [4.2, 5.8]],
+    "active_radius_limits_mm": [40.0, 15.0, 10.0, 7.5, 5.0],
+    "source_z_widths_mm": [1.0, 0.8, 0.6, 0.4]
+  }
+}

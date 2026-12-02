@@ -13,6 +13,8 @@ import pandas as pd
 
 
 ANALYSIS_DIR = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof" / "analysis"
+RECORDED_MASS_MODE = Path(__file__).resolve().parents[4] / (
+    "docs/history/projects/single_reflection_oa_tof_mass_analyzer/frozen_inputs/mass_spectrum.json")
 
 
 from msplatform.analysis.peak_metrics import (
@@ -32,10 +34,8 @@ from msplatform.results.historical_mass_spectrum import (
 )
 from msplatform.analysis.spectra.calibration import fit_calibration
 from msplatform.compute.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
-from msplatform.workflows.oa_tof_design.truncation_diagnostics import (
-    _common_intersection_masks,
-    _paired_frames,
-)
+from msplatform.analysis.oa_truncation import _common_intersection_masks
+from msplatform.applications.oa_truncation import _paired_frames
 
 
 def _normalized_simion_rows(path):
@@ -389,7 +389,7 @@ class ParticleImportTest(unittest.TestCase):
 class SourceMappingAndBootstrapTest(unittest.TestCase):
     @staticmethod
     def _mass_spectrum_inputs(root: Path, particle_count: int = 100) -> tuple[Path, Path, Path]:
-        mode = json.loads((ANALYSIS_DIR.parent / "config/modes/mass_spectrum.json").read_text(encoding="utf-8"))
+        mode = json.loads(RECORDED_MASS_MODE.read_text(encoding="utf-8"))
         for item in mode["species"]:
             item["particle_count"] = particle_count
         mode_path = root / "mode.json"
@@ -512,7 +512,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 self.assertFalse((root / "output").exists())
 
     def test_mass_mode_rejects_fractional_charge_before_conversion(self) -> None:
-        mode_path = ANALYSIS_DIR.parent / "config" / "modes" / "mass_spectrum.json"
+        mode_path = RECORDED_MASS_MODE
         mode = json.loads(mode_path.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "mode.json"
