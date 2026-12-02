@@ -1,12 +1,10 @@
 """Compare installed RF event/ION11 owners with an actual old software capture."""
 from __future__ import annotations
 
-import base64
 import csv
 import errno
 import hashlib
 import json
-import shutil
 from pathlib import Path
 import subprocess
 import sys

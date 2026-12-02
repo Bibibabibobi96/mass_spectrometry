@@ -11,6 +11,11 @@
 
 ### D2 RF 粒子源的应用准入和技术转换
 
+GitHub Changed 46987544159 保留为 FAIL，Repository 跳过。Ruff 报事件见证的两个未使用导入；已启动的安装夹具在 OA 组件整个文件 SHA 处失败。
+旧预期与阶段代码所选几何 profile 均为同一 448 字节规范对象，SHA `08ea7dd4e8bbf84755eb2ce32be2e462f3dc469b695b1286eca595107b5024a4`；整文件变化来自其它运行依赖路径。
+修复移除未用导入，安装见证固定实际几何 profile，并单独验证本次读取的原文件 FileRecord。独立离仓夹具、两实际软件方法（0.900 s）和 Ruff 通过。
+原日志和四个原文件／物理 profile 对照见 `stage-rf-cross-solver/`。此次只复验原失败边界，未重跑完整双发行或 Repository。
+
 有限三维、接口和质量过滤的实际 SIMION 参数切换到 `applications.rf_simion_source`。纯组件负责数据准入与数值域，技术适配器消费显式数值和源行，
 以原 FLY2/Lua 形式输出。两套旧可执行模块删除。普通离仓隔离源码 12 次子进程确认原新 canonical N100、ION11 N100、21–40 批次逐字相同，
 两旧入口和四种源／输出别名拒绝，原输入不变，零原生求解。两个现行准备路径保持完整批次续跑，旧 generation 名称和旧配置只读。

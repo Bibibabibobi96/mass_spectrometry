@@ -7645,15 +7645,21 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def mr_public_provider_probe_fixture(self) -> dict:
         from msplatform.components.multi_reflection_tof.candidate_contract import load_contract
+        from msplatform.io.file_identity import canonical_json_sha256
         from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
         mrp_contract_path = REPO_ROOT / 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json'
         mrp_oa_path = REPO_ROOT / 'src/msplatform/components/orthogonal_accelerator/component_contract.json'
         mrp_contract_bytes, mrp_oa_bytes = mrp_contract_path.read_bytes(), mrp_oa_path.read_bytes()
         assert hashlib.sha256(mrp_contract_bytes).hexdigest() == '4190b275888d31c875e40295b94fb7dd0de049cd1dd68ff1d87d1040b4569e48'
-        assert hashlib.sha256(mrp_oa_bytes).hexdigest() == '895a07007308ee104e60be0175e4d5a7d900519c8adb1e8cac3ec03662baa2bd'
         mrp_contract = load_contract(mrp_contract_path)
         mrp_authority = geometry_authority(mrp_contract)
         assert mrp_authority['geometry_profile_id'] == 'closed_two_zone_compact_mr_axial_r3_gap1_4mm'
+        # Pin the physical profile used by this witness. The same source also
+        # declares independent runtime files whose paths can change.
+        assert canonical_json_sha256(mrp_authority['geometry_profile']).lower() == (
+            '08ea7dd4e8bbf84755eb2ce32be2e462f3dc469b695b1286eca595107b5024a4')
+        assert mrp_authority['source_refs'] == [dict(path=str(mrp_oa_path), bytes=len(mrp_oa_bytes),
+                                                   sha256=hashlib.sha256(mrp_oa_bytes).hexdigest())]
         assert mrp_contract_path.read_bytes() == mrp_contract_bytes and mrp_oa_path.read_bytes() == mrp_oa_bytes
         return dict(provider_id='multi_reflection_tof', geometry_profile_id=mrp_authority['geometry_profile_id'],
                     design=dict(contract=mrp_contract, accelerator_requirements=mrp_authority['accelerator_requirements'],
