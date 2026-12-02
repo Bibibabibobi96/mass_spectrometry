@@ -36,7 +36,7 @@ from msplatform.results.historical_mass_spectrum import (
     load_mode, read_mass_spectrum_inputs,
 )
 from msplatform.analysis.spectra.calibration import fit_calibration
-from msplatform.analysis.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
+from msplatform.compute.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
 from msplatform.workflows.oa_tof_design.truncation_diagnostics import (
     _common_intersection_masks,
     _paired_frames,
@@ -671,7 +671,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
                 frame.to_csv(simion, index=False)
                 result = subprocess.run([
                     sys.executable, "-B", "-c",
-                    "import sys;from pathlib import Path;from msplatform.analysis.mass_spectrum import analyze_mass_spectrum;from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs;p=list(map(Path,sys.argv[1:]));analyze_mass_spectrum(**read_mass_spectrum_inputs(p[0],p[1],p[2],p[4]),output_dir=p[3],python_version='test')",
+                    "import sys;from pathlib import Path;from msplatform.compute.mass_spectrum import analyze_mass_spectrum;from msplatform.results.historical_mass_spectrum import read_mass_spectrum_inputs;p=list(map(Path,sys.argv[1:]));analyze_mass_spectrum(**read_mass_spectrum_inputs(p[0],p[1],p[2],p[4]),output_dir=p[3],python_version='test')",
                     str(mode), str(comsol), str(simion), str(root / "output"),
                     str(ANALYSIS_DIR.parent / "config/resolved_geometry.json"),
                 ], cwd=ANALYSIS_DIR.parents[2], capture_output=True, text=True, timeout=60)

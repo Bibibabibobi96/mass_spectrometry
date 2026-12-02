@@ -15,7 +15,7 @@
 - `tests.contracts.test_ip_mr_model` 通过 8 项（11.802 s）。公共场绑定负例已提供合法 `continuous_assembly`，因此到达所需的缺场检查。另验证旧 `state_relaunch` 和 `HandoffResult` 均在缺场之前被拒绝。
 - 主 Agent 使用 `.venv/Scripts/python.exe -m unittest -v` 联跑边界组和 `tests.contracts.test_generic_dynamic_model` 时，边界 16 项、动态场 2 项通过（合并 13.539 s），另 1 项因命令误写能力测试类名产生 loader 错误。更正后 `tests.contracts.test_platform_capabilities.ComponentCapabilityViewTests.test_reference_field_tracer_particle_combination_uses_real_preflight` 通过（0.219 s）。动态场用本机 `SIMION_LUA_EXE=C:/Program Files/SIMION-2020/lua.exe`，仅验证 plain Lua 与软件合同。
 
-OA 科学辅助配置与门禁选测仍按交接失败逐项核对。其余五个先前缺 Lua 的通用追踪方法已用独立 host SQLite 串行重跑，结果待收。C-F03 composite、C-F01 OA 旧主干、C-F06 IP functional、C-F07 分体 STEP 等仍需按 D2–D4 的实际消费者闭合。
+五个交接时缺 Lua 的采样追踪、重命名/排序、连接消费、neutral 场和多 IP schedule 方法，配置本机 Lua 与独立 host SQLite 后串行通过（792.088 s）。原始命令、方法名与 stdout 见外部 `agent3-tracing-targeted.log`，仅为受管惰性过程与 plain Lua，不授真实求解器资格。
 
 D0 唯一机器附件为 [architecture-migration-d0-inventory.json](architecture-migration-d0-inventory.json)，由 `tools/repository/build_architecture_inventory.py` 从当前受管及非忽略的新源码、AST 导入、执行 profile 和实际 setuptools package-data 展开生成。普通项使用经审查的领域/依赖规则分派，D0 种子另做调用链语义复核；每项含真实路径、职责、消费者、科学/运行/数据 owner、目标、处置、例外和验证。D0 不把文件枚举或静态导入检查冒充全部科学语义已验证。
 
@@ -98,6 +98,8 @@ OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、
 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_historical_mass_analysis` 6 项通过（123.801 s），包括真实受管子进程、独立 observer、冻结源拒绝及 Store 重读。
 
 共享谱算法归 `analysis/spectra`，affine sqrt(m/z) 与名义峰相对质量映射保留各自定义。直接插值 FWHM、Gaussian proxy 与 histogram bin-span 各有显式含义；Gaussian 因子归同一实现。native detector 直接使用共享名义峰算法。定向 69 项通过，覆盖共同峰/宽度、native 软件、RF、OA 标定和数值 oracle。全域依赖扫描还发现谱应用对结果 writer 的反向依赖，仍需拆开科学内核、图形与发布。
+
+随后删除混装的 `analysis/mass_spectrum.py`。`analysis.spectra.mass_spectrum` 只计算内存表、拟合、统计和图用质心，`compute.mass_spectrum` 接线记录选择、规范写入，`visualization.mass_spectrum` 只消费计算结果。原历史 worker 绑定新源码并调用同一应用。13 个唯一测试、16 次定向执行通过，冻结 witness 的统计、峰形、标定精确相同。受管 Python 子进程和 Store 重读通过（124.133 s，实测 solver 调用为 0）；其后仅抽取图用质心，复验两个纯内核及真实 writer，主 Agent 重放安装探针的源码对账片段（7.353 s），两张图的 SHA 也与旧 witness 相同。最终安装待测。
 
 ### D4 IP functional 的截面与生命周期产品（C-F06 部分）
 

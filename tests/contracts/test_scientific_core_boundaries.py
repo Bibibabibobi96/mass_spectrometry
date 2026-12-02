@@ -47,7 +47,8 @@ DOMAIN_IMPORTS = {
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {"applications", "execution", "results"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "exporters", "applications"},
-    "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing"},
+    "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing", "visualization"},
+    "visualization": {"visualization"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
 PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.SourceFileLoader",
@@ -143,6 +144,9 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_module == "msplatform.execution.historical_mass_spectrum_worker" and target in {
+                "msplatform.compute.mass_spectrum", "msplatform.compute.mass_spectrum.analyze_mass_spectrum"}:
+            return None
         # Reference result inspection remains shared with the native entry.
         if source_module == "msplatform.compute.reference_trace" and target in {
                 "msplatform.workflows.tracing", "msplatform.workflows.tracing.inspect_results"}:
@@ -392,6 +396,8 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
             ("msplatform.components.orthogonal_accelerator.ideal_field", "from msplatform.tracing import preflight"),
             ("msplatform.tracing", "from msplatform.compute.api import calculate"),
+            ("msplatform.analysis.spectra.mass_spectrum", "from msplatform.results.mass_spectrum import write_mass_spectrum_tables"),
+            ("msplatform.visualization.mass_spectrum", "from msplatform.storage import ArtifactStore"),
             ("msplatform.recipes.reference", "from msplatform.compute import reference_trace"),
             ("msplatform.results.particle_data", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),

@@ -221,6 +221,10 @@
         {
           "exact": "tests/analysis/test_peak_metrics.py",
           "reason": "shared_peak_metrics_tests_changed"
+        },
+        {
+          "regex": "^(?:src/msplatform/analysis/spectra/mass_spectrum|tests/analysis/test_mass_spectrum)\\.py$",
+          "reason": "pure_mass_spectrum_analysis_changed"
         }
       ],
       "command": {
@@ -228,7 +232,8 @@
         "arguments": [
           "-m",
           "unittest",
-          "tests.analysis.test_peak_metrics"
+          "tests.analysis.test_peak_metrics",
+          "tests.analysis.test_mass_spectrum"
         ]
       },
       "execution_batch": "analysis",
@@ -1042,7 +1047,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths))|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths|mass_spectrum))|compute/mass_spectrum|visualization/(?:__init__|mass_spectrum)|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
                 "reason": "historical_mass_pipeline_changed"
               },
               {
@@ -5045,6 +5050,10 @@
         {
           "prefix": "src/msplatform/analysis/spectra/",
           "reason": "installed_mass_spectrum_algorithms_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:compute/mass_spectrum|visualization/mass_spectrum)\\.py$",
+          "reason": "installed_mass_spectrum_application_changed"
         },
         {
           "exact": "src/msplatform/results/single_reflection_particle_table.py",

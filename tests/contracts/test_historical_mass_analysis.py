@@ -80,8 +80,12 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
         import hashlib
         from msplatform.execution.historical_mass_spectrum_worker import _verify_required_sources
         required = ('msplatform/execution/historical_mass_spectrum_worker.py',
-            'msplatform/results/historical_mass_spectrum.py', 'msplatform/analysis/mass_spectrum.py',
+            'msplatform/results/historical_mass_spectrum.py', 'msplatform/compute/mass_spectrum.py',
             'msplatform/results/mass_spectrum.py',
+        'msplatform/compute/__init__.py',
+        'msplatform/analysis/spectra/mass_spectrum.py',
+        'msplatform/visualization/__init__.py',
+        'msplatform/visualization/mass_spectrum.py',
         'msplatform/analysis/spectra/__init__.py',
         'msplatform/analysis/spectra/calibration.py',
         'msplatform/analysis/spectra/widths.py',

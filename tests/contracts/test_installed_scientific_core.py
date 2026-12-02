@@ -1013,14 +1013,15 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     import io as tms_io
     import platform as tms_platform
     import pandas as tms_pd
-    from msplatform.analysis import mass_spectrum as tms_fit
+    from msplatform.compute import mass_spectrum as tms_fit
     from msplatform.analysis.spectra.calibration import fit_calibration as tms_calibrate
     from msplatform.results import historical_mass_spectrum as tms_owner
     from msplatform.results import mass_spectrum as tms_products
     from msplatform.results import single_reflection_particle_table as tms_reader
     tms_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-    tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.analysis.mass_spectrum')
+    tms_names = ('msplatform.results.historical_mass_spectrum', 'msplatform.results.single_reflection_particle_table', 'msplatform.compute.mass_spectrum')
     assert importlib.util.find_spec('msplatform.workflows.single_reflection_mass_spectrum') is None
+    assert importlib.util.find_spec('msplatform.analysis.mass_spectrum') is None
     tms_modules = (tms_owner, tms_reader, tms_fit)
     tms_files = tuple(pathlib.Path(module.__file__).resolve() for module in tms_modules)
     for name, path in zip(tms_names, tms_files, strict=True):

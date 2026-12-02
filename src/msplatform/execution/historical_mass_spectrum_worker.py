@@ -9,7 +9,7 @@ import sys
 
 from msplatform.execution.context import python_runtime_version
 from msplatform.results.historical_mass_spectrum import OUTPUT_NAMES, read_mass_spectrum_inputs
-from msplatform.analysis.mass_spectrum import analyze_mass_spectrum
+from msplatform.compute.mass_spectrum import analyze_mass_spectrum
 
 
 def _verify_required_sources(root: Path, selection: dict) -> None:
@@ -17,8 +17,12 @@ def _verify_required_sources(root: Path, selection: dict) -> None:
     required = (
         "msplatform/execution/historical_mass_spectrum_worker.py",
         "msplatform/results/historical_mass_spectrum.py",
-        "msplatform/analysis/mass_spectrum.py",
+        "msplatform/compute/mass_spectrum.py",
         "msplatform/results/mass_spectrum.py",
+        'msplatform/compute/__init__.py',
+        'msplatform/analysis/spectra/mass_spectrum.py',
+        'msplatform/visualization/__init__.py',
+        'msplatform/visualization/mass_spectrum.py',
         'msplatform/analysis/spectra/__init__.py',
         'msplatform/analysis/spectra/calibration.py',
         'msplatform/analysis/spectra/widths.py',
