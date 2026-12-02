@@ -94,9 +94,10 @@ class DiscoverySelectionTests(unittest.TestCase):
                 resolve_discovery_selection(selected, model, field_manifest_record=field, field_product_id='field', provenance=source)
 
     def test_bound_pilot_selection_and_missing_or_mismatched_evidence(self):
+        from msplatform.execution.terminal_publication import publish_terminal_state
+        from msplatform.io.manifest_records import file_record
         author = dict(mode='discover', width_us=2., candidate_times_us=[10., 11.])
         pilot_author = dict(phase='discovery', author=author)
-        discovery = dict(phase='selected', author=author, pilot={'fixture': 'inert'})
         document = dict(model_identity_sha256='a' * 64, drive=dict(
             clock=dict(clock_epoch_id='epoch'), pulse=dict(mode='timed', time_us=10., width_us=2.)))
         geometry = dict(accelerator_projection=dict(bore_width_mm=10., repeller_front_z_mm=0.,
@@ -107,30 +108,40 @@ class DiscoverySelectionTests(unittest.TestCase):
         identity = dict(bytes=7, sha256='c' * 64)
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            records = {name: {'path': str(root / (name + '.json')), 'bytes': 1, 'sha256': 'd' * 64}
-                       for name in ('collection', 'observations', 'source_provenance', 'compiled_model')}
             collection = dict(role='simion_tracing_collection', native_complete=True,
                 pulse_discovery=pilot_author, effective_flight={'pulse': {'mode': 'held_off'}},
                 clock_epoch_id='epoch', model_identity_sha256='a' * 64,
-                source_provenance_record=records['source_provenance'], field_reference={'manifest': identity, 'product_id': 'field'},
+                field_reference={'manifest': identity, 'product_id': 'field'},
                 canonical_events=[dict(event='source_release', particle_id=1, instrument_time_us=0.)],
                 native_terminals=[dict(particle_id=1, instrument_time_us=20.)], native_shared_states=[
                     dict(particle_id=1, candidate_time_us=t, instrument_time_us=t, x_mm=0., y_mm=0.,
                          z_mm=5., vx_mm_per_us=0., vy_mm_per_us=0., vz_mm_per_us=1.) for t in (10., 11.)])
-            values = dict(collection=collection, observations=dict(pulse_discovery=pilot_author,
-                observation_times_us=[10., 11.]), source_provenance=source, compiled_model=document)
-            for name, value in values.items():
-                (root / (name + '.json')).write_text(json.dumps(value), encoding='utf-8')
-            class Pilot:
-                data_records = records
-                metadata = {'backend': 'simion'}
-                def data_path(self, key):
-                    return root / (key + '.json')
+
+            def publish(name, **changes):
+                run = root / name
+                run.mkdir()
+                records = {}
+                def put(key, value):
+                    path = run / (key + '.json')
+                    path.write_text(json.dumps(value), encoding='utf-8')
+                    records[key] = file_record(path, 'required_evidence')
+                put('compiled_model', document)
+                put('source_provenance', source)
+                put('observations', dict(pulse_discovery=pilot_author, observation_times_us=[10., 11.]))
+                put('collection', dict(collection, source_provenance_record=records['source_provenance'], **changes))
+                manifest = dict(schema_version=1, role='simulation_run_manifest', run_id=name,
+                    project='instrument_assembly', mode='fixture', status='success', inputs=records, outputs=[],
+                    products={'trajectory': dict(schema_version=2, kind='trajectory_result', status='complete',
+                        metadata={'particle_tracer': 'simion'}, data=records)})
+                publish_terminal_state(run, {'status': 'success'}, manifest)
+                return dict(phase='selected', author=author, pilot={
+                    'manifest': file_record(run / 'run_manifest.json'), 'product_id': 'trajectory'})
+
             class Geometry:
                 frontend_geometry = geometry
-            # This double exercises scientific admission only; publication and guards have separate owners.
-            with patch('msplatform.results.artifacts.open_artifact', return_value=Pilot()),\
-                 patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value=document),\
+
+            discovery = publish('current-pilot')
+            with patch('msplatform.backends.simion.tracing_execution.require_prepared_model', return_value=document),\
                  patch('msplatform.backends.simion.tracing_execution.model_geometry', return_value=Geometry()):
                 result = resolve_discovery_selection(discovery, object(), field_manifest_record=identity, field_product_id='field', provenance=source)
                 self.assertEqual(result['effective_pulse'], dict(mode='timed', time_us=10., width_us=2.))
@@ -142,14 +153,12 @@ class DiscoverySelectionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     resolve_discovery_selection(discovery, object(), field_manifest_record=identity, field_product_id='field',
                         provenance=dict(source, clock_authority_sha256='e' * 64))
-                collection['native_shared_states'] = []
-                (root / 'collection.json').write_text(json.dumps(collection), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'no supported eligible'):
-                    resolve_discovery_selection(discovery, object(), field_manifest_record=identity, field_product_id='field', provenance=source)
-                collection['native_complete'] = False
-                (root / 'collection.json').write_text(json.dumps(collection), encoding='utf-8')
+                    resolve_discovery_selection(publish('missing', native_shared_states=[]), object(),
+                        field_manifest_record=identity, field_product_id='field', provenance=source)
                 with self.assertRaises(ValueError):
-                    resolve_discovery_selection(discovery, object(), field_manifest_record=identity, field_product_id='field', provenance=source)
+                    resolve_discovery_selection(publish('incomplete', native_complete=False), object(),
+                        field_manifest_record=identity, field_product_id='field', provenance=source)
 
 
 if __name__ == '__main__':

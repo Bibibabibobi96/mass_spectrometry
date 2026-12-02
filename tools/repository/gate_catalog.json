@@ -2818,6 +2818,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/workflows/historical_field_diagnostic.py", "reason": "oa_historical_sweep_results_changed"}],
+            "modules": ["tests/contracts/test_historical_field_diagnostic.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
@@ -5572,6 +5577,10 @@
           "reason": "oa_managed_geometry_and_release_changed"
         },
         {
+          "regex": "^src/msplatform/workflows/(?:field_idealization_sweep|historical_field_diagnostic)\\.py$",
+          "reason": "oa_shared_sweep_results_changed"
+        },
+        {
           "prefix": "tests/components/single_reflection_oa_tof_mass_analyzer/",
           "reason": "single_reflection_oa_tof_mass_analyzer_path_changed"
         },
@@ -5719,6 +5728,11 @@
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/workflows/(?:field_idealization_sweep|historical_field_diagnostic)\\.py$", "reason": "oa_shared_sweep_results_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_field_idealization_sweep_store.py"],
             "dependency_profile": "locked"
           },
           {

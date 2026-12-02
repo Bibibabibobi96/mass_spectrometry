@@ -104,6 +104,13 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
             warning.assert_called_once()
             run = Path(result["run_directory"])
             summary = json.loads((run / "summary.json").read_text())
+            self.assertFalse((run / "sweep_summary.csv").exists())
+            manifest = json.loads((run / "run_manifest.json").read_text())
+            self.assertNotIn("sweep_summary.csv", [Path(row["path"]).name for row in manifest["outputs"]])
+            self.assertTrue((run / "logs/operation_0001.stdout.log").is_file())
+            self.assertFalse((run / "logs/real.log").exists())
+            self.assertFalse((run / "logs/real.stderr.log").exists())
+            sealed = {path: path.read_bytes() for path in run.rglob("*") if path.is_file()}
             self.assertEqual([row["case_id"] for row in summary["cases"]], ["real", "ideal"])
             self.assertTrue(all(row["detected"] == 2 for row in summary["cases"]))
             self.assertTrue(all(type(row["solve_seconds"]) is float for row in summary["cases"]))
@@ -117,7 +124,7 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
             original_copy = shutil.copyfile
             historical_hold = []
             def checked_copy(source, destination, *args, **kwargs):
-                if Path(source).name == "real.log":
+                if Path(source).name == "operation_0001.stdout.log":
                     with self.assertRaises(PermissionError):
                         Path(source).unlink()
                     historical_hold.append(True)
@@ -127,7 +134,9 @@ class FieldIdealizationSweepStoreTests(unittest.TestCase):
                     artifact_store=store, budget_bytes=16_000_000)
             self.assertEqual(reanalysis["cases"], 2)
             self.assertEqual(historical_hold, [True])
+            self.assertEqual(sealed, {path: path.read_bytes() for path in sealed})
             analysis_run = store.inspect_run(reanalysis["store_run_id"])
+            self.assertFalse((analysis_run / "sweep_summary.csv").exists())
             analysis = json.loads((analysis_run / "summary.json").read_text())
             self.assertTrue(all(row["solve_seconds"] is None for row in analysis["cases"]))
             self.assertEqual((analysis_run / "inputs/source.ion").read_bytes(),

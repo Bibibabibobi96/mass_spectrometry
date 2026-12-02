@@ -7,7 +7,8 @@ from msplatform.workflows.ion_processor import diagnostics as d
 from tests.components.ion_processor import test_diagnostics as fixtures
 
 class DefaultDiagnosticsIntegrationTests(unittest.TestCase):
-    write_csv=staticmethod(fixtures.DiagnosticsTests.write_csv)
+    write_csv=fixtures.DiagnosticsTests.write_csv
+    write_canonical_events=fixtures.DiagnosticsTests.write_canonical_events
     def setUp(self):
         fixtures.DiagnosticsTests.setUp(self)
         (self.run/'inputs/source_context.json').write_text('{"sha":"synthetic"}',encoding='utf-8')

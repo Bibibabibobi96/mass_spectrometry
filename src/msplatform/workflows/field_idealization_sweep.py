@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 from datetime import datetime
 from functools import partial
 import json
@@ -72,12 +71,7 @@ def _action(session, *, runtime: Path, simion_executable: Path, case_config: Pat
             immutable_input_records=[file_record(case_config, "required_evidence"),
                 file_record(ion, "required_evidence"), file_record(iob, "required_evidence")])
         solve_seconds = time.perf_counter() - started
-        operation_stdout = session.log_dir / f"operation_{index:04d}.stdout.log"
-        operation_stderr = session.log_dir / f"operation_{index:04d}.stderr.log"
-        stdout = session.declare_file(session.log_dir / f"{name}.log", "required_evidence")
-        stderr = session.declare_file(session.log_dir / f"{name}.stderr.log", "required_evidence")
-        shutil.copyfile(operation_stdout, stdout)
-        shutil.copyfile(operation_stderr, stderr)
+        stdout = session.log_dir / f"operation_{index:04d}.stdout.log"
         frame, metrics = analyze_field_intervention(case=case, log=stdout, particle_table=ion,
             particle_count=particle_count, detector_radius_mm=detector_radius_mm)
         particle_csv = session.declare_file(session.result_dir / f"{name}_particles.csv", "required_evidence")
@@ -86,17 +80,12 @@ def _action(session, *, runtime: Path, simion_executable: Path, case_config: Pat
             "mean_tof_us": metrics["MeanTofUs"], "tof_std_ns": metrics["StdTofNs"],
             "landing_max_mm": metrics["MaxHitRadiusMm"], "solve_seconds": solve_seconds,
             "particle_csv": str(particle_csv)})
-    summary_csv = session.declare_file(session.run_dir / "sweep_summary.csv", "required_evidence")
-    with summary_csv.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
     summary = session.declare_file(session.run_dir / "summary.json", "required_evidence")
     summary.write_text(json.dumps({"schema_version": 1, "status": "success",
         "particle_count": particle_count, "seed": seed, "purpose": "method feasibility, not precision agreement",
         "cases": rows, "capability_boundary": "SIMION validates composable regional Ez interventions only; current PA topology does not expose independent global Ex/Ey."},
         ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    outputs = [summary, summary_csv, ion]
+    outputs = [summary, ion]
     for root in (session.result_dir, session.log_dir):
         for path in sorted(root.rglob("*")):
             if path.is_file():
@@ -106,7 +95,7 @@ def _action(session, *, runtime: Path, simion_executable: Path, case_config: Pat
     config = json.loads(session.run_config.read_text(encoding="utf-8-sig"))
     config.update(purpose=PURPOSE, particle_count=particle_count, seed=seed, analysis_only=False,
                   source_run_id=None, capability_scope=CAPABILITY, runtime_package=str(runtime),
-                  runtime_package_reused=False)
+                  runtime_package_reused=False, case_log_layout="run_session_operations_v1")
     session.run_config.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {"status": "success", "summary": json.loads(summary.read_text()),
         "output_paths": list(map(str, dict.fromkeys(outputs))),

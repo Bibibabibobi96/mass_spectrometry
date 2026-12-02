@@ -70,7 +70,14 @@ def analyze_recorded_field_sweep(*, source_manifest: Path, artifact_store, budge
                    'source_run_config.json': dict(source.manifest['run_config'],
                                                   path=str(source.root/'run_config.json')),
                    'source.ion': source.output(f'simion/oatof_N{count}.ion')}
-        records.update({f'logs/{name}.log': source.output(f'logs/{name}.log') for name in ids})
+        layout = source.config.get('case_log_layout')
+        if 'case_log_layout' not in source.config:
+            records.update({f'logs/{name}.log': source.output(f'logs/{name}.log') for name in ids})
+        elif layout == 'run_session_operations_v1':
+            records.update({f'logs/{name}.log': source.output(f'logs/operation_{ordinal:04d}.stdout.log')
+                            for ordinal, name in enumerate(ids, start=1)})
+        else:
+            raise ValueError('historical field sweep case log layout differs')
         run_id, work = artifact_store.begin_run()
         with artifact_store.run_writer(run_id):
             try:
@@ -105,10 +112,6 @@ def analyze_recorded_field_sweep(*, source_manifest: Path, artifact_store, budge
                         purpose='method feasibility, not precision agreement', cases=rows,
                         capability_boundary='SIMION regional Ez interventions only; no independent global Ex/Ey')
                     (work/'summary.json').write_text(json.dumps(summary, indent=2, allow_nan=False)+'\n', encoding='utf8')
-                    with (work/'sweep_summary.csv').open('w', encoding='utf8', newline='') as stream:
-                        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-                        writer.writeheader()
-                        writer.writerows(rows)
                     account(work)
                     _, published = artifact_store.publish_run(work, run_id=run_id)
                 return dict(store_run_id=run_id, store_run_path=str(published), cases=len(rows))

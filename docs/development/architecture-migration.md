@@ -410,6 +410,24 @@ OA 明确两路径 Changed `-PlanOnly -PlanPath` 选择当前三模块、径向�
 
 OA 原 `test_analysis_implementation_change_runs_only_frozen_csv_analysis` 改为修改实际首选分析源码 `compute.oa_peak_analysis`，全方法通过（223.430 s）。仅 CSV 分析阶段重跑、原生/导出/同步复用以及下一代全复用的原断言保持。生成盘点 1,470 项，`--check` 与原完整及当前 owner 方法均通过（9.318 s）；Ruff 和暂存差异检查通过。
 
+该主题已普通推送 `c34a1aa895a04f83481c3bc1ea73f2a4b64edadd`，本地、tracking 和 `ls-remote` 一致。独立预验目录 `C:/Users/Liao/msd6/c34a1aa8` 为此 SHA 的干净副本，tree `3770cf81240936e6309a49cbd48b5cc092612870`。最终候选还需纳入下面的诊断产物收口。
+
+### 首次 Repository 实测原件
+
+首份完整范围 `af31311cc2ea7d46d1d6658e0dd5565602e5334a` 的 `tools/repository/verify.ps1 -Scope Repository -PythonExe <workspace .venv> -MaxConcurrency 4 -SummaryPath <evidence>` 最终 FAIL，门禁 6,491.719941 s、外层 6,495.5853839 s，exit 1。4 workers／16 logical CPUs，Python 3.11.0，PowerShell 7.6.10。51 个选中阶段为 33 PASS、14 FAIL、4 BLOCKED，另 12 NOT_APPLICABLE。四个 MR 子阶段被旧 plain-Lua 路径闸阻塞，当前原三份 Lua 已另有定向证据。
+
+门禁报 5,900 项，含 5,899 个具方法键的实际检查、5,650 唯一键、249 次重复、15 skip、15 failure、42 error，以及 1 loader error。35 个记录化调用均结束。另有 7,269 条 subtest 回执，唯一显示标签 7,146、123 次精确标签重复，父方法计数不叠加，含 6 subtest failure 和 6 subtest error。原 `af31311cc-repository.log`、`.json`、`-process.json`、临时阶段日志与机器统计 `af31311cc-repository-counts.json` 保留。
+
+该次父进程在 D 盘固定源码启动，部分 `-I` 子进程由 `.venv` 的已有 editable 入口解析当前 C 盘代码，已实证且单列。该回执用于故障来源审计和实际成本账，不能为固定候选或双发行授予 PASS。后续用全新锁定 Python 只绑定一个干净候选源树，真实发行子进程各用新虚拟环境，再跑必要 Repository。两个环境的耗时不作加速比。独立 native 工作环境已安装锁定主依赖与 `cad-step`，`pip check` 通过，Python 3.11.0、CadQuery 2.8.0；其 `-I` 仍无 msplatform，待安装同版普通 wheel。
+
+### OA 区域理想化诊断的默认单份记录
+
+现行 `field_idealization_sweep` 和基于已存来源的 `historical_field_diagnostic` 都以 `summary.json` 保存 case 行，停止写相同的 `sweep_summary.csv`。当前生产每个 case 直接读取并发布 `RunSession` 的原 stdout/stderr，删除到同一 run 具名日志的两份字节镜像。当前 config 声明 `case_log_layout=run_session_operations_v1`，冷读按原冻结 case 顺序及 manifest 输出记录定位实际 stdout。没有该字段的旧来源继续使用它声明的 `logs/<case>.log`，未知布局拒绝。已有封存字节、独立粒子表、24-case 矩阵的唯一科学结果表均保留。
+
+当前 producer + cold Store 夹具、失败收尾、发布恢复以及独立历史模块共 10 项通过（58.769 s）。回读实际 N=2、两 case 输入核对、原处保护、单份日志与摘要、冻结母群和原数据字节一致均验证。上一更窄生产摘要切面的方法另为 18.480 s，含一个重复方法；未使用商用原生工具。
+
+首轮 `test_bound_pilot_selection_and_missing_or_mismatched_evidence` 的旧测试替身绕过现行轨迹产品实读。夹具改为真实发布 `particle_tracer` v2 并用新封存运行表达缺证/不完整，保留原科学准入与拒绝。与原 v1 冷读/篡改方法合跑 2 项通过（2.511 s），模型求值仍为原定向软件夹具。IP 独立合成诊断三项原错误为旧 `staticmethod` 绑定，恢复当前 Parquet 夹具实例方法后 3 项通过（0.628 s），生产科学与状态断言未改。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。
