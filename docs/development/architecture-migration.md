@@ -69,6 +69,10 @@ CA01 原件已独立重读。交叉验证冻结点 SHA 与两件结果相同，�
 
 DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前按物理可用容量与未写预算重新核算。原保护测试 8 项（2.155 s）通过；临时目录额外 3 个用例（0.499 s）验证无可回收缓存/GC 锁竞争仍可准入，并用控制的磁盘读数验证真实缺容量拒绝，保全 active writer、claim、pin、必要引用和历史数据。
 
+后续 D5 显式路径核查修复 10 条旧 SIMION 资源选测输入、现有时钟 authority 路由、反射器作者资源的父阶段漏选，以及 paired mesh 指向不存在测试的问题。当前三个 IOB/drive Lua 资源真实触发 joint 几何、工作台、IP 模型消费者。paired mesh 同时选当前 Store 操作回归及集成冻结依赖。删除旧谱模块与 Candidate 之间已无调用的正向路由；保留旧入口缺席检查。目录所有显式测试依赖均存在。
+
+原两个 composer/joint 目标方法复现失败（4.290 s）；路径更新后又发现 joint 叶路由与 reflectron 父阶段缺失，按真实依赖修复。6 个定向选择方法最终有通过证据，其中原 6 项组 5 通过、1 失败（67.686 s），更正后原 reflectron 与 joint 两项（19.974 s）通过。另 3 个 mesh 定向选测（22.116 s）通过。实际四路径 Changed PlanOnly 输出 191 个 module 义务，唯一 191，缺失 0；只表示选择范围，尚未运行这 191 个检查。仓库外 `gate-d5-readonly-census.json` 与 `gate-d5-explicit-plan.json` 保留核查现状。本单元未执行宽门禁或商业求解。
+
 ### D2 分体 STEP 准入与冷读（C-F07）
 
 `capabilities(export_cad)`、公开导出准入和实际 STEP writer 共用同一投影。非 RF 成员名取既有规范成员 ID，RF 杆及分段标签保持原义。校验开放形状、实例/成员名、实体选择与根名碰撞，并在 Store 准入或 CAD 导入前拒绝无效请求。

@@ -1934,7 +1934,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/execution/clock_authority.py",
+                "exact": "src/msplatform/io/clock_authority.py",
                 "reason": "canonical_clock_authority_io_changed"
               }
             ],
@@ -2589,6 +2589,44 @@
             "modules": [
               "tests/contracts/test_physics_resources.py",
               "tests/contracts/test_particle_physics.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+                "reason": "installed_comsol_mesh_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "reason": "installed_comsol_mesh_consumer_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_paired_static_public_store.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
+                "reason": "joint_iob_drive_actual_resource_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/model_drive.lua",
+                "reason": "joint_iob_drive_actual_resource_changed"
+              },
+              {
+                "exact": "src/msplatform/adapters/simion/resources/native_drive.lua",
+                "reason": "joint_iob_drive_actual_resource_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_joint_geometry_plan.py",
+              "tests/contracts/test_joint_geometry_iob.py",
+              "tests/contracts/test_joint_ip_model.py"
             ],
             "dependency_profile": "locked"
           }
@@ -3600,10 +3638,6 @@
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
-          "reason": "retired_comsol_mesh_source_changed"
-        },
-        {
           "exact": "src/msplatform/workflows/ion_processor/preparation.py",
           "reason": "ip_preparation_actual_consumers_changed"
         },
@@ -3936,7 +3970,7 @@
               }
             ],
             "modules": [
-              "tests/workflows/paired_accelerator/test_paired_accelerator_static_field_execute.py"
+              "tests/execution/test_dependencies.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5090,10 +5124,6 @@
           "reason": "installed_detector_census_consumer_changed"
         },
         {
-          "exact": "src/msplatform/analysis/mass_spectrum.py",
-          "reason": "migrated_actual_consumer_changed"
-        },
-        {
           "exact": "src/msplatform/results/mass_spectrum.py",
           "reason": "installed_mass_spectrum_product_changed"
         },
@@ -5236,6 +5266,10 @@
         {
           "exact": "src/msplatform/backends/simion/optimize_reflectron_ring_voltages.py",
           "reason": "retired_reflectron_implementation_deleted"
+        },
+        {
+          "exact": "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json",
+          "reason": "installed_reflectron_voltage_fit_changed"
         }
       ],
       "command": {
@@ -5307,10 +5341,6 @@
           },
           {
             "matches": [
-              {
-                "exact": "src/msplatform/analysis/mass_spectrum.py",
-                "reason": "migrated_actual_consumer_changed"
-              },
               {
                 "exact": "src/msplatform/results/single_reflection_particle_table.py",
                 "reason": "migrated_actual_consumer_changed"

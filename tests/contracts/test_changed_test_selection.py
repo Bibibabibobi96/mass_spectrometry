@@ -1115,7 +1115,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
 
     def test_installed_operating_pa_cache_and_composer_select_actual_consumers(self) -> None:
         cache = 'src/msplatform/backends/simion/operating_pa_cache.py'
-        composer = 'src/msplatform/backends/simion/resources/compose_standalone_pa.lua'
+        composer = 'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua'
         common = 'tests/simion/'
         common_composer = [common + name for name in (
             'test_operating_pa_cache.py', 'test_standalone_pa_composition_tools.py',
@@ -1487,7 +1487,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             "src/msplatform/backends/simion/rf_ion11_source.py",
             "src/msplatform/workflows/rf_event_table_validation.py",
         )
-        axis = "src/msplatform/backends/simion/resources/export_axis_basis.lua"
+        axis = "src/msplatform/adapters/simion/resources/export_axis_basis.lua"
         with tempfile.TemporaryDirectory(prefix="rf_event_consumer_plans_") as directory:
             for index, path in enumerate((*rf_paths, axis)):
                 with self.subTest(path=path):
@@ -1616,10 +1616,23 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     self.assertIn("tests/contracts/test_installed_scientific_core.py", common)
                     self.assertIn("tests/contracts/test_scientific_core_boundaries.py", common)
 
+    def test_current_mass_spectrum_pipeline_selects_its_actual_product_consumers(self) -> None:
+        paths = ('src/msplatform/analysis/spectra/mass_spectrum.py',
+                 'src/msplatform/compute/mass_spectrum.py', 'src/msplatform/results/mass_spectrum.py')
+        expected = {'tests/contracts/test_historical_mass_analysis.py',
+                    'tests/contracts/test_mass_spectrum_products.py',
+                    'tests/contracts/test_retired_comsol_execution.py'}
+        for path in paths:
+            self.assertTrue((REPO_ROOT / path).is_file())
+        selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
+        for row in selected:
+            self.assertTrue(expected <= set(row['Modules']))
+            self.assertEqual(len(row['Modules']), len(set(row['Modules'])))
+            self.assertTrue(all((REPO_ROOT / module).is_file() for module in row['Modules']))
+
     def test_candidate_split_keeps_all_prior_mapped_tests_in_real_plans(self) -> None:
         paths = (
             'src/msplatform/execution/resources/frozen_python_package.ps1',
-            'src/msplatform/analysis/mass_spectrum.py',
             'tests/contracts/test_support/run_artifact_workflow.py',
             'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m',
         )
@@ -1666,7 +1679,6 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_migrated_ip_tof_paths_select_real_consumers(self) -> None:
         project = "tests.components.single_reflection_oa_tof_mass_analyzer.analysis."
         consumer_paths = (
-            "src/msplatform/analysis/mass_spectrum.py",
             "src/msplatform/results/single_reflection_particle_table.py",
             "src/msplatform/execution/resources/frozen_python_package.ps1",
         )
@@ -1683,9 +1695,9 @@ $results|ConvertTo-Json -Depth 8 -Compress
                             for module in stage["command"].get("parameters", {}).get("SelectedTestModules", [])}
                         expected = {project + "test_candidate_workflow",
                                     project + "test_candidate_causal_workflow", project + "test_candidate_postprocess_workflow"}
-                        if path != consumer_paths[2]:
+                        if path != "src/msplatform/execution/resources/frozen_python_package.ps1":
                             expected.add(project + "test_peak_metrics")
-                        if path == consumer_paths[1]:
+                        if path == "src/msplatform/results/single_reflection_particle_table.py":
                             expected.update({project + "test_analyze_comsol_detector_events",
                                              project + "test_solver_diagnostics"})
                         self.assertTrue(expected <= selected, (path, selected))
@@ -1699,7 +1711,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
         expected = [f"{project}.analysis.test_reflectron_voltage_fit".replace("/", ".")]
         paths = (
             "src/msplatform/backends/simion/optimize_reflectron_ring_voltages.py",
-            "src/msplatform/backends/simion/resources/reflectron_voltage_fit_authoring.json",
+            "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json",
             "src/msplatform/analysis/reflectron_voltage_fit.py",
             "src/msplatform/analysis/reflectron_compensation.py",
         )
@@ -1716,6 +1728,8 @@ $results|ConvertTo-Json -Depth 8 -Compress
                     modules = [module for row in owner_rows
                                for module in row["command"].get("parameters", {}).get("SelectedTestModules", [])]
                     if path.endswith("optimize_reflectron_ring_voltages.py"):
+                        # Deliberate deleted-authority probe: this is not an active alias.
+                        self.assertFalse((REPO_ROOT / path).exists())
                         actual_owner = {path.relative_to(REPO_ROOT).with_suffix("").as_posix().replace("/", ".")
                                         for path in (REPO_ROOT / project).rglob("test_*.py")}
                         self.assertCountEqual(modules, actual_owner)
@@ -1876,12 +1890,12 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
         for case in json.loads(outcome.stdout):
             with self.subTest(name=case['name']):
                 owners = case['owners']; shared = case['name'] != 'configure_comsol_mesh.m'
-                self.assertEqual(owners['machine_contracts']['modules'], [
+                self.assertCountEqual(owners['machine_contracts']['modules'], [
                     'tests/contracts/test_architecture_inventory.py',
                     'tests/contracts/test_installed_scientific_core.py',
                     'tests/contracts/test_particle_physics.py',
                     'tests/contracts/test_physics_resources.py',
-                ])
+                ] + (['tests/contracts/test_paired_static_public_store.py'] if shared else []))
                 self.assertCountEqual(owners['rf_multipole_quadrupole_static']['modules'], [
                     f"{RF}/analysis/test_frozen_matlab_closure.py", f"{RF}/analysis/test_comsol_mesh_report.py"])
                 for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
@@ -1896,7 +1910,7 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py',
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
                     self.assertEqual(owners['instrument_assembly']['modules'],
-                                     ['tests/workflows/paired_accelerator/test_paired_accelerator_static_field_execute.py'])
+                                     ['tests/execution/test_dependencies.py'])
 
     def test_common_mesh_helpers_select_real_consumers_and_unknown_stays_conservative(self) -> None:
         script = r"""
@@ -2685,10 +2699,10 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_scalar_adapter_and_freezers_augment_core_with_actual_consumers(self) -> None:
         stage = "multi_reflection_tof_static"
-        adapter = "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
-        lookup = "src/msplatform/backends/simion/resources.py"
+        adapter = "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
+        lookup = "src/msplatform/adapters/simion/resources.py"
         prepared = "src/msplatform/analysis/recorded_joint_trial.py"
-        provider = "src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1"
+        provider = "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1"
         consumers = [MR + "/analysis/" + name + ".py" for name in (
             "test_static_field_binding", "test_native_memory_consumer_crop",
             "test_recorded_joint_trial", "test_native_static_field_provider_runner")]
@@ -2747,8 +2761,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
             'src/msplatform/backends/simion/generic_scalar_binding.py',
             'src/msplatform/backends/simion/model_execution.py',
             'src/msplatform/backends/simion/native_plans.py',
-            'src/msplatform/backends/simion/resources/build_model_iob.lua',
-            'src/msplatform/backends/simion/resources/native_drive.lua',
+            'src/msplatform/adapters/simion/resources/build_model_iob.lua',
+            'src/msplatform/adapters/simion/resources/native_drive.lua',
             'src/msplatform/components/ion_processor/timing.py',
             'tests/contracts/test_support/ip_mr_current_requests.json',
             'tests/contracts/test_support/generic_scalar_owner_harness.py',
@@ -2919,7 +2933,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         mr_test = MR + "/analysis/test_mr_compiler.py"
         cases = [
             dict(stage=common, paths=["src/msplatform/backends/simion/operations.py"]),
-            dict(stage=common, paths=["src/msplatform/backends/simion/resources/iob_core.lua"]),
+            dict(stage=common, paths=["src/msplatform/adapters/simion/resources/iob_core.lua"]),
             dict(stage=common, paths=["tests/assembly/rf_ip/test_ip_compiler.py"]),
             dict(stage=common, paths=["tests/components/dual_cone_tandem_quadrupole/test_dual_cone_iob.py"]),
             dict(stage=integration, paths=["src/msplatform/backends/simion/ip_compiler.py"]),
@@ -2945,7 +2959,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         extra_cases = [
             dict(stage=common, paths=["src/msplatform/backends/simion/model.py"]),
             dict(stage=common, paths=["src/msplatform/backends/simion/rf_field_execution.py"]),
-            dict(stage=common, paths=["src/msplatform/backends/simion/resources/model_drive.lua"]),
+            dict(stage=common, paths=["src/msplatform/adapters/simion/resources/model_drive.lua"]),
             dict(stage=common, paths=["tests/assembly/rf_ip/test_ip_compiler.py"]),
             dict(stage=common, paths=["src/msplatform/components/orthogonal_accelerator/provider.py"]),
             dict(stage=common, paths=["src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py"]),

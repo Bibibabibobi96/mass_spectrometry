@@ -1423,7 +1423,7 @@ exit 0
             cases.append((('-ChangedPath', parent + name), full if name.endswith('.schema.json') else expected))
         path = 'tests/assembly/oa_mr_execute/test_oa_mr_execute.py'
         cases.append((('-ChangedPath', source, path), source_expected | {path[:-3].replace('/', '.')}))
-        retired = 'tests/workflows/paired_accelerator/test_paired_accelerator_static_field_execute.py'
+        retired = 'tests/execution/test_dependencies.py'
         self.assertFalse((REPO_ROOT / retired).exists())
         cases.append((('-ChangedPath', source, retired), full))
         cases += [(('-Scope', 'Owner', '-Owner', 'instrument_assembly'), full),
@@ -1568,7 +1568,7 @@ $result|ConvertTo-Json -Compress
                     'tests.contracts.test_architecture_inventory',
                     'tests.contracts.test_physics_resources',
                     'tests.contracts.test_particle_physics',
-                })
+                } | ({'tests.contracts.test_paired_static_public_store'} if name != 'configure_comsol_mesh.m' else set()))
                 quad = rows_for('rf_multipole_quadrupole_static')
                 self.assertTrue(quad)
                 rf_modules = [contract_test_path(value) for row in quad for value in row['command'].get('parameters', {}).get('ChangedTestModules', [])]
@@ -1587,7 +1587,7 @@ $result|ConvertTo-Json -Compress
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py',
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
                     integration_modules = [contract_test_path(value) for row in integration for value in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
-                    self.assertEqual(integration_modules, ['tests/workflows/paired_accelerator/test_paired_accelerator_static_field_execute.py'])
+                    self.assertEqual(integration_modules, ['tests/execution/test_dependencies.py'])
                 for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
                               'transverse_helical_filament_wehnelt_electron_gun_static','apertured_tube_electron_impact_ion_source_static'):
                     self.assertFalse(rows_for(stage), stage)
