@@ -29,6 +29,10 @@ MATLAB 六条活动链只调用由上述 JSON 确定性生成、含版本/单位
 
 定向结果：公共物理/资源/参考/物种 26 tests PASS；OA 48 tests PASS；MR 86 tests PASS、14 项因本机无指定冻结证据而 skip。科学修正后的 OA 根 `315.0764409817767 V`、焦面 `47.55095540322624 mm` 及两组峰值均值按公共常量重算，原容差未放宽。未运行 MATLAB/COMSOL/SIMION native；生成资源和静态调用检查不代替这些验证。
 
+交接后的当前 OA 回归已按公共 u 对账。通过现有 `render_campaign_authorities` 刷新活动 funnel v2 的实现身份，作者科学字段不变；Arm8 中心到达时间为 `31.17087043066573 us`，原 `1e-9 us` 容差不变。固定源及几何下用公共 u 重解接受度参考，前三阶系数残差小于 `3e-13 ns/mm^n`，同步高阶、速度灵敏度参考。旧常量的冻结数值结果严格拒绝作为当前科学缓存，原字节保留。
+
+`.venv/Scripts/python.exe -m unittest -v` 定向运行 axial、acceptance、paper1 mapping 共 17 项（7.498 s），three-zone campaign 与旧常量复用拒绝 18 项（19.041 s），均通过。现有 `source_comparison` 仅复验原失败方法。Ruff/diff-check 通过。软件和解析证据不授予 native 能力。
+
 ### D1.2 真实能力视图与 OA 理想场
 
 现有 `capabilities()` 直接调用真实 resolver/compiler/planner，并新增由当次验证结果生成的 `component_views` 与 `combination`。视图保留 provider、project、接口 variant、科学结构参数和 model；参考追踪新增 `trace_reference` 查询，明确 field source、tracer、species、碰撞、时变和数值选项。环境可用性、执行准备、已有验证和 native 资格仍分开；非法组合由原 validator 拒绝，没有新增手工布尔能力表或第二注册表。EI/Wehnelt build-only、双锥气场、Assembly 与独立 Component 均走相应真实 validator。

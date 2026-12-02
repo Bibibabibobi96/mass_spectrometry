@@ -33,7 +33,7 @@
     "potential_continuity_absolute_tolerance_V": 1e-9,
     "center_energy_absolute_tolerance_eV_per_charge": 1e-9,
     "segment_sum_absolute_tolerance_ns": 1e-9,
-    "center_tof_reference_us": 31.17087045244072,
+    "center_tof_reference_us": 31.17087043066573,
     "center_tof_absolute_tolerance_us": 1e-9,
     "turning_depth_reference_mm": 39.553643179828526,
     "turning_depth_absolute_tolerance_mm": 1e-9,

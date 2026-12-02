@@ -62,7 +62,7 @@ class AxialIdealClosureTest(unittest.TestCase):
         )
         self.assertAlmostEqual(
             receipt["peak_metrics"]["center_pulse_effective_return_focus_tof_us"],
-            31.17087045244072,
+            31.17087043066573,
             places=9,
         )
         self.assertAlmostEqual(

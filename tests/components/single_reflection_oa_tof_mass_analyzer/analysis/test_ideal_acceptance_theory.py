@@ -34,9 +34,10 @@ class IdealAcceptanceTheoryTests(unittest.TestCase):
         source = self.spec.affine()
         outer = OuterGeometry(3.25, 17., .3, 250., 2000.)
         mirror = ReflectronGeometry(120., 96.1563, 600., 600.)
-        inner = InnerSolution(1701.7426470174573, 9.880402594970798, -1.0391326394747527)
+        # Re-solved with the public atomic mass constant; same source and geometry.
+        inner = InnerSolution(1701.7426470142593, 9.880402594946794, -1.0391326394637137)
         self.point = IdealWorkingPoint(source, derive_three_zone_state(source, outer, inner.eta),
-                                       mirror, inner, 42.742615461548496, None)
+                                       mirror, inner, 42.74261545539729, None)
 
     def exact(self, offsets, residual=0., point=None):
         point = self.point if point is None else point
@@ -50,9 +51,9 @@ class IdealAcceptanceTheoryTests(unittest.TestCase):
     def test_coefficients_close_first_three_orders_not_fourth(self):
         coefficients = axial_time_coefficients(self.point, order=6)
         np.testing.assert_allclose(coefficients[1:4], 0., atol=2e-10)
-        self.assertAlmostEqual(coefficients[4], .261432398030247, places=11)
-        self.assertAlmostEqual(coefficients[5], .16420282702811112, places=11)
-        self.assertAlmostEqual(coefficients[6], .08216715832552902, places=11)
+        self.assertAlmostEqual(coefficients[4], .2614323978435805, places=11)
+        self.assertAlmostEqual(coefficients[5], .16420282691066948, places=11)
+        self.assertAlmostEqual(coefficients[6], .08216715826670724, places=11)
 
     def test_high_order_series_converges_to_independent_exact_time(self):
         offsets = np.linspace(-.4, .4, 17)
@@ -80,7 +81,7 @@ class IdealAcceptanceTheoryTests(unittest.TestCase):
         numerical = (self.exact(offsets, step)-self.exact(offsets, -step))/(2*step)
         analytic = residual_time_sensitivity(self.point, offsets)
         np.testing.assert_allclose(analytic, numerical, rtol=2e-7, atol=1e-9)
-        self.assertAlmostEqual(analytic[2], -.013473428768299262, places=12)
+        self.assertAlmostEqual(analytic[2], -.013473428749475207, places=12)
 
     def test_quartic_uniform_variance_is_sixteen_over_225(self):
         half, coefficient = 1.4, 2.3

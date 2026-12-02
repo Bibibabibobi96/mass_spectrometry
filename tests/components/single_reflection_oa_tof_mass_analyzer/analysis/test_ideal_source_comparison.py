@@ -279,55 +279,19 @@ class IdealSourceComparisonTests(unittest.TestCase):
         publish_run_manifest(parent / "run_config.json", "success", output_paths=outputs, retention_api=_manifest_retention_api)
         return artifact_root, parent, config_path, cases, input_root, context
 
-    def test_legacy_numeric_csv_is_referenced_through_public_source_owner_without_resampling(self):
-        from msplatform.execution.capacity_protection import load_capacity_protection_leases
+    def test_legacy_numeric_csv_with_changed_mass_constant_requires_recomputation(self):
+        """Frozen legacy science cannot be reused under the public u constant."""
         with retained_workspace() as root:
-            artifact_root, parent, config_path, cases, input_root, context = self.legacy_ideal_parent(root)
+            _, parent, config_path, _, input_root, context = self.legacy_ideal_parent(root)
             before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
-            projection = run_comparison._legacy_ideal_projection
-            checked = []
-
-            def protected_projection(*args):
-                if not checked:
-                    with self.assertRaises(PermissionError):
-                        (parent / "run_manifest.json").unlink()
-                    checked.append(True)
-                return projection(*args)
-
             store = ArtifactStore(root / "store")
-            with patch.object(run_comparison, "_legacy_ideal_projection", side_effect=protected_projection), owned_workflow_environment():
-                child_result = run_comparison.execute(config_path, input_root=input_root, context=context, seed=73,
+            with owned_workflow_environment(), self.assertRaisesRegex(
+                ValueError, "legacy scientific input changed: accelerator_time_focus; recompute affected cases"
+            ):
+                run_comparison.execute(config_path, input_root=input_root, context=context, seed=73,
                     run_id="20261031_150200__analysis__python__legacy-projected", resume_from=parent,
                     artifact_store=store)
-                child = Path(child_result["run_directory"])
-                descendant_result = run_comparison.execute(config_path, input_root=input_root, context=context, seed=73,
-                    run_id="20261031_150300__analysis__python__legacy-descendant", resume_from=child,
-                    artifact_store=store)
-                descendant = Path(descendant_result["run_directory"])
-                self.assertEqual(store.inspect_run(descendant_result["store_run_id"]),
-                                 Path(descendant_result["store_run_path"]))
-                self.assertEqual(json.loads((descendant / "summary.json").read_text(encoding="utf-8"))["reused_cases"], len(cases))
-            self.assertTrue(checked)
-            summary = json.loads((child / "summary.json").read_text(encoding="utf-8"))
-            self.assertEqual(summary["status"], "success", summary)
-            self.assertEqual(summary["reused_cases"], len(cases))
-            child_config = json.loads((child / "run_config.json").read_text(encoding="utf-8"))
-            execution_request = json.loads((child / "inputs/execution_request.json").read_text(encoding="utf-8"))
-            self.assertTrue(execution_request["capacity"]["source_references"])
-            self.assertEqual(child_config["paths"]["artifact_root"], str(store.root))
-            self.assertEqual(child_config["paths"]["execution_root"], str(context.execution_root))
-            proof = json.loads(Path(child_config["inputs"]["legacy_numerical_projection"]).read_text(encoding="utf-8"))
-            self.assertEqual(proof["execution_context"], child_config["paths"])
-            self.assertEqual(child_config["paths"]["host_resource_state_path"], str(context.host_state_path.resolve()))
-            for case in cases:
-                document = json.loads((child / "results" / (case["case_id"] + ".json")).read_text(encoding="utf-8"))
-                self.assertEqual(Path(document["particles"]["path"]).parent, parent / "results")
-                self.assertFalse((child / "results" / Path(document["particles"]["path"]).name).exists())
-                self.assertIn(case["case_id"], child_config["legacy_external_case_inputs"])
-                self.assertEqual(document["derived_from"]["source_owner"], str(parent))
-            self.assertEqual(before, {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()})
-            protection = load_capacity_protection_leases(artifact_root.parents[1])
-            self.assertFalse(protection["protected_paths"])
+            self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
 
     def test_execute_requires_store_or_protected_parent_before_source_reads(self):
         with tempfile.TemporaryDirectory() as directory:

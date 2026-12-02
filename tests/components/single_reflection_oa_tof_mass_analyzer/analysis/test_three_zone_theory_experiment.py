@@ -96,15 +96,13 @@ class ThreeZoneCampaignContractTests(unittest.TestCase):
     def test_legacy_frozen_source_reader_maps_explicit_coordinate_without_mutation(self) -> None:
         import math
         from dataclasses import asdict
-        from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
-            ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C,
-        )
+        from msplatform.contracts.particle_physics import thomson_to_kg_per_c
         from msplatform.workflows.oa_tof_design.three_zone_theory_experiment import _source
 
         before = copy.deepcopy(self.campaign)
         source = _source(json.loads(json.dumps(self.campaign)))
         frozen = self.campaign["frozen_source"]
-        root = math.sqrt(frozen["mass_to_charge_th"] * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C / 2)
+        root = math.sqrt(thomson_to_kg_per_c(frozen["mass_to_charge_th"]) / 2)
         self.assertEqual(source.center_extraction_position_mm, frozen["center_x_mm"])
         self.assertEqual(source.time_scale_s_sqrt_v_per_mm, 1e-3 * root)
         self.assertEqual(source.chi_center_sqrt_v, frozen["center_velocity_m_per_s"] * root)

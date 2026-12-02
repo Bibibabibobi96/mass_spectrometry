@@ -32,13 +32,13 @@
     },
     "two_zone_theory": {
       "path": "src/msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py",
-      "bytes": 25975,
-      "sha256": "C63A4E996780C519A7F05B20F12B927EEAB8CE6B4832F49C5FF8E07B274C5178"
+      "bytes": 26034,
+      "sha256": "B7D7DEA4A385114EC9AA9F2053D49CE17A06BA8D4425B9F13DD948921A49855B"
     },
     "reflectron_theory": {
       "path": "src/msplatform/components/single_reflection_oa_tof/reflectron_dual_stage_solver.py",
-      "bytes": 19492,
-      "sha256": "C73B0E452A2688FB05F4141ED6455F36C61824EE6C4EF125359DD1A419C620D2"
+      "bytes": 19298,
+      "sha256": "99453038E81E512633382722DD69693D3EACED3B79763BFFECF81BDF3CF660C0"
     },
     "three_zone_theory": {
       "path": "src/msplatform/components/single_reflection_oa_tof/three_zone_ideal_theory.py",
@@ -87,13 +87,13 @@
     },
     "accelerator_two_zone_theory": {
       "path": "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py",
-      "bytes": 48924,
-      "sha256": "02E0A042FD2FF11946F8F959607435196E15AB97D86467B64086B79292886C1B"
+      "bytes": 48622,
+      "sha256": "7A31A90142C8D2D00490D1B0D067C750CD96DB712C9B2CA0426C383D0D546F07"
     },
     "accelerator_three_zone_theory": {
       "path": "src/msplatform/components/orthogonal_accelerator/three_zone_ideal_theory.py",
-      "bytes": 13666,
-      "sha256": "6B683B2F8FA8F047A9302EAAF081221960A2CBDAEED0715CDBB632A2C43C85FC"
+      "bytes": 13646,
+      "sha256": "6217610D94DD15C7857866A5666EA6CA2A25763648FCCC0EA0852EB075AE8B6C"
     },
     "accelerator_geometry": {
       "path": "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
