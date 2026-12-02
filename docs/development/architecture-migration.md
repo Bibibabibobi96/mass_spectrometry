@@ -295,6 +295,38 @@ README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开�
 
 `pwsh -NoLogo -NoProfile -File tools/repository/verify_documentation.ps1 -StructureOnly` 首次检出 16 个旧路径或锚点。更新当前 SIMION 文档、组件入口和规范导航后通过，当前链接文件 323、错误 0。历史源记录保持原字节；结构验证不授予安装、物理或商业工具资格。
 
+### D6 集成候选实际验证
+
+已固定代码 `af31311cc2ea7d46d1d6658e0dd5565602e5334a`，源树 `931ad8394c9a3c3779d09fe2d733c07b9865dbbe`。在 `D:/msplatform-d-validation/af31311cc-integrated` 建立干净的脱离分支快照，3,452 个受管文件。任务工作区与远端已对齐到该提交，原 `.worktrees/`、`artifacts/` 未跟踪目录保留。候选的运行、脚本和 CLOC 证据在仓库外同一 D 目录，`af31311cc-freeze.json` 记录来源及环境。
+
+已实际启动 `pwsh -NoLogo -NoProfile -File tools/repository/verify.ps1 -Scope Repository -PythonExe <锁定 Python 3.11.0> -SummaryPath <D 证据目录>/af31311cc-repository.json -MaxConcurrency 4`。进入 `FULL_SCOPE`，16 个逻辑 CPU、PowerShell 7.6.10、独立 host SQLite 与本机 SIMION Lua。在启动时约 17.5 GiB RAM 可用，选择 4 个 outer workers。普通 wheel 与 sdist 重建 wheel 证据目标是外部 `af31311cc-repository-distributions`。实际门禁由 `af31311cc-repository.log` 记录，当前运行中。D0 原 8 workers Changed 失败记录和本次不同范围、并发的 wall 分开。
+
+同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
+
+| CLOC 口径 | Files | Blank | Comment | Code |
+|---|---:|---:|---:|---:|
+| Total | 2,374 → 2,443 | 35,153 → 35,375 | 41,876 → 42,245 | 593,598 → 686,542（+92,944） |
+| Production | 1,391 → 1,433 | 18,963 → 19,104 | 14,663 → 14,807 | 291,674 → 331,447（+39,773） |
+| Tests | 983 → 1,010 | 16,190 → 16,271 | 27,213 → 27,438 | 301,924 → 355,095（+53,171） |
+| Unclassified | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+
+全口径含生成盘点与原始回归快照，JSON 共增加 93,163 行。功能口径按原分类器得到 runtime/orchestration −1,539、scientific analysis −215、solver models −393、contracts/configuration +40,329 行。完整日志同时记录分类器、语言定义和两端文件输入 SHA，未将行数变化当作性能结果。
+
+### 已切换链的四列索引
+
+以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。
+
+| 原职责 | 实际新入口与 owner | 已实际退役 | 仍有引用及原因 |
+|---|---|---|---|
+| 参考追踪配方 workflow | `compute.reference_trace`、现有 DOP853 与 Store，CLI 和两份普通参数研究共用 | 旧 `workflows/reference_tracing.py` | 域 schema 和冻结输入适配保留，历史运行按原数据读取 |
+| 原生 trace 公开请求/技术角色 | `compute.native_trace.NativeTraceRequest`、原执行 owner、`results.trajectory_product` | 旧 workflow 类型导出、三个当前轨迹 writer 的 `backend` 字段 | 旧 v1 冷读原 `backend`；field bundle、solver、wire 分角色，有些尚需迁移 |
+| 跨组件末态变新源 | 原出生 `particle_release`、连续装配、合法完整粒子批和冻结历史观察读取 | 通用 `HandoffResult`/writer、旧 source 参数、独立 IP 注入、IP–MR 匹配 writer 及现行 `state_handoff` | 历史母群、时钟、导出只读；同一批重放及有真实身份的模型前驱继续支持 |
+| OA/TOF 复合 provider 与整机编译 | 当前独立 OA、TOF 实例及 Assembly，几何/理想科学/STEP 同一成员来源 | 旧 composite 注册、作者和关联编译分支，旧 `compile_frontend_geometry` | 封存 plan3/5 输入用于精确旧验证；活动分体 scalar-world 支持另有边界 |
+| OA 候选独立编译、探测、N100、CAD 包装 | 共享 OA 设计、输入、探测器统计与受保护 SIMION 动作；saved-MPH 由 SolidWorks 技术 owner | 两个原 standalone 计算脚本、N100 PS、旧 CAD Python/MATLAB 专用包装及重复 MATLAB 资源 | 原二区科学及原生编排还由 OA aggregate 和三段既有 stage 承担；SW SLDASM 与 Assembly STEP 分属真实合同 |
+| 外部几何、求解资源及 PA | `adapters/cadquery`、`adapters/solidworks`、`adapters/comsol`、`adapters/simion` 的真实操作和冻结来源 | 整个 `exporters` 根，多批已列明的旧 COMSOL、SIMION 技术模块与资源 | 剩余 `backends/simion` 和 COMSOL binding 中仍混有装配/调度/lineage，需继续拆分 |
+| 双锥气场及 paired 静电 | `GasFlowRequest` 与 `PairedStaticFieldRequest`，现行共享入口和同一 Store owner | 双锥 adapter CLI、旧配对 COMSOL 准备入口与配对直接 wrapper | 已完成样本、保存/失败 prepared 原生文件使用其独立精确冷读与恢复，不继承未验证资格 |
+| 工程粒子与分析表 | IP 规范粒子表、谱网格/混合谱/配对观察 Parquet，显式选中观察导出 | 默认粒子 CSV/整表 JSON 镜像中的已列明写手与当前消费 | 原生 Lua/COMSOL 输入和必要的可恢复 wire、轨迹采样、完整归档及独立图因真实用途保留 |
+
 ### D 逐项核对（集成中）
 
 下表区分已取得的证据和仍需完成的验收。最终 D6 运行以一个固定代码提交绑定，不合并不同提交的通过记录。
