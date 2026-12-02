@@ -28,11 +28,6 @@ CONSTANTS = MappingProxyType({
 AMU_KG = CONSTANTS["atomic_mass_constant_kg"]
 ELEMENTARY_CHARGE_C = CONSTANTS["elementary_charge_c"]
 BOLTZMANN_CONSTANT_J_K = CONSTANTS["boltzmann_constant_j_k"]
-# Frozen oa-TOF references predate the repository-wide mass authority and bind
-# this value into their published numerical fixtures.  New calculations must
-# use ``AMU_KG``; this named compatibility constant exists only so those
-# references do not silently change while their contracts are requalified.
-LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG = 1.66053906892e-27
 _electron_bytes = _root.joinpath("electron.json").read_bytes()
 _electron = json.loads(_electron_bytes)
 if _electron["schema_version"] != 1 or _electron["dataset_id"] != "electron_mass_codata2022_repository_u_v1":
@@ -140,25 +135,12 @@ def mass_to_charge_kg_per_c(mass_amu: float, charge_state: int) -> float:
     return 1.0 / abs(charge_to_mass_c_per_kg(mass_amu, charge_state))
 
 
-def thomson_to_kg_per_c(
-    mass_to_charge_th_value: float,
-    *,
-    atomic_mass_constant_kg: float = AMU_KG,
-) -> float:
-    """Convert an unsigned mass-to-charge magnitude from Th (u/e) to kg/C.
-
-    ``atomic_mass_constant_kg`` is injectable only for a frozen legacy
-    numerical contract.  Ordinary callers use the repository authority
-    :data:`AMU_KG`.
-    """
-
+def thomson_to_kg_per_c(mass_to_charge_th_value: float) -> float:
+    """Convert Th (u/e) to kg/C using only the versioned repository authority."""
     value = float(mass_to_charge_th_value)
-    mass_constant = float(atomic_mass_constant_kg)
     if not math.isfinite(value) or value <= 0.0:
         raise ValueError("mass_to_charge_th_value must be finite and > 0")
-    if not math.isfinite(mass_constant) or mass_constant <= 0.0:
-        raise ValueError("atomic_mass_constant_kg must be finite and > 0")
-    return value * mass_constant / ELEMENTARY_CHARGE_C
+    return value * AMU_KG / ELEMENTARY_CHARGE_C
 
 
 def mass_to_charge_th(mass_amu: float, charge_state: int) -> float:

@@ -21,9 +21,10 @@ from scipy.integrate import solve_ivp
 from scipy.interpolate import RegularGridInterpolator
 
 
+from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
+
+
 GROUPS = ("mirror_B", "mirror_C", "mirror_D", "mirror_E")
-ELEMENTARY_CHARGE_C = 1.602176634e-19
-ATOMIC_MASS_KG = 1.66053906660e-27
 # (q_e * e / (mass_Th * u)) * (1 V/mm) converted from m/s^2 to mm/us^2.
 ACCELERATION_MM_US2_PER_V_MM = ELEMENTARY_CHARGE_C * 1.0e-6 / ATOMIC_MASS_KG
 # sqrt(2*q_e*e*KE_eV/(mass_Th*u)) converted from m/s to mm/us.

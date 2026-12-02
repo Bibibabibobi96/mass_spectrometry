@@ -4,7 +4,8 @@ assert(~use_fixed_particle_table || isempty(cartesianRelease), ...
     'oatof:ParticleSource','FixedParticleTable and CartesianRelease are mutually exclusive.');
 t_cptsetup_start = tic;
 %% CPT
-m_kg = mass_amu*1.66054e-27;
+physics = repository_particle_physics();
+m_kg = mass_amu*physics.atomic_mass_constant_kg;
 cpt = comp1.physics.create('cpt', 'ChargedParticleTracing', 'geom1');
 cpt.label(sprintf('Charged Particle Tracing: oa-TOF ring-stack %s', label));
 cpt.selection.named('sel_vac');
@@ -34,7 +35,7 @@ wall_det.set('WallCondition', 'Freeze');
 % explicit Wall/Freeze needed (that was only added while backplate was an
 % idealized zero-thickness boundary an ion could otherwise pass through).
 
-v_in = sqrt(2*5*1.602176e-19/m_kg);
+v_in = sqrt(2*5*physics.elementary_charge_c/m_kg);
 fprintf('\n5eV entrance speed (x-direction): %.4e m/s\n', v_in);
 if ~isempty(cartesianRelease)
     [~,releaseData]=oatof_read_cartesian_release(cartesianRelease,mass_amu,n_particles);
@@ -65,7 +66,7 @@ elseif use_fixed_particle_table
     energy_eV = fixed_particles(:,9);
     assert(all(isfinite(energy_eV) & energy_eV > 0), 'Fixed particle table contains invalid energies.');
     azimuth = deg2rad(fixed_particles(:,7)); elevation = deg2rad(fixed_particles(:,8));
-    speed = sqrt(2*energy_eV*1.602176e-19/m_kg);
+    speed = sqrt(2*energy_eV*physics.elementary_charge_c/m_kg);
     local_velocity = [speed.*cos(elevation).*cos(azimuth), ...
         speed.*cos(elevation).*sin(azimuth), speed.*sin(elevation)];
     % The ION azimuth/elevation columns use the SIMION accelerator-local
@@ -121,7 +122,7 @@ p.set('E_std_eV', sprintf('%.12g[V]', contract.validation_target.initial_energy_
 % COMSOL's random() (uniform [0,1]) instead, which IS a known, documented
 % CPT expression function for exactly this per-particle-randomization
 % purpose.
-rel1.set('v0', {sprintf('sqrt(2*abs(E_mean_eV+E_std_eV*sqrt(-2*log(random(1)))*cos(2*pi*random(2)))*1.602176e-19[C]/%.6e[kg])', m_kg) '0' '0'});
+rel1.set('v0', {sprintf('sqrt(2*abs(E_mean_eV+E_std_eV*sqrt(-2*log(random(1)))*cos(2*pi*random(2)))*%.17g[C]/%.17g[kg])', physics.elementary_charge_c, m_kg) '0' '0'});
 % !!! Default InitialPosition='MeshBased' with N=1 released particles
 % from mesh vertices/elements directly (giving exactly 6, tied to
 % relvol's own mesh density, not a deliberately chosen count).

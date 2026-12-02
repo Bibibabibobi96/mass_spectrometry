@@ -9,7 +9,6 @@ from msplatform.contracts.particle_physics import (
     ELECTRON_MASS_KG,
     ELECTRON_MASS_U,
     ELEMENTARY_CHARGE_C,
-    LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG,
     charge_to_mass_c_per_kg,
     kinetic_energy_ev_from_speed_m_s,
     mass_to_charge_kg_per_c,
@@ -45,13 +44,8 @@ class ParticlePhysicsConstantTests(unittest.TestCase):
             thomson_to_kg_per_c(100.0),
             100.0 * AMU_KG / ELEMENTARY_CHARGE_C,
         )
-        self.assertEqual(
-            thomson_to_kg_per_c(
-                100.0,
-                atomic_mass_constant_kg=LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG,
-            ),
-            100.0 * LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C,
-        )
+        with self.assertRaises(TypeError):
+            thomson_to_kg_per_c(100.0, atomic_mass_constant_kg=AMU_KG)
 
     def test_new_conversions_reject_invalid_physical_domains(self) -> None:
         for callback in (

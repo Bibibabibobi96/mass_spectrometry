@@ -34,8 +34,7 @@ SOURCE_PROFILE_IDS = {
     "first_prism_entry_center_fly2": "first_prism_entry_diagnostic",
     "full_mrtof_center_fly2": "full_mrtof_center",
 }
-ELEMENTARY_CHARGE_C = 1.602176634e-19
-ATOMIC_MASS_KG = 1.66053906660e-27
+from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_KG, ELEMENTARY_CHARGE_C
 STATIC_RETURN_KINDS = (
     "return_p2_entry", "return_p2_pass",
     "return_positive_mirror_turn", "detector",

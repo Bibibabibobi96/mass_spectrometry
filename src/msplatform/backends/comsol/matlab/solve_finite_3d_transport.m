@@ -172,7 +172,8 @@ try
     else
         error('Unsupported shared multipole RF waveform: %s', rf.waveform);
     end
-    model.param.set('m_ion', sprintf('%.17g[kg]', sourceMetadata.mass_amu*1.66053906660e-27));
+    physics = repository_particle_physics();
+    model.param.set('m_ion', sprintf('%.17g[kg]', sourceMetadata.mass_amu*physics.atomic_mass_constant_kg));
     comp = model.component.create('comp1', true);
     geom = comp.geom.create('geom1', 3);
     geom.lengthUnit('mm');

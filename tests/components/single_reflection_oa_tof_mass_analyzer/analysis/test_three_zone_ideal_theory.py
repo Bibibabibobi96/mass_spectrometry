@@ -25,8 +25,8 @@ from msplatform.components.single_reflection_oa_tof.three_zone_ideal_root_solver
     RootSeed,
     collect_three_zone_roots,
 )
-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
-    ATOMIC_MASS_CONSTANT_KG,
+from msplatform.contracts.particle_physics import (
+    AMU_KG as ATOMIC_MASS_CONSTANT_KG,
     ELEMENTARY_CHARGE_C,
 )
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
@@ -279,7 +279,7 @@ class ThreeZoneIdealTheoryTests(unittest.TestCase):
         self.assertAlmostEqual(cohort.sample_sigma_ns, 0.0327077938598, delta=2e-10)
         metrics, _ = compute_peak_metrics(cohort.tof_us, 100.0)
         self.assertEqual(metrics["particles"], 1001)
-        self.assertAlmostEqual(metrics["mean_tof_us"], 30.9018297555965, delta=2e-10)
+        self.assertAlmostEqual(metrics["mean_tof_us"], 30.90182973378331, delta=2e-10)
         self.assertAlmostEqual(metrics["std_tof_ns"], cohort.sample_sigma_ns, delta=1e-12)
         self.assertAlmostEqual(
             metrics["direct_fwhm_tof_ns"], 0.0252838915671, delta=2e-7
@@ -316,7 +316,7 @@ class ThreeZoneIdealTheoryTests(unittest.TestCase):
             3.0,
         )
         self.assertAlmostEqual(
-            derivatives.focus_drift_after_exit_mm, 42.7426154615485, delta=2e-10
+            derivatives.focus_drift_after_exit_mm, 42.7426154545917, delta=2e-10
         )
         self.assertLess(max(abs(derivatives.d1), abs(derivatives.d2), abs(derivatives.d3)), 1e-15)
         self.assertAlmostEqual(derivatives.d4, 2.4892814297124147e-10, delta=2e-18)
@@ -331,7 +331,7 @@ class ThreeZoneIdealTheoryTests(unittest.TestCase):
         )
         self.assertAlmostEqual(cohort.population_sigma_ns, 0.1824010908675, delta=2e-10)
         metrics, _ = compute_peak_metrics(cohort.tof_us, 100.0)
-        self.assertAlmostEqual(metrics["mean_tof_us"], 31.3314271787927, delta=2e-10)
+        self.assertAlmostEqual(metrics["mean_tof_us"], 31.331427156793545, delta=2e-10)
         self.assertAlmostEqual(metrics["std_tof_ns"], 0.1824922686242, delta=2e-10)
         self.assertAlmostEqual(
             metrics["direct_fwhm_tof_ns"], 0.1411351744558, delta=2e-7

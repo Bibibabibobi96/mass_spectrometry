@@ -20,8 +20,7 @@ from msplatform.components.multi_reflection_tof.candidate_contract import Candid
 
 _PROJECT = "multi_reflection_tof"
 _MODE = "mirror_turn_fixed_operating_grid_validation"
-_AMU_KG = 1.66053906660e-27
-_E_C = 1.602176634e-19
+from msplatform.contracts.particle_physics import AMU_KG as _AMU_KG, ELEMENTARY_CHARGE_C as _E_C
 
 def _obj(path: Path, label: str) -> dict[str, Any]:
     try: value = json.loads(path.read_text(encoding="utf-8-sig"))

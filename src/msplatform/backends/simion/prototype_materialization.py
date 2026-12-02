@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from msplatform.contracts.particle_physics import speed_m_s_from_kinetic_energy_ev
 from msplatform.io.file_identity import file_sha256
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
@@ -64,5 +65,5 @@ def _full_path_timeout_us(contract: dict[str, Any], particle_source: dict[str, A
     if mass_th <= 0.0 or charge_e <= 0.0 or energy_ev <= 0.0:
         raise CandidateContractError("full-path timeout requires positive species mass, charge, and energy")
     terminal = float(derive_mirror_boundaries(contract["mirror"])["terminal_electrode_plane_z_mm"])
-    speed_mm_us = math.sqrt(2.0 * energy_ev * 1.602176634e-19 / (mass_th * 1.66053906660e-27)) * 1e-3
+    speed_mm_us = speed_m_s_from_kinetic_energy_ev(mass_th, energy_ev) * 1e-3
     return multiplier * target_k * (4.0 * terminal) / speed_mm_us

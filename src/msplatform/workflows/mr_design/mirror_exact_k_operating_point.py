@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 from scipy.optimize import brentq, least_squares
 
+from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
@@ -1062,8 +1063,8 @@ def solve_exact_k_operating_point(
         raise CandidateContractError("selected exact-K system is not locally square and full rank")
     point = selected["point"]
     mass_th = _finite(contract["particle_source"]["species"]["mass_th"], "ion mass")
-    energy_j = float(point["energy_per_charge_v"]) * 1.602176634e-19
-    mass_kg = mass_th * 1.66053906660e-27
+    energy_j = float(point["energy_per_charge_v"]) * ELEMENTARY_CHARGE_C
+    mass_kg = mass_th * AMU_KG
     period_us = (
         float(point["mirror_axial_width_w_mm"]) * 1.0e-3
         * math.sqrt(2.0 * mass_kg / energy_j) * 1.0e6

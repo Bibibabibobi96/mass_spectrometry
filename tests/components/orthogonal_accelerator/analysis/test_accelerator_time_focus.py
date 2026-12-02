@@ -194,8 +194,8 @@ class AcceleratorTimeFocusTest(unittest.TestCase):
             -2.9323518410018137, 228.80604377795845,
             100.0, 2000.0,
         )
-        self.assertAlmostEqual(match.gap1_voltage_drop_v, 315.0776, places=3)
-        self.assertAlmostEqual(match.focus_drift_mm, 47.5504, places=3)
+        self.assertAlmostEqual(match.gap1_voltage_drop_v, 315.0764409817767, places=9)
+        self.assertAlmostEqual(match.focus_drift_mm, 47.55095540322624, places=9)
         self.assertLess(match.theoretical_rms_time_ns, 0.082)
         self.assertLess(match.theoretical_peak_to_peak_time_ns, 0.407)
 

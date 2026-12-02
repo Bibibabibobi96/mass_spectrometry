@@ -11,6 +11,14 @@ D0 唯一机器附件为 [architecture-migration-d0-inventory.json](architecture
 
 成本基线只转录 C 原始记录：Repository 4904.069 s、FullScope Changed 6307.230 s、双发行 638.474 s、RF→OA→TOF native 2422.579 s，均绑定原科学代码 `34a316d37`；本轮未重跑重型集合。D0 已登记 C-F01–04 到实际修改单元，其中常量与跨组件重释在 D1 关闭，composite 在 D2、OA 旧主干在 D3；D1 的实现和定向证据在完成前不标 PASS。
 
+### D1.1 常量、气体与三类粒子
+
+新生产不再导出 `LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG`，`thomson_to_kg_per_c`也不再接受另一质量常量。OA/反射器/纵向预测以及 MR 事件、实场、exact-K、SIMION 物化均直接使用 `contracts.particle_physics` 的公共 `AMU_KG/ELEMENTARY_CHARGE_C`。科学数值由 OA 旧 `u=1.66053906892e-27 kg` 改为公共 `1.66053906660e-27 kg`；公共 `reference.json` 的版本和值未换，历史科学记录不改写。受影响理想时间、根和缓存身份须按新值重建，旧 PASS 不转移为 native 资格。
+
+MATLAB 六条活动链只调用由上述 JSON 确定性生成、含版本/单位/来源 SHA 的 `repository_particle_physics.m`；生成器为 `tools/repository/build_physics_resources.py`。Lua 没有自有常量副本，继续使用 SIMION 原生 u/e 边界。气体和三类粒子合同未退化；参考测试保留 signed charge、电子 `m_e/q=-e`、权重和完整母群。
+
+定向结果：公共物理/资源/参考/物种 26 tests PASS；OA 48 tests PASS；MR 86 tests PASS、14 项因本机无指定冻结证据而 skip。科学修正后的 OA 根 `315.0764409817767 V`、焦面 `47.55095540322624 mm` 及两组峰值均值按公共常量重算，原容差未放宽。未运行 MATLAB/COMSOL/SIMION native；生成资源和静态调用检查不代替这些验证。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from typing import Any, Mapping
-from msplatform.contracts.particle_physics import ELEMENTARY_CHARGE_C as ELEMENTARY_CHARGE_C, LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG as ATOMIC_MASS_CONSTANT_KG, thomson_to_kg_per_c
+from msplatform.contracts.particle_physics import thomson_to_kg_per_c
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import TwoZoneGeometryError, derive_uniform_ring_planes
 
 
@@ -400,9 +400,7 @@ def time_to_plane_s(
         field2_v_per_mm,
         distance_after_exit_mm,
     )
-    mass_over_charge_si = thomson_to_kg_per_c(
-        mu, atomic_mass_constant_kg=ATOMIC_MASS_CONSTANT_KG,
-    )
+    mass_over_charge_si = thomson_to_kg_per_c(mu)
     return 1.0e-3 * math.sqrt(mass_over_charge_si / 2.0) * tau
 
 
@@ -438,9 +436,7 @@ def time_to_fixed_plane_s(
     if drift < 0.0:
         raise PhysicsContractError("focus_drift_mm must be >= 0")
 
-    mass_over_charge_si = thomson_to_kg_per_c(
-        mu, atomic_mass_constant_kg=ATOMIC_MASS_CONSTANT_KG,
-    )
+    mass_over_charge_si = thomson_to_kg_per_c(mu)
     acceleration1 = state.field1_v_per_mm * 1000.0 / mass_over_charge_si
     acceleration2 = state.field2_v_per_mm * 1000.0 / mass_over_charge_si
     distance1_m = (gap1_mm - release_position_mm) * 1.0e-3
@@ -752,9 +748,7 @@ def linear_phase_space_timing_coefficients(
     if drift < 0.0:
         raise PhysicsContractError("focus_drift_mm must be >= 0")
 
-    mass_over_charge_si = thomson_to_kg_per_c(
-        mu, atomic_mass_constant_kg=ATOMIC_MASS_CONSTANT_KG,
-    )
+    mass_over_charge_si = thomson_to_kg_per_c(mu)
     velocity_scale = math.sqrt(mass_over_charge_si / 2.0)
     chi = velocity * velocity_scale
     beta = slope * velocity_scale

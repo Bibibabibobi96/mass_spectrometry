@@ -3,7 +3,8 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C, AcceleratorState, PhysicsContractError, accelerator_state, normalized_time_to_plane_mm_sqrt_v
+from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C
+from msplatform.components.orthogonal_accelerator.accelerator_time_focus import AcceleratorState, PhysicsContractError, accelerator_state, normalized_time_to_plane_mm_sqrt_v
 from msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver import normalized_derivatives as reflectron_normalized_derivatives, normalized_flight_time_mm_sqrt_v as reflectron_normalized_time, normalized_third_derivative as reflectron_normalized_third_derivative
 
 

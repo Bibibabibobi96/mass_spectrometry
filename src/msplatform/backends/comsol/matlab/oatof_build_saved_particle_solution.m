@@ -843,11 +843,12 @@ fprintf('\n--- Perfect-condition check: field-free drift region (should be ~0) -
 % and only worked for the pre-§7.50 one-sided placement).
 x_accel_center_mm_ffcheck = p.evaluate('x_accel_center','mm');
 L_accel_mm = p.evaluate('z_accel_grid2','mm');
-v_x_ffcheck = sqrt(2*5*1.602176e-19/(mass_amu*1.66054e-27));
+physics = repository_particle_physics();
+m_kg_ffcheck = mass_amu*physics.atomic_mass_constant_kg;
+v_x_ffcheck = sqrt(2*5*physics.elementary_charge_c/m_kg_ffcheck);
 nominal_energy_per_charge_v = ...
     contract.geometry_derivation.reflectron.nominal_energy_per_charge_V;
-v_push_ffcheck = sqrt(2*nominal_energy_per_charge_v*1.602176e-19/ ...
-    (mass_amu*1.66054e-27));
+v_push_ffcheck = sqrt(2*nominal_energy_per_charge_v*physics.elementary_charge_c/m_kg_ffcheck);
 zcheck = [25 100 200 300 400 480];
 for zc = zcheck
     coord = [x_accel_center_mm_ffcheck + v_x_ffcheck*(zc-L_accel_mm)/v_push_ffcheck; 0; zc];

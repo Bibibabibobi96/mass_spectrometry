@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Mapping, Sequence
-from msplatform.contracts.particle_physics import LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG as ATOMIC_MASS_CONSTANT_KG, thomson_to_kg_per_c
+from msplatform.contracts.particle_physics import thomson_to_kg_per_c
 
 
 class PhysicsContractError(ValueError):
@@ -97,9 +97,7 @@ def flight_time_s(
         stage1_field_v_per_mm,
         stage2_field_v_per_mm,
     )
-    mass_over_charge_si = thomson_to_kg_per_c(
-        mu, atomic_mass_constant_kg=ATOMIC_MASS_CONSTANT_KG,
-    )
+    mass_over_charge_si = thomson_to_kg_per_c(mu)
     return 1.0e-3 * math.sqrt(mass_over_charge_si / 2.0) * tau
 
 
@@ -371,9 +369,7 @@ def energy_aberration_diagnostics(
         solution.stage1_field_v_per_mm,
         solution.stage2_field_v_per_mm,
     )
-    mass_over_charge_si = thomson_to_kg_per_c(
-        mu, atomic_mass_constant_kg=ATOMIC_MASS_CONSTANT_KG,
-    )
+    mass_over_charge_si = thomson_to_kg_per_c(mu)
     factor = 1.0e-3 * math.sqrt(mass_over_charge_si / 2.0)
     t0 = factor * tau0
     delta_t_endpoint = factor * abs(tau3) * half_range**3 / 6.0

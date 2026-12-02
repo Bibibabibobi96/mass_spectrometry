@@ -139,8 +139,8 @@ class ThreeZoneIdealTheoryTest(unittest.TestCase):
 
     def test_public_units_coordinate_and_independent_si_transit(self) -> None:
         from dataclasses import asdict
-        from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
-            ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C,
+        from msplatform.contracts.particle_physics import (
+            AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C,
         )
 
         mass_per_charge = 100.0 * ATOMIC_MASS_CONSTANT_KG / ELEMENTARY_CHARGE_C

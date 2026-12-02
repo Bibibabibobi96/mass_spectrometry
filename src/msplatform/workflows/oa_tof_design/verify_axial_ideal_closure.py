@@ -18,9 +18,11 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
-    ATOMIC_MASS_CONSTANT_KG,
+from msplatform.contracts.particle_physics import (
+    AMU_KG as ATOMIC_MASS_CONSTANT_KG,
     ELEMENTARY_CHARGE_C,
+)
+from msplatform.components.orthogonal_accelerator.accelerator_time_focus import (
     AcceleratorState,
     PhysicsContractError,
     accelerator_state,

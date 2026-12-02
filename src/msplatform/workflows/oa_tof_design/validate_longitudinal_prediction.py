@@ -23,7 +23,7 @@ from msplatform.io.file_identity import file_sha256 as _sha256
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state
 from msplatform.contracts.particle_physics import (
-    LEGACY_OA_TOF_ATOMIC_MASS_CONSTANT_KG as ATOMIC_MASS_CONSTANT_KG,
+    AMU_KG as ATOMIC_MASS_CONSTANT_KG,
     ELEMENTARY_CHARGE_C,
 )
 from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (

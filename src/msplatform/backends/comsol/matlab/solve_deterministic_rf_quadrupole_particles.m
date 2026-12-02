@@ -128,7 +128,8 @@ p.set('axial_scale','1');
 p.set('z_rod_exit',sprintf('%.12g[mm]',interface.planes.rod_exit.z_mm),'Rod-exit diagnostic plane');
 p.set('z_handoff',sprintf('%.12g[mm]',interface.planes.handoff.z_mm),'Downstream component handoff plane');
 p.set('z_acceptance',sprintf('%.12g[mm]',interface.planes.census.z_mm),'Standalone acceptance detector plane');
-p.set('m_ion',sprintf('%.15g[kg]',source.mass_amu*1.66053906660e-27));
+physics = repository_particle_physics();
+p.set('m_ion',sprintf('%.17g[kg]',source.mass_amu*physics.atomic_mass_constant_kg));
 p.set('q_mathieu','4*e_const*V_rf/(m_ion*(2*pi*f_rf)^2*r0^2)');
 p.set('a_mathieu','8*e_const*V_dc/(m_ion*(2*pi*f_rf)^2*r0^2)');
 
@@ -247,7 +248,7 @@ if releaseGateEnabled
     breadcrumbSequence=0;
 end
 for i=1:size(ions,1)
-    speed=sqrt(2*ions(i,9)*1.602176634e-19/(source.mass_amu*1.66053906660e-27));
+    speed=sqrt(2*ions(i,9)*physics.elementary_charge_c/(source.mass_amu*physics.atomic_mass_constant_kg));
     az=deg2rad(ions(i,7)); el=deg2rad(ions(i,8));
     vSim=[speed*cos(el)*cos(az),speed*cos(el)*sin(az),speed*sin(el)];
     % Positions follow the copied IOB basis: PA x -> wb z, PA y -> -wb y,
@@ -541,7 +542,8 @@ end
 
 function row=particleStateRow(particleId,event,status,reason,state,birthTimeS,frequencyHz,phaseRad,massAmu,radiusMm,maxRodRadiusMm)
 speed2=state.vx_m_s^2+state.vy_m_s^2+state.vz_m_s^2;
-energyEv=0.5*massAmu*1.66053906660e-27*speed2/1.602176634e-19;
+physics=repository_particle_physics();
+energyEv=0.5*massAmu*physics.atomic_mass_constant_kg*speed2/physics.elementary_charge_c;
 divergenceDeg=atan2d(hypot(state.vx_m_s,state.vy_m_s),state.vz_m_s);
 row={particleId,event,status,reason,state.t_s*1e6,(state.t_s-birthTimeS)*1e6, ...
     mod(2*pi*frequencyHz*state.t_s+phaseRad,2*pi),state.z_mm,state.x_mm,state.y_mm, ...
