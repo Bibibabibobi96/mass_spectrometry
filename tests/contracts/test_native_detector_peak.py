@@ -27,8 +27,10 @@ class NativeDetectorPeakTests(unittest.TestCase):
     def test_flight_time_uses_each_birth_and_preserves_cohort(self):
         data = fixture()
         result = self.analyze(data)
-        expected, _ = compute_nominal_mass_peak_metrics(np.array([11., 12., 13., 14.]), 524, AnalysisSettings())
-        self.assertAlmostEqual(result["metrics"]["mean_tof_us"], expected["mean_tof_us"])
+        expected, spectra = compute_nominal_mass_peak_metrics(np.array([11., 12., 13., 14.]), 524, AnalysisSettings())
+        self.assertEqual(result["metrics"], expected)
+        for name, values in spectra.items():
+            np.testing.assert_array_equal(result["spectra"][name], values)
         self.assertEqual(result["summary"]["time_basis"], "flight_time_from_verified_birth")
         self.assertEqual(result["summary"]["mother_count"], 4)
         self.assertEqual(result["summary"]["detector_observed_count"], 4)

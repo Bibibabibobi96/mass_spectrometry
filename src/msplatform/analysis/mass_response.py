@@ -9,7 +9,7 @@ from typing import Any
 import matplotlib
 import numpy as np
 
-from msplatform.analysis.peak_metrics import half_height_width
+from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.particle_release.paired_mass_scan import load_particle_rows
 
 

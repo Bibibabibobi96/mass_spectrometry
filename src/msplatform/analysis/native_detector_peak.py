@@ -4,10 +4,9 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
-import pandas as pd
+import numpy as np
 
-from msplatform.analysis.peak_metrics import AnalysisSettings
-from msplatform.analysis.single_reflection_peak_analysis import analyze_peak_frame
+from msplatform.analysis.peak_metrics import AnalysisSettings, compute_nominal_mass_peak_metrics
 
 
 def analyze_native_detector_peak(data: Mapping[str, Any], *, species_id: str, surface_id: str,
@@ -61,6 +60,6 @@ def analyze_native_detector_peak(data: Mapping[str, Any], *, species_id: str, su
     if len(selected) < 3:
         return {"status": "unavailable", "reason": "fewer_than_three_detector_events",
                 "summary": summary, "metrics": None, "spectra": None}
-    frame = pd.DataFrame({"tof_us": list(selected.values())})
-    metrics, spectra, _ = analyze_peak_frame(frame, float(nominal_mass_da), settings, result_schema_version=4)
+    metrics, spectra = compute_nominal_mass_peak_metrics(
+        np.asarray(list(selected.values())), float(nominal_mass_da), settings)
     return {"status": "complete", "reason": None, "summary": summary, "metrics": metrics, "spectra": spectra}

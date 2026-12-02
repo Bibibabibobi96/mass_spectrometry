@@ -14,7 +14,7 @@ from numbers import Real
 from typing import Any, Sequence
 
 
-GAUSSIAN_FWHM_FACTOR = math.sqrt(8.0 * math.log(2.0))
+from msplatform.analysis.spectra import widths
 
 
 def _finite_number(value: float, name: str, *, allow_zero: bool = False) -> float:
@@ -67,7 +67,7 @@ def calculate_tof_error_budget(
     fractional_headroom = (reference_resolution - minimum_resolution) / minimum_resolution
     # Equivalent to maximum_width - reference_width, avoiding close subtraction.
     width_margin = reference_width * fractional_headroom
-    reference_sigma = reference_width / GAUSSIAN_FWHM_FACTOR
+    reference_sigma = reference_width / float(widths.FWHM_FACTOR)
     reference_meets_target = reference_resolution >= minimum_resolution
     independent_sigma = correlated_sigma = None
     if reference_meets_target:

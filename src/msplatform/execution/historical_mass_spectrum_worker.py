@@ -19,6 +19,9 @@ def _verify_required_sources(root: Path, selection: dict) -> None:
         "msplatform/results/historical_mass_spectrum.py",
         "msplatform/analysis/mass_spectrum.py",
         "msplatform/results/mass_spectrum.py",
+        'msplatform/analysis/spectra/__init__.py',
+        'msplatform/analysis/spectra/calibration.py',
+        'msplatform/analysis/spectra/widths.py',
         "msplatform/results/single_reflection_particle_table.py",
         "src/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json",
     )

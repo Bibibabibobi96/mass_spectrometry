@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from msplatform.analysis.peak_metrics import half_height_width
+from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.components.single_reflection_oa_tof.ideal_acceptance_design import (
     DesignDomainError, finite_source_envelope,
 )

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from msplatform.analysis.peak_metrics import half_height_width
+from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.analysis import mass_response
 
 from msplatform.workflows.rf_mass_filter import (

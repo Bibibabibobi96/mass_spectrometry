@@ -62,8 +62,9 @@ from urllib.parse import urljoin
 from msplatform.particle_release.release import generate_release_states, materialize_release, validate_materialized_release
 from msplatform.assembly.resolve_assembly import compile_assembly_layout, derive_assembly_scope
 from msplatform.workflows.connection_inputs import resolve_assembly_recipe, verify_composition_plan
-from msplatform.analysis.peak_metrics import AnalysisSettings, compute_time_peak_metrics, half_height_width
+from msplatform.analysis.peak_metrics import AnalysisSettings, compute_time_peak_metrics
 from msplatform.analysis.peak_metrics import compute_nominal_mass_peak_metrics
+from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.analysis.particle_census import partition_cohort, subset_efficiency
 from msplatform.analysis.pulse_selection import select_actual_occupancy_pulse
 from msplatform.backends.simion.standalone_pa_composition import PaHeader, compose_standalone_pa, read_pa_header, validate_standalone_pa_payload
@@ -1013,6 +1014,7 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     import platform as tms_platform
     import pandas as tms_pd
     from msplatform.analysis import mass_spectrum as tms_fit
+    from msplatform.analysis.spectra.calibration import fit_calibration as tms_calibrate
     from msplatform.results import historical_mass_spectrum as tms_owner
     from msplatform.results import mass_spectrum as tms_products
     from msplatform.results import single_reflection_particle_table as tms_reader
@@ -1099,7 +1101,7 @@ with section_timing('tof_mass_spectrum', sys.argv[2]):
     print('TOF_MASS_SPECTRUM_PYTHON='+json.dumps(dict(original=tms_expected['python'],installed=tms_result['python'])),flush=True)
     for name,tof,mz in (('rank',[10.,10.,10.],[1.,4.,9.]),('negative',[1.,2.,3.],[1.,-4.,9.]),
                         ('overflow',[1e308,1.1e308,1.2e308],[1.,4.,9.])):
-        try: tms_fit.fit_calibration(np.asarray(tof),np.asarray(mz))
+        try: tms_calibrate(np.asarray(tof),np.asarray(mz))
         except Exception as exc:
             assert {'type':type(exc).__module__+'.'+type(exc).__qualname__,'message':str(exc)} == tms_old['failures'][name]
         else: raise AssertionError('calibration refusal missing: '+name)

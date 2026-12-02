@@ -95,6 +95,8 @@ OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 ra
 
 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_historical_mass_analysis` 6 项通过（123.801 s），包括真实受管子进程、独立 observer、冻结源拒绝及 Store 重读。
 
+共享谱算法归 `analysis/spectra`，affine sqrt(m/z) 与名义峰相对质量映射保留各自定义。直接插值 FWHM、Gaussian proxy 与 histogram bin-span 各有显式含义；Gaussian 因子归同一实现。native detector 直接使用共享名义峰算法。定向 69 项通过，覆盖共同峰/宽度、native 软件、RF、OA 标定和数值 oracle。全域依赖扫描还发现谱应用对结果 writer 的反向依赖，仍需拆开科学内核、图形与发布。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

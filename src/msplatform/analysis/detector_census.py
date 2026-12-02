@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from msplatform.analysis.peak_metrics import FWHM_FACTOR
+from msplatform.analysis.spectra.widths import FWHM_FACTOR
 
 
 PARTICLE_COLUMNS = [

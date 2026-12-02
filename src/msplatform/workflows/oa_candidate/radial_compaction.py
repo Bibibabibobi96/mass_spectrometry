@@ -100,6 +100,8 @@ ANALYSIS_ONLY_SOURCES = frozenset({
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
     "src/msplatform/analysis/particle_state_comparison.py",
     "src/msplatform/workflows/oa_tof_design/radial_analysis.py",
+    "src/msplatform/analysis/spectra/__init__.py",
+    "src/msplatform/analysis/spectra/widths.py",
 })
 PA_PLAN_SOURCE_IDS = tuple(sorted({
     source_id

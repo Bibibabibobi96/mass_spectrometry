@@ -8,8 +8,10 @@ import unittest
 
 import numpy as np
 
+from msplatform.analysis.spectra.widths import half_height_width
+
 from msplatform.analysis.peak_metrics import (
-    AnalysisSettings, bootstrap_resolution_difference, compare_peak_shapes, half_height_width,
+    AnalysisSettings, bootstrap_resolution_difference, compare_peak_shapes,
     compute_peak_metrics, compute_time_peak_metrics, compute_nominal_mass_peak_metrics,
 )
 

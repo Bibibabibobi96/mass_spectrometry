@@ -35,7 +35,8 @@ from msplatform.results.historical_mass_spectrum import (
     _normalized_simion_rows as canonical_simion_rows,
     load_mode, read_mass_spectrum_inputs,
 )
-from msplatform.analysis.mass_spectrum import fit_calibration, analyze_mass_spectrum as analyze_mass_tables
+from msplatform.analysis.spectra.calibration import fit_calibration
+from msplatform.analysis.mass_spectrum import analyze_mass_spectrum as analyze_mass_tables
 from msplatform.workflows.oa_tof_design.truncation_diagnostics import (
     _common_intersection_masks,
     _paired_frames,

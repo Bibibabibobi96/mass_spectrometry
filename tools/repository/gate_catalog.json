@@ -215,7 +215,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_peak_metrics_changed"
         },
         {
@@ -1042,7 +1042,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:analysis/mass_spectrum|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
+                "regex": "^src/msplatform/(?:analysis/(?:mass_spectrum|spectra/(?:__init__|calibration|widths))|results/(?:historical_)?mass_spectrum|execution/historical_mass_spectrum_worker|workflows/historical_mass_analysis|contracts/particle_identity)\\.py$",
                 "reason": "historical_mass_pipeline_changed"
               },
               {
@@ -4136,7 +4136,7 @@
           "reason": "multi_reflection_tof_path_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_peak_metrics_changed"
         },
         {
@@ -4152,7 +4152,7 @@
           "reason": "shared_resource_budget_dependency_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_peak_metrics_changed"
         },
         {
@@ -5043,6 +5043,10 @@
           "reason": "installed_mass_spectrum_product_changed"
         },
         {
+          "prefix": "src/msplatform/analysis/spectra/",
+          "reason": "installed_mass_spectrum_algorithms_changed"
+        },
+        {
           "exact": "src/msplatform/results/single_reflection_particle_table.py",
           "reason": "migrated_actual_consumer_changed"
         },
@@ -5059,7 +5063,7 @@
           "reason": "canonical_file_identity_consumer_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_peak_metrics_changed"
         },
         {
@@ -5119,7 +5123,7 @@
           "reason": "shared_comsol_size_actual_consumer_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_peak_metrics_changed"
         },
         {
@@ -5574,7 +5578,7 @@
           "reason": "shared_particle_census_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_response_peak_metrics_changed"
         },
         {
@@ -5630,7 +5634,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/analysis/peak_metrics.py",
+          "regex": "^src/msplatform/analysis/(?:peak_metrics|spectra/(?:__init__|widths))\\.py$",
           "reason": "shared_response_peak_metrics_changed"
         },
         {
