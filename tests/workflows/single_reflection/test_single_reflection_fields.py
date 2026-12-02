@@ -1,4 +1,4 @@
-"""Current backend field-design matrices use direct provider/compiler fixtures."""
+"""Pure field calculations on recorded private geometry; no public compiler claim."""
 from __future__ import annotations
 
 import copy
@@ -12,21 +12,16 @@ from msplatform.backends.simion.fields import prepare_field_design, POLICY
 from msplatform.backends.simion.rf_finite_geometry import physical_electrode_view
 from msplatform.backends.simion.frontend import native_frontend_instances
 from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform, relative_transform
-from tests.workflows.single_reflection.test_single_reflection_geometry import (
-    candidate_300mm_fixture, multipole_source as chained_source, quadrupole_source, scientific_inputs, source_fixture,
-)
+from tests.workflows.single_reflection.test_support.legacy_fields import load_field_case
 
 
 class SingleReflectionFieldsTests(unittest.TestCase):
     def prepared(self, directory, project='octupole'):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
+        recorded = load_field_case(project)
         multipole = 'multipole'
-        upstream = chained_source(project)
-        oatof = candidate_300mm_fixture()
-        options, _ = scientific_inputs({multipole:upstream}, oatof, directory)
-        options['numerical_domains']['parent']['refine_convergence_v'] = dict(
-            carrier_off=.1,rf_reference=.2,pulse_delta=.3)
-        _, geometry = compile_frontend_geometry({multipole:upstream}, oatof, **options)
+        upstream, oatof = recorded['providers'][multipole], recorded['oatof']
+        geometry = recorded['geometry']
+        options = dict(numerical_domains=recorded['numerical_domains'])
         numerics = dict(boundary_policy='native_zero_neumann', rf_reference_voltage_v=10000.,
                         frontend_domains=options['numerical_domains'])
         design = prepare_field_design({multipole:upstream}, oatof, geometry,
@@ -65,28 +60,19 @@ class SingleReflectionFieldsTests(unittest.TestCase):
             box_sample(box,None,**kwargs,local_bounds_mm=dict(bounds,x_min=.2,x_max=.3))
 
     def test_plan5_actual_fields_preserve_native_tables_samples_and_relabel_physics(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        oatof = candidate_300mm_fixture()
-        # Deliberately asymmetric endpoints distinguish first/second/exit grids.
-        for old, semantic, value in (('grid1','intermediate1',1701.), ('intermediate2','intermediate2',1203.), ('grid2','exit',7.)):
-            oatof['electrodes_V'][old] = value
-            oatof['accelerator_topology']['potentials_v'][semantic] = value
         controls = dict(variant_id='three_zone_square', pulse_voltage_policy_id=POLICY,
             boundary_policy='native_zero_neumann', frontend_domains={'parent':{'refine_convergence_v':
                 dict(carrier_off=.1,rf_reference=.2,pulse_delta=.3)}}, rf_reference_voltage_v=10000.)
-        for source in (source_fixture(), chained_source('octupole'), chained_source('octupole', shell=True)):
-            with tempfile.TemporaryDirectory() as directory:
+        for label in ('asymmetric_unsegmented', 'asymmetric_octupole', 'asymmetric_shell'):
+            with self.subTest(case=label):
+                recorded, changed = load_field_case(label), load_field_case(label + '_relabelled')
+                source = recorded['providers']['multipole']
                 original_source = copy.deepcopy(source)
-                kw, _ = scientific_inputs({'multipole':source}, oatof, Path(directory))
-                _, geometry = compile_frontend_geometry({'multipole':source}, oatof, **kw)
-                design = prepare_field_design({'multipole':source}, oatof, geometry, **controls)
-                changed = copy.deepcopy(kw)
-                original_ids = [native for mapping in kw['electrode_bindings'].values() for native in mapping.values()]
-                relabel = dict(zip(original_ids, reversed([native+200 for native in original_ids]), strict=True))
-                changed['electrode_bindings'] = {instance:{group:relabel[native] for group,native in mapping.items()}
-                                                for instance,mapping in kw['electrode_bindings'].items()}
-                _, remapped_geometry = compile_frontend_geometry({'multipole':source}, oatof, **changed)
-                remapped = prepare_field_design({'multipole':source}, oatof, remapped_geometry, **controls)
+                geometry, remapped_geometry = recorded['geometry'], changed['geometry']
+                design = prepare_field_design(recorded['providers'], recorded['oatof'], geometry, **controls)
+                remapped = prepare_field_design(changed['providers'], changed['oatof'], remapped_geometry, **controls)
+                relabel = {native: remapped_geometry['electrode_bindings'][instance][group]
+                    for instance, mapping in geometry['electrode_bindings'].items() for group, native in mapping.items()}
                 for before, after in zip(design['working_points'], remapped['working_points'], strict=True):
                     self.assertEqual(after['electrode_voltages_v'],
                         {str(relabel[int(native)]):value for native,value in before['electrode_voltages_v'].items()})
@@ -94,15 +80,11 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                                  [(row['gu'],row['electrode_id']) for row in remapped['domains'][0]['physical_samples']])
                 self.assertEqual(source, original_source)
     def test_plan5_two_actual_instances_and_local_scope_keep_complete_group_samples(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        sources = dict(a=quadrupole_source(r0=4.,dc=1.,frequency_hz=1e6,phase_rad=.1),
-                       b=chained_source('hexapole', shell=True))
-        oatof = candidate_300mm_fixture()
         for local in (False, True):
-            with self.subTest(local=local), tempfile.TemporaryDirectory() as directory:
-                options, _ = scientific_inputs(sources, oatof, Path(directory), local=local)
-                selected = {} if local else sources
-                _, geometry = compile_frontend_geometry(selected, oatof, **options)
+            with self.subTest(local=local):
+                recorded = load_field_case('two_mixed_local' if local else 'two_mixed')
+                selected, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
+                before = copy.deepcopy(geometry)
                 controls = dict(variant_id='three_zone_square',pulse_voltage_policy_id=POLICY,
                     boundary_policy='native_zero_neumann',frontend_domains={'parent':{'refine_convergence_v':
                         dict(carrier_off=.1,pulse_delta=.3, **({} if local else dict(rf_reference=.2)))}})
@@ -113,20 +95,17 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                 self.assertEqual(len(design['domains'][0]['physical_samples']), expected)
                 self.assertEqual([row['kind'] for row in design['working_points']],
                                  ['carrier_off',*(['rf_reference']*len(selected)),'pulse_delta'])
-                self.assertEqual(geometry['composition_plan']['recipe']['instances'], options['composition_plan']['recipe']['instances'])
+                self.assertEqual(geometry, before)
                 wrong = copy.deepcopy(geometry)
                 wrong['frontend_field_domain']['members'][0]['member_refs'].pop()
                 with self.assertRaises(ValueError): prepare_field_design(selected, oatof, wrong, **controls)
     def test_local_oatof_uses_only_real_oa_metal_and_provider_voltages_without_rf_model(self):
         results = []
         for local in (False, True):
-            with self.subTest(local=local), tempfile.TemporaryDirectory() as directory:
-                from msplatform.backends.simion.geometry import compile_frontend_geometry
-                source = chained_source('octupole')
-                oatof = candidate_300mm_fixture()
-                options, _ = scientific_inputs({'multipole':source}, oatof, Path(directory), local=local)
-                providers = {} if local else {'multipole':source}
-                _, geometry = compile_frontend_geometry(providers, oatof, **options)
+            with self.subTest(local=local):
+                recorded = load_field_case('local_oa' if local else 'local_full')
+                providers, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
+                options = dict(numerical_domains=recorded['numerical_domains'])
                 options['numerical_domains']['parent']['refine_convergence_v'] = dict(carrier_off=.1,pulse_delta=.3,
                     **({} if local else dict(rf_reference=.2)))
                 numerics = dict(boundary_policy='native_zero_neumann',frontend_domains=options['numerical_domains'])
@@ -164,56 +143,42 @@ class SingleReflectionFieldsTests(unittest.TestCase):
         self.assertEqual(local['accelerator_voltage_states']['operating_voltages_v'],
                          {k:v for k,v in full['accelerator_voltage_states']['operating_voltages_v'].items() if int(k) in local_ids})
     def test_entrance_samples_actual_ring_intersection_not_parent_representative(self):
-        with tempfile.TemporaryDirectory() as directory:
-            from msplatform.backends.simion.geometry import compile_frontend_geometry
-            source = chained_source('octupole')
-            oatof = candidate_300mm_fixture()
-            options, _ = scientific_inputs({'multipole':source}, oatof, Path(directory))
-            parent = options['numerical_domains']['parent']
-            repeller = oatof['accelerator_topology']['planes_global_z_mm']['repeller']
-            options['numerical_domains']['entrance_refinement'] = dict(
-                cell_mm_xyz=dict(x=.15,y=.125,z=.05),
-                pa_bounds_mm=dict(parent['pa_bounds_mm'],y_min=-21.5,y_max=21.5,
-                    z_min=repeller-20.,z_max=repeller+24.),guard_cells=2)
-            _, geometry = compile_frontend_geometry({'multipole':source}, oatof, **options)
-            projection = geometry['accelerator_projection']
-            ring_z = projection['ring_z_mm'][1]
-            lower = ring_z-projection['ring_thickness_mm']/2
-            fine = options['numerical_domains']['entrance_refinement']
-            pitch = fine['cell_mm_xyz']['z']
-            origin = fine['pa_bounds_mm']['z_min']
-            # Keep two guard cells outside the actual sampled ring slice.
-            fine['pa_bounds_mm']['z_max'] = origin+(math.floor((lower-origin)/pitch)+4)*pitch
-            self.assertLess(fine['pa_bounds_mm']['z_max'], ring_z)
-            _, geometry = compile_frontend_geometry({'multipole':source}, oatof, **options)
-            for domain in options['numerical_domains'].values():
-                domain['refine_convergence_v'] = dict(carrier_off=.1,rf_reference=.2,pulse_delta=.3)
-            design = prepare_field_design({'multipole':source}, oatof, geometry,
-                variant_id='three_zone_square',pulse_voltage_policy_id=POLICY,
-                boundary_policy='native_zero_neumann',frontend_domains=options['numerical_domains'],
-                rf_reference_voltage_v=10000.)
-            parent, local = design['domains']
-            for label in ('accelerator_ring_2','accelerator_shield'):
-                original = next(s for s in parent['physical_samples'] if s['label']==label)
-                sample = next(s for s in local['physical_samples'] if s['label']==label)
-                original_z = parent['instance_origin_mm']['z']+original['gu'][2]*parent['cell_mm_xyz']['z']
-                sample_z = local['instance_origin_mm']['z']+sample['gu'][2]*local['cell_mm_xyz']['z']
-                self.assertGreater(original_z, local['bounds_mm']['z_max'])
-                self.assertLessEqual(sample_z, local['bounds_mm']['z_max'])
-                if label == 'accelerator_ring_2':
-                    self.assertGreater(sample_z, lower)
-                    self.assertLess(sample_z, ring_z+projection['ring_thickness_mm']/2)
-            self.assertNotIn('accelerator_ring_3', {s['label'] for s in local['physical_samples']})
-            self.assertEqual(len([s for s in local['physical_samples'] if s['kind']=='rod']), 32)
+        recorded = load_field_case('entrance_full')
+        projection = recorded['geometry']['accelerator_projection']
+        ring_z = projection['ring_z_mm'][1]
+        lower = ring_z-projection['ring_thickness_mm']/2
+        fine = recorded['numerical_domains']['entrance_refinement']
+        pitch, origin = fine['cell_mm_xyz']['z'], fine['pa_bounds_mm']['z_min']
+        expected_upper = origin+(math.floor((lower-origin)/pitch)+4)*pitch
+        recorded = load_field_case('entrance_ring_slice')
+        source, oatof, geometry = recorded['providers']['multipole'], recorded['oatof'], recorded['geometry']
+        options = dict(numerical_domains=recorded['numerical_domains'])
+        self.assertEqual(options['numerical_domains']['entrance_refinement']['pa_bounds_mm']['z_max'], expected_upper)
+        self.assertLess(expected_upper, ring_z)
+        for domain in options['numerical_domains'].values():
+            domain['refine_convergence_v'] = dict(carrier_off=.1,rf_reference=.2,pulse_delta=.3)
+        design = prepare_field_design({'multipole':source}, oatof, geometry,
+            variant_id='three_zone_square',pulse_voltage_policy_id=POLICY,
+            boundary_policy='native_zero_neumann',frontend_domains=options['numerical_domains'],
+            rf_reference_voltage_v=10000.)
+        parent, local = design['domains']
+        for label in ('accelerator_ring_2','accelerator_shield'):
+            original = next(s for s in parent['physical_samples'] if s['label']==label)
+            sample = next(s for s in local['physical_samples'] if s['label']==label)
+            original_z = parent['instance_origin_mm']['z']+original['gu'][2]*parent['cell_mm_xyz']['z']
+            sample_z = local['instance_origin_mm']['z']+sample['gu'][2]*local['cell_mm_xyz']['z']
+            self.assertGreater(original_z, local['bounds_mm']['z_max'])
+            self.assertLessEqual(sample_z, local['bounds_mm']['z_max'])
+            if label == 'accelerator_ring_2':
+                self.assertGreater(sample_z, lower)
+                self.assertLess(sample_z, ring_z+projection['ring_thickness_mm']/2)
+        self.assertNotIn('accelerator_ring_3', {s['label'] for s in local['physical_samples']})
+        self.assertEqual(len([s for s in local['physical_samples'] if s['kind']=='rod']), 32)
     def test_four_six_eight_provider_preparation_and_invalid_pieces(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        from tests.workflows.single_reflection.test_single_reflection_geometry import candidate_300mm_fixture, inputs
-
-        for project, rod_count in [('quadrupole', 4), ('hexapole', 6),
-                                   ('octupole', 8)]:
-            source = chained_source(project)
-            with self.subTest(project=project), tempfile.TemporaryDirectory() as directory:
-                _, _, _, _, _, design = self.prepared(Path(directory), project=project)
+        for project, rod_count in [('quadrupole', 4), ('hexapole', 6), ('octupole', 8)]:
+            source = load_field_case(project)['providers']['multipole']
+            with self.subTest(project=project):
+                _, _, oatof, geometry, numerics, design = self.prepared(None, project=project)
                 self.assertEqual(len(design['domains'][0]['physical_samples']), 4 * rod_count + 25)
                 rod_samples = [row for row in design['domains'][0]['physical_samples'] if row['kind'] == 'rod']
                 self.assertEqual(len(rod_samples), 4 * rod_count)
@@ -224,22 +189,16 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                 if change == 'missing': pieces.pop()
                 elif change == 'duplicate': pieces[-1] = copy.deepcopy(pieces[0])
                 else: pieces[0]['electrode_group'] = 2
-                oatof = candidate_300mm_fixture()
-                with self.subTest(project=project, change=change), self.assertRaises(ValueError):
-                    kw = inputs(invalid, oatof)
-                    kw['electrode_bindings']['multipole'] = {row['native_electrode_id']: row['native_electrode_id'] for row in physical_electrode_view(source)}
-                    compile_frontend_geometry({'multipole': invalid}, oatof, **kw)
+                with self.subTest(project=project, change=change), self.assertRaises((ValueError, KeyError)):
+                    prepare_field_design({'multipole': invalid}, oatof, geometry,
+                        variant_id='three_zone_square', pulse_voltage_policy_id=POLICY, **numerics)
     def test_two_and_three_provider_dc_and_rf_tables_are_independent(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        oatof = candidate_300mm_fixture()
-        sources = [chained_source('octupole', shell=True), chained_source('hexapole'), chained_source('quadrupole', shell=True)]
         for count in (2, 3):
+            recorded = load_field_case('mixed_shell_' + str(count))
             names = [f'mp_{index}' for index in range(count)]
-            directory = tempfile.TemporaryDirectory()
-            self.addCleanup(directory.cleanup)
-            kw, _ = scientific_inputs(dict(zip(names, sources[:count], strict=True)), oatof, Path(directory.name))
-            _, geometry = compile_frontend_geometry(dict(zip(names, sources[:count], strict=True)), oatof, **kw)
-            design = prepare_field_design(dict(zip(names, sources[:count], strict=True)), oatof, geometry,
+            providers, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
+            sources = [providers[name] for name in names]
+            design = prepare_field_design(providers, oatof, geometry,
                 variant_id='three_zone_square', pulse_voltage_policy_id=POLICY,
                 boundary_policy='native_zero_neumann', frontend_domains={
                     'parent': {'refine_convergence_v': {'carrier_off': .1, 'rf_reference': .1, 'pulse_delta': .1}}},
@@ -279,29 +238,15 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                 self.assertTrue(all(carrier[key] == point['electrode_voltages_v'][key] == 0. or key in active
                                     for key in carrier if key not in provider_ids))
     def test_narrow_fine_fields_sample_actual_entry_wall_and_all_multipole_groups(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        oatof = candidate_300mm_fixture()
-        sources = [chained_source(project) for project in
-                   ('octupole','hexapole','quadrupole')]
         for count in (2,3):
             with self.subTest(count=count):
+                recorded = load_field_case('narrow_fine_' + str(count))
                 names = [f'mp_{i}' for i in range(count)]
-                providers = dict(zip(names,sources[:count],strict=True))
-                directory = tempfile.TemporaryDirectory()
-                self.addCleanup(directory.cleanup)
-                kw, _ = scientific_inputs(providers, oatof, Path(directory.name))
-                kw['numerical_domains']['parent']['pa_bounds_mm']['x_min'] = -1000.
-                kw['numerical_domains']['parent']['cell_mm_xyz']['x'] = .5
-                fine = copy.deepcopy(kw['numerical_domains']['parent'])
-                fine.update(cell_mm_xyz=dict(x=.25,y=.5,z=.05),guard_cells=1)
-                repeller = oatof['accelerator_topology']['planes_global_z_mm']['repeller']
-                fine['pa_bounds_mm'].update(x_max=-115.,y_min=-40.,y_max=40.,z_max=repeller+40.)
-                kw['numerical_domains']['entrance_refinement'] = fine
-                _, geometry = compile_frontend_geometry(providers,oatof,**kw)
+                providers, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
                 convergence = dict(carrier_off=.1,rf_reference=.1,pulse_delta=.1)
                 design = prepare_field_design(providers,oatof,geometry,variant_id='three_zone_square',
                     pulse_voltage_policy_id=POLICY,boundary_policy='native_zero_neumann',
-                    frontend_domains={name:dict(refine_convergence_v=convergence) for name in kw['numerical_domains']},
+                    frontend_domains={name:dict(refine_convergence_v=convergence) for name in geometry['numerical_domains']},
                     rf_reference_voltage_v=10000.)
                 parent, local = design['domains']
                 shield = next(s for s in local['physical_samples'] if s['label']=='accelerator_shield')
@@ -311,16 +256,10 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                 self.assertTrue(mp_ids <= {s['electrode_id'] for s in local['physical_samples']})
                 self.assertGreater(len(parent['physical_samples']),len(local['physical_samples']))
     def test_three_quadrupoles_have_three_disjoint_rf_responses_and_real_dc(self):
-        oatof = candidate_300mm_fixture()
-        sources = [quadrupole_source(r0=r0, dc=dc, frequency_hz=freq, phase_rad=phase)
-                   for r0, dc, freq, phase in ((4., 1., 1_000_000., .1), (4.5, 2., 1_100_000., .2), (5., 3., 1_200_000., .3))]
+        recorded = load_field_case('three_quadrupoles')
+        providers, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
         names = ['q1', 'q2', 'q3']
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        kw, _ = scientific_inputs(dict(zip(names, sources, strict=True)), oatof, Path(directory.name))
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        _, geometry = compile_frontend_geometry(dict(zip(names, sources, strict=True)), oatof, **kw)
-        design = prepare_field_design(dict(zip(names, sources, strict=True)), oatof, geometry,
+        design = prepare_field_design(providers, oatof, geometry,
             variant_id='three_zone_square', pulse_voltage_policy_id=POLICY, boundary_policy='native_zero_neumann',
             frontend_domains={'parent': {'refine_convergence_v': {'carrier_off': .1, 'rf_reference': .1, 'pulse_delta': .1}}}, rf_reference_voltage_v=10000.)
         carrier, *responses, pulse = design['working_points']
@@ -446,16 +385,9 @@ class SingleReflectionFieldsTests(unittest.TestCase):
                         prepare_field_design({multipole: upstream}, oatof, geometry, variant_id='three_zone_square',
                                              pulse_voltage_policy_id=POLICY, **bad)
     def test_only_whole_author_held_off_omits_pulse_and_preserves_two_three_rf_members(self):
-        from msplatform.backends.simion.geometry import compile_frontend_geometry
-        oatof = candidate_300mm_fixture()
-        sources = [chained_source('octupole'), chained_source('hexapole'), chained_source('quadrupole')]
         for count in (2, 3):
-            names = [f'mp_{i}' for i in range(count)]
-            providers = dict(zip(names, sources[:count], strict=True))
-            directory = tempfile.TemporaryDirectory()
-            self.addCleanup(directory.cleanup)
-            options, _ = scientific_inputs(providers, oatof, Path(directory.name))
-            _, geometry = compile_frontend_geometry(providers, oatof, **options)
+            recorded = load_field_case('held_multi_' + str(count))
+            providers, oatof, geometry = recorded['providers'], recorded['oatof'], recorded['geometry']
             options = dict(variant_id='three_zone_square', pulse_voltage_policy_id=POLICY,
                 boundary_policy='native_zero_neumann', frontend_domains={'parent': {'refine_convergence_v':
                     {'carrier_off': .1, 'rf_reference': .2, 'pulse_delta': .3}}}, rf_reference_voltage_v=10000.)

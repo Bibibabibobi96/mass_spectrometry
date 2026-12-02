@@ -1,4 +1,4 @@
-"""Direct request4 zero-gap authoring: scientific identity precedes native labels."""
+"""Provider face/contact safety; no retired whole-instrument geometry compiler."""
 from __future__ import annotations
 
 import copy
@@ -9,8 +9,11 @@ import unittest
 
 from msplatform.execution.retention import file_record
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from tests.workflows.single_reflection.test_single_reflection_geometry import candidate_300mm_fixture, reframe_parent
-from msplatform.backends.simion.geometry import compile_frontend_geometry
+from tests.assembly.single_reflection_oa_tof_mass_analyzer.analysis.test_assembly_interface import candidate_300mm_fixture
+from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
+from msplatform.backends.simion.geometry import _multipole_face_sections, _require_separate_face_conductors
+from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+from msplatform.assembly.resolve_assembly import validate_composition_plan_contract
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
@@ -44,7 +47,7 @@ def direct_source(*, shell=False, r0=4., quadrupole=False):
 
 
 def direct_inputs(root, sources, *, oa_gap=0., rf_gap=0.):
-    """Build component3/plan5/binding2 directly, without native-v1 fixture readers."""
+    """Build actual component3/plan5 mechanical placements and RF native maps."""
     oatof = candidate_300mm_fixture()
     projection = resolve_accelerator_geometry(oatof, variant_id="three_zone_square")
     repeller = oatof["accelerator_topology"]["planes_global_z_mm"]["repeller"]
@@ -98,6 +101,41 @@ def direct_inputs(root, sources, *, oa_gap=0., rf_gap=0.):
         electrode_bindings=maps, provider_inputs=records)
 
 
+def physical_faces(sources, oatof, **options):
+    """Exercise actual provider sections and contact science, without a compiler."""
+    plan = options['composition_plan']
+    validate_composition_plan_contract(plan)
+    projection = resolve_accelerator_geometry(oatof, variant_id='three_zone_square')
+    poses = {row['instance_id']: RigidTransform.from_contract(row['transform'])
+             for row in plan['recipe']['instances']}
+    poses = {name: relative_transform(pose, poses['oatof']) for name, pose in poses.items()}
+    result = {}
+    for name, source in sources.items():
+        build_simion_electrode_map(source, build_electrode_topology(source),
+            requested_native_ids=options['electrode_bindings'][name])
+        for side in ('entrance', 'exit'):
+            result[name, side] = _multipole_face_sections(source, poses[name], side)
+    port = plan['components']['oatof']['ports']['side_entry']
+    opening = dict(center_mm=port['center_mm'], width_mm=port['cross_section']['width_mm'],
+                   height_mm=port['cross_section']['height_mm'])
+    for edge in plan['recipe']['connections']:
+        name, target = edge['upstream']['instance_id'], edge['downstream']['instance_id']
+        if edge['gap_mm'] == 0:
+            _require_separate_face_conductors(name, result[name, 'exit'], target,
+                result[target, 'entrance'] if target in sources else None, projection.local_region, opening)
+    return result
+
+
+def reframe_parent(plan, *, rotation=((1.,0.,0.),(0.,1.,0.),(0.,0.,1.)), translation=(0.,0.,0.)):
+    """Change only the arbitrary parent frame before comparing relative sections."""
+    recipe = copy.deepcopy(plan['recipe'])
+    parent = RigidTransform(recipe['assembly_frame_id'], 'laboratory', rotation, translation)
+    recipe['assembly_frame_id'] = parent.to_frame_id
+    for instance in recipe['instances']:
+        instance['transform'] = RigidTransform.from_contract(instance['transform']).then(parent).to_contract()
+    return compile_assembly_layout(recipe, plan['components'])
+
+
 class DirectZeroGapTests(unittest.TestCase):
     def test_direct_version_chain_and_recessed_grounded_housing(self):
         source = direct_source(shell=True)
@@ -117,9 +155,10 @@ class DirectZeroGapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             oatof, options = direct_inputs(Path(directory), {"multipole":source})
             before = copy.deepcopy((source, oatof, options))
-            _, geometry = compile_frontend_geometry({"multipole":source}, oatof, **options)
-            self.assertEqual(geometry["composition_plan"]["schema_version"], 5)
-            self.assertEqual(geometry["backend_electrode_bindings"]["schema_version"], 2)
+            faces = physical_faces({"multipole":source}, oatof, **options)
+            self.assertEqual(options["composition_plan"]["schema_version"], 5)
+            self.assertTrue(faces["multipole", "exit"])
+            self.assertTrue(all(section[4] for section in faces["multipole", "exit"]))
             self.assertEqual((source, oatof, options), before)
 
     def test_bare_rod_contact_is_physical_value_error_not_missing_native_id(self):
@@ -135,7 +174,7 @@ class DirectZeroGapTests(unittest.TestCase):
                         for name,mapping in changed["electrode_bindings"].items()}
                 before = copy.deepcopy(changed)
                 with self.subTest(permuted=permuted), self.assertRaisesRegex(ValueError, "contact"):
-                    compile_frontend_geometry({"multipole":source}, oatof, **changed)
+                    physical_faces({"multipole":source}, oatof, **changed)
                 self.assertEqual(changed, before)
 
     def test_two_grounded_housings_join_at_zero_gap(self):
@@ -145,8 +184,14 @@ class DirectZeroGapTests(unittest.TestCase):
             original = copy.deepcopy((sources, oatof, options))
             # Both rods end2.5mm before their exit face; the entrance face is also recessed.
             # Only the static-ground shell and cap annuli meet at the RF/RF mechanical join.
-            _, geometry = compile_frontend_geometry(sources, oatof, **options)
-            self.assertEqual([row["gap_mm"] for row in geometry["composition_plan"]["recipe"]["connections"]],
+            faces = physical_faces(sources, oatof, **options)
+            for name, side in (("first", "exit"), ("second", "entrance")):
+                self.assertTrue(faces[name, side])
+                self.assertTrue(all(section[4] for section in faces[name, side]))
+            # Composed decimal port offsets differ by one binary64 ULP.
+            self.assertAlmostEqual(faces["first", "exit"][0][1][0],
+                                   faces["second", "entrance"][0][1][0], places=12)
+            self.assertEqual([row["gap_mm"] for row in options["composition_plan"]["recipe"]["connections"]],
                              [0., 0.])
             self.assertEqual((sources, oatof, options), original)
 
@@ -158,16 +203,16 @@ class DirectZeroGapTests(unittest.TestCase):
                 oatof, options = direct_inputs(Path(directory), sources, oa_gap=1.)
                 # Nearest same-angle centers differ9; radii2+5=7, while equal centers contact.
                 if accepted:
-                    compile_frontend_geometry(sources, oatof, **options)
+                    physical_faces(sources, oatof, **options)
                 else:
                     with self.assertRaisesRegex(ValueError, "contact"):
-                        compile_frontend_geometry(sources, oatof, **options)
+                        physical_faces(sources, oatof, **options)
 
     def test_native_labels_author_order_and_parent_frame_do_not_change_metal(self):
         with tempfile.TemporaryDirectory() as directory:
             sources = {"multipole":direct_source(shell=True)}
             oatof, options = direct_inputs(Path(directory), sources)
-            expected, _ = compile_frontend_geometry(sources, oatof, **options)
+            expected = physical_faces(sources, oatof, **options)
             for variation in ("native", "order", "frame", "rotated_frame"):
                 changed = copy.deepcopy(options)
                 if variation == "native":
@@ -183,15 +228,8 @@ class DirectZeroGapTests(unittest.TestCase):
                     changed["composition_plan"] = reframe_parent(changed["composition_plan"],
                         rotation=((0.,-1.,0.),(1.,0.,0.),(0.,0.,1.)), translation=(0.,64.,0.))
                 with self.subTest(variation=variation):
-                    actual, _ = compile_frontend_geometry(sources, oatof, **changed)
-                    if variation == "native":
-                        # Remove only the explicitly transported native labels from the GEM oracle.
-                        import re
-                        normalize = lambda text: re.sub(r"\be\(\d+\)", "e(N)", text)
-                        self.assertEqual({k:normalize(v) for k,v in actual.items()},
-                                         {k:normalize(v) for k,v in expected.items()})
-                    else:
-                        self.assertEqual(actual, expected)
+                    actual = physical_faces(sources, oatof, **changed)
+                    self.assertEqual(actual, expected)
 
     def test_unknown_and_incomplete_bindings_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -204,7 +242,7 @@ class DirectZeroGapTests(unittest.TestCase):
                 elif kind == "boolean": changed["electrode_bindings"]["multipole"]["grounded_shell"] = True
                 else: changed_sources["multipole"]["segmentation"]["segmented_rod_array"]["schema_version"] = 1
                 with self.subTest(kind=kind), self.assertRaises(ValueError):
-                    compile_frontend_geometry(changed_sources, oatof, **changed)
+                    physical_faces(changed_sources, oatof, **changed)
 
 if __name__ == "__main__":
     unittest.main()

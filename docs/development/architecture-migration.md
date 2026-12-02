@@ -93,6 +93,8 @@ paired static-field 当前只编译已验证的局部 OA GEM，使用原开口�
 
 旧 Program/IOB 回归用五份具名记录共用一份验证 fixture，加载器仅验证 SHA 并返回记录。真实 callback、渲染、IOB 及失败保护断言仍执行。原 60 项中 2 项还在调用旧 fine 域编译，切换已记录输入后全 60 PASS（22.417 s）。记录新增 435849B，payload SHA `ca8861f2f1ab29264b676bad1325357025810e98d08e96de3b5e038280dbc132`；D2 留待清理旧 geometry、zero-gap 和 field 编译测试调用。
 
+随后迁移 field 和 zero-gap 两条测试链。17 个 field 方法以已记录的 22 个私有几何案例运行实际 field/sample 运算（1.978 s 全通过），记录域顺序、稀疏共享对象和 SHA。6 个 zero-gap 方法改走实际组件面、接触判断和当前 RF 映射（2.174 s 全通过）；新增共面精度断言按现有几何 12 位小数精度复验。两组均无商业工具。旧私有 geometry 生产体仍有最后一组测试消费者。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。
