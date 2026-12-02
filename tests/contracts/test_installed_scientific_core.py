@@ -2078,7 +2078,7 @@ assert hashlib.sha256(render_ip_gem(projection).encode()).hexdigest() == ip['gem
 # Existing scientific source compiler and explicit unsolved input materializer.
 # HS1 is an explicit source input (inert by default); no vendor/physics execution is claimed.
 from msplatform.workflows.ion_processor import preparation as ip_preparation
-from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
+from msplatform.adapters.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 compiled_ip = ip_preparation.compile_source(ip['preparation_config'])
 assert len(compiled_ip['states']) == ip['source']['particle_count']
 assert hashlib.sha256(render_ip_gem(compiled_ip['config']['native_projection']).encode()).hexdigest() == ip['gem_sha256']

@@ -71,6 +71,8 @@ MR 的 IP 准备-only 需求提案和主动 Lua 电压查询有实际用途。�
 
 `tests.contracts.test_verify_changed` 定向组合 14 项（含 Kimi 原 9 项失败方法）82.511 s 通过，补充 frozen-input/reference/Store/native 排除及完整分片 7 项 22.704 s 通过。均为实际 PlanOnly 或选测夹具，未执行完整 Changed/Repository。独立盘点/物性/常数组共 13 项，12 项通过，1 项盘点 freshness 失败：已提交附件为 2543 tracked/1426 项，并行工作树生成 2545/1427。待在集成候选重生唯一附件并重跑 freshness。Ruff 与 diff-check 通过。
 
+集成后通过 `.venv/Scripts/python.exe -m tools.repository.build_architecture_inventory` 重生唯一附件。范围含 2,610 个受检文件、1,464 项（804 个 Python、332 个 PowerShell/Lua/MATLAB、273 个 JSON、6 个作者 TOML），两项普通研究作者路径与真实参考配方消费边登记。`.venv/Scripts/python.exe -m unittest -v tests.contracts.test_architecture_inventory` 5 项均通过（28.545 s），随后 `--check` 确认 1,464 项当前内容。另对发行探针及内嵌子程序扫描旧模块消息，发现一条仍指已移走 SIMION HS1 的真实输入物化导入，改用适配器后缺失活动导入 0，探针共有名称检查通过（0.106 s）。这仍是安装前的静态和源码检验。
+
 原显式 Changed JSON 在 `C:/c/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202/changed-d904-to-9a61e17df.json`，4406.356077 s，8 outer workers／16 logical CPUs，Python 3.11.0，PowerShell 7.6.10。原两独立阶段各重复了合同分片中的 5+8 个方法，原两阶段合计 wall 60.881111 s。删除 13 次重复方法与两个阶段调度；关键路径节省尚未同口径实测。交接目录另一个 14.440198 s 的空 diff 结果不计入验收。
 
 从该 JSON 实算出 33 个选中阶段（18 PASS、6 FAIL、9 BLOCKED），另 22 个 NOT_APPLICABLE。Python 回执的 16 个实际 invocation 均结束，4,196 次方法执行对应 4,171 个唯一方法、25 次重复，含 27 项 skip、21 项 failure、18 项 error。另有 5,231 个 subtest 回执、977 个唯一键及 8 项 subtest failure，单列于父方法。外部 `audit-d-gate-outcomes.py` 和 `d0-explicit-baseline-gate-counts.json` 保留算法及结果。阶段与 Python 方法统计属于不同粒度。

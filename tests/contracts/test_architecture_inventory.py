@@ -31,7 +31,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
     def test_seed_retirement_and_constant_units_are_explicit(self) -> None:
         items = {item["path"]: item for item in build_inventory()["items"]}
         tracing = items["src/msplatform/backends/simion/tracing_execution.py"]
-        self.assertIn("delete state_relaunch", tracing["disposition"])
+        self.assertIn("deleted state_relaunch", tracing["disposition"])
         self.assertIn("retain continuous", tracing["disposition"])
         theory = items["src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"]
         self.assertIn("repository authority", theory["disposition"])
@@ -80,6 +80,12 @@ class ArchitectureInventoryTests(unittest.TestCase):
         nested = items["src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1.json"]
         self.assertIn("msplatform.components.rf_multipole", direct["review"]["package_providers"])
         self.assertIn("msplatform.components.rf_multipole", nested["review"]["package_providers"])
+        research = {"research/reference_field_response/requests.toml",
+                    "research/reference_injection_velocity/requests.toml"}
+        for path in research:
+            self.assertEqual(items[path]["relation"], "author_input_selection")
+            self.assertIn("src/msplatform/compute/inputs.py", items[path]["consumers"])
+        self.assertTrue(research <= set(items["recipes/reference/uniform_e.toml"]["consumers"]))
         costs = document["verification_cost_baseline"]
         self.assertEqual(costs["evidence_kind"], "historical_C_final_not_rerun_in_D0")
         self.assertEqual(costs["combined_full_gate_outer_wall_s"], 11211.299)

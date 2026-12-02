@@ -14,6 +14,7 @@ from tools.repository.repository_root import REPO_ROOT
 
 DEFAULT_OUTPUT = REPO_ROOT / "docs/development/architecture-migration-d0-inventory.json"
 CODE_SUFFIXES = {".py", ".ps1", ".lua", ".m", ".gem", ".fly2"}
+AUTHOR_ROOTS = ("recipes/", "research/", "presets/")
 REQUIRED_FIELDS = {
     "path", "entry", "responsibility", "consumers", "scientific_owner", "execution_owner",
     "data_owner", "target", "disposition", "exception", "verification", "relation", "review",
@@ -30,7 +31,7 @@ def read_source(path: Path) -> str:
 def tracked_files(root: Path) -> list[str]:
     result = subprocess.run([
         "git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--",
-        "src", "tools", "tests", "recipes", "config", "pyproject.toml",
+        "src", "tools", "tests", "recipes", "research", "presets", "config", "pyproject.toml",
     ], cwd=root, check=True, capture_output=True, timeout=60).stdout
     return sorted(item.decode("utf-8") for item in result.split(b"\0")
                   if item and (root / item.decode("utf-8")).is_file())
@@ -119,7 +120,7 @@ def profile_entrypoints(root: Path, paths: list[str]) -> dict[str, list[str]]:
 
 
 def referenced_consumers(root: Path, paths: list[str]) -> dict[str, list[str]]:
-    """Resolve unambiguous cross-language filename references in production sources."""
+    """Resolve selected author and unambiguous cross-language source references."""
     import re
     by_name: dict[str, list[str]] = defaultdict(list)
     for path in paths:
@@ -127,7 +128,17 @@ def referenced_consumers(root: Path, paths: list[str]) -> dict[str, list[str]]:
     unique = {name: values[0] for name, values in by_name.items() if len(values) == 1}
     pattern = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:json|toml|py|ps1|lua|m|csv|ion|iob|gem|fly2)")
     result: dict[str, set[str]] = defaultdict(set)
+    selectable = set(paths)
+    workspace = root.resolve()
     for source in paths:
+        if source.startswith("research/") and source.endswith(".toml"):
+            base = tomllib.loads(read_source(root / source)).get("base")
+            if isinstance(base, str):
+                target = ((root / source).parent / base).resolve()
+                if target.is_relative_to(workspace):
+                    relative = target.relative_to(workspace).as_posix()
+                    if relative in selectable and relative != source:
+                        result[relative].add(source)
         if PurePosixPath(source).suffix not in {".py", ".ps1", ".lua", ".m"}:
             continue
         for match in pattern.finditer(read_source(root / source)):
@@ -145,7 +156,7 @@ def selected_paths(root: Path, tracked: list[str]) -> list[str]:
         if path.startswith(("src/msplatform/", "tools/repository/")) and (
                 PurePosixPath(path).suffix in CODE_SUFFIXES or path.endswith(".json")):
             selected.add(path)
-        if path.startswith("recipes/") and path.endswith(".toml"):
+        if path.startswith(AUTHOR_ROOTS) and path.endswith((".toml", ".json")):
             selected.add(path)
         if path == "pyproject.toml" or path == "config/project_registry.json":
             selected.add(path)
@@ -228,9 +239,8 @@ def owners(path: str) -> tuple[str, str, str, str]:
         return "Component and Assembly scientific inputs", "COMSOL LiveLink adapter through existing execution", "native source closure and explicit field or model products", "adapters/comsol"
     if path.startswith("src/msplatform/adapters/simion/"):
         return "Component and Assembly scientific inputs", "SIMION technical adapter through existing execution", "frozen native resources and explicit source identities", "adapters/simion"
-    if path.startswith(("src/msplatform/backends/", "src/msplatform/exporters/")):
-        technology = (PurePosixPath(path).parts[3] if path.startswith("src/msplatform/backends/")
-                      else "solidworks" if "/solidworks" in path else "cadquery")
+    if path.startswith("src/msplatform/backends/"):
+        technology = PurePosixPath(path).parts[3]
         return "consuming component/Assembly owns science", "msplatform.execution through the technology adapter", "adapter-local native wire; canonical results at the results boundary", "adapters/" + technology + " (D2)"
     if path.startswith("src/msplatform/"):
         domain = PurePosixPath(path).parts[2]
@@ -252,7 +262,7 @@ def relation(path: str) -> str:
         return "scientific_control_or_conditional_research"
     if any(token in name for token in ("analysis", "comparison", "diagnostic", "spectrum", "census")):
         return "analysis_or_product_selection"
-    if path.startswith("recipes/"):
+    if path.startswith(AUTHOR_ROOTS):
         return "author_input_selection"
     if path.startswith("src/msplatform/workflows/"):
         return "independent_capability_with_ordered_product_dependencies"
@@ -271,12 +281,12 @@ def verification(path: str, consumers: list[str]) -> dict[str, str]:
 def seed_override(path: str) -> dict[str, Any] | None:
     seeds: dict[str, dict[str, Any]] = {
         "src/msplatform/backends/simion/tracing_execution.py": {
-            "disposition": "delete state_relaunch producer in D1; retain continuous, batch, observation and checkpoint paths",
-            "exception": "precise historical HandoffResult decoding remains read-only outside new-run admission",
-            "verification": {"selected": "simion tracing execution/recovery tests and cross-component negative cases", "status": "D1 implementation required", "final": "ordinary installed old-request rejection"},
+            "disposition": "deleted state_relaunch producer; retain continuous, batch, observation and checkpoint paths",
+            "exception": "historical mother selection and snapshot provenance are read-only outside new-run admission",
+            "verification": {"selected": "simion tracing execution/recovery tests and cross-component negative cases", "status": "D1 targeted evidence recorded in migration checkpoint", "final": "ordinary installed old-request rejection"},
         },
         "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py": {
-            "disposition": "replace legacy atomic-mass selection with the repository authority in D1; retain ideal theory",
+            "disposition": "uses the single repository authority for atomic mass; retains ideal theory",
             "exception": "frozen numerical fixtures remain unchanged and are not current constant authorities",
         },
         "src/msplatform/components/single_reflection_oa_tof/assembly_interface.py": {
@@ -286,20 +296,81 @@ def seed_override(path: str) -> dict[str, Any] | None:
         },
         "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py": {
             "target": "OA domain calculations, thin compute entry and existing execution/Store",
-            "disposition": "split real capabilities and delete the old aggregate in D3", "relation": "scientific_control_or_conditional_research",
+            "disposition": "aggregate remains active; design, native input rendering and detector analysis have shared calculations",
+            "exception": "original two-zone saved-model, native flight and CAD synchronization are distinct evidence scopes",
+            "relation": "scientific_control_or_conditional_research",
         },
         "src/msplatform/contracts/field_intervention.py": {
             "target": "research matrix outside core; component/Assembly regions; SIMION flags in the SIMION adapter",
             "disposition": "split research, scientific and vendor policy in D4", "relation": "author_input_selection_and_field_intervention_contract",
         },
         "src/msplatform/workflows/native_tracing.py": {
-            "disposition": "move OA-focus policy to its scientific/adapter owner and retain thin public composition",
+            "disposition": "direct NativeTraceRequest now uses the existing owner; mixed flight policy still requires separation",
             "exception": "unsupported combinations still fail before native run creation",
+        },
+        "src/msplatform/compute/native_trace.py": {
+            "disposition": "freeze one validated native request; independently retain real author bytes when available",
+            "exception": "direct resolved input needs no author path and cannot synthesize author provenance",
+        },
+        "src/msplatform/results/trajectory_product.py": {
+            "disposition": "authenticate the declared trajectory tracer role independently from field and wire formats",
+            "exception": "the sealed v1 backend field is decoded only by its original result version",
+        },
+        "src/msplatform/backends/comsol/static_field_binding.py": {
+            "target": "sealed product readers, named assembly policy and technology-local field binding",
+            "disposition": "MR policy and COMSOL source decoder moved; sealed lineage, response and Lua binding remain here",
+            "exception": "historical solver tree and operator retirement must retain exact admitted source bytes",
+        },
+        "src/msplatform/adapters/comsol/static_field_source.py": {
+            "disposition": "admit sealed saved and parameterized COMSOL inputs; delegate record and physical-family validation",
+            "exception": "the owning reader supplies its per-load authenticated record function",
+        },
+        "src/msplatform/assembly/models/mr_static_field.py": {
+            "scientific_owner": "Assembly MR/OA/IP field applicability using the actual MR P/S groups",
+            "disposition": "current shared policy for ideal sheets, voltage scope and native binding problem; no asset reads",
+            "relation": "scientific_coupling",
+        },
+        "src/msplatform/workflows/paired_accelerator_static_field/preparation.py": {
+            "target": "shared preparation and existing paired field process owner",
+            "disposition": "current saved-source and common BVP preparation; old COMSOL backend entry deleted",
+            "exception": "reads sealed full or scoped layout snapshots; no new solver qualification from preparation",
+        },
+        "src/msplatform/compute/oa_simion_detector.py": {
+            "disposition": "shared detector request used by the frozen N100 stage; vendor parsing remains in its adapter",
+            "relation": "analysis_or_product_selection",
+        },
+        "src/msplatform/compute/paired_static_field.py": {
+            "disposition": "accept one common BVP and one explicit COMSOL source; submit the existing guarded owner",
+            "exception": "past model and sample records require their own exact admission without fallback",
+            "relation": "independent_capability_with_ordered_product_dependencies",
+        },
+        "src/msplatform/adapters/solidworks/saved_comsol_model.py": {
+            "disposition": "renders the saved-MPH export task from authenticated sources for the existing managed command",
+            "exception": "SW2022 native-manifest proof differs from Assembly STEP inspection; original closures keep sealed evidence",
+        },
+        "src/msplatform/results/paired_source_mapping.py": {
+            "disposition": "canonical typed detected-pair product consumed by the trajectory comparison; old default CSV deleted",
+            "exception": "recorded coordinate and TOF references do not establish qualified frame or clock",
+            "relation": "analysis_or_product_selection",
+        },
+        "src/msplatform/results/single_reflection_particle_table.py": {
+            "disposition": "normalizes explicit observations and exports an identity-bearing selected view only when requested",
+            "exception": "the selected export cannot establish full-cohort or qualified native-clock coverage",
+            "relation": "analysis_or_product_selection",
         },
         "src/msplatform/workflows/oa_mr/prism_trial.py": {
             "disposition": "separate OA/MR scientific decisions from shared execution and analysis in D3/D4",
             "relation": "scientific_coupling_and_conditional_research",
         },
+        **{f"research/{name}/requests.toml": {
+            "entry": "ordinary_reference_batch_author_input",
+            "consumers": ["src/msplatform/cli.py", "src/msplatform/compute/inputs.py"],
+            "disposition": "uses shared resolved reference sampling and calculate_many; stores actual evidence by reference",
+            "exception": "research path is excluded from scientific identity",
+            "verification": {"selected": "reference batch admission, Store evidence, independent analytical trajectory",
+                             "status": "direct source-environment execution recorded in migration checkpoint",
+                             "final": "ordinary installed external entry"}
+        } for name in ("reference_field_response", "reference_injection_velocity")},
         "src/msplatform/components/cad_geometry.py": {
             "target": "neutral component shape validation",
             "disposition": "retained neutral shape validation after CadQuery/OCP projection moved to adapters/cadquery",
@@ -370,16 +441,14 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "delete measured-state merge helpers in D1; retain complete original-birth batch materialization/replay",
         },
     })
-    for name in ("run_candidate.py", "prepare_candidate_run.py", "prepare_candidate_consumers.py",
-                 "candidate_source_closure.py", "radial_compaction.py"):
+    for name in ("run_candidate.py", "prepare_candidate_run.py", "candidate_source_closure.py", "radial_compaction.py"):
         seeds["src/msplatform/workflows/oa_candidate/" + name] = {
             "scientific_owner": "orthogonal_accelerator and Assembly OA–TOF science as applicable",
             "target": "OA domain capability, thin compute and existing execution/Store",
             "disposition": "migrate the actual consumer with the OA aggregate and delete duplicate execution in D3",
             "relation": "scientific_control_or_conditional_research",
         }
-    for name in ("candidate_comsol_stage.py", "candidate_simion_stage.py", "candidate_stage_execution.py",
-                 "candidate_cad_stage.py", "compile_candidate_design.py"):
+    for name in ("candidate_comsol_stage.py", "candidate_simion_stage.py", "candidate_stage_execution.py"):
         candidate = "src/msplatform/workflows/oa_candidate/" + name
         seeds[candidate] = {
             "scientific_owner": "orthogonal_accelerator and Assembly OA–TOF science as applicable",
@@ -390,7 +459,7 @@ def seed_override(path: str) -> dict[str, Any] | None:
 
 COST_BASELINE = {
     "evidence_kind": "historical_C_final_not_rerun_in_D0",
-    "source": "docs/development/architecture-migration.md:900-936",
+    "source": "docs/development/architecture-migration.md (C-r2 同 SHA 门禁、成本与未执行边界)",
     "scientific_code_sha": "34a316d376244c2530542d3e6ec3040929fc75cb",
     "environment": "documented local Windows host; Python 3.11; 8-way gate concurrency; warm/available existing assets as recorded",
     "runs": [
@@ -458,7 +527,7 @@ def build_inventory(root: Path = REPO_ROOT) -> dict[str, Any]:
                   "powershell_lua_matlab": sum(PurePosixPath(path).suffix in {".ps1", ".lua", ".m"} for path in paths),
                   "json_schema_profile_config": sum(path.endswith(".json") for path in paths),
                   "production_test_or_support": sum(path.startswith("tests/") for path in paths),
-                  "author_toml": sum(path.endswith(".toml") and path.startswith("recipes/") for path in paths)},
+                  "author_toml": sum(path.endswith(".toml") and path.startswith(AUTHOR_ROOTS) for path in paths)},
         "items": entries,
     }
 
