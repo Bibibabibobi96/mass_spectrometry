@@ -38,15 +38,16 @@ DOMAIN_IMPORTS = {
     "analysis": SCIENTIFIC_DOMAINS | {"gas"},
     "assembly": SCIENTIFIC_DOMAINS | {"components"},
     "components": SCIENTIFIC_DOMAINS | {"gas", "components"},
-    "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "execution", "results", "storage"},
+    "backends": SCIENTIFIC_DOMAINS | {"gas", "physics", "components", "backends", "adapters", "execution", "results", "storage"},
     "execution": SCIENTIFIC_DOMAINS | {"execution", "results", "storage"},
     "results": SCIENTIFIC_DOMAINS | {"results"},
     "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
-    "exporters": SCIENTIFIC_DOMAINS | {"components", "exporters", "execution", "results"},
+    "exporters": SCIENTIFIC_DOMAINS | {"components", "exporters", "adapters", "execution", "results"},
+    "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {"applications", "execution", "results"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "exporters", "applications"},
-    "compute": {"compute", "analysis", "components", "fields", "io", "recipes", "results", "storage", "tracing"},
+    "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
 PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.SourceFileLoader",
@@ -106,8 +107,10 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared component provider or infrastructure module: {module}"
     if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
         return f"undeclared installed backend: {module}"
+    if parts[1] == "adapters" and len(parts) > 2 and parts[2] != "cadquery":
+        return f"undeclared installed adapter: {module}"
     if parts[1] == "exporters" and len(parts) > 2 and parts[2] not in {
-            "step", "execution", "operations", "mr_cad_parts", "mr_resolved_cad", "mr_cad_pose", "solidworks"}:
+            "execution", "operations", "mr_cad_parts", "mr_resolved_cad", "mr_cad_pose", "solidworks"}:
         return f"undeclared installed exporter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
             "solidworks", "solidworks_worker", "model_execution", "simion", "simion_model_execution", "operations"}:
@@ -180,8 +183,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         return None
     if parts[0] in {"common", "projects", "integrations"}:
         return f"scientific core imports a repository owner: {target}"
-    if (parts[0] in {"cadquery", "OCP"} and source_domain != "exporters"
-            and source_module != "msplatform.components.cad_geometry"):
+    if parts[0] in {"cadquery", "OCP"} and not source_module.startswith("msplatform.adapters.cadquery."):
         return f"{source_domain} imports optional CAD kernel: {target}"
     if (parts[0] in {"win32com", "pythoncom", "pywintypes"} and source_domain != "applications"
             and source_module not in SOLIDWORKS_HOST_ADAPTERS):
@@ -473,7 +475,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             parts = path.relative_to(CORE_ROOT.parent).with_suffix("").parts
             module = ".".join(parts[:-1] if path.name == "__init__.py" else parts)
             selected_dependencies = set(dependencies)
-            if (len(parts) > 1 and parts[1] == "exporters") or module == "msplatform.components.cad_geometry":
+            if module.startswith("msplatform.adapters.cadquery."):
                 cad_step = project.get("optional-dependencies", {}).get("cad-step", [])
                 selected_dependencies.update(Requirement(value).name.replace("-", "_") for value in cad_step)
                 if any(Requirement(value).name == "cadquery-ocp" for value in cad_step):
@@ -630,10 +632,10 @@ lib.import_module('.helper', __package__)
             ("msplatform.components.single_reflection_oa_tof.design",
              "from msplatform.components.orthogonal_accelerator import sectioned_geometry"),
             ("msplatform.execution.process", "import subprocess; import os; os.environ.get('PATH')"),
-            ("msplatform.capabilities", "from msplatform.exporters import step"),
-            ("msplatform.exporters.step", "from msplatform.components.rf_multipole import geometry_members"),
+            ("msplatform.capabilities", "from msplatform.exporters.operations import plan_step_export"),
+            ("msplatform.adapters.cadquery.step", "from msplatform.components.rf_multipole import geometry_members"),
             ("msplatform.applications.solidworks", "from msplatform.execution import owner"),
-            ("msplatform.exporters.step", "import cadquery; from OCP.Precision import Precision"),
+            ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
             ("msplatform.applications.solidworks", "import pythoncom"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
             ("msplatform.applications.simion", "from msplatform.execution import run_session"),
@@ -673,6 +675,8 @@ lib.import_module('.helper', __package__)
             ("msplatform.execution.process", "import runpy; runpy.run_path(author_script)"),
             ("msplatform.analysis.example", "from msplatform.exporters import step"),
             ("msplatform.components.rf_multipole.design", "import cadquery"),
+            ("msplatform.components.cad_geometry", "import cadquery"),
+            ("msplatform.exporters.operations", "from OCP.Precision import Precision"),
             ("msplatform.contracts.clock", "import pythoncom"),
             ("msplatform.exporters.step", "from msplatform import applications"),
             ("msplatform.exporters.unreviewed", "import math"),

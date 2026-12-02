@@ -11,7 +11,7 @@ from msplatform.contracts.rigid_transform import RigidTransform
 
 
 def product(names=('left', 'right'), *, reverse=False, radius=4.0):
-    example=examples.load_example('rf_oatof_functional_v1')
+    example=examples.load_example('rf_split_oatof_native_small_v1')
     requests=[]
     for index in range(2):
         request=copy.deepcopy(example.component_requests['multipole'])
@@ -106,6 +106,12 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         sealed=seal_multi_domain_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed)
         paths=multi_domain_source_paths(sealed)
         self.assertIn('msplatform.components.cad_geometry',paths)
+        self.assertIn('msplatform.adapters.cadquery.geometry',paths)
+        from msplatform.backends.simion.neutral_sampled_field import neutral_source_paths
+        field_sources = neutral_source_paths(model)
+        for owner in ('msplatform.components.cad_geometry', 'msplatform.adapters.cadquery.geometry'):
+            self.assertEqual(paths[owner], field_sources[owner])
+            self.assertTrue(paths[owner].is_file())
         seed=dict(path=str(Path.cwd()/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         root=Path.cwd()/'multi-domain-plan'
         def plan(value,seed_value=seed):return plan_geometry_build(value,run_directory=root,seed_record=seed_value,native_path_resource=root/'native.lua')

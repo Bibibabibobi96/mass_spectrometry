@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Mapping
 
 from msplatform.io.manifest_records import file_record, verify_record
-from msplatform.exporters.step import step_export_filename
+from msplatform.adapters.cadquery.step import step_export_filename
 
 WORKER_CODE = "from msplatform.exporters.execution import export_worker;import sys;export_worker(sys.argv[1])"
 _REQUEST_FIELDS = {"schema_version", "role", "snapshot_record", "options_record", "representation",
@@ -33,7 +33,7 @@ def _read(path: Path):
 
 def export_worker(path: str | Path) -> None:
     """Consume the frozen request using installed imports; no solver/GUI/source."""
-    from msplatform.exporters.step import export_assembly_step
+    from msplatform.adapters.cadquery.step import export_assembly_step
 
     path = Path(path).resolve()
     request = _read(path)

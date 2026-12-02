@@ -19,7 +19,7 @@ def inspect_cad(result: OpenedArtifact | Mapping[str, Any], *, checks: Mapping[s
     """Independently cold-read published STEP data; no export, owner or viewer."""
     import json
     from msplatform.results.artifacts import OpenedArtifact
-    from msplatform.exporters.step import inspect_assembly_step
+    from msplatform.adapters.cadquery.step import inspect_assembly_step
     source = result if isinstance(result, OpenedArtifact) else artifact_reader.open_artifact(result, expected_kind="cad_geometry")
     if source.kind != "cad_geometry" or not isinstance(checks, Mapping) or set(checks) != {"schema_version", "kind", "probes"}:
         raise ContractError("STEP inspection requires explicit current checks and cad_geometry")
@@ -43,7 +43,7 @@ def inspect_cad(result: OpenedArtifact | Mapping[str, Any], *, checks: Mapping[s
 
 def _validate_step_export_options(assembly: Assembly, format: str, options: Mapping[str, Any]) -> str:
     """One pure option boundary shared by STEP planning and actual export."""
-    from msplatform.exporters.step import step_export_filename
+    from msplatform.adapters.cadquery.step import step_export_filename
     if not isinstance(assembly, Assembly) or format != "step":
         raise ContractError("export_cad requires a complete Assembly and the supported step format")
     if not isinstance(options, Mapping) or options.get('representation') != 'physical_solids':
@@ -56,7 +56,7 @@ def _validate_step_export_options(assembly: Assembly, format: str, options: Mapp
 
 def plan_step_export(assembly: Assembly, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
     """Validate complete STEP projection before admission without CAD or I/O."""
-    from msplatform.exporters.step import resolve_step_projection
+    from msplatform.adapters.cadquery.step import resolve_step_projection
     _validate_step_export_options(assembly, format, options)
     snapshot = dict(composition_plan=assembly.composition_plan, components_resolved=assembly.components_resolved,
                     components_source=assembly.components_source)

@@ -81,7 +81,8 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
             self.assertTrue(globals().get('COLD_PROVIDER_PATHS', set()) <= actual)
             from msplatform.backends.simion import generic_geometry, mr_geometry
             from msplatform.components import cad_geometry
-            for module in (generic_geometry, mr_geometry, cad_geometry):
+            from msplatform.adapters.cadquery import geometry as cadquery_geometry
+            for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
                 self.assertIn(selected_source_paths.get(module.__name__, str(Path(module.__file__).resolve())), actual)
                 copy_name = module.__name__.replace('.', '_') + '.py'
                 self.assertTrue(any(Path(path).name == copy_name and 'native_sources' in Path(path).parts for path in actual))
@@ -185,11 +186,11 @@ class NeutralSampledRecoveryTests(unittest.TestCase):
                 target.write_bytes(saved)
             # Select the same real-byte copy for both recovery attempts; only its bytes change.
             from msplatform.backends.simion import neutral_sampled_field
-            from msplatform.components import cad_geometry
+            from msplatform.adapters.cadquery import geometry as cadquery_geometry
             source_paths = neutral_sampled_field.neutral_source_paths
-            source_name = 'msplatform.components.cad_geometry'
+            source_name = 'msplatform.adapters.cadquery.geometry'
             selected = root / 'selected_cad_geometry.py'
-            original_bytes = Path(cad_geometry.__file__).read_bytes()
+            original_bytes = Path(cadquery_geometry.__file__).read_bytes()
             selected.write_bytes(original_bytes)
             selected_source_paths[source_name] = str(selected.resolve())
             def selected_source(model):

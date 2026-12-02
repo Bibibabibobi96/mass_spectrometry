@@ -7,7 +7,7 @@ from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.components.registry import ProviderDescriptor, provider_descriptor, register_provider
 from tests.contracts.test_support.registered_component import DESCRIPTOR, ensure_registered
 from msplatform.contracts.machine_contracts import ContractError
-from msplatform.exporters.step import _validate_shape
+from msplatform.components.cad_geometry import _validate_shape
 
 class RegisteredProviderTests(unittest.TestCase):
     @classmethod

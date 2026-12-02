@@ -227,7 +227,8 @@ class GenericScalarManagedTests(unittest.TestCase):
                 for guarded in field_guards:self.assertTrue(sample_paths <= guarded)
                 from msplatform.backends.simion import generic_geometry, mr_geometry
                 from msplatform.components import cad_geometry
-                for module in (generic_geometry, mr_geometry, cad_geometry):
+                from msplatform.adapters.cadquery import geometry as cadquery_geometry
+                for module in (generic_geometry, mr_geometry, cad_geometry, cadquery_geometry):
                     source = str(Path(module.__file__).resolve())
                     copy_name = module.__name__.replace('.', '_') + '.py'
                     for guarded in field_guards:

@@ -69,6 +69,8 @@ DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前�
 
 分体示例加载器现在可直接读取包内独立 RF/OA/TOF 作者输入与显式场网格域。公共能力/STEP 夹具由三个当前组件直接装配；增加对 composite provider 不被调用的拒绝桩。capabilities、退役边界、分体模型、分体投影和单实体冷读共 24 项通过（14.384 s）。旧示例、注册与 plan5 producer 的剩余消费者单列迁移，当前尚有生产代码。
 
+STEP 与 CAD 几何投影归 `adapters/cadquery/{step,geometry}.py`。`components.cad_geometry` 留纯形状校验，公共导出与 worker 指向同一适配器。旧 `exporters.step` 已删除。SIMION 接触验证冻结真实适配器源码，保留原始科学数据、形状校验及防篡改。适配器测试定向 24 项（8.751 s），单实体导出冷读与 IP overlap 拒绝 2 项（5.732 s），选测 1 项，均通过。并行搬移曾触发一次 IP import error，完成后原方法通过。普通安装待总候选。
+
 编译器、prepared model、native plan、探测器、场工作台及 Store worker 定向八模块，合计 58 项通过（223.586 s）。carrier identity binder 接受 plan6 分体装配，绑定物理语义不变，原旧 plan5 拒绝。RF 分体 scalar-world 实际执行仍由公共预检拒绝。carrier/refinement 17 项（27.049 s）、身份边界 1 项（2.418 s）及追踪 5 项（8.657 s）通过。旧 plan5 比较使用两次捕获一致的只读 fixture，规范数据 SHA `9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77`，读取时不生产 plan5。旧 example、组件注册和编译分支仍须在其余调用方切换后删除。
 
 ### D2 RF 终态观测字段（C-F08）

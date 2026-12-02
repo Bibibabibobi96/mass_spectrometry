@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.backends.simion import assembly_geometry, model, generic_scalar_binding, rf_field_execution
-from msplatform.components import cad_geometry
+from msplatform.adapters.cadquery import geometry as cad_geometry
 
 
 def member(shape, translation=(0, 0, 0)):

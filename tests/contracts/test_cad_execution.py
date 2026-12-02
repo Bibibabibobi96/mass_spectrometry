@@ -78,7 +78,7 @@ def inert_export(snapshot, *, destination, representation, options):
 
 class CadExecutionTests(unittest.TestCase):
     def execute(self, session):
-        with patch("msplatform.exporters.step.export_assembly_step", side_effect=inert_export) as exporter:
+        with patch("msplatform.adapters.cadquery.step.export_assembly_step", side_effect=inert_export) as exporter:
             result = execute_cad_export(session, snapshot={"explicit_complete_test_snapshot": "transport_only"},
                 representation="physical_solids", options={"write_pcurves": False, "precision_mode": 0},
                 limits={"timeout_seconds": 20})
@@ -115,7 +115,7 @@ class CadExecutionTests(unittest.TestCase):
         options = dict(write_pcurves=False,precision_mode=0,name="O'Brien RF")
         with tempfile.TemporaryDirectory() as directory:
             session = InertSession(Path(directory))
-            with patch('msplatform.exporters.step.export_assembly_step', side_effect=inert_export):
+            with patch('msplatform.adapters.cadquery.step.export_assembly_step', side_effect=inert_export):
                 result = execute_cad_export(session, snapshot={'transport':'inert'},representation='physical_solids',
                     options=options,limits={'timeout_seconds':20})
             step = session.result_dir/(options['name']+'.step')
@@ -129,7 +129,7 @@ class CadExecutionTests(unittest.TestCase):
             (session.result_dir/'cad_export_report.json').unlink()
             request['step_path'] = str(session.result_dir/'wrong.step')
             request_path.write_text(json.dumps(request),encoding='utf-8')
-            with patch('msplatform.exporters.step.export_assembly_step') as exporter:
+            with patch('msplatform.adapters.cadquery.step.export_assembly_step') as exporter:
                 with self.assertRaisesRegex(ValueError,'owned destination'):
                     export_worker(request_path)
                 exporter.assert_not_called()

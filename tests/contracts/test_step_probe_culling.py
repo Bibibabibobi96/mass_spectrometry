@@ -2,7 +2,7 @@ import math
 import unittest
 from types import SimpleNamespace
 
-from msplatform.exporters.step import _probe_inside, _probe_solid_bounds
+from msplatform.adapters.cadquery.step import _probe_inside, _probe_solid_bounds
 
 
 class FakeSolid:

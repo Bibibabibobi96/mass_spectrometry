@@ -241,10 +241,11 @@ def multi_domain_source_paths(compiled):
     """Resolve the canonical projection and registered-provider source closure."""
     from msplatform.execution.inputs import resolve_python_module_sources
     from msplatform.components.registry import project_descriptor
+    from msplatform.adapters.cadquery import geometry as cadquery_geometry
     from msplatform.components import cad_geometry, geometry_members, shape_query, registry
     from msplatform.assembly import resolve_assembly
     from . import generic_geometry, assembly_geometry, mr_geometry
-    modules=(cad_geometry,geometry_members,shape_query,registry,resolve_assembly,generic_geometry,assembly_geometry,mr_geometry)
+    modules=(cadquery_geometry,cad_geometry,geometry_members,shape_query,registry,resolve_assembly,generic_geometry,assembly_geometry,mr_geometry)
     paths={module.__name__:Path(module.__file__).resolve(strict=True) for module in modules}
     plan=compiled.frontend_geometry['source_snapshot']['composition_plan']
     for name in plan['scope']['instance_ids']:

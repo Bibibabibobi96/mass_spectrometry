@@ -253,7 +253,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         bad[0]['representation_role'] = 'physical_solid'
         arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
         self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'accepted')
-        with patch('msplatform.exporters.step._assembly_geometry_members', return_value=bad),\
+        with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=bad),\
              patch('msplatform.execution.owner.run_managed_stage') as owner:
             result = self.query('export_cad', arguments)
         self.assertEqual(result['contract_status'], 'rejected', result)
@@ -279,7 +279,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                 self.assertEqual(result['contract_status'], 'rejected', result)
                 with self.assertRaisesRegex(ValueError, 'root name matches'):
                     export_cad(**arguments, context=None)
-        with patch('msplatform.exporters.step._assembly_geometry_members', return_value=(members[0], members[0])), \
+        with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(members[0], members[0])), \
              patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')):
             arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
             self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'rejected')

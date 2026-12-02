@@ -220,6 +220,8 @@ def owners(path: str) -> tuple[str, str, str, str]:
         return component, "msplatform.execution for admitted native actions", component + " scientific inputs; ArtifactStore for runs", "components/" + component
     if path.startswith("src/msplatform/workflows/"):
         return workflow_owner(path), "msplatform.execution and ArtifactStore", "named scientific product; canonical results and Store references", "domain request and thin compute wiring (D3)"
+    if path.startswith("src/msplatform/adapters/cadquery/"):
+        return "Component and Assembly geometry contracts", "CadQuery technical adapter through existing execution", "STEP and explicit CAD projection records", "adapters/cadquery"
     if path.startswith(("src/msplatform/backends/", "src/msplatform/exporters/")):
         technology = (PurePosixPath(path).parts[3] if path.startswith("src/msplatform/backends/")
                       else "solidworks" if "/solidworks" in path else "cadquery")
@@ -292,8 +294,8 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "relation": "scientific_coupling_and_conditional_research",
         },
         "src/msplatform/components/cad_geometry.py": {
-            "target": "neutral shape contracts remain in components; CadQuery/OCP operations move to adapters/cadquery",
-            "disposition": "split neutral geometry from technology operations in D2",
+            "target": "neutral component shape validation",
+            "disposition": "retained neutral shape validation after CadQuery/OCP projection moved to adapters/cadquery",
         },
         "src/msplatform/analysis/mr_event_analysis.py": {
             "disposition": "consume public physical constants in D1; retain MR-specific event interpretation",
@@ -330,9 +332,9 @@ def seed_override(path: str) -> dict[str, Any] | None:
         "src/msplatform/capabilities.py": {
             "disposition": "derive concrete Component/request views through actual validators in D1; align STEP preflight and downstream naming in D2",
         },
-        "src/msplatform/exporters/step.py": {
-            "target": "adapters/cadquery STEP projection (D2)",
-            "disposition": "share provider naming/member validation with capability preflight in D2; retain actual STEP export/reopen",
+        "src/msplatform/adapters/cadquery/step.py": {
+            "target": "adapters/cadquery STEP projection",
+            "disposition": "shared STEP projection for capability preflight, export and cold reopen; old exporter implementation deleted",
         },
         "src/msplatform/analysis/mass_spectrum.py": {
             "scientific_owner": "analysis.spectra plus the consuming Component for its thresholds",

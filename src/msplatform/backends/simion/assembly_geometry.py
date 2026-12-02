@@ -239,7 +239,7 @@ def _serialized_polygon_member(member):
 
 def _serialized_member_solid(member):
     """Build the exact emitted CSG forms using the shared optional CAD adapter."""
-    from msplatform.components.cad_geometry import placed_physical_solid, serialized_axis_cylinder
+    from msplatform.adapters.cadquery.geometry import placed_physical_solid, serialized_axis_cylinder
     transform=RigidTransform.from_contract(member['transform'])
     def convert(shape):
         kind=shape.get('kind')
@@ -386,7 +386,7 @@ def _render_assembly_members_gem(assembly: Mapping[str, Any], members, *, domain
                     pair=(previous_index,member_index)
                     if pair not in pair_results:
                         proven_contact = _polygon_contact_proof(members[previous_index],member)
-                        from msplatform.components.cad_geometry import placed_physical_solid, classify_solid_pair
+                        from msplatform.adapters.cadquery.geometry import placed_physical_solid, classify_solid_pair
                         for index in pair:
                             if index not in solids: solids[index]=placed_physical_solid(members[index])
                         pair_results[pair]=classify_solid_pair(solids[previous_index],solids[member_index],

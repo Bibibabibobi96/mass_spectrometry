@@ -2757,7 +2757,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
     def test_contact_geometry_and_drives_select_actual_consumer(self) -> None:
         consumer = 'tests/contracts/test_cad_contact_geometry.py'
         paths = ['src/msplatform/components/cad_geometry.py',
-                 'src/msplatform/exporters/step.py',
+                 'src/msplatform/adapters/cadquery/step.py',
+                 'src/msplatform/adapters/cadquery/geometry.py',
                  'src/msplatform/backends/simion/assembly_geometry.py',
                  'src/msplatform/backends/simion/generic_scalar_binding.py',
                  'src/msplatform/backends/simion/model.py',

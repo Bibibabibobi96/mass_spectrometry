@@ -11,7 +11,7 @@ import unittest
 from msplatform import assembly, components
 from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
 from msplatform.components.geometry_members import assembly_geometry_members
-from msplatform.exporters.step import step_member_names
+from msplatform.adapters.cadquery.step import step_member_names
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -136,7 +136,7 @@ class DualConeCadTests(unittest.TestCase):
         self.assertEqual(before['components_resolved'], value['components_resolved'])
 
     def test_unknown_profile_and_degenerate_revolved_shape_fail_without_engine(self):
-        from msplatform.exporters.step import _validate_shape
+        from msplatform.components.cad_geometry import _validate_shape
         with self.assertRaisesRegex(ValueError, 'unknown dual-cone'):
             components.resolve_component(dict(provider_id='dual_cone_tandem_quadrupole', design=source(), geometry_profile_id='invented'))
         for shape in (dict(kind='revolved_profile', points_zr_mm=[(0, 0), (1, 0), (2, 0)]),
@@ -147,7 +147,7 @@ class DualConeCadTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_actual_step_cold_eleven_bodies_labels_and_declared_cut_probe(self):
         from tests.contracts.test_step_export import StepExportTests
-        from msplatform.exporters.step import export_assembly_step, inspect_assembly_step
+        from msplatform.adapters.cadquery.step import export_assembly_step, inspect_assembly_step
 
         value = snapshot()
         before = copy.deepcopy(value)

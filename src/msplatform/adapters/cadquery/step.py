@@ -15,9 +15,8 @@ from msplatform.components.geometry_members import assembly_geometry_members as 
 
 
 
-from msplatform.components.cad_geometry import (
-    _finite, _validate_shape, _shape, _cad_precision_profile, _member_location,
-)
+from msplatform.components.cad_geometry import _finite, _validate_shape
+from msplatform.adapters.cadquery.geometry import _shape, _cad_precision_profile, _member_location
 
 
 def step_export_filename(options: Mapping) -> str:

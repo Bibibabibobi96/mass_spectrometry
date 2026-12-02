@@ -11,11 +11,37 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_geometry_members import real_snapshot, independent_oa_snapshot, independent_oa_objects
-from msplatform.exporters.step import export_assembly_step
+from msplatform.adapters.cadquery.step import export_assembly_step
 from msplatform.results.artifacts import open_artifact
 
 
 class StepExportTests(unittest.TestCase):
+    def test_adapter_namespace_is_lazy_and_retired_exporter_has_no_alias(self):
+        code = '''
+import builtins, importlib.util, sys
+original = builtins.__import__
+def blocked(name, *args, **kwargs):
+    if name.split('.')[0] in {'cadquery', 'OCP'}:
+        raise AssertionError('optional CAD kernel imported by domain or adapter import')
+    return original(name, *args, **kwargs)
+builtins.__import__ = blocked
+from msplatform.components import cad_geometry
+from msplatform.adapters.cadquery import geometry, step
+from msplatform.exporters import operations
+assert not hasattr(cad_geometry, 'placed_physical_solid')
+assert not hasattr(cad_geometry, '_cad_precision_profile')
+assert importlib.util.find_spec('msplatform.exporters.step') is None
+assert not {'cadquery', 'OCP'} & set(sys.modules)
+assert step.export_assembly_step.__module__ == 'msplatform.adapters.cadquery.step'
+assert geometry.placed_physical_solid.__module__ == 'msplatform.adapters.cadquery.geometry'
+print('CAD_ADAPTER_IMPORT=PASS')
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            process = subprocess.run([sys.executable, '-c', code], cwd=directory,
+                                     capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertIn('CAD_ADAPTER_IMPORT=PASS', process.stdout)
+
     def test_real_split_projection_has_semantic_names_without_engine_or_io(self):
         from tests.contracts.test_platform_capabilities import PlatformCapabilitiesTests
         from msplatform.exporters.operations import plan_step_export
@@ -53,7 +79,7 @@ class StepExportTests(unittest.TestCase):
         # is checked by the pure projection, not claimed by this cold read.
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'assembly.step'
-            with patch('msplatform.exporters.step._assembly_geometry_members', return_value=(detector,)):
+            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(detector,)):
                 report = export_assembly_step(projection['snapshot'], destination=path,
                     representation='physical_solids', options=dict(write_pcurves=True, precision_mode=0))
             cold = self._cold_product_names(path)
@@ -65,7 +91,7 @@ class StepExportTests(unittest.TestCase):
 
     def test_root_member_collision_rejects_before_engine_import_without_mutation(self):
         from msplatform.components.geometry_members import assembly_geometry_members
-        from msplatform.exporters.step import step_member_names
+        from msplatform.adapters.cadquery.step import step_member_names
         snapshot = real_snapshot()
         before = copy.deepcopy(snapshot)
         members = assembly_geometry_members(snapshot)
@@ -94,7 +120,7 @@ class StepExportTests(unittest.TestCase):
         self.assertEqual(snapshot, before)
 
     def test_export_name_is_one_legal_leaf_and_default_path_is_unchanged(self):
-        from msplatform.exporters.step import step_export_filename
+        from msplatform.adapters.cadquery.step import step_export_filename
         options = dict(write_pcurves=True, precision_mode=0)
         self.assertEqual(step_export_filename(options), 'assembly.step')
         for name in ("RF to TOF", "RF_OA-v2", "O'Brien-v2"):
@@ -109,7 +135,7 @@ class StepExportTests(unittest.TestCase):
 
     def test_member_labels_use_physical_rod_segment_and_instance_not_iteration(self):
         from msplatform.components.geometry_members import assembly_geometry_members
-        from msplatform.exporters.step import step_member_names, _label_token
+        from msplatform.adapters.cadquery.step import step_member_names, _label_token
         from msplatform.assembly.resolve_assembly import compile_assembly_layout
         snapshot = real_snapshot()
         recipe = copy.deepcopy(snapshot['composition_plan']['recipe'])
@@ -194,7 +220,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             # not a second physical geometry or manufacturing qualification.
             member = copy.deepcopy(next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='detector'))
             member['shape'] = dict(kind='union', parts=[dict(kind='box', center_mm=[x,0,0], size_mm=[1,1,1]) for x in (0,3)])
-            with patch('msplatform.exporters.step._assembly_geometry_members', return_value=(member,)):
+            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(member,)):
                 compound = export_assembly_step(snapshot, destination=root/'compound.step', representation='physical_solids',
                     options=dict(write_pcurves=True,precision_mode=0))
             self.assertEqual(compound['exported_members'][0]['solid_count'], 2)
@@ -217,7 +243,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             raise RuntimeError('ORIGINAL_CAF_WRITE_FAILURE')
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory)/'partial.step'
-            with patch('msplatform.exporters.step._assembly_geometry_members',return_value=(detector,)), \
+            with patch('msplatform.adapters.cadquery.step._assembly_geometry_members',return_value=(detector,)), \
                  patch('cadquery.Assembly.export',side_effect=failed_write):
                 with self.assertRaisesRegex(RuntimeError,'ORIGINAL_CAF_WRITE_FAILURE'):
                     export_assembly_step(snapshot,destination=destination,representation='physical_solids',
@@ -247,7 +273,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
     def test_independent_analytic_solid_volumes_hole_and_off_axis_pose(self):
         import cadquery as cq
         from OCP.Precision import Precision
-        from msplatform.exporters.step import _shape
+        from msplatform.adapters.cadquery.geometry import _shape
         self.assertEqual(Precision.Approximation_s(),1e-6)
         self.assertEqual(Precision.Confusion_s(),1e-7)
         fixtures=[
@@ -342,7 +368,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             with patch('subprocess.Popen',side_effect=AssertionError('tool')), \
                  patch.object(Path,'mkdir',side_effect=AssertionError('mkdir')), \
                  patch.object(Path,'write_text',side_effect=AssertionError('write')), \
-                 patch('msplatform.exporters.step.export_assembly_step',side_effect=AssertionError('export')):
+                 patch('msplatform.adapters.cadquery.step.export_assembly_step',side_effect=AssertionError('export')):
                 result = exporters.inspect_cad(ref,checks=checks)
                 self.assertEqual(result,exporters.inspect_cad(open_artifact(ref,expected_kind="cad_geometry"),checks=checks))
             self.assertEqual(result['status'],'consistent')
@@ -406,7 +432,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_independent_two_three_zone_oa_step_export_and_cold_semantic_read(self):
-        from msplatform.exporters.step import inspect_assembly_step
+        from msplatform.adapters.cadquery.step import inspect_assembly_step
         snapshot = independent_oa_snapshot()
         before = copy.deepcopy(snapshot)
         with tempfile.TemporaryDirectory() as folder:
@@ -431,7 +457,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
     def test_cylindrical_oa_side_entry_cuts_past_curved_inner_wall_off_axis(self):
         from msplatform import assembly as assembly_api, components as component_api
         from msplatform.contracts.rigid_transform import FramedPosition, RigidTransform
-        from msplatform.exporters.step import inspect_assembly_step
+        from msplatform.adapters.cadquery.step import inspect_assembly_step
         parts, instrument, _ = independent_oa_objects()
         source = parts['three'].source_design
         source['requirements']['geometry']['cross_section'] = 'cylindrical'
