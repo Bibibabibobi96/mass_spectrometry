@@ -18,7 +18,7 @@ from msplatform import particle_release as particle_release_api
 from msplatform.backends import simion as simion_api
 from msplatform.contracts.machine_contracts import ContractError
 from msplatform.results.artifacts import open_artifact
-from msplatform.backends.simion.trajectory_comparison import compare_published_trajectories
+from msplatform.compute.trajectory_analysis import TrajectoryComparisonRequest
 
 
 def expert_context(*, workspace, tools, policy):
@@ -182,10 +182,8 @@ class PlatformApiTests(unittest.TestCase):
              patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")),\
              patch.object(Path, "write_text", side_effect=AssertionError("write")),\
              patch("msplatform.execution.owner.run_managed_stage", side_effect=AssertionError("owner")):
-            result = compare_published_trajectories(
-                open_artifact(left.reference, expected_kind='trajectory_result'),
-                open_artifact(right.reference, expected_kind='trajectory_result'), selection=selection, method=method)
-            opened = compare_published_trajectories(left, right, selection=selection, method=method)
+            result = calculate(TrajectoryComparisonRequest(open_artifact(left.reference, expected_kind='trajectory_result'), open_artifact(right.reference, expected_kind='trajectory_result'), selection=selection, method=method))
+            opened = calculate(TrajectoryComparisonRequest(left, right, selection=selection, method=method))
         self.assertEqual(result, opened)
         self.assertEqual(result["status"], "comparison_completed")
         self.assertEqual(result["matched_particle_ids"], [7, 99, 123])

@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts import test_simion_trajectory_analysis as analysis_fixtures
-from msplatform.backends.simion.trajectory_comparison import compare_published_trajectories
+from msplatform.compute.api import calculate
+from msplatform.compute.trajectory_analysis import TrajectoryComparisonRequest
 from msplatform.results.artifacts import open_artifact
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
@@ -64,7 +65,7 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
                 left = self.opened(self.fixtures[0], product_version=left_version)
                 right = self.opened(self.fixtures[1], product_version=2)
                 originals = [source.manifest_location.read_bytes() for source in (left, right)]
-                result = compare_published_trajectories(left, right, selection=self.selection, method=self.method)
+                result = calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
                 self.assertEqual(result["status"], "comparison_completed")
                 self.assertEqual([source.manifest_location.read_bytes() for source in (left, right)], originals)
                 self.assertNotIn("backend", right.metadata)
@@ -81,7 +82,7 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError("tool")), \
              patch.object(Path,"mkdir",side_effect=AssertionError("mkdir")), \
              patch.object(Path,"write_text",side_effect=AssertionError("write")):
-            result = compare_published_trajectories(left,right,selection=self.selection,method=self.method)
+            result = calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
         self.assertEqual(result["status"],"comparison_completed")
         self.assertEqual(result["matched_particle_ids"],[7,99,123])
         for pair in result["pairs"]:
@@ -98,7 +99,7 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
         def change(collection, provenance, states):
             collection["canonical_events"].pop()
         right = self.opened(self.fixtures[1],changes=change)
-        result = compare_published_trajectories(left,right,selection=self.selection,method=self.method)
+        result = calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
         self.assertEqual(result["status"],"insufficient_observations")
         self.assertEqual(result["missing_observation_particle_ids"]["right"],[123])
         self.assertEqual(result["coverage"]["right"]["denominator_count"],4)
@@ -123,18 +124,18 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
                         collection["original_mother"]["mother_records"]=copy.deepcopy(provenance["mother_records"])
                 right = self.opened(self.fixtures[1],field=field,changes=change)
                 with self.assertRaises(ValueError):
-                    compare_published_trajectories(left,right,selection=self.selection,method=self.method)
+                    calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
 
     def test_opaque_unclassified_and_zero_execution_remain_unavailable(self):
         left = self.opened(self.fixtures[0])
         selection = dict(self.selection,unexecuted_fate_label_field=None)
-        result = compare_published_trajectories(left,left,selection=selection,method=self.method)
+        result = calculate(TrajectoryComparisonRequest(left, left, selection=selection, method=self.method))
         self.assertEqual(result["status"],"insufficient_classification")
         def zero(collection, provenance, states):
             states.clear();provenance.update(execution_particle_ids=[],particle_count=0,target_frame_id=None)
             collection.update(native_complete=None,native_calls=0,execution_status="not_requested_zero_handoff",canonical_events=[])
         right = self.opened(self.fixtures[1],changes=zero)
-        result = compare_published_trajectories(left,right,selection=self.selection,method=self.method)
+        result = calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
         self.assertEqual(result["status"],"insufficient_observations")
         self.assertEqual(result["pairs"],[])
         self.assertEqual(result["coverage"]["right"]["denominator_count"],4)
@@ -147,6 +148,6 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
                 else:collection["canonical_events"].append(copy.deepcopy(collection["canonical_events"][0]))
             right = self.opened(self.fixtures[1],changes=change)
             with self.subTest(case=case),self.assertRaises(ValueError):
-                compare_published_trajectories(left,right,selection=self.selection,method=self.method)
+                calculate(TrajectoryComparisonRequest(left, right, selection=self.selection, method=self.method))
         with self.assertRaises(ValueError):
-            compare_published_trajectories(left,left,selection=self.selection,method=dict(schema_version=2,kind="event_time_position"))
+            calculate(TrajectoryComparisonRequest(left, left, selection=self.selection, method=dict(schema_version=2, kind='event_time_position')))

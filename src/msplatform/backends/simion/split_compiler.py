@@ -14,7 +14,7 @@ from .compiler import CompiledSimionGeometry
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
 from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
-from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
+from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from .oa_compiler import _samples
 from .accelerator_renderer import render_accelerator_local_geometry
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID

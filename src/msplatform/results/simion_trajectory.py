@@ -1,25 +1,23 @@
-"""Read published SIMION trajectory data and project explicit neutral analysis."""
+"""Admit published SIMION collection data without resolving a native backend.
+
+This adapter preserves the deployed collection-v1 and source provenance contracts;
+missing observations/classifications remain unavailable. It never opens PA data,
+starts a solver, changes producer state or reconstructs a mother from survivors.
+"""
 from __future__ import annotations
 
 import copy
 import json
-import math
-from collections.abc import Mapping
-from typing import Any
-
-from msplatform.analysis.trajectory import analyze_trajectory, _observation_rows
-from msplatform.analysis.particle_census import subset_efficiency
 from msplatform.assembly.handoff import HandoffMother, _validate_mother
 from msplatform.contracts.clock import ClockIdentity, require_same_clock
 from msplatform.contracts.particle_state import validate_component_particle_state_rows
+from msplatform.contracts.particle_source_provenance import execution_particle_ids
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.io.clock_authority import validate_clock_authority
-from msplatform.backends.simion.source import execution_particle_ids
-
+from msplatform.io.manifest_records import validate_file_record
 
 def _read(source, key):
     return json.loads(source.data_path(key).read_text(encoding="utf-8-sig"))
-
 
 def _clock(source, provenance, collection):
     contract_path = source.data_path("clock_authority")
@@ -40,8 +38,7 @@ def _clock(source, provenance, collection):
         raise ValueError("collection clock epoch differs")
     return identity
 
-
-def _classifications(mother, fates, executed, collection, field):
+def classify_trajectory_cohort(mother, fates, executed, collection, field):
     if executed:
         if collection.get("native_complete") is not True:
             raise ValueError("nonempty trajectory lacks completed native collection")
@@ -74,8 +71,7 @@ def _classifications(mother, fates, executed, collection, field):
         origins[pid] = "original_mother.mother_fates." + field
     return labels, origins, unresolved
 
-
-def _observations(collection, selector):
+def select_trajectory_observations(collection, selector):
     if selector is None:
         return [], None, None
     if not isinstance(selector, dict):
@@ -95,8 +91,7 @@ def _observations(collection, selector):
         return neutral, {key: selector[key] for key in selector if key != "kind"}, copy.deepcopy(plane)
     raise ValueError("unknown or ambiguous observation selection")
 
-
-def _load_published_trajectory(source: OpenedArtifact) -> dict:
+def load_simion_trajectory(source: OpenedArtifact) -> dict:
     """Reuse the unique data/source/mother/clock validation for read-only consumers."""
     if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
         raise ValueError("analysis requires an opened trajectory_result")
@@ -122,84 +117,25 @@ def _load_published_trajectory(source: OpenedArtifact) -> dict:
             raise ValueError("collection original mother/clock differs from source provenance")
     records = original["mother_records"]
     mother = original["mother_particle_ids"]
-    _validate_mother(HandoffMother({row["particle_id"]: row for row in records}, original["mother_fates"]))
+    mother_contract = HandoffMother({row["particle_id"]: row for row in records}, original["mother_fates"])
+    _validate_mother(mother_contract)
     weights = {row["particle_id"]: row["particle_weight"] for row in records}
     clock = _clock(source, provenance, collection)
     return dict(collection=collection, provenance=provenance, states=states, executed=executed,
-                original=original, records=records, mother=mother, weights=weights, clock=clock)
+                original=original, mother=mother, mother_contract=mother_contract, weights=weights, clock=clock)
 
+def read_original_field_reference(source, loaded):
+    declared = json.loads(source.data_path("field_reference").read_text(encoding="utf-8-sig"))
+    if declared != loaded["collection"]["field_reference"] or set(declared) != {"manifest", "product_id"}:
+        raise ValueError("collection field reference differs from its verified published data")
+    record = validate_file_record(declared["manifest"], "original field manifest")
+    if not isinstance(declared["product_id"], str) or not declared["product_id"]:
+        raise ValueError("original field product ID is missing")
+    return declared, (record["bytes"], record["sha256"].upper(), declared["product_id"])
 
-def analyze_published_trajectory(source: OpenedArtifact, *, selection, method) -> dict:
-    """Analyze verified data only; never resolve PA, launch tools or infer losses."""
-    if not isinstance(source, OpenedArtifact) or source.kind != "trajectory_result":
-        raise ValueError("analysis requires an opened trajectory_result")
-    if (not isinstance(selection, dict) or type(selection.get("schema_version")) is not int
-            or selection["schema_version"] != 1 or set(selection) !=
-            {"schema_version", "particle_ids", "observation", "unexecuted_fate_label_field"}):
-        raise ValueError("unknown trajectory selection version or fields")
-    field = selection["unexecuted_fate_label_field"]
-    if field is not None and (not isinstance(field, str) or not field):
-        raise ValueError("unexecuted fate label field must be explicit nonempty string or null")
-    if not isinstance(method, dict) or type(method.get("schema_version")) is not int or method["schema_version"] != 1:
-        raise ValueError("unknown trajectory method version")
-    kind = method.get("kind")
-    keys = {"schema_version", "kind"} if kind == "census" else {"schema_version", "kind", "time_reference", "settings"}
-    if kind not in {"census", "time_peak"} or set(method) != keys:
-        raise ValueError("unknown trajectory method or fields")
-    loaded = _load_published_trajectory(source)
-    collection = loaded["collection"]
-    executed, original = loaded["executed"], loaded["original"]
-    mother, weights, clock = loaded["mother"], loaded["weights"], loaded["clock"]
-    selected = subset_efficiency(mother, selection["particle_ids"], mother, relative_weights=weights)
-    labels, origins, unresolved = _classifications(mother, original["mother_fates"], executed, collection, field)
-    observations, observation_selection, observation_evidence = _observations(collection, selection["observation"])
-    _observation_rows(observations, set(mother), observation_selection)
-    reference, settings = None, None
-    if kind == "time_peak":
-        if selection["observation"] is None:
-            raise ValueError("time peak requires an explicit observed event")
-        ref = method["time_reference"]
-        if not isinstance(ref, dict) or set(ref) != {"clock_epoch_id", "authority_sha256", "instrument_time_us"}:
-            raise ValueError("time peak requires a common original instrument reference")
-        require_same_clock(clock, ClockIdentity(ref["clock_epoch_id"], ref["authority_sha256"]))
-        reference = ref["instrument_time_us"]
-        if type(reference) not in (int, float) or not math.isfinite(reference):
-            raise ValueError("common instrument reference must be finite")
-        if method["settings"] is not None:
-            from msplatform.analysis.peak_metrics import AnalysisSettings
-            settings = AnalysisSettings(**method["settings"])
-    evidence = dict(original_mother=copy.deepcopy(original), classification_origins=origins,
-                    selection_evidence=observation_evidence, selection=copy.deepcopy(selection),
-                    method=copy.deepcopy(method), producer=source.producer, trajectory_reference=source.reference,
-                    scientific_qualification="not_granted")
-    if unresolved:
-        return dict(status="insufficient_classification", unresolved_classification_particle_ids=unresolved,
-                    selected_population=selected,
-                    peak_metrics=None, **evidence)
-    result = analyze_trajectory(mother_particle_ids=mother,
-        relative_weights=weights,
-        classifications=[(pid, labels[pid]) for pid in mother], categories=list(dict.fromkeys(labels[pid] for pid in mother)),
-        observations=observations, selected_particle_ids=selection["particle_ids"], clock=clock, method=kind,
-        time_reference_instrument_us=reference, observation_selection=observation_selection, settings=settings)
-    result.update(evidence)
-    return result
-
-
-def analyze(result: OpenedArtifact | Mapping[str, Any], *,
-            selection: Mapping[str, Any], method: Mapping[str, Any]) -> dict[str, Any]:
-    """Open and analyze a published SIMION trajectory without native actions.
-
-    Selection and method are explicit version-1 contracts. Missing observations
-    or unclassified inherited fates remain unavailable; no tool is started to
-    supply them. The common time reference is not a particle birth or age.
-    """
-    from msplatform.contracts.machine_contracts import ContractError
-    from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
-
-    source = read_trajectory_product(result)
-    if source.kind != "trajectory_result" or trajectory_particle_tracer(source) != "simion":
-        raise ContractError("analysis requires a trajectory result from the supported SIMION data adapter")
-    if not isinstance(selection, Mapping) or not isinstance(method, Mapping):
-        raise ContractError("analysis requires explicit selection and method contracts")
-    return analyze_published_trajectory(source, selection=copy.deepcopy(dict(selection)),
-                                        method=copy.deepcopy(dict(method)))
+def trajectory_source_frame(loaded):
+    frames = {row["frame_id"] for row in loaded["states"]}
+    declared = loaded["provenance"]["target_frame_id"]
+    if len(frames) > 1 or (frames and frames != {declared}) or (not frames and declared is not None):
+        raise ValueError("trajectory frame differs from its actual source states and provenance")
+    return next(iter(frames)) if frames else None

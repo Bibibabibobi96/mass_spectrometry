@@ -1,6 +1,8 @@
 """Protect a published native owner product during cross-stage consumption."""
 from __future__ import annotations
 
+from msplatform.results.field_solution_product import validate_field_solution_metadata
+
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 import json
@@ -371,7 +373,7 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
                     and product.get('metadata', {}).get('scope') == 'assembly_electrostatic_unsolved'
                     and geometry_reference is None):
                 raise ValueError('COMSOL Store model lacks its geometry source reference')
-            if (expected_kind == 'field_solution' and product.get('metadata', {}).get('backend') == 'comsol'
+            if (expected_kind == 'field_solution' and validate_field_solution_metadata(product.get('schema_version'), product.get('metadata', {}), require_solver=False) == 'comsol'
                     and product.get('metadata', {}).get('scope') == 'single_stationary_workpoint'
                     and stationary_source is None):
                 raise ValueError('COMSOL Store field lacks its source reference')
@@ -542,7 +544,8 @@ def guard_native_source(reference: Mapping[str, Any], *, expected_kind: str,
             original = stack.enter_context(guard_native_source(artifact.metadata['original_samples_reference'],
                 expected_kind='scalar_field_samples', expected_artifact_root=raw_root, artifact_store=store, asset_ids=collected, _retain=False, _family_guard=_family_guard))
             validate_original_sample_source(artifact, original)
-        if artifact.metadata.get('backend') == 'comsol':
+        if (validate_field_solution_metadata(artifact.product_schema_version, artifact.metadata, require_solver=False)
+                if expected_kind == 'field_solution' else artifact.metadata.get('backend')) == 'comsol':
             scope_name = artifact.metadata.get('scope')
             if expected_kind == 'prepared_model' and scope_name == 'assembly_electrostatic_unsolved':
                 linked = artifact.metadata.get('geometry_source_reference') or {

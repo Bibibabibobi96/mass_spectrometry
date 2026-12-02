@@ -323,6 +323,36 @@ OA Candidate 的当前 `static_inputs` 生产阶段与配置/CLI 路由已删除
 
 两项原装配夹具已按 D2 的真实语义复验（2 项，9.717 s）。RF 独立请求无连接，移除过时的 `connections[0]` 写入后实际执行原 16 个 Lua 程序/clock/preload 断言。扰动 IP 的第一份投影继续使用物理相连 RF–IP。追加未连接实例的负例明确拒绝，第二个原 500 mm/90° 位姿走独立单实例；两份各 15 个实体保持实际来源及轮廓比较。未更改代码准入或新增虚假物理连接。
 
+以上修复与切换作为 `e6fcdce931e1c20e356568d18976e7243b29e3fd` 提交，并普通推送任务分支。`git rev-parse HEAD '@{upstream}'` 和 `git ls-remote origin` 三处实际 SHA 一致。通过提交前开发标准。原有未跟踪目录未纳入提交。从 stage index 取独立副本重新生成 1,467 项归属盘点并通过 `--check`。首次直接脚本入口缺 `tools` 模块，改用其现有 `-m tools.repository.build_architecture_inventory` 入口后通过。
+
+### 求场和冷读轨迹角色
+
+COMSOL 的普通稳态、单稳态冷恢复、同 MPH OFF/ON 及其冷恢复四个当前 writer 写 `field_solution` v2 的 `field_solver='comsol'`。通用结果保持历史 v1 的原 metadata 字节，具体求场消费者按产品版本认证显式 solver。混用字段、未知版本、错 solver 和不实 authority 拒绝，旧无角色通用资料仍可查看。原执行 summary、prepared model、geometry、field bundle、标量样本和 vendor 记录保持各自合同。SIMION 读小 manifest、COMSOL grid/模型消费与 Store 来源守卫调用同一规则。选中的实际读写模块继续进入现有源码冻结闭包。
+
+现场回调软件检查覆盖四个当前 writer 和历史冷读。48 个唯一轻量方法通过（9.001 s），另 1 个原真 Store 惰性导出方法四种分支通过（68.230 s）。固定候选的 tamper 夹具曾向不存在的旧文件名追加而制造未登记文件。当前夹具选择实际唯一冻结的源码，原不可变保护及错误断言复现。增强小 manifest 桥的 6 项复验通过（1.404 s）。没有商用求解或用户原件改写。
+
+封存 SIMION 轨迹从 `calculate(TrajectoryAnalysisRequest(...))` 和 `calculate(TrajectoryComparisonRequest(...))` 直接进入现有核。`results.simion_trajectory` 认证真实母群原钟、采样、分类来源及原场引用，`contracts.particle_source_provenance` 统一原数值 ID 和来源规则。旧 `backends.simion` 两个分析模块及 `analyze` 导出已删除。规范 v1/v2 轨迹仍按各自版本读取，同一支持范围的 10 个提取辅助函数 AST 保持。18 个方法通过（4.180 s），独立冷导入阻断 SIMION adapter 和 COM 后仍可读取和计算。现有 COMSOL 轨迹 collection 不在该分析支持范围。
+
+隔离复查发现初次 Repository 的 Python 3.11.0 执行器已有宿主可编辑 `.pth`。父模块来自固定 checkout，若干 `-I` 子进程可解析到活动工作区。以 `python -I -c 'import msplatform; print(msplatform.__file__)'` 确认。实例为 old snapshot 配对测试试图运行其当时仍存在的分析模块，宿主却已加载新路径并失败。保留该原始 Repository 日志和状态，同时记录子进程证据的隔离限制。配对动作夹具现显式绑定自身实际源码并断言生产命令的隔离参数，仍跑真实比较。下一轮 Repository 使用独立预装锁定依赖的 Python 和单一固定 source root，最后两份普通发行各在自己的非 editable 环境中测试。
+
+发行探针的 v1/v2 求场角色读回片段已在源码环境执行，核对源字节、准确版本和混用拒绝。新轨迹请求已接入实际嵌入比较探针，合用旧版和新版产品。首次抽取运行遗漏仍被同段旧参数拒绝断言使用的 `simion_api` 夹具，3 项中 1 ERROR，补齐后探针和配对真比较 3 项通过（9.545 s）。两个新结果入口的实际选测也通过。上述属于软件片段，普通与重建发行仍待离仓运行。
+
+独立 Python 3.11.0 已与活动工作区脱钩，环境位于 `D:/msplatform-d-validation/repository-gate-python311`。沿用冻结双发行轮库建立锁定环境，原轮库缺少 Repository 才需要的 `pywin32==312` 和 `ruff==0.15.22`，补齐精确发行后 `pip check` 通过。此前两次离线准备的缺件日志留存。用 `-I` 实查该 Python 尚无 `msplatform` 可解析位置，待绑定最终干净 checkout。补轮及 SHA 在仓库外验证目录。
+
+物理程序集成原有三项 fixture 误用 schema2 装配无连接独立布局。保持原完整物理器件和位姿，先复验 schema2 真仪器拒绝，再用受支持的 schema1 空间布局得到 plan5。两份连续编译仍明确拒绝缺真实连接。三个原方法通过（2.809 s）。
+
+第二份 index 副本的全源码 AST 首次发现 18 条诊断，集中于标量组装的 PA 身份依赖、prism 的 Lua 序列化、RF 运行数值与生成发布归属，以及 compute 冷读对 Assembly 母群类型的反向依赖。原日志 `d-published-products-index-boundaries-full.log` 留存。compute 现直接复用已由结果读手认证的原母群，后续继续拆除实际反向边，完整复验之前保持未闭合。
+
+PA 运行身份和内容密封归既有 `adapters.simion.pa_identity`，格式函数归既有 `adapters.simion.lua_serialization`。保留 `operating_pa_cache` 真实 Store 组合与回收；旧身份名及 scalar adapter 的格式函数不再重导出。16 个身份定义及 3 个格式定义 AST 保持，原缓存命中/缺件再算及拒绝通过。30 项软件检查通过（3.436 s），实际适配器来源登记 1 项补验通过（0.003 s）。原 launcher 冻结用到的真实源码。
+
+RF 数值输入规则归既有 `contracts.transport_interface`，GEM 发布工具移除旧 workflow 并由 `adapters.simion.rf_reference_geometry` 供真实 gate 使用。替代证据包括 13 项几何/数值方法（1.918 s）、真实 `verify_project.ps1` 当前 caller（1 项 36.748 s）及离开源码入口的 `-I --check`。两份规范数值函数及四个发布函数 AST 保持，现有 GEM 输出与资源原字节未改。冻结归档更严格的旧数值解码继续适用。
+
+使用无可编辑安装的干净 Python 定向执行轨迹和配对分析及嵌入比较共 19 项通过（14.060 s），包含真实显式来源比较子进程。对 D 轮普通发行的最终离仓证据继续单独记录。
+
+同一干净环境复验 RF 生成发布/中立数值、PA 身份、求场/轨迹产品及嵌入探针的实际门禁路由，共 4 项通过（7.544 s）。
+
+重新导出仅包含本提交内容的干净 index 副本，使用独立锁定 Python 复验全源码科学边界。原 18 条诊断涉及的依赖边均已修复，1 项通过（12.229 s）。归属盘点 1,468 项重新生成并通过 `--check`。这次源码边界复验独立于未结束的首次 Repository 门禁。
+
 同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
 
 | CLOC 口径 | Files | Blank | Comment | Code |

@@ -165,7 +165,7 @@ class SourceProtectionTests(unittest.TestCase):
                 metadata={'backend':'comsol','scope':'co_resident_stationary_workpoint','field_status':'solved',
                     'native_reopen_verified':True,'co_resident_workpoint':name,
                     'identity_basis':'identity_captured_after_failed_python_validation'}
-                products[name]={'kind':'field_solution','status':'complete','metadata':metadata,
+                products[name]={'schema_version':1,'kind':'field_solution','status':'complete','metadata':metadata,
                     'data':{'model':model_record,'solve_pulse_basis':report_record,'reopen_pulse_basis':cold}}
             base={'role':'simulation_run_manifest','status':'success','run_id':'recovery-run','mode':'pulse_basis_recovery',
                 'inputs':{'captured_model':model_record,'captured_compute_report':report_record,
@@ -233,7 +233,7 @@ class SourceProtectionTests(unittest.TestCase):
             origin=write(origin_path,{'role':'simulation_run_manifest','status':'failed','outputs':[model_record]})
             def source_for(value):
                 current=write(current_path,value)
-                return SimpleNamespace(reference={'manifest':current},manifest_location=current_path,
+                return SimpleNamespace(product_schema_version=1,reference={'manifest':current},manifest_location=current_path,
                     data_records={'model':model_record},metadata={'backend':'comsol','scope':'single_stationary_workpoint',
                     'field_status':'solved','native_reopen_verified':True,'solution':solution},
                     data_path=lambda name: {'projection':projection_path,'reopen_geometry':baseline_path,'geometry_validation':validation_path}[name])

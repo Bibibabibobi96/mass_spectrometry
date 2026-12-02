@@ -15,7 +15,7 @@ from msplatform.workflows.rf_runtime_profiles import (
     resolve_execution_binding,
     resolve_runtime_profile,
 )
-from msplatform.adapters.simion.numerics import normalize_simion_solver_numerics
+from msplatform.contracts.transport_interface import normalize_simion_solver_numerics
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]

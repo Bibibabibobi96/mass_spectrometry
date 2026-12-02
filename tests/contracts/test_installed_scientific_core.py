@@ -1296,6 +1296,9 @@ for retired_module in (
     "msplatform.backends.simion.cooled_frontend_geometry",
     "msplatform.backends.simion.ip_frontend_geometry",
     "msplatform.backends.simion.rf_finite_geometry",
+    "msplatform.backends.simion.numerics",
+    "msplatform.adapters.simion.numerics",
+    "msplatform.workflows.rf_simion_geometry",
     "msplatform.analysis.vector_field_samples",
 ):
     assert installed_find_spec(retired_module) is None, retired_module
@@ -1310,11 +1313,14 @@ for simion_owner_name in (
     'native_surface_state', 'standalone_pa_composition', 'ion_table',
     'gem_primitives', 'gem_domain', 'rf_electrode_mapping',
     'tof_electrode_mapping', 'native_completion',
-    'rf_geometry', 'numerics',
+    'rf_geometry', 'rf_reference_geometry',
 ):
     assert importlib.util.find_spec('msplatform.backends.simion.' + simion_owner_name) is None
     simion_spec = importlib.util.find_spec('msplatform.adapters.simion.' + simion_owner_name)
     assert pathlib.Path(simion_spec.origin).resolve() == simion_pure / 'msplatform' / 'adapters' / 'simion' / (simion_owner_name + '.py')
+from msplatform.contracts import transport_interface as installed_transport_interface
+assert pathlib.Path(installed_transport_interface.__file__).resolve() == simion_pure / 'msplatform/contracts/transport_interface.py'
+assert installed_transport_interface.normalize_cell_mm_xyz(.2) == {'x':.2,'y':.2,'z':.2}
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
 from importlib.resources import files as installed_resource_files
 for retired_resource in ("cooled_frontend.lua", "sample_cooled_field.lua"):
@@ -1953,8 +1959,9 @@ for cmesh_name,cmesh_size,cmesh_sha in cmesh_records:
 from msplatform.adapters.comsol import assembly_electrostatic_model as asm_model
 from msplatform.adapters.comsol import assembly_field_solution as asm_solution
 from msplatform.adapters.comsol import assembly_field_export as asm_export
+from msplatform.results import field_solution_product as asm_field_product
 asm_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-for asm_module in (asm_model, asm_solution, asm_export):
+for asm_module in (asm_model, asm_solution, asm_export, asm_field_product):
     assert pathlib.Path(asm_module.__file__).resolve().is_relative_to(asm_pure)
 assert callable(asm_model.prepare_model) and callable(asm_solution.solve_stationary)
 assert callable(asm_solution.recover_stationary) and callable(asm_export.export_world_scalar)
@@ -1978,6 +1985,30 @@ asm_solution_record = {'study_tag':'std1','solution_tag':'sol1','dataset_tag':'d
     'dataset_solution':'sol1','solution_empty':False,'solution_count':1,
     'stored_main_solutions':1,'solution_dofs':1}
 asm_solution.validate_solution_readback(asm_solution_record, study_tag='std1', solution_tag='sol1', dataset_tag='dset1')
+asm_solution_data = root / 'assembly_solution_readback.json'
+asm_solution_data.write_text(json.dumps(asm_solution_record), encoding='utf-8')
+asm_solution_data_record = file_record(asm_solution_data, 'required_evidence')
+for asm_version, asm_solver_key in ((1, 'backend'), (2, 'field_solver')):
+    asm_field_manifest = root / ('assembly_solution_v' + str(asm_version) + '.json')
+    asm_metadata = {asm_solver_key: 'comsol', 'scope': 'single_stationary_workpoint'}
+    asm_field_doc = dict(schema_version=2, role='simulation_run_manifest', status='success', inputs={},
+        outputs=[asm_solution_data_record], products=dict(solution=dict(schema_version=asm_version,
+            kind='field_solution', status='complete', metadata=asm_metadata,
+            data=dict(reopen_solution=asm_solution_data_record))))
+    asm_field_manifest.write_text(json.dumps(asm_field_doc), encoding='utf-8')
+    asm_field_original = asm_field_manifest.read_bytes()
+    asm_field_ref = dict(manifest=file_record(asm_field_manifest), product_id='solution')
+    asm_opened = asm_field_product.read_field_solution_product(asm_field_ref)
+    assert asm_opened.metadata == asm_metadata and asm_opened.product_schema_version == asm_version
+    assert asm_field_product.field_solution_solver(asm_opened) == 'comsol'
+    assert asm_field_manifest.read_bytes() == asm_field_original
+    asm_mixed = {**asm_metadata, 'backend': 'comsol', 'field_solver': 'comsol'}
+    try:
+        asm_field_product.validate_field_solution_metadata(asm_version, asm_mixed)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('installed field solution accepted mixed solver names')
 asm_grid = {'frame_id':'world','origin_mm':[-1,-1,-1],'pitch_mm':[1,1,1],
     'dimensions':[3,3,3],'block_points':5,'study_tag':'std1','solution_tag':'sol1','dataset_tag':'dset1'}
 assert asm_export.validate_grid(asm_grid, asm_projection, asm_solution_record)['point_count'] == 27
@@ -3027,20 +3058,24 @@ comparison_v2_ref = dict(manifest=file_record(comparison_v2_run/'run_manifest.js
 with patch('subprocess.Popen',side_effect=AssertionError('comparison launched tool')), \
      patch.object(pathlib.Path,'mkdir',side_effect=AssertionError('comparison created workspace')), \
      patch.object(pathlib.Path,'write_text',side_effect=AssertionError('comparison wrote data')):
-    from msplatform.backends.simion.trajectory_comparison import compare_published_trajectories
+    from importlib.util import find_spec
+    from msplatform.compute.api import calculate as installed_compute
+    from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest, TrajectoryComparisonRequest
     from msplatform.results.trajectory_product import read_trajectory_product
+    assert find_spec('msplatform.backends.simion.trajectory_analysis') is None
+    assert find_spec('msplatform.backends.simion.trajectory_comparison') is None
     installed_trajectory_v1 = read_trajectory_product(comparison_ref)
     installed_trajectory_v2 = read_trajectory_product(comparison_v2_ref)
     assert installed_trajectory_v1.product_schema_version == 1 and installed_trajectory_v2.product_schema_version == 2
     assert installed_trajectory_v1.metadata['backend'] == installed_trajectory_v2.metadata['particle_tracer'] == 'simion'
     assert 'backend' not in installed_trajectory_v2.metadata and 'particle_tracer' not in installed_trajectory_v1.metadata
-    described = compare_published_trajectories(installed_trajectory_v1,
+    described = installed_compute(TrajectoryComparisonRequest(installed_trajectory_v1,
         installed_trajectory_v2, selection=comparison['selection'],
-        method=dict(schema_version=1,kind='event_time_position'))
-    analyzed = simion_api.analyze(comparison_v2_ref, selection=comparison['selection'],
+        method=dict(schema_version=1,kind='event_time_position')))
+    analyzed = installed_compute(TrajectoryAnalysisRequest(comparison_v2_ref, selection=comparison['selection'],
         method=dict(schema_version=1,kind='time_peak',settings=None,
             time_reference=dict(clock_epoch_id=clock.clock_epoch_id,authority_sha256=clock.authority_sha256,
-                                instrument_time_us=20.)))
+                                instrument_time_us=20.))))
 assert analyzed['status']=='analysis_completed' and analyzed['selected_particle_ids']==[7,99,123]
 assert described['status']=='comparison_completed' and described['matched_particle_ids']==[7,99,123]
 assert described['coverage']['left']['denominator_count']==4
@@ -5816,11 +5851,11 @@ def main():
                 raise AssertionError('installed operating PA imported forbidden owner '+fullname)
     sys.meta_path.insert(0,PAInstalledOnly())
     pa_fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
-    pa_api=importlib.import_module('msplatform.backends.simion.operating_pa_cache')
+    pa_api=importlib.import_module('msplatform.adapters.simion.pa_identity')
     pa_resources=importlib.import_module('msplatform.adapters.simion.resources')
     pa_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
     pa_module=pathlib.Path(pa_api.__file__).resolve()
-    assert pa_module==pa_purelib/'msplatform/backends/simion/operating_pa_cache.py'
+    assert pa_module==pa_purelib/'msplatform/adapters/simion/pa_identity.py'
     pa_source=pa_module.read_bytes()
     assert len(pa_source)==pa_fixture['module_source']['bytes']
     assert hashlib.sha256(pa_source).hexdigest()==pa_fixture['module_source']['sha256']
@@ -6544,7 +6579,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
     def operating_pa_probe_fixture():
         """Serialize the retained original path-free schema2 identity/key oracle."""
         pa_oracle=json.loads('{"expected_identity":{"schema_version":2,"role":"simion_standalone_operating_pa_group","members":[{"output_name":"field_v.pa","base_pa":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"responses":[{"coordinate":"whole_point_A_correction_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":-2.5},{"coordinate":"whole_point_B_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":0.5},{"coordinate":"whole_point_C_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":2.0}],"target_voltage_vector_v":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-26.95,-26.95,54.2,54.2,0.0,190.0,-190.0,0.0,0.0,0.0]},{"output_name":"window-001_v.pa","base_pa":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"responses":[{"coordinate":"whole_point_A_correction_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":-2.5},{"coordinate":"whole_point_B_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":0.5},{"coordinate":"whole_point_C_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":2.0}],"target_voltage_vector_v":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-26.95,-26.95,54.2,54.2,0.0,190.0,-190.0,0.0,0.0,0.0]}],"synthesis":{"algorithm_id":"standalone_linear_response_composition","algorithm_format_version":2,"implementation_sha256":"7EB04DF1A3A0F24023AAB9392D59C1F6BDC5B897D6FD73F3AE1D42E478300D00","pa_format_version":2020}},"expected_cache_key":"C0038832AB032E3A27C580CFD10FFFDC125CC1B8A09A336853D93BB870F6B792","payload_hex":"7363616c61722d56","composer_bytes":5579,"composer_sha256":"7eb04df1a3a0f24023aab9392d59c1f6bdc5b897d6fd73f3ae1d42e478300d00"}')
-        pa_module=REPO_ROOT/'src/msplatform/backends/simion/operating_pa_cache.py'
+        pa_module=REPO_ROOT/'src/msplatform/adapters/simion/pa_identity.py'
         pa_module_bytes=pa_module.read_bytes()
         pa_composer=REPO_ROOT/'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua'
         pa_composer_bytes=pa_composer.read_bytes()

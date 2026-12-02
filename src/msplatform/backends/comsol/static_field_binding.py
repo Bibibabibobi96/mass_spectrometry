@@ -1534,7 +1534,7 @@ def validate_response_candidate(binding: dict[str, Any], request: dict[str, Any]
 
 
 def _load_materialized_response(descriptor: dict[str, Any]) -> dict[str, Any]:
-    from msplatform.backends.simion.operating_pa_cache import canonical_operating_pa_identity
+    from msplatform.adapters.simion.pa_identity import canonical_operating_pa_identity
     source = Path(descriptor["response_binding"])
     original = _read(source)
     if "materialization_manifest" in original:

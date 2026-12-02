@@ -51,23 +51,21 @@ print(metrics["mean_tof_us"], metrics["std_tof_ns"])
 
 ## 两份已发布轨迹的描述比较
 
-`compare_published_trajectories`接受两个已打开的`trajectory_result`；显式manifest/product引用先由
-`results.open_artifact`分别打开。它复用同一已发布数据校验，不创建owner、不写文件、不调用工具，也不要求PA或旧源码。
+`TrajectoryComparisonRequest` 接受两个已打开的 `trajectory_result` 或显式 manifest/product 引用。
+它复用同一发布数据校验，只依赖封存的轨迹数据和来源记录。
 例如`left`、`right`已经指向实际发布产物的引用时：
 
 ```python
-from msplatform.results import open_artifact
-from msplatform.backends.simion.trajectory_comparison import compare_published_trajectories
+from msplatform.compute.api import calculate
+from msplatform.compute.trajectory_analysis import TrajectoryComparisonRequest
 
-left = open_artifact(left, expected_kind="trajectory_result")
-right = open_artifact(right, expected_kind="trajectory_result")
-comparison = compare_published_trajectories(
+comparison = calculate(TrajectoryComparisonRequest(
     left, right,
     selection={"schema_version": 1, "particle_ids": original_selected_ids,
                "observation": {"kind": "canonical_event", "event": "detector_crossing"},
                "unexecuted_fate_label_field": "status"},
     method={"schema_version": 1, "kind": "event_time_position"},
-)
+))
 ```
 
 选择ID来自完整原母群，`status`须是该来源真实fate字段；没有可用字段时保留

@@ -54,7 +54,7 @@ if (-not ($FreshnessPrevalidated -or $PreflightValidated)) {
     if ($LASTEXITCODE -ne 0) { throw 'Resolved-contract gate failed.' }
     & $python -m msplatform.workflows.rf_publication --profile mass_filter --check
     if ($LASTEXITCODE -ne 0) { throw 'Mass-filter resolved contract gate failed.' }
-    & $python -m msplatform.workflows.rf_simion_geometry --check
+    & $python -m msplatform.adapters.simion.rf_reference_geometry --check
     if ($LASTEXITCODE -ne 0) { throw 'SIMION geometry publication gate failed.' }
     & $python -m msplatform.components.rf_multipole.official_particle_table --check `
       (Join-Path $projectRoot 'variants\quadrupole\config\particles\official_fixed_100.ion') --check-canonical `

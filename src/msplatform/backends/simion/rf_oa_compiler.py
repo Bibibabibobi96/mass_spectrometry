@@ -13,7 +13,7 @@ from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion.gem_primitives import format_number, grounded_pa_face_lines
 from msplatform.adapters.simion.gem_domain import _numerical_box
 from msplatform.backends.simion.native_plans import rigid_iob_placement
-from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
+from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 from msplatform.backends.simion.oa_compiler import _extent, _inside, _samples, render_accelerator_body
 from msplatform.backends.simion.physical_samples import sample_node, standalone_rf_samples
 from msplatform.adapters.simion.rf_electrode_mapping import (

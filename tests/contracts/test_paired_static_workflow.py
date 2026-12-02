@@ -122,8 +122,16 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                 def add_input(self, name, record): pass
                 def run_process(self, name, **kwargs):
                     if name == 'paired_analysis':
-                        subprocess.run([str(kwargs['executable']), *kwargs['arguments']], check=True, capture_output=True,
-                            cwd=self.run_dir, timeout=30)
+                        arguments = kwargs['arguments']
+                        if arguments[:3] != ['-I', '-B', '-m']:
+                            raise AssertionError(f'analysis process isolation changed: {arguments[:3]}')
+                        source = Path(__file__).resolve().parents[2] / 'src'
+                        bootstrap = ('import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); '
+                                     'runpy.run_module(sys.argv.pop(1),run_name="__main__",alter_sys=True)')
+                        process = subprocess.run([str(kwargs['executable']), '-I', '-B', '-c', bootstrap,
+                            str(source), *arguments[3:]], capture_output=True, text=True, cwd=self.run_dir, timeout=30)
+                        if process.returncode:
+                            raise AssertionError(process.stderr)
                         return
                     self.assert_comsol = name
                     output = self.run_dir / 'comsol'

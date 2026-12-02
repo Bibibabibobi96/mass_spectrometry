@@ -26,8 +26,9 @@ from msplatform.backends.comsol.static_field_binding import (
     main as binding_main,
     _load_native_level, native_numerics_match,
 )
+from msplatform.adapters.simion.lua_serialization import _scalar_field_lua_fields, _scalar_refinement_windows_lua
 from msplatform.adapters.simion.scalar_binding_transport import (
-    compile_sampling_request, compile_composition_plan, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
+    compile_sampling_request, compile_composition_plan,
 )
 
 
@@ -40,16 +41,22 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         from msplatform.adapters.simion import scalar_binding_transport as transport
         from msplatform.backends.comsol import static_field_binding as reader
 
-        for name in ('_lua_vector', '_scalar_field_lua_fields', '_scalar_refinement_windows_lua',
-                     'compile_sampling_request', 'compile_composition_plan', '_compile_composition_plan'):
+        from msplatform.adapters.simion import lua_serialization as wire
+        for name in ('_lua_vector', '_scalar_field_lua_fields', '_scalar_refinement_windows_lua'):
+            self.assertFalse(hasattr(reader, name))
+            self.assertFalse(hasattr(transport, name))
+            self.assertEqual(getattr(wire, name).__module__, 'msplatform.adapters.simion.lua_serialization')
+        for name in ('compile_sampling_request', 'compile_composition_plan', '_compile_composition_plan'):
             self.assertFalse(hasattr(reader, name))
             self.assertEqual(getattr(transport, name).__module__, 'msplatform.adapters.simion.scalar_binding_transport')
         launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("scalar_binding_transport=(Join-Path $packageRoot 'adapters/simion/scalar_binding_transport.py')", launcher)
+        for name in ("pa_identity", "lua_serialization"):
+            self.assertIn(f"{name}=(Join-Path $packageRoot 'adapters/simion/{name}.py')", launcher)
         with patch.object(Path, 'open', side_effect=AssertionError('wire serializer read a source')), \
              patch('subprocess.Popen', side_effect=AssertionError('wire serializer launched process')):
-            self.assertEqual(transport._lua_vector([-0., 1.25]), '{ -0, 1.25 }')
-            self.assertEqual(transport._scalar_refinement_windows_lua([]), '{  }')
+            self.assertEqual(wire._lua_vector([-0., 1.25]), '{ -0, 1.25 }')
+            self.assertEqual(wire._scalar_refinement_windows_lua([]), '{  }')
 
     def test_actual_backend_resource_origin_and_missing_selected_resource(self):
         from msplatform.adapters.simion import resources
@@ -1686,7 +1693,7 @@ print('SHARED_MASK_QUERY_PASS')
             self.assertIn("SHARED_MASK_QUERY_PASS", completed.stdout)
 
     def test_public_serializer_without_dimensions_uses_header_for_sharing(self):
-        from msplatform.adapters.simion.scalar_binding_transport import _scalar_field_lua_fields
+        from msplatform.adapters.simion.lua_serialization import _scalar_field_lua_fields
         lua = Path(os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1") or "")
         if not lua.is_file():
             self.skipTest("standalone Lua unavailable")
@@ -2728,7 +2735,7 @@ class MaterializedResponseBindingTest(unittest.TestCase):
                     binding_main()
 
     def fixture(self, root, *, ps=False):
-        from msplatform.backends.simion.operating_pa_cache import file_content_identity
+        from msplatform.adapters.simion.pa_identity import file_content_identity
         author, samples = VoltageResponseBindingTest().fixture()
         binding = VoltageResponseBindingTest().resolve(author, samples)
         if ps:
@@ -2777,7 +2784,7 @@ class MaterializedResponseBindingTest(unittest.TestCase):
             self.assertEqual(coefficients, [-2.5, .5, 2.])
             self.assertEqual(plan["authority"], binding["authority"])
             self.assertEqual(plan["response_weight_l1_norm"], 4.)
-            with patch("msplatform.backends.simion.operating_pa_cache.file_sha256", return_value="A" * 64) as digest:
+            with patch("msplatform.adapters.simion.pa_identity.file_sha256", return_value="A" * 64) as digest:
                 compile_composition_plan(binding, source, run / "results")
             self.assertTrue(all(Path(call.args[0]).suffix != ".pa" for call in digest.call_args_list))
             protected = source.parent / "field_v.pa"
@@ -2915,7 +2922,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             self.assertEqual(result["authority"], binding["authority"])
 
     def test_historical_readback_keeps_opaque_generator_without_opening_build_tools(self):
-        from msplatform.backends.simion import operating_pa_cache
+        from msplatform.adapters.simion import pa_identity as operating_pa_identity
 
         with tempfile.TemporaryDirectory() as directory:
             binding, source, run, plan = self.fixture(Path(directory))
@@ -2927,7 +2934,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             plan_path = run / "inputs/composition_plan.json"
             original_plan_bytes = plan_path.read_bytes()
             original_manifest_bytes = manifest.read_bytes()
-            content_identity = operating_pa_cache.file_content_identity
+            content_identity = operating_pa_identity.file_content_identity
 
             def descriptor_identity_only(path):
                 self.assertEqual(Path(path), source)
@@ -2936,9 +2943,9 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=binding), \
                     patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                           side_effect=AssertionError("current generator lookup forbidden")) as current_lookup, \
-                    patch.object(operating_pa_cache, "native_resource_path",
+                    patch.object(operating_pa_identity, "native_resource_path",
                                  side_effect=AssertionError("implicit generator lookup forbidden")) as implicit_lookup, \
-                    patch.object(operating_pa_cache, "file_content_identity", side_effect=descriptor_identity_only) as identities:
+                    patch.object(operating_pa_identity, "file_content_identity", side_effect=descriptor_identity_only) as identities:
                 result = _load_materialized_response({"response_binding": str(source), "materialization_manifest": str(manifest)})
             current_lookup.assert_not_called()
             implicit_lookup.assert_not_called()
@@ -2951,7 +2958,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
                                 for command in json.loads(original_plan_bytes)["commands"]))
 
     def test_new_plan_records_actual_selected_generator_once_without_pa_hash(self):
-        from msplatform.backends.simion import operating_pa_cache
+        from msplatform.adapters.simion import pa_identity as operating_pa_identity
         from msplatform.adapters.simion.resources import native_resource_path
 
         with tempfile.TemporaryDirectory() as directory:
@@ -2959,8 +2966,8 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
             selected = native_resource_path("compose_standalone_pa.lua")
             with patch("msplatform.adapters.simion.scalar_binding_transport.simion_native_resource_path",
                        return_value=selected) as lookup, \
-                    patch.object(operating_pa_cache, "file_content_identity",
-                                 wraps=operating_pa_cache.file_content_identity) as identities:
+                    patch.object(operating_pa_identity, "file_content_identity",
+                                 wraps=operating_pa_identity.file_content_identity) as identities:
                 plan = compile_composition_plan(binding, source, run / "results")
             lookup.assert_called_once_with("compose_standalone_pa.lua")
             self.assertEqual([Path(call.args[0]) for call in identities.call_args_list], [selected, source])

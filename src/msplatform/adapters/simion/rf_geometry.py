@@ -10,7 +10,7 @@ from typing import Any, Mapping
 
 from msplatform.components.rf_multipole.connector_geometry import CONNECTOR_SHAPES
 from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
-from msplatform.adapters.simion.numerics import normalize_cell_mm_xyz
+from msplatform.contracts.transport_interface import normalize_cell_mm_xyz
 
 
 _GLOBAL_X_ROTATION_AXIS_SELECTOR = 1

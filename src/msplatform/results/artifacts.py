@@ -133,7 +133,7 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
 
     Products are extra_fields in the existing manifest, not a separate index:
     {schema_version, kind, status: 'complete', metadata, data: {name: file_record}}.
-    Trajectory v2 names its particle tracer; other product kinds remain v1.
+    Trajectory v2 names its particle tracer; field-solution v2 names its field solver.
     Every selected data record must also be one of that manifest's input/output
     records. Missing unrelated execution code does not invalidate readable data.
     """
@@ -167,7 +167,7 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
     products = manifest.get("products")
     product = products.get(product_id) if isinstance(products, dict) else None
     if (not isinstance(product, dict) or type(product.get("schema_version")) is not int
-            or product["schema_version"] not in ((1, 2) if expected_kind == "trajectory_result" else (1,))
+            or product["schema_version"] not in ((1, 2) if expected_kind in {"trajectory_result", "field_solution"} else (1,))
             or product.get("kind") != expected_kind
             or product.get("status") != "complete" or not isinstance(product.get("metadata"), dict)
             or not isinstance(product.get("data"), dict) or not product["data"]):
@@ -178,6 +178,9 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
             validate_trajectory_metadata(2, product["metadata"])
         elif "particle_tracer" in product["metadata"]:
             raise ValueError("trajectory metadata name differs from its declared product version")
+    if expected_kind == "field_solution":
+        from .field_solution_product import validate_field_solution_metadata
+        validate_field_solution_metadata(product["schema_version"], product["metadata"], require_solver=False)
     if expected_kind == "historical_detector_export":
         metadata = product["metadata"]
         if (manifest.get("status") != "success"

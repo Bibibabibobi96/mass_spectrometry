@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.operating_pa_cache import (
+from msplatform.adapters.simion.pa_identity import (
     OperatingPACacheError,
     canonical_operating_pa_cache_key,
     content_identity_from_verified_record,
@@ -105,7 +105,7 @@ class OperatingPACacheTest(unittest.TestCase):
     def test_verified_record_identity_avoids_payload_rehash(self) -> None:
         source = self.inputs / "base-a.pa"
         record = {"bytes": source.stat().st_size, "sha256": file_sha256(source)}
-        with patch("msplatform.backends.simion.operating_pa_cache.file_sha256") as hasher:
+        with patch("msplatform.adapters.simion.pa_identity.file_sha256") as hasher:
             self.assertEqual(content_identity_from_verified_record(record, path=source), record)
             hasher.assert_not_called()
 

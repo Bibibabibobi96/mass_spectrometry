@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.assembly.handoff import HandoffMother
-from msplatform.backends.simion.trajectory_analysis import analyze, analyze_published_trajectory
+from msplatform.compute.api import calculate
+from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest
 from msplatform.contracts.clock import ClockIdentity
 from msplatform.results.artifacts import open_artifact
 from msplatform.io.manifest_records import file_record
@@ -77,10 +78,41 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory"),
                              expected_kind="trajectory_result")
 
+    def test_real_request_cold_admission_is_shared_and_execution_options_are_rejected(self):
+        import importlib.util
+        from msplatform.results import simion_trajectory
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_analysis'))
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.trajectory_comparison'))
+        source = self.opened()
+        original = simion_trajectory._read
+        with patch.object(simion_trajectory, '_read', wraps=original) as reads:
+            result = calculate(TrajectoryAnalysisRequest(source, self.selection, self.method))
+        self.assertEqual(result['status'], 'analysis_completed')
+        self.assertEqual([call.args[1] for call in reads.call_args_list],
+                         ['collection', 'source_provenance', 'canonical_source_states'])
+        with self.assertRaises(TypeError):
+            calculate(TrajectoryAnalysisRequest(source, self.selection, self.method), run_id='not-analysis-science')
+
+    def test_neutral_source_provenance_keeps_exact_legacy_branches_and_fails_closed(self):
+        from msplatform.contracts.particle_source_provenance import execution_particle_ids
+        self.assertEqual(execution_particle_ids(dict(schema_version=1, role='single_reflection_source_provenance',
+            source_kind='recorded_pre_pulse_state', continued_particle_ids=[99, 7]), 500), [99, 7])
+        for kind in ('recorded_birth', 'release_spec'):
+            self.assertEqual(execution_particle_ids(dict(schema_version=1, role='single_reflection_source_provenance',
+                source_kind=kind), 3), [1, 2, 3])
+        for invalid in ({}, dict(schema_version=1, role='wrong', source_kind='recorded_birth'),
+                        dict(schema_version=1, role='single_reflection_source_provenance', source_kind='unknown')):
+            with self.assertRaises(ValueError):
+                execution_particle_ids(invalid, 3)
+        changed = copy.deepcopy(self.provenance)
+        changed['clock_records']['instrument_epoch']['bytes'] = 0
+        with self.assertRaisesRegex(ValueError, 'clock record'):
+            execution_particle_ids(changed, len(self.states))
+
     def test_current_v2_product_analysis_preserves_declared_role_and_issued_bytes(self):
         source = self.opened(product_version=2)
         before = source.manifest_location.read_bytes()
-        result = analyze(source, selection=self.selection, method=self.method)
+        result = calculate(TrajectoryAnalysisRequest(source, selection=self.selection, method=self.method))
         self.assertEqual(source.product_schema_version, 2)
         self.assertEqual(source.metadata["particle_tracer"], "simion")
         self.assertNotIn("backend", source.metadata)
@@ -100,7 +132,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError("tool")), \
              patch.object(Path, "write_text", side_effect=AssertionError("write")), \
              patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")):
-            result = analyze_published_trajectory(source, selection=self.selection, method=self.method)
+            result = calculate(TrajectoryAnalysisRequest(source, selection=self.selection, method=self.method))
         self.assertEqual(result["status"], "analysis_completed")
         self.assertAlmostEqual(result["peak_metrics"]["mean_tof_us"], 7 / 3)
         self.assertEqual(result["producer"]["status"], "failed")
@@ -116,8 +148,8 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         with patch("subprocess.Popen", side_effect=AssertionError("analysis started a tool")), \
              patch.object(Path, "write_text", side_effect=AssertionError("analysis wrote a file")), \
              patch.object(Path, "mkdir", side_effect=AssertionError("analysis created workspace")):
-            direct = analyze(source, selection=self.selection, method=self.method)
-            reopened = analyze(source.reference, selection=self.selection, method=self.method)
+            direct = calculate(TrajectoryAnalysisRequest(source, selection=self.selection, method=self.method))
+            reopened = calculate(TrajectoryAnalysisRequest(source.reference, selection=self.selection, method=self.method))
         self.assertEqual(direct, reopened)
         self.assertIsNone(importlib.util.find_spec("msplatform.api"))
         self.assertEqual(direct["status"], "analysis_completed")
@@ -127,7 +159,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
 
     def test_opaque_fate_without_declared_field_is_insufficient_not_loss(self):
         self.selection["unexecuted_fate_label_field"] = None
-        result = analyze_published_trajectory(self.opened(), selection=self.selection, method=self.method)
+        result = calculate(TrajectoryAnalysisRequest(self.opened(), selection=self.selection, method=self.method))
         self.assertEqual(result["status"], "insufficient_classification")
         self.assertEqual(result["unresolved_classification_particle_ids"], [201])
         self.assertIsNone(result["peak_metrics"])
@@ -139,7 +171,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
                                canonical_events=[])
         self.collection["original_mother"] = {key: copy.deepcopy(self.provenance[key]) for key in self.collection["original_mother"]}
         self.selection["particle_ids"] = []
-        result = analyze_published_trajectory(self.opened(), selection=self.selection, method=self.method)
+        result = calculate(TrajectoryAnalysisRequest(self.opened(), selection=self.selection, method=self.method))
         self.assertEqual(result["status"], "insufficient_observations")
         self.assertEqual(result["census"]["counts"], {"unknown": 4})
 
@@ -149,7 +181,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
                 observation_id="exit", direction="outward", occurrence=1, step_start_instrument_time_us=t-1,
                 step_end_instrument_time_us=t+1) for pid, t in zip((7, 99, 123), (21., 22., 24.))])
         self.selection["observation"] = dict(kind="plane_observation", observation_id="exit", direction="outward", occurrence=2)
-        result = analyze_published_trajectory(self.opened(), selection=self.selection, method=self.method)
+        result = calculate(TrajectoryAnalysisRequest(self.opened(), selection=self.selection, method=self.method))
         self.assertEqual(result["status"], "insufficient_observations")
         self.assertEqual(result["selection_evidence"], self.collection["plane_observations"])
         self.assertEqual(result["missing_observation_particle_ids"], [7, 99, 123])
@@ -164,11 +196,11 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
                 elif case == "clock": method["time_reference"]["authority_sha256"] = "C" * 64
                 else: selection["schema_version"] = 2
                 with self.assertRaises(ValueError):
-                    analyze_published_trajectory(self.opened(), selection=selection, method=method)
+                    calculate(TrajectoryAnalysisRequest(self.opened(), selection=selection, method=method))
                 self.collection = collection
 
     def test_opened_member_tampering_is_reverified_not_silently_reanalysed(self):
         source = self.opened()
         self.write("collection.json", {"tampered": True})
         with self.assertRaises((ValueError, AssertionError)):
-            analyze_published_trajectory(source, selection=self.selection, method=self.method)
+            calculate(TrajectoryAnalysisRequest(source, selection=self.selection, method=self.method))

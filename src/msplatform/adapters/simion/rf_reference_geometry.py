@@ -13,9 +13,9 @@ from msplatform.adapters.simion.rf_geometry import (
 from msplatform.adapters.simion.resources import native_resource_path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1] / "components" / "rf_multipole"
-_MODULE_PATH = Path(__file__).resolve()
-REPOSITORY_ROOT = _MODULE_PATH.parents[3] if _MODULE_PATH.parents[2].name == "src" else _MODULE_PATH.parents[2]
+PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = PACKAGE_ROOT / "components" / "rf_multipole"
+REPOSITORY_ROOT = PACKAGE_ROOT.parent.parent if PACKAGE_ROOT.parent.name == "src" else PACKAGE_ROOT.parent
 CONTRACT = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_design_official.json"
 INCLUDE = native_resource_path("quad_include.gem")
 MONOLITHIC = native_resource_path("quad_monolithic.gem")

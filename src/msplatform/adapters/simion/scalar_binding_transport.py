@@ -12,48 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.adapters.simion.resources import native_resource_path as simion_native_resource_path
-
-
-def _lua_vector(values: list[float]) -> str:
-    return "{ " + ", ".join(f"{value:.17g}" for value in values) + " }"
-
-
-def _scalar_field_lua_fields(binding: dict[str, Any]) -> str:
-    """Serialize one resolved scalar field without losing its numerical grid."""
-    grid = binding["grid"]
-    if binding.get("mode") == "native_static_pa":
-        return (f"mode = 'native_static_pa', scalar_pa = {json.dumps(binding['sources']['scalar_pa'])}, "
-                f"origin_mm = {_lua_vector(grid['origin_mm'])}, pitch_mm = {_lua_vector(grid['pitch_mm'])}, "
-                f"dimensions = {_lua_vector(grid['dimensions'])}, symmetry = 'x'"
-                + (", consumer_view = 'x_symmetry_plane'" if binding.get("consumer_view") else ""))
-    sheets = "{ " + ", ".join(
-        "{ " + ", ".join(f"{key} = {sheet[key]}" for key in
-                         ("component_electrode_id", "i_min", "i_max", "j_min", "j_max", "k")) + " }"
-        for sheet in binding["ideal_sheet_projection"]
-    ) + " }"
-    fields = (
-        f"scalar_pa = {json.dumps(binding['sources']['scalar_pa'], ensure_ascii=False)}, "
-        f"valid_pa = {json.dumps(binding['sources']['valid_pa'], ensure_ascii=False)}, "
-        f"origin_mm = {_lua_vector(grid['origin_mm'])}, "
-        f"pitch_mm = {_lua_vector(grid['pitch_mm'])}, ideal_sheet_projection = {sheets}"
-    )
-    if "response_terms" in binding:
-        fields += ", response_terms = { " + ", ".join(
-            "{ coefficient = " + f"{term['coefficient']:.17g}, "
-            + _scalar_field_lua_fields(term["binding"]) + ", refinement_windows = "
-            + _scalar_refinement_windows_lua(term["binding"].get("refinement_windows", [])) + " }"
-            for term in binding["response_terms"]
-        ) + " }"
-    return fields
-
-
-def _scalar_refinement_windows_lua(windows: list[dict[str, Any]]) -> str:
-    """Preserve ordered takeover boxes and each field's actual assets in Lua."""
-    return "{ " + ", ".join(
-        "{ " + f"name = {json.dumps(window['name'], ensure_ascii=False)}, "
-        + "active_box_mm = { " + ", ".join(_lua_vector(axis) for axis in window["active_box_mm"])
-        + " }, " + _scalar_field_lua_fields(window) + " }" for window in windows
-    ) + " }"
+from msplatform.adapters.simion import lua_serialization as _lua
 
 
 def compile_sampling_request(binding_a: dict[str, Any], binding_b: dict[str, Any],
@@ -76,12 +35,12 @@ def compile_sampling_request(binding_a: dict[str, Any], binding_b: dict[str, Any
             if not all(math.isfinite(value) for value in xyz):
                 raise ValueError("sample coordinates must be finite mm values")
             samples.append("{ name = " + json.dumps(name, ensure_ascii=False)
-                           + ", position_mm = " + _lua_vector(xyz) + " }")
+                           + ", position_mm = " + _lua._lua_vector(xyz) + " }")
             names.add(name)
     if not samples:
         raise ValueError("sample CSV contains no samples")
-    fields = ["{ " + _scalar_field_lua_fields(binding) + ", refinement_windows = "
-              + _scalar_refinement_windows_lua(binding.get("refinement_windows", [])) + " }"
+    fields = ["{ " + _lua._scalar_field_lua_fields(binding) + ", refinement_windows = "
+              + _lua._scalar_refinement_windows_lua(binding.get("refinement_windows", [])) + " }"
               for binding in (binding_a, binding_b)]
     adapter = simion_native_resource_path("scalar_field_adapter.lua")
     return ("return { schema_version = 1, adapter = " + json.dumps(adapter.as_posix())
@@ -93,7 +52,7 @@ def compile_sampling_request(binding_a: dict[str, Any], binding_b: dict[str, Any
 def compile_composition_plan(binding: dict[str, Any], source: Path, output_directory: Path,
                              *, _checking_sealed_outputs: bool = False) -> dict[str, Any]:
     """Plan the public standalone composer; never open, copy or hash PA payloads."""
-    from msplatform.backends.simion.operating_pa_cache import file_content_identity
+    from msplatform.adapters.simion.pa_identity import file_content_identity
 
     terms = binding.get("response_terms")
     if not isinstance(terms, list) or not 2 <= len(terms) <= 5:
@@ -110,7 +69,7 @@ def _compile_composition_plan(binding: dict[str, Any], source: Path, output_dire
                               *, composer_path: str, implementation_sha256: str,
                               _checking_sealed_outputs: bool = False) -> dict[str, Any]:
     """Assemble one plan from explicit generator provenance; never open the generator."""
-    from msplatform.backends.simion.operating_pa_cache import (
+    from msplatform.adapters.simion.pa_identity import (
         content_identity_from_verified_record, file_content_identity,
         operating_pa_group_identity, LINEAR_BASIS_ALGORITHM_ID, LINEAR_BASIS_ALGORITHM_FORMAT_VERSION,
     )

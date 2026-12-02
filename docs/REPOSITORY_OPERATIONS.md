@@ -496,7 +496,9 @@ observations给出`plane_observations`及可选`observation_times_us`；numerics
 公共接线与原 owner 的四单元软件恢复已有分层回归，完整母群标识随各单元保留。
 普通安装后的真实Fly、真实SIMION角色的多单元派发与跨进程分析仍待验收，不能据接口存在宣布完成。
 
-`msplatform.backends.simion.analyze(result, selection=..., method=...)`只读已发布SIMION轨迹数据，不启动owner或工具。
+`calculate(TrajectoryAnalysisRequest(result, selection=..., method=...))` 只读已发布 SIMION 轨迹数据。
+`calculate` 归 `msplatform.compute.api`，请求类型归 `msplatform.compute.trajectory_analysis`。
+该能力仅消费当前支持的 SIMION collection，计算过程中只读封存的规范轨迹成员。
 selection版本1明确`particle_ids`、`observation`与`unexecuted_fate_label_field`；完整母群继续作为分母，
 未执行粒子的原fate字段由调用者明确指定，缺分类返回`insufficient_classification`，不猜作loss。
 observation可为census的null、`{"kind":"canonical_event","event":...}`，或具名plane的

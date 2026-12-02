@@ -122,6 +122,11 @@ class IpCompilerTests(unittest.TestCase):
         recipe["instances"] = [row, other]
         recipe["connections"] = []
         components = {"ion_processor": ip, "ip_second": ip}
+        with self.assertRaisesRegex(ValueError, "connected by real mating or containment"):
+            assemble(recipe, components)
+        # Explicit placement-only authoring uses the supported schema1 contract.
+        recipe["schema_version"] = 1
+        recipe.pop("containments")
         before = copy.deepcopy(recipe)
         result = assemble(recipe, components)
         plan = result.composition_plan
@@ -139,6 +144,10 @@ class IpCompilerTests(unittest.TestCase):
     def test_unconnected_continuous_rf_ip_refuses(self):
         recipe = copy.deepcopy(self.assembly.composition_plan["recipe"])
         recipe["connections"] = []
+        with self.assertRaisesRegex(ValueError, "connected by real mating or containment"):
+            assemble(recipe, self.assembly.components)
+        recipe["schema_version"] = 1
+        recipe.pop("containments")
         unconnected = assemble(recipe, self.assembly.components)
         with self.assertRaisesRegex(ValueError, "actual continuous mechanical connection"):
             compile_ip_assembly_geometry(unconnected, numerics=self.numerics)
@@ -153,7 +162,12 @@ class IpCompilerTests(unittest.TestCase):
         row.update(instance_id="oa", project_id="orthogonal_accelerator")
         row["transform"]["from_frame_id"] = oa.assembly_interface["local_frame_id"]
         recipe["connections"] = []
-        assembly = assemble(recipe, {"multipole": self.assembly.components["multipole"], "oa": oa})
+        components = {"multipole": self.assembly.components["multipole"], "oa": oa}
+        with self.assertRaisesRegex(ValueError, "connected by real mating or containment"):
+            assemble(recipe, components)
+        recipe["schema_version"] = 1
+        recipe.pop("containments")
+        assembly = assemble(recipe, components)
         numerics = copy.deepcopy(self.numerics)
         numerics["electrode_group_native_ids"].pop("ion_processor")
         names = list(dict.fromkeys(x["electrode_group_id"] for x in iter_geometry_members(oa.resolved_design)))

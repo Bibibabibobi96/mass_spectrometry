@@ -286,9 +286,9 @@ simion={wb={instances={item}},pas={open=function() return {close=function()end} 
                 self.assertEqual([r['particle_id'] for r in collection['native_terminals']],[7,91])
                 self.assertEqual([r['charge_state'] for r in collection['native_terminals']],[1,-2])
                 self.assertTrue(all(r['category']=='unknown_native_terminal' for r in collection['census']['terminal_taxonomy']['particle_outcomes']))
-                from msplatform.backends.simion.trajectory_analysis import analyze_published_trajectory
-                analyzed=analyze_published_trajectory(reread,selection=dict(schema_version=1,particle_ids=[7,91],observation=None,
-                    unexecuted_fate_label_field=None),method=dict(schema_version=1,kind='census'))
+                from msplatform.compute.api import calculate
+                from msplatform.compute.trajectory_analysis import TrajectoryAnalysisRequest
+                analyzed=calculate(TrajectoryAnalysisRequest(reread, selection=dict(schema_version=1, particle_ids=[7, 91], observation=None, unexecuted_fate_label_field=None), method=dict(schema_version=1, kind='census')))
                 self.assertEqual(analyzed['status'],'analysis_completed')
                 self.assertEqual(len(observed),3)  # Read-only analysis launches no supplier.
                 empty={'role':'retired_state_handoff','rows':[]}

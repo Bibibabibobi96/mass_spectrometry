@@ -713,7 +713,7 @@ class CandidateGateParameterContractTests(unittest.TestCase):
                     ["-m", "msplatform.workflows.rf_publication", "--structural-variant", "quadrupole", "--check"],
                     ["-m", "msplatform.workflows.rf_publication", "--check"],
                     ["-m", "msplatform.workflows.rf_publication", "--profile", "mass_filter", "--check"],
-                    ["-m", "msplatform.workflows.rf_simion_geometry", "--check"],
+                    ["-m", "msplatform.adapters.simion.rf_reference_geometry", "--check"],
                     ["-m", "msplatform.components.rf_multipole.official_particle_table", "--check",
                      str(config / "particles/official_fixed_100.ion"), "--check-canonical",
                      str(config / "particles/official_fixed_100_canonical.csv"), "--resolved-design",

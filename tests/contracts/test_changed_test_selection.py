@@ -1115,6 +1115,7 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
 
     def test_installed_operating_pa_cache_and_composer_select_actual_consumers(self) -> None:
         cache = 'src/msplatform/backends/simion/operating_pa_cache.py'
+        identity = 'src/msplatform/adapters/simion/pa_identity.py'
         composer = 'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua'
         common = 'tests/simion/'
         common_composer = [common + name for name in (
@@ -1124,9 +1125,11 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         local = ['tests/execution/test_dependencies.py']
         cases = [
             dict(stage='simion_backend', paths=[cache], modules=[common + 'test_operating_pa_cache.py']),
+            dict(stage='simion_backend', paths=[identity], modules=[common + 'test_operating_pa_cache.py']),
             dict(stage='simion_backend', paths=[composer], modules=common_composer),
             dict(stage='simion_backend', paths=[cache, composer], modules=common_composer),
             dict(stage='multi_reflection_tof_static', paths=[cache], modules=mr),
+            dict(stage='multi_reflection_tof_static', paths=[identity], modules=mr),
             dict(stage='multi_reflection_tof_static', paths=[composer], modules=mr),
             dict(stage='instrument_assembly', paths=[composer], modules=local),
             dict(stage='multi_reflection_tof_static',
@@ -2155,6 +2158,8 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             dict(stage="multi_reflection_tof_static", paths=["src/msplatform/adapters/comsol/static_field_source.py"]),
             dict(stage="machine_contracts", paths=["src/msplatform/adapters/simion/scalar_binding_transport.py"]),
             dict(stage="multi_reflection_tof_static", paths=["src/msplatform/adapters/simion/scalar_binding_transport.py"]),
+            dict(stage="machine_contracts", paths=["src/msplatform/results/field_solution_product.py"]),
+            dict(stage="machine_contracts", paths=["src/msplatform/results/simion_trajectory.py"]),
         ]
         required = [
             {"tests/simion/test_standalone_pa_response_set.py"},
@@ -2163,6 +2168,10 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             {"tests/contracts/test_installed_scientific_core.py"},
             {MR + "/analysis/test_static_field_binding.py", MR + "/analysis/test_native_static_field_provider_runner.py",
              MR + "/analysis/test_two_prism_simion_trial.py"},
+            {"tests/contracts/test_field_solution_product.py", "tests/contracts/test_comsol_world_scalar_managed.py",
+             "tests/contracts/test_installed_scientific_core.py"},
+            {"tests/contracts/test_simion_trajectory_analysis.py", "tests/contracts/test_simion_trajectory_comparison.py",
+             "tests/contracts/test_installed_scientific_core.py"},
         ]
         for expected, selection in zip(required, self.selections(REPO_ROOT, cases), strict=True):
             self.assertIsNotNone(selection)

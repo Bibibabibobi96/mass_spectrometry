@@ -1,6 +1,8 @@
 """Export a saved Assembly stationary solution as masked world scalar samples."""
 from __future__ import annotations
 
+from msplatform.results.field_solution_product import validate_field_solution_metadata
+
 import json
 import math
 from collections.abc import Mapping
@@ -120,7 +122,7 @@ def _co_resident_recovery_origin(source: Any, published: Mapping[str, Any], mode
         if (product.get('kind') != 'field_solution' or product.get('status') != 'complete'
                 or metadata.get('scope') != 'co_resident_stationary_workpoint'
                 or metadata.get('co_resident_workpoint') != name
-                or metadata.get('backend') != 'comsol' or metadata.get('field_status') != 'solved'
+                or validate_field_solution_metadata(product.get('schema_version'), metadata) != 'comsol' or metadata.get('field_status') != 'solved'
                 or metadata.get('native_reopen_verified') is not True
                 or metadata.get('identity_basis') != 'identity_captured_after_failed_python_validation'
                 or product.get('data', {}).get('model') != model
@@ -189,7 +191,7 @@ def _classification_grid_identity(grid: Mapping[str, Any]) -> dict[str, Any]:
 def _validate_field_solution_source(source: Any) -> Mapping[str, Any]:
     """Validate an existing workpoint or one cold-reopened co-resident basis."""
     metadata = source.metadata
-    if (metadata.get('backend') != 'comsol'
+    if (validate_field_solution_metadata(source.product_schema_version, metadata) != 'comsol'
             or metadata.get('scope') not in {'single_stationary_workpoint', 'co_resident_stationary_workpoint'}
             or metadata.get('field_status') != 'solved' or metadata.get('native_reopen_verified') is not True):
         raise ContractError('verified COMSOL stationary field_solution required')

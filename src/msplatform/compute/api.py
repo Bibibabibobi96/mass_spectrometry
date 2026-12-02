@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from .oa_simion_detector import SimionDetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
     from .paired_static_field import PairedStaticFieldRequest
+    from .trajectory_analysis import TrajectoryAnalysisRequest, TrajectoryComparisonRequest
     from .wehnelt_model import WehneltBuildRequest
 
 
@@ -27,13 +28,23 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
                        | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
-                       | PairedStaticFieldRequest,
+                       | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from .trajectory_analysis import (
+        TrajectoryAnalysisRequest, TrajectoryComparisonRequest,
+        calculate_trajectory_analysis, calculate_trajectory_comparison,
+    )
+    if isinstance(request, (TrajectoryAnalysisRequest, TrajectoryComparisonRequest)) and execution_options:
+        raise TypeError("published trajectory analysis takes no execution options")
+    if isinstance(request, TrajectoryAnalysisRequest):
+        return calculate_trajectory_analysis(request)
+    if isinstance(request, TrajectoryComparisonRequest):
+        return calculate_trajectory_comparison(request)
     from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
     if isinstance(request, CadExportRequest):
         return run_cad_export(request, **execution_options)

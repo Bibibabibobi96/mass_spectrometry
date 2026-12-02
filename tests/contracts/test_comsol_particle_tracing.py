@@ -117,7 +117,7 @@ class ComsolParticleTracingTests(unittest.TestCase):
             metadata = {'backend': 'comsol', 'scope': 'co_resident_stationary_workpoint',
                         'field_status': 'solved', 'native_reopen_verified': True,
                         'co_resident_workpoint': 'on', 'solution': on}
-            source = SimpleNamespace(metadata=metadata, data_path=lambda name: root / (name + '.json'))
+            source = SimpleNamespace(product_schema_version=1, metadata=metadata, data_path=lambda name: root / (name + '.json'))
             self.assertEqual(_validate_field_solution_source(source), on)
             grid = {'frame_id': 'world', 'origin_mm': [0, 0, 0], 'pitch_mm': [1, 1, 1],
                     'dimensions': [3, 3, 3], 'block_points': 10,

@@ -24,7 +24,7 @@ def _supported_field_source(root):
                                          'outputs':[],'products':{'model':product}}),encoding='utf8')
     prepared_record=file_record(prepared_path,'required_evidence')
     paths={'projection':projection_path,'request':request_path,'prepared_manifest':prepared_path}
-    return SimpleNamespace(kind='field_solution',
+    return SimpleNamespace(kind='field_solution', product_schema_version=1,
         metadata={'backend':'comsol','scope':'single_stationary_workpoint','field_status':'solved','native_reopen_verified':True},
         data_path=lambda name:paths.get(name,root/name),data_records={'prepared_manifest':prepared_record},
         reference={'manifest':{}},manifest_location=root/'source.json'),original
@@ -259,6 +259,11 @@ class StationarySolutionReadbackTests(unittest.TestCase):
             from msplatform.execution.terminal_publication import publish_terminal_state
             from msplatform.results import artifacts
             product = result['manifest_extra_fields']['products']['solution']
+            self.assertEqual(product['schema_version'], 2)
+            self.assertEqual(product['metadata']['field_solver'], 'comsol')
+            self.assertNotIn('backend', product['metadata'])
+            self.assertEqual(result['summary']['backend'], 'comsol')
+            self.assertNotIn('field_solver', result['summary'])
             required = ('request', 'projection', 'descriptor', 'geometry_validation', 'reopen_geometry')
             self.assertTrue(all(product['data'][name] == added['prepared_' + name] for name in required))
             published = root / 'published'

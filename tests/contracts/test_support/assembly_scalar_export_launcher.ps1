@@ -9,7 +9,11 @@ Copy-Item -LiteralPath $control.potential -Destination (Join-Path $root 'scalar/
 Copy-Item -LiteralPath $control.mask -Destination (Join-Path $root 'scalar/field_valid.pa')
 Copy-Item -LiteralPath $control.report -Destination (Join-Path $root 'results/export_world_scalar.json')
 'STATUS=PASS' | Set-Content -LiteralPath $ReportPath -Encoding utf8NoBOM
-if($control.case -eq 'tamper') {[IO.File]::AppendAllText((Join-Path $root 'inputs/scalar_support/0/assembly_scalar_fill.py'),' ')}
+if($control.case -eq 'tamper') {
+    $sources=@(Get-ChildItem -LiteralPath (Join-Path $root 'inputs/scalar_support/0') -File -Filter '*.py')
+    if($sources.Count -ne 1) {throw 'Inert tamper fixture requires one actual frozen support source.'}
+    [IO.File]::AppendAllText($sources[0].FullName,' ')
+}
 $nested=Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile','-Command','exit 0') -WindowStyle Hidden -PassThru
 $started=$nested.StartTime.ToUniversalTime().Ticks
 $nested.WaitForExit()

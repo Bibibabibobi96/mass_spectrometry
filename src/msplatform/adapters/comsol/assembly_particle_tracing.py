@@ -8,6 +8,8 @@ The current single-workpoint producer therefore cannot yet supply this contract.
 """
 from __future__ import annotations
 
+from msplatform.results.field_solution_product import validate_field_solution_metadata
+
 import json
 import math
 import re
@@ -28,7 +30,7 @@ def _workpoint(artifact: OpenedArtifact) -> dict:
     if not isinstance(artifact, OpenedArtifact) or artifact.kind != 'field_solution':
         raise ValueError('a field_solution artifact is required')
     meta = artifact.metadata
-    if (meta.get('backend') != 'comsol' or meta.get('field_status') != 'solved'
+    if (validate_field_solution_metadata(artifact.product_schema_version, meta) != 'comsol' or meta.get('field_status') != 'solved'
             or meta.get('native_reopen_verified') is not True):
         raise ValueError('a verified solved COMSOL field is required')
     # Access only small previously published records here. The model itself is
@@ -396,8 +398,8 @@ def _execute_basis(session: Any, *, source: OpenedArtifact, off: dict, on: dict,
         workpoint_report = session.declare_file(session.result_dir / ('reopen_' + name + '_solution.json'), 'required_evidence')
         write_json_atomic(workpoint_report, {'solution': first[solution_key], 'co_resident_workpoint': name})
         workpoint_reports.append(str(workpoint_report))
-        products[name] = {'schema_version': 1, 'kind': 'field_solution', 'status': 'complete',
-            'metadata': {'backend': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
+        products[name] = {'schema_version': 2, 'kind': 'field_solution', 'status': 'complete',
+            'metadata': {'field_solver': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
                          'native_reopen_verified': True, 'solution': first[solution_key], 'co_resident_workpoint': name,
                          'scientific_qualification': 'not_granted'},
             'data': {'model': saved[0], 'projection': records['projection'], 'descriptor': records['descriptor'],
@@ -848,8 +850,8 @@ def _execute_basis_recovery(session: Any, *, source: OpenedArtifact, inputs: dic
     for name, request_key, solution_key in (('background', 'off_request', 'off_solution'), ('on', 'on_request', 'on_solution')):
         fact = session.declare_file(session.result_dir / ('reopen_' + name + '_solution.json'), 'required_evidence')
         write_json_atomic(fact, {'solution': reopened[solution_key], 'co_resident_workpoint': name})
-        products[name] = {'schema_version': 1, 'kind': 'field_solution', 'status': 'complete',
-            'metadata': {'backend': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
+        products[name] = {'schema_version': 2, 'kind': 'field_solution', 'status': 'complete',
+            'metadata': {'field_solver': 'comsol', 'scope': 'co_resident_stationary_workpoint', 'field_status': 'solved',
                          'native_reopen_verified': True, 'solution': reopened[solution_key], 'co_resident_workpoint': name,
                          'scientific_qualification': 'not_granted', 'identity_basis': 'identity_captured_after_failed_python_validation'},
             'data': {'model': model, 'projection': records['projection'], 'descriptor': records['descriptor'],

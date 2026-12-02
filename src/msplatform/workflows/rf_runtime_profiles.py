@@ -21,7 +21,7 @@ from msplatform.components.rf_multipole.design_request_files import (
     operating_mode_source_label,
 )
 from msplatform.workflows.rf_design_profiles import resolve_design_profile, rf_project_root
-from msplatform.adapters.simion.numerics import normalize_simion_solver_numerics
+from msplatform.contracts.transport_interface import normalize_simion_solver_numerics
 from msplatform.components.rf_multipole.source_validation import load_release_spec
 
 

@@ -1,6 +1,8 @@
 """Validate saved single-workpoint COMSOL solution readback records."""
 from __future__ import annotations
 
+from msplatform.results.field_solution_product import validate_field_solution_metadata
+
 from collections.abc import Mapping
 from typing import Any
 
@@ -92,7 +94,7 @@ def _solve_stationary_guarded(source, *, solver_numerics, context, request, stag
     metadata = source.metadata
     expected_scope = 'single_stationary_workpoint' if reuse else 'assembly_electrostatic_unsolved'
     expected_status = 'solved' if reuse else 'not_solved'
-    if (metadata.get('backend') != 'comsol' or metadata.get('scope') != expected_scope
+    if ((validate_field_solution_metadata(source.product_schema_version, metadata) if reuse else metadata.get('backend')) != 'comsol' or metadata.get('scope') != expected_scope
             or metadata.get('field_status') != expected_status or metadata.get('native_reopen_verified') is not True):
         raise ContractError('verified Assembly electrostatic source required')
     names = ('model', 'request', 'projection', 'descriptor', 'geometry_validation', 'reopen_geometry')
@@ -274,10 +276,13 @@ def execute_stationary(session: RunSession, *, source: OpenedArtifact, manifest_
                         source_status='not_requested', scientific_qualification='not_granted',
                         native_reopen_verified=True, solution=first['solution'], mph_save_optimization=save_optimization,
                         stationary_source={'reference': source.reference, 'kind': source.kind})
+        product_metadata = dict(metadata)
+        product_metadata.pop('backend')
+        product_metadata['field_solver'] = 'comsol'
         return dict(status='success', summary=metadata, output_paths=[str(path) for path in outputs],
             required_output_paths=[str(path) for path in outputs], retention_preserve_paths=[],
-            manifest_extra_fields=dict(products=dict(solution=dict(schema_version=1, kind='field_solution',
-                status='complete', metadata=metadata, data=records))))
+            manifest_extra_fields=dict(products=dict(solution=dict(schema_version=2, kind='field_solution',
+                status='complete', metadata=product_metadata, data=records))))
     except BaseException as failure:
         try:
             present = [path for path in (raw_output, output, session.result_dir / 'solve_stationary.json', session.result_dir / 'reopen_solution.json') if path.is_file()]
@@ -435,7 +440,7 @@ def _recover_stationary_guarded(failed_manifest, *, selected_output, context, st
     metadata = prepared.metadata
     scope = 'single_stationary_workpoint' if reuse else 'assembly_electrostatic_unsolved'
     status = 'solved' if reuse else 'not_solved'
-    if metadata.get('backend') != 'comsol' or metadata.get('scope') != scope or metadata.get('field_status') != status or metadata.get('native_reopen_verified') is not True:
+    if (validate_field_solution_metadata(prepared.product_schema_version, metadata) if reuse else metadata.get('backend')) != 'comsol' or metadata.get('scope') != scope or metadata.get('field_status') != status or metadata.get('native_reopen_verified') is not True:
         raise ValueError('verified Assembly source required')
     names = ('model', 'request', 'projection', 'descriptor', 'geometry_validation', 'reopen_geometry')
     if not reuse:
@@ -583,4 +588,7 @@ def _execute_recovery(session, *, source, failed_manifest, selected_output, nume
         _check_workpoint_voltages(row, old_request=old_request, request=json.loads(paths['request'].read_text(encoding='utf-8-sig')))
     data = dict(model=selected_output, solver_numerics=frozen_numeric, prepared_manifest=local_prepared, **({'parent_field_manifest': local_source} if reuse else {}), **{name: records[name] for name in ('request','projection','descriptor','geometry_validation','reopen_geometry')}, reopen_solution=file_record(report,'required_evidence'))
     metadata = dict(backend='comsol', scope='single_stationary_workpoint', field_status='solved', source_status='not_requested', scientific_qualification='not_granted', native_reopen_verified=True, recovery_compute_calls=0, solution=row['solution'], stationary_source={'reference': source.reference, 'kind': source.kind}, failed_source={'manifest': failed_manifest, 'selected_output': selected_output})
-    return dict(status='success', summary=metadata, output_paths=[str(report)], required_output_paths=[str(report)], retention_preserve_paths=[], manifest_extra_fields=dict(products=dict(solution=dict(schema_version=1, kind='field_solution', status='complete', metadata=metadata, data=data))))
+    product_metadata = dict(metadata)
+    product_metadata.pop('backend')
+    product_metadata['field_solver'] = 'comsol'
+    return dict(status='success', summary=metadata, output_paths=[str(report)], required_output_paths=[str(report)], retention_preserve_paths=[], manifest_extra_fields=dict(products=dict(solution=dict(schema_version=2, kind='field_solution', status='complete', metadata=product_metadata, data=data))))

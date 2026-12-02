@@ -2186,7 +2186,8 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "src/msplatform/workflows/rf_campaign_analysis.py",
             "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m",
             "src/msplatform/adapters/simion/rf_geometry.py",
-            "src/msplatform/adapters/simion/numerics.py",
+            "src/msplatform/adapters/simion/rf_reference_geometry.py",
+            "src/msplatform/contracts/transport_interface.py",
             "src/msplatform/components/rf_multipole/family_contract.json",
             "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1.json",
         ):

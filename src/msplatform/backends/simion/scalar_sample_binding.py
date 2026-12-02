@@ -1,4 +1,6 @@
 """Shared public scalar sample lineage and grid validation."""
+from msplatform.results.field_solution_product import validate_field_solution_metadata
+
 import copy
 import json
 import math
@@ -99,9 +101,11 @@ def _small_product(reference: Mapping[str, Any] | OpenedArtifact, kind: str, nam
     if (type(owner.get('schema_version')) is not int or owner['schema_version'] not in (1, 2)
             or owner.get('role') != 'simulation_run_manifest' or owner.get('status') != 'success'
             or owner.get('lifecycle_state') == 'provisional' or type(product.get('schema_version')) is not int
-            or product['schema_version'] != 1 or product.get('kind') != kind or product.get('status') != 'complete'
+            or product['schema_version'] not in ((1, 2) if kind == 'field_solution' else (1,)) or product.get('kind') != kind or product.get('status') != 'complete'
             or not isinstance(product.get('metadata'), dict) or not isinstance(product.get('data'), dict) or not product['data']):
         raise ValueError('successful complete published product required')
+    if kind == 'field_solution':
+        validate_field_solution_metadata(product['schema_version'], product['metadata'], require_solver=False)
     bound = [*owner['inputs'].values(), *owner['outputs']]
     for name in names:
         record = validate_file_record(product['data'][name], name)
@@ -135,6 +139,7 @@ def _co_resident_sources(manifest_record, selected_id):
         owner, product, manifest = _small_product({'manifest': manifest_record, 'product_id': product_id},
                                                    'field_solution', names)
         class Source:
+            product_schema_version = product['schema_version']
             metadata = product['metadata']
             def data_path(self, name):
                 record = product['data'][name]
@@ -190,7 +195,7 @@ def verify_scalar_sample(reference: Mapping[str, Any] | OpenedArtifact,
     owner, source, source_path = _small_product(source_ref, 'field_solution',
         ('request', 'projection', 'geometry_validation', 'reopen_geometry', 'reopen_solution'))
     smeta = source['metadata']
-    if (smeta.get('backend') != 'comsol' or smeta.get('scope') not in {'single_stationary_workpoint', 'co_resident_stationary_workpoint'}
+    if (validate_field_solution_metadata(source['schema_version'], smeta) != 'comsol' or smeta.get('scope') not in {'single_stationary_workpoint', 'co_resident_stationary_workpoint'}
             or smeta.get('field_status') != 'solved' or smeta.get('native_reopen_verified') is not True):
         raise ValueError('solved reopened source workpoint required')
     if smeta['scope'] == 'single_stationary_workpoint':
