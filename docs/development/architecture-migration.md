@@ -121,6 +121,8 @@ OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、
 
 MR 理想 L1 模型归 `components/multi_reflection_tof/mirror_l1.py`，算法 23536B 原样移动（SHA `4f7ac0e5f4a5cb30a41f241779ae814ba97a06fd7ea248b71b6b326d9fc794c3`）。旧工作流模块删除，exact-K、硬件候选、五个冻结源消费者改接同一科学模块。16 个数值、来源和 exact-K 合同（16.299 s），4 个 runner 接线（0.003 s）通过。此切面未改 pending、锚点、Jacobian 或预算；工作点迭代策略仍有待解耦。
 
+候选步的纯接受决策另归 MR `workpoint_controller_state.assess_candidate_prediction`。现有工作流验证来源后投影残差并调用该函数，保持改善门槛、拓扑例外、恢复首步判定和 S 阶段限制。原 checkpoint、已耗预算、锚点、Jacobian 和子步骤登记不变。46 项定向通过，涵盖恢复、拒绝及来源/身份反例；未运行 native。preclosure 和剩余决策编排仍在工作流。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

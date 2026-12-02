@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 from typing import Any, Mapping, Sequence
 
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
@@ -420,6 +421,76 @@ def complete_recovery_model(state: Mapping[str, Any], model: Mapping[str, Any],
         projection = dict(local_s_physical_jacobian_columns=updated["local_s_physical_jacobian_columns"],
                           trusted_radius_linf_v=inputs["trusted_radius_linf_v"], supported_directions=inputs["supported_directions"])
     return dict(state=result, model=updated, publish_model=publish_model, model_projection=projection)
+
+
+def assess_candidate_prediction(
+    *, coordinate_group: str, current_active_norm: float,
+    anchor_active_norm: float | None, predicted_active_norm: float | None,
+    previous_decision: Mapping[str, Any] | None,
+    previous_state: Mapping[str, Any] | None,
+    improvement_floor: float, direction_wrong: bool,
+    recovery_resume: bool = False,
+) -> dict[str, Any]:
+    """Judge an admitted real-flight candidate against its accepted local anchor.
+
+    The application verifies child/source identity and projects physical residuals
+    into the active scaled norm before this policy runs. This function owns the
+    improvement, topology-boundary and first-recovery-prediction acceptance
+    rules. It changes no checkpoint, flight debit, anchor or Jacobian; the
+    existing completion transition consumes this assessment exactly once.
+    """
+    if recovery_resume and coordinate_group != "stripe_1_stripe_2":
+        raise CandidateContractError("recovery resume is only valid for the S1/S2 phase")
+    improvement_floor = _finite(improvement_floor, "improvement floor")
+    if not 0.0 <= improvement_floor < 1.0:
+        raise CandidateContractError("automatic iteration improvement floor is invalid")
+    accepted = recovery_resume or anchor_active_norm is None or current_active_norm <= (
+        (1.0 - improvement_floor) * anchor_active_norm)
+    previous_assessment = (previous_decision.get("prediction_assessment")
+        if isinstance(previous_decision, Mapping) else None)
+    boundary_limited_candidate = bool(
+        coordinate_group == "prism_1_prism_2"
+        and isinstance(previous_assessment, Mapping)
+        and previous_assessment.get("topology_boundary_radius_linf_v") is not None
+        and isinstance(previous_state, Mapping)
+        and isinstance(previous_state.get("topology_boundary_voltages_v"), list))
+    assessment = {"anchor_active_scaled_norm": anchor_active_norm,
+                  "actual_active_scaled_norm": current_active_norm, "accepted": accepted}
+    if (isinstance(previous_decision, Mapping)
+            and (previous_decision.get("coordinate_group") == "physical_topology_backtrack"
+                 or boundary_limited_candidate)
+            and anchor_active_norm is not None and current_active_norm < anchor_active_norm):
+        # A measured topology boundary makes an improving valid endpoint useful
+        # even when its deliberately short step misses the ordinary floor.
+        accepted = True
+        assessment["accepted"] = True
+        assessment["acceptance_basis"] = "improving_topology_backtrack"
+    if (predicted_active_norm is not None and anchor_active_norm is not None
+            and isinstance(previous_decision, Mapping)
+            and previous_decision.get("coordinate_group") == coordinate_group):
+        predicted_reduction = anchor_active_norm - predicted_active_norm
+        actual_reduction = anchor_active_norm - current_active_norm
+        assessment.update(predicted_active_scaled_norm=predicted_active_norm,
+            predicted_reduction=predicted_reduction, actual_reduction=actual_reduction,
+            realized_over_predicted_reduction=(actual_reduction / predicted_reduction
+                if predicted_reduction > sys.float_info.epsilon else None))
+    assessment["prediction_direction_wrong"] = direction_wrong
+    rho = assessment.get("realized_over_predicted_reduction")
+    trusted_recovery_prediction = bool(
+        isinstance(previous_decision, Mapping)
+        and previous_decision.get("recovery_resume_proposal") is True
+        and isinstance(rho, (int, float)) and math.isfinite(float(rho))
+        and float(rho) >= 0.75
+        and float(assessment.get("actual_reduction", 0.0)) > 0.0
+        and not direction_wrong)
+    if trusted_recovery_prediction:
+        # Judge the first radius-limited real correction by measured agreement;
+        # a global percentage floor must not prevent subsequent radius growth.
+        accepted = True
+        assessment["accepted"] = True
+        assessment["acceptance_basis"] = "trusted_recovery_prediction"
+    return dict(accepted=accepted, prediction_assessment=assessment,
+                trusted_recovery_prediction=trusted_recovery_prediction)
 
 
 def complete_staged_trial(state: Mapping[str, Any], pending: Mapping[str, Any],

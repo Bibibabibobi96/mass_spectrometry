@@ -44,7 +44,7 @@ from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
 
 
 from msplatform.components.multi_reflection_tof.workpoint_controller_state import (
-    relative_voltage_step,
+    relative_voltage_step, assess_candidate_prediction,
 )
 
 
@@ -1727,86 +1727,27 @@ def decide_iteration(
         return residual_values[rows] / tolerance_values[rows]
 
     anchor = _accepted_anchor(history, coordinate_group)
-    if recovery_resume and coordinate_group != "stripe_1_stripe_2":
-        raise CandidateContractError("recovery resume is only valid for the S1/S2 phase")
     current_active_norm = float(np.linalg.norm(active_scaled(record)))
     anchor_active_norm = float(np.linalg.norm(active_scaled(anchor))) if anchor is not None else None
     improvement_floor = _finite(loop["minimum_relative_improvement"], "improvement floor")
-    if not 0.0 <= improvement_floor < 1.0:
-        raise CandidateContractError("automatic iteration improvement floor is invalid")
-    accepted = recovery_resume or anchor_active_norm is None or current_active_norm <= (
-        (1.0 - improvement_floor) * anchor_active_norm
-    )
     previous_decision = history[-1] if history and isinstance(history[-1], Mapping) else None
     previous_state = _latest_recovery_state(history)
-    previous_assessment = (
-        previous_decision.get("prediction_assessment")
-        if isinstance(previous_decision, Mapping) else None
-    )
-    boundary_limited_candidate = bool(
-        coordinate_group == "prism_1_prism_2"
-        and isinstance(previous_assessment, Mapping)
-        and previous_assessment.get("topology_boundary_radius_linf_v") is not None
-        and isinstance(previous_state, Mapping)
-        and isinstance(previous_state.get("topology_boundary_voltages_v"), list)
-    )
-    prediction_assessment: dict[str, Any] = {
-        "anchor_active_scaled_norm": anchor_active_norm,
-        "actual_active_scaled_norm": current_active_norm,
-        "accepted": accepted,
-    }
-    if (
-        isinstance(previous_decision, Mapping)
-        and (
-            previous_decision.get("coordinate_group") == "physical_topology_backtrack"
-            or boundary_limited_candidate
-        )
-        and anchor_active_norm is not None
-        and current_active_norm < anchor_active_norm
-    ):
-        # A real collision established a topology boundary.  A valid midpoint
-        # or subsequent boundary-limited candidate that improves the residual
-        # must become the new valid endpoint even when its deliberately small
-        # step cannot clear the ordinary percentage-improvement floor.
-        accepted = True
-        prediction_assessment["accepted"] = True
-        prediction_assessment["acceptance_basis"] = "improving_topology_backtrack"
+    predicted_norm = None
     if isinstance(previous_decision, Mapping) and previous_decision.get("coordinate_group") == coordinate_group:
         predicted = previous_decision.get("predicted_physical_acceptance_residuals")
         if isinstance(predicted, Mapping) and anchor is not None:
             predicted_record = {**record, "physical_acceptance_residuals": predicted}
             predicted_norm = float(np.linalg.norm(active_scaled(predicted_record)))
-            predicted_reduction = anchor_active_norm - predicted_norm
-            actual_reduction = anchor_active_norm - current_active_norm
-            prediction_assessment.update({
-                "predicted_active_scaled_norm": predicted_norm,
-                "predicted_reduction": predicted_reduction,
-                "actual_reduction": actual_reduction,
-                "realized_over_predicted_reduction": (
-                    actual_reduction / predicted_reduction
-                    if predicted_reduction > np.finfo(float).eps else None
-                ),
-            })
     direction_wrong = _prediction_direction_error(previous_decision, record, rows)
-    prediction_assessment["prediction_direction_wrong"] = direction_wrong
-    rho = prediction_assessment.get("realized_over_predicted_reduction")
-    trusted_recovery_prediction = bool(
-        isinstance(previous_decision, Mapping)
-        and previous_decision.get("recovery_resume_proposal") is True
-        and isinstance(rho, (int, float))
-        and math.isfinite(float(rho))
-        and float(rho) >= 0.75
-        and float(prediction_assessment.get("actual_reduction", 0.0)) > 0.0
-        and not direction_wrong
-    )
-    if trusted_recovery_prediction:
-        # The first correction after a fine local refresh is intentionally
-        # radius-limited.  Judge it by agreement with that measured model;
-        # the global percentage-improvement floor would otherwise reject the
-        # very small safe step before its trust radius can grow.
-        accepted = True
-        prediction_assessment["accepted"] = True
-        prediction_assessment["acceptance_basis"] = "trusted_recovery_prediction"
+    assessment = assess_candidate_prediction(
+        coordinate_group=coordinate_group, current_active_norm=current_active_norm,
+        anchor_active_norm=anchor_active_norm, predicted_active_norm=predicted_norm,
+        previous_decision=previous_decision, previous_state=previous_state,
+        improvement_floor=improvement_floor, direction_wrong=direction_wrong,
+        recovery_resume=recovery_resume)
+    accepted = assessment["accepted"]
+    prediction_assessment = assessment["prediction_assessment"]
+    trusted_recovery_prediction = assessment["trusted_recovery_prediction"]
     rejected_line_count = _same_rejected_line(history, anchor, coordinate_group)
     if not accepted:
         rejected_line_count += 1

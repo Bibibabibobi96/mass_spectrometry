@@ -17,7 +17,7 @@ from msplatform.components.multi_reflection_tof.workpoint_controller_state impor
     plan_bootstrap_stencil,
     prepare_imported_stencil_column,
     plan_recovery_probe, complete_recovery_model,
-    restored_stage_columns, main_iteration_budget,
+    restored_stage_columns, main_iteration_budget, assess_candidate_prediction,
 )
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -44,6 +44,65 @@ class ControllerStateTests(unittest.TestCase):
                         next_voltages_v=[-27., 54., 190., -190.], required_axes=[0], maximum_scaled_abs_residual=20.,
                         resolved_numerics=dict(lower_bounds_v=[-300.] * 4, upper_bounds_v=[300.] * 4))
         return state, decision
+
+    def prediction(self, **overrides):
+        arguments = dict(coordinate_group="stripe_1_stripe_2", current_active_norm=99.5,
+            anchor_active_norm=100., predicted_active_norm=None,
+            previous_decision=None, previous_state=None, improvement_floor=.01,
+            direction_wrong=False, recovery_resume=False)
+        arguments.update(overrides)
+        return assess_candidate_prediction(**arguments)
+
+    def test_admitted_candidate_policy_preserves_exact_floor_and_anchor_replay(self):
+        from msplatform.workflows.mr_design import downstream_workpoint
+        self.assertIs(downstream_workpoint.assess_candidate_prediction, assess_candidate_prediction)
+        self.assertFalse(self.prediction()["accepted"])
+        self.assertTrue(self.prediction(current_active_norm=99.)["accepted"])
+        self.assertTrue(self.prediction(anchor_active_norm=None)["accepted"])
+        state = dict(flight_count=7, candidate_count=2, pending_trial={"child_manifest": "bound-child"},
+                     anchor_manifest="accepted-anchor", columns={"0": "measured-column"})
+        before = copy.deepcopy(state)
+        replay = self.prediction(current_active_norm=150., recovery_resume=True, previous_state=state)
+        self.assertTrue(replay["accepted"])
+        self.assertFalse(replay["trusted_recovery_prediction"])
+        self.assertEqual(state, before)
+        with self.assertRaisesRegex(CandidateContractError, "S1/S2 phase"):
+            self.prediction(coordinate_group="prism_1_prism_2", recovery_resume=True)
+        for floor in (-.01, 1., float("nan"), True):
+            with self.subTest(floor=floor), self.assertRaises(CandidateContractError):
+                self.prediction(improvement_floor=floor)
+
+    def test_improving_topology_endpoint_and_boundary_limited_p_candidate_are_distinct(self):
+        backtrack = {"coordinate_group": "physical_topology_backtrack"}
+        result = self.prediction(previous_decision=backtrack)
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["prediction_assessment"]["acceptance_basis"], "improving_topology_backtrack")
+        self.assertFalse(self.prediction(previous_decision=backtrack, current_active_norm=100.5)["accepted"])
+        bounded = {"coordinate_group": "prism_1_prism_2",
+                   "prediction_assessment": {"topology_boundary_radius_linf_v": .25}}
+        boundary = {"topology_boundary_voltages_v": [-27., 54., 190., -190.]}
+        self.assertTrue(self.prediction(coordinate_group="prism_1_prism_2",
+            previous_decision=bounded, previous_state=boundary)["accepted"])
+        self.assertFalse(self.prediction(previous_decision=bounded, previous_state=boundary)["accepted"])
+        self.assertFalse(self.prediction(coordinate_group="prism_1_prism_2", previous_decision=bounded)["accepted"])
+
+    def test_first_recovery_prediction_requires_real_reduction_direction_and_rho(self):
+        previous = {"coordinate_group": "stripe_1_stripe_2", "recovery_resume_proposal": True}
+        trusted = self.prediction(previous_decision=previous, current_active_norm=99.25, predicted_active_norm=99.)
+        self.assertTrue(trusted["accepted"])
+        self.assertTrue(trusted["trusted_recovery_prediction"])
+        self.assertEqual(trusted["prediction_assessment"]["realized_over_predicted_reduction"], .75)
+        self.assertEqual(trusted["prediction_assessment"]["acceptance_basis"], "trusted_recovery_prediction")
+        for arguments in (dict(current_active_norm=99.25000000000001), dict(direction_wrong=True),
+                          dict(predicted_active_norm=100.), dict(predicted_active_norm=101.),
+                          dict(previous_decision={"recovery_resume_proposal": False}),
+                          dict(previous_decision={"coordinate_group": "prism_1_prism_2", "recovery_resume_proposal": True})):
+            with self.subTest(arguments=arguments):
+                request = dict(previous_decision=previous, current_active_norm=99.25, predicted_active_norm=99.)
+                request.update(arguments)
+                self.assertFalse(self.prediction(**request)["trusted_recovery_prediction"])
+        no_reduction = self.prediction(previous_decision=previous, predicted_active_norm=100.)
+        self.assertIsNone(no_reduction["prediction_assessment"]["realized_over_predicted_reduction"])
 
     def test_transport_candidates_match_original_powershell_vectors(self):
         # Captured from the production PS function before this migration. Each
