@@ -9,6 +9,18 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 事件校验与原输入保护
+
+现行验证命令为 `python -m msplatform.applications.rf_event_validation`。输入合同和表格复验由
+`results.rf_event_validation` 读取，原组件校验与 SIMION ION11 转换保持。六个 PowerShell 消费者已核对，
+直接验证调用切至新入口，普通比较只移除未实际使用的导入。删除旧 Python 入口。
+原命令可以覆盖源表，当前拒绝 state、particles、contract 的同路径、解析路径和硬链接，原字节保留。
+
+阶段检出以 `f6d69b8d54a5669c1cb2b1bcb47884af3fc730e6` 为父。离仓实际命令和日志见
+`stage-rf-event-validation/targeted.json`、`targeted.log`，16 个方法全通过（30.999 s）。
+其中有 32 个历史 API/CLI 对照、真实旧 PowerShell 比较路径的冻结执行源、一致的科学状态和原入口缺席。
+这些是软件和冻结执行证据，普通安装及商业原生门禁留待固定候选。
+
 ### D4 MR 历史报告输入写保护
 
 `msplatform mr-recorded-event-report` 的合法临时夹具复现了输出覆盖日志；同一应用 API 也可覆盖声明的事件 CSV。

@@ -1488,7 +1488,8 @@ $results|ConvertTo-Json -Depth 8 -Compress
         rf_paths = (
             "src/msplatform/components/rf_multipole/event_table.py",
             "src/msplatform/adapters/simion/rf_ion11_source.py",
-            "src/msplatform/workflows/rf_event_table_validation.py",
+            "src/msplatform/applications/rf_event_validation.py",
+            "src/msplatform/results/rf_event_validation.py",
         )
         axis = "src/msplatform/adapters/simion/resources/export_axis_basis.lua"
         with tempfile.TemporaryDirectory(prefix="rf_event_consumer_plans_") as directory:

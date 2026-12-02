@@ -205,8 +205,8 @@ Invoke-Expression $node.Extent.Text
 $paths={variable}
 $package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot {_ps(Path(directory) / str(index))} -RelativePaths $paths
 $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
- -Module 'msplatform.workflows.rf_event_table_validation' -Arguments @('--help') `
- -RequiredModuleNames @('msplatform.workflows.rf_event_table_validation',
+ -Module 'msplatform.applications.rf_event_validation' -Arguments @('--help') `
+ -RequiredModuleNames @('msplatform.applications.rf_event_validation',
  'msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics') `
  -ForbiddenRoots @($repoRoot)
 @{{files=@($package.files.relative_path);executed=$execution.module_invoked}}|ConvertTo-Json -Depth 8 -Compress
@@ -414,7 +414,7 @@ $results+=@{{files=@($package.files.relative_path);paths=$paths;executed=$execut
                 self.assertTrue(result['executed'])
                 self.assertEqual(result['paths'], ['inputs/code/' + path for path in files])
                 self.assertIn('src/msplatform/components/rf_multipole/paired_particle_source_bundle.py', files)
-                self.assertIn('src/msplatform/workflows/rf_event_table_validation.py', files)
+                self.assertIn('src/msplatform/applications/rf_event_validation.py', files)
                 self.assertIn('src/msplatform/adapters/simion/rf_ion11_source.py', files)
                 self.assertIn('src/msplatform/analysis/__init__.py', files)
                 self.assertFalse(any(path.startswith('projects/rf_multipole_ion_optics/') for path in files))

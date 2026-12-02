@@ -794,7 +794,7 @@
           "reason": "rf_event_or_axis_actual_consumer_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_event_table_validation.py",
+          "regex": "^src/msplatform/(?:applications|results)/rf_event_validation\\.py$",
           "reason": "rf_event_or_axis_actual_consumer_changed"
         },
         {
@@ -1369,7 +1369,7 @@
                 "reason": "rf_event_or_axis_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/workflows/rf_event_table_validation.py",
+                "regex": "^src/msplatform/(?:applications|results)/rf_event_validation\\.py$",
                 "reason": "rf_event_or_axis_actual_consumer_changed"
               }
             ],
@@ -6158,7 +6158,7 @@
           "reason": "rf_event_or_axis_actual_consumer_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_event_table_validation.py",
+          "regex": "^src/msplatform/(?:applications|results)/rf_event_validation\\.py$",
           "reason": "rf_event_or_axis_actual_consumer_changed"
         },
         {
@@ -6388,7 +6388,7 @@
                 "reason": "rf_event_or_axis_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/workflows/rf_event_table_validation.py",
+                "regex": "^src/msplatform/(?:applications|results)/rf_event_validation\\.py$",
                 "reason": "rf_event_or_axis_actual_consumer_changed"
               }
             ],

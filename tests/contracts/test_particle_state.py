@@ -136,7 +136,7 @@ class UnknownTerminalStateTests(unittest.TestCase):
                     self.assertEqual(rows[-1]["particle_id"], 7)
                     self.assertEqual(rows[-1]["elapsed_time_us"], .5)
             outputs = []
-            for module in ("msplatform.workflows.rf_event_table_validation",):
+            for module in ("msplatform.applications.rf_event_validation",):
                 result = subprocess.run([sys.executable, "-m", module, "--state", str(state),
                                          "--particles", str(source_path), "--source-format", "canonical",
                                          "--frequency-hz", "1100000", "--phase-rad", "0", "--solver", "fixture"],

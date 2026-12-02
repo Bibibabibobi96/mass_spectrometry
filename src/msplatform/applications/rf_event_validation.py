@@ -9,9 +9,21 @@ import argparse
 import json
 from pathlib import Path
 
-from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations, validate_rf_event_table
+from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations
+from msplatform.results.rf_event_validation import read_rf_event_contract, validate_rf_event_report
 
-def main() -> None:
+def _require_distinct_output(output: Path|None, inputs: tuple[Path|None,...]) -> None:
+    """A validation report cannot replace its recorded source, table or contract."""
+    if output is None:
+        return
+    target=output.resolve()
+    for source in inputs:
+        if source is not None and (target==source.resolve()
+                or target.exists() and source.exists() and target.samefile(source)):
+            raise ValueError(f'RF validation output aliases a recorded input: {source}')
+
+
+def main(argv=None) -> int:
     from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
 
     parser = argparse.ArgumentParser(description=__doc__, epilog="ION11 columns include mass_amu and signed integer charge_state; energy is kinetic eV, not energy per charge. This reader preserves the deployed source protocol and adds no charge-policy validation.")
@@ -27,33 +39,23 @@ def main() -> None:
     parser.add_argument("--handoff-mm", type=float)
     parser.add_argument("--solver", required=True)
     parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    columns = None
-    enums = None
-    rod_exit_mm = args.rod_exit_mm
-    handoff_mm = args.handoff_mm
-    if args.contract:
-        contract = json.loads(args.contract.read_text(encoding="utf-8-sig"))
-        columns = contract["particle_state_columns"]
-        enums = contract["enums"]
-        rod_exit_mm = float(contract["planes"]["rod_exit"]["z_mm"])
-        handoff_mm = float(contract["planes"]["handoff"]["z_mm"])
+    _require_distinct_output(args.output,(args.state,args.particles,args.contract))
+    contract=read_rf_event_contract(args.contract,args.rod_exit_mm,args.handoff_mm)
     sources = (
         read_ion11_source_states(args.particles, args.axial_offset_mm)
         if args.source_format == "ion11"
         else read_canonical_rf_source_expectations(args.particles, args.mass_amu)
     )
-    report = validate_rf_event_table(
-        args.state, sources, args.frequency_hz, args.phase_rad,
-        rod_exit_mm, handoff_mm, columns, enums,
-    )
-    report["solver"] = args.solver
+    report=validate_rf_event_report(args.state,sources,args.frequency_hz,args.phase_rad,
+        solver=args.solver,contract=contract)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

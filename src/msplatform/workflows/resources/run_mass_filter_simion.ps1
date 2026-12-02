@@ -525,7 +525,7 @@ Set-RfSimionExecutionPhase -Context $execution -Name analysis
     $dataValidity='valid_raw_outputs'
     Push-Location $repoRoot
     try {
-        & $python -m msplatform.workflows.rf_event_table_validation `
+        & $python -m msplatform.applications.rf_event_validation `
             --state $particleStateCsv --particles $particlePath --source-format ion11 `
             --contract $frozenInterface --axial-offset-mm 0 `
             --frequency-hz ([double]$coreConfig.frequency_hz) `

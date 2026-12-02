@@ -194,7 +194,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             self.assertNotIn("resolve_family_operating_contract", runner)
             self.assertNotIn("family_operating_contract", runner)
         self.assertIn("'--source-format','ion11'", "".join(transport_runner.split()))
-        self.assertIn("msplatform.workflows.rf_event_table_validation", transport_runner)
+        self.assertIn("msplatform.applications.rf_event_validation", transport_runner)
 
     def test_mass_filter_functional_pass_has_no_total_grade_field(self) -> None:
         runner = (

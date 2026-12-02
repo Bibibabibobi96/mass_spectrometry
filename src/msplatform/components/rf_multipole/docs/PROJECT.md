@@ -315,7 +315,7 @@ qualified owner; neutral handoff states remain in `msplatform.contracts.particle
 `msplatform.adapters.simion.rf_ion11_source` owns ION11 decoding and its original 6D
 transform: WB positions map to RF `(z,-y,x+offset)`, velocities to `(vz,-vy,vx)`,
 with time and energy unchanged. The original angle arithmetic and energy helper
-are retained. The CLI is `python -m msplatform.workflows.rf_event_table_validation`.
+are retained. The validation command is `python -m msplatform.applications.rf_event_validation`. `msplatform.results.rf_event_validation` reads the contract and event table. Output aliases of input sources are refused.
 Active PowerShell callers and frozen selectors use these installed owners; the
 three former RF protocol/adapter/CLI bridge files are removed. The original 32-case
 capture remains separate from candidate validation. Its portable witness compares

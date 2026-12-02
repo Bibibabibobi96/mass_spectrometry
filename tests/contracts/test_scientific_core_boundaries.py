@@ -319,10 +319,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "resources", "gem_primitives", "lua_serialization", "native_completion",
                     "runtime_materialization", "standalone_pa_composition", "workbench_seed"})):
             return None
-        if source_module == "msplatform.workflows.rf_event_table_validation" and target in {
-                "msplatform.adapters.simion.rf_ion11_source",
-                "msplatform.adapters.simion.rf_ion11_source.read_ion11_source_states"}:
-            return None
         if source_module == "msplatform.workflows.ion_processor.preparation" and target in {
                 "msplatform.adapters.simion.collision_hs1",
                 "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:

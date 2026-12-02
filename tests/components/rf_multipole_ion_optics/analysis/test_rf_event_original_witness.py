@@ -77,7 +77,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
             ):
                 old = [row for row in expected.values() if row["case"].startswith("cli_" + label + "_")]
                 self.assertEqual(len(old), 2)
-                command = [sys.executable, "-B", "-X", "utf8", "-m", "msplatform.workflows.rf_event_table_validation",
+                command = [sys.executable, "-B", "-X", "utf8", "-m", "msplatform.applications.rf_event_validation",
                            "--state", str(root / state), "--particles", str(root / particles), "--source-format", format_name,
                            "--frequency-hz", "1100000", "--phase-rad", "0", "--solver", "fixture", *extra]
                 result = subprocess.run(command, cwd=Path(__file__).resolve().parents[4], capture_output=True, timeout=30, check=False)
@@ -88,6 +88,55 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
                     last = result.stderr.decode("utf-8").splitlines()[-1] if result.stderr else ""
                     self.assertEqual(last, record["stderr_last_line"])
             self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, before)
+
+    def test_cold_result_owner_keeps_contract_precedence_and_exact_component_validation(self):
+        from msplatform.results import rf_event_validation as result
+        self.assertIs(result.validate_rf_event_table,event_table.validate_rf_event_table)
+        capture=json.loads(FIXTURE.read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)
+            for item in capture['inputs']:(root/Path(item['path']).name).write_bytes(bytes.fromhex(item['raw_hex']))
+            contract_path=root/'contract.json'
+            contract_path.write_text(json.dumps(dict(particle_state_columns=event_table.PARTICLE_STATE_COLUMNS,
+                enums=event_table.ENUMS,planes={'rod_exit':{'z_mm':9},'handoff':{'z_mm':12}})))
+            before={path:path.read_bytes() for path in root.iterdir()}
+            contract=result.read_rf_event_contract(contract_path,999.,999.)
+            expected=event_table.read_canonical_rf_source_expectations(root/'source.csv')
+            report=result.validate_rf_event_report(root/'state_planes.csv',expected,1.1e6,0.,solver='fixture',contract=contract)
+            witness=next(row for row in capture['records'] if row['case']=='event_valid_planes')['value']
+            self.assertEqual(report,{**witness,'solver':'fixture'})
+            self.assertEqual({path:path.read_bytes() for path in before},before)
+
+    def test_report_output_cannot_alias_any_original_input(self):
+        import os
+        from msplatform.applications.rf_event_validation import main
+        capture=json.loads(FIXTURE.read_text(encoding='utf-8'))
+        raw={Path(item['path']).name:bytes.fromhex(item['raw_hex']) for item in capture['inputs']}
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'nested').mkdir()
+            state=root/'state.csv';state.write_bytes(raw['state_valid.csv'])
+            particles=root/'particles.csv';particles.write_bytes(raw['source.csv'])
+            contract=root/'contract.json';contract.write_text(json.dumps(dict(particle_state_columns=event_table.PARTICLE_STATE_COLUMNS,
+                enums=event_table.ENUMS,planes={'rod_exit':{'z_mm':9},'handoff':{'z_mm':12}})))
+            inputs=(state,particles,contract);before={path:path.read_bytes() for path in inputs}
+            arguments=['--state',str(state),'--particles',str(particles),'--source-format','canonical',
+                '--contract',str(contract),'--frequency-hz','1100000','--solver','fixture']
+            for original in inputs:
+                for target in (original,root/'nested'/'..'/original.name):
+                    with self.subTest(target=target),self.assertRaisesRegex(ValueError,'aliases a recorded input'):
+                        main([*arguments,'--output',str(target)])
+                link=root/('hardlink-'+original.name)
+                os.link(original,link)
+                with self.subTest(hardlink=original),self.assertRaisesRegex(ValueError,'aliases a recorded input'):
+                    main([*arguments,'--output',str(link)])
+                self.assertEqual(link.read_bytes(),before[original])
+            self.assertEqual({path:path.read_bytes() for path in inputs},before)
+            failed=subprocess.run([sys.executable,'-I','-B','-m','msplatform.applications.rf_event_validation',
+                *arguments,'--output',str(particles)],cwd=root,capture_output=True,timeout=30)
+            self.assertEqual(failed.returncode,1)
+            self.assertFalse(failed.stdout)
+            self.assertIn(b'aliases a recorded input',failed.stderr)
+            self.assertEqual({path:path.read_bytes() for path in inputs},before)
 
     def test_canonical_nonfinite_expected_source_values_are_rejected(self):
         capture = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -111,7 +160,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, "source " + expected_field):
                         event_table.validate_rf_event_table(state, sources, 1.1e6, 0.)
                     if field == "x_mm":
-                        command = [sys.executable, "-B", "-X", "utf8", "-m", "msplatform.workflows.rf_event_table_validation",
+                        command = [sys.executable, "-B", "-X", "utf8", "-m", "msplatform.applications.rf_event_validation",
                                    "--state", str(state), "--particles", str(source_path), "--source-format", "canonical",
                                    "--frequency-hz", "1100000", "--phase-rad", "0", "--solver", "fixture"]
                         result = subprocess.run(command, cwd=Path(__file__).resolve().parents[4],
@@ -121,7 +170,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
                         self.assertNotIn('"source_identity": "PASS"', result.stdout)
 
     def test_cli_help_keeps_original_description(self):
-        result = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.rf_event_table_validation", "--help"],
+        result = subprocess.run([sys.executable, "-B", "-m", "msplatform.applications.rf_event_validation", "--help"],
                                 cwd=Path(__file__).resolve().parents[4], capture_output=True,
                                 text=True, encoding="utf-8", timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -137,7 +186,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
         start = content.index("    foreach($entry in @([pscustomobject]@{Solver='COMSOL';State=")
         end = content.index("    $base+=", start)
         origin_check = """
-foreach($name in @('msplatform.workflows.rf_event_table_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source')){
+foreach($name in @('msplatform.applications.rf_event_validation','msplatform.results.rf_event_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source')){
  $row=@($contractExecution.frozen_modules|Where-Object name -eq $name)
  if($row.Count-ne1-or-not([IO.Path]::GetFullPath([string]$row[0].origin).StartsWith([IO.Path]::GetFullPath([string]$frozenPackage.code_root)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){throw 'Frozen origin differs: '+$name}
 }
@@ -176,7 +225,7 @@ $cr={quote(root / 'comsol')};$sr={quote(root / 'simion')};$FrequencyHz=1100000;$
 $identity=@{{ion11_path={quote(root / 'source.ion')};canonical10_path={quote(root / 'source.csv')}}}
 $actual=[scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{branch}')))
 & $actual
-foreach($relative in @('src/msplatform/workflows/rf_event_table_validation.py','src/msplatform/components/rf_multipole/event_table.py','src/msplatform/adapters/simion/rf_ion11_source.py')){{
+foreach($relative in @('src/msplatform/applications/rf_event_validation.py','src/msplatform/components/rf_multipole/event_table.py','src/msplatform/adapters/simion/rf_ion11_source.py')){{
  $target=[IO.Path]::GetFullPath((Join-Path {quote(root / 'code')} $relative));$bytes=[IO.File]::ReadAllBytes($target);Remove-Item -LiteralPath $target
  try{{& $actual;throw 'Missing frozen module accepted'}}catch{{
   if($_.Exception.Message-ne'COMSOL particle-state contract failed.'-or$null-eq$_.Exception.InnerException-or-not$_.Exception.InnerException.Message.Contains($target)){{throw}}
@@ -192,6 +241,7 @@ Write-Output 'RF_CROSS_FROZEN_CONTRACT=PASS'
     def test_retired_old_modules_have_no_live_alias(self):
         repo = Path(__file__).resolve().parents[4]
         retired = (
+            ("msplatform.workflows.rf_event_table_validation", "src/msplatform/workflows/rf_event_table_validation.py"),
             ("common.contracts.particle_state", "common/contracts/particle_state.py"),
             ("msplatform.analysis.rf_event_table_validation", "src/msplatform/analysis/rf_event_table_validation.py"),
             ("projects.rf_multipole_ion_optics.simion.ion11_source_adapter", "src/msplatform/adapters/simion/resources/ion11_source_adapter.py"),

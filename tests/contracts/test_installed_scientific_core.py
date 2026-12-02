@@ -619,7 +619,7 @@ with section_timing('rf_event_protocol', sys.argv[2]):
     from msplatform.adapters.simion.resources import native_resource_path as rfe_resource
     rfe_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     rfe_names = ('msplatform.components.rf_multipole.event_table', 'msplatform.adapters.simion.rf_ion11_source',
-                 'msplatform.workflows.rf_event_table_validation')
+                 'msplatform.results.rf_event_validation', 'msplatform.applications.rf_event_validation')
     rfe_modules = [importlib.import_module(name) for name in rfe_names]
     rfe_files = [pathlib.Path(module.__file__).resolve() for module in rfe_modules]
     for name, path in zip(rfe_names, rfe_files, strict=True):
@@ -691,10 +691,10 @@ if name=='cli':
  pure=pathlib.Path(sysconfig.get_path('purelib')).resolve()
  for module in ('msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source'):
   assert pathlib.Path(importlib.import_module(module).__file__).resolve().is_relative_to(pure)
- spec=importlib.util.find_spec('msplatform.workflows.rf_event_table_validation')
+ spec=importlib.util.find_spec('msplatform.applications.rf_event_validation')
  assert pathlib.Path(spec.origin).resolve().is_relative_to(pure)
- sys.argv=['msplatform.workflows.rf_event_table_validation',*sys.argv[3:]]
- runpy.run_module('msplatform.workflows.rf_event_table_validation',run_name='__main__')
+ sys.argv=['msplatform.applications.rf_event_validation',*sys.argv[3:]]
+ runpy.run_module('msplatform.applications.rf_event_validation',run_name='__main__')
 else: importlib.import_module(name)
 """
     rfe_blocked = json.dumps([str(path) for path in blocked_source_roots])

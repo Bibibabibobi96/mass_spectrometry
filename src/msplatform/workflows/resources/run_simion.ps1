@@ -635,7 +635,7 @@ if ($summary.particles -ne $expectedParticles -or $summary.collision_model -ne '
 $dataValidity='valid_raw_outputs'
 $physicalDecision = if ($summary.transmission -ge $minimumTransmission) { 'PASS' } else { 'FAIL' }
 Push-Location $repoRoot
-try { & $python -m msplatform.workflows.rf_event_table_validation `
+try { & $python -m msplatform.applications.rf_event_validation `
     --state $particleStateCsv --particles $particlePath `
     --source-format canonical --contract $frozenInterface `
     --axial-offset-mm 0.0 --frequency-hz $FrequencyHz `
