@@ -233,7 +233,7 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
             "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields", "rf_fields",
-            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad"}:
+            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -446,6 +446,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return None
         if source_module == "msplatform.workflows.native_tracing" and target in {
                 "msplatform.compute", "msplatform.compute.native_trace"}:
+            return None
+        if source_module == "msplatform.workflows.native_tracing" and target in {
+                "msplatform.applications.comsol_tracing",
+                "msplatform.applications.comsol_tracing.run_comsol_stages"}:
             return None
         if source_module == "msplatform.workflows.tracing" and target in {
                 "msplatform.compute.native_trace", "msplatform.compute.native_trace.NativeTraceRequest"}:
@@ -718,7 +722,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.cli.unreviewed", "import math"),
             ("msplatform.components.orthogonal_accelerator.ideal_field",
              "from msplatform.adapters.comsol import assembly_field_solution"),
-            ("msplatform.adapters.comsol.model_execution", "from msplatform.workflows.comsol_tracing import run"),
+            ("msplatform.adapters.comsol.model_execution", "from msplatform.applications.comsol_tracing import run_comsol_stages"),
             ("msplatform.adapters.solidworks.session", "from msplatform.execution.owner import run_managed_stage"),
         )
         for module, source in allowed:

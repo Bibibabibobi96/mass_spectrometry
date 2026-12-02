@@ -494,6 +494,12 @@ OA 三个现行 campaign 选测失败方法定向复验通过（28.527 s）。�
 
 在独立来源环境执行 `python -I -B -X utf8 tools/repository/gate_unittest.py --stage RFION11Stage tests.contracts.test_particle_state tests.components.rf_multipole_ion_optics.analysis.test_rf_event_original_witness`，12 个唯一方法和 36 条子记录全通过，21.201 s，零跳过。涵盖独立 6D 对照、冻结 PowerShell 来源、原正反例和隔离执行。原始输出在外部证据目录 `architecture-d-20261202/stage-ion11/targeted.log`，结构化收据 `outcomes.json`。此提交保留原科学调用，剩余 RF 应用执行和来源准入继续迁移。未运行商业软件与 Repository 门禁。
 
+### D2 COMSOL 追踪投影与阶段接线
+
+独立阶段从 `c28c6872` 调整 COMSOL 通道。`adapters.comsol.assembly_trace_inputs` 投影原装配、粒子和脉冲输入，`applications.comsol_tracing` 负责现有阶段编排，旧 `workflows/comsol_tracing.py` 删除。现行原生调用保留具体 COMSOL 接线的实现 SHA，所选应用变化使对应阶段失效。
+
+固定检出以 `python -I -B -X utf8 tools/repository/gate_unittest.py --stage ComsolTraceStage tests.contracts.test_comsol_workflow tests.contracts.test_comsol_native_example` 实测 6 个方法、5 条子记录全通过，2.230 s，零跳过。原输入与 10 条实际阶段缓存项保持，见 `comsol-tracing-seam/parity.json`。此阶段外部证据在 `stage-comsol-tracing/`。未运行商业软件与 Repository 门禁。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

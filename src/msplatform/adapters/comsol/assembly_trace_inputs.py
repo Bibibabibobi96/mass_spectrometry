@@ -1,4 +1,4 @@
-"""Compile frozen COMSOL native study inputs without launching a solver."""
+"""Project one frozen Assembly and original-birth cohort into COMSOL trace inputs."""
 from __future__ import annotations
 
 import copy
@@ -106,74 +106,3 @@ def compile_comsol_inputs(recipe: dict, instrument: Any, particles: Any) -> dict
                                    if item['species_id'] in {row['species_id'] for row in rows}]},
             'numerics': copy.deepcopy(tracing['comsol']), 'birth_validation': copy.deepcopy(validation),
             'observation_times_us': list(times)}
-
-
-def run_comsol_stages(recipe: dict, instrument: Any, particles: Any, *, context: Any,
-                      invoke: Any, stage_cache: Any, implementation: dict,
-                      epoch_record: dict) -> tuple[Any, dict]:
-    """Run native stages through the caller's existing claims and cache lifecycle.
-
-    ``stage_cache(name, key, kind, produce)`` returns a claimed artifact and
-    receipt. Both workpoints are separate products of one protected manifest.
-    """
-    from msplatform.adapters.comsol.assembly_electrostatic_model import prepare_model
-    from msplatform.adapters.comsol.assembly_particle_tracing import prepare_assembly_pulse, prepare_basis_model, trace_assembly_pulse
-    from msplatform.adapters.comsol.geometry_execution import build_geometry
-    from msplatform.io.file_identity import canonical_json_sha256
-    from msplatform.results.artifacts import open_artifact
-
-    prepared = compile_comsol_inputs(recipe, instrument, particles)
-    receipts = {}
-    declared = recipe['field_source'].get('reference')
-    if declared is not None:
-        reference = declared['reference']
-        if reference.get('product_id') != 'background':
-            raise ValueError('explicit COMSOL field reference must select background')
-        basis_key = canonical_json_sha256({'stage': 'comsol_explicit_basis',
-            'manifest_sha256': reference['manifest']['sha256'], 'product_id': 'background',
-            'projection': prepared['projection'], 'requests': prepared['requests']})
-        background, receipts['basis'] = stage_cache('basis_reference', basis_key, 'field_solution',
-            lambda: open_artifact(reference, expected_kind='field_solution'))
-        receipts['basis']['execution_kind'] = 'explicit_reference_validation'
-    else:
-        geometry_key = canonical_json_sha256({'stage': 'comsol_geometry', 'projection': prepared['projection'],
-                                              'validation': prepared['geometry']['geometry_validation'], 'implementation': implementation})
-        geometry, receipts['geometry'] = stage_cache('geometry', geometry_key, 'geometry_artifact',
-            lambda: invoke(lambda: build_geometry(instrument, context=context, **prepared['geometry'])))
-        model_key = canonical_json_sha256({'stage': 'comsol_model', 'geometry': geometry_key,
-                                           'request': prepared['requests']['off'], 'implementation': implementation})
-        model, receipts['model'] = stage_cache('model', model_key, 'prepared_model',
-            lambda: invoke(lambda: prepare_model(geometry, request=prepared['requests']['off'], context=context)))
-        basis_key = canonical_json_sha256({'stage': 'comsol_basis', 'model': model_key,
-                                           'on_request': prepared['requests']['on'], 'implementation': implementation})
-        def produce_basis():
-            return invoke(lambda: prepare_basis_model(model, on_request=prepared['requests']['on'], context=context))[0]
-        background, receipts['basis'] = stage_cache('basis', basis_key, 'field_solution', produce_basis)
-    if background.reference['product_id'] != 'background':
-        raise ValueError('COMSOL basis cache must reference its background product')
-    if declared is not None and background.reference != reference:
-        raise ValueError('COMSOL field cache differs from the explicitly declared reference')
-    on_key = canonical_json_sha256({'stage': 'comsol_basis_on', 'basis': basis_key})
-    on, receipts['basis_on'] = stage_cache('basis_on_reference' if declared is not None else 'basis_on', on_key, 'field_solution',
-        lambda: open_artifact({'manifest': background.reference['manifest'], 'product_id': 'on'}, expected_kind='field_solution'))
-    if declared is not None:
-        receipts['basis_on']['execution_kind'] = 'explicit_reference_validation'
-    if on.reference['product_id'] != 'on' or on.reference['manifest']['sha256'] != background.reference['manifest']['sha256']:
-        raise ValueError('COMSOL ON product must share the protected basis manifest')
-    plan = prepare_assembly_pulse(instrument, background, on, pulse_groups=prepared['pulse_groups'],
-        drive=prepared['drive'], source=prepared['source'], numerics=prepared['numerics'],
-        observation_times_us=prepared['observation_times_us'])
-    if (plan['background']['projection'] != prepared['projection'] or plan['on']['projection'] != prepared['projection']
-            or plan['background']['request'] != prepared['requests']['off'] or plan['on']['request'] != prepared['requests']['on']):
-        raise ValueError('COMSOL basis geometry or workpoints differ from the frozen study')
-    trace_inputs = {key: prepared[key] for key in ('pulse_groups', 'drive', 'source', 'numerics',
-                                                    'birth_validation', 'observation_times_us')}
-    trace_key = canonical_json_sha256({'stage': 'comsol_particle', 'basis': basis_key, 'inputs': trace_inputs,
-                                       'epoch_sha256': epoch_record['sha256'], 'implementation': implementation})
-    validation = prepared['birth_validation']
-    trajectory, receipts['trace'] = stage_cache('trace', trace_key, 'trajectory_result',
-        lambda: invoke(lambda: trace_assembly_pulse(instrument, background.reference, on.reference,
-            pulse_groups=prepared['pulse_groups'], drive=prepared['drive'], source=prepared['source'],
-            numerics=prepared['numerics'], observation_times_us=prepared['observation_times_us'],
-            epoch_record=epoch_record, context=context, **validation)))
-    return trajectory, receipts

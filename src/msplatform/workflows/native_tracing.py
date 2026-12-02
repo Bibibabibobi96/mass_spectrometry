@@ -497,7 +497,7 @@ def preflight_native(recipe: dict, *, context=None, artifact_store=None) -> dict
                        for name in ("background", "on", "prepared", "geometry", "collision")):
                     raise ValueError("scalar source owners must belong to the explicit execution workspace artifact root")
         else:
-            from .comsol_tracing import compile_comsol_inputs
+            from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
             for particles in _realizations(recipe["study"]["document"]["release"]):
                 compile_comsol_inputs(recipe, instrument, particles)
         available = None if context is None else (
@@ -870,6 +870,9 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         "backend_sources": _native_backend_sources(module),
         "native_executable": _executable_records(paths)}
     backend_identity = identity(backend_module, tool_paths)
+    if comsol and not scalar:
+        from msplatform.applications.comsol_tracing import run_comsol_stages
+        backend_identity["assembly_tracing_implementation"] = file_sha256(run_comsol_stages.__code__.co_filename)
     implementation = {"workflow": file_sha256(__file__), **backend_identity}
     if scalar:
         # COMSOL export/support also consume SIMION scalar-payload code; both
@@ -1039,7 +1042,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                     if scalar:
                         from .scalar_tracing import run_scalar_stages as run_stages
                     else:
-                        from .comsol_tracing import run_comsol_stages as run_stages
+                        from msplatform.applications.comsol_tracing import run_comsol_stages as run_stages
                     def stage_cache(name, key, kind, produce):
                         cache_id = (key, kind)
                         if cache_id in stage_memo:

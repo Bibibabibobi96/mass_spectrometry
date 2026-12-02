@@ -64,9 +64,9 @@
     ]
   },
   "scope": {
-    "tracked_files_considered": 2630,
-    "inventory_items": 1477,
-    "python_modules": 818,
+    "tracked_files_considered": 2631,
+    "inventory_items": 1478,
+    "python_modules": 819,
     "powershell_lua_matlab": 332,
     "json_schema_profile_config": 272,
     "production_test_or_support": 2,
@@ -476,11 +476,12 @@
       "consumers": [
         "src/msplatform/adapters/comsol/assembly_field_solution.py",
         "src/msplatform/adapters/comsol/assembly_particle_tracing.py",
+        "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
         "src/msplatform/adapters/comsol/ip_mr_scalar_basis.py",
+        "src/msplatform/applications/comsol_tracing.py",
         "src/msplatform/backends/simion/generic_scalar_binding.py",
         "src/msplatform/backends/simion/neutral_sampled_field.py",
         "src/msplatform/backends/simion/scalar_sample_binding.py",
-        "src/msplatform/workflows/comsol_tracing.py",
         "src/msplatform/workflows/scalar_tracing.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
@@ -623,8 +624,34 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Prepare the supported COMSOL assembly pulse inputs, without starting a solver.",
       "consumers": [
-        "src/msplatform/backends/simion/scalar_sample_binding.py",
-        "src/msplatform/workflows/comsol_tracing.py"
+        "src/msplatform/applications/comsol_tracing.py",
+        "src/msplatform/backends/simion/scalar_sample_binding.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "COMSOL LiveLink adapter through existing execution",
+      "data_owner": "native source closure and explicit field or model products",
+      "target": "adapters/comsol",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Project one frozen Assembly and original-birth cohort into COMSOL trace inputs.",
+      "consumers": [
+        "src/msplatform/applications/comsol_tracing.py",
+        "src/msplatform/workflows/native_tracing.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "COMSOL LiveLink adapter through existing execution",
@@ -755,8 +782,9 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Managed geometry-only COMSOL build of a complete Assembly.",
       "consumers": [
-        "src/msplatform/capabilities.py",
-        "src/msplatform/workflows/comsol_tracing.py"
+        "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
+        "src/msplatform/applications/comsol_tracing.py",
+        "src/msplatform/capabilities.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "COMSOL LiveLink adapter through existing execution",
@@ -12012,6 +12040,31 @@
       "execution_owner": "not_applicable_pure_domain",
       "data_owner": "msplatform.cad_execution explicit contracts",
       "target": "msplatform.cad_execution",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/applications/comsol_tracing.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Orchestrate COMSOL trace stages through existing source claims and cache callbacks.",
+      "consumers": [
+        "src/msplatform/workflows/native_tracing.py"
+      ],
+      "scientific_owner": "msplatform.comsol_tracing",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.comsol_tracing explicit contracts",
+      "target": "msplatform.comsol_tracing",
       "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
       "exception": null,
       "verification": {
@@ -27146,6 +27199,7 @@
         "src/msplatform/adapters/cadquery/geometry.py",
         "src/msplatform/adapters/comsol/assembly_field_export.py",
         "src/msplatform/adapters/comsol/assembly_particle_tracing.py",
+        "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
         "src/msplatform/analysis/field_comparison.py",
         "src/msplatform/analysis/mr_field_audit.py",
@@ -27190,7 +27244,6 @@
         "src/msplatform/contracts/particle_state.py",
         "src/msplatform/gas/field.py",
         "src/msplatform/results/component_exit_history.py",
-        "src/msplatform/workflows/comsol_tracing.py",
         "src/msplatform/workflows/dual_cone_trajectory_projection.py",
         "src/msplatform/workflows/ion_processor/spatial_crossings.py",
         "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
@@ -31904,6 +31957,7 @@
         "src/msplatform/analysis/generate_rf_multipole_family_mother_sample.py",
         "src/msplatform/analysis/mr_observations.py",
         "src/msplatform/applications/assembly_fields.py",
+        "src/msplatform/applications/comsol_tracing.py",
         "src/msplatform/applications/oa_two_zone_comsol.py",
         "src/msplatform/applications/oa_two_zone_simion.py",
         "src/msplatform/applications/rf_fields.py",
@@ -32008,7 +32062,6 @@
         "src/msplatform/results/mr_batch_continuation.py",
         "src/msplatform/results/mr_reference.py",
         "src/msplatform/results/public_detector_contract.py",
-        "src/msplatform/workflows/comsol_tracing.py",
         "src/msplatform/workflows/connection_inputs.py",
         "src/msplatform/workflows/dual_cone_stages.py",
         "src/msplatform/workflows/field_idealization_sweep.py",
@@ -32750,12 +32803,12 @@
       "responsibility": "Versioned physical data used by the reference tracing workflow.",
       "consumers": [
         "src/msplatform/adapters/comsol/assembly_particle_tracing.py",
+        "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
         "src/msplatform/backends/simion/particle_data.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/recipes/native.py",
         "src/msplatform/recipes/reference.py",
-        "src/msplatform/tracing/__init__.py",
-        "src/msplatform/workflows/comsol_tracing.py"
+        "src/msplatform/tracing/__init__.py"
       ],
       "scientific_owner": "msplatform.__init__",
       "execution_owner": "not_applicable_pure_domain",
@@ -33135,6 +33188,7 @@
         "src/msplatform/adapters/comsol/wehnelt_model.py",
         "src/msplatform/adapters/simion/model_execution.py",
         "src/msplatform/applications/assembly_fields.py",
+        "src/msplatform/applications/comsol_tracing.py",
         "src/msplatform/applications/ip_mr_fields.py",
         "src/msplatform/applications/model_execution.py",
         "src/msplatform/applications/oa_saved_model_cad.py",
@@ -33166,7 +33220,6 @@
         "src/msplatform/results/gas_field.py",
         "src/msplatform/results/simion_trajectory.py",
         "src/msplatform/results/trajectory_product.py",
-        "src/msplatform/workflows/comsol_tracing.py",
         "src/msplatform/workflows/dual_cone_stages.py",
         "src/msplatform/workflows/dual_cone_transport.py",
         "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
@@ -34502,31 +34555,6 @@
         "src/msplatform/cli.py"
       ],
       "scientific_owner": "named workflow ; D3 confirms the scientific domain before migration",
-      "execution_owner": "msplatform.execution and ArtifactStore",
-      "data_owner": "named scientific product; canonical results and Store references",
-      "target": "domain request and thin compute wiring (D3)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "independent_capability_with_ordered_product_dependencies",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/workflows/comsol_tracing.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Compile frozen COMSOL native study inputs without launching a solver.",
-      "consumers": [
-        "src/msplatform/workflows/native_tracing.py"
-      ],
-      "scientific_owner": "named workflow comsol; D3 confirms the scientific domain before migration",
       "execution_owner": "msplatform.execution and ArtifactStore",
       "data_owner": "named scientific product; canonical results and Store references",
       "target": "domain request and thin compute wiring (D3)",

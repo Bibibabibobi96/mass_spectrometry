@@ -6,7 +6,7 @@ import unittest
 from msplatform import assembly, components
 from msplatform.particle_release import sample_release
 from msplatform.recipes import load_recipe, validate_recipe
-from msplatform.workflows.comsol_tracing import compile_comsol_inputs
+from msplatform.adapters.comsol.assembly_trace_inputs import compile_comsol_inputs
 
 
 class ComsolNativeExampleTests(unittest.TestCase):
