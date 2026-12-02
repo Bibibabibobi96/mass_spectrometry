@@ -789,6 +789,9 @@ IP生产／未知路径、测试support与包初始化保持保守集成依赖�
 Git差异保留重命名两端，不能只看到新路径。
 模块集合由实际owner选择；原expected-values、gate、CLOC、dependency及schema元校验触发关系
 归入公共合同owner的`test_selection.dependencies`，不再维护covered专属路由和去重分支。
+D0 inventory 与物理资源回归也由该 owner 选择，不另设重复执行同一测试模块的阶段。
+inventory 的宽匹配声明 `additive`：它追加核验模块，但不把未知源码当作已完整映射的消费者；
+未知或删除来源仍保留完整 owner fallback。原物理资源匹配及 locked 环境要求保持。
 短分析模块逻辑上独立选择，按stdlib／locked分别合为unittest执行批次，逐测试计时及失败保持。
 Core的成功不能替代未运行测试的证据。
 当前Repository规划48阶段：4个全局职责、33条逻辑route去掉9条分析独立进程、1个

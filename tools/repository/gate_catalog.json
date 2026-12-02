@@ -499,75 +499,6 @@
       "owner": "machine_contracts"
     },
     {
-      "stage": "architecture_inventory",
-      "dependency_profile": "locked",
-      "repository_gate_group": "fast",
-      "matches": [
-        {
-          "regex": "^(?:src/msplatform|tools/repository|recipes)/",
-          "reason": "architecture_inventory_input_changed"
-        },
-        {
-          "exact": "docs/development/architecture-migration-d0-inventory.json",
-          "reason": "architecture_inventory_attachment_changed"
-        },
-        {
-          "exact": "tests/contracts/test_architecture_inventory.py",
-          "reason": "architecture_inventory_test_changed"
-        },
-        {
-          "exact": "pyproject.toml",
-          "reason": "architecture_package_data_changed"
-        }
-      ],
-      "command": {
-        "runner": "python",
-        "arguments": [
-          "-m",
-          "unittest",
-          "tests.contracts.test_architecture_inventory"
-        ]
-      },
-      "owner": "machine_contracts"
-    },
-    {
-      "stage": "physics_resources",
-      "dependency_profile": "locked",
-      "repository_gate_group": "fast",
-      "matches": [
-        {
-          "exact": "src/msplatform/physics/data/reference.json",
-          "reason": "physical_constant_authority_changed"
-        },
-        {
-          "exact": "tools/repository/build_physics_resources.py",
-          "reason": "physical_resource_generator_changed"
-        },
-        {
-          "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
-          "reason": "matlab_physical_constant_consumer_changed"
-        },
-        {
-          "exact": "tests/contracts/test_physics_resources.py",
-          "reason": "physical_resource_test_changed"
-        },
-        {
-          "exact": "tests/contracts/test_particle_physics.py",
-          "reason": "physical_constant_test_changed"
-        }
-      ],
-      "command": {
-        "runner": "python",
-        "arguments": [
-          "-m",
-          "unittest",
-          "tests.contracts.test_physics_resources",
-          "tests.contracts.test_particle_physics"
-        ]
-      },
-      "owner": "machine_contracts"
-    },
-    {
       "stage": "livelink_failure_classification",
       "dependency_profile": "stdlib",
       "repository_gate_group": "fast",
@@ -1053,6 +984,42 @@
         {
           "exact": "src/msplatform/workflows/config/runtime_dependencies.json",
           "reason": "assembly_execution_contract_changed"
+        },
+        {
+          "regex": "^(?:src/msplatform|tools/repository|recipes)/",
+          "reason": "architecture_inventory_input_changed"
+        },
+        {
+          "exact": "docs/development/architecture-migration-d0-inventory.json",
+          "reason": "architecture_inventory_attachment_changed"
+        },
+        {
+          "exact": "tests/contracts/test_architecture_inventory.py",
+          "reason": "architecture_inventory_test_changed"
+        },
+        {
+          "exact": "pyproject.toml",
+          "reason": "architecture_package_data_changed"
+        },
+        {
+          "exact": "src/msplatform/physics/data/reference.json",
+          "reason": "physical_constant_authority_changed"
+        },
+        {
+          "exact": "tools/repository/build_physics_resources.py",
+          "reason": "physical_resource_generator_changed"
+        },
+        {
+          "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
+          "reason": "matlab_physical_constant_consumer_changed"
+        },
+        {
+          "exact": "tests/contracts/test_physics_resources.py",
+          "reason": "physical_resource_test_changed"
+        },
+        {
+          "exact": "tests/contracts/test_particle_physics.py",
+          "reason": "physical_constant_test_changed"
         }
       ],
       "command": {
@@ -2539,6 +2506,60 @@
             "modules": [
               "tests/contracts/test_sfi_recorded_birth_entry.py",
               "tests/contracts/test_execution_compiler.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^(?:src/msplatform|tools/repository|recipes)/",
+                "reason": "architecture_inventory_input_changed"
+              },
+              {
+                "exact": "docs/development/architecture-migration-d0-inventory.json",
+                "reason": "architecture_inventory_attachment_changed"
+              },
+              {
+                "exact": "tests/contracts/test_architecture_inventory.py",
+                "reason": "architecture_inventory_test_changed"
+              },
+              {
+                "exact": "pyproject.toml",
+                "reason": "architecture_package_data_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_architecture_inventory.py"
+            ],
+            "dependency_profile": "locked",
+            "additive": true
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/physics/data/reference.json",
+                "reason": "physical_constant_authority_changed"
+              },
+              {
+                "exact": "tools/repository/build_physics_resources.py",
+                "reason": "physical_resource_generator_changed"
+              },
+              {
+                "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
+                "reason": "matlab_physical_constant_consumer_changed"
+              },
+              {
+                "exact": "tests/contracts/test_physics_resources.py",
+                "reason": "physical_resource_test_changed"
+              },
+              {
+                "exact": "tests/contracts/test_particle_physics.py",
+                "reason": "physical_constant_test_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_physics_resources.py",
+              "tests/contracts/test_particle_physics.py"
             ],
             "dependency_profile": "locked"
           }

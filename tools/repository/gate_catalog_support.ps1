@@ -433,7 +433,10 @@ function Get-GateChangedTests {
             if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot $path) -PathType Leaf)) { continue }
             foreach ($dependency in $selection.dependencies) {
                 if (Get-ChangedRouteReason -Route $dependency -Paths @($path)) {
-                    $mappedPaths += $path
+                    # Inventory augments known consumers; its broad scope must
+                    # not claim an unknown source has a complete leaf mapping.
+                    if ($null -eq $dependency.PSObject.Properties['additive'] -or
+                        -not [bool]$dependency.additive) { $mappedPaths += $path }
                     $mappedModules += @($dependency.modules)
                     $mappedProfiles += [string]$dependency.dependency_profile
                 }

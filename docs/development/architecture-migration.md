@@ -47,6 +47,12 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 门禁目录中的 6 处已删资源/测试引用同步移除，MR/RF 当前文档区分历史生产记录与现行只读能力。D0 附件加入跨语言文件名引用，注册表现实消费者包括 `design_request`、RF profile、OA 科学路径、执行编译器及 PowerShell；该修正回应独立复核，不再把注册表调用方列为空。
 
+### D0/D5 盘点与物性选测去重
+
+盘点与生成物性校验由现有 `machine_contracts` owner 各执行一次。目录保留原触发条件和 locked 模式。盘点触发可补入所需检查，但未知/删除源仍触发完整 owner fallback。
+
+`tests.contracts.test_verify_changed` 定向组合 14 项（含 Kimi 原 9 项失败方法）82.511 s 通过，补充 frozen-input/reference/Store/native 排除及完整分片 7 项 22.704 s 通过。均为实际 PlanOnly 或选测夹具，未执行完整 Changed/Repository。独立盘点/物性/常数组共 13 项，12 项通过，1 项盘点 freshness 失败：已提交附件为 2543 tracked/1426 项，并行工作树生成 2545/1427。待在集成候选重生唯一附件并重跑 freshness。Ruff 与 diff-check 通过。
+
 ### D2 分体 STEP 准入与冷读（C-F07）
 
 `capabilities(export_cad)`、公开导出准入和实际 STEP writer 共用同一投影。非 RF 成员名取既有规范成员 ID，RF 杆及分段标签保持原义。校验开放形状、实例/成员名、实体选择与根名碰撞，并在 Store 准入或 CAD 导入前拒绝无效请求。

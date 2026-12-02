@@ -23,6 +23,7 @@ LIGHTWEIGHT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "lightweight-gate.y
 FROZEN_INPUT_CONTRACT_TESTS = {
     "tests/contracts/" + name for name in (
         "test_batch_processes.py",
+        "test_architecture_inventory.py",
         "test_execution_runtime.py", "test_frozen_inputs.py",
         "test_immutable_input_process.py", "test_installed_scientific_core.py",
         "test_process_family_identity.py", "test_python_dependency_contract.py",
@@ -1506,6 +1507,7 @@ $result|ConvertTo-Json -Compress
             with self.subTest(path=path):
                 expected = {"instrument_assembly"}
                 if path in {
+                    "tools/repository/verify_integration.ps1",
                     "src/msplatform/workflows/config/runtime_dependencies.json",
                     "src/msplatform/workflows/native_tracing.py",
                     "src/msplatform/backends/simion/tracing_collection.py",
@@ -1558,7 +1560,12 @@ $result|ConvertTo-Json -Compress
                     return [row for row in selected if row['name'] == stage or row['name'].startswith(stage + '__tests_')]
                 contracts = rows_for('machine_contracts')
                 self.assertTrue(contracts)
-                self.assert_complete_contract_modules(contracts, {'tests.contracts.test_installed_scientific_core'})
+                self.assert_complete_contract_modules(contracts, {
+                    'tests.contracts.test_installed_scientific_core',
+                    'tests.contracts.test_architecture_inventory',
+                    'tests.contracts.test_physics_resources',
+                    'tests.contracts.test_particle_physics',
+                })
                 quad = rows_for('rf_multipole_quadrupole_static')
                 self.assertTrue(quad)
                 rf_modules = [contract_test_path(value) for row in quad for value in row['command'].get('parameters', {}).get('ChangedTestModules', [])]
@@ -2230,6 +2237,50 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         routed = self.routed_stages("tools/repository/report_cloc_delta.ps1")
         self.assertEqual(set(routed), {"machine_contracts"})
 
+    def test_inventory_and_physics_checks_share_the_contract_owner_once(self) -> None:
+        inventory = "tests.contracts.test_architecture_inventory"
+        physics = {"tests.contracts.test_physics_resources", "tests.contracts.test_particle_physics"}
+        cases = {
+            "tools/repository/report_cloc_delta.ps1": {inventory, "tests.contracts.test_report_cloc_delta"},
+            "tools/repository/build_architecture_inventory.py": {inventory},
+            "docs/development/architecture-migration-d0-inventory.json": {inventory},
+            "tests/contracts/test_architecture_inventory.py": {inventory},
+            "pyproject.toml": {inventory},
+            "src/msplatform/physics/data/reference.json": {inventory, *physics},
+            "tools/repository/build_physics_resources.py": {inventory, *physics},
+            "src/msplatform/backends/comsol/matlab/repository_particle_physics.m": {inventory, *physics},
+            "tests/contracts/test_physics_resources.py": physics,
+            "tests/contracts/test_particle_physics.py": physics,
+        }
+        for path, required in cases.items():
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", path)
+                rows = [row for row in request["stages"] if row["selected"]]
+                self.assertFalse({"architecture_inventory", "physics_resources"} &
+                                 {row["name"] for row in rows})
+                contracts = [row for row in rows if row["name"].startswith("machine_contracts")]
+                self.assertTrue(contracts)
+                modules = [value.removesuffix(".py").replace("/", ".")
+                           for row in contracts for value in row["command"]["arguments"][2:]]
+                self.assertTrue(required <= set(modules), (path, modules))
+                self.assertEqual(len(modules), len(set(modules)))
+                self.assertTrue(all(row["dependency_profile"] == "locked" for row in contracts))
+
+    def test_inventory_augmentation_preserves_unknown_and_deleted_source_fallback(self) -> None:
+        owner, _ = self.plan("-Scope", "Owner", "-Owner", "machine_contracts")
+        expected = [value.removesuffix(".py").replace("/", ".")
+                    for row in owner["stages"] if row["name"].startswith("machine_contracts")
+                    for value in row["command"]["arguments"][2:]]
+        # A present authority without a leaf mapping and a removed source both
+        # retain complete discovery; inventory's broad trigger is additive.
+        for path in ("tools/repository/repository_root.py", "src/msplatform/future_unknown.py"):
+            with self.subTest(path=path):
+                request, _ = self.plan("-ChangedPath", path)
+                actual = [value.removesuffix(".py").replace("/", ".")
+                          for row in request["stages"] if row["name"].startswith("machine_contracts")
+                          for value in row["command"]["arguments"][2:]]
+                self.assertCountEqual(actual, expected)
+
     def test_comsol_readme_does_not_expand_mixed_changed_scope(self) -> None:
         self.assertEqual(self.routed_stages("docs/COMSOL_BACKEND.md"), {})
         consumers = {
@@ -2265,6 +2316,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             *(row["name"] for row in contract_rows),
         })
         self.assert_complete_contract_modules(contract_rows, {
+            "tests.contracts.test_architecture_inventory",
             "tests.contracts.test_changed_test_selection",
             "tests.contracts.test_parallel_gate_support", "tests.contracts.test_verify_changed",
             "tests.contracts.test_development_standards", "tests.contracts.test_gate_unittest",
