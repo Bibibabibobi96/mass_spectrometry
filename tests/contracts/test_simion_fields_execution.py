@@ -77,7 +77,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
         physical projection validation execute. No SIMION/PA API is executed.
         """
         from msplatform.adapters.simion.assembly_fields import FIELD_RESOURCES
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             model,assets,numerics,resources,identity=field_case(root/'author')

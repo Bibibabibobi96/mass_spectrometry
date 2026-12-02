@@ -22,7 +22,7 @@ from msplatform.backends.simion.tracing_program import (
     STANDALONE_DYNAMIC_FIELD_BANK_SCHEMA_VERSION,
     DOWNSTREAM_STATIC_ASSET_ROLE, DOWNSTREAM_STATIC_ASSET_REPRESENTATION,
 )
-from msplatform.backends.simion.source import lua_value as _lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value as _lua_value
 from msplatform.backends.simion.tof_geometry import derive_simion_geometry
 from msplatform.backends.simion.frontend import native_frontend_instances
 from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case, rename_recipe_instances
@@ -93,11 +93,12 @@ class SingleReflectionProgramTests(unittest.TestCase):
             _versioned_event_payload(current + historical, current=current, historical=historical)
 
     def test_installed_serializers_and_neutral_lua_validator_keep_exact_legacy_protocol(self):
-        from msplatform.backends.simion.source import canonical_clock_lua, lua_number, lua_value, render_restart_fly2
+        from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua, render_restart_fly2
+        from msplatform.adapters.simion.lua_serialization import lua_number, lua_value
         from msplatform.backends.simion.tracing_program import BoundaryContractError, validate_pure_lua_component_source
-        from msplatform.backends.simion.source import canonical_clock_lua as old_clock, render_restart_fly2 as old_fly
-        self.assertIs(old_clock, canonical_clock_lua)
-        self.assertIs(old_fly, render_restart_fly2)
+        from importlib.util import find_spec
+        self.assertIsNone(find_spec("msplatform.backends.simion.source"))
+        self.assertEqual(render_restart_fly2([]), "particles {\n  coordinates = 0,\n}\n")
         self.assertEqual(lua_value({"a": [True, False, None, 1.25], "name": "中文"}), '{a={true,false,nil,1.25},name="\\u4e2d\\u6587"}')
         self.assertEqual(lua_number(0.001), "0.001")
         self.assertIn("return origin+ion_time_of_flight", canonical_clock_lua())
@@ -182,7 +183,8 @@ cross(7,-1);cross(9,1)
             self.build(particle_ids=[11,2**53+1])
     @unittest.skipUnless(LUA.is_file(), "plain Lua interpreter unavailable")
     def test_absolute_deadline_uses_each_arrival_once_and_preserves_birth_authority(self):
-        from msplatform.backends.simion.source import canonical_clock_lua, lua_value
+        from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua
+        from msplatform.adapters.simion.lua_serialization import lua_value
         metadata = {}
         program = self.build(birth_times_us=[2.,5.],original_birth_times_us=[.25,.75],
             absolute_deadlines_us=[200.25,200.75],build_metadata=metadata)

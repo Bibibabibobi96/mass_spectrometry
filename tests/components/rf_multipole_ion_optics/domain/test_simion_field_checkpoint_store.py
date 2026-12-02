@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from msplatform.backends.simion.source import render_standard_beams
+from msplatform.adapters.simion.particle_source_wire import render_standard_beams
 from msplatform.contracts.particle_count import validate_positive_particle_count
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

@@ -1,6 +1,8 @@
 """Serialize frozen scientific values into data-only Lua companions."""
 from typing import Any
 import json
+import math
+import re
 
 
 def lua_literal(value: Any) -> str:
@@ -56,3 +58,34 @@ def _scalar_refinement_windows_lua(windows: list[dict[str, Any]]) -> str:
         + "active_box_mm = { " + ", ".join(_lua_vector(axis) for axis in window["active_box_mm"])
         + " }, " + _scalar_field_lua_fields(window) + " }" for window in windows
     ) + " }"
+
+
+def lua_number(value: float) -> str:
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("Lua numeric value must be finite")
+    return format(result, ".17g")
+
+
+def lua_value(value: object) -> str:
+    """Serialize a validated Python contract fragment as deterministic Lua."""
+    if value is None:
+        return "nil"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return lua_number(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=True)
+    if isinstance(value, list):
+        return "{" + ",".join(lua_value(item) for item in value) + "}"
+    if isinstance(value, dict):
+        items = []
+        for key, item in value.items():
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                raise ValueError(f"Lua contract key is not one identifier: {key!r}")
+            items.append(f"{key}={lua_value(item)}")
+        return "{" + ",".join(items) + "}"
+    raise ValueError(f"unsupported Lua contract value: {type(value).__name__}")

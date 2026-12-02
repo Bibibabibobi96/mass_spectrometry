@@ -12,7 +12,7 @@ from tests.components.ion_processor.test_functional import HS1_SOURCE_FIXTURE
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
 from msplatform.backends.simion.rf_tracing_execution import prepare_ip_mr_hs1, prepare_rf_ip_hs1
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import BoxDomain
 from msplatform.io.manifest_records import file_record
 

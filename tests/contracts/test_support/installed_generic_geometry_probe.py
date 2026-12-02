@@ -14,7 +14,7 @@ def run_dynamic(root, product, compiled, packet, clocks, propagation, lua_provid
     from msplatform.adapters.simion import resources
     from msplatform.backends.simion import (model, generic_scalar_binding, neutral_sampled_field,
         rf_tracing_program, tracing_execution, tracing_units, tracing_collection)
-    from msplatform.backends.simion.source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
 
     from msplatform.io.manifest_records import verify_record
     assert isinstance(lua_provider, dict), 'pinned Lua provider record required'

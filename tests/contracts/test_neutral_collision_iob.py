@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from tests.contracts.test_dual_cone_iob import HARNESS, LUA
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
 class NeutralCollisionIobTests(unittest.TestCase):

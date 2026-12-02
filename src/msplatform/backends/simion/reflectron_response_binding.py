@@ -108,7 +108,7 @@ def plan_response_axis_sampling(
     """
     from .artifacts import NativeStagePlan
     from .native_plans import _native_ascii, _operation
-    from .source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
 
     binding = compile_response_fit(field, expected_model=expected_model,
         expected_downstream_identity=expected_downstream_identity, expected_grid=expected_grid,

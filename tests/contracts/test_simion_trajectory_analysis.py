@@ -120,7 +120,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
         self.assertEqual(source.manifest_location.read_bytes(), before)
 
     def test_snapshot_history_does_not_authorize_a_new_native_source(self):
-        from msplatform.backends.simion.source import project_source_states
+        from msplatform.particle_release.source_rows import project_source_states
         for state_kind in ('time_snapshot', 'plane_crossing'):
             with self.subTest(state_kind=state_kind), self.assertRaisesRegex(ValueError, 'original source_birth'):
                 project_source_states(self.states, mother=self.mother, clock=self.clock,

@@ -376,7 +376,7 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
         -SourceRelativePaths @('src/msplatform/workflows/rf_mass_filter/render_simion_source.py',
             'src/msplatform/backends/simion/rf_particle_source.py',
             'src/msplatform/components/rf_multipole/source_validation.py',
-            'src/msplatform/components/rf_multipole/interface_geometry.py','src/msplatform/backends/simion/source.py',
+            'src/msplatform/components/rf_multipole/interface_geometry.py','src/msplatform/adapters/simion/particle_source_wire.py',
             'src/msplatform/contracts/particle_physics.py','src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
     $lifecycle=Get-Content -LiteralPath $runConfigPath -Raw|ConvertFrom-Json -AsHashtable
     foreach($key in @('artifact_retention')){if($lifecycle.ContainsKey($key)){$runConfig[$key]=$lifecycle[$key]}}

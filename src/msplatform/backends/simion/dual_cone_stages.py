@@ -251,7 +251,7 @@ def require_model_projection(value: Mapping) -> dict:
 
 def render_model_stage_configuration(model: Mapping) -> str:
     """Project to the EXISTING source-free model_drive Lua consumer input."""
-    from .source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
 
     document = require_model_projection(model)
     value = dict(

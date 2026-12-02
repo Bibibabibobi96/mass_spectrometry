@@ -64,9 +64,9 @@
     ]
   },
   "scope": {
-    "tracked_files_considered": 2631,
-    "inventory_items": 1478,
-    "python_modules": 819,
+    "tracked_files_considered": 2633,
+    "inventory_items": 1480,
+    "python_modules": 821,
     "powershell_lua_matlab": 332,
     "json_schema_profile_config": 272,
     "production_test_or_support": 2,
@@ -4871,12 +4871,28 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Serialize frozen scientific values into data-only Lua companions.",
       "consumers": [
+        "src/msplatform/adapters/simion/ip_mr_field_transport.py",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
         "src/msplatform/adapters/simion/scalar_binding_transport.py",
+        "src/msplatform/applications/rf_fields.py",
+        "src/msplatform/backends/simion/dual_cone_stages.py",
+        "src/msplatform/backends/simion/dual_cone_transport.py",
+        "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+        "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/ip_gui_replay.py",
+        "src/msplatform/backends/simion/model.py",
+        "src/msplatform/backends/simion/native_plans.py",
+        "src/msplatform/backends/simion/neutral_sampled_field.py",
+        "src/msplatform/backends/simion/provider_voltage_projection.py",
+        "src/msplatform/backends/simion/reflectron_response_binding.py",
+        "src/msplatform/backends/simion/rf_tracing_execution.py",
+        "src/msplatform/backends/simion/rf_tracing_program.py",
+        "src/msplatform/backends/simion/tracing_execution.py",
+        "src/msplatform/backends/simion/tracing_program.py",
         "src/msplatform/workflows/ion_processor/preparation.py",
-        "src/msplatform/workflows/oa_mr/prism_trial.py"
+        "src/msplatform/workflows/oa_mr/prism_trial.py",
+        "src/msplatform/workflows/paired_accelerator_pulse/runtime.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -5121,6 +5137,45 @@
       "consumers": [
         "src/msplatform/backends/simion/paired_static_store.py",
         "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/particle_source_wire.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "SIMION FLY2, Lua clock, and particle-row projection.",
+      "consumers": [
+        "src/msplatform/backends/simion/dual_cone_transport.py",
+        "src/msplatform/backends/simion/ip_batching.py",
+        "src/msplatform/backends/simion/mr_bunch_source.py",
+        "src/msplatform/backends/simion/native_plans.py",
+        "src/msplatform/backends/simion/oa_focus_source.py",
+        "src/msplatform/backends/simion/rf_particle_source.py",
+        "src/msplatform/backends/simion/rf_tracing_execution.py",
+        "src/msplatform/backends/simion/rf_tracing_program.py",
+        "src/msplatform/backends/simion/tracing_execution.py",
+        "src/msplatform/backends/simion/tracing_program.py",
+        "src/msplatform/workflows/ion_processor/preparation.py",
+        "src/msplatform/workflows/paired_accelerator_pulse/runtime.py",
+        "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+        "src/msplatform/workflows/resources/run_simion.ps1",
+        "src/msplatform/workflows/rf_batch_continuation.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -12478,8 +12533,8 @@
       "responsibility": "Full original-mother identity and read-only observed-state selection.",
       "consumers": [
         "src/msplatform/analysis/propagation_comparison.py",
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_execution.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/results/simion_trajectory.py",
         "src/msplatform/results/single_reflection_source.py"
       ],
@@ -15839,54 +15894,6 @@
       "consumers": [
         "src/msplatform/applications/oa_two_zone_simion.py",
         "src/msplatform/workflows/oa_candidate/radial_compaction.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/backends/simion/source.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "SIMION source-state reader and pure clock serializers; no producer or process access.",
-      "consumers": [
-        "src/msplatform/adapters/simion/ip_mr_field_transport.py",
-        "src/msplatform/applications/rf_fields.py",
-        "src/msplatform/backends/simion/dual_cone_stages.py",
-        "src/msplatform/backends/simion/dual_cone_transport.py",
-        "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/gas_runtime.py",
-        "src/msplatform/backends/simion/ip_batching.py",
-        "src/msplatform/backends/simion/model.py",
-        "src/msplatform/backends/simion/mr_bunch_source.py",
-        "src/msplatform/backends/simion/native_plans.py",
-        "src/msplatform/backends/simion/neutral_sampled_field.py",
-        "src/msplatform/backends/simion/oa_focus_source.py",
-        "src/msplatform/backends/simion/provider_voltage_projection.py",
-        "src/msplatform/backends/simion/reflectron_response_binding.py",
-        "src/msplatform/backends/simion/rf_particle_source.py",
-        "src/msplatform/backends/simion/rf_tracing_execution.py",
-        "src/msplatform/backends/simion/rf_tracing_program.py",
-        "src/msplatform/backends/simion/tracing_execution.py",
-        "src/msplatform/backends/simion/tracing_program.py",
-        "src/msplatform/workflows/ion_processor/preparation.py",
-        "src/msplatform/workflows/paired_accelerator_pulse/runtime.py",
-        "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
-        "src/msplatform/workflows/resources/run_simion.ps1",
-        "src/msplatform/workflows/rf_batch_continuation.py"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
       "execution_owner": "msplatform.execution through the technology adapter",
@@ -26420,11 +26427,11 @@
         "src/msplatform/analysis/trajectory.py",
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/model.py",
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/compute/trajectory_analysis.py",
         "src/msplatform/io/clock_authority.py",
         "src/msplatform/particle_release/authoring.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/results/simion_trajectory.py",
         "src/msplatform/workflows/native_tracing.py"
       ],
@@ -27003,7 +27010,6 @@
         "src/msplatform/backends/simion/oa_focus_source.py",
         "src/msplatform/backends/simion/prototype_materialization.py",
         "src/msplatform/backends/simion/rf_particle_source.py",
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_collection.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/components/dual_cone_tandem_quadrupole/gas_environment.py",
@@ -27033,6 +27039,7 @@
         "src/msplatform/particle_release/cylinder.py",
         "src/msplatform/particle_release/dotnet_box.py",
         "src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/physics/__init__.py",
         "src/msplatform/workflows/ion_processor/analysis.py",
         "src/msplatform/workflows/ion_processor/diagnostics.py",
@@ -27089,8 +27096,8 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Versioned canonical source provenance and declared native numeric-ID contract.",
       "consumers": [
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_program.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/results/simion_trajectory.py"
       ],
       "scientific_owner": "msplatform.particle_source_provenance",
@@ -27125,7 +27132,6 @@
         "src/msplatform/backends/simion/particle_data.py",
         "src/msplatform/backends/simion/reflectron_response_binding.py",
         "src/msplatform/backends/simion/rf_tracing_collection.py",
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_collection.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/backends/simion/tracing_field_observation.py",
@@ -27133,6 +27139,7 @@
         "src/msplatform/components/rf_multipole/official_particle_table.py",
         "src/msplatform/components/rf_multipole/source_validation.py",
         "src/msplatform/particle_release/authoring.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/results/component_exit_history.py",
         "src/msplatform/results/historical_joint_source.py",
         "src/msplatform/results/ip_source.py",
@@ -27226,7 +27233,6 @@
         "src/msplatform/backends/simion/rf_oa_compiler.py",
         "src/msplatform/backends/simion/rf_tracing_execution.py",
         "src/msplatform/backends/simion/rf_tracing_program.py",
-        "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/split_compiler.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/backends/simion/tracing_program.py",
@@ -27243,6 +27249,7 @@
         "src/msplatform/contracts/gas.py",
         "src/msplatform/contracts/particle_state.py",
         "src/msplatform/gas/field.py",
+        "src/msplatform/particle_release/source_rows.py",
         "src/msplatform/results/component_exit_history.py",
         "src/msplatform/workflows/dual_cone_trajectory_projection.py",
         "src/msplatform/workflows/ion_processor/spatial_crossings.py",
@@ -32798,6 +32805,33 @@
       }
     },
     {
+      "path": "src/msplatform/particle_release/source_rows.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Admit an original birth cohort and project parsed phase-space rows.",
+      "consumers": [
+        "src/msplatform/backends/simion/dual_cone_transport.py",
+        "src/msplatform/backends/simion/dual_cone_transport_execution.py",
+        "src/msplatform/backends/simion/tracing_execution.py"
+      ],
+      "scientific_owner": "msplatform.source_rows",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.source_rows explicit contracts",
+      "target": "msplatform.source_rows",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/physics/__init__.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Versioned physical data used by the reference tracing workflow.",
@@ -34122,6 +34156,29 @@
       "exception": null,
       "verification": {
         "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/results/recorded_source_state.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Read recorded initial-state clocks and velocities without preparing a new flight.",
+      "consumers": [],
+      "scientific_owner": "msplatform.recorded_source_state",
+      "execution_owner": "not_applicable_pure_domain",
+      "data_owner": "msplatform.recorded_source_state explicit contracts",
+      "target": "msplatform.recorded_source_state",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "owner resource/import validation; no direct Python/profile consumer discovered",
         "status": "D0 selection only; no new PASS inferred",
         "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
       },

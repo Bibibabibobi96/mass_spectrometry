@@ -19,7 +19,7 @@ from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.inputs import enumerate_python_sources
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def oa_inputs():

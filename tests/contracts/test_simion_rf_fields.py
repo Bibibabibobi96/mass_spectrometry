@@ -22,7 +22,7 @@ from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.applications import assembly_fields as field_actions

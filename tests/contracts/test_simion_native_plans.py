@@ -15,7 +15,8 @@ from msplatform.backends.simion.native_plans import (
     plan_geometry_build, plan_solve_fields, operating_member_identity, plan_operating_member, plan_downstream_solve,
 )
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-from msplatform.backends.simion.source import lua_value, render_restart_fly2
+from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 from msplatform.backends.simion.tof_geometry import resolve_split_physical_geometry
 from msplatform.execution.resources import resource_path
 

@@ -27,7 +27,8 @@ from msplatform.adapters.simion.native_completion import (
 from msplatform.execution.recovery import WholeUnitReplayUnit, build_whole_unit_replay_plan
 from msplatform.backends.simion.particle_batching import batch_plan_from_dispatch
 from msplatform.contracts.particle_state import binary64_serialization_close
-from msplatform.backends.simion.source import canonical_clock_lua, lua_value, render_restart_fly2
+from msplatform.adapters.simion.particle_source_wire import canonical_clock_lua, render_restart_fly2
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.results.single_reflection_source import select_timed_pre_pulse_states
 
 
@@ -621,7 +622,7 @@ def prepare_dispatch_request(run: Path,plan_path: Path,code_root: Path,field_pa:
     if len(members)!=1:
         raise ValueError("original standalone field metadata is ambiguous")
     code={name:_fingerprint(file_record(code_root/name)) for name in (
-        "src/msplatform/workflows/paired_accelerator_pulse/runtime.py","src/msplatform/backends/simion/source.py",
+        "src/msplatform/workflows/paired_accelerator_pulse/runtime.py","src/msplatform/adapters/simion/particle_source_wire.py",
         "src/msplatform/results/single_reflection_source.py",
         "src/msplatform/adapters/simion/resources/pulse_timing_hook.lua","src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
         "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua")}

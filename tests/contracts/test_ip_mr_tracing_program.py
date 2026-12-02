@@ -220,7 +220,7 @@ ion_time_of_flight=0;segment.initialize_run();segment.initialize();segment.tstep
 print('IP_MR_PROGRAM_INERT_LUA=PASS')
 '''
             # Compare the two actual composers on identical admitted bindings.
-            from msplatform.backends.simion.source import lua_value
+            from msplatform.adapters.simion.lua_serialization import lua_value
             terms, _ = renderer._ip_mr_bindings(self.model.document, bindings)
             legacy = dict(carrier=terms['bases'][0]['binding'], ip_unit_volt=[])
             for term in terms['bases'][1:]:

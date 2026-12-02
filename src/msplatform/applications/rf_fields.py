@@ -13,7 +13,7 @@ from msplatform.backends.simion.field_closure import data_record
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 from msplatform.adapters.simion.model_execution import _clock_reference, _require_materializer
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 from msplatform.adapters.simion.rf_fields import (_mirror_oa, _field_domains, _field_contract, _domain_labels, plan_rf_fields, rf_spatial_identity, static_world_voltage_vector, static_world_operating_identity, _static_surface_mode, STATIC_WORLD_OPERATING_REPRESENTATION)

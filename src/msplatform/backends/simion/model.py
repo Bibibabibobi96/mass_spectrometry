@@ -18,7 +18,7 @@ from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
 from .compiler import CompiledSimionGeometry
 from .electrode_contract import scientific_multipole_drive
-from .source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 RF_PHYSICS = dict(field_model='external_electrostatic_linear', boundary_policy='native_zero_neumann')

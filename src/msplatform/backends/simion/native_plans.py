@@ -12,7 +12,8 @@ from .compiler import CompiledSimionGeometry
 from .fields import prepare_field_design
 from .field_identity import frontend_field_identity, working_point_member_id, _require_sha256, render_audit_spec
 from msplatform.adapters.simion.resources import native_resource_path, STRUCTURAL_SEEDS
-from .source import lua_value, render_restart_fly2
+from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 
 
 def preflight_frontend_resources(design: dict, limits: dict, *, reused_member_ids: tuple[str, ...] | list[str] = ()) -> dict:

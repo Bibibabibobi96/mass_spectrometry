@@ -44,6 +44,6 @@ class RfIpProgramTests(unittest.TestCase):
         source_text=re.sub(r'(?m)^(\s*)adjustable ',r'\1',value['program'])
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'program.lua';path.write_text(source_text,encoding='utf-8')
-            from msplatform.backends.simion.source import lua_value
+            from msplatform.adapters.simion.lua_serialization import lua_value
             result=subprocess.run([str(LUA),'-e','assert(loadfile('+lua_value(str(path))+'))'],cwd=directory,capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

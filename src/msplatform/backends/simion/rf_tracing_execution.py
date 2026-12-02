@@ -10,7 +10,8 @@ from .model import model_geometry, resolve_ip_schedule_authorities
 from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path,native_resource_path
-from .source import lua_value,render_restart_fly2
+from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 from msplatform.backends.simion.field_closure import require_rf_reuse
 from msplatform.io.manifest_records import file_record
 
@@ -147,7 +148,8 @@ def plan_neutral_sampled_tracing_workbench(compiled: Any, *, admission: Mapping[
         native_path_resource: Path) -> NativeStagePlan:
     """Build the same background/world priority slots with a fresh flight Program."""
     import json
-    from .source import lua_value, render_restart_fly2
+    from msplatform.adapters.simion.lua_serialization import lua_value
+    from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
     if not native_source_rows or not program:
         raise ValueError('neutral sampled tracing requires original births and Program')
     root = Path(run_directory)
@@ -540,7 +542,8 @@ def execute_ip_mr_tracing(session: Any, *, source: Any, model: CompiledPreparedM
 
 def _plan_neutral_multi_tracing_workbench(compiled, *, admission, run_directory, program, native_source_rows, native_path_resource):
     import json
-    from .source import lua_value, render_restart_fly2
+    from msplatform.adapters.simion.lua_serialization import lua_value
+    from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
     from .neutral_sampled_field import neutral_multi_background_grid
     root=Path(run_directory);source,basis,plan=admission['source'],admission['basis'],admission['plan'];geometry=compiled.frontend_geometry;tasks=plan['geometry_plan']['tasks']
     background_grid=neutral_multi_background_grid(admission['model'],basis);dims=background_grid['dimensions'];origin=background_grid['origin_mm'];pitch=background_grid['pitch_mm']

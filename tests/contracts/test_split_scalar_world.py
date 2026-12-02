@@ -413,7 +413,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         control = root / "empty.fly2"
         control.write_text("particles{coordinates=0,}", encoding="ascii")
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         roles = ["flight_tube", "background", "reflectron", "accelerator", "detector"]
         spec = {"schema_version": 1, "role": "split_scalar_world_iob_build",
                 "instances": [{"role": role, "instance_index": i, "priority_number": i}

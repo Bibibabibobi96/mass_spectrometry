@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.components.ion_processor.timing import derive_native_timing
 
 ROOT=Path(__file__).resolve().parents[2]

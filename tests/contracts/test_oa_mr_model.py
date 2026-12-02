@@ -120,7 +120,7 @@ class OaMrModelTests(unittest.TestCase):
         from tests.contracts.test_dual_cone_iob import HARNESS
         from msplatform.backends.simion.model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         selected = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')
         with tempfile.TemporaryDirectory() as directory:

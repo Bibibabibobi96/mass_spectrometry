@@ -312,7 +312,7 @@ class GenericScalarTests(unittest.TestCase):
         import os, shutil, subprocess
         from msplatform.backends.simion.model import render_model_configuration
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
 
         admitted = admit_linear_samples(
             assembly=self.assembly,

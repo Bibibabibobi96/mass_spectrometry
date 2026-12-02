@@ -83,7 +83,7 @@ def prepare(run: Path, predecessor: Path, cases: list[str], retention: str, mech
         "src/msplatform/backends/simion/rf_particle_source.py",
         "src/msplatform/components/rf_multipole/source_validation.py",
         "src/msplatform/components/rf_multipole/interface_geometry.py",
-        "src/msplatform/backends/simion/source.py", "src/msplatform/contracts/particle_physics.py",
+        "src/msplatform/adapters/simion/particle_source_wire.py", "src/msplatform/contracts/particle_physics.py",
     }
     source_aliases = {
         "src/msplatform/backends/simion/resources/simion_transport.lua": "src/msplatform/adapters/simion/resources/simion_transport.lua",

@@ -26,7 +26,7 @@ class PublicSdsStoreTests(unittest.TestCase):
         from tests.contracts.test_execution_runtime import NormalOwnerTests
         from tests.contracts.test_terminal_evidence import row, wire
         from msplatform.backends.simion.dual_cone_transport import source_placement
-        from msplatform.backends.simion.source import transform_source_rows
+        from msplatform.particle_release.source_rows import transform_source_rows
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); helper = NormalOwnerTests(); context = helper._context(root)

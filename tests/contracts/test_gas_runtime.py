@@ -9,7 +9,7 @@ import unittest
 from tests.contracts import test_gas_field_sampling as fixtures
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.backends.simion.gas_runtime import compile_gas_runtime
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import (AxisymmetricRZData, BoxDomain, CylindricalDomain,
     GasRegion, GasSource, GasState)
 from msplatform.contracts.rigid_transform import RigidTransform

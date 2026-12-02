@@ -530,7 +530,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                             alias_iob=alias/'simion/tracing/instrument.iob'
                             if operation_id in ('build_tracing_iob','verify_tracing_iob','tracing_fly'):
                                 build_spec=(alias/'inputs/tracing_iob.lua').read_text()
-                                from msplatform.backends.simion.source import lua_value
+                                from msplatform.adapters.simion.lua_serialization import lua_value
                                 self.assertIn('spec.output_iob='+lua_value(str(native_iob)),build_spec)
                                 self.assertTrue(os.path.samefile(alias_iob.parent,native_iob.parent))
                             if operation_id=='tracing_fly':

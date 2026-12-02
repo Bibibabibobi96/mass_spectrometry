@@ -26,7 +26,7 @@ from msplatform.particle_release.cylinder import (
     generate_center_axis_pair_halton_cylinder_phase_space,
     generate_halton_cylinder_phase_space,
 )
-from msplatform.backends.simion.source import render_standard_beams
+from msplatform.adapters.simion.particle_source_wire import render_standard_beams
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
     derive_two_zone_placement,

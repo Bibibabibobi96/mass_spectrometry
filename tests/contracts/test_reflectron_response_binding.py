@@ -332,7 +332,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
 
     def test_axis_lua_samples_explicit_standalone_inputs(self):
         from msplatform.adapters.simion.resources import native_resource_path
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         lua = Path("C:/Program Files/SIMION-2020/lua.exe")
         if not lua.is_file():
             self.skipTest("plain Lua unavailable")

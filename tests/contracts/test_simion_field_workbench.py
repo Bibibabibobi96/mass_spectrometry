@@ -13,7 +13,7 @@ from msplatform.backends.simion.native_plans import plan_solve_fields, plan_fiel
 from msplatform.backends.simion.field_validation import require_supported_split_interfaces
 from msplatform.backends.simion.frontend import frontend_electrode_maps
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def case(root):

@@ -29,7 +29,7 @@ from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.adapters.simion.native_completion import require_one_fly_completion
 from msplatform.backends.simion.particle_batching import merge_rebased_particle_csvs
 from msplatform.execution import simion_dispatch as resource_scheduler
-from msplatform.backends.simion.source import project_direct_velocity, render_standard_beams, render_source_states
+from msplatform.adapters.simion.particle_source_wire import project_direct_velocity, render_standard_beams, render_source_states
 from msplatform.results.ip_source import frozen_release_states
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
 from msplatform.results import ip_continuation

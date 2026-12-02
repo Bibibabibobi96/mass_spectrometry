@@ -500,6 +500,22 @@ OA 三个现行 campaign 选测失败方法定向复验通过（28.527 s）。�
 
 固定检出以 `python -I -B -X utf8 tools/repository/gate_unittest.py --stage ComsolTraceStage tests.contracts.test_comsol_workflow tests.contracts.test_comsol_native_example` 实测 6 个方法、5 条子记录全通过，2.230 s，零跳过。原输入与 10 条实际阶段缓存项保持，见 `comsol-tracing-seam/parity.json`。此阶段外部证据在 `stage-comsol-tracing/`。未运行商业软件与 Repository 门禁。
 
+### D2 粒子释放、SIMION wire 与历史初态读取阶段提交
+
+本阶段在 `51d1cf4061d17fc5ca59777f68973bc8cad5a3e4` 的独立检出处理原 `backends.simion.source`。
+原始出生母群、时钟和坐标由 `particle_release.source_rows` 处理。
+`adapters.simion.particle_source_wire` 呈现 FLY2、Lua 时钟、单位转换和原生源行，
+`adapters.simion.lua_serialization` 提供确定性 Lua 数字/值。
+`results.recorded_source_state` 冷读真实旧初态表，不启动新运行。
+11 个保留函数的 AST 与阶段基线一致，RF checkpoint PowerShell 及冻结源引用同步，旧模块缺席。
+未使用的旧列定义删除，保留现行实际列定义及原始数据。
+
+在干净父检出的独立 Python 依赖环境运行
+`python -I -B -X utf8 tools/repository/gate_unittest.py --stage SourceWireStage tests.simion.test_particle_source tests.contracts.test_dual_cone_particle_data tests.contracts.test_simion_trajectory_analysis tests.workflows.single_reflection.test_single_reflection_program.SingleReflectionProgramTests.test_installed_serializers_and_neutral_lua_validator_keep_exact_legacy_protocol tests.contracts.test_installed_scientific_core.InstalledScientificCoreTests.test_installed_sections_resolve_shared_imports`。
+24 个唯一方法、26 条子记录全通过，11.181 s，零跳过。
+原始命令、收据和来源在仓库外 `architecture-d-20261202/stage-particle-source-wire/`。
+旧装配阶段、通用 PA 缓存及 OA 整合留给各自主题。未运行商业软件与 Repository 门禁。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

@@ -16,7 +16,7 @@ from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.adapters.simion.model_execution import execute_model, _protected_source, _clock_reference
 from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.owner import standalone_native_store

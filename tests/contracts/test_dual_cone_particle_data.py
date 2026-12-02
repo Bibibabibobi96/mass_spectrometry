@@ -17,7 +17,7 @@ class DualConeParticleDataTests(unittest.TestCase):
     def test_inert_owner_writes_canonical_publication_from_actual_callback_rows(self):
         from msplatform.backends.simion.dual_cone_transport import source_placement
         from msplatform.backends.simion.dual_cone_transport_execution import _fly_and_collect_transport
-        from msplatform.backends.simion.source import transform_source_rows
+        from msplatform.particle_release.source_rows import transform_source_rows
 
         config = Path(__file__).resolve().parents[2] / "src/msplatform/components/dual_cone_tandem_quadrupole/config"
         load = lambda name: json.loads((config / name).read_text(encoding="utf-8"))

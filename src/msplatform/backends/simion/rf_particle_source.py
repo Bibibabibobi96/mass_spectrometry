@@ -14,7 +14,7 @@ from msplatform.contracts.particle_physics import (
     kinetic_energy_ev,
 )
 from msplatform.components.rf_multipole.source_validation import load_validated_source
-from msplatform.backends.simion.source import render_source_states, render_standard_beams
+from msplatform.adapters.simion.particle_source_wire import render_source_states, render_standard_beams
 from msplatform.components.rf_multipole.interface_geometry import transport_numerical_domain
 
 

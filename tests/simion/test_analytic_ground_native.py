@@ -11,7 +11,8 @@ from pathlib import Path
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution.run_paths import create_execution_alias, remove_execution_alias
 from msplatform.io.file_identity import guarded_file_identity
-from msplatform.backends.simion.source import lua_value, render_restart_fly2
+from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 
 SIMION = Path(r'C:/Program Files/SIMION-2020/simion.exe')
 BUILD = r'''

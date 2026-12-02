@@ -16,7 +16,9 @@ from msplatform.contracts.particle_state import validate_component_particle_stat
 from msplatform.contracts.rigid_transform import PhaseSpaceState, RigidTransform, relative_transform
 from .artifacts import NativeStagePlan
 from .model import require_prepared_model, model_geometry
-from .source import project_source_states, lua_value, render_restart_fly2
+from msplatform.particle_release.source_rows import project_source_states
+from msplatform.adapters.simion.lua_serialization import lua_value
+from msplatform.adapters.simion.particle_source_wire import render_restart_fly2
 from .tracing_program import validate_native_flight, validate_propagation_stop
 
 

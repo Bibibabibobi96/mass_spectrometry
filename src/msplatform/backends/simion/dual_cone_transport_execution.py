@@ -165,7 +165,7 @@ def build_transport_geometry(session, *, builder, specification, limits, allow_a
 def _write_spec(session, name, value):
     """Freeze a generated backend request using the existing Lua serializer."""
     from msplatform.io.manifest_records import file_record
-    from .source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
 
     path = session.declare_file(session.input_dir / (name + ".lua"), "required_evidence")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -786,7 +786,7 @@ def _fly_and_collect_transport(
     if canonical_result is not None:
         from .dual_cone_particle_data import adapt_dual_cone_results
         from .dual_cone_transport import source_placement
-        from .source import transform_source_rows
+        from msplatform.particle_release.source_rows import transform_source_rows
         from msplatform.execution.executable_identity import windows_binary_version
         from msplatform.results.particle_data import read_particle_data, write_particle_data
 

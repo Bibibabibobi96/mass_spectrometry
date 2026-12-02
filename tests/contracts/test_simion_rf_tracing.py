@@ -18,7 +18,7 @@ from msplatform.backends.simion.model import compile_prepared_model,RF_PHYSICS
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution
 from msplatform.backends.simion.rf_tracing_program import render_rf_controls
 from msplatform.backends.simion.rf_tracing_execution import plan_rf_tracing_workbench
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 

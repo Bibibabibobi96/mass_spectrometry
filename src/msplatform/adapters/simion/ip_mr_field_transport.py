@@ -17,7 +17,7 @@ from msplatform.backends.simion.ip_mr_collision_lineage import collision_convers
 from msplatform.backends.simion.ip_mr_collision_priority import project_ip_mr_collision_iob
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def _priority_projection(model: Any, binding: Mapping[str, Any],

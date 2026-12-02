@@ -228,7 +228,7 @@ class SampledTracingProducerTests(unittest.TestCase):
                 self.assertTrue(Path(copied['destination']).is_relative_to(root/'inputs'))
             self.assertIn('native_fields',spec)
             self.assertNotIn('/runs/',spec.split('native_fields',1)[1])
-            from msplatform.backends.simion.source import lua_value
+            from msplatform.adapters.simion.lua_serialization import lua_value
             for copied in native.input_copies:
                 if copied['source_record']['path'].endswith('.pa-surf'):
                     companion = Path(copied['destination'])

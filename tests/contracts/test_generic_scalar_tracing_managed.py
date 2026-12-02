@@ -191,7 +191,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                     self.assertTrue(tracked_paths <= guards)
                 # Execute the actual generated Program using only portable Lua API doubles.
                 import subprocess
-                from msplatform.backends.simion.source import lua_value
+                from msplatform.adapters.simion.lua_serialization import lua_value
                 one = admitted['bases']['one']['records']['field_v']['path']
                 prefix = r'''segment={};simion={pas={},experimental={},wb={instances={}}}
 function simion.workbench_program() end

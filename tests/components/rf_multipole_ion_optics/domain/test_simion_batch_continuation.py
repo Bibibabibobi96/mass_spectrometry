@@ -368,7 +368,7 @@ try{
                 source_code = ["src/msplatform/backends/simion/rf_particle_source.py",
                     "src/msplatform/components/rf_multipole/source_validation.py",
                     "src/msplatform/components/rf_multipole/interface_geometry.py",
-                    "src/msplatform/backends/simion/source.py", "src/msplatform/contracts/particle_physics.py"]
+                    "src/msplatform/adapters/simion/particle_source_wire.py", "src/msplatform/contracts/particle_physics.py"]
                 inventory.write_text(json.dumps({"files": [
                     {"path": "src/msplatform/adapters/simion/resources/simion_transport.lua", "sha256": "ABC"},
                     {"path": "src/msplatform/analysis/fixture.py", "sha256": run.name},

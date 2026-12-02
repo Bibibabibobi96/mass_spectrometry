@@ -20,7 +20,7 @@ from msplatform.contracts.particle_physics import BOLTZMANN_CONSTANT_J_K
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.gas.field import GasField
 from msplatform.io.file_identity import file_sha256
-from .source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 
 
 def _text(value: str) -> str:

@@ -555,7 +555,7 @@ foreach($case in $cases){{
         related_dependencies = {REPO_ROOT / value for value in (
             "src/msplatform/backends/simion/bare_frontend_geometry.py",
             "src/msplatform/adapters/simion/gem_primitives.py",
-            "src/msplatform/backends/simion/source.py",
+            "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py",
             "src/msplatform/contracts/expected_values.py",
             "tests/assembly/single_reflection_oa_tof_mass_analyzer/analysis/test_assembly_interface.py",
@@ -571,7 +571,7 @@ foreach($case in $cases){{
         standards_dependencies = {
             "src/msplatform/backends/simion/bare_frontend_geometry.py",
             "src/msplatform/adapters/simion/gem_primitives.py",
-            "src/msplatform/backends/simion/source.py",
+            "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/components/multi_reflection_tof/config/accelerator_dependency.json",
             "src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py",
             "src/msplatform/components/single_reflection_oa_tof/config/accelerator_dependency.json",
@@ -620,7 +620,7 @@ foreach($case in $cases){{
             "src/msplatform/adapters/simion/resources/rf_drive.lua",
             "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
             "src/msplatform/backends/simion/rf_observations.py",
-            "src/msplatform/backends/simion/source.py",
+            "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/execution/inputs.py",
             "src/msplatform/execution/resources/__init__.py",
             "src/msplatform/execution/resources/frozen_python_package.ps1",
@@ -2081,12 +2081,12 @@ exit ([int]$env:CI_FIXTURE_EXIT)
         self.assertIn("single_reflection_oa_tof_mass_analyzer_static", multipole)
 
         for shared_path in (
-            "src/msplatform/backends/simion/source.py",
+            "src/msplatform/adapters/simion/particle_source_wire.py",
             "src/msplatform/adapters/comsol/matlab/create_multipole_round_rods.m",
         ):
             routed = self.routed_stages(shared_path)
             self.assertIn("rf_multipole_domain_tests", routed)
-            if shared_path == "src/msplatform/backends/simion/source.py":
+            if shared_path == "src/msplatform/adapters/simion/particle_source_wire.py":
                 self.assertIn("instrument_assembly", routed)
                 for consumer in (
                     "simion_backend", "rf_multipole_generated_publications",

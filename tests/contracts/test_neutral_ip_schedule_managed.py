@@ -87,7 +87,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      from tests.contracts.test_simion_rf_tracing import rf_tracing_case
      from tests.contracts.test_component_particle_state import valid_row
      from msplatform.assembly.handoff import HandoffMother
-     from msplatform.backends.simion.source import project_source_states
+     from msplatform.particle_release.source_rows import project_source_states
      from msplatform.contracts.clock import ClockIdentity
      from msplatform.contracts.particle_physics import kinetic_energy_ev, mass_to_charge_th
      from msplatform.io.manifest_records import file_record

@@ -40,7 +40,7 @@ if __name__ == '__main__':
 class DetectorBuilderBudgetTests(unittest.TestCase):
     def test_real_builder_budget_and_phase_aligned_body(self):
         import subprocess
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         from msplatform.adapters.simion.resources import native_resource_path
         lua = LUA
         marker = dict(cell_xy_mm=.5, cell_z_mm=.01, active_radius_mm=40.,
@@ -134,7 +134,7 @@ class DetectorNativePlanTests(unittest.TestCase):
 class DetectorCoarseBuilderTests(unittest.TestCase):
     def test_builder_accepts_coarse_grid_without_resizing_body_or_marker(self):
         import subprocess
-        from msplatform.backends.simion.source import lua_value
+        from msplatform.adapters.simion.lua_serialization import lua_value
         from msplatform.adapters.simion.resources import native_resource_path
         marker = dict(cell_xy_mm=.5, cell_z_mm=.025, active_radius_mm=40.,
                       absorber_thickness_mm=.1, front_margin_z_mm=.25,

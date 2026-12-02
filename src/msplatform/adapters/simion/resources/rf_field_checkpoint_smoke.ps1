@@ -162,7 +162,7 @@ program:close()
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   Invoke-FixtureNative probe_source @('--nogui','--noprompt','lua',(Join-Path $working 'inputs/probe_source.lua')) @{CHECKPOINT_IOB=$nativeActiveIob;CHECKPOINT_CHILD_IOB=$nativeActiveIob;CHECKPOINT_SOURCE_REPORT=(Join-Path $working 'results/source_position.csv')}
   $sourceFly=Join-Path $inputDir 'native_position_particles.fly2'
-  & $Python -c 'import sys;from pathlib import Path;from msplatform.backends.simion.source import render_standard_beams;x,y,z=map(float,Path(sys.argv[1]).read_text().strip().split(","));Path(sys.argv[2]).write_text(render_standard_beams([dict(tob=0,mass=100,charge=1,x=x,y=y,z=z,direction=(1,0,0),ke=.1,cwf=1,color=1)]),encoding="ascii")' $sourceReport $sourceFly
+  & $Python -c 'import sys;from pathlib import Path;from msplatform.adapters.simion.particle_source_wire import render_standard_beams;x,y,z=map(float,Path(sys.argv[1]).read_text().strip().split(","));Path(sys.argv[2]).write_text(render_standard_beams([dict(tob=0,mass=100,charge=1,x=x,y=y,z=z,direction=(1,0,0),ke=.1,cwf=1,color=1)]),encoding="ascii")' $sourceReport $sourceFly
   if($LASTEXITCODE-ne0){throw 'Native source projection failed.'}
   $config.inputs.consumer_native_particles=$sourceFly
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20

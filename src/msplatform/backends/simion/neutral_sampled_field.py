@@ -183,7 +183,7 @@ def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapp
     from .model import require_prepared_model, model_geometry
     from msplatform.adapters.simion.native_io import apply_native_io_mode
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-    from .source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
     plan=prepare_neutral_sampled_inputs(model_reference,selection=selection,output_directory=session.artifact_run_dir/'simion/collision')
     ids=plan['expected_operation_ids']
     if session.expected_operation_ids!=ids:raise ValueError('neutral sampled action operation graph differs')
@@ -287,7 +287,7 @@ def neutral_multi_background_grid(model, binding):
 def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     """Publish each verified collision PA and a scalar-grid background under one owner."""
     import json
-    from .source import lua_value
+    from msplatform.adapters.simion.lua_serialization import lua_value
     from msplatform.adapters.simion.resources import structural_seed_path
     from .ip_mr_collision_lineage import collision_conversion_result
     from .model import require_prepared_model

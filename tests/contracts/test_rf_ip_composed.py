@@ -18,7 +18,7 @@ from msplatform.backends.simion.rf_tracing_program import render_rf_controls
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution
 from msplatform.backends.simion.tracing_units import tracing_applicability
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.source import lua_value
+from msplatform.adapters.simion.lua_serialization import lua_value
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
 from msplatform.io.manifest_records import file_record
