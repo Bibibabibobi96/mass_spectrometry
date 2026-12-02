@@ -5,7 +5,7 @@ import math
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
-from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
+from msplatform.adapters.simion.collision_pa import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.adapters.comsol.assembly_field_export import _check_report, _validate_field_solution_source
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback

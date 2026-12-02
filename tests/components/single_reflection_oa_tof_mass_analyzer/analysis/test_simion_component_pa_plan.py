@@ -51,7 +51,7 @@ class ComponentPaPlanTests(unittest.TestCase):
             self.assertGreater(by_role[role]["bytes"]["private_runtime"], 0)
 
     def test_response_contract_identity_tracks_canonical_body(self):
-        contract = "src/msplatform/backends/simion/standalone_pa_response_set.py"
+        contract = "src/msplatform/adapters/simion/standalone_pa_response_set.py"
         before = {item["role"]: item for item in self.plan()["components"]}
         for role in ("accelerator", "reflectron"):
             self.assertEqual(before[role]["identity"]["builder_identity"][contract],

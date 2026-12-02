@@ -12,7 +12,7 @@ from typing import Any
 
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.backends.simion.pa_family_cache import PAFamilyCacheError, validate_pa_family_cache_generation
-from msplatform.backends.simion.standalone_pa_response_set import (
+from msplatform.adapters.simion.standalone_pa_response_set import (
     StandalonePaResponseSetError,
     validate_standalone_pa_response_set,
 )

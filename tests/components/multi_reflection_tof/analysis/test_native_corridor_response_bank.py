@@ -204,7 +204,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
                                                        "status": "frozen", "files": records}), encoding="utf-8")
             kwargs = {"simion_executable": Path(__file__), "simion_release": "identity-only inert fixture"}
             before = derive_response_bank_identity(root, **kwargs)
-            contract = Path(response_bank.__file__).resolve().with_name("standalone_pa_response_set.py")
+            contract = Path(response_bank.standalone_pa_response_set.__file__).resolve()
             self.assertEqual(before["builder_identity"]["response_set_contract_sha256"], file_sha256(contract).upper())
             def changed_contract(path):
                 return "A" * 64 if Path(path) == contract else file_sha256(path)

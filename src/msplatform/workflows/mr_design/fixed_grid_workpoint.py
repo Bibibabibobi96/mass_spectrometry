@@ -12,6 +12,7 @@ confirmation before the proposal can be accepted.
 from __future__ import annotations
 
 from msplatform.assembly.models.mr_static_field import native_binding_problem
+from msplatform.adapters.comsol.static_field_source import scalar_binding_problem
 
 import argparse
 import copy
@@ -41,7 +42,7 @@ from msplatform.workflows.oa_mr.prism_trial import _bunch_center_source_state, _
 from msplatform.analysis.mr_observations import _collision_geometry_projection
 from msplatform.backends.comsol.static_field_binding import (
     load_binding, _record, _validate_native_surface_absence, native_refine_numerics,
-    validate_native_consumer_view, load_native_response_basis, scalar_binding_problem,
+    validate_native_consumer_view, load_native_response_basis,
 )
 from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
 
@@ -138,7 +139,7 @@ def _static_field_problem(materialization: Mapping[str, Any], source_diagnostic:
         # the frozen scientific problem is the same validated static field family.
         problem = dict(binding["response_family"])
     else:
-        problem = scalar_binding_problem(binding, materialization, field["path"], source_diagnostic)
+        problem = scalar_binding_problem(binding, materialization, field["path"], source_diagnostic, record=_record)
     # The binding/projection verifies each sealed geometry file. Compare its
     # scientific content here, not the exporter/provider JSON serialization;
     # original byte identities remain in the binding/materialization records.

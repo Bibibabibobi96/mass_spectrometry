@@ -18,7 +18,7 @@ from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.adapters.simion.resources import native_resource_path
 from contextlib import ExitStack
 import json
-from msplatform.backends.simion.pa_identity import PAFamilyCacheError, canonical_pa_family_cache_key
+from msplatform.adapters.simion.pa_identity import PAFamilyCacheError, canonical_pa_family_cache_key
 from msplatform.io.file_identity import guarded_file_identity
 
 

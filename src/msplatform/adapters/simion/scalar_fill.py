@@ -31,7 +31,7 @@ def fill_invalid_scalar_pa(potential_path: str | Path, mask_path: str | Path,
     from pathlib import Path
     from contextlib import ExitStack
     import numpy as np
-    from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
+    from msplatform.adapters.simion.collision_pa import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
     from msplatform.adapters.simion.standalone_pa_composition import HEADER, _read_block
 
     if type(chunk_nodes) is not int or chunk_nodes < 1:

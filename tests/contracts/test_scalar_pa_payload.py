@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.scalar_pa_payload import finalize_scalar_pair
-from msplatform.backends.simion.collision_overlay import collision_pa_header, COLLISION_NOTREFINABLE_FLAG
+from msplatform.adapters.simion.scalar_pa_payload import finalize_scalar_pair
+from msplatform.adapters.simion.collision_pa import collision_pa_header, COLLISION_NOTREFINABLE_FLAG
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 
 

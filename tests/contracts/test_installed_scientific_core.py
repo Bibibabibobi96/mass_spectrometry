@@ -266,6 +266,11 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.field_worker': ('main',),
         'msplatform.adapters.simion.geometry_execution': ('execute_geometry',),
         'msplatform.adapters.simion.model_execution': ('execute_model',),
+        'msplatform.adapters.simion.collision_pa': ('collision_pa_header',),
+        'msplatform.adapters.simion.scalar_pa_payload': ('finalize_scalar_pair',),
+        'msplatform.adapters.simion.standalone_pa_family_cli': ('main',),
+        'msplatform.adapters.comsol.static_field_source': ('scalar_binding_problem',),
+        'msplatform.assembly.models.mr_static_field': ('scalar_binding_problem_from_admitted_sources',),
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
         'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
@@ -274,7 +279,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
-                                 'rf_batch_completion', 'runtime_materialization'):
+                                 'rf_batch_completion', 'runtime_materialization', 'pa_identity', 'scalar_pa_payload',
+                                 'standalone_pa_response_set', 'standalone_pa_family_cli'):
         assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
     installed_refine = importlib.import_module('msplatform.adapters.simion.refine_numerics')
     retired_refine_owner = importlib.import_module('msplatform.backends.comsol.static_field_binding')
@@ -1978,11 +1984,11 @@ finally:
 assert asm_helper.read_bytes() == asm_helper_bytes
 # Exercise the installed scalar encoder and its physical missing-module refusal.
 import struct
-from msplatform.backends.simion import scalar_pa_payload as asm_encoder
+from msplatform.adapters.simion import scalar_pa_payload as asm_encoder
 from msplatform.adapters.simion.standalone_pa_composition import HEADER as asm_header
-from msplatform.backends.simion.collision_overlay import collision_pa_header as asm_read_header
+from msplatform.adapters.simion.collision_pa import collision_pa_header as asm_read_header
 asm_encoder_path = pathlib.Path(asm_encoder.__file__).resolve()
-assert asm_encoder_path == asm_pure / 'msplatform/backends/simion/scalar_pa_payload.py'
+assert asm_encoder_path == asm_pure / 'msplatform/adapters/simion/scalar_pa_payload.py'
 asm_encoder_bytes = asm_encoder_path.read_bytes()
 asm_v = root / 'assembly_installed_scalar.pa'
 asm_mask = root / 'assembly_installed_mask.pa'
@@ -1999,12 +2005,12 @@ asm_encoder_held = asm_encoder_path.with_suffix('.py.encoder-held')
 assert not asm_encoder_held.exists(); asm_encoder_path.rename(asm_encoder_held)
 try:
     asm_encoder_child = cmesh_child[:cmesh_child.index('import msplatform.adapters.comsol.resources')]
-    asm_encoder_child += "\nimport msplatform.backends.simion.scalar_pa_payload\n"
+    asm_encoder_child += "\nimport msplatform.adapters.simion.scalar_pa_payload\n"
     asm_encoder_missing = subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',asm_encoder_child,
         json.dumps([str(source) for source in blocked_source_roots])],
         cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
     assert asm_encoder_missing.returncode != 0 and not asm_encoder_missing.stdout, asm_encoder_missing.stderr
-    assert "No module named 'msplatform.backends.simion.scalar_pa_payload'" in asm_encoder_missing.stderr
+    assert "No module named 'msplatform.adapters.simion.scalar_pa_payload'" in asm_encoder_missing.stderr
 finally:
     asm_encoder_held.rename(asm_encoder_path)
 assert asm_encoder_path.read_bytes() == asm_encoder_bytes
@@ -4312,9 +4318,12 @@ def reject_author(event, values):
         if any(path.is_relative_to(source) for source in blocked): raise AssertionError('author source read: '+str(path))
 sys.addaudithook(reject_author)
 collision=importlib.import_module('msplatform.backends.simion.collision_overlay')
+collision_header=importlib.import_module('msplatform.adapters.simion.collision_pa')
 binding_module=importlib.import_module('msplatform.backends.comsol.static_field_binding')
 purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert all(pathlib.Path(module.__file__).resolve().is_relative_to(purelib) for module in (collision,binding_module))
+assert all(pathlib.Path(module.__file__).resolve().is_relative_to(purelib) for module in (collision,collision_header,binding_module))
+assert not hasattr(collision,'collision_pa_header')
+assert not hasattr(binding_module,'scalar_binding_problem')
 fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')); assert fixture['fixture_kind']=='synthetic_stubbed_materialization_actual_asset_verifier'
 selected=fixture['binding']; source=fixture['source']; root=pathlib.Path(fixture['root'])
 def inventory():
@@ -4322,14 +4331,14 @@ def inventory():
             for path in root.rglob('*') if path.is_file()}
 before=inventory()
 pa=pathlib.Path(selected['instances'][-1]['pa_path'])
-header=collision.collision_pa_header(pa)
-assert header.raw_mirror & 7==1 and header.raw_mirror & collision.COLLISION_NOTREFINABLE_FLAG
+header=collision_header.collision_pa_header(pa)
+assert header.raw_mirror & 7==1 and header.raw_mirror & collision_header.COLLISION_NOTREFINABLE_FLAG
 plan=json.loads(pathlib.Path(selected['collision_overlay']['patch_plan_path']).read_text(encoding='utf-8'))
 collision.verify_collision_overlay_support(source,plan)
 with patch.object(binding_module,'_load_native_materialized',return_value=source):
     binding_module.verify_joint_asset_records(selected)
     original=pa.read_bytes()
-    for label,flags in (('wrong_mirror',collision.COLLISION_NOTREFINABLE_FLAG),('refinable',1)):
+    for label,flags in (('wrong_mirror',collision_header.COLLISION_NOTREFINABLE_FLAG),('refinable',1)):
         try:
             changed=bytearray(original); struct.pack_into('<i',changed,28,flags); pa.write_bytes(changed)
             candidate=copy.deepcopy(selected)

@@ -210,6 +210,15 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 target == "msplatform.execution" or ".".join(parts[:3]) in {
                     "msplatform.execution.retention", "msplatform.execution.artifact_retention"}):
             return None
+        if source_module == "msplatform.adapters.simion.standalone_pa_response_set" and target in {
+                "msplatform.execution.cache_generation", "msplatform.execution.cache_generation._flush_writable_source",
+                "msplatform.execution.cache_generation.verify_immutable_payload_record"}:
+            return None
+        if source_module == "msplatform.workflows.oa_focus_mr_runtime_receipt" and target in {
+                "msplatform.adapters.simion.standalone_pa_response_set",
+                "msplatform.adapters.simion.standalone_pa_response_set.StandalonePaResponseSetError",
+                "msplatform.adapters.simion.standalone_pa_response_set.validate_standalone_pa_response_set"}:
+            return None
         if source_module == "msplatform.results.mr_reference" and ".".join(parts[:4]) in {
                 "msplatform.components.multi_reflection_tof.candidate_contract",
                 "msplatform.components.multi_reflection_tof.candidate_voltage"}:
@@ -232,8 +241,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             # corridor recovery still consumes the mixed binding reader.
             temporary_backend_edges = {
                 "assembly_field_export": {
-                    "msplatform.backends.simion.collision_overlay",
-                    "msplatform.backends.simion.scalar_pa_payload",
                     "msplatform.backends.simion.scalar_sample_binding",
                 },
                 "corridor_field": {

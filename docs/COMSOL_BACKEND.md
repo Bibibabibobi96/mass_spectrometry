@@ -168,7 +168,7 @@ The grid declares the Assembly frame, origin and pitches in mm, dimensions,
 sampling block size, and the stored study/solution/dataset tags. It must lie
 inside the saved model's explicit numerical domain; it does not alter component
 geometry or select a mesh automatically. The installed exporter owns PA
-serialization through `backends.simion.scalar_pa_payload`, reusing the existing
+serialization through `adapters.simion.scalar_pa_payload`, reusing the existing
 `PaHeader` format authority. It no longer requires a historical run's writer.
 MATLAB writes owner-private x-fastest little-endian double payloads; Python
 validates both lengths, finite values and binary masks before writing headers.

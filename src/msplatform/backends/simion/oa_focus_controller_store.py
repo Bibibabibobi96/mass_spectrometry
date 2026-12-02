@@ -118,7 +118,7 @@ def _worker(context, request):
                 directory=root, run_directory=run, limits=p['limits'], records=records,
                 marker='ACCELERATOR_COMPONENT_FOCUS_PA_VERIFY=PASS')
             report['native_count'] += 1
-            from msplatform.backends.simion.standalone_pa_response_set import ResponseExport, write_standalone_pa_response_set
+            from msplatform.adapters.simion.standalone_pa_response_set import ResponseExport, write_standalone_pa_response_set
             exports = [ResponseExport(i, f'orthogonal_accelerator_focus.pa{i}',
                                       f'orthogonal_accelerator_focus.response{i}.pa') for i in range(1,count+1)]
             write_standalone_pa_response_set(root, exporter, exports,

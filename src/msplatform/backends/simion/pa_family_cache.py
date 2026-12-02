@@ -40,7 +40,7 @@ from msplatform.execution.immutable_pa_parity import (
     MANIFEST_FILENAME as PARITY_MANIFEST_NAME,
 )
 from msplatform.execution.process_observation import run_observed_process
-from msplatform.backends.simion.standalone_pa_response_set import (
+from msplatform.adapters.simion.standalone_pa_response_set import (
     ResponseExport, _normalize_exports, write_standalone_pa_response_set,
 )
 
@@ -57,7 +57,7 @@ RECOVERY_DIRECTORY = "recovery"
 TRANSACTION_ROLE = "simion_pa_family_cache_transaction"
 VERIFICATION_EVIDENCE_ROLE = "simion_pa_family_verification"
 TRANSACTION_STATES = {"building", "prepared", "published", "retired"}
-from .pa_identity import (
+from msplatform.adapters.simion.pa_identity import (
     CACHE_KEY_FIELDS as CACHE_KEY_FIELDS, WORKING_FIELD_CACHE_KEY_FIELDS as WORKING_FIELD_CACHE_KEY_FIELDS,
     NON_RF_WORKING_FIELD_CACHE_KEY_FIELDS as NON_RF_WORKING_FIELD_CACHE_KEY_FIELDS,
     PAFamilyCacheError, _canonical_identity, canonical_pa_family_cache_key,

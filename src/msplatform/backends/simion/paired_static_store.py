@@ -9,7 +9,7 @@ import shutil
 import sys
 
 from msplatform.analysis.paired_static_samples import validate_samples
-from msplatform.backends.simion.pa_identity import canonical_pa_family_cache_key
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.backends.simion.paired_static_identity import paired_static_pa_identity
 from msplatform.backends.simion.paired_static_projection import render_simion_sample_task
 from msplatform.execution.context import ExecutionContext

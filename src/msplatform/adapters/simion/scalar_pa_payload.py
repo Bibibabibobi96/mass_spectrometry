@@ -7,7 +7,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
+from msplatform.adapters.simion.collision_pa import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
 from msplatform.adapters.simion.standalone_pa_composition import HEADER, PA_CHUNK_NODES, PaHeader
 
 

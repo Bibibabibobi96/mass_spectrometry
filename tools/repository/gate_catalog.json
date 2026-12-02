@@ -1923,6 +1923,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/adapters/simion/(?:pa_identity|scalar_pa_payload|collision_pa)\\.py$", "reason": "simion_pa_codecs_changed"}],
+            "modules": [
+              "tests/contracts/test_scalar_pa_payload.py",
+              "tests/contracts/test_assembly_scalar_owner_fill.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
             "modules": [
               "tests/contracts/test_geometry_execution.py",
@@ -3006,7 +3015,7 @@
           "reason": "installed_source_serialization_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/simion/(?:pa_family_cache|standalone_pa_response_set)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
+          "regex": "^src/msplatform/(?:backends/simion/pa_family_cache|adapters/simion/(?:standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
           "reason": "installed_simion_cache_closure_changed"
         },
         {
@@ -3098,7 +3107,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:backends/simion/(?:pa_family_cache|standalone_pa_response_set)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
+                "regex": "^src/msplatform/(?:backends/simion/pa_family_cache|adapters/simion/(?:standalone_pa_response_set|standalone_pa_family_cli)|execution/(?:cache_generation|immutable_pa_parity|capacity_ledger|artifact_cache_contract)|io/file_identity)\\.py$",
                 "reason": "installed_simion_cache_closure_changed"
               }
             ],
@@ -4233,6 +4242,10 @@
           "reason": "mr_reference_evidence_changed"
         },
         {
+          "regex": "^src/msplatform/(?:assembly/models/mr_static_field|adapters/comsol/static_field_source|adapters/simion/(?:refine_numerics|collision_pa))\\.py$",
+          "reason": "mr_static_field_current_owners_changed"
+        },
+        {
           "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
           "reason": "mr_bunch_screening_runner_changed"
         },
@@ -4840,7 +4853,9 @@
           {
             "matches": [
               {"exact": "src/msplatform/assembly/models/mr_static_field.py", "reason": "mr_static_field_policy_changed"},
-              {"exact": "src/msplatform/adapters/simion/refine_numerics.py", "reason": "simion_refine_numerics_changed"}
+              {"exact": "src/msplatform/adapters/simion/refine_numerics.py", "reason": "simion_refine_numerics_changed"},
+              {"exact": "src/msplatform/adapters/comsol/static_field_source.py", "reason": "comsol_static_field_source_changed"},
+              {"exact": "src/msplatform/adapters/simion/collision_pa.py", "reason": "simion_collision_pa_header_changed"}
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",

@@ -47,7 +47,7 @@ from msplatform.execution.resources.workspace_paths import resolve_platform_arti
 from msplatform.backends.simion.pa_family_cache import (validate_pa_family_cache_generation, load_pa_family_cache_transaction,
     validate_store_pa_family_cache, read_store_pa_family_transaction_by_key)
 from msplatform.storage import ArtifactStore
-from msplatform.backends.simion.standalone_pa_response_set import validate_standalone_pa_response_set
+from msplatform.adapters.simion.standalone_pa_response_set import validate_standalone_pa_response_set
 p=Path(sys.argv[1]); receipt=sys.argv[2]; raw_name=sys.argv[3]
 ids=tuple(int(value) for value in sys.argv[4].split(','))
 transaction_record=None

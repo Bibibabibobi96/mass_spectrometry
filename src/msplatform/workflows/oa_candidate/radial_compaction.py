@@ -111,7 +111,7 @@ PA_PLAN_SOURCE_IDS = tuple(sorted({
 } | {
     "src/msplatform/adapters/simion/resources/refine_single_pa.lua",
     "src/msplatform/adapters/simion/resources/export_standalone_pa.lua",
-    "src/msplatform/backends/simion/standalone_pa_response_set.py",
+    "src/msplatform/adapters/simion/standalone_pa_response_set.py",
 }))
 
 

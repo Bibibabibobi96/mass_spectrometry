@@ -60,7 +60,7 @@ class ScalarOwnerFillTests(unittest.TestCase):
         originals = [self.inputs['scalar_support_original_' + str(i)] for i in range(6)]
         self.assertEqual([Path(row['path']).name for row in originals],
                          ['scalar_fill.py', 'scalar_interiors.py', 'shape_query.py', 'rigid_transform.py',
-                          'standalone_pa_composition.py', 'collision_overlay.py'])
+                          'standalone_pa_composition.py', 'collision_pa.py'])
         for i, original in enumerate(originals):
             frozen = self.inputs['scalar_support_frozen_' + str(i)]
             self.assertEqual((original['sha256'], original['bytes']), (frozen['sha256'], frozen['bytes']))

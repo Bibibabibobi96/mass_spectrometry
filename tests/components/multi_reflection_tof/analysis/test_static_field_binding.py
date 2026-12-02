@@ -2210,12 +2210,12 @@ from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
 class NoWorkpoint(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.endswith(".downstream_fixed_grid_workpoint"):
+        if fullname.endswith((".downstream_fixed_grid_workpoint", ".fixed_grid_workpoint")):
             raise AssertionError("response metadata imported the workpoint controller")
 sys.meta_path.insert(0, NoWorkpoint())
 from msplatform.backends.comsol import static_field_binding as binding
-from msplatform.backends.comsol import candidate_authority as authority
-from msplatform.backends.comsol import corridor_field as provider
+from msplatform.results import mr_reference as authority
+from msplatform.adapters.comsol import corridor_field as provider
 fixture = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
 original_open = Path.open
 def metadata_only(path, *args, **kwargs):
@@ -2239,7 +2239,7 @@ with patch.object(Path, "open", metadata_only):
                 assert "scientific field family" in str(error)
             else:
                 raise AssertionError("changed scalar numerics was accepted")
-assert not any(name.endswith(".downstream_fixed_grid_workpoint") for name in sys.modules)
+assert not any(name.endswith((".downstream_fixed_grid_workpoint", ".fixed_grid_workpoint")) for name in sys.modules)
 print("METADATA_WITHOUT_WORKPOINT_PASS")
 '''
             for mode in ("native", "scalar"):
@@ -2272,8 +2272,8 @@ print("METADATA_WITHOUT_WORKPOINT_PASS")
 
     def resolve(self, author, samples):
         with patch("msplatform.backends.comsol.static_field_binding.load_binding", side_effect=lambda path, **kw: copy.deepcopy(samples[str(path)])), \
-                patch("msplatform.backends.comsol.static_field_binding.scalar_binding_problem",
-                      side_effect=lambda component, *args: component["fixture_family"]):
+                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                      side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             return _resolve_voltage_responses(author, Path("combined.json"))
 
     def test_actual_s_voltages_derive_weights_and_target_authority(self):
@@ -2520,8 +2520,8 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
             with patch("msplatform.results.mr_reference.derive_candidate_authority", return_value=(
                     binding["authority"], {})), \
                     patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=provider_source), \
-                    patch("msplatform.backends.comsol.static_field_binding.scalar_binding_problem",
-                          side_effect=lambda component, *args: component["fixture_family"]):
+                    patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                          side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
                 validate_response_candidate(candidate, {"source_binding_path": "source.json"})
 
         check(binding, source)
@@ -2567,8 +2567,8 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         with patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=source), \
                 patch("msplatform.adapters.comsol.corridor_field.compile_request",
                       side_effect=AssertionError("Must not prepare a new field solve")), \
-                patch("msplatform.backends.comsol.static_field_binding.scalar_binding_problem",
-                      side_effect=lambda component, *args: component["fixture_family"]):
+                patch("msplatform.adapters.comsol.static_field_source.scalar_binding_problem",
+                      side_effect=lambda component, *args, **kwargs: component["fixture_family"]):
             validate_response_candidate(binding, request)
             for changes in (dict(role="wrong"), dict(schema_version=2),
                             dict(candidate_voltages_v=dict(s1=0, s2=0, p1=0)),

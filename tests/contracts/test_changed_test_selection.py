@@ -2148,6 +2148,22 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             self.assertIsNotNone(selection)
             self.assertCountEqual(selection["Modules"], expected + shared)
 
+    def test_static_field_and_pa_codecs_select_real_readers_and_source_freezers(self) -> None:
+        cases = [
+            dict(stage="simion_backend", paths=["src/msplatform/adapters/simion/standalone_pa_response_set.py"]),
+            dict(stage="machine_contracts", paths=["src/msplatform/adapters/simion/scalar_pa_payload.py"]),
+            dict(stage="multi_reflection_tof_static", paths=["src/msplatform/adapters/comsol/static_field_source.py"]),
+        ]
+        required = [
+            {"tests/simion/test_standalone_pa_response_set.py"},
+            {"tests/contracts/test_scalar_pa_payload.py", "tests/contracts/test_installed_scientific_core.py"},
+            {MR + "/analysis/test_static_field_binding.py", MR + "/analysis/test_native_static_field_provider_runner.py"},
+        ]
+        for expected, selection in zip(required, self.selections(REPO_ROOT, cases), strict=True):
+            self.assertIsNotNone(selection)
+            self.assertTrue(expected <= set(selection["Modules"]))
+            self.assertEqual(len(selection["Modules"]), len(set(selection["Modules"])))
+
     def test_support_file_matches_exact_path(self) -> None:
         script = (
             ". " + powershell_literal(REPO_ROOT / "tools/repository/gate_catalog_support.ps1") + "; "

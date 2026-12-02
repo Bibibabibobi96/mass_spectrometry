@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from msplatform.backends.simion import native_static_field_provider as p
 from msplatform.backends.simion import collision_overlay as collision
+from msplatform.adapters.simion import collision_pa
 from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.backends.simion.native_system_geometry import build_static_c0_gem
 from msplatform.backends.comsol.static_field_binding import _record, load_binding
@@ -177,7 +178,7 @@ try {
         request["collision_overlay_update"]["pitch_mm"] = [1, 1, 1]
         plan = p.compile_request(request)
         self.assertEqual(plan["analyzer_collision_patch_build"]["pa_bytes"], 32+8*3*5*5)
-        self.assertEqual(collision.collision_pa_header(detector).dx_mm, 1)
+        self.assertEqual(collision_pa.collision_pa_header(detector).dx_mm, 1)
         with self.assertRaisesRegex(ValueError, "mode -2"):
             read_pa_header(detector)
 
@@ -236,7 +237,7 @@ try {
         patch_plan = plan["analyzer_collision_patch_build"]
         directory = run / "simion/analyzer_collision_patch"
         pa = directory / "analyzer_collision_patch.pa"
-        header = PaHeader(-2, 1, 100000, *patch_plan["dimensions"], collision.COLLISION_NOTREFINABLE_FLAG | 1, *patch_plan["pitch_mm"])
+        header = PaHeader(-2, 1, 100000, *patch_plan["dimensions"], collision_pa.COLLISION_NOTREFINABLE_FLAG | 1, *patch_plan["pitch_mm"])
         pa.write_bytes(header.pack()+b"\0"*(header.node_count*8))
         Path(str(pa)+"-surf").write_bytes(b"fractional")
         path = run / "results/field_binding.json"
@@ -265,7 +266,7 @@ try {
                 value["refine_performed"] = True
                 p.write_json(target, value)
             elif mutation in ("header", "refinable"):
-                flag = collision.COLLISION_NOTREFINABLE_FLAG if mutation == "header" else 1
+                flag = collision_pa.COLLISION_NOTREFINABLE_FLAG if mutation == "header" else 1
                 changed = PaHeader(-2, 1, 100000, *patch_plan["dimensions"], flag, *patch_plan["pitch_mm"])
                 target.write_bytes(changed.pack()+before[56:])
             else:
@@ -277,8 +278,8 @@ try {
                 if mutation in ("header", "refinable"):
                     # Metadata parsing consumes the sealed plan, not the PA.
                     b.load_binding(path)
-                    actual = collision.collision_pa_header(pa)
-                    self.assertTrue(actual.raw_mirror & 7 != 1 or not actual.raw_mirror & collision.COLLISION_NOTREFINABLE_FLAG)
+                    actual = collision_pa.collision_pa_header(pa)
+                    self.assertTrue(actual.raw_mirror & 7 != 1 or not actual.raw_mirror & collision_pa.COLLISION_NOTREFINABLE_FLAG)
                     with self.assertRaisesRegex(ValueError, "collision overlay PA grid/symmetry differs"):
                         b.verify_joint_asset_records(b.load_binding(path))
                 else:

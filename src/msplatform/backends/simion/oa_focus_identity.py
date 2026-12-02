@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
+from msplatform.adapters.simion import standalone_pa_response_set
 from msplatform.io.file_identity import file_sha256
 
 
@@ -47,5 +48,5 @@ def identity(plan: Mapping[str, Any], builder: Path, simion_executable: Path) ->
             "operation": f"one_native_fast_adjust_family_solutions_0_through_{electrode_count}",
             "response_bank": "new_pa_object_standalone_responses_1_through_electrode_count",
         },
-        "builder_identity": {"response_set_contract_sha256": file_sha256(Path(__file__).resolve().parent / "standalone_pa_response_set.py"), "path": "src/msplatform/adapters/simion/resources/build_component_focus_pa.lua", "sha256": file_sha256(builder)},
+        "builder_identity": {"response_set_contract_sha256": file_sha256(Path(standalone_pa_response_set.__file__).resolve()), "path": "src/msplatform/adapters/simion/resources/build_component_focus_pa.lua", "sha256": file_sha256(builder)},
     }

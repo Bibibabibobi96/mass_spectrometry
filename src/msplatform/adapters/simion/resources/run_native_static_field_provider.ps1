@@ -67,7 +67,7 @@ try{
             else{foreach($file in Get-ChildItem -LiteralPath $path -File -Recurse){$sourceGuards.Add([IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}}
         }else{$sourceGuards.Add([IO.File]::Open((Resolve-Path -LiteralPath $path).Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read))}
     }
-    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'backends/simion/native_static_field_provider.py');geometry_emitter=(Join-Path $packageRoot 'backends/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'backends/simion/mr_geometry.py');candidate_authority=(Join-Path $packageRoot 'results/mr_reference.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/candidate_voltage.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');binding_loader=(Join-Path $packageRoot 'backends/comsol/static_field_binding.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
+    $copies=[ordered]@{request=$RequestPath;launcher=$PSCommandPath;compiler=(Join-Path $packageRoot 'backends/simion/native_static_field_provider.py');geometry_emitter=(Join-Path $packageRoot 'backends/simion/native_system_geometry.py');analyzer_shapes=(Join-Path $packageRoot 'backends/simion/mr_geometry.py');candidate_authority=(Join-Path $packageRoot 'results/mr_reference.py');candidate_voltage=(Join-Path $packageRoot 'components/multi_reflection_tof/candidate_voltage.py');sealed_records=(Join-Path $packageRoot 'io/manifest_records.py');mr_static_field_policy=(Join-Path $packageRoot 'assembly/models/mr_static_field.py');refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py');comsol_static_field_source=(Join-Path $packageRoot 'adapters/comsol/static_field_source.py');binding_loader=(Join-Path $packageRoot 'backends/comsol/static_field_binding.py');scalar_adapter=(Join-Path $packageRoot 'adapters/simion/resources/scalar_field_adapter.lua');builder=(Join-Path $PSScriptRoot 'build_dirichlet_patch_basis.lua');executor=(Join-Path $executionResources 'resource_process_support.ps1')}
     foreach($key in $plan.inputs.Keys){$copies[$key]=$plan.inputs[$key]}
     if($plan.ContainsKey('collision_build')){
         $copies.geometry_resolver=Join-Path $packageRoot 'components/multi_reflection_tof/resolved_geometry.py'
@@ -83,6 +83,7 @@ try{
     $copies.crop_adapter=Join-Path $PSScriptRoot 'crop_native_static_field.lua'
     foreach($name in @('two_zone_candidate','rectangular_accelerator','bare_three_zone_component')){$copies["oa_backend_$name"]=Join-Path $packageRoot ("backends/simion/$name.py")}
     $copies.collision_overlay=Join-Path $packageRoot 'backends/simion/collision_overlay.py'
+    $copies.collision_pa=Join-Path $packageRoot 'adapters/simion/collision_pa.py'
     if($isComposition){$copies.composer=Join-Path $packageRoot 'adapters/simion/standalone_pa_composition.py'}
     $frozen=[ordered]@{}
     foreach($key in $copies.Keys){

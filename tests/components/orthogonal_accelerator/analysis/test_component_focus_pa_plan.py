@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.backends.simion.pa_family_cache import canonical_pa_family_cache_key
-from msplatform.backends.simion import standalone_pa_response_set
+from msplatform.adapters.simion import standalone_pa_response_set
 from msplatform.backends.simion.oa_focus_plan import derive
 from msplatform.backends.simion.oa_focus_identity import expected_files, identity
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import load_geometry_profile

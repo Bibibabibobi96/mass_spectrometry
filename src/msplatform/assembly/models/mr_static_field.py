@@ -136,3 +136,39 @@ def native_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
                                          solver_numerics=w["native_solver_numerics"])
                                     for w, original in zip(binding.get("refinement_windows", []), layout[1:], strict=True)],
                 solver_numerics=binding["native_solver_numerics"], collision_instances=collisions)
+
+
+def scalar_binding_problem_from_admitted_sources(
+    binding: Mapping[str, Any], materialization: Mapping[str, Any],
+    plan: Mapping[str, Any], solver: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Project the exact stationary family after source/solver admission.
+
+    This checks the existing complete voltage, mesh and grid identities; no
+    records, native fields or source files are read here.
+    """
+    from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
+
+    if plan["candidate_authority"] != binding["authority"]:
+        raise CandidateContractError("compiled field voltages differ from bound actual authority")
+    if solver["active_mesh_tag"] != plan["active_mesh_tag"]:
+        raise CandidateContractError("actual solver mesh differs from the sealed source mesh")
+    if any(binding["grid"][key] != plan["export_grid"][key] for key in ("origin_mm", "pitch_mm", "dimensions")):
+        raise CandidateContractError("candidate field grid differs from its source family")
+    expected = binding["authority"]["analyzer_electrode_voltages_v"]
+    requested = [*materialization["stripe_biases_v"], *materialization["prism_voltages_v"]]
+    for value, ids in zip(requested, PS_GROUPS.values()):
+        if any(not math.isclose(float(expected[i - 1]), float(value), rel_tol=0, abs_tol=1e-9) for i in ids):
+            raise CandidateContractError("static candidate field voltages differ from materialization")
+    if [float(v) for v in materialization["analyzer_electrode_voltages_v"]] != [float(v) for v in expected]:
+        raise CandidateContractError("static full field voltage authority differs from materialization")
+    authority = copy.deepcopy(binding["authority"])
+    for ids in PS_GROUPS.values():
+        for electrode in ids:
+            authority["analyzer_electrode_voltages_v"][electrode - 1] = None
+    return dict(mode="comsol_static_scalar_v", fixed_authority=authority,
+                geometry_sha256=binding["records"]["geometry_authority"]["sha256"],
+                source_mesh_record=plan["source_mph_record"], source_dataset=plan["source_dataset"],
+                export_grid={k: v for k, v in plan["export_grid"].items() if k != "block_points"},
+                solver_numerics=solver, assembly_manifest=binding["assembly_manifest"],
+                collision_manifest=binding["collision_manifest"])

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
-from msplatform.backends.simion.scalar_pa_payload import finalize_scalar_pair
+from msplatform.adapters.simion.scalar_pa_payload import finalize_scalar_pair
 from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
@@ -873,10 +873,11 @@ def _postprocess_scalar(session: Any, *, outputs: list[Path], output_dir: Path, 
 
 def _freeze_pa_encoder_sources(session: Any) -> list[dict[str, Any]]:
     """Bind actual executed encoder and its existing header authorities."""
-    from msplatform.backends.simion import scalar_pa_payload, collision_overlay
+    from msplatform.adapters.simion import collision_pa
+    from msplatform.adapters.simion import scalar_pa_payload
     from msplatform.adapters.simion import standalone_pa_composition
     records=[]
-    for index,module in enumerate((scalar_pa_payload,standalone_pa_composition,collision_overlay)):
+    for index,module in enumerate((scalar_pa_payload,standalone_pa_composition,collision_pa)):
         src=Path(module.__file__).resolve(strict=True)
         if src.suffix!='.py' or not src.is_file():
             raise ValueError('scalar PA encoder source is unavailable: '+module.__name__)
@@ -915,9 +916,9 @@ def _freeze_support_sources(session: Any) -> list[dict[str, Any]]:
     from msplatform.adapters.simion import scalar_fill
     from msplatform.components import shape_query
     from msplatform.contracts import rigid_transform
-    from msplatform.backends.simion import collision_overlay
+    from msplatform.adapters.simion import collision_pa
     from msplatform.adapters.simion import standalone_pa_composition
-    modules = (scalar_fill, scalar_interiors, shape_query, rigid_transform, standalone_pa_composition, collision_overlay)
+    modules = (scalar_fill, scalar_interiors, shape_query, rigid_transform, standalone_pa_composition, collision_pa)
     records = []
     for index, module in enumerate(modules):
         name = module.__name__
@@ -940,7 +941,7 @@ def _freeze_support_sources(session: Any) -> list[dict[str, Any]]:
 
 def _validate_scalar_pa(path: Path, grid: Mapping[str, Any]) -> None:
     """Verify an actual ordinary non-refinable planar PA against the selected grid."""
-    from msplatform.backends.simion.collision_overlay import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
+    from msplatform.adapters.simion.collision_pa import COLLISION_NOTREFINABLE_FLAG, collision_pa_header
     header = collision_pa_header(path)
     if (header.mode != -2 or header.symmetry != 1 or header.raw_mirror != COLLISION_NOTREFINABLE_FLAG
             or (header.nx, header.ny, header.nz) != tuple(grid['dimensions'])

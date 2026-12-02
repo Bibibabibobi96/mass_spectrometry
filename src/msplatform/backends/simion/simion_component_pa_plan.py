@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.backends.simion.pa_identity import canonical_pa_family_cache_key
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.backends.simion.tof_geometry import (
     derive_simion_instances,
     resolve_physical_geometry,
@@ -119,7 +119,7 @@ def compile_component_pa_plan(
         if role == "reflectron":
             source_ids.append("src/msplatform/adapters/simion/resources/refine_single_pa.lua")
         if cacheable:
-            source_ids += ["src/msplatform/adapters/simion/resources/export_standalone_pa.lua", "src/msplatform/backends/simion/standalone_pa_response_set.py"]
+            source_ids += ["src/msplatform/adapters/simion/resources/export_standalone_pa.lua", "src/msplatform/adapters/simion/standalone_pa_response_set.py"]
         identity = {
             "geometry": {"role": role, "physical_geometry": geometry},
             "gem": {"path": gem, "sha256": file_sha256(repo / gem)},

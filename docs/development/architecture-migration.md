@@ -167,6 +167,12 @@ MR 完整候选电压计算由 `components.multi_reflection_tof.candidate_voltag
 
 三个 SIMION Refine 策略身份/参数函数移至 `adapters.simion.refine_numerics`，原函数 AST 等价。现有静态 binding 仍负责读取封存合同，计划与原生启动统一注入该技术规则。真实 native field provider 冻结该精确源码；原技术策略符号从 COMSOL 混合入口移除。首轮小验收 6 PASS、1 ERROR 来自夹具误用仅许白名单的资源查找器，改用该已打包 launcher 的实际读取后 7 项通过（1.133 s）。原 Candidate chain 的 stopping 预检 1 项（0.986 s）、发行探针共享名称检查（0.127 s）均通过。兼容保留已封存数值身份；商业求解和双发行仍待验。
 
+静态场封存的 COMSOL Study、网格、求解及普通/参数化/已保存输入解码移至 `adapters.comsol.static_field_source`。对原文件记录的认证由原 `_record` 作为明确 callback 提供，保全每次加载的 cache、retired ancestry 与大 MPH 的既有大小检查。通过准入的数据由 `assembly.models.mr_static_field.scalar_binding_problem_from_admitted_sources` 作原离散/物理族判定。真实 MR 工作点、原 binding reader 和两个 native 冻结来源同时更新。保留混合 reader 的递归 operator/response/overlay 与封存 lineage，继续拆分其余角色。
+
+SIMION `pa_identity`、`scalar_pa_payload`、`standalone_pa_response_set` 和 `standalone_pa_family_cli` 四个原 backend 路径退出；PA 碰撞头与 NOTREFINABLE 码归 `adapters.simion.collision_pa`，placement 判据留原科学调用。两份主体逐字保持、其余技术函数 AST 保持。真实 PowerShell 模块调用、COMSOL scalar 源记录、MR 固定现场及现行释放工作台用新路径。安装探针检测当前技术源和旧模块缺席。
+
+COMSOL 来源及响应、纯族投影和 per-load 记录范围最终 29 项通过。首次 source 测试 22 通过、2 项因旧候选/走廊嵌入导入未通过，更正后原 24 项通过（1.187 s），补充纯数学和来源 5 项也有通过证据。PA 定向 37 项（6.883 s）、实际冻结 package 无源码 fallback 和头校验 5 项（39.269 s）通过。门禁模块与发行探针名称 2 项通过（1.915 s）。隔离 AST 首次发现现行 OA-focus MR 历史回执的三条具名访问，登记该真实只读边后原检查通过（13.047 s）。本单元没有商业求解或双发行安装。
+
 ### D2 SIMION 原生阶段调用与资源物化
 
 HS1 Lua 适配、RF 完成判定、运行包物化、GEM 几何执行和场 worker 均在 `adapters.simion` 唯一入口。原五个 backend 模块删除，三个实现体逐字保持，另外两个只变更真实导入路径。IP 准备、RF 正式批完成、记录重分析、两份 PowerShell launcher 和真实 Python 子进程跟随同一入口。场/几何仍调用原有编译数据、审计和计划校验，混合编译职责尚待收敛。

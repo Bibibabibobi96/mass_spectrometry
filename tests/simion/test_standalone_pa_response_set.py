@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution import cache_generation
-from msplatform.backends.simion.standalone_pa_response_set import (
+from msplatform.adapters.simion.standalone_pa_response_set import (
     POLICY_ID,
     ResponseExport,
     StandalonePaResponseSetError,
@@ -80,7 +80,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         def persist(path: Path) -> None:
             path.write_bytes(path.read_bytes() + b'-persisted')
 
-        with patch('msplatform.backends.simion.standalone_pa_response_set._flush_writable_source', side_effect=persist):
+        with patch('msplatform.adapters.simion.standalone_pa_response_set._flush_writable_source', side_effect=persist):
             self._write_receipt()
         receipt = json.loads((self.root / self.receipt_name).read_text())
         for response in receipt['responses']:
@@ -110,7 +110,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
             self.assertEqual(pa_hash.call_count, 2)
             print('PA_SELECTOR_READS baseline=2 bytes=26')
         with (patch('msplatform.execution.cache_generation.file_sha256', wraps=file_sha256) as pa_hash,
-              patch('msplatform.backends.simion.standalone_pa_response_set.file_sha256', wraps=file_sha256) as receipt_hash):
+              patch('msplatform.adapters.simion.standalone_pa_response_set.file_sha256', wraps=file_sha256) as receipt_hash):
             selected = select_standalone_pa_records(self.root, manifest, self.receipt_name,
                                                     verify_payload=False)
             self.assertEqual(selected, baseline)
@@ -156,7 +156,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         self._write_receipt()
         manifest = self.root / 'cache_manifest.json'
         manifest.write_text(json.dumps(self._manifest()), encoding='utf-8', newline='\n')
-        command = [sys.executable, '-B', '-m', 'msplatform.backends.simion.standalone_pa_family_cli',
+        command = [sys.executable, '-B', '-m', 'msplatform.adapters.simion.standalone_pa_family_cli',
                    '--directory', str(self.root), '--prefix', 'field', '--response-ids', '36,37',
                    '--manifest', str(manifest), '--output', str(self.root / 'selection.json')]
         def run(metadata: bool) -> subprocess.CompletedProcess:
@@ -198,7 +198,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
             source = next(row for row in manifest["files"] if row["name"] == "field.pa36")
             source[field] = value
             with (self.subTest(field=field),
-                  patch("msplatform.backends.simion.standalone_pa_response_set._file_record",
+                  patch("msplatform.adapters.simion.standalone_pa_response_set._file_record",
                         side_effect=AssertionError("metadata check must not read PA")),
                   self.assertRaisesRegex(StandalonePaResponseSetError, "retained native response source identity differs")):
                 validate_standalone_pa_response_set(self.root, manifest, self.receipt_name,
@@ -274,7 +274,7 @@ class StandalonePaResponseSetTests(unittest.TestCase):
         self._write_receipt()
         manifest = self._manifest()
         with patch(
-            "msplatform.backends.simion.standalone_pa_response_set._file_record",
+            "msplatform.adapters.simion.standalone_pa_response_set._file_record",
             side_effect=AssertionError("sealed inventory must not be rehashed"),
         ):
             selected = validate_standalone_pa_response_set(

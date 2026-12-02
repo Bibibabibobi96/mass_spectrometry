@@ -14,10 +14,11 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
+from msplatform.adapters.simion import standalone_pa_response_set
 from msplatform.io.file_identity import file_sha256
 from msplatform.adapters.simion.resources import native_resource_path
-from msplatform.backends.simion.pa_identity import canonical_pa_family_cache_key
-from msplatform.backends.simion.standalone_pa_response_set import (
+from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
+from msplatform.adapters.simion.standalone_pa_response_set import (
     ResponseExport,
     select_standalone_pa_records,
     validate_standalone_pa_response_set,
@@ -149,7 +150,7 @@ def derive_response_bank_identity(
             "geometry_generator_sha256": file_sha256(simion_root / "native_corridor_geometry.py").upper(),
             "legacy_private_worker_sha256": file_sha256(native_resource_path("run_native_corridor_qualification.ps1")).upper(),
             "standalone_exporter_sha256": file_sha256(native_resource_path('export_standalone_pa.lua')).upper(),
-            "response_set_contract_sha256": file_sha256(simion_root / "standalone_pa_response_set.py").upper(),
+            "response_set_contract_sha256": file_sha256(Path(standalone_pa_response_set.__file__).resolve()).upper(),
         },
     }
     # Touch these explicitly so malformed frozen plans cannot silently become

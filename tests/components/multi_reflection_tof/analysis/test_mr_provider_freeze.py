@@ -22,6 +22,7 @@ from msplatform.components.multi_reflection_tof.assembly_interface import resolv
 from msplatform.components.orthogonal_accelerator.assembly_interface import resolve_assembly_interface as oa_interface
 from msplatform.backends.simion.oa_focus_plan import derive
 from msplatform.backends.simion import collision_overlay
+from msplatform.adapters.simion import collision_pa
 from msplatform.backends.comsol.static_field_binding import verify_joint_asset_records
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.backends.simion.native_system_geometry import resolve_accelerator_iob_origin, resolve_oa_mr_direct_pose
@@ -29,6 +30,10 @@ root = pathlib.Path(sys.argv[1]).resolve()
 collision_path = root / 'src/msplatform/backends/simion/collision_overlay.py'
 assert pathlib.Path(collision_overlay.__file__).resolve() == collision_path.resolve()
 assert pathlib.Path(collision_overlay.__spec__.origin).resolve() == collision_path.resolve()
+header_path = root / 'src/msplatform/adapters/simion/collision_pa.py'
+assert pathlib.Path(collision_pa.__file__).resolve() == header_path.resolve()
+assert pathlib.Path(collision_pa.__spec__.origin).resolve() == header_path.resolve()
+assert not hasattr(collision_overlay, 'collision_pa_header')
 # Synthetic marker reaches the real selected-overlay verifier, without asserting field validity.
 try:
     verify_joint_asset_records({'sources': {}, 'records': {}, 'instances': [], 'refinement_windows': [], 'collision_overlay': {}})
@@ -113,6 +118,19 @@ class MrProviderFreezeTests(unittest.TestCase):
             positive = invoke('run')
             self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
             self.assertIn('MR_FROZEN_CONSUMER_PASS', json.loads(positive.stdout)['module_stdout'])
+            header_relative = 'src/msplatform/adapters/simion/collision_pa.py'
+            header = snapshot / header_relative
+            self.assertEqual(header.read_bytes(), (ROOT / header_relative).read_bytes())
+            header_original = header.read_bytes()
+            header.unlink()
+            omitted_header = dict(package)
+            omitted_header['files'] = [row for row in files if row['relative_path'] != header_relative]
+            config.write_text(json.dumps({'package': omitted_header, 'snapshot': str(snapshot), 'fixture': str(fixture), 'profile': PROFILE_ID}), encoding='utf-8')
+            no_header_backfill = invoke('run')
+            self.assertNotEqual(no_header_backfill.returncode, 0, no_header_backfill.stdout + no_header_backfill.stderr)
+            self.assertIn('collision_pa', no_header_backfill.stderr)
+            header.write_bytes(header_original)
+            config.write_text(json.dumps({'package': package, 'snapshot': str(snapshot), 'fixture': str(fixture), 'profile': PROFILE_ID}), encoding='utf-8')
             original = provider.read_bytes()
             provider.unlink()
             missing = invoke('run')
