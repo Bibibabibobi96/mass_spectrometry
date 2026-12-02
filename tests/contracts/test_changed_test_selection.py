@@ -2444,7 +2444,7 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
     def test_owner_plan_includes_canonical_source_test_roots_and_prefix_matches(self) -> None:
         cases = {
             "solidworks": {
-                "src/msplatform/exporters/solidworks/installation.py",
+                "src/msplatform/adapters/solidworks/installation.py",
                 "tests/solidworks/test_installation.py",
             },
             "orthogonal_accelerator": {

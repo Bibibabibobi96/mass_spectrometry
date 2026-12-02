@@ -12,9 +12,7 @@ PROVIDER_DEPENDENCIES = MappingProxyType({
     "dual_cone_tandem_quadrupole": ("rf_multipole",),
     "ion_processor": ("rf_multipole",),
     "multi_reflection_tof": ("orthogonal_accelerator", "ion_processor"),
-    # OA owns the acceleration model; RF's existing grounded-shield validator
-    # supplies the same physical zero-potential constraint, not another RF body.
-    "single_reflection_oa_tof": ("orthogonal_accelerator", "rf_multipole", "single_reflection_tof"),
+
 })
 
 

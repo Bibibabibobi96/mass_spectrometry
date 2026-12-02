@@ -26,8 +26,10 @@ def _prepared_source(helper, root, context, retention, store):
     from msplatform import assembly, components, examples
     from msplatform.backends.comsol.geometry_execution import resolve_geometry_request
 
-    example = examples.load_example('rf_oatof_functional_v1')
+    example = examples.load_example('rf_split_oatof_native_small_v1')
     recipe = copy.deepcopy(example.recipe)
+    recipe["schema_version"] = 1
+    recipe.pop("containments", None)
     recipe['instances'] = recipe['instances'][:1]
     recipe['connections'] = []
     instrument = assembly.assemble(recipe, {'multipole': components.resolve_component(example.component_requests['multipole'])})

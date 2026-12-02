@@ -7,7 +7,7 @@ from msplatform.components.geometry_members import assembly_geometry_members
 REPO=Path(__file__).resolve().parents[3]
 
 def make_assembly(names=('first','second'), reverse=False):
-    example=json.loads((REPO/'src/msplatform/examples/rf_oatof_functional_v1.json').read_text(encoding='utf-8'))
+    example=json.loads((REPO/'src/msplatform/examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf-8'))
     first=copy.deepcopy(example['component_requests']['multipole']);second=copy.deepcopy(first)
     second['design']['drive']['rf_amplitude_V_zero_to_peak_per_group']=100.0
     second['design']['geometry_mm']['rod_radius_ratio']=0.45

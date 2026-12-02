@@ -13,7 +13,7 @@ from msplatform.recipes.native import _sequence
 from msplatform.physics import CONSTANTS
 
 ROOT = Path(__file__).resolve().parents[2]
-STUDY = ROOT / 'src/msplatform/examples/rf_oatof_functional_v1.json'
+STUDY = ROOT / 'src/msplatform/examples/rf_split_oatof_native_small_v1.json'
 
 
 class NativeRecipeTests(unittest.TestCase):
@@ -96,7 +96,7 @@ observation_times_us = [1.0, 2.0, 3.0]
             self.assertEqual(loaded.source_bytes, recipe.read_bytes())
             self.assertEqual(base64.b64decode(result['study']['snapshot']['bytes_base64']), source)
             self.assertEqual(result['study']['document'], json.loads(source))
-            self.assertEqual(result['assembly']['name'], 'rf_multipole__single_reflection_oa_tof')
+            self.assertEqual(result['assembly']['name'], 'rf_multipole__orthogonal_accelerator__single_reflection_tof')
             self.assertEqual(result['assembly']['composition_plan']['role'], 'integration_composition_plan_do_not_edit')
             self.assertEqual(set(result['resource_snapshots']), {'instrument_clock_authority_v1.json', 'instrument_epoch_v1.json'})
             (root / 'study.json').write_text('{}', encoding='utf-8')

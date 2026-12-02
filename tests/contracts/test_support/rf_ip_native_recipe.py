@@ -17,7 +17,7 @@ def write_rf_ip_recipe_fixture(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     fixture=IpCompilerTests();fixture.setUp()
     model=JointIpModelTests();model.setUp()
-    example=json.loads((ROOT/'src/msplatform/examples/rf_oatof_functional_v1.json').read_bytes())
+    example=json.loads((ROOT/'src/msplatform/examples/rf_split_oatof_native_small_v1.json').read_bytes())
     template=json.loads((ROOT/'src/msplatform/examples/oa_split_tof_native_small_v1.json').read_bytes())
     components={'multipole':copy.deepcopy(example['component_requests']['multipole']),
         'ion_processor':dict(provider_id='ion_processor',design=copy.deepcopy(fixture.assembly.components_source['ion_processor']))}

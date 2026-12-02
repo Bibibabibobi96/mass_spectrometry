@@ -78,7 +78,7 @@ class CanonicalIpNeutralTests(unittest.TestCase):
         self.assertEqual(len(compiled.frontend_geometry['physical_samples']),17)
     def test_connected_rf_ip_public_neutral_compile(self):
         from importlib.resources import files
-        example=json.loads(files('msplatform').joinpath('examples/rf_oatof_functional_v1.json').read_text(encoding='utf8'))
+        example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         rf=resolve_component(example['component_requests']['multipole'])
         recipe=copy.deepcopy(self.assembly.composition_plan['recipe'])
         recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(

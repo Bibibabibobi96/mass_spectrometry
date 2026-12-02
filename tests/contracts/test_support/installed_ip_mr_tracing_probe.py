@@ -39,7 +39,7 @@ def run(fixture):
     request=dict(bath_domain=box((0,-10,-10),(211,10,10)),outer_domain=box((-10000,-10000,-10000),(10000,10000,10000)),
         environment_record=file_record(env),environment_instance_id='ion_processor',
         vendor_record=file_record(Path(fixture['vendor_path'])),numerics=dict(seed=40,hs1_steps_per_mfp=20))
-    packet=particle_release.sample_release(examples.load_example('rf_oatof_functional_v1').release).to_dict()
+    packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
     propagation=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='hs1',space_charge='none'),
         end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
     numerics=dict(maximum_step_us=.001,trajectory_quality=17,rf_steps_per_period=80,grouped=0)

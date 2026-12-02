@@ -296,7 +296,10 @@ class TracingExecutionPlanTests(unittest.TestCase):
 
     def setUp(self):
         from tests.contracts.test_support.split_rf_fixture import split_case
-        self.case=example_api.load_example('rf_oatof_functional_v1')
+        document=example_api.load_example('rf_split_oatof_native_small_v1').to_dict()
+        document['release']['release_spec']['particle_count']=100
+        document['release']['particle_ids']=[1000003+17*index for index in range(100)]
+        self.case=example_api.StudyDefinition(document)
         self.packet=particle_release_api.sample_release(self.case.release).to_dict()
         _, self.split_recipe, self.compiled, self.model=split_case(
             dict(self.packet['clock'],phase_reference_instrument_time_us=0.),

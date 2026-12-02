@@ -11,7 +11,7 @@ from msplatform.backends.comsol import geometry_execution as subject
 
 
 def real_assembly():
-    case = examples.load_example('rf_oatof_functional_v1')
+    case = examples.load_example('rf_split_oatof_native_small_v1')
     parts = {key: components.resolve_component(value) for key, value in case.component_requests.items()}
     return assembly.assemble(case.recipe, parts)
 

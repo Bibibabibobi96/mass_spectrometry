@@ -64,18 +64,18 @@ def deployment_action(session):
         retention_preserve_paths=[], manifest_extra_fields={})
 
 
-def compile_historical(assembly, numerics):
-    from msplatform.backends.simion.compiler import compile_geometry as compile_historical_geometry
-    return compile_historical_geometry(dict(composition_plan=assembly.composition_plan,
+def compile_current(assembly, numerics):
+    from msplatform.backends.simion.compiler import compile_geometry as compile_current_geometry
+    return compile_current_geometry(dict(composition_plan=assembly.composition_plan,
         components_resolved=assembly.components_resolved), numerics=numerics)
 
 
 def compile_example():
-    # Archived composite models retain a pure historical compiler.
-    case = example_api.load_example("rf_oatof_functional_v1")
+    # New authors use independent RF, OA and downstream TOF.
+    case = example_api.load_example("rf_split_oatof_native_small_v1")
     components = {name: component_api.resolve_component(request) for name, request in case.component_requests.items()}
     assembly = assembly_api.assemble(case.recipe, components)
-    compiled = compile_historical(assembly, case.geometry_numerics)
+    compiled = compile_current(assembly, case.geometry_numerics)
     return case, components, assembly, compiled
 
 
@@ -291,7 +291,7 @@ class PlatformApiTests(unittest.TestCase):
     def test_simion_view_dispatches_same_model_preparation_and_explicit_gui_graph(self):
         from types import SimpleNamespace
         from msplatform.applications.simion_model_execution import execute_simion_open_model
-        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive
+        from msplatform.backends.simion.model import compile_prepared_model
         from msplatform.backends.simion.model_view_preparation import prepare_view
         from msplatform.results.artifacts import OpenedArtifact
         from msplatform.io.manifest_records import file_record, verify_record
@@ -299,9 +299,8 @@ class PlatformApiTests(unittest.TestCase):
         case, _, _, compiled = compile_example()
         components = {name: compiled.components_resolved[name]
                       for name in compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]}
-        drive = project_resolved_drive(compiled, components, pulse=case.drive["pulse"],
-            clock=dict(clock_epoch_id="view-transport-fixture", authority_sha256="A" * 64,
-                       phase_reference_instrument_time_us=0.))
+        drive = dict(groups=case.drive["groups"], pulse=case.drive["pulse"],
+            clock=dict(clock_epoch_id="view-transport-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
         model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -527,41 +526,40 @@ class PlatformApiTests(unittest.TestCase):
 
     def test_example_field_numerics_expand_one_geometry_grid_without_mutation(self):
         from msplatform.backends.simion.field_execution import plan_fields_execution
-        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive
+        from msplatform.backends.simion.model import compile_prepared_model
 
         case, _, _, compiled = compile_example()
         before = case.to_dict()
         numerics = case.field_numerics
-        self.assertNotIn("frontend_domains", before["numerics"]["fields"])
+        self.assertEqual(numerics, before["numerics"]["fields"])
         self.assertEqual(numerics["rf_reference_voltage_v"], 139.81792)
         self.assertEqual(numerics["downstream_convergence_v"], dict(flight_tube=1e-5, reflectron=1e-5, detector=1e-5))
-        for name, domain in numerics["frontend_domains"].items():
-            grid = {key: value for key, value in domain.items() if key != "refine_convergence_v"}
-            self.assertEqual(grid, case.geometry_numerics["frontend_domains"][name])
+        self.assertEqual(set(numerics['frontend_domains']), set(case.geometry_numerics['frontend_domains']))
+        self.assertTrue(all(set(domain) == {'refine_convergence_v'} for domain in numerics['frontend_domains'].values()))
         selected = compiled.frontend_geometry["composition_plan"]["scope"]["instance_ids"]
         components = {name: compiled.components_resolved[name] for name in selected}
-        drive = project_resolved_drive(compiled, components, pulse=case.drive["pulse"],
-            clock=dict(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64,
-                       phase_reference_instrument_time_us=0.))
+        drive = dict(groups=case.drive["groups"], pulse=case.drive["pulse"],
+            clock=dict(clock_epoch_id="explicit-software-fixture", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.))
         model = compile_prepared_model(compiled, components, drive=drive, physics=case.physics)
         with patch("subprocess.Popen", side_effect=AssertionError("example planning must not execute tools")):
             plan = plan_fields_execution(model, numerics=numerics)
         self.assertEqual(len(plan["expected_operation_ids"]), 8)
-        numerics["frontend_domains"]["parent"]["cell_mm_xyz"]["x"] *= 2
+        numerics["frontend_domains"]["parent"]["refine_convergence_v"]["carrier_off"] *= 2
         self.assertEqual(case.to_dict(), before)
-        self.assertEqual(case.field_numerics["frontend_domains"]["parent"]["cell_mm_xyz"]["x"],
-                         case.geometry_numerics["frontend_domains"]["parent"]["cell_mm_xyz"]["x"])
+        self.assertEqual(case.field_numerics, before['numerics']['fields'])
         invalid = copy.deepcopy(before)
-        invalid["numerics"]["fields"]["frontend_refine_convergence_v"]["undeclared"] = {}
-        with self.assertRaisesRegex(ContractError, "exact geometry domains"):
-            example_api.StudyDefinition(invalid).field_numerics
+        invalid["numerics"]["fields"]["frontend_domains"]["undeclared"] = {}
+        with self.assertRaises(ValueError):
+            plan_fields_execution(model, numerics=example_api.StudyDefinition(invalid).field_numerics)
 
     def test_versioned_release_keeps_real_physics_and_authors_new_sparse_birth_ids(self):
         import csv
         import hashlib
 
-        case = example_api.load_example("rf_oatof_functional_v1")
+        case = example_api.load_example("rf_split_oatof_native_small_v1")
         request = case.release
+        request["release_spec"]["particle_count"] = 100
+        request["particle_ids"] = [1000003 + 17 * index for index in range(100)]
         before = copy.deepcopy(request)
         with patch("subprocess.Popen", side_effect=AssertionError("source sampling must not launch tools")):
             release = particle_release_api.sample_release(request)
@@ -583,7 +581,7 @@ class PlatformApiTests(unittest.TestCase):
         for old, new in zip(expected, actual, strict=True):
             self.assertEqual({key: float(value) for key, value in old.items()}, new)
         request["particle_ids"][0] = 99
-        self.assertEqual(case.release, before)
+        self.assertEqual(case.release["release_spec"]["particle_count"], 3)
         self.assertEqual(release.rows[0]["particle_id"], before["particle_ids"][0])
 
     def test_prepare_model_binds_geometry_clock_and_original_owner_without_solving(self):
@@ -886,11 +884,11 @@ class PlatformApiTests(unittest.TestCase):
         altered["release"] = {"deliberately_invalid_for_sampling": True}
         independent = example_api.StudyDefinition(altered)
         parts = {name: component_api.resolve_component(request) for name, request in independent.component_requests.items()}
-        self.assertEqual(compile_historical(assembly_api.assemble(independent.recipe, parts),
+        self.assertEqual(compile_current(assembly_api.assemble(independent.recipe, parts),
                          independent.geometry_numerics), compiled)
-        self.assertEqual(set(components), {"multipole", "oatof"})
-        self.assertEqual(len(components["oatof"].assembly_interface["component_electrodes"]), 42)
-        self.assertEqual(assembly.composition_plan["schema_version"], 5)
+        self.assertEqual(set(components), {"multipole", "oa", "tof"})
+        self.assertEqual(len(components["tof"].assembly_interface["component_electrodes"]), 18)
+        self.assertEqual(assembly.composition_plan["schema_version"], 6)
         self.assertTrue(all(compiled.frontend_gems.values()))
         self.assertEqual(len(compiled.downstream_specs), 3)
         self.assertEqual(set(compiled.provider_content_identities), set(components))
@@ -902,7 +900,7 @@ class PlatformApiTests(unittest.TestCase):
         requests = case.component_requests
         requests["multipole"]["design"]["geometry_mm"]["rod_radius_ratio"] = .55
         changed = {name: component_api.resolve_component(request) for name, request in requests.items()}
-        result = compile_historical(assembly_api.assemble(case.recipe, changed), case.geometry_numerics)
+        result = compile_current(assembly_api.assemble(case.recipe, changed), case.geometry_numerics)
         self.assertEqual(changed["multipole"].assembly_interface, components["multipole"].assembly_interface)
         self.assertEqual(assembly_api.assemble(case.recipe, changed).composition_plan, assembly.composition_plan)
         self.assertNotEqual(result.frontend_gems, original.frontend_gems)
@@ -917,11 +915,11 @@ class PlatformApiTests(unittest.TestCase):
         components["multipole"].resolved_design["geometry_mm"].clear()
         components["multipole"].assembly_interface["ports"].clear()
         assembly.composition_plan["components"].clear()
-        assembly.components_resolved["oatof"].clear()
-        assembly.components_source["oatof"].clear()
+        assembly.components_resolved["tof"].clear()
+        assembly.components_source["tof"].clear()
         assembly.components.clear()
         self.assertEqual((case, components, assembly), before)
-        rebuilt = compile_historical(assembly, case.geometry_numerics)
+        rebuilt = compile_current(assembly, case.geometry_numerics)
         self.assertEqual(rebuilt, compiled)
         design = components["multipole"].resolved_design
         interface = components["multipole"].assembly_interface
@@ -937,8 +935,7 @@ class PlatformApiTests(unittest.TestCase):
         case, components, assembly, _ = compile_example()
         for name, component in components.items():
             interface = component.assembly_interface
-            port = next(iter(interface["ports"].values()))
-            port["center_mm"][0] += .1
+            interface["local_frame_id"] += ".tampered"
             with self.subTest(instance=name), self.assertRaisesRegex(ContractError, "interface differs"):
                 _from_provider(component.provider_id, component.resolved_design, interface,
                                source_design=component.source_design)
@@ -953,20 +950,20 @@ class PlatformApiTests(unittest.TestCase):
             _from_provider("rf_multipole", stale, components["multipole"].assembly_interface,
                            source_design=components["multipole"].source_design)
         for version in (99, True):
-            invalid = components["oatof"].resolved_design
+            invalid = components["tof"].resolved_design
             invalid["schema_version"] = version
-            with self.subTest(version=version), self.assertRaisesRegex(ContractError, "TOF resolved design version"):
-                _from_provider("single_reflection_oa_tof", invalid, components["oatof"].assembly_interface,
-                               source_design=components["oatof"].source_design)
+            with self.subTest(version=version), self.assertRaisesRegex(ContractError, "design or interface differs"):
+                _from_provider("single_reflection_tof", invalid, components["tof"].assembly_interface,
+                               source_design=components["tof"].source_design)
         with self.assertRaisesRegex(ContractError, "provider design, interface and source must be mappings"):
-            _from_provider("single_reflection_oa_tof", components["oatof"].resolved_design,
-                           components["oatof"].assembly_interface, source_design=None)
-        stale_tof = components["oatof"].resolved_design
-        stale_tof["validation_target"]["mass_amu"] += 1
-        with self.assertRaisesRegex(ContractError, "resolved design or interface differs from its explicit source"):
-            _from_provider("single_reflection_oa_tof", stale_tof,
-                           components["oatof"].assembly_interface,
-                           source_design=components["oatof"].source_design)
+            _from_provider("single_reflection_tof", components["tof"].resolved_design,
+                           components["tof"].assembly_interface, source_design=None)
+        stale_tof = components["tof"].resolved_design
+        stale_tof["geometry_mm"]["detector_radius"] += 1
+        with self.assertRaisesRegex(ContractError, "design or interface differs from its source"):
+            _from_provider("single_reflection_tof", stale_tof,
+                           components["tof"].assembly_interface,
+                           source_design=components["tof"].source_design)
         plan = assembly.composition_plan
         plan["scope"]["instance_ids"].reverse()
         with self.assertRaisesRegex(ContractError, "layout differs"):

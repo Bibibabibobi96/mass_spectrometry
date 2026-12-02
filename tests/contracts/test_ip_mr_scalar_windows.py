@@ -67,7 +67,7 @@ class ScalarWindowTests(unittest.TestCase):
         from pathlib import Path
         model_fixture.RfIpMrModelTests.setUpClass()
         fixture=json.loads((model_fixture.ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        example=json.loads(files('msplatform').joinpath('examples/rf_oatof_functional_v1.json').read_text(encoding='utf8'))
+        example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         parts={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
         rf=resolve_component(example['component_requests']['multipole']);parts['multipole']=rf
         recipe=copy.deepcopy(fixture['recipe'])

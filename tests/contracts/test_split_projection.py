@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from msplatform import components, examples
+from msplatform import components
 from msplatform.components.single_reflection_oa_tof.split_projection import (
     project_split_component_requests, validate_split_study_physical_author,
 )
@@ -12,8 +12,8 @@ from msplatform.components.single_reflection_oa_tof.split_projection import (
 
 class SplitProjectionTests(unittest.TestCase):
     def resolved(self):
-        study = examples.load_example("rf_oatof_functional_v1")
-        return components.resolve_component(study.component_requests["oatof"]).resolved_design
+        from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof_resolved
+        return load_legacy_oatof_resolved()
 
     def test_exact_existing_two_component_authors_without_input_mutation(self):
         resolved = self.resolved()

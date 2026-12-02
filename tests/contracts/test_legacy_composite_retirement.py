@@ -8,9 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform import assembly, components, examples
+from msplatform import components, examples
 from msplatform.backends import simion
-from msplatform.backends.simion.compiler import compile_geometry as historical_compile
+from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_geometry
 from msplatform.contracts.machine_contracts import ContractError
 
 
@@ -36,11 +36,12 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
     def test_public_execution_rejects_before_owner_and_pure_history_is_readable(self):
         # Import before stubbing model validation so module-level bindings stay real.
         import msplatform.backends.simion.field_execution  # noqa: F401
-        case = examples.load_example('rf_oatof_functional_v1')
-        parts = {name: components.resolve_component(request) for name, request in case.component_requests.items()}
-        design = assembly.assemble(case.recipe, parts)
-        old = historical_compile(dict(composition_plan=design.composition_plan, components_resolved=design.components_resolved),
-                                 numerics=case.geometry_numerics)
+        import msplatform.backends.simion.tracing_execution  # noqa: F401
+        _, _, old = load_legacy_geometry()
+        with self.assertRaisesRegex(ValueError, 'unknown example'):
+            examples.load_example('rf_oatof_functional_v1')
+        with self.assertRaisesRegex(ContractError, 'unsupported component provider'):
+            components.resolve_component(dict(provider_id='single_reflection_oa_tof', design={}))
         self.assertTrue(old.frontend_geometry['composition_plan']['scope']['instance_ids'])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -57,8 +58,9 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                  patch('msplatform.backends.simion.field_closure.load_field_model', return_value=SimpleNamespace(model=SimpleNamespace(document=document))), \
                  patch('msplatform.backends.simion.artifacts.CompiledPreparedModel', return_value=object()), \
                  patch('msplatform.backends.simion.model.require_prepared_model', return_value=document):
-                with self.assertRaisesRegex(ContractError, 'historical read-only'):
-                    simion.compile_geometry(design, numerics=case.geometry_numerics)
+                with self.assertRaisesRegex(ValueError, 'historical read-only'):
+                    from msplatform.backends.simion.compiler import compile_geometry
+                    compile_geometry(dict(composition_plan=old.frontend_geometry["composition_plan"], components_resolved=old.components_resolved), numerics={})
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
                     simion.build_geometry(old, context=context)
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
@@ -68,6 +70,20 @@ class LegacyCompositeRetirementTests(unittest.TestCase):
                 with self.assertRaisesRegex(ContractError, 'historical read-only'):
                     simion.trace_particles({}, {}, propagation={}, observations={}, numerics={}, context=context)
                 owner.assert_not_called()
+
+    def test_old_prepared_model_is_readable_but_has_no_producer(self):
+        from msplatform.backends.simion.model import compile_prepared_model, project_resolved_drive, require_prepared_model
+        from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
+        frozen = load_legacy_prepared_model()
+        original = require_prepared_model(frozen)
+        _, _, geometry = load_legacy_geometry()
+        with self.assertRaisesRegex(ValueError, 'production is retired'):
+            compile_prepared_model(geometry, geometry.components_resolved,
+                                   drive=original['drive'], physics=original['physics'])
+        with self.assertRaisesRegex(ValueError, 'production is retired'):
+            project_resolved_drive(geometry, geometry.components_resolved,
+                                   clock=original['drive']['clock'], pulse=original['drive']['pulse'])
+        self.assertEqual(require_prepared_model(frozen), original)
 
     def test_legacy_mass_producers_are_absent(self):
         import importlib.util

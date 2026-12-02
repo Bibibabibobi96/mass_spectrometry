@@ -47,11 +47,12 @@ class SelectedIpProviderTests(unittest.TestCase):
         self.assertNotEqual(other.resolved_design, resolve_component(self.request).resolved_design)
 
     def test_real_assembly_revalidates_members_and_interface(self):
-        example = json.loads((ROOT / "src/msplatform/examples/rf_oatof_functional_v1.json").read_text(encoding="utf-8"))
+        example = json.loads((ROOT / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
         rf = resolve_component(example["component_requests"]["multipole"])
         ip = resolve_component(self.request)
         recipe = copy.deepcopy(example["recipe"])
         recipe["instances"] = [recipe["instances"][0], recipe["instances"][1]]
+        recipe["containments"] = []
         rf_instance, ip_instance = recipe["instances"]
         exit_z = rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2]
         rf_instance["transform"]["translation_mm"] = [-exit_z, 0, 0]

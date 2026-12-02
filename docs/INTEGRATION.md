@@ -1742,8 +1742,9 @@ voltage authority, optional RF groups and one explicit clock to all local assets
 Its native validation, common fields and tracing acceptance remain open.
 The user selected the simplest existing supported complete upstream instance,
 without adding historical shells, endcaps or plates. The selected bare octupole
-request is the versioned `rf_oatof_functional_v1` multipole already consumed by
-the public RF–IP path, including its existing rod segmentation. This is not
+request originally came from the versioned `rf_oatof_functional_v1` multipole.
+The current public RF–IP fixture uses the same multipole author in
+`rf_split_oatof_native_small_v1`, including its existing rod segmentation. This is not
 a reconstruction of the old octupole with its solid entrance disk and plates.
 Fresh port resolution gives the RF exit at local z=79.6 mm, not the historical
 82.1 mm proxy. The complete RF instance has rotation

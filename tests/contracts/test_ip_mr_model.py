@@ -89,7 +89,7 @@ class RfIpMrModelTests(unittest.TestCase):
         from msplatform.backends.simion.model import scientific_multipole_drive
         IpMrModelTests.setUpClass()
         fixture=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_text(encoding='utf8'))
-        example=json.loads(files('msplatform').joinpath('examples/rf_oatof_functional_v1.json').read_text(encoding='utf8'))
+        example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'))
         components={name:resolve_component(value) for name,value in fixture['component_requests'].items()}
         rf=resolve_component(example['component_requests']['multipole']);components['multipole']=rf
         recipe=copy.deepcopy(fixture['recipe'])

@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ProviderSchemaVersionTests(unittest.TestCase):
     def test_existing_providers_refuse_boolean_resolved_version(self):
-        case = load_example('rf_oatof_functional_v1')
+        case = load_example('rf_split_oatof_native_small_v1')
         parts = {name: resolve_component(request) for name, request in case.component_requests.items()}
         _, _, contract = _plans()
         authority = geometry_authority(contract)
         common = {'accelerator_requirements': authority['accelerator_requirements'],
                   'geometry_profile': authority['geometry_profile']}
         profile = authority['geometry_profile_id']
-        parts['oa'] = resolve_component({'provider_id': 'orthogonal_accelerator',
+        parts['trial_oa'] = resolve_component({'provider_id': 'orthogonal_accelerator',
             'design': {'requirements': common['accelerator_requirements'], 'geometry_profile': common['geometry_profile']},
             'geometry_profile_id': profile})
         parts['mr'] = resolve_component({'provider_id': 'multi_reflection_tof',
@@ -30,7 +30,7 @@ class ProviderSchemaVersionTests(unittest.TestCase):
         parts['ip'] = resolve_component({'provider_id': 'ion_processor', 'design': {'baseline': baseline}})
         cone = json.loads((ROOT / 'src/msplatform/components/dual_cone_tandem_quadrupole/config/baseline.json').read_text(encoding='utf-8'))
         parts['cone'] = resolve_component({'provider_id': 'dual_cone_tandem_quadrupole', 'design': cone})
-        self.assertEqual(len(parts), 6)
+        self.assertEqual(len(parts), 7)
         for name, item in parts.items():
             with self.subTest(provider=name):
                 _from_provider(item.provider_id, item.resolved_design, item.assembly_interface, source_design=item.source_design)

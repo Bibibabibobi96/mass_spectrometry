@@ -97,7 +97,7 @@ STEP的实际生成／独立几何校验、历史SolidWorks查看与本次延期
 P4 retains the remaining approved designs and named COMSOL capabilities. P5 tests the same user’s fresh environment and actual new needs; it requires no colleague and cannot absorb unfinished P4 migration or performance targets.
 2026-11-06按V8.1启动唯一P4 Goal，实际起点为本地及`origin/master`共同的`40a13e78`，初始工作区干净，
 公共主机资源账本无活动记录；工作在`task/phase04-platform-rollout`分支推进。W0只读盘点覆盖1852个跟踪源码／配置文件，
-其静态引用与桥候选只用于导航，不作为完整动态消费者或删除证明。当前`rf_oatof_functional_v1`已通过原公共API完成
+其静态引用与桥候选只用于导航，不作为完整动态消费者或删除证明。当时`rf_oatof_functional_v1`经原公共 API 完成
 组件解析、完整装配和SIMION纯几何编译基线，无原生求解；P3及旧CI证据仍只绑定各自源码与环境，不冒充P4后继验收。
 本Goal内依次闭合领域接口、活动消费者、独立器件与具名后端、部署、性能、退役和安装验收，不另开P4子Goal。
 On 2026-11-14 the sole active P4 integration line became

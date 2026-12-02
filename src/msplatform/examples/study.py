@@ -37,17 +37,8 @@ class StudyDefinition:
 
     @property
     def field_numerics(self) -> dict[str, Any]:
-        """Expand field stopping settings over the example's single geometry grid."""
-        settings = copy.deepcopy(self._document["numerics"]["fields"])
-        if "frontend_domains" in settings:
-            return settings
-        convergence = settings.pop("frontend_refine_convergence_v")
-        domains = self.geometry_numerics["frontend_domains"]
-        if set(convergence) != set(domains):
-            raise ContractError("example field convergence must cover its exact geometry domains")
-        for name, domain in domains.items():
-            domain["refine_convergence_v"] = convergence[name]
-        return dict(frontend_domains=domains, **settings)
+        """Read explicit stopping settings without duplicating geometry grids."""
+        return copy.deepcopy(self._document["numerics"]["fields"])
 
     @property
     def cad_export(self) -> dict[str, Any]:

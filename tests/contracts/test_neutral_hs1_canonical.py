@@ -55,7 +55,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             from unittest.mock import patch
             from msplatform import examples, particle_release
             from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-            packet=particle_release.sample_release(examples.load_example('rf_oatof_functional_v1').release).to_dict()
+            packet=particle_release.sample_release(examples.load_example('rf_split_oatof_native_small_v1').release).to_dict()
             for source_row in packet['rows']:
                 source_row['source_component_id']=source_row['target_component_id']='ion_processor'
                 source_row['frame_id']='dual_pressure_ion_processor_local_v1'

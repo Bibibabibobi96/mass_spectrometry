@@ -54,11 +54,6 @@ def _oa() -> ProviderDescriptor:
     return DESCRIPTOR
 
 
-def _tof() -> ProviderDescriptor:
-    from msplatform.components.single_reflection_oa_tof.registration import DESCRIPTOR
-    return DESCRIPTOR
-
-
 def _downstream_tof() -> ProviderDescriptor:
     from msplatform.components.single_reflection_tof.registration import DESCRIPTOR
     return DESCRIPTOR
@@ -83,7 +78,6 @@ def _cone() -> ProviderDescriptor:
 _BUILTINS = MappingProxyType({
     'rf_multipole': ('rf_multipole_ion_optics', _rf),
     'orthogonal_accelerator': ('orthogonal_accelerator', _oa),
-    'single_reflection_oa_tof': ('single_reflection_oa_tof_mass_analyzer', _tof),
     'single_reflection_tof': ('single_reflection_tof', _downstream_tof),
     'ion_processor': ('ion_processor', _ip),
     'multi_reflection_tof': ('multi_reflection_tof', _mr),

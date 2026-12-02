@@ -4,7 +4,7 @@ import tempfile
 import hashlib
 from pathlib import Path
 
-from msplatform import components, examples
+from msplatform import examples
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
     apply_side_opening, resolve_accelerator_geometry, resolve_oa_provider,
 )
@@ -23,8 +23,9 @@ class SplitNativeExampleTests(unittest.TestCase):
         loaded = load_recipe(root / "rf_split_oatof_native_small_v1.toml").to_dict()
         self.assertEqual(validate_recipe(loaded), loaded)
         study = loaded["study"]["document"]
-        original = examples.load_example("rf_oatof_functional_v1")
-        old = components.resolve_component(original.component_requests["oatof"]).resolved_design
+        original = examples.load_example("rf_split_oatof_native_small_v1")
+        from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof_resolved
+        old = load_legacy_oatof_resolved()
         projection = apply_side_opening(resolve_accelerator_geometry(old, variant_id="three_zone_square"),
                                         side_opening=old["mechanical_side_opening"])
         oa = resolve_oa_provider(old, projection=projection, geometry_profile_id=None)

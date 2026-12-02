@@ -407,15 +407,15 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.components.single_reflection_oa_tof import geometry_derivation
     assert pathlib.Path(geometry_derivation.__file__).resolve().is_relative_to(installed_purelib)
     assert callable(geometry_derivation.verify_geometry_derivation)
-    installed_old = installed_examples.load_example('rf_oatof_functional_v1')
-    installed_parts = {name: installed_components.resolve_component(value) for name, value in installed_old.component_requests.items()}
-    installed_old_assembly = installed_assembly.assemble(installed_old.recipe, installed_parts)
+    assert installed_missing_module('msplatform.components.single_reflection_oa_tof.provider')
+    assert installed_missing_module('msplatform.components.single_reflection_oa_tof.registration')
     try:
-        installed_simion.compile_geometry(installed_old_assembly, numerics=installed_old.geometry_numerics)
-    except InstalledContractError as error:
-        assert 'historical read-only' in str(error)
+        installed_examples.load_example('rf_oatof_functional_v1')
+    except ValueError as error:
+        assert 'unknown example' in str(error)
     else:
-        raise AssertionError('legacy composite accepted for new native execution')
+        raise AssertionError('legacy composite author remains registered')
+    assert not pathlib.Path(installed_examples.__file__).with_name('rf_oatof_functional_v1.json').exists()
     assert importlib.util.find_spec('msplatform.backends.simion.mass_spectrum') is None
     for installed_name in ('msplatform.workflows.native_tracing','msplatform.workflows.mass_scan','msplatform.backends.simion.operations'):
         assert pathlib.Path(sys.modules[installed_name].__file__).resolve().is_relative_to(installed_purelib), installed_name
@@ -2218,14 +2218,14 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
      patch.object(pathlib.Path, 'mkdir', side_effect=AssertionError('hidden workspace creation')), \
      patch.object(pathlib.Path, 'write_text', side_effect=AssertionError('hidden file write')):
     import importlib.util
-    study = example_api.load_example('rf_oatof_functional_v1')
+    study = example_api.load_example('rf_split_oatof_native_small_v1')
     release = particle_release_api.sample_release(study.release)
-    assert len(release.rows) == 100 and isinstance(release, particle_release_api.ReleaseRealization)
+    assert len(release.rows) == 3 and isinstance(release, particle_release_api.ReleaseRealization)
+    assert study.release['mother_particle_count'] == 100
     assert importlib.util.find_spec('msplatform.api') is None
     actual_components = {name:component_api.resolve_component(request) for name,request in study.component_requests.items()}
     actual_assembly = assembly_api.assemble(study.recipe, actual_components)
-    # Keep historical study for the independent RF/IP and read-only projections.
-    # New executable geometry comes from the installed split recipe/provider resources.
+    # Read the same independent components through the installed author entry.
     from msplatform.recipes import load_recipe as installed_load_recipe
     split_path = pathlib.Path(example_api.__file__).with_name('rf_split_oatof_native_small_v1.toml')
     split_recipe = installed_load_recipe(split_path).to_dict()
@@ -2262,7 +2262,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     installed_comsol_projection = installed_comsol_geometry.project_assembly_geometry(
         installed_comsol_snapshot, outer_box_mm={'min': [-1000]*3, 'max': [1000]*3})
     assert len(installed_comsol_projection['members']) == 77
-    assert len(installed_comsol_projection['electrode_groups']) == 50
+    assert len(installed_comsol_projection['electrode_groups']) == 51
     assert actual_assembly.composition_plan == installed_comsol_snapshot['composition_plan']
     try:
         installed_comsol_stage.build_geometry(split_assembly,
@@ -2511,7 +2511,8 @@ finally:
     scalar_fill_held.rename(scalar_fill_path)
 assert scalar_fill_path.read_bytes()==scalar_fill_bytes
 
-assert len(actual_components['oatof'].assembly_interface['component_electrodes']) == 42
+assert {name:len(actual_components[name].assembly_interface['component_electrodes'])
+        for name in ('oa','tof')} == {'oa':25,'tof':18}
 assert len(actual_geometry.downstream_specs) == 3 and all(actual_geometry.frontend_gems.values())
 # Explicit inert RF wire fixture exercises the installed parser, not SIMION.
 from msplatform.backends.simion.rf_tracing_collection import collect_rf_tracing_logs
@@ -2786,7 +2787,7 @@ assert all(pair['right_minus_left']['instrument_time_us']==0. and
 assert described['scientific_qualification']=='not_granted' and 'velocity' in described['unavailable_quantities']
 print('INSTALLED_PUBLIC_COMPARISON=PASS')
 import msplatform.examples
-example_path = pathlib.Path(msplatform.examples.__file__).with_name('rf_oatof_functional_v1.json')
+example_path = pathlib.Path(msplatform.examples.__file__).with_name('rf_split_oatof_native_small_v1.json')
 # RF_FINITE_EXTRACTION_INSTALLED_BEGIN
 from msplatform.backends.comsol import rf_finite_extraction as rf_extraction_module
 rf_extraction_fixture=fixture['rf_finite_extraction']
@@ -4304,7 +4305,7 @@ for label, missing_path, action in (
     ('comsol_launcher', comsol_resource_path('run_comsol_r2025b.ps1'), lambda:comsol_resource_path('run_comsol_r2025b.ps1')),
     ('ei_builder', comsol_resource_path('ms_stage1_ei_source.m'), lambda:comsol_resource_path('ms_stage1_ei_source.m')),
     ('wehnelt_builder', comsol_resource_path('build_wehnelt_model.m'), lambda:comsol_resource_path('build_wehnelt_model.m')),
-    ('example', example_path, lambda:example_api.load_example('rf_oatof_functional_v1')),
+    ('example', example_path, lambda:example_api.load_example('rf_split_oatof_native_small_v1')),
     ('gem', gem_template_path('reflectron'), lambda:simion_api.compile_geometry(split_assembly,numerics=split_study['numerics']['geometry'])),
     ('powershell', resource_path('process_owner.ps1'), lambda:resource_path('process_owner.ps1')),
     ('lua', native_resource_path('build_geometry_iob.lua'), lambda:native_resource_path('build_geometry_iob.lua')),
@@ -4339,7 +4340,7 @@ schema_path.rename(hidden_schema)
 try:
     import subprocess
     failed = subprocess.run([sys.executable,'-I','-c',
-        "from msplatform import components as component_api, examples as example_api; component_api.resolve_component(example_api.load_example('rf_oatof_functional_v1').component_requests['multipole'])"],
+        "from msplatform import components as component_api, examples as example_api; component_api.resolve_component(example_api.load_example('rf_split_oatof_native_small_v1').component_requests['multipole'])"],
         cwd=root, capture_output=True, timeout=30)
     failed_output = (failed.stdout+failed.stderr).decode('utf-8', errors='backslashreplace')
     assert failed.returncode != 0 and schema_path.name in failed_output, failed_output

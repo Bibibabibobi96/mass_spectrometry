@@ -63,7 +63,7 @@ def public_case():
     root = Path(str(files('msplatform.examples')))
     contract = root/'instrument_clock_authority_v1.json'
     authority = validate_clock_authority(contract, root)
-    case = example_api.load_example('rf_oatof_functional_v1')
+    case = example_api.load_example('rf_split_oatof_native_small_v1')
     clock = dict(clock_epoch_id=authority['clock_epoch_id'], authority_sha256=authority['authority_sha256'], **case.drive['clock'])
     case, _, geometry, model = split_case(clock, case.drive['pulse'])
     numerics = dict(frontend_domains=case.geometry_numerics['frontend_domains'], rf_reference_voltage_v=10000.,

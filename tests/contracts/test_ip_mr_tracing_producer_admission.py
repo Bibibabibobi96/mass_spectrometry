@@ -39,7 +39,7 @@ def exercise_published_ip_mr_tracing(test, fields, context, tmp, store):
     root=Path(tmp)/'public_tracing_fixture';root.mkdir()
     ref=fields.reference;admit_ip_mr_tracing_fields(ref)
     box=lambda lo,hi:BoxDomain(lo,hi,(True,True,True),(True,True,True))
-    packet=particle_release_api.sample_release(example_api.load_example('rf_oatof_functional_v1').release).to_dict()
+    packet=particle_release_api.sample_release(example_api.load_example('rf_split_oatof_native_small_v1').release).to_dict()
     vendor=root/'vendor.lua';vendor.write_text(HS1_SOURCE_FIXTURE,encoding='utf8')
     environment_source=Path(__file__).resolve().parents[2]/'src/msplatform/components/ion_processor/config/gas_environment.json'
     author=json.loads(environment_source.read_text(encoding='utf8'));author['outer_state']=dict(pressure_pa=4,temperature_k=300,bulk_velocity_m_s=[1,2,3])

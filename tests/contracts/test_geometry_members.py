@@ -10,7 +10,7 @@ from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
 
 
 def real_snapshot():
-    case=example_api.load_example('rf_oatof_functional_v1')
+    case=example_api.load_example('rf_split_oatof_native_small_v1')
     parts={name:component_api.resolve_component(req) for name,req in case.component_requests.items()}
     assembly=assembly_api.assemble(case.recipe,parts)
     return dict(composition_plan=assembly.composition_plan,components_resolved=assembly.components_resolved,
@@ -25,22 +25,22 @@ class GeometryMemberTests(unittest.TestCase):
         rf=[m for m in members if m['instance_id']=='multipole']
         self.assertEqual(len(rf),32)
         self.assertTrue(all(m['representation_role']=='physical_solid' for m in rf))
-        tof=[m for m in members if m['instance_id']=='oatof']
+        tof=[m for m in members if m['instance_id'] in {'oa','tof'}]
         self.assertEqual(len([m for m in tof if m['representation_role']=='ideal_surface']),5)
-        roles={m['member_id']:m for m in tof}
+        roles={(('accelerator/' if m['instance_id']=='oa' else '')+m['member_id']):m for m in tof}
         self.assertIn('flight_tube_shield',roles);self.assertIn('detector',roles)
         self.assertEqual(len(roles['flight_tube_shield']['shape']['parts']),3)
         self.assertEqual({m['member_id'] for m in tof if m['electrode_group_id']=='common_ground'},
-                         {'accelerator/grounded_shield','flight_tube_shield','reflectron_entry_grid','detector'})
-        rings=snapshot['components_resolved']['oatof']['rings']
-        expected=rings['accelerator_count']+rings['stage1_count']+rings['stage2_count']+5
+                         {'flight_tube_shield','reflectron_entry_grid','detector'})
+        rings=snapshot['components_resolved']['tof']['rings']
+        expected=snapshot['components_resolved']['oa']['geometry']['ring_count']+rings['stage1_count']+rings['stage2_count']+5
         self.assertEqual(len([m for m in tof if m['representation_role']=='physical_solid']),expected)
         shield=roles['accelerator/grounded_shield']['shape']
         self.assertEqual(shield['kind'],'union')
         self.assertEqual(len(shield['parts'][0]['tools']),2)
-        mechanical=snapshot['components_resolved']['oatof']['mechanical_side_opening']
+        mechanical=snapshot['components_resolved']['oa']['geometry']
         opening=shield['parts'][0]['tools'][1]
-        self.assertEqual(opening['size_mm'][1:],[mechanical['width_mm'],mechanical['height_mm']])
+        self.assertEqual(opening['size_mm'][1:],[mechanical['numerical_port_width_mm'],mechanical['numerical_port_height_mm']])
         self.assertFalse(any('marker' in m['member_id'] or 'vacuum' in m['member_id'] for m in members))
 
     def test_existing_renderer_byte_goldens_survive_unique_physical_projection(self):
@@ -72,8 +72,8 @@ class GeometryMemberTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'component sources'):
             assembly_geometry_members(missing)
         changed=copy.deepcopy(snapshot)
-        changed['components_resolved']['oatof']['geometry_mm']['detector_radius'] += 5
-        with self.assertRaisesRegex(ContractError,'resolved design or interface differs from its explicit source'):
+        changed['components_resolved']['tof']['geometry_mm']['detector_radius'] += 5
+        with self.assertRaisesRegex(ContractError,'design or interface differs from its source'):
             assembly_geometry_members(changed)
 
     def test_rf_source_radius_cannot_reuse_stale_resolved_rods(self):
@@ -109,7 +109,7 @@ class GeometryMemberTests(unittest.TestCase):
         members=assembly_geometry_members(snapshot)
         self.assertEqual({m['instance_id'] for m in members},{'multipole'})
         self.assertEqual(len(members),32)
-        snapshot['components_resolved'].pop('oatof')
+        snapshot['components_resolved'].pop('tof')
         with self.assertRaises(ValueError): assembly_geometry_members(snapshot)
 
     def test_nonsymmetric_landmark_has_one_proper_pose(self):
@@ -118,7 +118,7 @@ class GeometryMemberTests(unittest.TestCase):
         point=transform.transform_position(FramedPosition("local",(2,3,5))).coordinates_mm
         self.assertEqual(tuple(point),(22.,-21.,44.))
         snapshot=real_snapshot();members=assembly_geometry_members(snapshot)
-        self.assertEqual({m['instance_id'] for m in members},{'multipole','oatof'})
+        self.assertEqual({m['instance_id'] for m in members},{'multipole','oa','tof'})
         self.assertNotEqual(members[0]['transform'],members[-1]['transform'])
 
 

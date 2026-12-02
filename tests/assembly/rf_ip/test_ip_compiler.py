@@ -19,10 +19,12 @@ class IpCompilerTests(unittest.TestCase):
     def setUp(self):
         baseline = json.loads((ROOT / "src/msplatform/components/ion_processor/config/baseline.json").read_text(encoding="utf-8"))
         baseline["physical_design_selection"] = {"native_grid_mm": .1, "native_aux_segments": 60}
-        example = json.loads((ROOT / "src/msplatform/examples/rf_oatof_functional_v1.json").read_text(encoding="utf-8"))
+        example = json.loads((ROOT / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
         rf = resolve_component(example["component_requests"]["multipole"])
         ip = resolve_component(dict(provider_id="ion_processor", design=dict(baseline=baseline)))
         recipe = copy.deepcopy(example["recipe"])
+        recipe["instances"] = recipe["instances"][:2]
+        recipe["containments"] = []
         rf_row, ip_row = recipe["instances"]
         rf_row["transform"]["translation_mm"] = [-rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2], 0, 0]
         ip_row.update(instance_id="ion_processor", project_id="ion_processor")
@@ -64,7 +66,7 @@ class IpCompilerTests(unittest.TestCase):
                     compile_ip_assembly_geometry(self.assembly, numerics=args)
 
     def test_rotated_bare_rods_fit_where_circular_envelope_overrejects(self):
-        example = json.loads((ROOT / "src/msplatform/examples/rf_oatof_functional_v1.json").read_text(encoding="utf-8"))
+        example = json.loads((ROOT / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
         request = example["component_requests"]["multipole"]
         request["design"]["coordinate"]["orientation_rad"] = math.pi / 8
         design = resolve_component(request).resolved_design

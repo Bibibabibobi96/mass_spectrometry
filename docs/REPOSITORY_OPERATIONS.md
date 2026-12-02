@@ -253,7 +253,7 @@ freezing, execution uses only the run-local snapshot.
 
 ### 独立导出 STEP：普通安装后的最短完整例子
 
-本例使用已验证的`rf_oatof_functional_v1`完整RF＋三区OA／单反射装配，输出mm单位的
+本例从`rf_split_oatof_native_small_v1`独立解析 RF、多极杆下游的三区 OA 和单反射 TOF，输出 mm 单位的
 `physical_solids` STEP；理想零厚栅／数值面按导出报告明确排除，不凭一个代表实体替代整套装配。
 这是一条headless CAD出口，不采样、不求场、不Fly，也不启动SolidWorks、COMSOL或SIMION。
 它仍使用Python／CadQuery／OCCT和公共PowerShell运行owner；不是没有进程或没有文件副作用。
@@ -289,7 +289,7 @@ from msplatform.storage import ArtifactStore
 
 workspace = (Path.cwd() / "my_study").resolve()
 workspace.mkdir(parents=True, exist_ok=True)
-study = examples.load_example("rf_oatof_functional_v1")
+study = examples.load_example("rf_split_oatof_native_small_v1")
 parts = {name: components.resolve_component(request)
          for name, request in study.component_requests.items()}
 assembly = assembly_api.assemble(study.recipe, parts)

@@ -182,16 +182,12 @@ class SplitTofSimionTests(unittest.TestCase):
             self.assertEqual(request["payload"]["model"]["drive"]["groups"], authored_drive["groups"])
             self.assertEqual(request["action"].keywords["seed_record"]["bytes"], SEED["bytes"])
             from msplatform.assembly.handoff import HandoffClock, HandoffMother, HandoffResult
-            from msplatform.backends.simion.model import project_resolved_drive
             from msplatform.contracts.clock import ClockIdentity
             from msplatform.contracts.machine_contracts import ContractError
             clock = ClockIdentity("fixture", "0" * 64)
             empty_handoff = HandoffResult((), (), (), HandoffMother({}, ()), HandoffClock(clock, clock), "time_snapshot")
-            old_geometry = load_legacy_geometry()[2]
-            old_clock = {"clock_epoch_id": "fixture", "authority_sha256": "0" * 64, "phase_reference_instrument_time_us": 0.}
-            old_drive = project_resolved_drive(old_geometry, original["components_resolved"], clock=old_clock,
-                                               pulse={"mode": "timed", "time_us": 1., "width_us": 2.})
-            old_model = compile_prepared_model(old_geometry, original["components_resolved"], drive=old_drive, physics=PHYSICS)
+            from tests.contracts.test_support.legacy_plan5_model import load_legacy_prepared_model
+            old_model = load_legacy_prepared_model()
             for label, actual_model in (("split", triple_model), ("legacy", old_model)):
                 model_path = root / (label + "-model.json")
                 model_path.write_text(json.dumps(actual_model.document), encoding="utf-8")

@@ -35,8 +35,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
         self.assertIn("retain continuous", tracing["disposition"])
         theory = items["src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"]
         self.assertIn("repository authority", theory["disposition"])
-        composite = items["src/msplatform/components/single_reflection_oa_tof/provider.py"]
-        self.assertIn("D2/D3", composite["disposition"])
+        self.assertNotIn("src/msplatform/components/single_reflection_oa_tof/provider.py", items)
 
     def test_relative_package_import_and_production_test_script_are_consumers(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

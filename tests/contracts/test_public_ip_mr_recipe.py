@@ -79,7 +79,7 @@ class PublicIpMrRecipeTests(unittest.TestCase):
             self.assertEqual(observed,list(ids))
             assembly,compiled,model=fixture._fixture_geometry()
             template=json.loads((ROOT/'src/msplatform/examples/oa_split_tof_native_small_v1.json').read_bytes())
-            rf=json.loads((ROOT/'src/msplatform/examples/rf_oatof_functional_v1.json').read_bytes())
+            rf=json.loads((ROOT/'src/msplatform/examples/rf_split_oatof_native_small_v1.json').read_bytes())
             author=json.loads((ROOT/'tests/contracts/test_support/ip_mr_current_requests.json').read_bytes())
             components=copy.deepcopy(author['component_requests']);components['multipole']=rf['component_requests']['multipole']
             domains={'ip':fixture._domain([[-.1,190.6],[-3.6,3.6],[-3.6,3.6]],[.1]*3),

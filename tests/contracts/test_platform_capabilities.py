@@ -102,7 +102,7 @@ class WehneltBuildCapabilitiesTests(unittest.TestCase):
 
 class ComsolGeometryCapabilitiesTests(unittest.TestCase):
     def setUp(self):
-        study = example_api.load_example("rf_oatof_functional_v1")
+        study = example_api.load_example("rf_split_oatof_native_small_v1")
         components = {name: component_api.resolve_component(request)
                       for name, request in study.component_requests.items()}
         self.assembly = assembly_api.assemble(study.recipe, components)
@@ -128,7 +128,7 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
         self.assertEqual(result["contract_status"], "accepted", result)
         self.assertEqual(result["validator"], "msplatform.backends.comsol.geometry_execution.resolve_geometry_request")
         self.assertEqual(len(resolved["projection"]["members"]), 77)
-        self.assertEqual(len(resolved["projection"]["electrode_groups"]), 50)
+        self.assertEqual(len(resolved["projection"]["electrode_groups"]), 51)
         self.assertEqual(result["native_qualification"], "not_granted")
         self.assertIn("native_save_and_fresh_reopen", result["execution_prerequisites"])
         self.assertEqual(before, self.assembly.composition_plan)
@@ -331,7 +331,7 @@ class ComponentCapabilityViewTests(unittest.TestCase):
 
     def test_provider_views_use_actual_oa_and_rf_variant_identities(self):
         for example, expected in (("oa_two_three_geometric_v1", {"two_zone", "three_zone"}),
-                                  ("rf_oatof_functional_v1", None)):
+                                  ("rf_split_oatof_native_small_v1", None)):
             study = example_api.load_example(example)
             views = []
             for request in study.component_requests.values():

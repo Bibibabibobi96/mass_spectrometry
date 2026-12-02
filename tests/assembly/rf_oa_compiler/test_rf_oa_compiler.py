@@ -14,7 +14,7 @@ from msplatform.backends.simion.rf_oa_compiler import compile_rf_oa_geometry
 
 
 def check_variant(variant):
-    example = json.loads((base / "src/msplatform/examples/rf_oatof_functional_v1.json").read_text(encoding="utf-8"))
+    example = json.loads((base / "src/msplatform/examples/rf_split_oatof_native_small_v1.json").read_text(encoding="utf-8"))
     exoa = json.loads((base / "src/msplatform/examples/oa_two_three_geometric_v1.json").read_text(encoding="utf-8"))
     rf = resolve_component(example["component_requests"]["multipole"])
     oa = resolve_component(exoa["component_requests"][variant])

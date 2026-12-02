@@ -193,7 +193,7 @@ def run(root, lua_provider):
         assert Path(selected_module.__file__).resolve().is_relative_to(purelib), selected_module.__file__
     for name in ('model_drive.lua','rf_drive.lua','rf_tracing.lua','export_detached_standalone_pa.lua','audit_static_operating_pa.lua'):
         assert native_resource_path(name).resolve().is_relative_to(purelib), name
-    release=copy.deepcopy(examples.load_example('rf_oatof_functional_v1').release)
+    release=copy.deepcopy(examples.load_example('rf_split_oatof_native_small_v1').release)
     release['source_component_id']='first'
     release['release_spec']['frame_id']='toy_local'
     release['release_spec']['particle_count']=release['release_spec']['mother_particle_count']=2

@@ -15,11 +15,14 @@ from msplatform.components import PROVIDER_DEPENDENCIES, validate_provider_depen
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CORE_ROOT = REPO_ROOT / "src/msplatform"
 SCIENTIFIC_DOMAINS = {"analysis", "assembly", "contracts", "io", "particle_release"}
-PROVIDER_DOMAINS = {"rf_multipole", "orthogonal_accelerator", "single_reflection_oa_tof",
+PROVIDER_DOMAINS = {"rf_multipole", "orthogonal_accelerator",
                     "single_reflection_tof",
                     "apertured_tube_electron_impact_ion_source", "transverse_helical_filament_wehnelt_electron_gun",
                     "dual_cone_tandem_quadrupole", "multi_reflection_tof",
                     "ion_processor"}
+# The retired composite package still contains joint science and author
+# resources. Its code remains covered by the installed scientific boundary.
+COMPONENT_SCIENCE_ONLY = {"single_reflection_oa_tof"}
 # Provider dispatch belongs to components; neutral Assembly data may not import
 # individual providers merely because this shared traversal exists.
 COMPONENT_INFRASTRUCTURE = {"model", "catalog", "geometry_members", "shape_query", "registry", "cad_geometry"}
@@ -106,7 +109,7 @@ def _namespace_error(module: str) -> str | None:
     if len(parts) < 2 or parts[0] != "msplatform" or parts[1] not in DOMAIN_IMPORTS:
         return f"undeclared installed domain: {module}"
     if (parts[1] == "components" and len(parts) > 2
-            and parts[2] not in PROVIDER_DOMAINS | COMPONENT_INFRASTRUCTURE):
+            and parts[2] not in PROVIDER_DOMAINS | COMPONENT_SCIENCE_ONLY | COMPONENT_INFRASTRUCTURE):
         return f"undeclared component provider or infrastructure module: {module}"
     if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
         return f"undeclared installed backend: {module}"

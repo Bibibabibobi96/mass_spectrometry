@@ -2423,7 +2423,7 @@
                 "reason": "canonical_rf_assembly_provider_changed"
               },
               {
-                "exact": "src/msplatform/examples/rf_oatof_functional_v1.json",
+                "regex": "^src/msplatform/examples/(?:rf_oatof_functional_v1|(?:rf_)?(?:oa_split_tof|split_oatof)_native_small_v1)\\.json$",
                 "reason": "canonical_rf_assembly_request_changed"
               },
               {

@@ -46,7 +46,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         from msplatform.components.catalog import resolve_component
         from msplatform.assembly.factory import assemble
         from msplatform.backends.simion.operations import compile_geometry
-        example=json.loads(files('msplatform').joinpath('examples/rf_oatof_functional_v1.json').read_text(encoding='utf8'));rf=resolve_component(example['component_requests']['multipole'])
+        example=json.loads(files('msplatform').joinpath('examples/rf_split_oatof_native_small_v1.json').read_text(encoding='utf8'));rf=resolve_component(example['component_requests']['multipole'])
         recipe=copy.deepcopy(assembly.composition_plan['recipe']);recipe['instances'].insert(0,dict(instance_id='multipole',project_id='rf_multipole_ion_optics',transform=dict(schema_version=1,role='rigid_transform',from_frame_id=rf.assembly_interface['local_frame_id'],to_frame_id=recipe['assembly_frame_id'],rotation=[[0,-1,0],[0,0,1],[-1,0,0]],translation_mm=[0,-305.6,3])))
         recipe['connections']=[dict(connection_id='rf_to_ip',upstream=dict(instance_id='multipole',port_id='mechanical_exit'),downstream=dict(instance_id='ion_processor',port_id='guide_inlet'),gap_mm=1.,coupling_mode='monolithic_joint_solve')]
         joined=assemble(recipe,{'ion_processor':fixture.component,'multipole':rf});joined_geometry=fixture.compile_complete(joined)
@@ -104,7 +104,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         from msplatform import examples as example_api,particle_release as release_api
         from msplatform.io.manifest_records import file_record
         from msplatform.backends.simion.tracing_execution import plan_tracing_execution
-        packet=release_api.sample_release(example_api.load_example('rf_oatof_functional_v1').release).to_dict()
+        packet=release_api.sample_release(example_api.load_example('rf_split_oatof_native_small_v1').release).to_dict()
         clock_records={name:file_record(V/'src/msplatform/examples'/filename) for name,filename in [('clock_authority','instrument_clock_authority_v1.json'),('instrument_epoch','instrument_epoch_v1.json')]}
         prop=dict(schema_version=1,scope='continuous_assembly',dynamics=dict(kinematics='nonrelativistic',collisions='none',space_charge='none'),end_policy=dict(maximum_particle_age_us=200.),consumed_plane_events=[],stop=None)
         common=dict(model=joined_model,particles=packet,clock_records=clock_records,propagation=prop,observations={'plane_observations':[]})

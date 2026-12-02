@@ -98,7 +98,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
         names = step_member_names(snapshot, members)
         detector = next(member for member in members if member['member_id'] == 'detector')
         name = names[(detector['instance_id'], detector['member_id'])]
-        self.assertEqual(name, 'oatof.detector')
+        self.assertEqual(name, 'tof.detector')
         self.assertEqual(detector['representation_role'], 'physical_solid')
         original_import = __import__
         engine_imports = []
@@ -142,7 +142,13 @@ print('CAD_ADAPTER_IMPORT=PASS')
         interfaces = copy.deepcopy(snapshot['composition_plan']['components'])
         instance = copy.deepcopy(next(i for i in recipe['instances'] if i['instance_id'] == 'multipole'))
         instance['instance_id'] = 'second_rf'
-        instance['transform']['translation_mm'][0] += 100
+        ports = interfaces['multipole']['ports']
+        span = ports['mechanical_exit']['center_mm'][2] - ports['mechanical_entrance']['center_mm'][2]
+        instance['transform']['translation_mm'][0] -= span + 1.
+        recipe['connections'].append(dict(connection_id='second_to_first',
+            upstream=dict(instance_id='second_rf', port_id='mechanical_exit'),
+            downstream=dict(instance_id='multipole', port_id='mechanical_entrance'),
+            gap_mm=1., coupling_mode='monolithic_joint_solve'))
         recipe['instances'].append(instance)
         interfaces['second_rf'] = copy.deepcopy(interfaces['multipole'])
         snapshot['components_resolved']['second_rf'] = copy.deepcopy(snapshot['components_resolved']['multipole'])
@@ -167,9 +173,9 @@ print('CAD_ADAPTER_IMPORT=PASS')
             self.assertEqual(names[('multipole', member['member_id'])],
                 f"multipole.segment_{row['segment_id']:04d}.rod_{rod:04d}.rf_group_{row['electrode_group']}")
             self.assertNotEqual(names[('multipole', member['member_id'])], names[('second_rf', member['member_id'])])
-        self.assertEqual(names[('oatof', 'accelerator/grounded_shield')], 'oatof.accelerator.grounded_shield')
-        self.assertEqual(names[('oatof', 'reflectron_stage1_ring_1')], 'oatof.reflectron_stage1_ring_1')
-        self.assertEqual(names[('oatof', 'reflectron_stage2_ring_1')], 'oatof.reflectron_stage2_ring_1')
+        self.assertEqual(names[('oa', 'grounded_shield')], 'oa.grounded_shield')
+        self.assertEqual(names[('tof', 'reflectron_stage1_ring_1')], 'tof.reflectron_stage1_ring_1')
+        self.assertEqual(names[('tof', 'reflectron_stage2_ring_1')], 'tof.reflectron_stage2_ring_1')
         escaped = [_label_token(value) for value in ('a.b', 'a%2Eb', 'a b', 'a_b', 'é')]
         self.assertEqual(len(set(escaped)), len(escaped))
         self.assertNotIn('.', _label_token('a.b'))
@@ -225,7 +231,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
                     options=dict(write_pcurves=True,precision_mode=0))
             self.assertEqual(compound['exported_members'][0]['solid_count'], 2)
             cold = self._cold_product_names(root/'compound.step')
-            self.assertEqual(cold['members'], [dict(name='oatof.detector',solids=2,valid=True)])
+            self.assertEqual(cold['members'], [dict(name='tof.detector',solids=2,valid=True)])
             self.assertEqual(cold['root'], 'mass_spectrometry')
             self.assertEqual(cold['solid_count'], 2)
             self.assertAlmostEqual(cold['volume_mm3'], 2., places=12)
@@ -291,7 +297,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
         self.assertTrue(annulus.isInside((4,-3,3),1e-7))
         from msplatform.components.geometry_members import assembly_geometry_members
         members=assembly_geometry_members(real_snapshot())
-        shield=next(m for m in members if m['member_id']=='accelerator/grounded_shield')
+        shield=next(m for m in members if m['member_id']=='grounded_shield')
         body=_shape(cq,shield['shape'])
         cut=shield['shape']['parts'][0]['tools'][1]
         x,y,z=cut['center_mm'];width=cut['size_mm'][1]
@@ -307,7 +313,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
             report=export_assembly_step(snapshot,destination=path,representation='physical_solids',options=dict(write_pcurves=True,precision_mode=0))
             self.assertEqual(snapshot,before)
             self.assertEqual(len(report['excluded_members']),5)
-            self.assertEqual({m['instance_id'] for m in report['exported_members']},{'multipole','oatof'})
+            self.assertEqual({m['instance_id'] for m in report['exported_members']},{'multipole','oa','tof'})
             loaded=cq.importers.importStep(str(path)).val()
             self.assertTrue(loaded.isValid())
             expected=sum(m['volume_mm3'] for m in report['exported_members'])
@@ -354,7 +360,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
         from msplatform.components.geometry_members import assembly_geometry_members
         from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
         snapshot = real_snapshot()
-        shield = next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='accelerator/grounded_shield')
+        shield = next(m for m in assembly_geometry_members(snapshot) if m['member_id']=='grounded_shield')
         cut = shield['shape']['parts'][0]['tools'][1]
         x,y,z = cut['center_mm'];width = cut['size_mm'][1]
         transform = RigidTransform.from_contract(shield['transform'])

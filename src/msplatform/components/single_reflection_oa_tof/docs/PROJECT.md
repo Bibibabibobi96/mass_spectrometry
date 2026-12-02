@@ -1657,11 +1657,14 @@ GUI同路径保存的开始／完成事实沿现小context记录：唯一初始r
 只调用规范实现并补其旧数值投影。项目文件入口继续负责原配置读取，旧 native 投影
 委托 `msplatform.backends.simion`，组件不反向导入 backend。
 
-`msplatform.examples.load_example("rf_oatof_functional_v1")` 提供已提交 RF 机械请求与
+当时 `rf_oatof_functional_v1` 提供已提交 RF 机械请求与
 原真实三区设计参数整理的自包含作者输入；不依赖历史 run、用户绝对路径、PA 或伪造 receipt。
 完整 TOF 保留加速器、flight-tube shield、reflectron 各环/网格/背板与 detector，
 侧孔为原 3 × 2.8 mm。新纯 provider 不带 solver runtime；geometry numerics 显式交给 backend。
 源设计包络仅参与原理论和几何编译，不产生粒子、release 或时钟。
+
+当前装配由 `load_example("rf_split_oatof_native_small_v1")` 读取独立组件。
+原例和 composite provider 已退出新提交，冻结记录保留。
 
 最终相邻十模块公共 GATE 93 项通过（10.420 秒、无 skip），含原数值/GEM 金标准、
 真实展开输入、完整科学组和树外 `-I` 无仓库/backend/host 导入。初轮真实例子中 ground

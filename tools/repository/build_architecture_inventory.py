@@ -275,9 +275,10 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "replace legacy atomic-mass selection with the repository authority in D1; retain ideal theory",
             "exception": "frozen numerical fixtures remain unchanged and are not current constant authorities",
         },
-        "src/msplatform/components/single_reflection_oa_tof/provider.py": {
-            "target": "independent OA plus single_reflection_tof Assembly; joint theory in a named assembly science module",
-            "disposition": "delete composite provider after D2/D3 consumer migration", "relation": "scientific_coupling_and_component_composition",
+        "src/msplatform/components/single_reflection_oa_tof/assembly_interface.py": {
+            "target": "exact historical source-interface verification",
+            "disposition": "composite provider retired; paired static-field request still authenticates frozen input",
+            "relation": "historical_source_verification",
         },
         "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py": {
             "target": "OA domain calculations, thin compute entry and existing execution/Store",

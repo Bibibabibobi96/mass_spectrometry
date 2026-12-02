@@ -67,13 +67,17 @@ DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前�
 
 命令为 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_platform_capabilities`，18 项通过（9.109 s）。另用同一 unittest 入口各运行 `tests.contracts.test_step_export` 中的分体探测器导出冷读、根名碰撞及成员标签方法，3 项通过（8.416 s）；分体纯投影 1 项通过（2.537 s），77 个成员名。真实 CAD 输出限一个下游 detector 实体，独立进程重读并检查成员路径、实体有效性和体积界。完整分体 STEP 与双发行未跑。后续 D2 继续切换旧 composite 的当前消费者。Ruff 与 diff-check 通过。
 
-分体示例加载器现在可直接读取包内独立 RF/OA/TOF 作者输入与显式场网格域。公共能力/STEP 夹具由三个当前组件直接装配；增加对 composite provider 不被调用的拒绝桩。capabilities、退役边界、分体模型、分体投影和单实体冷读共 24 项通过（14.384 s）。旧示例、注册与 plan5 producer 的剩余消费者单列迁移，当前尚有生产代码。
+分体示例加载器直接读取包内独立 RF/OA/TOF 作者输入与显式场网格域。公共能力/STEP 夹具由三个当前组件直接装配；增加对 composite provider 不被调用的拒绝桩。capabilities、退役边界、分体模型、分体投影和单实体冷读共 24 项通过（14.384 s）。当时旧示例、注册和 plan5 producer 尚在。
 
 STEP 与 CAD 几何投影归 `adapters/cadquery/{step,geometry}.py`。`components.cad_geometry` 留纯形状校验，公共导出与 worker 指向同一适配器。旧 `exporters.step` 已删除。SIMION 接触验证冻结真实适配器源码，保留原始科学数据、形状校验及防篡改。适配器测试定向 24 项（8.751 s），单实体导出冷读与 IP overlap 拒绝 2 项（5.732 s），选测 1 项，均通过。并行搬移曾触发一次 IP import error，完成后原方法通过。普通安装待总候选。
 
 SolidWorks 的 COM、原生保存、模型查看进程与 MATLAB/PowerShell 资源归 `adapters/solidworks`，旧 package、worker 与活动资源路径删除。MR 数学与几何语义归组件 `cad_parts`、`cad_pose`、`cad_semantics`，交付和发布留原公开动作。工具发现、包数据、冻结源码及原进程合同均切换。首次 94 项有一方法的五个子断言及另一 mock method 失败（162.394 s）；两处过期路径修正后的 7 个原相关测试通过（93.603 s）。真实源码保护验证 5 项文件、原字节复制校验和临时篡改拒绝；证据见外部 `solidworks-adapter-evidence.json`。零商业 GUI/COM 启动，普通安装及 MATLAB/COMSOL CAD 联跑待测。
 
-编译器、prepared model、native plan、探测器、场工作台及 Store worker 定向八模块，合计 58 项通过（223.586 s）。carrier identity binder 接受 plan6 分体装配，绑定物理语义不变，原旧 plan5 拒绝。RF 分体 scalar-world 实际执行仍由公共预检拒绝。carrier/refinement 17 项（27.049 s）、身份边界 1 项（2.418 s）及追踪 5 项（8.657 s）通过。旧 plan5 比较使用两次捕获一致的只读 fixture，规范数据 SHA `9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77`，读取时不生产 plan5。旧 example、组件注册和编译分支仍须在其余调用方切换后删除。
+编译器、prepared model、native plan、探测器、场工作台及 Store worker 定向八模块，合计 58 项通过（223.586 s）。carrier identity binder 接受 plan6 分体装配，绑定物理语义不变，原旧 plan5 拒绝。RF 分体 scalar-world 实际执行仍由公共预检拒绝。carrier/refinement 17 项（27.049 s）、身份边界 1 项（2.418 s）及追踪 5 项（8.657 s）通过。旧 plan5 比较使用两次捕获一致的只读 fixture，规范数据 SHA `9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77`，读取时不生产 plan5。
+
+已删除旧 composite 作者 JSON、provider、registration 和 installed compiler/prepared-model 的 plan5 生产分支。当前几何、装配、能力及追踪 fixture 切至独立组件，COMSOL 投影保留 77 个 member，新电极合同按 OA25、TOF18、RF8 各自归属。旧模型 hash `53243d68d7a5bb6f07564707903c063ca38b5e48d7bb5de57fc5a07403d947c1` 由只读 fixture 验证。原项目留有真实联合科学函数、配置和历史接口验证，另有旧 `geometry.compile_frontend_geometry` 供既有旧 workflow 测试，后者待单独处理。
+
+复验公共/capabilities/退役 49 项通过（19.139 s），prepared/current split 22 项通过（13.570 s），边界+退役 20 项通过（10.221 s）。旧宽组 27（433.501 s）失败证据保留：部分 full 100 样本假设转换遗漏、两例缺 host DB；正确样本数以及独立 host SQLite 下复跑追踪 alias 与原 COMSOL 两个恢复方法均通过（150.808 s），未启动 COMSOL 或 SIMION 商业求解器。普通发行尚待。
 
 ### D2 RF 终态观测字段（C-F08）
 

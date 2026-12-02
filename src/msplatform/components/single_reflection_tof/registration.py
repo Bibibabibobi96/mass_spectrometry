@@ -18,7 +18,8 @@ def resolve(design: Mapping[str, Any], profile: str | None) -> tuple[dict, dict]
 def validate(source: Mapping[str, Any], resolved: Mapping[str, Any], interface: Mapping[str, Any]) -> None:
     """Reject a component whose derived geometry or interface was altered."""
     expected, canonical = resolve(source, interface.get("geometry_profile_id"))
-    if resolved != expected or interface != canonical:
+    if (type(resolved.get("schema_version")) is not int
+            or resolved != expected or interface != canonical):
         raise ContractError("single_reflection_tof design or interface differs from its source")
 
 
