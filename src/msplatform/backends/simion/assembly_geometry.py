@@ -11,7 +11,7 @@ from typing import Any
 
 from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.contracts.rigid_transform import RigidTransform
-from .gem_primitives import centered_box3d, cylinder_z, format_number, grounded_pa_face_lines
+from msplatform.adapters.simion.gem_primitives import centered_box3d, cylinder_z, format_number, grounded_pa_face_lines
 
 
 def _vector(value: Any, name: str) -> list[float]:

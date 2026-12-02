@@ -1,5 +1,5 @@
 """Current frontend scope and native mapping projection, with no runtime receipt I/O."""
-from msplatform.backends.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
+from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 
 def native_frontend_instances(plan: dict) -> tuple[tuple[str, ...], str]:
     """Select all native multipoles and the one oaTOF body in scope."""
@@ -89,7 +89,7 @@ def frontend_electrode_maps(geometry: dict) -> tuple[dict[str, dict[int | str, i
         raise ValueError('instance electrode binding must be a provider mapping')
     if version == 5:
         from msplatform.assembly.electrode_binding import validate_electrode_bindings
-        from msplatform.backends.simion.tof_electrode_mapping import native_frontend_electrodes
+        from msplatform.adapters.simion.tof_electrode_mapping import native_frontend_electrodes
 
         if {'accelerator_electrodes', 'multipole_electrode_ids'}.intersection(geometry):
             raise ValueError('canonical frontend geometry cannot contain legacy mapping aliases')

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from msplatform.analysis.detector_census import analyze_detector_census
-from msplatform.backends.simion import ion_table as simion_ion_table
+from msplatform.adapters.simion import ion_table as simion_ion_table
 
 
 DETECTOR_PATTERN = re.compile(

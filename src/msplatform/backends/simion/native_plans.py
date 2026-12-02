@@ -460,7 +460,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
         raise ValueError("joint geometry requires the exact asset count and reviewed structural seed")
     _absolute(Path(seed_record["path"]))
     if single_parent:
-        from .gem_domain import _numerical_box
+        from msplatform.adapters.simion.gem_domain import _numerical_box
         domain = geometry["parent_domain"]
         box, dimensions = _numerical_box(domain["pa_bounds_mm"], domain["cell_mm_xyz"])
         domains = {"parent": dict(dimensions=dimensions, cell_mm_xyz=domain["cell_mm_xyz"],

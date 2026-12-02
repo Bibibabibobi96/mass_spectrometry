@@ -80,7 +80,7 @@ original manifests or claiming a frozen run-local analyzer closure that was abse
 
 ## 几何与 Workbench
 
-[`msplatform.backends.simion.gem_primitives`](../src/msplatform/backends/simion/gem_primitives.py)只序列化明确传入的有限坐标与尺寸；Python函数
+[`msplatform.adapters.simion.gem_primitives`](../src/msplatform/adapters/simion/gem_primitives.py)只序列化明确传入的有限坐标与尺寸；Python函数
 `centered_box3d`、`cylinder_z`分别生成GEM的`centered_box3D`和沿`z`轴的`cylinder`文本，
 不选择电极、器件尺寸、孔径、网格或坐标变换。
 独立正交加速器和连接装配共用这一层；器件CSG、侧孔与两／三区电极组合由加速器项目拥有。
@@ -293,7 +293,7 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 
 以下公共入口仅负责 PA 表示、工作点导出与缓存，不选择项目电压，也不授予物理工作点资格。
 普通mode -2 `.pa`的头部读取、有界分块校验和仿射组合由安装实现
-[`standalone_pa_composition.py`](../src/msplatform/backends/simion/standalone_pa_composition.py)提供；
+[`standalone_pa_composition.py`](../src/msplatform/adapters/simion/standalone_pa_composition.py)提供；
 它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。
 
 [`export_fast_adjusted_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/export_fast_adjusted_standalone_pa.lua)只在可写、一次性的 build staging
@@ -607,7 +607,7 @@ Windows能力依据（2026-08-26查阅）：Microsoft `MEMORYSTATUSEX/GlobalMemo
 
 ## 共用工作台种子与独立场成员
 
-The installed `msplatform.backends.simion.workbench_seed.freeze_workbench_seed` freezes the selected
+The installed `msplatform.adapters.simion.workbench_seed.freeze_workbench_seed` freezes the selected
 one-instance IOB and explicitly supplied placeholder. The default IOB comes from the installed
 structural seed owner; callers may explicitly select a frozen IOB. Reuse verifies the existing
 pair. This does not replace a scientific PA family; the caller retains placeholder authority.

@@ -3,7 +3,7 @@ import copy,json,subprocess,unittest
 from pathlib import Path
 from tests.contracts import test_carrier_rf_pulse_scalar_binding as admission
 from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import resolve_carrier_rf_pulse_scalar_basis
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.adapters.simion.resources import native_resource_path

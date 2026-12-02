@@ -1720,8 +1720,12 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/assembly_scalar_fill.py",
-                "reason": "assembly_scalar_fill_changed"
+                "exact": "src/msplatform/adapters/simion/scalar_fill.py",
+                "reason": "scalar_pa_fill_changed"
+              },
+              {
+                "exact": "src/msplatform/assembly/scalar_interiors.py",
+                "reason": "scalar_interior_classifier_changed"
               }
             ],
             "modules": [
@@ -2408,7 +2412,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:adapters/simion/resources|backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|native_surface_state|collision_overlay|source|standalone_pa_composition))\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/(?:resources|native_surface_state|standalone_pa_composition)|backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|collision_overlay|source))\\.py$",
                 "reason": "generic_sampled_simion_consumer_changed"
               },
               {
@@ -2504,7 +2508,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/native_io.py",
+                "exact": "src/msplatform/adapters/simion/native_io.py",
                 "reason": "sampled_ip_mr_fixture_transport_changed"
               }
             ],
@@ -2838,7 +2842,7 @@
           "reason": "workbench_seed_resource_resolver_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/workbench_seed.py",
+          "exact": "src/msplatform/adapters/simion/workbench_seed.py",
           "reason": "workbench_seed_consumer_changed"
         },
         {
@@ -2874,7 +2878,7 @@
           "reason": "canonical_whole_unit_recovery_changed"
         },
         {
-          "regex": "^src/msplatform/backends/simion/(?:gem_primitives|aperture)\\.py$",
+          "regex": "^src/msplatform/(?:adapters/simion/gem_primitives|backends/simion/aperture)\\.py$",
           "reason": "canonical_simion_compilation_changed"
         },
         {
@@ -2926,7 +2930,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/workbench_seed.py",
+                "exact": "src/msplatform/adapters/simion/workbench_seed.py",
                 "reason": "workbench_seed_consumer_changed"
               },
               {
@@ -3703,7 +3707,7 @@
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/gem_primitives.py",
+                "exact": "src/msplatform/adapters/simion/gem_primitives.py",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               }
             ],
@@ -4001,7 +4005,7 @@
           "reason": "orthogonal_accelerator_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/gem_primitives.py",
+          "exact": "src/msplatform/adapters/simion/gem_primitives.py",
           "reason": "accelerator_geometry_dependency_changed"
         },
         {
@@ -6461,7 +6465,7 @@
           "reason": "workbench_seed_resource_resolver_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/workbench_seed.py",
+          "exact": "src/msplatform/adapters/simion/workbench_seed.py",
           "reason": "workbench_seed_consumer_changed"
         },
         {

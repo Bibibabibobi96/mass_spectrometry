@@ -107,7 +107,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.publish_manifest()
         # Real public pair freezing, but its source PA is explicit inert test
         # data. No checkout-local 16 MB seed or scientific PA is required.
-        from msplatform.backends.simion.workbench_seed import freeze_workbench_seed as freeze_pair
+        from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed as freeze_pair
         from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.backends.simion import ip_gui_replay as gui_replay
         self.seed_repository = root / "explicit_seed_source"

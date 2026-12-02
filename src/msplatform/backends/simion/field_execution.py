@@ -18,7 +18,7 @@ from .field_worker import run_member
 from .downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from .model import model_geometry, require_prepared_model
 from .model_execution import _clock_reference
-from .native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 from .native_plans import plan_solve_fields, _plan_downstream_solve_with_assets, plan_field_workbench
 from msplatform.adapters.simion.resources import native_resource_path
 

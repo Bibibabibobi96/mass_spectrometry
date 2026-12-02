@@ -126,7 +126,7 @@ def _verified_collision_sources(model, geometry_reference, *, neutral):
                 domain=compiled.frontend_geometry['numerical_domains'][role]
                 dimensions=[domain['dimensions']['n'+axis] for axis in 'xyz']
                 pitch=[domain['cell_mm_xyz'][axis] for axis in 'xyz']
-            from .native_surface_state import validate_native_surface_state
+            from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
             native_grid=dict(zip(('nx','ny','nz'),dimensions,strict=True), **dict(zip(('dx_mm','dy_mm','dz_mm'),pitch,strict=True)))
             validate_native_surface_state(state,grid=native_grid,surface_present=surface is not None)
         outputs=operation['outputs']

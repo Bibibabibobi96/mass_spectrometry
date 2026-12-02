@@ -18,7 +18,7 @@ from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record
 

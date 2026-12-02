@@ -6,7 +6,7 @@ import copy
 import itertools
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.gem_primitives import format_number
+from msplatform.adapters.simion.gem_primitives import format_number
 from msplatform.assembly.ip_mr_connection import resolve_ip_mr_transform
 from msplatform.execution.retention import verify_record
 from msplatform.components.ion_processor.assembly_interface import resolve_assembly_interface as ip_interface

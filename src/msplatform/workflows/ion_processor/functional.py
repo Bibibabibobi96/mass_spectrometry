@@ -14,7 +14,7 @@ from typing import Any
 
 from msplatform.execution.retention import classify_file
 from msplatform.execution.inputs import enumerate_python_sources, freeze_file
-from msplatform.backends.simion.workbench_seed import freeze_workbench_seed
+from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed
 from msplatform.workflows.ion_processor import preparation
 from msplatform.workflows.ion_processor import field_reference
 

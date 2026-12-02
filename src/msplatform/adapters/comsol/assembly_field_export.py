@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from msplatform.adapters.comsol.assembly_field_solution import validate_solution_readback
 from msplatform.backends.simion.scalar_pa_payload import finalize_scalar_pair
-from msplatform.backends.simion.standalone_pa_composition import HEADER
+from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.adapters.comsol.native_execution import (
     declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
 )
@@ -325,7 +325,7 @@ def _export_world_scalar_guarded(solution: Any, *, grid: Mapping[str, Any], cont
     resolved_grids = ({name: validate_grid(value, projection, observed) for name, value in grids.items()}
                       if grids is not None else None)
     if fill_conductor_interiors:
-        from msplatform.backends.comsol.assembly_scalar_fill import InvalidNodeClassifier
+        from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
         request = json.loads(source.data_path('request').read_text(encoding='utf-8-sig'))
         InvalidNodeClassifier(projection, request, resolved)
     geometry_validation = json.loads(source.data_path('geometry_validation').read_text(encoding='utf-8-sig'))
@@ -414,7 +414,7 @@ def execute_export(session: Any, *, source: Any, manifest_record: Mapping[str, A
         frozen[name] = record
     support_code = []
     if fill_conductor_interiors:
-        from msplatform.backends.comsol.assembly_scalar_fill import InvalidNodeClassifier
+        from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
         projection = json.loads(Path(frozen['projection']['path']).read_text(encoding='utf-8-sig'))
         request = json.loads(Path(frozen['request']['path']).read_text(encoding='utf-8-sig'))
         InvalidNodeClassifier(projection, request, grid)
@@ -669,7 +669,7 @@ def _derive_world_scalar_guarded(source, *, context, stage, authority, publish_p
     validated = validate_grid({key: grid[key] for key in keys}, projection, solution)
     if any(validated[key] != grid[key] for key in (*keys, 'point_count')):
         raise ValueError('published scalar grid is inconsistent')
-    from msplatform.backends.comsol.assembly_scalar_fill import InvalidNodeClassifier
+    from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
     InvalidNodeClassifier(projection, request, grid)
     report = json.loads(source.data_path('report').read_text(encoding='utf-8-sig'))
     def count(name):
@@ -823,7 +823,7 @@ def _postprocess_scalar(session: Any, *, outputs: list[Path], output_dir: Path, 
                 if expected != current:
                     raise ValueError('prepared support geometry/grid/mask/query identity differs')
             for record in support_code: verify_record('scalar support code before fill', record)
-            from msplatform.backends.comsol.assembly_scalar_fill import fill_invalid_scalar_pa
+            from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
             primary = None
             try:
                 support = fill_invalid_scalar_pa(*outputs, *filled, projection=projection, request=request, grid=grid, chunk_nodes=grid['block_points'],
@@ -873,7 +873,8 @@ def _postprocess_scalar(session: Any, *, outputs: list[Path], output_dir: Path, 
 
 def _freeze_pa_encoder_sources(session: Any) -> list[dict[str, Any]]:
     """Bind actual executed encoder and its existing header authorities."""
-    from msplatform.backends.simion import scalar_pa_payload, standalone_pa_composition, collision_overlay
+    from msplatform.backends.simion import scalar_pa_payload, collision_overlay
+    from msplatform.adapters.simion import standalone_pa_composition
     records=[]
     for index,module in enumerate((scalar_pa_payload,standalone_pa_composition,collision_overlay)):
         src=Path(module.__file__).resolve(strict=True)
@@ -910,11 +911,13 @@ def _finalize_scalar_outputs(outputs: list[Path], grid: Mapping[str, Any], code:
 
 def _freeze_support_sources(session: Any) -> list[dict[str, Any]]:
     """Record only the actual selected small Python support source files."""
-    from msplatform.backends.comsol import assembly_scalar_fill
+    from msplatform.assembly import scalar_interiors
+    from msplatform.adapters.simion import scalar_fill
     from msplatform.components import shape_query
     from msplatform.contracts import rigid_transform
-    from msplatform.backends.simion import standalone_pa_composition, collision_overlay
-    modules = (assembly_scalar_fill, shape_query, rigid_transform, standalone_pa_composition, collision_overlay)
+    from msplatform.backends.simion import collision_overlay
+    from msplatform.adapters.simion import standalone_pa_composition
+    modules = (scalar_fill, scalar_interiors, shape_query, rigid_transform, standalone_pa_composition, collision_overlay)
     records = []
     for index, module in enumerate(modules):
         name = module.__name__

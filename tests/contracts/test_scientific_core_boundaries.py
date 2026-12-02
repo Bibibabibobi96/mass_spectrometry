@@ -164,8 +164,19 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             if len(parts) == 3 or parts[3] == "resources":
                 return None
             return f"applications import exceeds named SIMION model preparation: {target}"
-        if source_domain in {"backends", "workflows"} and (
-                parts[:4] == ["msplatform", "adapters", "simion", "resources"]):
+        if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
+                and len(parts) > 3 and parts[3] in {
+                    "resources", "gem_primitives", "lua_serialization", "standalone_pa_composition", "workbench_seed"}):
+            return None
+        if source_module == "msplatform.adapters.simion.workbench_seed" and target in {
+                "msplatform.execution.inputs", "msplatform.execution.inputs.freeze_file",
+                "msplatform.execution.retention", "msplatform.execution.retention.classify_file",
+                "msplatform.execution.retention.file_record", "msplatform.execution.retention.verify_record"}:
+            return None
+        if source_module == "msplatform.adapters.simion.scalar_fill" and (
+                target in {"msplatform.assembly.scalar_interiors",
+                           "msplatform.assembly.scalar_interiors.InvalidNodeClassifier"}
+                or ".".join(parts[:4]) == "msplatform.backends.simion.collision_overlay"):
             return None
         if source_domain in {"cli", "capabilities", "workflows"} and parts[1:3] == ["adapters", "comsol"]:
             return None
@@ -175,11 +186,9 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             # corridor recovery still consumes the mixed binding reader.
             temporary_backend_edges = {
                 "assembly_field_export": {
-                    "msplatform.backends.comsol.assembly_scalar_fill",
                     "msplatform.backends.simion.collision_overlay",
                     "msplatform.backends.simion.scalar_pa_payload",
                     "msplatform.backends.simion.scalar_sample_binding",
-                    "msplatform.backends.simion.standalone_pa_composition",
                 },
                 "corridor_field": {
                     "msplatform.backends.comsol.candidate_authority",

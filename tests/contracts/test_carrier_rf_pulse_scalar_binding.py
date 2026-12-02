@@ -12,7 +12,7 @@ from msplatform.adapters.comsol.assembly_electrostatic_model import validate_req
 from msplatform.backends.simion.model import PHYSICS, compile_prepared_model, model_geometry
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _group_vectors, resolve_carrier_rf_pulse_scalar_basis
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact

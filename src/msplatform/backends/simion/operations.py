@@ -173,7 +173,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
                          for row in frontend.get("numerical_domains", {}).values()))
     if (frontend.get("role") in {"simion_ip_mr_complete_geometry", "simion_neutral_world_collision_geometry",
                                   "simion_neutral_multi_domain_collision_geometry"} or mirror_oa):
-        from . import native_surface_state
+        from msplatform.adapters.simion import native_surface_state
         surface_validator = file_record(Path(native_surface_state.__file__).resolve(), "required_evidence")
     if artifact_store is None and current_managed_native_store() is None:
         raise ContractError("build_geometry requires an ArtifactStore or managed native Store scope")
@@ -447,7 +447,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
                 for name,value in window['samples'].items():window['samples'][name]=ref(value)
             selected_model=ref(model);planning_root=context.execution_root/'neutral-sampled-fields-plan'
             planned=prepare_neutral_sampled_inputs(selected_model,selection=selection,output_directory=planning_root/'simion/collision')
-            from msplatform.backends.simion.standalone_pa_composition import PaHeader
+            from msplatform.adapters.simion.standalone_pa_composition import PaHeader
             geometry=planned['model'].document['geometry']['frontend_geometry'];tasks=planned['geometry_plan']['tasks']
             if geometry.get('role') == 'simion_neutral_multi_domain_collision_geometry':
                 from msplatform.backends.simion.neutral_sampled_field import neutral_multi_background_grid
@@ -542,7 +542,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
         # Each converted collision array and the numerical background has one
         # ordinary PA payload. Surface copies are additional known output bytes.
         # This is a lower bound, not an estimate of peak or retained usage.
-        from msplatform.backends.simion.standalone_pa_composition import PaHeader
+        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
         lower_bound=0
         for row in prepared['priority_projection']['instances']:
             grid=row['grid']
@@ -618,7 +618,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
                  and any(row.get('symmetry') == 'mirror_x' and row.get('surface') == 'none'
                          for row in frontend.get('numerical_domains', {}).values()))
     if frontend.get('role') == 'simion_neutral_world_collision_geometry' or mirror_oa:
-        from . import native_surface_state
+        from msplatform.adapters.simion import native_surface_state
         surface_validator = file_record(Path(native_surface_state.__file__).resolve(), 'required_evidence')
     store_sources = [(source.artifact, 'prepared_model'), *extra_sources]
     if reuse_fields is not None:

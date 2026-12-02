@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import numpy as np
 
 from msplatform.workflows.mr_design import ip_prism_field_theory as theory
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 
 
 def source(pid, x, vx, t=100., z=0., vz=-2.):

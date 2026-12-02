@@ -15,7 +15,7 @@ import numpy as np
 from msplatform.execution.retention import file_record
 from msplatform.components.ion_processor.convex_geometry import convex_planes, convex_section
 from msplatform.backends.simion.assembled_field_plan import _bounds
-from msplatform.backends.simion.standalone_pa_composition import HEADER, PaHeader, read_pa_header
+from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader, read_pa_header
 
 
 def _mask(shape: dict, xyz: list[np.ndarray]) -> np.ndarray:

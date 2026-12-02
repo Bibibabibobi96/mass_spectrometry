@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
-from msplatform.backends.simion.native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.execution.run_session import RunSession
 
 

@@ -5,7 +5,7 @@ import copy
 import unittest
 
 from msplatform.components.single_reflection_oa_tof.electrode_topology import resolve_frontend_field_domain
-from msplatform.backends.simion.tof_electrode_mapping import (
+from msplatform.adapters.simion.tof_electrode_mapping import (
     native_frontend_electrodes, validate_frontend_electrode_map,
 )
 from tests.assembly.single_reflection_oa_tof_mass_analyzer.analysis.test_assembly_interface import (

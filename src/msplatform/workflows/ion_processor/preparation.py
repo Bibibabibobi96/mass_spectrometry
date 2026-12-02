@@ -33,7 +33,7 @@ from msplatform.execution.inputs import freeze_file
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.backends.simion.lua_serialization import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 
 def validate_source_profile(config: dict[str, Any]) -> str:
     """Validate explicit study scope and count without upgrading exploration."""

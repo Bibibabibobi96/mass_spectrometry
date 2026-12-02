@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from msplatform.backends.simion.scalar_pa_payload import finalize_scalar_pair
 from msplatform.backends.simion.collision_overlay import collision_pa_header, COLLISION_NOTREFINABLE_FLAG
-from msplatform.backends.simion.standalone_pa_composition import HEADER, PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 
 
 class ScalarPaPayloadTests(unittest.TestCase):

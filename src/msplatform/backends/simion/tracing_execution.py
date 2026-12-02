@@ -839,7 +839,7 @@ def _execute_tracing_units(session, *, model, plan, design, stored_bank, fronten
     from msplatform.io.manifest_records import file_record,verify_record
     from msplatform.execution.recorded_file_removal import write_json_atomic
     from msplatform.execution.simion_dispatch import plan_simion_dispatch,prepare_fixed_partition_dispatch
-    from .native_io import apply_native_io_mode
+    from msplatform.adapters.simion.native_io import apply_native_io_mode
     from .tracing_collection import collect_tracing_logs
     from .tracing_units import slice_tracing_plan,tracing_applicability,_validate_completed_unit
 

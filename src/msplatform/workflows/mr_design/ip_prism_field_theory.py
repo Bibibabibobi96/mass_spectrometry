@@ -16,7 +16,7 @@ from msplatform.analysis.population_moments import population_pair_moments
 from msplatform.contracts.particle_physics import charge_to_mass_c_per_kg, kinetic_energy_ev
 from msplatform.execution.retention import file_record
 from msplatform.workflows.mr_design import ip_prism_local_diagnostics as local
-from msplatform.backends.simion.standalone_pa_composition import HEADER, read_pa_header
+from msplatform.adapters.simion.standalone_pa_composition import HEADER, read_pa_header
 
 
 def linear_optics(rows: list[dict]) -> list[dict]:

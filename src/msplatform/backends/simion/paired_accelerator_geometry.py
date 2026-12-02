@@ -10,8 +10,8 @@ import copy
 
 from msplatform.assembly.electrode_binding import validate_electrode_bindings
 from msplatform.backends.simion.accelerator_renderer import render_accelerator_local_geometry
-from msplatform.backends.simion.gem_domain import _numerical_box, render_frontend_domain
-from msplatform.backends.simion.tof_electrode_mapping import native_frontend_electrodes
+from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
+from msplatform.adapters.simion.tof_electrode_mapping import native_frontend_electrodes
 
 
 def compile_paired_accelerator(projection: dict, *, composition_plan: dict,

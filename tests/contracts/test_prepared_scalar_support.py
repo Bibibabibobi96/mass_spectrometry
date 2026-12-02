@@ -3,8 +3,8 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from msplatform.backends.comsol.assembly_scalar_fill import fill_invalid_scalar_pa
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from tests.contracts.test_assembly_scalar_fill import fixture
 
 class PreparedSupportTests(unittest.TestCase):
@@ -210,7 +210,7 @@ class OfflineScalarDerivationTests(unittest.TestCase):
         from unittest.mock import patch
         from tests.contracts import test_assembly_scalar_owner_fill as fixtures
         f=fixtures.ScalarOwnerFillTests('test_false_keeps_raw_export');f.setUp();self.addCleanup(f.doCleanups)
-        with patch('msplatform.backends.comsol.assembly_scalar_fill.fill_invalid_scalar_pa',side_effect=ValueError('late failure')):
+        with patch('msplatform.adapters.simion.scalar_fill.fill_invalid_scalar_pa',side_effect=ValueError('late failure')):
             with self.assertRaisesRegex(ValueError,'late failure') as caught:f.action(True)
         self.assertTrue(any(str(p).endswith('export_world_scalar.json') for p in caught.exception.failure_output_paths))
 

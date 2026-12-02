@@ -6,7 +6,7 @@ import math
 from typing import Any, Mapping
 
 from msplatform.components.rf_multipole.connector_geometry import CONNECTOR_SHAPES
-from msplatform.backends.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
+from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 
 
@@ -93,7 +93,7 @@ def physical_electrode_view(resolved: dict[str, Any]) -> list[dict[str, Any]]:
     New provider interfaces must consume the neutral topology directly instead.
     """
     from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+    from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 
     segmented = resolved["segmentation"]["segmented_rod_array"]
     if segmented is not None:
@@ -413,7 +413,7 @@ def _render_scientific_body(
 ) -> str:
     """Read real members from the provider and reuse the native shape emitters."""
     from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+    from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 
     cell = normalize_cell_mm_xyz(cell_mm_xyz)
     topology = build_electrode_topology(resolved)

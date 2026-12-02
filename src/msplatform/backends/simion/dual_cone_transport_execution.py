@@ -109,7 +109,7 @@ def _native_operation(
     allow_asynchronous_io=None,
 ):
     """Use the sole observed process transport and its actual closed receipt."""
-    from .native_io import apply_native_io_mode
+    from msplatform.adapters.simion.native_io import apply_native_io_mode
 
     executable = session.context.tools["simion"]
     receipt = session.run_process(
@@ -227,7 +227,7 @@ def trace_transport(
     """Fly verified run-owned fields; this function cannot build or Refine."""
     from pathlib import Path
     from msplatform.backends.simion.native_completion import require_one_fly_completion
-    from .native_io import apply_native_io_mode
+    from msplatform.adapters.simion.native_io import apply_native_io_mode
     from msplatform.contracts.rigid_transform import RigidTransform
 
     workbench = Path(workbench)

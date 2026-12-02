@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 from typing import Any
 
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 
 # Installed official examples/matlab/simion_pa_save.m: NOTREFINABLE = 2^28.
 COLLISION_NOTREFINABLE_FLAG = 1 << 28

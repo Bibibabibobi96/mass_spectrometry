@@ -34,7 +34,7 @@ from msplatform.results.ip_source import frozen_release_states
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
 from msplatform.results import ip_continuation
 from msplatform.results.ip_continuation import continuation_ancestry, continuation_protection_paths
-from msplatform.backends.simion.lua_serialization import lua_literal
+from msplatform.adapters.simion.lua_serialization import lua_literal
 from msplatform.backends.simion.ip_force_protocol import STEP_COLUMNS, IMPULSE_COLUMNS
 
 

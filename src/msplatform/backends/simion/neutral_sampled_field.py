@@ -155,7 +155,8 @@ def neutral_source_paths(model_value: Any) -> dict[str, Path]:
     """Resolve the existing registered source closure for neutral field consumers."""
     from msplatform.execution import inputs as execution_inputs
     from msplatform.execution.inputs import resolve_python_module_sources
-    from . import neutral_sampled_field, ip_mr_collision_lineage, generic_scalar_binding, scalar_sample_binding, field_closure, native_surface_state, model, assembly_geometry, collision_overlay, generic_geometry, mr_geometry
+    from . import neutral_sampled_field, ip_mr_collision_lineage, generic_scalar_binding, scalar_sample_binding, field_closure, model, assembly_geometry, collision_overlay, generic_geometry, mr_geometry
+    from msplatform.adapters.simion import native_surface_state
     from msplatform.adapters.comsol import assembly_geometry as comsol_geometry, assembly_electrostatic_model, assembly_field_export, assembly_field_solution
     from msplatform.adapters.cadquery import geometry as cadquery_geometry
     from msplatform.components import shape_query, geometry_members, registry, catalog, cad_geometry
@@ -179,7 +180,7 @@ def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapp
     from msplatform.io.manifest_records import file_record
     from .ip_mr_collision_lineage import collision_conversion_result
     from .model import require_prepared_model, model_geometry
-    from .native_io import apply_native_io_mode
+    from msplatform.adapters.simion.native_io import apply_native_io_mode
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from .source import lua_value
     plan=prepare_neutral_sampled_inputs(model_reference,selection=selection,output_directory=session.artifact_run_dir/'simion/collision')

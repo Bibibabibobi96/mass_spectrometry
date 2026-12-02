@@ -792,10 +792,10 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         code = """from pathlib import Path
 import sys
 from msplatform.workflows.ion_processor import functional
-from msplatform.backends.simion import workbench_seed
+from msplatform.adapters.simion import workbench_seed
 closure,run,vendor=map(Path,sys.argv[1:4])
 Path(functional.__file__).resolve().relative_to(closure.resolve())
-assert Path(workbench_seed.__file__).resolve() == (closure/'src/msplatform/backends/simion/workbench_seed.py').resolve()
+assert Path(workbench_seed.__file__).resolve() == (closure/'src/msplatform/adapters/simion/workbench_seed.py').resolve()
 project=closure/'src/msplatform/components/ion_processor'
 functional.prepare(run,project,vendor)
 assert (run/'simion/native_run_path.lua').is_file()
@@ -823,8 +823,8 @@ print('FROZEN_ACTUAL_PREPARE=PASS NATIVE=0 TASKS=2 IOB=INERT_TEST_FIXTURE')
             env={**os.environ,'PYTHONPATH':os.pathsep.join(python_import_roots(closure)),'PYTHONNOUSERSITE':'1'},capture_output=True,text=True,encoding='utf-8',timeout=45)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('FROZEN_ACTUAL_PREPARE=PASS',result.stdout)
-        frozen_seed_owner = closure/'src/msplatform/backends/simion/workbench_seed.py'
-        live_seed_owner = PROJECT.parents[3]/'src/msplatform/backends/simion/workbench_seed.py'
+        frozen_seed_owner = closure/'src/msplatform/adapters/simion/workbench_seed.py'
+        live_seed_owner = PROJECT.parents[3]/'src/msplatform/adapters/simion/workbench_seed.py'
         self.assertTrue(live_seed_owner.is_file())
         self.assertEqual(frozen_seed_owner.read_bytes(), live_seed_owner.read_bytes())
         original_seed_owner = frozen_seed_owner.read_bytes()

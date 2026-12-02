@@ -14,7 +14,7 @@ from msplatform.backends.simion.rf_geometry import (
     render_grouped_rod_array_gem,
 )
 from msplatform.backends.simion.aperture import resolve_rectangular_aperture_discretization
-from msplatform.backends.simion.gem_primitives import (
+from msplatform.adapters.simion.gem_primitives import (
     format_number as _fmt,
 )
 from msplatform.backends.simion.electrode_contract import (

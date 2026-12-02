@@ -11,7 +11,7 @@ from msplatform.components.rf_multipole.electrode_topology import build_electrod
 from msplatform.io.file_identity import canonical_json_sha256
 from .compiler import CompiledSimionGeometry
 from .numerics import normalize_cell_mm_xyz
-from .rf_electrode_mapping import build_simion_electrode_map
+from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 from .rf_geometry import render_standalone_physical_gem
 from .physical_samples import standalone_rf_samples
 

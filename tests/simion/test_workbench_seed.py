@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 
-from msplatform.backends.simion.workbench_seed import freeze_workbench_seed
+from msplatform.adapters.simion.workbench_seed import freeze_workbench_seed
 
 
 class WorkbenchSeedTests(unittest.TestCase):

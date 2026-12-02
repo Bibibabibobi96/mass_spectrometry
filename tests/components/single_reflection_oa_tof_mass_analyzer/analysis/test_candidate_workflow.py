@@ -450,7 +450,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             closure = freeze_candidate_source_closure(root / "code", root / "artifacts", science_root=REPO_ROOT)
-            identifier = "src/msplatform/backends/simion/ion_table.py"
+            identifier = "src/msplatform/adapters/simion/ion_table.py"
             frozen = Path(frozen_source_path(closure, identifier))
             self.assertEqual(frozen.read_bytes(), (REPO_ROOT / identifier).read_bytes())
             verify_candidate_source_closure(closure)
@@ -463,9 +463,10 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 sys.path.extend([str(Path(sys.argv[4])/'src'), sys.argv[4]])  # Live checkout is available but not authority.
 from msplatform.analysis import detector_census
 from msplatform.workflows.oa_tof_design import solver_diagnostics as diagnostics
-from msplatform.backends.simion import detector_census as simion_census, ion_table
+from msplatform.backends.simion import detector_census as simion_census
+from msplatform.adapters.simion import ion_table
 assert Path(diagnostics.__file__).resolve()==source_root/'src/msplatform/workflows/oa_tof_design/solver_diagnostics.py'
-assert Path(ion_table.__file__).resolve()==source_root/'src/msplatform/backends/simion/ion_table.py'
+assert Path(ion_table.__file__).resolve()==source_root/'src/msplatform/adapters/simion/ion_table.py'
 assert Path(detector_census.__file__).resolve()==source_root/'src/msplatform/analysis/detector_census.py'
 assert Path(simion_census.__file__).resolve()==source_root/'src/msplatform/backends/simion/detector_census.py'
 assert diagnostics.detector_census is detector_census

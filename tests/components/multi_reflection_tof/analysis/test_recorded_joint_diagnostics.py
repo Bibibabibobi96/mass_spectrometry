@@ -213,7 +213,7 @@ class RecordedJointDiagnosticsTests(unittest.TestCase):
 
     def _prepare_sealed_native_binding(self):
         from tests.components.multi_reflection_tof.analysis.test_static_field_binding import IonProcessorNativeBindingTest
-        from msplatform.backends.simion.standalone_pa_composition import PaHeader
+        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
         self.binding_mock.stop()
         fields = self.root / "tiny_fields"
         fields.mkdir()

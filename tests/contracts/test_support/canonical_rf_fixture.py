@@ -46,7 +46,7 @@ def sample_fixture(context, budget, retention, obj, members, groups):
     from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import publish_fixture
     from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
     from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
-    from msplatform.backends.simion.standalone_pa_composition import PaHeader
+    from msplatform.adapters.simion.standalone_pa_composition import PaHeader
     from msplatform.results.artifacts import open_artifact
     snap=dict(composition_plan=obj.composition_plan,components_resolved=obj.components_resolved,components_source=obj.components_source)
     projection=project_assembly_geometry(snap,outer_box_mm={'min':[-20,-20,-10],'max':[20,20,175]})

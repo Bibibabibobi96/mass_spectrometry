@@ -3,8 +3,8 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
-from msplatform.backends.comsol.assembly_scalar_fill import fill_invalid_scalar_pa
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.scalar_fill import fill_invalid_scalar_pa
 from tests.contracts.test_assembly_scalar_fill import fixture
 
 class PaFillTests(unittest.TestCase):
@@ -80,7 +80,7 @@ class PaFillTests(unittest.TestCase):
         self.assertFalse(self.o.exists());self.assertEqual(self.om.read_bytes(),b'foreign')
         self.assertEqual((self.p.read_bytes(),self.m.read_bytes()),inputs)
         self.om.unlink()
-        with patch('msplatform.backends.simion.standalone_pa_composition._read_block',side_effect=OSError('input read failure')):
+        with patch('msplatform.adapters.simion.standalone_pa_composition._read_block',side_effect=OSError('input read failure')):
             with self.assertRaisesRegex(OSError,'input read failure'):self.run_fill()
         self.assertTrue(self.o.exists());self.assertTrue(self.om.exists())
         self.assertEqual((self.p.read_bytes(),self.m.read_bytes()),inputs)

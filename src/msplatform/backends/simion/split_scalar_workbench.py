@@ -301,7 +301,7 @@ def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis,
     from msplatform.results.artifacts import open_artifact
     from .field_closure import data_record
     from .model_execution import _protected_source
-    from .native_io import apply_native_io_mode
+    from msplatform.adapters.simion.native_io import apply_native_io_mode
     from .native_plans import plan_split_scalar_world_build
     from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 

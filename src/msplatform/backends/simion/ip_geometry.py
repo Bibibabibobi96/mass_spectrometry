@@ -12,7 +12,7 @@ import math
 import re
 
 from msplatform.components.ion_processor.convex_geometry import convex_planes
-from msplatform.backends.simion.gem_primitives import centered_box3d, format_number
+from msplatform.adapters.simion.gem_primitives import centered_box3d, format_number
 from msplatform.backends.simion.mr_geometry import _analyzer_geometry_lines
 
 

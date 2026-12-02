@@ -23,10 +23,10 @@ class DenyRepository(importlib.abc.MetaPathFinder):
         if fullname.split('.')[0] in {'common', 'projects', 'integrations'}:
             raise AssertionError('author import: ' + fullname)
 sys.meta_path.insert(0, DenyRepository())
-api = importlib.import_module('msplatform.backends.simion.workbench_seed')
+api = importlib.import_module('msplatform.adapters.simion.workbench_seed')
 from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
 pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(api.__file__).resolve() == pure / 'msplatform/backends/simion/workbench_seed.py'
+assert pathlib.Path(api.__file__).resolve() == pure / 'msplatform/adapters/simion/workbench_seed.py'
 base = pathlib.Path(sys.argv[2]).resolve()
 mode = sys.argv[3]
 placeholder = base / 'placeholder.pa0'
@@ -81,7 +81,7 @@ def run(fixture, root, blocked_roots, case, timer):
     command = [sys.executable, "-I", "-B", "-X", "utf8", "-c", _CHILD,
                blocked, str(probe_root)]
     pure = Path(sysconfig.get_path("purelib")).resolve()
-    module = pure / "msplatform/backends/simion/workbench_seed.py"
+    module = pure / "msplatform/adapters/simion/workbench_seed.py"
     resource = pure / "msplatform/adapters/simion/resources/1_instance_seed.iob"
     with timer("workbench_seed", str(case)):
         positive = subprocess.run(command + ["normal"], cwd=probe_root,
@@ -89,7 +89,7 @@ def run(fixture, root, blocked_roots, case, timer):
                                   timeout=60, check=False)
         assert positive.returncode == 0 and positive.stdout.strip() == "INSTALLED_WORKBENCH_SEED_PASS", (positive.stdout, positive.stderr)
         for path, mode, expected in (
-            (module, "normal", "ModuleNotFoundError: No module named 'msplatform.backends.simion.workbench_seed'"),
+            (module, "normal", "ModuleNotFoundError: No module named 'msplatform.adapters.simion.workbench_seed'"),
             (resource, "resource", "FileNotFoundError: installed SIMION structural seed is missing: 1_instance_seed.iob"),
         ):
             saved = path.read_bytes()

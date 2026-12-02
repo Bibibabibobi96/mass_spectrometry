@@ -18,7 +18,7 @@ from msplatform.adapters.comsol.assembly_geometry import project_assembly_geomet
 from msplatform.adapters.comsol.assembly_electrostatic_model import validate_request
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.backends.simion.rf_tracing_execution import admit_neutral_sampled_tracing_fields
 from msplatform.execution.run_session import RunSession
 from msplatform.io.file_identity import file_sha256

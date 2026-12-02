@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 import pandas as pd
-from msplatform.backends.simion.ion_table import read_ion_table
+from msplatform.adapters.simion.ion_table import read_ion_table
 from msplatform.backends.simion import detector_census as simion_detector_census
 from msplatform.analysis import detector_census
 

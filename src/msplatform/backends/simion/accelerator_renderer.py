@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 from msplatform.components.orthogonal_accelerator.geometry_members import sectioned_shapes
 
-from msplatform.backends.simion.gem_primitives import centered_box3d as _box, cylinder_z as _cylinder_z
+from msplatform.adapters.simion.gem_primitives import centered_box3d as _box, cylinder_z as _cylinder_z
 
 
 def render_accelerator_local_geometry(

@@ -13,11 +13,11 @@ from msplatform.io.file_identity import canonical_json_sha256
 from .compiler import CompiledSimionGeometry
 from .downstream import compile_downstream_specs, split_downstream_targets
 from .frontend import split_frontend_instances
-from .gem_domain import _numerical_box, render_frontend_domain
+from msplatform.adapters.simion.gem_domain import _numerical_box, render_frontend_domain
 from .numerics import normalize_cell_mm_xyz
 from .oa_compiler import _samples
 from .accelerator_renderer import render_accelerator_local_geometry
-from .rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
+from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
 from .tof_geometry import resolve_split_physical_geometry
 
 
@@ -78,9 +78,9 @@ def compile_split_geometry(assembly, *, numerics):
         from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
         from msplatform.contracts.rigid_transform import RigidTransform, relative_transform
         from .geometry import MULTIPOLE_ROTATION, _require_multipole_domain_contains
-        from .rf_electrode_mapping import build_simion_electrode_map
+        from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
         from .rf_geometry import render_physical_gem
-        from .gem_primitives import format_number
+        from msplatform.adapters.simion.gem_primitives import format_number
         name = rf[0]
         interface = plan["components"][name]
         actual = build_assembly_interface(components[name], geometry_profile_id=interface["geometry_profile_id"])

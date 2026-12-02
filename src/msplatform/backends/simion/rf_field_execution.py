@@ -21,7 +21,7 @@ from .field_closure import FieldModelSource, data_record
 from .artifacts import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
 from .model_execution import _clock_reference, _protected_source, _require_materializer
-from .native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 from .source import lua_value
 
@@ -227,7 +227,7 @@ def execute_rf_fields(session, *, source, numerics, limits, materialize_geometry
     geometry = model_geometry(source.model).frontend_geometry
     mirror = _mirror_oa(geometry)
     if mirror:
-        from . import native_surface_state
+        from msplatform.adapters.simion import native_surface_state
         from msplatform.io.manifest_records import verify_record
         actual = file_record(Path(native_surface_state.__file__).resolve(), 'required_evidence')
         if surface_validator_record is None or any(actual[k] != surface_validator_record[k] for k in ('path','bytes','sha256')):
@@ -447,7 +447,7 @@ def static_world_operating_identity(source: FieldModelSource, *, numerics: Mappi
 def _static_surface_mode(state_record, surface_record, grid):
     """Verify an explicit producer surface state, or an older present-only asset."""
     from msplatform.io.manifest_records import verify_record
-    from .native_surface_state import validate_native_surface_state
+    from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
     present = surface_record is not None
     if present:
         verify_record('static fractional surface', surface_record)
@@ -575,7 +575,7 @@ def _execute_static_world_fields_inner(session, *, source, numerics, limits, mat
         records[name] = record
         return path
 
-    from . import native_surface_state
+    from msplatform.adapters.simion import native_surface_state
     from msplatform.io.manifest_records import verify_record
     actual_validator = Path(native_surface_state.__file__).resolve(strict=True)
     if not isinstance(surface_validator_record, Mapping) or Path(surface_validator_record.get('path', '')).resolve() != actual_validator:

@@ -281,7 +281,7 @@ class ChangedGateContractTests(unittest.TestCase):
                             name.startswith("instrument_assembly__tests_") for name in stages))
 
     def test_workbench_seed_paths_select_real_consumers(self):
-        for path in ('src/msplatform/backends/simion/workbench_seed.py', 'src/msplatform/adapters/simion/resources/1_instance_seed.iob', 'src/msplatform/backends/simion/workbench_seed.py'):
+        for path in ('src/msplatform/adapters/simion/workbench_seed.py', 'src/msplatform/adapters/simion/resources/1_instance_seed.iob', 'src/msplatform/adapters/simion/workbench_seed.py'):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
                 rows = [row for row in request["stages"] if row["selected"]]
@@ -290,7 +290,7 @@ class ChangedGateContractTests(unittest.TestCase):
                 self.assertTrue(simion)
                 modules = {v.removesuffix(".py").replace("/", ".") for row in simion for v in row["command"]["arguments"][2:]}
                 self.assertIn("tests.simion.test_workbench_seed", modules)
-                if path != 'src/msplatform/backends/simion/workbench_seed.py':
+                if path != 'src/msplatform/adapters/simion/workbench_seed.py':
                     common = [row for row in rows if row["name"] == "machine_contracts" or row["name"].startswith("machine_contracts__tests_")]
                     self.assertTrue(common)
                     self.assertIn("tests.contracts.test_installed_scientific_core", {v.removesuffix(".py").replace("/", ".") for row in common for v in row["command"]["arguments"][2:]})
@@ -542,7 +542,7 @@ foreach($case in $cases){{
         ))
         related_dependencies = {REPO_ROOT / value for value in (
             "src/msplatform/backends/simion/bare_frontend_geometry.py",
-            "src/msplatform/backends/simion/gem_primitives.py",
+            "src/msplatform/adapters/simion/gem_primitives.py",
             "src/msplatform/backends/simion/source.py",
             "src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py",
             "src/msplatform/contracts/expected_values.py",
@@ -558,7 +558,7 @@ foreach($case in $cases){{
         self.assertTrue(selected)
         standards_dependencies = {
             "src/msplatform/backends/simion/bare_frontend_geometry.py",
-            "src/msplatform/backends/simion/gem_primitives.py",
+            "src/msplatform/adapters/simion/gem_primitives.py",
             "src/msplatform/backends/simion/source.py",
             "src/msplatform/components/multi_reflection_tof/config/accelerator_dependency.json",
             "src/msplatform/components/single_reflection_oa_tof/accelerator_geometry.py",
@@ -1122,7 +1122,7 @@ exit 0
         self.assertTrue({
             "orthogonal_accelerator_static", "single_reflection_oa_tof_mass_analyzer_static",
                     } <= provider.keys())
-        primitives = self.routed_stages("src/msplatform/backends/simion/gem_primitives.py")
+        primitives = self.routed_stages("src/msplatform/adapters/simion/gem_primitives.py")
         self.assertTrue({
             "simion_backend", "orthogonal_accelerator_static",
                     } <= primitives.keys())

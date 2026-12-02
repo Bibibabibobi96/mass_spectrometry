@@ -21,7 +21,7 @@ from msplatform.io.file_identity import file_sha256
 from .field_audit import audit_input_identity
 from .field_identity import render_audit_spec
 from .native_plans import operating_member_identity, plan_operating_member
-from .native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 
 
 def _audit_plan(field_plan: dict, domain_id: str, member_id: str, identity: dict,

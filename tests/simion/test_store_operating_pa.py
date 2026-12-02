@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from msplatform.backends.simion.operating_pa_cache import compose_operating_pa_group
-from msplatform.backends.simion.standalone_pa_composition import HEADER, PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.execution.owner import standalone_native_store
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope
 from msplatform.io.manifest_records import file_record

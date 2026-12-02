@@ -110,7 +110,7 @@ class StaticWorldManagedTests(unittest.TestCase):
                 self.assertEqual(workpoint.name,'static_workpoint.lua');self.assertTrue(workpoint.is_file())
                 self.assertNotIn(str(session.canonical_path(source)),guards)
                 exporter=session.input_dir/'native_sources/export_detached_standalone_pa.lua'
-                from msplatform.backends.simion import native_surface_state
+                from msplatform.adapters.simion import native_surface_state
                 validator=Path(native_surface_state.__file__).resolve()
                 frozen_validator=session.input_dir/'native_sources/native_surface_state.py'
                 self.assertEqual(set(guards),{str(session.canonical_path(workpoint)),str(session.canonical_path(exporter)),

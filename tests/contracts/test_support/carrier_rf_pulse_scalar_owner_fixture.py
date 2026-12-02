@@ -186,7 +186,7 @@ def registered_scalar_fixture(context, budget, retention):
 
 def publish_refinement_samples(case, label):
     """Create distinct registered 7³ software-only samples for each basis."""
-    from msplatform.backends.simion.standalone_pa_composition import PaHeader
+    from msplatform.adapters.simion.standalone_pa_composition import PaHeader
     from msplatform.results.artifacts import open_artifact
 
     result = {}

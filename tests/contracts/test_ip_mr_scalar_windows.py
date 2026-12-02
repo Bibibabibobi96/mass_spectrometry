@@ -38,7 +38,7 @@ class ScalarWindowTests(unittest.TestCase):
     def test_actual_joint_published_refinement(self):
         from tests.contracts import test_ip_mr_scalar_binding as joint
         import json
-        from msplatform.backends.simion.standalone_pa_composition import PaHeader
+        from msplatform.adapters.simion.standalone_pa_composition import PaHeader
         from msplatform.results.artifacts import open_artifact
         from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
         joint.IpMrScalarAdmissionTests.setUpClass()

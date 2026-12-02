@@ -115,6 +115,14 @@ RF 科学提取投影归 `components/rf_multipole/finite_extraction.py`，与 `1
 
 源测试以本机 Lua 运行 7 项（2.201 s），另 1 项选择器更正后单项通过（0.020 s），种子及 plan 2 项（1.345 s），OA 输入 3 项（0.067 s），实现身份的源变化和缺资源拒绝 1 项（0.018 s）。24 个 PowerShell 文件语法和 257 个 Python 文件 Ruff 通过。工作台、scalar adapter、detector 三项真实选测通过（27.369 s）。隔离暂存快照载入 93 个具名 native 资源、10 个 seed 描述。暂存入口首次漏选公共物性 JSON，并发现 Git 忽略了单实例 PA 占位文件；已补快照范围和精确 Git 例外。全域边界复核通过 16 项（9.164 s），包含禁止从 resolver 扩张访问可执行兄弟模块。资源字节与精确作用范围见仓库外 `simion-resource-phaseA-byte-result.json` 和 `simion-resource-phaseA-owned-paths.json`。此处是源码、资源及 Lua 合同；普通双发行和商业 Fly 另待同码验收。
 
+### D2 原生编解码、GEM 及导体内部分类
+
+SIMION 技术模块 `native_io`、`workbench_seed`、`lua_serialization`、`native_surface_state`、`standalone_pa_composition`、`ion_table`、`gem_primitives`、`gem_domain`、`rf_electrode_mapping`、`tof_electrode_mapping` 现由同一技术适配器实际使用，无旧转发。9 个模块保持字节，`gem_domain` 只变同包导入。当前编译、候选冻结代码、独立 IP 功能、PA、IOB 及 detector 消费更新；原装配物理策略仍归其原领域。定向 PA、Lua、argv、种子 33 项（2.980 s），ION/census 2 项（0.070 s），GEM、电极和几何 14 项（2.481 s），更正测试选择器后实际 Lua 非等距 IOB 1 项（1.508 s），均通过。B/C 文件与字节对账见仓库外 `simion-python-B-owned-paths.json`、`simion-python-C-owned-paths.json`、`simion-python-C-byte-result.json`。
+
+COMSOL 表面支持的唯一纯导体内点判据归 `assembly.scalar_interiors`，PA 填充归 `adapters.simion.scalar_fill`。原混合 `backends/comsol/assembly_scalar_fill.py` 删除。COMSOL 保留样本和结果发布；当前有序源码身份冻结分类、填充、形状/变换、PA codec 和 collision overlay 共六个来源。正负例覆盖真实 PA bits、边界/薄片、重叠、异电压冲突、晚失败与私有临时输出。39 项通过（9.756 s）；首次套件遇到并行移动期间的导入缺件，稳定后已复验。旧源码身份保持留存，新 prepared support 以当前有序源码身份区分。普通安装探针新增两个当前来源独立缺失拒绝；实际双发行尚未运行。
+
+工作台与 scalar support 选测 2 项（14.708 s）、GEM 选测两项（6.030 s）通过。边界暂存扫描发现导体类的精确依赖声明缺失，另外 15 项已通过；补具名类依赖后原扫描在隔离暂存树 `9ef4a3ac516e959bc8b8f352ce441423f34af4e8` 通过（9.138 s）。Ruff、diff 检查通过，未运行商业 solver。SIMION 其他混合规划、追踪及恢复模块继续按实际依赖拆分。
+
 ### D2 退役旧整机几何生成
 
 已删除 `backends/simion/geometry.py` 中的旧 `compile_frontend_geometry`、仅属旧生成分支的导入和控制逻辑。IP、MR、RF–OA 及 native plan 四调用改用已有 `gem_domain` 数学投影。现用三 RF、分体 RF/OA/TOF、TOF 下游探测面、GEM 端盖和细域限界内核仍有实际调用。当前分体细域生产仍明确 unsupported，原场验证保留在只读输入上的实际数值检查。AST 核对无旧生成函数定义、导入、调用。

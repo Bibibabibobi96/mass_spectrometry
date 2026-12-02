@@ -388,7 +388,7 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
                 encoding="utf-8", errors="replace", timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("DETACHED_DUAL_CONE_PREPARE=PASS MODES=2", result.stdout)
-            adapter = snapshot/'src/msplatform/backends/simion/rf_electrode_mapping.py'
+            adapter = snapshot/'src/msplatform/adapters/simion/rf_electrode_mapping.py'
             adapter_bytes = adapter.read_bytes()
             adapter.unlink()
             try:
@@ -396,7 +396,7 @@ print('DETACHED_DUAL_CONE_PREPARE=PASS MODES=2')
                     env={**os.environ, "PYTHONPATH": str(repo)}, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=30, check=False)
                 self.assertNotEqual(missing.returncode, 0)
-                self.assertIn("No module named 'msplatform.backends.simion.rf_electrode_mapping'",
+                self.assertIn("No module named 'msplatform.adapters.simion.rf_electrode_mapping'",
                               missing.stderr)
             finally:
                 adapter.write_bytes(adapter_bytes)

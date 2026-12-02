@@ -334,7 +334,7 @@ def compose_operating_pa_group(members: Sequence[Mapping[str, object]], *, pa_fo
     voltage vector. Source bytes are verified and OS-held during composition;
     existing Store claims live through the parent stage and its publication.
     """
-    from msplatform.backends.simion import standalone_pa_composition as composer
+    from msplatform.adapters.simion import standalone_pa_composition as composer
     from msplatform.execution.owner import current_managed_native_store
     scope = current_managed_native_store()
     if scope is None:

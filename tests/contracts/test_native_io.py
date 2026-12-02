@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import unittest
 
-from msplatform.backends.simion.native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 
 
 LUA = shutil.which("lua") or shutil.which("lua5.1") or str(Path(os.environ.get(

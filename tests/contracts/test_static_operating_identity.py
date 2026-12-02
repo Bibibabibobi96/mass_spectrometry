@@ -242,7 +242,8 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
         from pathlib import Path
         from unittest.mock import patch
         from msplatform.io.manifest_records import file_record
-        from msplatform.backends.simion import field_execution, native_surface_state
+        from msplatform.backends.simion import field_execution
+        from msplatform.adapters.simion import native_surface_state
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

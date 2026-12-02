@@ -67,7 +67,7 @@ from msplatform.analysis.peak_metrics import compute_nominal_mass_peak_metrics
 from msplatform.analysis.spectra.widths import half_height_width
 from msplatform.analysis.particle_census import partition_cohort, subset_efficiency
 from msplatform.analysis.pulse_selection import select_actual_occupancy_pulse
-from msplatform.backends.simion.standalone_pa_composition import PaHeader, compose_standalone_pa, read_pa_header, validate_standalone_pa_payload
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader, compose_standalone_pa, read_pa_header, validate_standalone_pa_payload
 from msplatform.contracts.particle_state import write_component_particle_state_csv, load_component_particle_state_csv
 from msplatform.assembly.electrode_binding import validate_electrode_bindings, ElectrodeKey
 from msplatform.contracts import machine_contracts
@@ -1231,6 +1231,16 @@ assert not hasattr(installed_tracing_program, "build_local_frontend_program")
 assert callable(installed_tracing_program._resolve_standalone_dynamic_field_bank)
 from msplatform.adapters.simion.resources import NATIVE_RESOURCES as installed_native_resources
 assert importlib.util.find_spec('msplatform.backends.simion.resources') is None
+simion_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+for simion_owner_name in (
+    'native_io', 'workbench_seed', 'lua_serialization',
+    'native_surface_state', 'standalone_pa_composition', 'ion_table',
+    'gem_primitives', 'gem_domain', 'rf_electrode_mapping',
+    'tof_electrode_mapping',
+):
+    assert importlib.util.find_spec('msplatform.backends.simion.' + simion_owner_name) is None
+    simion_spec = importlib.util.find_spec('msplatform.adapters.simion.' + simion_owner_name)
+    assert pathlib.Path(simion_spec.origin).resolve() == simion_pure / 'msplatform' / 'adapters' / 'simion' / (simion_owner_name + '.py')
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
 from importlib.resources import files as installed_resource_files
 for retired_resource in ("cooled_frontend.lua", "sample_cooled_field.lua"):
@@ -1355,7 +1365,7 @@ assert {'msplatform.workflows.connection_inputs', 'msplatform.backends.simion.rf
         'msplatform.analysis.peak_metrics', 'msplatform.contracts.machine_contracts',
         'msplatform.analysis.particle_census', 'msplatform.analysis.pulse_selection',
         'msplatform.contracts.particle_state', 'msplatform.assembly.electrode_binding',
-        'msplatform.execution.context', 'msplatform.backends.simion.standalone_pa_composition'} <= origins.keys()
+        'msplatform.execution.context', 'msplatform.adapters.simion.standalone_pa_composition'} <= origins.keys()
 for name, maximum, values in (('base', 10., [0., 1., 20., 3.]), ('response', 20., [1., 2., 42., 4.])):
     header = PaHeader(-2, 1, maximum, 2, 2, 1, 0, .1, .1, .1)
     with (root/(name+'-'+sys.argv[2]+'.pa')).open('wb') as stream:
@@ -1865,7 +1875,7 @@ assert asm_helper.read_bytes() == asm_helper_bytes
 # Exercise the installed scalar encoder and its physical missing-module refusal.
 import struct
 from msplatform.backends.simion import scalar_pa_payload as asm_encoder
-from msplatform.backends.simion.standalone_pa_composition import HEADER as asm_header
+from msplatform.adapters.simion.standalone_pa_composition import HEADER as asm_header
 from msplatform.backends.simion.collision_overlay import collision_pa_header as asm_read_header
 asm_encoder_path = pathlib.Path(asm_encoder.__file__).resolve()
 assert asm_encoder_path == asm_pure / 'msplatform/backends/simion/scalar_pa_payload.py'
@@ -2523,10 +2533,15 @@ assert ip_prism_path.read_bytes()==ip_prism_bytes
 
 # Synthetic scalar PAs exercise the installed support path, not FEM or native fields.
 import struct
-from msplatform.backends.comsol import assembly_scalar_fill as installed_scalar_fill
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion import scalar_fill as installed_scalar_fill
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 scalar_fill_path = pathlib.Path(installed_scalar_fill.__file__).resolve()
-assert scalar_fill_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/backends/comsol/assembly_scalar_fill.py'
+from msplatform.assembly import scalar_interiors as installed_scalar_interiors
+assert importlib.util.find_spec('msplatform.backends.comsol.assembly_scalar_fill') is None
+scalar_interiors_path = pathlib.Path(installed_scalar_interiors.__file__).resolve()
+scalar_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+assert scalar_fill_path == scalar_pure/'msplatform/adapters/simion/scalar_fill.py'
+assert scalar_interiors_path == scalar_pure/'msplatform/assembly/scalar_interiors.py'
 scalar_rod = next(m for m in installed_comsol_projection['members']
                   if m['instance_id']=='multipole' and m['shape']['kind']=='rod')
 scalar_shape, scalar_pose = scalar_rod['shape'], scalar_rod['transform']
@@ -2553,10 +2568,7 @@ assert struct.unpack_from('<d',scalar_out,56+13*8)[0]==17. and struct.unpack_fro
 assert struct.unpack_from('<d',scalar_mask_out,56+16*8)[0]==0.
 assert scalar_out[56:72]==scalar_before[0][56:72] and scalar_out[56:64]==struct.pack('<d',-0.)
 assert (scalar_input.read_bytes(),scalar_mask.read_bytes())==scalar_before
-scalar_fill_bytes=scalar_fill_path.read_bytes(); scalar_fill_held=scalar_fill_path.with_suffix('.scalar-held')
-assert not scalar_fill_held.exists(); scalar_fill_path.rename(scalar_fill_held)
-try:
-    scalar_missing_child=r"""import importlib.abc,json,os,pathlib,sys
+scalar_missing_child=r"""import importlib.abc,json,os,pathlib,sys
 blocked=[pathlib.Path(value).resolve() for value in json.loads(sys.argv[1])]
 def deny(event,args):
  if event=='open' and args and isinstance(args[0],(str,bytes)):
@@ -2567,15 +2579,23 @@ class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import '+fullname)
 sys.meta_path.insert(0,Deny())
-import msplatform.backends.comsol.assembly_scalar_fill
+importlib.import_module("msplatform.adapters.simion.scalar_fill")
 """
-    scalar_missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',scalar_missing_child,
-        json.dumps([str(p) for p in blocked_source_roots])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert scalar_missing.returncode!=0 and not scalar_missing.stdout,scalar_missing.stderr
-    assert scalar_missing.stderr.splitlines()[-1:]==["ModuleNotFoundError: No module named 'msplatform.backends.comsol.assembly_scalar_fill'"],scalar_missing.stderr
-finally:
-    scalar_fill_held.rename(scalar_fill_path)
-assert scalar_fill_path.read_bytes()==scalar_fill_bytes
+for member_path, missing_module in (
+        (scalar_fill_path, 'msplatform.adapters.simion.scalar_fill'),
+        (scalar_interiors_path, 'msplatform.assembly.scalar_interiors')):
+    member_bytes=member_path.read_bytes()
+    member_held=member_path.with_suffix('.scalar-held')
+    assert not member_held.exists()
+    member_path.rename(member_held)
+    try:
+        missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',scalar_missing_child,
+            json.dumps([str(p) for p in blocked_source_roots])],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+        assert missing.returncode!=0 and not missing.stdout,missing.stderr
+        assert missing.stderr.splitlines()[-1:]==[f"ModuleNotFoundError: No module named '{missing_module}'"],missing.stderr
+    finally:
+        member_held.rename(member_path)
+    assert member_path.read_bytes()==member_bytes
 
 assert {name:len(actual_components[name].assembly_interface['component_electrodes'])
         for name in ('oa','tof')} == {'oa':25,'tof':18}
@@ -3037,7 +3057,7 @@ with section_timing('ip_mr_sampled_public_planning',sys.argv[2]):
 # Exercise the installed offline owner twice using the same published raw carrier.
 with section_timing('offline_scalar_support',sys.argv[2]):
     from msplatform.adapters.comsol import assembly_field_export as offline_export
-    from msplatform.backends.comsol import assembly_scalar_fill as offline_fill
+    from msplatform.adapters.simion import scalar_fill as offline_fill
     from msplatform.execution.context import ExecutionContext as OfflineContext
     from msplatform.execution.resources import resource_path as offline_resource
     from msplatform.execution.run_session import RunSession as OfflineSession
@@ -3531,7 +3551,7 @@ class DenyRepository(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}:raise AssertionError('repository import: '+fullname)
 sys.meta_path.insert(0,DenyRepository())
-from msplatform.backends.simion import ion_table
+from msplatform.adapters.simion import ion_table
 from msplatform.contracts.particle_identity import parse_charge_state
 origin=pathlib.Path(ion_table.__file__).resolve()
 assert origin.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
@@ -3560,8 +3580,8 @@ ion_report=json.loads(ion_run.stdout);assert ion_report['cases']==11 and ion_rep
 ion_origin=pathlib.Path(ion_report['origin']);ion_owned=ion_origin.read_bytes();ion_held=ion_origin.with_suffix('.ion-probe-held')
 assert not ion_held.exists();ion_origin.rename(ion_held)
 try:
-    ion_missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c','import msplatform.backends.simion.ion_table'],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-    assert ion_missing.returncode!=0 and "No module named 'msplatform.backends.simion.ion_table'" in ion_missing.stderr,ion_missing.stdout+ion_missing.stderr
+    ion_missing=subprocess.run([sys.executable,'-I','-B','-X','utf8','-c','import msplatform.adapters.simion.ion_table'],cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
+    assert ion_missing.returncode!=0 and "No module named 'msplatform.adapters.simion.ion_table'" in ion_missing.stderr,ion_missing.stdout+ion_missing.stderr
 finally:ion_held.rename(ion_origin)
 assert ion_origin.read_bytes()==ion_owned and all(pathlib.Path(path).read_bytes()==data for path,data in ion_files.items())
 print('INSTALLED_ION_READER=PASS')

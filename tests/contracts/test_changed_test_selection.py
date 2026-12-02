@@ -922,7 +922,7 @@ foreach($scope in @('Owner','Repository')){
 
     def test_unmapped_simion_source_preserves_native_exclusions(self) -> None:
         paths = ["src/msplatform/execution/recovery.py",
-                 "src/msplatform/backends/simion/gem_primitives.py",
+                 "src/msplatform/adapters/simion/gem_primitives.py",
                  "src/msplatform/backends/simion/aperture.py"]
         cases = [dict(stage="simion_backend", paths=[path]) for path in paths]
         excluded = "tests/simion/test_dirichlet_patch_basis.py"
@@ -2826,7 +2826,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
 
     def test_scalar_support_changes_select_actual_consumers(self) -> None:
         paths = ['src/msplatform/components/shape_query.py',
-                 'src/msplatform/backends/comsol/assembly_scalar_fill.py',
+                 'src/msplatform/adapters/simion/scalar_fill.py',
+                 'src/msplatform/assembly/scalar_interiors.py',
                  'src/msplatform/adapters/comsol/assembly_field_export.py',
                  'src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m',
                  'src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m']
@@ -2837,8 +2838,9 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                 'tests/contracts/test_offline_scalar_managed.py'}
         self.assertTrue((fill | {'tests/contracts/test_shape_query.py', 'tests/contracts/test_oa_geometry_compiler.py',
                                  'tests/contracts/test_installed_scientific_core.py'}) <= set(selected[0]['Modules']))
-        self.assertTrue((fill | {'tests/contracts/test_installed_scientific_core.py'}) <= set(selected[1]['Modules']))
-        for row in selected[2:]:
+        for row in selected[1:3]:
+            self.assertTrue((fill | {'tests/contracts/test_installed_scientific_core.py'}) <= set(row['Modules']))
+        for row in selected[3:]:
             self.assertTrue({'tests/contracts/test_comsol_world_scalar_contract.py',
                              'tests/contracts/test_comsol_world_scalar_managed.py',
                              'tests/contracts/test_comsol_scalar_multigrid.py',
@@ -2850,7 +2852,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         script = (
             '. ' + powershell_literal(REPO_ROOT / 'tools/repository/gate_catalog_support.ps1') + '; '
             "$r=@(Read-GateCatalog -RepoRoot $PWD.Path|Where-Object stage -eq 'machine_contracts')[0]; "
-            "if(-not(Get-ChangedRouteReason -Route $r -Paths @('" + paths[3] + "'))){throw 'missing helper route'}"
+            "if(-not(Get-ChangedRouteReason -Route $r -Paths @('" + paths[4] + "'))){throw 'missing helper route'}"
         )
         result = subprocess.run(['pwsh','-NoProfile','-Command',script], cwd=REPO_ROOT,
                                 capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
@@ -2881,7 +2883,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         cases = [dict(stage='machine_contracts', paths=[path]) for path in (
             'tests/contracts/test_support/ip_mr_sampled_field_fixture.py',
             'src/msplatform/backends/simion/ip_mr_field_execution.py',
-            'src/msplatform/backends/simion/native_io.py', transport)]
+            'src/msplatform/adapters/simion/native_io.py', transport)]
         selected = self.selections(REPO_ROOT, cases)
         self.assertTrue({transport, 'tests/contracts/test_ip_mr_fixture_mask.py',
                          'tests/contracts/test_ip_mr_sampled_field_execution.py',

@@ -20,7 +20,7 @@ from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSI
 from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path
-from msplatform.backends.simion.standalone_pa_composition import PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import PaHeader
 from msplatform.components.catalog import resolve_component
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.run_session import RunSession

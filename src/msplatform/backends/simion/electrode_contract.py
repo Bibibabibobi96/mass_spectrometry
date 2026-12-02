@@ -40,7 +40,7 @@ def scientific_multipole_voltages(
     pointers. This does not compile frequency, phase or pulse-time policy.
     """
     from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-    from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+    from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 
     topology = build_electrode_topology(resolved)
     validated = build_simion_electrode_map(resolved, topology, requested_native_ids=mapping)

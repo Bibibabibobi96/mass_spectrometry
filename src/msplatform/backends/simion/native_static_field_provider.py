@@ -17,9 +17,9 @@ from typing import Any
 
 from msplatform.execution.retention import verify_record
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion import gem_primitives
+from msplatform.adapters.simion import gem_primitives
 from msplatform.backends.simion import collision_overlay
-from msplatform.backends.simion.standalone_pa_composition import HEADER, PaHeader
+from msplatform.adapters.simion.standalone_pa_composition import HEADER, PaHeader
 from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
 from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS, candidate_authority
 from msplatform.backends.simion.native_system_geometry import build_static_c0_gem
@@ -1583,7 +1583,7 @@ def verify_native_provider_inputs(plan: dict[str, Any], run_directory: Path) -> 
 
 def compose_run(plan: dict[str, Any], run_directory: Path) -> None:
     """Write one candidate set in bounded blocks; the caller owns leases/sealing."""
-    from msplatform.backends.simion.standalone_pa_composition import compose_standalone_pa
+    from msplatform.adapters.simion.standalone_pa_composition import compose_standalone_pa
 
     if plan.get("operation") != "compose" or plan.get("refine_performed") is not False:
         raise ValueError("compose requires a prepared no-Refine composition plan")
@@ -1605,7 +1605,7 @@ def validate_refined_field_payloads(plan: dict[str, Any], run_directory: Path) -
     Affine compositions already validate all consumed/written blocks in their
     own receipt. Collision-only arrays use their separate occupancy boundary.
     """
-    from msplatform.backends.simion.standalone_pa_composition import validate_standalone_pa_payload
+    from msplatform.adapters.simion.standalone_pa_composition import validate_standalone_pa_payload
 
     if plan.get("operation") != "refine":
         raise ValueError("new Refine payload validation requires a refine plan")

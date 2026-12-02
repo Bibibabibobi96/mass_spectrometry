@@ -268,7 +268,7 @@ class GenericScalarTracingManagedTests(unittest.TestCase):
                 sample_data['report']['model_path']=str(solution.data_path('model'))
                 if derived:
                     import struct
-                    from msplatform.backends.simion.standalone_pa_composition import PaHeader
+                    from msplatform.adapters.simion.standalone_pa_composition import PaHeader
                     grid=sample_data['grid'];grid['dimensions']=[5,5,5];grid['maximum_mm']=[4.,4.,4.];grid['point_count']=125
                     header=PaHeader(-2,1,10000.,5,5,5,1<<28,1.,1.,1.).pack()
                     sample_data['field_v']=header+struct.pack('<125d',*([0.]*125))

@@ -420,7 +420,7 @@ class IndependentRFPlanTests(unittest.TestCase):
     def test_segmented_elliptical_rods_and_shell_caps_have_real_member_witnesses(self):
         import math
         from msplatform.backends.simion.physical_samples import standalone_rf_samples
-        from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+        from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
         from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
         from tests.components.rf_multipole_ion_optics.domain.test_simion_geometry import resolved_design, shell
         source = resolved_design(shell(dict(entrance=dict(aperture_radius_mm=2.,thickness_mm=.5),

@@ -1,6 +1,6 @@
 """Pure native-surface proof validation; no PA or vendor process."""
 import copy, unittest
-from msplatform.backends.simion import native_surface_state as mod
+from msplatform.adapters.simion import native_surface_state as mod
 
 class NativeSurfaceStateTests(unittest.TestCase):
  def test_modes_and_fail_closed_inputs(self):

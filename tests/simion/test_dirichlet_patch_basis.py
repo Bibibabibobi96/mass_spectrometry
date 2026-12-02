@@ -10,7 +10,7 @@ import unittest
 
 from tests.contracts.test_support import fixture_process
 from msplatform.execution.host_resource_python import ensure_heavy_entry
-from msplatform.backends.simion.native_io import _ASYNC_IO_PRELUDE, apply_native_io_mode
+from msplatform.adapters.simion.native_io import _ASYNC_IO_PRELUDE, apply_native_io_mode
 
 
 ROOT = Path(__file__).resolve().parents[2]

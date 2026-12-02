@@ -23,7 +23,7 @@ from tests.assembly.orthogonal_accelerator.analysis.test_assembly_interface impo
 from msplatform.components.rf_multipole.design_request_files import compile_design_request
 from msplatform.components.rf_multipole.assembly_interface import build_assembly_interface
 from msplatform.components.rf_multipole.electrode_topology import build_electrode_topology
-from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map
+from msplatform.adapters.simion.rf_electrode_mapping import build_simion_electrode_map
 from tests.components.rf_multipole_ion_optics.domain.test_compile_design_request import design_request
 
 

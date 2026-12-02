@@ -233,7 +233,7 @@ def _analyzer_geometry_lines(resolved: dict[str, object], *, native_group_ids: M
     shield_ids = None
     if native_group_ids is not None:
         from msplatform.components.multi_reflection_tof.assembly_interface import _component_electrodes, _scientific_groups
-        from .rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
+        from msplatform.adapters.simion.rf_electrode_mapping import SIMION_MAX_ADJUSTABLE_ELECTRODE_ID
         electrodes = _component_electrodes(resolved)
         groups = _scientific_groups(resolved, electrodes)
         names = [row['electrode_group_id'] for row in groups]

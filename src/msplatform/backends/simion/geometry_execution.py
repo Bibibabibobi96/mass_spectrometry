@@ -13,7 +13,7 @@ from msplatform.execution.run_session import RunSession
 
 from .compiler import CompiledSimionGeometry
 from .native_plans import plan_geometry_build
-from .native_io import apply_native_io_mode
+from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 
 
@@ -47,7 +47,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
                    any(d.get("symmetry") == "mirror_x" and d.get("surface") == "none"
                        for d in compiled.frontend_geometry["numerical_domains"].values()))
     if mirrored_oa or compiled.frontend_geometry.get("role") in {"simion_ip_mr_complete_geometry", "simion_neutral_world_collision_geometry", "simion_neutral_multi_domain_collision_geometry"}:
-        from . import native_surface_state
+        from msplatform.adapters.simion import native_surface_state
         actual = file_record(Path(native_surface_state.__file__).resolve(), "required_evidence")
         if surface_validator_record is None or any(actual[key] != surface_validator_record[key] for key in ("path", "bytes", "sha256")):
             raise ValueError("surface validator source differs from admitted record")
@@ -179,7 +179,7 @@ def execute_geometry(session: RunSession, *, compiled: CompiledSimionGeometry,
                 grid = [domain["dimensions"]["n" + axis] for axis in "xyz"]
                 pitch = [domain["cell_mm_xyz"][axis] for axis in "xyz"]
             surface = optional_surfaces[operation["operation_id"]]
-            from .native_surface_state import validate_native_surface_state
+            from msplatform.adapters.simion.native_surface_state import validate_native_surface_state
             native_grid=dict(zip(('nx','ny','nz'),grid,strict=True), **dict(zip(('dx_mm','dy_mm','dz_mm'),pitch,strict=True)))
             if surface.exists() and not surface.is_file():raise ValueError('fractional companion is not a file')
             mode=validate_native_surface_state(state,grid=native_grid,surface_present=surface.is_file())

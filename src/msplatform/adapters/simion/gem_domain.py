@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from msplatform.backends.simion.gem_primitives import format_number as _fmt
+from msplatform.adapters.simion.gem_primitives import format_number as _fmt
 
 
 def _numerical_box(bounds: dict, cells: dict) -> tuple[dict, dict]:

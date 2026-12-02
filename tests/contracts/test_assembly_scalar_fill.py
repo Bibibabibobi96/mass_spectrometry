@@ -2,7 +2,7 @@
 import copy
 import math
 import unittest
-from msplatform.backends.comsol.assembly_scalar_fill import InvalidNodeClassifier
+from msplatform.assembly.scalar_interiors import InvalidNodeClassifier
 
 
 def fixture():

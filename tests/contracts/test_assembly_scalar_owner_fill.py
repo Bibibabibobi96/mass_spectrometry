@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from tests.contracts.test_assembly_scalar_fill import fixture
 from msplatform.adapters.comsol import assembly_field_export as subject
-from msplatform.backends.simion.standalone_pa_composition import HEADER
+from msplatform.adapters.simion.standalone_pa_composition import HEADER
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.storage import ArtifactStore
 
@@ -57,7 +57,13 @@ class ScalarOwnerFillTests(unittest.TestCase):
         self.assertEqual(before[56:64],after[56:64]);self.assertEqual(after[56:64],struct.pack('<d',-0.))
         self.assertEqual(struct.unpack_from('<d',after,56+8*21)[0],-100.)
         self.assertGreater(json.loads(Path(data['conductor_support']['path']).read_text())['result']['filled_conductor_count'],0)
-        self.assertEqual(len([key for key in self.inputs if key.startswith('scalar_support_original_')]),5)
+        originals = [self.inputs['scalar_support_original_' + str(i)] for i in range(6)]
+        self.assertEqual([Path(row['path']).name for row in originals],
+                         ['scalar_fill.py', 'scalar_interiors.py', 'shape_query.py', 'rigid_transform.py',
+                          'standalone_pa_composition.py', 'collision_overlay.py'])
+        for i, original in enumerate(originals):
+            frozen = self.inputs['scalar_support_frozen_' + str(i)]
+            self.assertEqual((original['sha256'], original['bytes']), (frozen['sha256'], frozen['bytes']))
     def test_vacuum_missing_stays_invalid(self):
         self.mode='vacuum';data=self.action(True)['manifest_extra_fields']['products']['samples']['data']
         self.assertEqual(struct.unpack_from('<d',Path(data['field_valid']['path']).read_bytes(),56+8*22)[0],0.)
@@ -71,7 +77,7 @@ class ScalarOwnerFillTests(unittest.TestCase):
         with self.assertRaises(AssertionError):self.action(True)
         self.assertEqual(len(self.calls),1)
     def test_fill_error_does_not_return_product(self):
-        with patch('msplatform.backends.comsol.assembly_scalar_fill.fill_invalid_scalar_pa',side_effect=ValueError('support failure')):
+        with patch('msplatform.adapters.simion.scalar_fill.fill_invalid_scalar_pa',side_effect=ValueError('support failure')):
             with self.assertRaisesRegex(ValueError,'support failure') as caught:self.action(True)
         self.assertTrue(any(str(x).endswith('field_v.pa') for x in caught.exception.failure_output_paths))
     def test_missing_code_fails_before_native(self):
