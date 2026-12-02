@@ -2068,17 +2068,14 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             self.assertIn("artifacts_other/missing.json", report["errors"][0])
 
     def test_shared_dependencies_route_to_actual_consumers(self) -> None:
-        multipole = self.routed_stages("src/msplatform/backends/simion/rf_particle_source.py")
-        self.assertTrue(
-            {
-                "rf_multipole_domain_tests",
-                "rf_multipole_generated_publications",
-                "rf_multipole_quadrupole_static",
-                "rf_multipole_hexapole_static",
-                "rf_multipole_octupole_static",
-            }.issubset(multipole)
-        )
-        self.assertIn("single_reflection_oa_tof_mass_analyzer_static", multipole)
+        for path in (
+            "src/msplatform/applications/rf_simion_source.py",
+            "src/msplatform/adapters/simion/rf_source_projection.py",
+        ):
+            with self.subTest(path=path):
+                stages = self.routed_stages(path)
+                self.assertIn("rf_multipole_domain_tests", stages)
+                self.assertIn("rf_multipole_quadrupole_static", stages)
 
         for shared_path in (
             "src/msplatform/adapters/simion/particle_source_wire.py",

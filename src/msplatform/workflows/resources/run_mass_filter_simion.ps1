@@ -191,7 +191,7 @@ try {
     Push-Location $repoRoot
     try {
         Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
-            -Module 'msplatform.workflows.rf_mass_filter.render_simion_source' `
+            -Module 'msplatform.applications.rf_simion_source' `
             -Arguments @('--ion-table',$particlePath,'--fly2',$flyPath,'--source-states-lua',$sourceStatesLua) `
             -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
     } finally {
@@ -373,8 +373,9 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
     Write-RfSimionPreparedFlyIdentity -CoreConfig $coreConfig -CaseName 'mass_filter_reference' `
         -Path $runConfig.inputs.simion_fly_physics -SourcePackage $frozenAnalysisPackage -ProgramSourcePath $programSource `
         -NativeFlyArguments @(Get-RfSimionFlyArgumentIdentity -CoreConfig $coreConfig) `
-        -SourceRelativePaths @('src/msplatform/workflows/rf_mass_filter/render_simion_source.py',
-            'src/msplatform/backends/simion/rf_particle_source.py',
+        -SourceRelativePaths @('src/msplatform/adapters/simion/rf_ion11_source.py',
+            'src/msplatform/applications/rf_simion_source.py',
+            'src/msplatform/adapters/simion/rf_source_projection.py',
             'src/msplatform/components/rf_multipole/source_validation.py',
             'src/msplatform/components/rf_multipole/interface_geometry.py','src/msplatform/adapters/simion/particle_source_wire.py',
             'src/msplatform/contracts/particle_physics.py','src/msplatform/contracts/particle_count_policy.py','src/msplatform/contracts/particle_count_policy.json')
@@ -463,7 +464,7 @@ if($null-eq$continuation-or-not$continuation.all_reused){
             Push-Location $repoRoot
             try {
                 Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenAnalysisPackage `
-                    -Module 'msplatform.workflows.rf_mass_filter.render_simion_source' `
+                    -Module 'msplatform.applications.rf_simion_source' `
                     -Arguments @('--ion-table',$particlePath,'--particle-id-min',[string][int]$batch.particle_id_min,
                         '--particle-id-max',[string][int]$batch.particle_id_max,'--fly2',$batchFly,'--source-states-lua',$batchStates) `
                     -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null

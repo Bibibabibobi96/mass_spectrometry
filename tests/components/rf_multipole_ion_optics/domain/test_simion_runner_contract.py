@@ -13,7 +13,7 @@ from pathlib import Path
 
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
 from msplatform.components.rf_multipole.source_validation import COLUMNS
-from msplatform.backends.simion.rf_particle_source import render_canonical_source
+from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.execution.resource_profile import publish_resource_profile
 
 

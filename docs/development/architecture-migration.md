@@ -9,6 +9,14 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D2 RF 粒子源的应用准入和技术转换
+
+有限三维、接口和质量过滤的实际 SIMION 参数切换到 `applications.rf_simion_source`。纯组件负责数据准入与数值域，技术适配器消费显式数值和源行，
+以原 FLY2/Lua 形式输出。两套旧可执行模块删除。普通离仓隔离源码 12 次子进程确认原新 canonical N100、ION11 N100、21–40 批次逐字相同，
+两旧入口和四种源／输出别名拒绝，原输入不变，零原生求解。两个现行准备路径保持完整批次续跑，旧 generation 名称和旧配置只读。
+隔离源码首轮 14 个方法、13 通过，两个子例因误选尚未提交的资源路径失败；按该提交的实际资源入口复验原方法及两个子例通过（7.288 s）。
+实际命令、时间、完整 SHA 和定向选测见 `stage-rf-simion-source/`。普通双发行、真实 SIMION 和 Repository 仍待正式候选。
+
 ### D4 RF 跨求解器记录比较
 
 `msplatform rf-cross-solver` 接收明确的两份 Store 清单。`applications.rf_cross_solver` 使用公共 managed owner，

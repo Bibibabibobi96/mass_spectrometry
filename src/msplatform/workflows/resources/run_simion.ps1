@@ -311,7 +311,7 @@ try {
         throw "Formal interface readiness requires at least $minimumParticles particles."
     }
     $sourceProjectionArguments = @(
-        '-m','msplatform.backends.simion.rf_particle_source',
+        '-m','msplatform.applications.rf_simion_source',
         '--particles',$particlePath,
         '--resolved-design',$frozenResolved,
         '--source-family',$frozenSourceFamily,
@@ -321,7 +321,7 @@ try {
         '--source-states-lua',$sourceStatesLua
     )
     Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
-        -Module 'msplatform.backends.simion.rf_particle_source' `
+        -Module 'msplatform.applications.rf_simion_source' `
         -Arguments @($sourceProjectionArguments|Select-Object -Skip 2) -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
 } finally { Pop-Location }
 
@@ -492,7 +492,8 @@ $runConfig.inputs.simion_fly_physics=Join-Path $inputDir 'simion_fly_physics.jso
 Write-RfSimionPreparedFlyIdentity -CoreConfig $coreConfig -CaseName 'interface_readiness' `
     -Path $runConfig.inputs.simion_fly_physics -SourcePackage $frozenPythonPackage -ProgramSourcePath $programSource `
     -NativeFlyArguments @(Get-RfSimionFlyArgumentIdentity -CoreConfig $coreConfig) `
-    -SourceRelativePaths @('src/msplatform/backends/simion/rf_particle_source.py',
+    -SourceRelativePaths @('src/msplatform/applications/rf_simion_source.py',
+        'src/msplatform/adapters/simion/rf_source_projection.py','src/msplatform/adapters/simion/rf_ion11_source.py',
         'src/msplatform/components/rf_multipole/source_validation.py',
         'src/msplatform/components/rf_multipole/interface_geometry.py',
         'src/msplatform/adapters/simion/particle_source_wire.py','src/msplatform/contracts/particle_physics.py',
@@ -577,7 +578,7 @@ function New-InterfaceBatchRuns {
         Push-Location $repoRoot
         try {
             Invoke-IsolatedFrozenPythonModule -Python $python -Package $frozenPythonPackage `
-                -Module 'msplatform.backends.simion.rf_particle_source' `
+                -Module 'msplatform.applications.rf_simion_source' `
                 -Arguments @($batchArguments|Select-Object -Skip 2) -ForbiddenRoots @($repoRoot,$projectRoot)|Out-Null
         } finally { Pop-Location }
     }

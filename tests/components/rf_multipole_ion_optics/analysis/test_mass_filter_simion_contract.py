@@ -9,7 +9,7 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from msplatform.backends.simion.rf_particle_source import (
+from msplatform.adapters.simion.rf_ion11_source import (
     render_ion11_fly2,
     render_ion11_source_states,
 )
@@ -93,7 +93,7 @@ class MassFilterSimionContractTests(unittest.TestCase):
             REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("msplatform.workflows.rf_mass_filter.prepare_simion_scan", runner)
-        self.assertIn("msplatform.workflows.rf_mass_filter.render_simion_source", runner)
+        self.assertIn("msplatform.applications.rf_simion_source", runner)
         self.assertIn("msplatform.workflows.rf_mass_filter.evaluate_simion", runner)
         self.assertIn("--source-format ion11", runner)
         self.assertIn("$numericalContract.baseline_rf_steps_per_period", runner)

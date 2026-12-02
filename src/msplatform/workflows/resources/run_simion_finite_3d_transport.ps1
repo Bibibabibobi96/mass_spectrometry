@@ -643,7 +643,7 @@ try{
       --cell-mm-x $resolvedCellMmX --cell-mm-y $resolvedCellMmY `
       --cell-mm-z $resolvedCellMmZ --output $gem
     if($LASTEXITCODE-ne 0){throw 'SIMION GEM projection failed.'}
-    $sourceProjectionArguments=@('-m','msplatform.backends.simion.rf_particle_source',
+    $sourceProjectionArguments=@('-m','msplatform.applications.rf_simion_source',
       '--particles',$particleSource,'--resolved-design',$resolved,
       '--fly2',$fly2,'--source-states-lua',$states)
     if($sourceFamily){

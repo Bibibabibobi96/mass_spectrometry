@@ -13,6 +13,10 @@ RF 的活动科学配置、结构变体、当前文档和理论现由 `msplatfor
 
 ## RF native ArtifactStore transport
 
+有限三维、接口和质量过滤的 SIMION 路径通过同一个内部 `applications.rf_simion_source` 校验所选粒子源。
+应用提供已经解析的数值域与电荷，SIMION 适配器写原 FLY2 和 Lua 格式。canonical N100、ION11 N100 及 21–40 ID 分批输出与原字节一致。
+新续跑核对三份现行生成器源代码记录，完整批次按同一科学身份复用。历史源记录保持可读，旧生成器及旧配置不能用于新续跑。
+
 五个活动 execution-profile 原生步骤及三个原 standalone RF worker 现统一进入 `msplatform.workflows.rf_native_transport`：finite COMSOL／SIMION、
 interface COMSOL／SIMION、SIMION／COMSOL mass-filter、同求解器数值比较和三源质量响应比较。
 Python ArtifactStore 是 package、容量承诺、输入保护、文件记录、manifest、发布与恢复的唯一 owner；`rf_store_worker.ps1` 只向现有科学 PowerShell worker 提供内部运输和完成事实。

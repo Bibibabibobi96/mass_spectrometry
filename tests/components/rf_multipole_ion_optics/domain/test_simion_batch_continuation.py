@@ -266,7 +266,7 @@ exit 0
                     analyzer = run / "inputs/analyzer.py"
                     analyzer.write_text(run.name, encoding="utf-8")
                     inputs["analyzer"] = str(analyzer)
-                    (run / "run_config.json").write_text(json.dumps({"schema_version": 1 if run == parent else 2, "run_id": run.name,
+                    (run / "run_config.json").write_text(json.dumps({"schema_version": 2, "run_id": run.name,
                         "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
                         "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
                 outputs = []
@@ -352,7 +352,7 @@ try{
                 for name,value in [('simion_fly_physics',dict(role='multipole_simion_fly_physics',cases={case:{'rf':7}})),
                     ('simion_execution_batch_plan',dict(particle_count=1,batch_count=1,batches=[dict(index=1,particle_id_min=1,particle_id_max=1,simion_particle_id_offset=0)]))]:
                     path=run/'inputs'/(name+'.json');path.write_text(json.dumps(value));inputs[name]=str(path)
-                config=dict(schema_version=1 if run==parent else 2,run_id=run.name,project='rf_multipole_ion_optics',
+                config=dict(schema_version=2,run_id=run.name,project='rf_multipole_ion_optics',
                     mode='transport_interface_readiness',inputs=inputs,
                     artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert continuation fixture; no native execution'))
                 (run/'run_config.json').write_text(json.dumps(config))
@@ -380,13 +380,14 @@ try{
 
     def test_archived_inventory_names_are_read_only_and_forbidden_in_current_scope(self):
         from msplatform.results.rf_continuation import rf_source_inventory_projection
-        inventory={'files':[{'path':'projects/rf_multipole_ion_optics/runtime/simion_particle_source.py','sha256':'old'}]}
-        before=json.dumps(inventory,sort_keys=True)
-        self.assertEqual(rf_source_inventory_projection(inventory,archived=True),
-            {'src/msplatform/backends/simion/rf_particle_source.py':'old'})
-        self.assertEqual(json.dumps(inventory,sort_keys=True),before)
-        with self.assertRaisesRegex(ValueError,'archived source alias'):
-            rf_source_inventory_projection(inventory,archived=False)
+        old_module = 'src/msplatform/backends/simion/rf_particle_source.py'
+        for path in (old_module, 'projects/rf_multipole_ion_optics/runtime/simion_particle_source.py'):
+            inventory = {'files': [{'path': path, 'sha256': 'old'}]}
+            before = json.dumps(inventory, sort_keys=True)
+            self.assertEqual(rf_source_inventory_projection(inventory, archived=True), {old_module: 'old'})
+            self.assertEqual(json.dumps(inventory, sort_keys=True), before)
+            with self.assertRaisesRegex(ValueError, 'archived source alias'):
+                rf_source_inventory_projection(inventory, archived=False)
 
     def test_partial_and_full_reuse_require_bound_scientific_inputs(self):
         names = ("multipole_resolved_design", "particle_source", "solver_numerics", "simion_grid_audit",
@@ -414,7 +415,9 @@ try{
                     path.write_text(json.dumps(physics_document) if name == "simion_fly_physics" else name, encoding="utf-8")
                     inputs[name] = str(path)
                 inventory = run / "inputs/code_inventory.json"
-                source_code = ["src/msplatform/backends/simion/rf_particle_source.py",
+                source_code = ["src/msplatform/applications/rf_simion_source.py",
+                    "src/msplatform/adapters/simion/rf_source_projection.py",
+                    "src/msplatform/adapters/simion/rf_ion11_source.py",
                     "src/msplatform/components/rf_multipole/source_validation.py",
                     "src/msplatform/components/rf_multipole/interface_geometry.py",
                     "src/msplatform/adapters/simion/particle_source_wire.py", "src/msplatform/contracts/particle_physics.py"]
@@ -430,7 +433,7 @@ try{
                 plan.write_text(json.dumps({"dispatch": "single_wave_parallel", "particle_count": 2, "batch_count": 2,
                     "batches": [{"index": i, "particle_id_min": i, "particle_id_max": i, "simion_particle_id_offset": i - 1} for i in (1, 2)]}), encoding="utf-8")
                 inputs["simion_execution_batch_plan"] = str(plan)
-                (run / "run_config.json").write_text(json.dumps({"schema_version": 1 if run == parent else 2, "run_id": run.name,
+                (run / "run_config.json").write_text(json.dumps({"schema_version": 2, "run_id": run.name,
                     "project": "rf_multipole_ion_optics", "mode": "resolved_design_transport", "inputs": inputs,
                     "parameters": {"case_set": "primary_only"},
                     "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
@@ -510,8 +513,7 @@ try{
             with self.assertRaisesRegex(ValueError, "particle_source"):
                 prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             (child / "inputs/particle_source.json").write_text("particle_source",encoding="utf-8")
-            # New writes follow the real managed producer schema2. Original
-            # schema1 predecessor metadata stays sealed/read-only.
+            # New writes follow the real managed producer schema2.
             config_path=child/'run_config.json'
             original_config=config_path.read_bytes()
             last_plan=(child/'inputs/simion_whole_unit_replay_plan.json').read_bytes()
@@ -529,6 +531,25 @@ try{
                 prepare_rf_continuation(child,parent,['rf_on'],'compact',False)
             inventory.write_text(json.dumps(original_inventory),encoding='utf-8')
             self.assertEqual(hashlib.sha256(parent_manifest.read_bytes()).digest(), parent_before)
+            parent_inventory = parent / 'inputs/code_inventory.json'
+            historical_files = [row for row in original_inventory['files'] if row['path'] not in source_code[:3]]
+            historical_files.append({'path': 'src/msplatform/backends/simion/rf_particle_source.py', 'sha256': 'same'})
+            parent_inventory.write_text(json.dumps({'files': historical_files}), encoding='utf-8')
+            publish()
+            historical_before = {path: path.read_bytes() for path in (parent_inventory, parent_manifest)}
+            with self.assertRaisesRegex(ValueError, 'batch source code differs: archived source alias'):
+                prepare_rf_continuation(child, parent, ['rf_on'], 'compact', False)
+            self.assertEqual({path: path.read_bytes() for path in historical_before}, historical_before)
+            parent_config = parent / 'run_config.json'
+            historical_config = json.loads(parent_config.read_text(encoding='utf-8'))
+            historical_config['schema_version'] = 1
+            parent_config.write_text(json.dumps(historical_config), encoding='utf-8')
+            publish()
+            from msplatform.results.rf_continuation import read_rf_predecessor_configuration
+            self.assertEqual(read_rf_predecessor_configuration(parent_config), historical_config)
+            with self.assertRaisesRegex(ValueError, 'historical configuration is read-only'):
+                prepare_rf_continuation(child, parent, ['rf_on'], 'compact', False)
+            self.assertEqual((child/'inputs/simion_whole_unit_replay_plan.json').read_bytes(), last_plan)
 
 
 if __name__ == "__main__":

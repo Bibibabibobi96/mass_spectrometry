@@ -29,7 +29,7 @@ from msplatform.components.rf_multipole.source_validation import (
     materialize_source_release,
     validate_source,
 )
-from msplatform.backends.simion.rf_particle_source import render_canonical_source
+from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.particle_release import mt19937_disk_cone_rf_phase as release_sampler
 from msplatform.workflows.rf_runtime_profiles import resolve_runtime_profile
 from msplatform.workflows.rf_resource_budget import validate_pilot_budget
@@ -254,7 +254,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 from msplatform.components.rf_multipole import source_validation as preflight
-from msplatform.backends.simion.rf_particle_source import render_canonical_source
+from msplatform.applications.rf_simion_source import render_canonical_source
 from msplatform.particle_release import mt19937_disk_cone_rf_phase as sampler
 assert Path(preflight.__file__).resolve().is_relative_to(Path.cwd().resolve())
 source,receipt,spec,resolved=[Path('inputs')/n for n in ('source.csv','receipt.json','spec.json','resolved.json')]

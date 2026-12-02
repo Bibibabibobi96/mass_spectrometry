@@ -997,7 +997,7 @@ exit 0
         self.assertIn("$mode = 'transport_interface_readiness'", source)
         invocation = source[source.index("$sourceProjectionArguments = @(") :]
         for token in (
-            "'-m','msplatform.backends.simion.rf_particle_source'",
+            "'-m','msplatform.applications.rf_simion_source'",
             "'--particles',$particlePath",
             "'--resolved-design',$frozenResolved",
             "'--source-family',$frozenSourceFamily",
@@ -1009,7 +1009,7 @@ exit 0
         ):
             self.assertIn(token, invocation)
         self.assertNotIn(
-            "msplatform.backends.simion.rf_particle_source --ion-table", source
+            "msplatform.applications.rf_simion_source --ion-table", source
         )
         self.assertIn("particle_source_metadata.json", source)
         self.assertIn("'--source',$particlePath", source)
@@ -1182,7 +1182,7 @@ exit 0
                 [
                     sys.executable,
                     "-m",
-                    "msplatform.backends.simion.rf_particle_source",
+                    "msplatform.applications.rf_simion_source",
                     "--particles",
                     str(particles),
                     "--resolved-design",

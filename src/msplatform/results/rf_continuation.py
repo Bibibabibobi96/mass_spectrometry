@@ -47,15 +47,18 @@ def read_rf_ancestry(predecessor: Path, project: str, mode: str = "resolved_desi
 
 
 RF_SOURCE_CODE=frozenset({
-    'src/msplatform/backends/simion/rf_particle_source.py',
+    'src/msplatform/applications/rf_simion_source.py',
+    'src/msplatform/adapters/simion/rf_source_projection.py',
+    'src/msplatform/adapters/simion/rf_ion11_source.py',
     'src/msplatform/components/rf_multipole/source_validation.py',
     'src/msplatform/components/rf_multipole/interface_geometry.py',
     'src/msplatform/adapters/simion/particle_source_wire.py',
     'src/msplatform/contracts/particle_physics.py',
 })
+_RF_ARCHIVED_SOURCE='src/msplatform/backends/simion/rf_particle_source.py'
 _RF_ARCHIVED_CODE_ALIASES={
     'src/msplatform/backends/simion/resources/simion_transport.lua':'src/msplatform/adapters/simion/resources/simion_transport.lua',
-    'projects/rf_multipole_ion_optics/runtime/simion_particle_source.py':'src/msplatform/backends/simion/rf_particle_source.py',
+    'projects/rf_multipole_ion_optics/runtime/simion_particle_source.py':_RF_ARCHIVED_SOURCE,
     'projects/rf_multipole_ion_optics/core/interface_geometry.py':'src/msplatform/components/rf_multipole/interface_geometry.py',
     'projects/rf_multipole_ion_optics/simion/simion_transport.lua':'src/msplatform/adapters/simion/resources/simion_transport.lua',
 }
@@ -97,14 +100,15 @@ def read_rf_predecessor_configuration(path: Path) -> dict:
 
 
 def rf_source_inventory_projection(inventory: dict, *, archived: bool) -> dict[str,str]:
-    """Interpret archived names only on the immutable schema1 predecessor side."""
+    """Read exact historical source identities without mapping to new implementation bytes."""
     result={}
     for row in inventory['files']:
         original=row['path']
-        if original in _RF_ARCHIVED_CODE_ALIASES and not archived:
+        if not archived and (original in _RF_ARCHIVED_CODE_ALIASES or original==_RF_ARCHIVED_SOURCE):
             raise ValueError('RF current SIMION batch source code differs: archived source alias')
         path=_RF_ARCHIVED_CODE_ALIASES.get(original,original) if archived else original
-        if path not in RF_SOURCE_CODE and path!='src/msplatform/adapters/simion/resources/simion_transport.lua':
+        if path not in RF_SOURCE_CODE and path not in {
+                _RF_ARCHIVED_SOURCE,'src/msplatform/adapters/simion/resources/simion_transport.lua'}:
             continue
         if path in result and result[path]!=row['sha256']:
             raise ValueError('RF SIMION batch source code differs: conflicting original identities')
@@ -154,6 +158,8 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], 
     previous = read_rf_predecessor_configuration(predecessor / "run_config.json")
     if any(previous.get(key)!=manifest.get(key) for key in ('run_id','project','mode')):
         raise ValueError('RF predecessor original configuration identity differs')
+    if previous['schema_version'] != 2:
+        raise ValueError('RF historical configuration is read-only and cannot supply new replay units')
     if previous.get("parameters", {}).get("case_set") != current.get("parameters", {}).get("case_set"):
         raise ValueError("RF predecessor case set differs")
     records, inputs = manifest.get("inputs", {}), current.get("inputs", {})
@@ -202,7 +208,7 @@ def read_rf_continuation_source(run: Path, predecessor: Path, cases: list[str], 
         raise ValueError("RF predecessor simion_fly_physics differs")
     old_inventory = frozen("code_inventory") if input_names is None else {"files": []}
     new_inventory = read(Path(inputs["code_inventory"])) if input_names is None else {"files": []}
-    old_code = rf_source_inventory_projection(old_inventory, archived=previous['schema_version']==1)
+    old_code = rf_source_inventory_projection(old_inventory, archived=False)
     new_code = rf_source_inventory_projection(new_inventory, archived=False)
     if input_names is None and (not RF_SOURCE_CODE <= old_code.keys() or not RF_SOURCE_CODE <= new_code.keys() or old_code != new_code):
         raise ValueError("RF predecessor SIMION physics or batch source code differs")
