@@ -57,6 +57,10 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 `tests.contracts.test_verify_changed` 定向组合 14 项（含 Kimi 原 9 项失败方法）82.511 s 通过，补充 frozen-input/reference/Store/native 排除及完整分片 7 项 22.704 s 通过。均为实际 PlanOnly 或选测夹具，未执行完整 Changed/Repository。独立盘点/物性/常数组共 13 项，12 项通过，1 项盘点 freshness 失败：已提交附件为 2543 tracked/1426 项，并行工作树生成 2545/1427。待在集成候选重生唯一附件并重跑 freshness。Ruff 与 diff-check 通过。
 
+原显式 Changed JSON 在 `C:/c/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202/changed-d904-to-9a61e17df.json`，4406.356077 s，8 outer workers／16 logical CPUs，Python 3.11.0，PowerShell 7.6.10。原两独立阶段各重复了合同分片中的 5+8 个方法，原两阶段合计 wall 60.881111 s。删除 13 次重复方法与两个阶段调度；关键路径节省尚未同口径实测。交接目录另一个 14.440198 s 的空 diff 结果不计入验收。
+
+DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前按物理可用容量与未写预算重新核算。原保护测试 8 项（2.155 s）通过；临时目录额外 3 个用例（0.499 s）验证无可回收缓存/GC 锁竞争仍可准入，并用控制的磁盘读数验证真实缺容量拒绝，保全 active writer、claim、pin、必要引用和历史数据。
+
 ### D2 分体 STEP 准入与冷读（C-F07）
 
 `capabilities(export_cad)`、公开导出准入和实际 STEP writer 共用同一投影。非 RF 成员名取既有规范成员 ID，RF 杆及分段标签保持原义。校验开放形状、实例/成员名、实体选择与根名碰撞，并在 Store 准入或 CAD 导入前拒绝无效请求。
@@ -70,6 +74,14 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。
 
 MATLAB MCP `runtests` 的首次三类（70 个发现结果）因三处测试使用迁移前的目录，在 setup 失败且未进入科学断言。将夹具指向真实仓库 COMSOL MATLAB 资源后，从同三个测试类定向选择终态原因、导出、末样本和 GUI 快照合同共 12 项，12 PASS（11.423 s），含旧 MAT 冷读前后字节一致、诊断等价和两项版本拒绝。COMSOL 求解器未启动；该证据为 MATLAB 与 stub。
+
+### D3 直接计算的首批真实调用
+
+`msplatform.compute.api.calculate` 接受现场使用的独立 OA 设计、OA transport 产品验收、解析场追踪。参考 CLI 的 TOML 路径通过一次读取后的同一快照提交，直接 Python 调用可提供 SI 声明而无需文件或装配，由同一 FieldProvider、DOP853、Store 和冷读路径发布。旧 `workflows/reference_tracing.py` 已删除。无作者文件时 provenance 留 null，不生成虚构 TOML。原 native 入口及共同历史重读仍在迁移范围。
+
+OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 radial 编译调整到对应入口，旧独立 `compile_candidate_design.py` 模块及命令已删除。已有设计结果可直接进入静态输入生成器；失败与重试保持原产品。原二区与分体三区之间的科学差异仍需独立处理。OA finite-transport 由组件唯一校验完整群体、Q8、来源身份和接受量，原 Candidate 的两个调用统一。SIMION 准入复用身份同步，COMSOL/CAD 身份不变。Candidate 总控及三个原生阶段仍活。
+
+定向命令 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_reference_workflow tests.contracts.test_reference_species tests.contracts.test_public_recipe_entry` 14 项通过（12.214 s），含可独立求解的轨道、作者字节、直接输入冻结后改外部对象、缓存重用和三类粒子。OA Candidate 设计与接受度两测试模块 28 项通过（4.254 s）；原定向接受度 10 项通过，含冻结源篡改及惰性整合发布（其中两项 89.283 s），部分方法与 28 项重复。普通双发行、真实 native 和全部 D3 工作未完成。
 
 ### D4 历史谱重分析的当前产品
 

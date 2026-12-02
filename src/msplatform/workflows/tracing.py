@@ -19,12 +19,17 @@ def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
     """Snapshot one author, then execute the selected validated recipe exactly once."""
     loaded = load_recipe(recipe_path)
     schema = loaded.to_dict()["schema_version"]
-    if schema == 2:
-        from .native_tracing import run_loaded_recipe
-    else:
+    if schema == 3:
         if tracing_execution is not None:
             raise ValueError("tracing execution controls require a native SIMION recipe")
-        from .reference_tracing import run_loaded_recipe
+        if context is not None:
+            raise ValueError("reference tracing does not consume a native execution context")
+        from msplatform.compute.api import ReferenceTraceRequest, calculate
+        return calculate(ReferenceTraceRequest.from_author(loaded), artifact_root=artifact_root,
+            high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,
+            safety_bytes=safety_bytes, reserve_bytes=reserve_bytes,
+            source_revision=source_revision, cancelled=cancelled)
+    from .native_tracing import run_loaded_recipe
     return run_loaded_recipe(loaded, artifact_root=artifact_root,
         high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,
         safety_bytes=safety_bytes, reserve_bytes=reserve_bytes,

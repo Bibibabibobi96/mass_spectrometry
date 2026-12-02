@@ -63,6 +63,9 @@ C:\msplatform-env\Scripts\msplatform.exe results inspect <run_id> --artifact-roo
 
 `python -m msplatform` 使用相同入口。Python API 为 `msplatform.recipes.load_recipe`、
 `msplatform.tracing.trace_particles`、`msplatform.workflows.tracing.run_recipe/inspect_results`。
+解析场追踪可将 SI 输入直接交给 `msplatform.compute.api` 的
+`calculate(ReferenceTraceRequest(inputs), artifact_root=...)`。直接请求不要求作者文件、
+装配或研究目录，有独立的 resolved 快照和 Store 结果；作者哈希在无作者文件时为 null。
 直接 tracer 消费已解析的 SI 科学数据；作者输入与身份由 load_recipe/validate_recipe 检查。
 `load_recipe(path)` 单次读取外部 TOML，返回对象的 `source_bytes` 保留该次不可变字节快照；
 run 使用同一快照解析、归档 `author.toml` 并计算 provenance 的 `author_sha256`。

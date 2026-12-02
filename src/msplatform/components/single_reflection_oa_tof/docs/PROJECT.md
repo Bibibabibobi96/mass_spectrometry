@@ -1,5 +1,28 @@
 # 单次反射正交加速飞行时间质量分析器当前状态
 
+2026-12-02：设计编译首个独立切面为 `compute.oa_design.OaDesignRequest` 与
+`compile_oa_design`：显式 baseline/catalog/overrides/mode/numerics 直接返回设计与 resolved geometry，
+不要求 proposal、campaign、Run 或供应商启动。物理依赖仍由组件 `design_compilation` 维护，
+几何/数值解析复用既有 resolver；本能力不自行持久化或授予 validated 资格。
+原 `compile_candidate_design.py` 独立模块与 CLI 已删除；已授权 proposal 检查作为现存
+`run_candidate` 的输入消费保留，并调用直接设计能力。radial 的纯 override 调用直接组件编译器，
+不再经候选文件加载包装。定向27项通过，包括独立设计结果被静态输入生成器直接消费，
+消费失败/重试不改原产品、不重跑设计，且整个路径禁止子进程启动。
+这是首个设计切面，不是 Candidate 总控/三 native stage 退役完成；当前二区设计缺少三区侧开口，
+现有 split projection 继续明确拒绝，不能借此宣称 DA07/DA08 或 C-F01 等价已完成。
+
+有限 transport 接受度统一由组件 `functional_acceptance` 定义，现存 Candidate 结构检查与
+SIMION 完成检查共用 `compute.oa_acceptance` 的证据读取。结构检查显式验证 N100/Q8，
+源身份验证与未知损失仍保持。SIMION 阶段复用绑定新验证代码；COMSOL/CAD 阶段身份不变。
+定向10项通过，含惰性整合发布和冻结源防篡改。适用范围是本功能检查。
+
+2026-12-02：公共 e/u 常量修正后的 solver-free 回归已重新建立当前参考：活动三区 funnel v2 仅通过
+`render_campaign_authorities` 刷新源码身份，科学作者字段不变；Arm8 中心到达时间参考为
+31.17087043066573 us，原 1e-9 us 容差不变。理想接受度的固定源/几何测试根用公共 u 重解，
+前三阶系数残差小于 3e-13 ns/mm^n；高阶和速度灵敏度参考同步更新。旧常量的冻结数值结果
+不能继承当前科学身份，继续失败关闭并要求重算；历史输入字节保持不变。定向35项通过，
+此项仅为解析/软件验证，不授予原生求解或 Formal 资格。
+
 2026-12-01：通用 .NET 采样、ION11序列化与写入保留在 `particle_release.dotnet_gaussian_box_ion11`；OA验证、默认科学参数及CLI归 `workflows.oa_tof_design.particle_source`。写入要求显式validator，缺件负例不创建文件；原SHA与CRLF字节不变。源／政策10项、Store消费者8项及Candidate2项通过，未启动商业native。
 
 2026-12-01：OA文件／运行时分析与COMSOL请求适配器分别归 `workflows.oa_tof_design.single_reflection_analysis`、`comsol_detector_events`；纯峰算法与绘图仍归analysis。真实CLI、Candidate冻结相位、recorded-release和安装探针同步，旧模块无转发且安装缺席负例通过。60个相关测试均取得通过证据，科学边界16/16通过；未改变结果schema或启动商业native。

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from msplatform.contracts.machine_contracts import load_json
 
 from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
 
@@ -28,7 +29,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PWSH = shutil.which("pwsh")
 ORIGINAL_RUN_PROCESS = RunSession.run_process
-from msplatform.workflows.oa_candidate.compile_candidate_design import (
+from msplatform.components.single_reflection_oa_tof.design_compilation import (
     compile_design_overrides,
 )
 import msplatform.workflows.oa_candidate.radial_compaction as radial
@@ -1046,7 +1047,7 @@ def run(case_root, run_id, context, managed):
 
     def test_radius_rows_change_only_the_three_governed_radii(self) -> None:
         for row in self.config["radius_screen"]:
-            candidate, _ = compile_design_overrides(self.baseline, _overrides(row), science_root=REPO_ROOT)
+            candidate, _ = compile_design_overrides(self.baseline, _overrides(row), catalog=load_json(PROJECT_ROOT / "config/design_variables.json"))
             _assert_only_allowed_changes(
                 self.baseline, candidate, allow_ring_counts=False
             )
@@ -1303,7 +1304,7 @@ def run(case_root, run_id, context, managed):
         target = next(row for row in self.config["radius_screen"] if row["case_id"] == target_id)
         for ring_case in self.config["ring_count_compensation"]["cases"]:
             row = {**target, **ring_case}
-            candidate, _ = compile_design_overrides(self.baseline, _overrides(row), science_root=REPO_ROOT)
+            candidate, _ = compile_design_overrides(self.baseline, _overrides(row), catalog=load_json(PROJECT_ROOT / "config/design_variables.json"))
             _assert_only_allowed_changes(
                 self.baseline, candidate, allow_ring_counts=True,
                 allowed_geometry_keys={
@@ -1347,9 +1348,9 @@ def run(case_root, run_id, context, managed):
         )
         invalid = {**target, "stage1_count": 7, "stage2_count": 17}
         with self.assertRaisesRegex(ValueError, "stage-2 ring gap"):
-            compile_design_overrides(self.baseline, _overrides(invalid), science_root=REPO_ROOT)
+            compile_design_overrides(self.baseline, _overrides(invalid), catalog=load_json(PROJECT_ROOT / "config/design_variables.json"))
         valid = {**target, "stage1_count": 7, "stage2_count": 15}
-        candidate, _ = compile_design_overrides(self.baseline, _overrides(valid), science_root=REPO_ROOT)
+        candidate, _ = compile_design_overrides(self.baseline, _overrides(valid), catalog=load_json(PROJECT_ROOT / "config/design_variables.json"))
         gap = candidate["geometry_mm"]["L_stage2"] / 16 - candidate["geometry_mm"][
             "ring_thickness"
         ]

@@ -1182,7 +1182,7 @@
                 "reason": "reference_constants_changed"
               },
               {
-                "exact": "src/msplatform/workflows/reference_tracing.py",
+                "regex": "^src/msplatform/(?:workflows/reference_tracing|compute/(?:reference_trace|api|__init__))\\.py$",
                 "reason": "reference_chain_changed"
               },
               {
@@ -5133,6 +5133,10 @@
         {
           "prefix": "src/msplatform/workflows/oa_tof_design/",
           "reason": "installed_tof_design_workflow_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:compute/(?:api|oa_design|oa_acceptance)|workflows/oa_candidate/compile_candidate_design)\\.py$",
+          "reason": "direct_oa_compute_and_retired_design_entry_changed"
         },
         {
           "prefix": "src/msplatform/backends/simion/",

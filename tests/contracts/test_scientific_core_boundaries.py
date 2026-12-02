@@ -46,6 +46,7 @@ DOMAIN_IMPORTS = {
     "exporters": SCIENTIFIC_DOMAINS | {"components", "exporters", "execution", "results"},
     "applications": SCIENTIFIC_DOMAINS | {"applications", "execution", "results"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "exporters", "applications"},
+    "compute": {"compute", "analysis", "components", "fields", "io", "recipes", "results", "storage", "tracing"},
 }
 HOST_MODULES = {"ctypes", "winreg", "subprocess", "multiprocessing"}
 PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.SourceFileLoader",
@@ -139,6 +140,23 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        # Reference result inspection remains shared with the native entry.
+        if source_module == "msplatform.compute.reference_trace" and target in {
+                "msplatform.workflows.tracing", "msplatform.workflows.tracing.inspect_results"}:
+            return None
+        # Only the existing pure design document resolver may cross this interim adapter location.
+        if source_module == "msplatform.compute.oa_design" and target in {
+                "msplatform.backends.simion.tof_geometry",
+                "msplatform.backends.simion.tof_geometry.resolve_oatof_contract_documents"}:
+            return None
+        if source_module == "msplatform.workflows.tracing" and target in {
+                "msplatform.compute.api", "msplatform.compute.api.ReferenceTraceRequest",
+                "msplatform.compute.api.calculate"}:
+            return None
+        if source_module in {"msplatform.workflows.oa_candidate.run_candidate",
+                             "msplatform.workflows.oa_candidate.candidate_simion_stage",
+                             "msplatform.workflows.oa_candidate.run_candidate_workflow"}:
+            allowed = allowed | {"compute"}
         # The query delegates to the same pure reference preflight as execution.
         if source_module == "msplatform.capabilities" and target in {
                 "msplatform.tracing", "msplatform.tracing.preflight"}:
@@ -154,7 +172,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         # Store APIs. Its numerical implementation remains in pure analysis.
         if source_module == "msplatform.workflows.reflectron_compensation":
             allowed = allowed | {"recipes", "storage"}
-        if source_module in {"msplatform.workflows.tracing", "msplatform.workflows.reference_tracing", "msplatform.workflows.native_tracing",
+        if source_module in {"msplatform.workflows.tracing", "msplatform.workflows.native_tracing",
                              "msplatform.workflows.comsol_tracing", "msplatform.workflows.scalar_tracing"}:
             allowed = allowed | {"physics", "recipes", "fields", "tracing", "storage"}
         if len(parts) > 1 and parts[1] not in allowed:
@@ -353,7 +371,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
              "from msplatform.fields import FieldRegion, PiecewiseUniformField"),
             ("msplatform.tracing", "from msplatform.physics import GasEnvironment"),
             ("msplatform.results.particle_data", "from msplatform.analysis.particle_census import partition_cohort"),
-            ("msplatform.workflows.reference_tracing", "from msplatform.storage import ArtifactStore"),
+            ("msplatform.compute.reference_trace", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.reflectron_compensation", "from msplatform.recipes import load_recipe"),
             ("msplatform.workflows.reflectron_compensation", "from msplatform.storage import ArtifactStore"),
             ("msplatform.storage.store", "import os; windows = os.name == 'nt'"),
@@ -366,7 +384,8 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.fields", "from msplatform.components.orthogonal_accelerator import ideal_field"),
             ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
             ("msplatform.components.orthogonal_accelerator.ideal_field", "from msplatform.tracing import preflight"),
-            ("msplatform.recipes.reference", "from msplatform.workflows import reference_tracing"),
+            ("msplatform.tracing", "from msplatform.compute.api import calculate"),
+            ("msplatform.recipes.reference", "from msplatform.compute import reference_trace"),
             ("msplatform.results.particle_data", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),
             ("msplatform.analysis.reflectron_compensation", "from msplatform.storage import ArtifactStore"),

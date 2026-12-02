@@ -46,7 +46,7 @@ from msplatform.backends.simion.native_completion import require_one_fly_complet
 from msplatform.execution.process_observation import run_observed_process
 from msplatform.execution.resource_profile import discover_case_resource_profiles
 from msplatform.execution.simion_dispatch import plan_simion_case_dispatch
-from msplatform.workflows.oa_candidate.compile_candidate_design import compile_design_overrides
+from msplatform.components.single_reflection_oa_tof.design_compilation import compile_design_overrides
 from msplatform.workflows.oa_candidate.candidate_source_closure import (
     RELATIVE_PATHS, SCIENCE_RELATIVE_PATHS, freeze_candidate_source_closure, frozen_source_path,
     verify_candidate_source_closure,
@@ -85,7 +85,7 @@ FROZEN_INPUTS = (
 EXTRA_SOURCE_IDS = (
     "src/msplatform/workflows/oa_candidate/radial_compaction.py",
     "src/msplatform/workflows/oa_tof_design/radial_analysis.py",
-    "src/msplatform/workflows/oa_candidate/compile_candidate_design.py",
+    "src/msplatform/compute/oa_design.py",
     "src/msplatform/contracts/schemas/simion_batch_continuation.schema.json",
     "src/msplatform/execution/recovery.py",
     "src/msplatform/execution/resource_profile.py",
@@ -528,7 +528,7 @@ def _compile_case_contract(
     mode: dict[str, Any], mode_sha256: str, default_mesh: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Share the same governed case compilation before admission and execution."""
-    candidate, _ = compile_design_overrides(baseline, _overrides(case), science_root=PROJECT_ROOT)
+    candidate, _ = compile_design_overrides(baseline, _overrides(case), catalog=load_json(PROJECT_ROOT / "config/design_variables.json"))
     _assert_only_allowed_changes(
         baseline, candidate, allow_ring_counts="stage1_count" in case,
         allowed_geometry_keys={

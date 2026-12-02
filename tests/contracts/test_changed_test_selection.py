@@ -824,7 +824,7 @@ foreach($scope in @('Owner','Repository')){
                  "src/msplatform/recipes/reference.py", "src/msplatform/fields/__init__.py",
                  "src/msplatform/tracing/__init__.py", "src/msplatform/storage/store.py",
                  "src/msplatform/results/particle_data.py", "src/msplatform/results/model.py",
-                 "src/msplatform/workflows/tracing.py", "src/msplatform/workflows/reference_tracing.py",
+                 "src/msplatform/workflows/tracing.py", "src/msplatform/compute/reference_trace.py",
                  "src/msplatform/cli.py", "src/msplatform/__main__.py"]
         expected = {f"tests/contracts/test_{name}.py" for name in
                     ("reference_recipe", "reference_tracing", "artifact_store", "reference_workflow")}

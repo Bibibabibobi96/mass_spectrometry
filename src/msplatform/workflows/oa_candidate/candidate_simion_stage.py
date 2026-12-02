@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.machine_contracts import load_json, sha256
+from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
 from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path, verify_candidate_source_closure
 
@@ -153,14 +154,9 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
         logs / "simion_transport_launcher.log",
         plan, logs / "simion_flight_completion.json", "oatof_candidate_flight_process_result",
     )
-    transport_record = load_json(transport_summary)
-    if (
-        transport_record.get("status") != "success"
-        or transport_record.get("expected_particle_count") != 100
-        or transport_record.get("trajectory_quality") != 8
-        or any(transport_record.get(key) != 100 for key in ("emitted", "crossed", "hit"))
-    ):
-        raise RuntimeError("SIMION candidate N=100 transport summary did not pass")
+    assess_transport_files(TransportAcceptanceRequest(
+        transport_summary=transport_summary, source=ion_n100, particles=particle_csv,
+        expected_particle_count=100, expected_trajectory_quality=8))
     return {
         "iob": str(iob),
         "ion_n100": str(ion_n100),

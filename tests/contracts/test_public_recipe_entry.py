@@ -64,8 +64,9 @@ class PublicRecipeEntryTests(unittest.TestCase):
 
     def test_reference_implementation_does_not_export_generic_entry_points(self):
         reference = importlib.import_module('msplatform.recipes.reference')
-        workflow = importlib.import_module('msplatform.workflows.reference_tracing')
+        computation = importlib.import_module('msplatform.compute.reference_trace')
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.reference_tracing'))
         for name in ('SimulationRecipe', 'load_recipe', 'validate_recipe'):
             self.assertFalse(hasattr(reference, name), name)
         for name in ('run_recipe', 'inspect_results', 'validate_recipe'):
-            self.assertFalse(hasattr(workflow, name), name)
+            self.assertFalse(hasattr(computation, name), name)

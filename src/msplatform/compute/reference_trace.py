@@ -1,12 +1,14 @@
-"""Installed continuous reference workflow: compile, integrate, publish and reread.
+"""Run a direct prescribed-field reference trace and publish its evidence.
 
 Field and complete particle batches have dependency keys independent of labels
 and repository HEAD. Evidence is retained in each run, separate from expendable
-performance caches. This workflow never invokes a commercial backend.
+performance caches. This calculation never invokes a commercial backend.
 """
 from __future__ import annotations
 
+import copy
 from contextlib import ExitStack
+from dataclasses import dataclass
 from importlib.metadata import version
 import json
 from pathlib import Path
@@ -17,7 +19,7 @@ import numpy as np
 import scipy
 
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
-from msplatform.recipes import validate_recipe as _validate_recipe
+from msplatform.recipes import SimulationRecipe
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
 from msplatform.tracing import preflight, trace_particles
@@ -26,6 +28,32 @@ import msplatform.fields as fields_implementation
 import msplatform.tracing as tracer_implementation
 import msplatform.analysis.particle_census as census_implementation
 import msplatform.results.particle_data as data_implementation
+
+
+@dataclass(frozen=True, init=False)
+class ReferenceTraceRequest:
+    """Prescribed-field trace inputs in SI and optional captured author provenance."""
+
+    _document: dict[str, Any]
+    source_bytes: bytes | None
+
+    def __init__(self, resolved: Mapping[str, Any]):
+        if not isinstance(resolved, Mapping):
+            raise ValueError("resolved reference trace must be a mapping")
+        document = copy.deepcopy(dict(resolved))
+        preflight(document)
+        object.__setattr__(self, "_document", document)
+        object.__setattr__(self, "source_bytes", None)
+
+    @classmethod
+    def from_author(cls, author: SimulationRecipe) -> ReferenceTraceRequest:
+        """Use the same frozen inputs and single external read as the TOML author."""
+        request = cls(author.to_dict())
+        object.__setattr__(request, "source_bytes", author.source_bytes)
+        return request
+
+    def to_dict(self) -> dict[str, Any]:
+        return copy.deepcopy(self._document)
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -45,7 +73,9 @@ def _batch(store: ArtifactStore, recipe: Mapping[str, Any], particle: dict, fiel
            implementation: dict, cancelled: Callable[[], bool] | None,
            stack: ExitStack) -> tuple[dict, dict]:
     scientific = {k: recipe[k] for k in ("frame_id", "clock", "constants", "gas_environment", "numerics",
-                                       "surfaces", "recording", "particle_tracer", "assembly", "species")}
+                                       "surfaces", "recording", "particle_tracer", "species")}
+    if "assembly" in recipe:
+        scientific["assembly"] = recipe["assembly"]
     key = canonical_json_sha256({"role": "complete_particle_batch", "field": field_key,
                                 "input": scientific, "particle": particle, "implementation": implementation})
     cached = stack.enter_context(store.claim_key(key)) if cancelled is None else None
@@ -73,22 +103,17 @@ def _batch(store: ArtifactStore, recipe: Mapping[str, Any], particle: dict, fiel
                   "asset_id": asset_id, "reused": reused, "new_payload_bytes": written}
 
 
-def run_loaded_recipe(loaded, *, artifact_root: str | Path,
+def run_reference_trace(request: ReferenceTraceRequest, *, artifact_root: str | Path,
                high_water_bytes: int | None = None, low_water_bytes: int | None = None,
                safety_bytes: int = 0, reserve_bytes: int = 0,
                source_revision: str | None = None,
-               cancelled: Callable[[], bool] | None = None,
-               context=None) -> dict[str, Any]:
-    """Run an author TOML through the public pipeline and return independently reread statistics.
+               cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
+    """Run a reference request and return independently reread statistics.
 
 The deployment supplies disk watermarks and an optional additional peak budget.
 Numerical failures and cancellation publish explicit incomplete evidence.
 """
-    recipe = loaded.to_dict()
-    if context is not None:
-        raise ValueError("reference tracing does not consume a native execution context")
-    _validate_recipe(recipe)
-    preflight(recipe)
+    recipe = request.to_dict()
     if source_revision is not None and not re.fullmatch(r"[0-9a-fA-F]{40}", source_revision):
         raise ValueError("source_revision must be an explicit full repository SHA")
     if type(reserve_bytes) is not int or reserve_bytes < 0:
@@ -97,7 +122,8 @@ Numerical failures and cancellation publish explicit incomplete evidence.
                           low_water_bytes=low_water_bytes, safety_bytes=safety_bytes)
     run_id, run_work = store.begin_run()
     _write_json(run_work / "resolved.json", recipe)
-    (run_work / "author.toml").write_bytes(loaded.source_bytes)
+    if request.source_bytes is not None:
+        (run_work / "author.toml").write_bytes(request.source_bytes)
     # Dense samples require 64 bytes/row. Reserve for cache and run copies plus
     # conservative table/container metadata; deployments can increase the peak.
     estimated = len(recipe["initial_states"]) * (128 * recipe["numerics"]["sample_count"] + 1048576)
@@ -120,7 +146,7 @@ Numerical failures and cancellation publish explicit incomplete evidence.
         except Exception as error:
             store.finish_run(run_id, "failed", reason=str(error))
             raise
-    from .tracing import inspect_results
+    from msplatform.workflows.tracing import inspect_results
     inspected = inspect_results(run_id, artifact_root=artifact_root)
     return {"run_id": run_id, "artifact_root": str(Path(artifact_root).resolve()), **inspected}
 
@@ -165,8 +191,10 @@ def _execute_recipe(store: ArtifactStore, recipe: dict, run_work: Path, run_id: 
         merged = merge_trace_batches(results)
         work = run_work
         write_particle_data(work, merged, metadata={"schema_version": 3, "frame_id": recipe["frame_id"], "clock": recipe["clock"], "species": recipe["species"]})
+        author = work / "author.toml"
         _write_json(work / "provenance.json", {"schema_version": 1, "implementation": implementation,
-                    "author_sha256": file_sha256(work / "author.toml"), "execution_owner": "reference_tracing",
+                    "author_sha256": file_sha256(author) if author.is_file() else None,
+                    "execution_owner": "reference_tracing",
                     "repository_source": {"sha": source_revision, "status": "declared" if source_revision else "unavailable",
                                           "basis": "explicit_run_provenance"},
                     "field": {"task_key": field_key, "asset_id": field_id, "reused": field_reused},

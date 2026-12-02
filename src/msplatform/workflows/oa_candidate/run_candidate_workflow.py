@@ -14,9 +14,9 @@ from typing import Any, Callable
 
 from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
 
+from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.io.file_identity import FileIdentityGuard, guarded_file_identity
-from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.inputs import python_import_roots
 from msplatform.execution.retention import declare_science_files, file_record, verify_record
@@ -56,6 +56,8 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/backends/comsol/matlab/oatof_paths.m",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
         "src/msplatform/workflows/oa_candidate/candidate_simion_stage.py",
+        "src/msplatform/components/single_reflection_oa_tof/functional_acceptance.py",
+        "src/msplatform/compute/oa_acceptance.py",
     ),
     "cad_candidate": (
         "src/msplatform/backends/comsol/",
@@ -542,20 +544,10 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
                     raise RuntimeError(f"cross-stage evidence is missing: {source_stage}.{key}")
         comsol_ion = Path(evidence["static_inputs"]["particle_table"])
         simion_ion = Path(evidence["simion_candidate"]["ion_n100"])
-        validate_standard_particle_count(
-            sum(1 for line in comsol_ion.read_text(encoding="utf-8").splitlines() if line.strip())
-        )
-        if sha256(comsol_ion).lower() != sha256(simion_ion).lower():
-            raise RuntimeError("COMSOL and SIMION candidate N=100 particle tables differ")
-        transport = load_json(Path(evidence["simion_candidate"]["transport_summary"]))
-        if (
-            transport.get("status") != "success"
-            or transport.get("ion", {}).get("sha256", "").lower() != sha256(simion_ion).lower()
-            or any(transport.get(key) != 100 for key in ("emitted", "crossed", "hit"))
-            or transport.get("particle_csv", {}).get("sha256", "").lower()
-            != sha256(Path(evidence["simion_candidate"]["particle_csv"])).lower()
-        ):
-            raise RuntimeError("SIMION candidate transport evidence is incomplete or changed")
+        functional = assess_transport_files(TransportAcceptanceRequest(
+            transport_summary=Path(evidence["simion_candidate"]["transport_summary"]),
+            source=simion_ion, particles=Path(evidence["simion_candidate"]["particle_csv"]),
+            reference_source=comsol_ion, expected_particle_count=100, expected_trajectory_quality=8))
         output_dir = Path(stage["output_dir"])
         output_dir.mkdir(parents=True, exist_ok=True)
         acceptance = {
@@ -565,10 +557,7 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
             "scope": stage["acceptance_scope"],
             "performance_claim_allowed": bool(stage["performance_claim_allowed"]),
             "recorded_release_modified": False,
-            "shared_particle_table_sha256": sha256(comsol_ion),
-            "simion_transport_particles": 100,
-            "simion_transport_evidence_only": True,
-            "comsol_simion_particle_level_comparison": "not_run",
+            **functional,
             "evidence": evidence,
         }
         path = output_dir / "candidate_acceptance.json"

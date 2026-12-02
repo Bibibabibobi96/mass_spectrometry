@@ -14,7 +14,7 @@ from msplatform import components, examples
 from msplatform.components.single_reflection_oa_tof.design_compilation import EnvelopeReviewRequired
 from msplatform.components.single_reflection_oa_tof.split_projection import project_split_component_requests
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.workflows.oa_candidate.compile_candidate_design import write_candidate as _write_candidate
+from msplatform.workflows.oa_candidate.run_candidate import write_candidate as _write_candidate
 from msplatform.workflows.oa_candidate.prepare_candidate_consumers import prepare as _prepare, verify_routing_coverage
 
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import (
@@ -473,24 +473,46 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
                 write_candidate(proposal, root / "missing", solver_numerics_contract=root / "absent.json")
             self.assertFalse((root / "missing").exists())
 
-    def test_candidate_compile_cli_transports_explicit_solver_numerics(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            proposal = self._explicit_numerics_proposal(root)
-            contract = root / "coarse.json"
-            document = load_json(PROJECT_ROOT / "config/solver_numerics.json")
-            document["comsol"]["routine_accelerator_hmax_mm"] = 8.
-            contract.write_text(json.dumps(document), encoding="utf-8")
-            output = root / "compiled"
-            result = subprocess.run([sys.executable, "-I", "-B", "-c",
-                "import sys;sys.path[:0]=sys.argv[1:3];sys.argv=sys.argv[3:];"
-                "from msplatform.workflows.oa_candidate.compile_candidate_design import main;main()",
-                str(REPO_ROOT / "src"), str(REPO_ROOT), "compile_candidate_design", str(proposal), "--output-dir", str(output), "--science-root", str(REPO_ROOT),
-                "--solver-numerics-contract", str(contract)], cwd=root, capture_output=True,
-                text=True, encoding="utf-8", timeout=60)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("CANDIDATE_COMPILE=PASS", result.stdout)
-            self.assertEqual(load_json(output / "candidate_resolved_geometry.json")["comsol_runtime"], document["comsol"])
+    def test_direct_design_compilation_and_split_consumer_need_no_proposal_or_native(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from msplatform.compute.api import calculate
+        from msplatform.compute.oa_design import OaDesignRequest
+        from msplatform.workflows.oa_tof_design.resolve_geometry import resolve_contract_documents
+        baseline = load_json(PROJECT_ROOT / "config/baseline.json")
+        catalog = load_json(PROJECT_ROOT / "config/design_variables.json")
+        mode = load_json(PROJECT_ROOT / "config/modes/current_design.json")
+        numerics = load_json(PROJECT_ROOT / "config/solver_numerics.json")
+        numerics["comsol"]["routine_accelerator_hmax_mm"] = 8.
+        original = copy.deepcopy((baseline, catalog, mode, numerics))
+        request = OaDesignRequest(baseline, catalog, [], mode, numerics)
+        with patch("subprocess.Popen", side_effect=AssertionError("design is solver-free")):
+            product = calculate(request)
+            self.assertEqual(product.resolved_geometry["comsol_runtime"], numerics["comsol"])
+            self.assertEqual(product.resolved_geometry, resolve_contract_documents(
+                baseline, mode, numerics, input_identity=product.resolved_geometry["inputs"]))
+            # The existing static-input consumer uses P without re-running A.
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                resolved_path = root / "resolved.json"
+                resolved_path.write_text(json.dumps(product.resolved_geometry), encoding="utf-8")
+                before = resolved_path.read_bytes()
+                with patch("msplatform.compute.oa_design.compile_design_overrides",
+                           side_effect=AssertionError("consumer must reuse resolved design")):
+                    with self.assertRaisesRegex(ValueError, "explicit particle source seed"):
+                        prepare(resolved_path, root / "rejected")
+                    outputs = prepare(resolved_path, root / "ready", particle_source_seed=73)
+                    self.assertTrue(all(path.is_file() for path in outputs.values()))
+                self.assertEqual(resolved_path.read_bytes(), before)
+                self.assertFalse((root / "rejected").exists())
+            # The current two-zone design does not establish split three-zone equivalence.
+            with self.assertRaisesRegex(ValueError, "side opening"):
+                project_split_component_requests(product.resolved_geometry)
+            with self.assertRaisesRegex(ValueError, "unknown design override"):
+                calculate(replace(request, overrides=[{"variable": "absent", "unit": "mm", "value": 1}]))
+        self.assertEqual((baseline, catalog, mode, numerics), original)
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.oa_candidate.compile_candidate_design"))
 
     def test_explicit_solver_mesh_and_time_numbers_reject_before_native(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from msplatform.execution.artifact_naming import validate_run_id, validate_task_id
 from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
-from msplatform.workflows.oa_candidate.compile_candidate_design import (
+from msplatform.workflows.oa_candidate.run_candidate import (
     compile_proposal,
 )
 

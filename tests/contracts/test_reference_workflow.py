@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from msplatform.compute.api import ReferenceTraceRequest, calculate
 from msplatform.recipes import load_recipe
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.storage import ArtifactStore
@@ -22,6 +23,28 @@ SOURCE = ROOT / "recipes/reference/uniform_e.toml"
 
 
 class ReferenceWorkflowTests(unittest.TestCase):
+    def test_direct_reference_request_freezes_inputs_without_an_author_or_assembly(self):
+        declarations = load_recipe(SOURCE).to_dict()
+        for key in ("assembly", "label", "recipe_id"):
+            del declarations[key]
+        request = ReferenceTraceRequest(declarations)
+        field = declarations["field_source"]["electric_field_v_m"][0]
+        declarations["field_source"]["electric_field_v_m"][0] *= 2
+        with tempfile.TemporaryDirectory() as directory:
+            first = calculate(request, artifact_root=directory)
+            second = calculate(request, artifact_root=directory)
+            path = Path(first["run_path"])
+            self.assertFalse((path / "author.toml").exists())
+            self.assertIsNone(first["provenance"]["author_sha256"])
+            self.assertTrue(second["provenance"]["field"]["reused"])
+            self.assertTrue(second["provenance"]["batches"][0]["reused"])
+            data = read_particle_data(path)
+            initial, crossing = data["initial_states"][0], data["events"][0]
+            elapsed = crossing["time_s"] - initial["time_s"]
+            acceleration = initial["charge_c"] * field / initial["mass_kg"]
+            expected = initial["position_m"][0] + initial["velocity_m_s"][0] * elapsed + 0.5 * acceleration * elapsed**2
+            self.assertAlmostEqual(expected, request.to_dict()["surfaces"][0]["position_m"], delta=1e-10)
+
     def test_author_snapshot_is_read_once_and_matches_computation_archive_and_hash(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

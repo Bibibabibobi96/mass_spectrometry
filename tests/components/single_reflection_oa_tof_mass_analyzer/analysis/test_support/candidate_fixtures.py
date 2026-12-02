@@ -18,7 +18,7 @@ from msplatform.workflows.oa_candidate.run_candidate_workflow import (
     start_candidate_run, run_candidate_workflow, _execute_candidate_science_worker,
 )
 from msplatform.workflows.oa_candidate import run_candidate_workflow as candidate_workflow_module
-from msplatform.workflows.oa_candidate.compile_candidate_design import compile_proposal, write_candidate
+from msplatform.workflows.oa_candidate.run_candidate import compile_proposal, write_candidate
 from msplatform.workflows.oa_candidate.prepare_candidate_run import prepare_candidate_run
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5] / "src/msplatform/components/single_reflection_oa_tof"

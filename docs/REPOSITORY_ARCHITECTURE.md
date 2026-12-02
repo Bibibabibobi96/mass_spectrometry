@@ -96,7 +96,7 @@
 新参考链采用模块化单体，领域端口与后端分开：`physics` 仅依赖公共常量合同；`recipes`
 编译作者配置并依赖 physics/中立身份 I/O；`fields` 提供静态场端口；`tracing` 消费 fields、physics 与既有母群分析；
 `results.particle_data` 只读科学表/数组及分析；`storage` 独立拥有文件/SQLite副作用；
-`workflows.reference_tracing` 组合这些域，根 `cli`/`__main__` 仅转调公共 API。
+`compute.reference_trace` 组合这些域，`compute.api.calculate` 接受直接领域请求，根 `cli`/`__main__` 转调公共 API。
 有向依赖由 `tests/contracts/test_scientific_core_boundaries.py` 校验，不开放整个命名空间互相导入。
 
 命名的本轮目标：自有公开动作统一 tracing（ParticleTracer、particle_tracer、trace_particles），
