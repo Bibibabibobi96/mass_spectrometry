@@ -8,6 +8,10 @@ inherited by sealed record/size, never copied or rehashed on reuse.
 
 from __future__ import annotations
 
+from msplatform.adapters.simion.refine_numerics import (
+    resolve_native_refine_numerics, native_refine_options, native_refine_identity_matches,
+)
+
 import argparse
 import copy
 import json
@@ -39,9 +43,6 @@ from msplatform.backends.comsol.static_field_binding import (
     load_native_response_basis,
     native_response_operator,
     native_numerics_match,
-    native_refine_options,
-    native_refine_identity_matches,
-    resolve_native_refine_numerics,
     validate_native_consumer_view,
     validate_ip_fine_response_reuse,
 )

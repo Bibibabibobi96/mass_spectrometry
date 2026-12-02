@@ -207,7 +207,8 @@ function Assert-NativeStaticFieldBinding {
   $code=@'
 import copy, hashlib, json, sys
 from pathlib import Path
-from msplatform.backends.comsol.static_field_binding import load_binding, _record, native_numerics_match, resolve_native_refine_numerics
+from msplatform.backends.comsol.static_field_binding import load_binding, _record, native_numerics_match
+from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
 from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.workflows.mr_design.fixed_grid_workpoint import _native_static_binding_problem
 def read(path):

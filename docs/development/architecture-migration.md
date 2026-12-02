@@ -163,6 +163,8 @@ MR 完整候选电压计算由 `components.multi_reflection_tof.candidate_voltag
 
 定向配对准备、物理、保存模型与静态绑定 34 项通过（16.587 s），另 4 项 MR 运行布局/PA 物化（1.736 s）。三个现有受管惰性方法通过（218.804 s），覆盖新执行、已有完成采样复用和已失败 prepared-model 的后续提交，保存来源和原失败字节保持。选测指向真实模块，发行探针验证旧模块不可导入并预计重算相同 plan；探针共享名称检查通过。本单元未运行普通双发行或商用求解器。
 
+三个 SIMION Refine 策略身份/参数函数移至 `adapters.simion.refine_numerics`，原函数 AST 等价。现有静态 binding 仍负责读取封存合同，计划与原生启动统一注入该技术规则。真实 native field provider 冻结该精确源码；原技术策略符号从 COMSOL 混合入口移除。首轮小验收 6 PASS、1 ERROR 来自夹具误用仅许白名单的资源查找器，改用该已打包 launcher 的实际读取后 7 项通过（1.133 s）。原 Candidate chain 的 stopping 预检 1 项（0.986 s）、发行探针共享名称检查（0.127 s）均通过。兼容保留已封存数值身份；商业求解和双发行仍待验。
+
 ### D2 SIMION 原生阶段调用与资源物化
 
 HS1 Lua 适配、RF 完成判定、运行包物化、GEM 几何执行和场 worker 均在 `adapters.simion` 唯一入口。原五个 backend 模块删除，三个实现体逐字保持，另外两个只变更真实导入路径。IP 准备、RF 正式批完成、记录重分析、两份 PowerShell launcher 和真实 Python 子进程跟随同一入口。场/几何仍调用原有编译数据、审计和计划校验，混合编译职责尚待收敛。

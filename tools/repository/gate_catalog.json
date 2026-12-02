@@ -1909,6 +1909,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/refine_numerics.py", "reason": "simion_refine_numerics_changed"}],
+            "modules": ["tests/contracts/test_simion_refine_policy.py", "tests/contracts/test_installed_scientific_core.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
             "modules": [
               "tests/contracts/test_geometry_execution.py",
@@ -4823,7 +4828,10 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"exact": "src/msplatform/assembly/models/mr_static_field.py", "reason": "mr_static_field_policy_changed"}],
+            "matches": [
+              {"exact": "src/msplatform/assembly/models/mr_static_field.py", "reason": "mr_static_field_policy_changed"},
+              {"exact": "src/msplatform/adapters/simion/refine_numerics.py", "reason": "simion_refine_numerics_changed"}
+            ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
               "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py"

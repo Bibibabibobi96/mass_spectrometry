@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from msplatform.backends.comsol.static_field_binding import resolve_native_refine_numerics
+from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
 from msplatform.components.multi_reflection_tof.candidate_contract import resolve_trajectory_profile
 from msplatform.results.historical_joint_source import validate_measured_peak_analysis_contract
 

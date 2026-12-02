@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics
+
 from msplatform.assembly.models.mr_static_field import ideal_sheet_projection, validate_voltages
 
 import copy
@@ -22,7 +24,7 @@ from msplatform.backends.comsol.static_field_binding import (
     _resolve_voltage_responses, validate_response_candidate, compile_sampling_request,
     compile_composition_plan, _load_materialized_response, _load_export,
     main as binding_main,
-    _load_native_level, native_numerics_match, resolve_native_refine_numerics,
+    _load_native_level, native_numerics_match,
 )
 from msplatform.workflows.oa_mr.prism_trial import (
     _scalar_field_lua_fields, _scalar_refinement_windows_lua,

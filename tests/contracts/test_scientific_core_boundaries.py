@@ -188,6 +188,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.adapters.simion.detector_census" and target in {
                 "msplatform.analysis.detector_census", "msplatform.analysis.detector_census.analyze_detector_census"}:
             return None
+        if source_module == "msplatform.workflows.mr_design.execution_contract" and target in {
+                "msplatform.adapters.simion.refine_numerics",
+                "msplatform.adapters.simion.refine_numerics.resolve_native_refine_numerics"}:
+            return None
         simion_stage_dependencies = {
             "field_worker": {"field_audit", "field_identity", "native_plans"},
             "geometry_execution": {"compiler", "generic_geometry", "native_plans"},

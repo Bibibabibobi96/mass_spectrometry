@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from msplatform.io.manifest_records import verify_record, sealed_manifest_record, present_sealed_manifest_record
 from msplatform.assembly.models import mr_static_field as _scalar_policy
+from msplatform.adapters.simion import refine_numerics as _refine_numerics
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
 from msplatform.adapters.simion.resources import native_resource_path as simion_native_resource_path
 
@@ -273,40 +274,6 @@ def verify_joint_asset_records(binding: dict[str, Any]) -> None:
             raise ValueError("collision overlay PA grid/symmetry differs")
 
 
-def resolve_native_refine_numerics(contract: Mapping[str, Any]) -> dict[str, Any]:
-    """Resolve contract-owned convergence and an explicitly declared skipped-point policy."""
-    try:
-        refine = contract["simion"]["numerical_profiles"]["native_static_field"]["refine"]
-    except (KeyError, TypeError) as exc:
-        raise ValueError("native field requires its numerical contract Refine profile") from exc
-    if (not isinstance(refine, Mapping) or "convergence_v" not in refine
-            or set(refine) - {"convergence_v", "skipped_point"}):
-        raise ValueError("native Refine profile requires convergence_v and optional skipped_point")
-    value = refine["convergence_v"]
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise ValueError("native convergence_v must be finite and positive")
-    result = dict(refine_stopping="contract_convergence", convergence_v=float(value))
-    if "skipped_point" in refine:
-        if type(refine["skipped_point"]) is not bool:
-            raise ValueError("native Refine skipped_point must be Boolean")
-        result["refine_skipped_point"] = refine["skipped_point"]
-    return result
-
-
-def native_refine_options(numerics: Mapping[str, Any]) -> dict[str, Any]:
-    """Translate frozen numerical identity to the official pa:refine option names."""
-    result = dict(convergence=numerics["convergence_v"])
-    if "refine_skipped_point" in numerics:
-        if type(numerics["refine_skipped_point"]) is not bool:
-            raise ValueError("native Refine skipped_point must be Boolean")
-        result["skipped_point"] = numerics["refine_skipped_point"]
-    return result
-
-
-def native_refine_identity_matches(actual: Mapping[str, Any], expected: Mapping[str, Any]) -> bool:
-    """Keep an explicit Boolean strategy distinct from either another value or an undeclared default."""
-    return (all(actual.get(key) == value for key, value in expected.items())
-            and actual.get("refine_skipped_point") is expected.get("refine_skipped_point"))
 
 
 def native_refine_numerics(plan: Mapping[str, Any], manifest: Path) -> dict[str, Any]:
@@ -318,7 +285,7 @@ def native_refine_numerics(plan: Mapping[str, Any], manifest: Path) -> dict[str,
             raise ValueError("native numerical_contract_path must identify its frozen contract")
         contract_path = Path(path)
         verify_record("numerical_contract", _record(manifest, contract_path), base_dir=manifest.parent)
-        numerics = resolve_native_refine_numerics(_read(contract_path))
+        numerics = _refine_numerics.resolve_native_refine_numerics(_read(contract_path))
         if "refine_skipped_point" in remaining and type(remaining["refine_skipped_point"]) is not bool:
             raise ValueError("native plan refine_skipped_point must be Boolean")
         if isinstance(remaining.get("convergence_v"), bool):
@@ -343,13 +310,11 @@ def native_refine_numerics(plan: Mapping[str, Any], manifest: Path) -> dict[str,
 
 def native_numerics_match(binding: Mapping[str, Any], numerical_contract_path: str | Path) -> bool:
     """Check every loaded native level against the requested contract, without PA I/O."""
-    expected = resolve_native_refine_numerics(_read(Path(numerical_contract_path)))
+    expected = _refine_numerics.resolve_native_refine_numerics(_read(Path(numerical_contract_path)))
     if binding.get("mode") != "native_static_pa":
         raise ValueError("native numerical matching requires a loaded native binding")
-    return all(native_refine_identity_matches(level["native_solver_numerics"], expected)
+    return all(_refine_numerics.native_refine_identity_matches(level["native_solver_numerics"], expected)
                for level in (binding, *binding["refinement_windows"]))
-
-
 
 
 def _load_export(manifest: Path, export_sources: dict[str, str | dict[str, str]] | None = None) -> dict[str, Any]:
@@ -1039,8 +1004,6 @@ def _static_solver_numerics(solver: Mapping[str, Any]) -> dict[str, Any]:
                   iterative_active=nodes[it]["is_active"], multigrid_active=nodes[mg]["is_active"],
                   study_usestol=use_stol == "on")
     return result
-
-
 
 
 def _parameterized_static_plan(binding: Mapping[str, Any], manifest: Path,

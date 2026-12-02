@@ -58,12 +58,11 @@ def _grid_plan(box: list, pitch: list, boundary: str, convergence: float) -> dic
 
 def compile_materializable_fields(request: dict) -> dict:
     """Project a sealed IP assembly into the existing native-provider build plan."""
+    from msplatform.adapters.simion.refine_numerics import resolve_native_refine_numerics, native_refine_options
     from msplatform.io.manifest_records import record_path
     from msplatform.execution.retention import file_record
     from msplatform.backends.comsol.static_field_binding import (
         _native_active_box,
-        resolve_native_refine_numerics,
-        native_refine_options,
     )
 
     allowed = {

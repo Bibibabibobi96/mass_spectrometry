@@ -266,6 +266,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.field_worker': ('main',),
         'msplatform.adapters.simion.geometry_execution': ('execute_geometry',),
         'msplatform.adapters.simion.model_execution': ('execute_model',),
+        'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
         'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
     }.items():
@@ -275,6 +276,15 @@ with section_timing('b_native_preflight', sys.argv[2]):
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
                                  'rf_batch_completion', 'runtime_materialization'):
         assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
+    installed_refine = importlib.import_module('msplatform.adapters.simion.refine_numerics')
+    retired_refine_owner = importlib.import_module('msplatform.backends.comsol.static_field_binding')
+    for refine_symbol in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
+        assert not hasattr(retired_refine_owner, refine_symbol)
+    refine_request = {'simion': {'numerical_profiles': {'native_static_field':
+        {'refine': {'convergence_v': 0.1, 'skipped_point': False}}}}}
+    installed_refine_identity = installed_refine.resolve_native_refine_numerics(refine_request)
+    assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
+    assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
     from contextlib import ExitStack
     from types import SimpleNamespace
     from msplatform.io.file_identity import guarded_file_identity

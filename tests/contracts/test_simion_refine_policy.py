@@ -13,6 +13,43 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 class SimionRefinePolicyTests(unittest.TestCase):
     """Native adapter option forwarding and invalid numerical input behavior."""
 
+    def test_admitted_refine_strategy_has_one_exact_adapter_owner(self) -> None:
+        import copy
+        from unittest.mock import patch
+        from msplatform.adapters.simion import refine_numerics as subject
+        from importlib.resources import files
+        from msplatform.backends.comsol import static_field_binding
+
+        for name in ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'):
+            self.assertFalse(hasattr(static_field_binding, name))
+            self.assertEqual(getattr(subject, name).__module__, 'msplatform.adapters.simion.refine_numerics')
+        launcher = files('msplatform.adapters.simion').joinpath('resources/run_native_static_field_provider.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn("refine_numerics=(Join-Path $packageRoot 'adapters/simion/refine_numerics.py')", launcher)
+        with patch.object(Path, 'read_text', side_effect=AssertionError('admitted numerics read a source')), \
+             patch('subprocess.Popen', side_effect=AssertionError('admitted numerics launched process')):
+            for flag in (None, False, True):
+                refine = dict(convergence_v=1e-5)
+                if flag is not None: refine['skipped_point'] = flag
+                contract = {'simion': {'numerical_profiles': {'native_static_field': {'refine': refine}}}}
+                before = copy.deepcopy(contract)
+                result = subject.resolve_native_refine_numerics(contract)
+                expected = dict(refine_stopping='contract_convergence', convergence_v=1e-5)
+                options = dict(convergence=1e-5)
+                if flag is not None:
+                    expected['refine_skipped_point'] = flag
+                    options['skipped_point'] = flag
+                self.assertEqual(result, expected)
+                self.assertEqual(subject.native_refine_options(result), options)
+                self.assertEqual(contract, before)
+                for actual in (None, False, True, 0):
+                    identity = dict(refine_stopping='contract_convergence', convergence_v=1e-5)
+                    if actual is not None: identity['refine_skipped_point'] = actual
+                    self.assertIs(subject.native_refine_identity_matches(identity, result), actual is flag)
+            for bad in (True, False, 0, -1, float('nan'), float('inf')):
+                contract['simion']['numerical_profiles']['native_static_field']['refine'] = dict(convergence_v=bad)
+                with self.subTest(convergence=bad), self.assertRaises(ValueError):
+                    subject.resolve_native_refine_numerics(contract)
+
     def test_official_skipped_point_option_reaches_fake_pa_without_changing_defaults(self) -> None:
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
         if not lua.is_file():
