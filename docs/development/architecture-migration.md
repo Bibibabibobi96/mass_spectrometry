@@ -462,6 +462,12 @@ RF/IP `5f712e21cdc8ab2e8b5bd0a7d8ac788ec4d74a4e` 已普通推送，本地、trac
 
 以独立冻结快照 `86ae3b1b56f419ceabb0c9823b73ce290e0165a3`（tree `44e5dadd19e40f0073fffa50c18742c0e04b2ef1`）串行复验两个未完成的配对方法和装配场公开 Store 冷启动／显式发布复用。`run-d-red-methods.ps1` 的确切命令和 `-I` 实际解释器绑定见外部 `86ae3b1b-targeted-red-paired-and-assembly/deployment.json`。已完成采样进入 Store、失败 prepared 模型恢复并新运行，及装配场 action 共 3/3 PASS，0 skip（unittest 580.525 s，外层 584.953 s）。装配场冷启动 8 个实际受管操作，包括 9 个 frontend 与 24 个 downstream 惰性子进程；分别显式复用当前和旧版已发表场时，各完成 8 个操作且两类求场子进程均为 0。两个已有 PASS 的原配对方法没有重跑。本组含真实 Store、受保护子进程、独立 host SQLite 及完整场清单，受控求场叶用惰性过程。最终 Repository 尚未启动。
 
+该主题生产与测试内容按上述快照整合为 `4afec4993d92cd95a803bd09bdd2aa8b75cd9052` 并普通推送，本地、tracking 和 `ls-remote` 一致。后续同一独立快照串行执行原 IP–MR `test_published_field_and_hs1_reach_real_preflight_without_native` 与 `test_owner_publication_failure_and_source_guards`（追踪生产），2/2 PASS、0 skip（unittest 593.409 s，外层 596.082 s），外部目录 `86ae3b1b-targeted-red-ip-mr`。覆盖实际公开预检、原生场输入绑定、Store 发布及惰性追踪失败／来源保护。旧真实商业端到端的证据等级保持原样。
+
+载波 RF/pulse scalar 原失败方法在单一代码根 `-I` 解释器重现，旧夹具从已迁移后的 `backends/simion/resources` 路径读取 `build_tracing_iob.lua`，2.495 s 失败。该方法现在直接读取现用 SIMION adapter 资源，同一方法 2.641 s PASS，生产代码未改，外部证据 `carrier-scalar-resource-fixture/evidence.json`。
+
+OA 专用冷读校验归 `results.oa_two_zone_products`。通用 `open_artifact` 继续认证清单、终态、声明成员与实际哈希，再调用对应产物的版本约束。N=100/Q8、`sol2/pdset1` 及 SolidWorks revision 30 分别属于现有 OA 运算或适配器身份。真实终态发布的小型夹具验证失败保存模型可读、数据篡改和错误阶段状态均拒绝，另验证 SIMION/CAD 专用约束，连同三项 CLI 到真实 typed 请求的单一出生表映射共 3/3 PASS（1.403 s）。原 4 个 stage 回执函数 AST 保持，迁到 `execution.completion`，共 11 个原回执与历史冷读方法通过（0.483 s）。以上是软件合同。三条独立计算的固定快照原生受控接线、现行已发布模型 CAD 消费和离仓发行仍分别对账。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。
