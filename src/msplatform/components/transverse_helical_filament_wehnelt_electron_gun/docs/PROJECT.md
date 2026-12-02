@@ -4,7 +4,7 @@
 
 `wehnelt_build_only_smoke`现由注册profile直接编译为`python -m msplatform.cli wehnelt-build-only`。
 组合根消费带逐项身份的编译输入，加载显式`ExecutionContext`并构造调用者选择的`ArtifactStore`，随后
-直接调用`msplatform.backends.comsol.build_wehnelt_model`。科学baseline、numerical modes、resolved
+通过 `msplatform.compute.api.calculate` 提交 `WehneltBuildRequest`。科学 baseline、numerical modes、resolved
 和mode的身份与canonical freshness均在商业启动前复核；真实operation继续由原`model_execution`和
 `run_managed_stage`完成资源冻结、来源保护、native build/cold-verify、成功或失败发布及恢复。
 

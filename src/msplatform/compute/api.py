@@ -17,11 +17,12 @@ if TYPE_CHECKING:
     from .oa_design import OaDesignProduct, OaDesignRequest
     from .oa_detector_analysis import DetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
+    from .wehnelt_model import WehneltBuildRequest
 
 
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
-                       | GasFlowRequest | DetectorAnalysisRequest,
+                       | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -31,6 +32,9 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     from .gas_flow import GasFlowRequest, calculate_gas_flow
     if isinstance(request, GasFlowRequest):
         return calculate_gas_flow(request, **execution_options)
+    from .wehnelt_model import WehneltBuildRequest, calculate_wehnelt_model
+    if isinstance(request, WehneltBuildRequest):
+        return calculate_wehnelt_model(request, **execution_options)
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)

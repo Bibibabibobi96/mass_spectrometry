@@ -6,7 +6,7 @@
 ## 活动入口
 
 - 受治理商业入口：`python -m msplatform.cli wehnelt-build-only --compiled-inputs <bundle> --execution-environment <deployment> --environment-profile <profile> --workspace <directory> --artifact-root <store>`；正常调用由注册 profile 编译这些参数，运行身份由后端 Store 生成。
-- Installed Python operation: `msplatform.backends.comsol.build_wehnelt_model` uses the same managed owner and LiveLink launcher as the EI operation. The CLI supplies the explicit `ExecutionContext` and `ArtifactStore`; neither entry adds a second scheduler or publisher.
+- Submit `msplatform.compute.wehnelt_model.WehneltBuildRequest` with `msplatform.compute.api.calculate`. The API and CLI accept an explicit `ExecutionContext` and `ArtifactStore`, then use the same COMSOL builder, managed owner and LiveLink launcher.
 - 几何：[`phase1_geometry_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase1_geometry_coil_transverse.m)
 - 静电：[`phase2_electrostatics_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase2_electrostatics_coil_transverse.m)
 - 热发射CPT：[`phase4_thermal_emission_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase4_thermal_emission_coil_transverse.m)

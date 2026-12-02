@@ -5,11 +5,8 @@ import shutil
 import tempfile
 import unittest
 
-from msplatform.adapters.comsol.wehnelt_model import (
-    COMPILED_INPUT_PATHS,
-    load_compiled_wehnelt_inputs,
-    resolve_wehnelt_build_request,
-)
+from msplatform.compute.wehnelt_model import COMPILED_INPUT_PATHS, load_compiled_wehnelt_inputs
+from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.build_request import resolve_wehnelt_build_request
 from msplatform.io.manifest_records import file_record
 
 REPO = Path(__file__).resolve().parents[3]

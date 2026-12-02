@@ -183,7 +183,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_CFD_and_MATLAB"]
         result["limitations"] = ["prototype_axisymmetric_empty_enclosure_gas_flow_not_ion_transport_or_scientific_qualification"]
     elif operation == "build_wehnelt_model":
-        from msplatform.adapters.comsol.wehnelt_model import resolve_wehnelt_build_request
+        from msplatform.components.transverse_helical_filament_wehnelt_electron_gun.build_request import resolve_wehnelt_build_request
         validator, scope = resolve_wehnelt_build_request, "resolved_Wehnelt_build_only_request_not_native_model"
         result["execution_prerequisites"] = ["execution_owner_and_stage_policy", "explicit_COMSOL_and_MATLAB", "native_save_and_fresh_reopen"]
         result["limitations"] = ["unsolved_thermal_electron_model_not_beam_current_or_scientific_qualification"]

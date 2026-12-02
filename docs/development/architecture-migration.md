@@ -163,6 +163,10 @@ OA COMSOL detector 的冻结子进程改调 `calculate(DetectorAnalysisRequest(.
 
 两份新入口的真实 Changed PlanOnly 都选到原实际 owner 和普通安装探针一次。OA 初次仅选到局部模块规则，补完整 owner 的实际依赖后复验通过。隔离暂存树 `93c97fa80b1b400df6e3899cd1cb7efdf727a7b8` 的全科学边界 16 项（14.671 s）通过。双锥能力/明确参数与三条真实 detector 观测调用的安装探针片段已在源码环境执行通过（3.306 s 外层）。双发行和商业实测继续留待同码验收。
 
+Wehnelt 的独立 build-only 请求走 `calculate(WehneltBuildRequest(...), context=..., artifact_store=...)`。已注册 CLI 先校验原四个冻结输入和 canonical freshness，再送同一请求。组件唯一 resolver 与能力查询同步，原技术 builder 沿用 COMSOL 三份未求解模型和冷验证、真实发布/失败控制；技术模块去除应用编译读取及科学 resolver 的旧导入入口。生产物仍只说明未求解模型与明确电子入口数量。
+
+原四输入准入和保护 6 项（2.955 s）、明确入口数合同 1 项（0.002 s）、实际惰性 EI/Wehnelt Store 成败、CLI 参数和 stale 拒绝及能力一致性 5 项（14.838 s）通过。新组件 resolver 和 compute 入口的两份真实 PlanOnly 均选中实际 owner 和普通安装探针，三种行为 module 各一次，无商业资源启动。安装探针的当前输入预检片段在开发源码环境通过（2.254 s 外层）。完整证据见仓库外 `wehnelt-d3-evidence.json`；实际 COMSOL 三阶段商业操作及普通双发行仍待验。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

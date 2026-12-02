@@ -84,7 +84,7 @@ class WehneltBuildCapabilitiesTests(unittest.TestCase):
              patch.object(Path, "write_text", side_effect=AssertionError("write")):
             result = self.query(self.arguments)
         self.assertEqual(result["contract_status"], "accepted", result)
-        self.assertEqual(result["validator"], "msplatform.adapters.comsol.wehnelt_model.resolve_wehnelt_build_request")
+        self.assertEqual(result["validator"], "msplatform.components.transverse_helical_filament_wehnelt_electron_gun.build_request.resolve_wehnelt_build_request")
         self.assertEqual(result["native_qualification"], "not_granted")
         self.assertEqual(result["execution_readiness"], "not_assessed")
         self.assertEqual(self.arguments, original)

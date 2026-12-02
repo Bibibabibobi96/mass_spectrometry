@@ -1,4 +1,5 @@
 """Wehnelt public model wiring; every native observation here is explicitly inert."""
+from msplatform.components.transverse_helical_filament_wehnelt_electron_gun import build_request
 import copy
 import json
 from pathlib import Path
@@ -24,23 +25,23 @@ class WehneltModelTests(unittest.TestCase):
         baseline, modes = inputs()
         baseline["filament"]["temperature_K"] += 10
         original = copy.deepcopy((baseline, modes))
-        resolved = wehnelt_model.resolve_wehnelt_build_request(baseline, modes,
+        resolved = build_request.resolve_wehnelt_build_request(baseline, modes,
             mode_id="build_only_smoke", evidence_particle_count=3)
         self.assertEqual(resolved["evidence"]["requested_particle_count"], 3)
         self.assertEqual(resolved["physical"]["particle"]["charge_state"], -1)
         self.assertEqual(resolved["physical"]["filament"]["temperature_K"], baseline["filament"]["temperature_K"])
         self.assertEqual((baseline, modes), original)
         with self.assertRaisesRegex(ValueError, "explicit particle count"):
-            wehnelt_model.resolve_wehnelt_build_request(baseline, modes,
+            build_request.resolve_wehnelt_build_request(baseline, modes,
                 mode_id="build_only_smoke", evidence_particle_count=None)
         with self.assertRaisesRegex(ValueError, "build_only"):
-            wehnelt_model.resolve_wehnelt_build_request(baseline, modes,
+            build_request.resolve_wehnelt_build_request(baseline, modes,
                 mode_id="functional_reference", evidence_particle_count=100)
 
     def test_three_saved_stages_use_same_owner_transport_and_separate_cold_process(self):
         with tempfile.TemporaryDirectory() as directory:
             session = InertComsolSession(Path(directory), model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths)
-            resolved = wehnelt_model.resolve_wehnelt_build_request(*inputs(),
+            resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                 mode_id="build_only_smoke", evidence_particle_count=3)
             result = model_execution.execute_unsolved_model(session, resolved=resolved,
                 limits={"explicit": 1}, spec=wehnelt_model.NATIVE_MODEL)
@@ -111,7 +112,7 @@ class WehneltModelTests(unittest.TestCase):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 session = InertComsolSession(Path(directory),
                     model_relative_paths=wehnelt_model.NATIVE_MODEL.model_relative_paths, failure=failure)
-                resolved = wehnelt_model.resolve_wehnelt_build_request(*inputs(),
+                resolved = build_request.resolve_wehnelt_build_request(*inputs(),
                     mode_id="build_only_smoke", evidence_particle_count=3)
                 with self.assertRaisesRegex((ValueError, AssertionError), message):
                     model_execution.execute_unsolved_model(session, resolved=resolved,

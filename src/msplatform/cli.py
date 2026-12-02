@@ -188,20 +188,16 @@ def _run_rf_stationary(arguments):
 
 def _run_wehnelt_build_only(args) -> int:
     """Compose the registered Wehnelt inputs, deployment and explicit Store."""
-    from msplatform.adapters.comsol.wehnelt_model import (
-        BUILD_ONLY_MODE,
-        build_wehnelt_model,
-        load_compiled_wehnelt_inputs,
-    )
+    from msplatform.compute.api import calculate
+    from msplatform.compute.wehnelt_model import BUILD_ONLY_MODE, WehneltBuildRequest, load_compiled_wehnelt_inputs
     from msplatform.execution.context import load_environment
     from msplatform.storage import ArtifactStore
 
     baseline, modes, count = load_compiled_wehnelt_inputs(args.compiled_inputs.absolute())
     context = load_environment(args.execution_environment.absolute(), workspace=args.workspace.absolute(),
                                profile=args.environment_profile)
-    product = build_wehnelt_model(baseline, modes, mode_id=BUILD_ONLY_MODE,
-                                  evidence_particle_count=count, context=context,
-                                  artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    request = WehneltBuildRequest(baseline, modes, BUILD_ONLY_MODE, count)
+    product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
     print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
     return 0
 

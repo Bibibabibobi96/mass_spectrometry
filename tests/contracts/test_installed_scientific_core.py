@@ -1706,6 +1706,22 @@ gas_request = GasFlowRequest(**gas_args)
 gas_preflight = installed_capabilities(dict(schema_version=1, operation='solve_axisymmetric_gas_flow', arguments=gas_args))
 assert gas_preflight['contract_status'] == 'accepted' and gas_preflight['native_qualification'] == 'not_granted'
 assert gas_preflight['validator'] == 'msplatform.components.dual_cone_tandem_quadrupole.gas_flow_request.resolve_gas_flow_request'
+from msplatform.components import transverse_helical_filament_wehnelt_electron_gun as installed_wehnelt
+from msplatform.compute.wehnelt_model import WehneltBuildRequest
+from msplatform.adapters.comsol import wehnelt_model as wehnelt_adapter
+wehnelt_configs = pathlib.Path(installed_wehnelt.__file__).resolve().parent / 'config'
+wehnelt_request = WehneltBuildRequest(
+    json.loads((wehnelt_configs / 'baseline.json').read_text(encoding='utf-8')),
+    json.loads((wehnelt_configs / 'numerical_modes.json').read_text(encoding='utf-8')),
+    'build_only_smoke', 3)
+wehnelt_preflight = installed_capabilities(dict(schema_version=1, operation='build_wehnelt_model',
+    arguments=dict(baseline=wehnelt_request.baseline, modes=wehnelt_request.modes,
+        mode_id=wehnelt_request.mode_id, evidence_particle_count=wehnelt_request.evidence_particle_count)))
+assert wehnelt_preflight['contract_status'] == 'accepted' and wehnelt_preflight['native_qualification'] == 'not_granted'
+assert wehnelt_preflight['validator'] == ('msplatform.components.transverse_helical_filament_wehnelt_electron_gun'
+    '.build_request.resolve_wehnelt_build_request')
+assert not hasattr(wehnelt_adapter, 'load_compiled_wehnelt_inputs')
+assert not hasattr(wehnelt_adapter, 'resolve_wehnelt_build_request')
 assert not hasattr(gas_adapter, 'main') and not hasattr(gas_adapter, 'compiled_gas_flow_paths')
 gas_parser_args = ['gas-flow','--compiled-inputs','manifest.json','--deployment','deployment.json',
                    '--workspace','study','--engineering-profile','local']
