@@ -346,10 +346,36 @@ def _run_ion_processor_native(args) -> int:
     return 0
 
 
+def _run_mr_event_report(args) -> int:
+    from msplatform.applications.mr_event_report import write_recorded_event_report
+
+    try:
+        summary = write_recorded_event_report(
+            args.log, args.output, input_manifest=args.recorded_input_manifest,
+            source_key=args.recorded_source_key,
+        )
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        print(f"MRTOF_EVENT_ANALYSIS=FAIL ERROR={error}")
+        return 1
+    valid = summary["event_integrity_passed"]
+    print(
+        f"MRTOF_EVENT_ANALYSIS={'PASS' if valid else 'FAIL'} "
+        f"TERMINAL={summary['particle_terminal_count']} "
+        f"DETECTOR={summary['detector_hit_count']} "
+        f"TARGET_K={summary['target_k_count']}"
+    )
+    return 0 if valid else 1
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
     commands = parser.add_subparsers(dest="command", required=True)
+    events = commands.add_parser("mr-recorded-event-report", help="analyze one recorded MR SIMION flight")
+    events.add_argument("--log", type=Path, required=True)
+    events.add_argument("--recorded-input-manifest", type=Path, required=True)
+    events.add_argument("--recorded-source-key", required=True, help="exact source member of the recorded manifest")
+    events.add_argument("--output", type=Path, required=True)
     wehnelt = commands.add_parser("wehnelt-build-only", help="build and cold-reopen the unsolved Wehnelt model")
     wehnelt.add_argument("--compiled-inputs", type=Path, required=True)
     wehnelt.add_argument("--execution-environment", type=Path, required=True)
@@ -428,6 +454,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "mr-recorded-event-report":
+            return _run_mr_event_report(args)
         if args.command == "wehnelt-build-only":
             return _run_wehnelt_build_only(args)
         if args.command == "paired-static-field":

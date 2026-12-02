@@ -644,13 +644,14 @@ Refine、Fast Adjust 或保存 PA；装载后还核对碰撞 PA 仍是原来唯�
 控制／日志目录并核对永久PA绑定；未变大PA继续只读复用，不因GUI装载而复制或重新求场。
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.backends.simion.mr_event_analysis `
-  '<run>/stdout.log' '<run>/event_analysis.json' `
-  --input-manifest '<run>/simion/prototype_input_manifest.json' `
-  --source-key mirror_internal_diagnostic_bunch_fly2
+msplatform mr-recorded-event-report `
+  --log '<run>/stdout.log' --output '<output>/event_analysis.json' `
+  --recorded-input-manifest '<run>/simion/prototype_input_manifest.json' `
+  --recorded-source-key mirror_internal_diagnostic_bunch_fly2
 ```
 
-示例 source key 仅适用于对应镜内诊断源；必须换成本次实际源。
+命令读取已记录的 SIMION 日志与来源清单。示例中的键是镜内诊断记录的原始成员，
+其他记录须提供该清单实际保存的成员。报告写入显式输出文件。
 目标 K 只从冻结 derived 合同读取。源身份变化、无唯一完成记录、计数不符、
 缺失／重复／未知 ID 或截断事件均拒绝 PASS；完整性失败时性能字段为 null，CLI 返回 FAIL/1。
 完整性通过返回 PASS/0 只代表该层检查，不自动授予分辨率资格。

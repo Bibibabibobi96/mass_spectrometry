@@ -4610,7 +4610,7 @@
           "reason": "installed_mr_bunch_source_changed"
         },
         {
-          "exact": "src/msplatform/analysis/mr_event_analysis.py",
+          "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source)\\.py$",
           "reason": "installed_mr_event_analysis_changed"
         },
         {
@@ -5345,7 +5345,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/analysis/mr_event_analysis.py",
+                "regex": "^src/msplatform/(?:analysis/mr_event_analysis|applications/mr_event_report|results/mr_event_source)\\.py$",
                 "reason": "mr_prism_phase_actual_consumer_changed"
               }
             ],

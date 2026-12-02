@@ -16,8 +16,9 @@ from unittest.mock import patch
 
 from msplatform.backends.simion.prototype_materialization import _particle_source_record
 from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, peak_time_metrics
-from msplatform.analysis.mr_event_analysis import SOURCE_COUNT_KEYS, _mirrored_branch_turn_diagnostics, analyze_log, load_particle_source, summarize_events
-from msplatform.adapters.simion.mr_observations import read_scientific_events
+from msplatform.analysis.mr_event_analysis import _mirrored_branch_turn_diagnostics, summarize_events
+from msplatform.applications.mr_event_report import write_recorded_event_report
+from msplatform.results.mr_event_source import SOURCE_COUNT_KEYS, load_particle_source
 from msplatform.analysis.mr_observations import collision_diagnostics, parse_events
 from msplatform.adapters.simion.resources import native_resource_path
 
@@ -1152,19 +1153,27 @@ scientific_events:close()
                                           ("status,Fly completed.\n", 1), ("", 1)):
                 log.write_text(event + suffix, encoding="utf-8")
                 result = subprocess.run([sys.executable, "-m",
-                    "msplatform.backends.simion.mr_event_analysis",
-                    str(log), str(output), "--input-manifest", str(manifest), "--source-key", "center_fly2"],
-                    cwd=REPOSITORY_ROOT, capture_output=True, text=True,
+                    "msplatform.cli", "mr-recorded-event-report", "--log", str(log), "--output", str(output),
+                    "--recorded-input-manifest", str(manifest), "--recorded-source-key", "center_fly2"],
+                    cwd=root, capture_output=True, text=True,
                     timeout=30, check=False)
                 self.assertEqual(result.returncode, expected_code, result.stderr)
                 self.assertIn("=PASS" if expected_code == 0 else "=FAIL", result.stdout)
                 summary = json.loads(output.read_text(encoding="utf-8"))
                 self.assertEqual(summary["event_integrity_passed"], expected_code == 0)
             log.write_text(event + "status,Fly completed. 1 splats\n" * 2, encoding="utf-8")
-            summary = analyze_log(log, output, input_manifest=manifest, source_key="center_fly2",
-                                  event_reader=read_scientific_events)
+            summary = write_recorded_event_report(log, output, input_manifest=manifest, source_key="center_fly2")
             self.assertFalse(summary["event_integrity_passed"])
             self.assertEqual(summary["fly_completion_count"], 2)
+            original = output.read_bytes()
+            retired = subprocess.run(
+                [sys.executable, "-m", "msplatform.backends.simion.mr_event_analysis",
+                 str(log), str(output), "--input-manifest", str(manifest), "--source-key", "center_fly2"],
+                cwd=root, capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertNotEqual(retired.returncode, 0)
+            self.assertIn("No module named msplatform.backends.simion.mr_event_analysis", retired.stderr)
+            self.assertEqual(output.read_bytes(), original)
 
     def test_terminal_instance_and_voltage_are_optional_backward_compatible_fields(self):
         legacy = ("MRTOF_EVENT terminal ion=1 splat=-1 t_us=100 x_mm=0 y_mm=0 z_mm=0 "
