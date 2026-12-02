@@ -531,6 +531,43 @@
       "owner": "machine_contracts"
     },
     {
+      "stage": "physics_resources",
+      "dependency_profile": "locked",
+      "repository_gate_group": "fast",
+      "matches": [
+        {
+          "exact": "src/msplatform/physics/data/reference.json",
+          "reason": "physical_constant_authority_changed"
+        },
+        {
+          "exact": "tools/repository/build_physics_resources.py",
+          "reason": "physical_resource_generator_changed"
+        },
+        {
+          "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
+          "reason": "matlab_physical_constant_consumer_changed"
+        },
+        {
+          "exact": "tests/contracts/test_physics_resources.py",
+          "reason": "physical_resource_test_changed"
+        },
+        {
+          "exact": "tests/contracts/test_particle_physics.py",
+          "reason": "physical_constant_test_changed"
+        }
+      ],
+      "command": {
+        "runner": "python",
+        "arguments": [
+          "-m",
+          "unittest",
+          "tests.contracts.test_physics_resources",
+          "tests.contracts.test_particle_physics"
+        ]
+      },
+      "owner": "machine_contracts"
+    },
+    {
       "stage": "livelink_failure_classification",
       "dependency_profile": "stdlib",
       "repository_gate_group": "fast",
