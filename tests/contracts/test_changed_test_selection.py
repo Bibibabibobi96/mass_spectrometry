@@ -1534,7 +1534,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             self.assertIn("tests.components.rf_multipole_ion_optics.analysis.test_frozen_particle_policy_package",
                           rf["ChangedTestModules"])
             tof = stages["single_reflection_oa_tof_mass_analyzer_static"]["command"]["parameters"]
-            self.assertIn("tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_publish_ideal_acceptance_aperture_comparison",
+            self.assertIn("tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_recorded_aperture_analysis",
                           tof["SelectedTestModules"])
 
     def test_installed_rf_convergence_selects_source_and_comparison_consumers(self) -> None:

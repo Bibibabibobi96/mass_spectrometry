@@ -367,6 +367,43 @@ def _run_mr_event_report(args) -> int:
     return 0 if valid else 1
 
 
+def _recorded_report_output(path, source_paths):
+    output = path.resolve()
+    if any(output.is_relative_to(source.resolve().parent) for source in source_paths if source is not None):
+        raise ValueError("the report must be written outside its recorded source directories")
+    return output
+
+
+def _run_oa_recorded_aperture(args) -> int:
+    from msplatform.applications.oa_recorded_aperture import (
+        compare_recorded_full_flight_apertures, compare_recorded_pre_pulse_apertures,
+    )
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.manifest_records import file_record
+
+    paths = {}
+    for item in args.source_manifest:
+        run_id, separator, path = item.partition("=")
+        if not separator or not run_id or not path or run_id in paths:
+            raise ValueError("aperture comparison requires distinct RUN_ID=PATH source manifests")
+        paths[run_id] = Path(path)
+    output = _recorded_report_output(args.output, (args.campaign, *paths.values()))
+    campaign = file_record(args.campaign, "required_evidence")
+    sources = {run_id: file_record(path, "required_evidence") for run_id, path in paths.items()}
+    if args.command == "oa-recorded-aperture-pre-pulse":
+        report = compare_recorded_pre_pulse_apertures(
+            campaign=campaign, screen_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
+        )
+    else:
+        report = compare_recorded_full_flight_apertures(
+            campaign=campaign, parent_manifests=sources, threshold_mm=args.axial_width_threshold_mm,
+        )
+        output = _recorded_report_output(output, (Path(record["path"]) for record in report["child_manifests"].values()))
+    write_json_atomic(output, report)
+    print(f"OA_RECORDED_APERTURE_REPORT={output}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the single installed CLI and its actual capability subcommands."""
     parser = argparse.ArgumentParser(prog="msplatform")
@@ -443,6 +480,14 @@ def _build_parser() -> argparse.ArgumentParser:
     gc = commands.add_parser("gc", help="collect only policy-eligible unprotected caches")
     gc.add_argument("--artifact-root", required=True)
     gc.add_argument("--target-bytes", type=int, default=0)
+    for suffix in ("pre-pulse", "full-flight"):
+        aperture = commands.add_parser(f"oa-recorded-aperture-{suffix}",
+                                       help=f"compare the recorded {suffix} aperture observations")
+        aperture.add_argument("--campaign", type=Path, required=True)
+        aperture.add_argument("--source-manifest", action="append", required=True, metavar="RUN_ID=PATH")
+        aperture.add_argument("--axial-width-threshold-mm", type=float, default=4.0)
+        aperture.add_argument("--output", type=Path, required=True)
+        aperture.set_defaults(handler=_run_oa_recorded_aperture)
     _add_rf_stationary_parser(commands)
     _add_rf_mass_filter_parser(commands)
     _add_oa_two_zone_parser(commands)
@@ -454,6 +499,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     try:
+        if hasattr(args, "handler"):
+            return args.handler(args)
         if args.command == "mr-recorded-event-report":
             return _run_mr_event_report(args)
         if args.command == "wehnelt-build-only":

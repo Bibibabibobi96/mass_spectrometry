@@ -344,9 +344,13 @@ configuration与reference；显式`--configuration`可以是同字节副本，�
 
 `analyze_square_cylindrical_axis_target.py`是这对方形/圆形真实PA运行后的只读比较入口。它失败关闭地核验同一Candidate SHA、四个轴向平面与电位、加速器环位置、数值profile、脉冲和上游源身份；随后从两份`total_axis_field.csv`分别积分三区及总电势降，并报告方减圆的轴向`E_z` RMS/max诊断。若另行提供身份相同的完整飞行run，它只从已保存的`pre_pulse_state`和`local_accelerator_exit`调用独立轴场积分器；没有保存状态时明确`NOT_RUN`，绝不启动求解器或伪造参考轨迹。它不将同轴目标或小轴场差异表述为三维场、收集率或分辨率等价。
 
-`analyze_ideal_acceptance_aperture_campaign.py`只读八臂预脉冲屏幕，量化完整`N=5000`母cohort上的源侧收集、加速方向`z`展宽及`z-v_z`线性残差；它明确不报告分辨率。`analyze_ideal_acceptance_aperture_full_flight.py`消费同一八臂的已发布全脉冲飞行run，逐臂核验Candidate和输出身份，并在不取共同命中交集的前提下报告完整母cohort传输/损失、预脉冲展宽和线性残差，以及每一臂自身全部探测命中的直接FWHM、分辨率、峰形和bootstrap。二者都只是方形/圆形、孔高对照的真实场探索分析，不证明横向场等价、优化或Formal性能。
+`msplatform oa-recorded-aperture-pre-pulse` 读八臂预脉冲筛选记录，报告 `N=5000` 母群上的源侧收集、轴向展宽及 `z-v_z` 线性残差。
+`msplatform oa-recorded-aperture-full-flight` 读取八臂全脉冲飞行，逐臂核验设计及输出身份，报告完整母群的传输、损失与预脉冲量，
+并以每臂自身的全部探测命中计算直接 FWHM、分辨率、峰形及 bootstrap。
 
-`publish_ideal_acceptance_aperture_comparison.py`是上述两类八臂比较的唯一正式发布入口。它先运行对应的失败关闭读取器，再在项目canonical artifact根原子发布比较JSON、`run_config.json`、`summary.json`和`run_manifest.json`；预脉冲模式绑定campaign与八个父run manifest，全飞行模式还逐一绑定八个已核验的SIMION子run manifest。读取器拒绝任一臂时不会留下部分或成功样式的分析产物。发布结果仍分别仅为`DETECTOR_BLIND_SOURCE_ONLY`或真实场探索证据，不能据此作Formal或三维横向场等价声明。
+两条命令都要求 `--campaign`、八个 `--source-manifest RUN_ID=PATH` 和独立的 `--output`。
+全飞行报告还绑定八个已核验的 SIMION 子 manifest。通过全部只读校验后，命令原子写入一份 JSON，并保留原来源字节。
+两类结果范围分别是 `DETECTOR_BLIND_SOURCE_ONLY` 和 `REAL_FIELD_EXPLORATORY_ONLY`，横向场等价、优化和仪器性能均未由此验证。
 
 真实PA的轴向细网格若不能表示连续理论平面，可显式传入`--axial-grid-z-mm`。编译器只将三区长度投影到
 该已声明网格、保持300 mm总长与第一场区/源契约固定，并重新求解同一`a1=a2=a3=0`方程；结果模式为

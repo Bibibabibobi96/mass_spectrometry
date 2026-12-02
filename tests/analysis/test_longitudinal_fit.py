@@ -5,11 +5,8 @@ import unittest
 import numpy as np
 
 from msplatform.analysis.longitudinal_fit import fit_longitudinal_polynomial
-from msplatform.workflows.oa_tof_design.analyze_ideal_acceptance_aperture_campaign import (
-    _polynomial_metrics as campaign_metrics,
-)
-from msplatform.workflows.oa_tof_design.analyze_ideal_acceptance_aperture_full_flight import (
-    _polynomial_metrics as full_flight_metrics,
+from msplatform.components.single_reflection_oa_tof.aperture_analysis import (
+    pre_pulse_affine_metrics,full_flight_affine_metrics,
 )
 
 
@@ -32,8 +29,8 @@ class LongitudinalFitTests(unittest.TestCase):
     def test_consumers_keep_units_named_terms(self):
         z = np.arange(-2.0, 3.0)
         velocity = 2*z**3 - 3*z**2 + 4*z + 5 + np.array([1., -4., 6., -4., 1.])/8
-        for consumer in (campaign_metrics, full_flight_metrics):
-            metrics = consumer(z, velocity, degree=3)
+        for consumer in (pre_pulse_affine_metrics,full_flight_affine_metrics):
+            metrics = consumer(z,velocity)["polynomial_diagnostics"]["cubic"]
             self.assertEqual(metrics['coefficient_units_descending_power'],
                              ['mm_per_us_per_mm3', 'mm_per_us_per_mm2', 'mm_per_us_per_mm', 'mm_per_us'])
             for name, expected in [('intercept_mm_per_us', 5), ('k_per_us', 4),

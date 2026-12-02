@@ -429,7 +429,7 @@
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_physical_geometry.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_physical_geometry.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_formal_release.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_formal_release.py",
-    "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_ideal_acceptance_aperture_comparison.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_ideal_acceptance_aperture_comparison.py",
+    "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_ideal_acceptance_aperture_comparison.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_recorded_aperture_analysis.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_reflectron_voltage_compensation.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_reflectron_voltage_compensation.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_reflectron_voltage_fit.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_reflectron_voltage_fit.py",

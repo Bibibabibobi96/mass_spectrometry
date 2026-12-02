@@ -5891,7 +5891,7 @@
               }
             ],
             "modules": [
-              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_publish_ideal_acceptance_aperture_comparison.py"
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_recorded_aperture_analysis.py"
             ],
             "dependency_profile": "locked"
           },
@@ -6083,7 +6083,6 @@
           "test_peak_metrics": 19.732539,
           "test_physical_geometry": 0.019803,
           "test_publish_formal_release": 2.828896,
-          "test_publish_ideal_acceptance_aperture_comparison": 1.029891,
           "test_radial_compaction_campaign": 44.900854,
           "test_required_component_port": 0.018715,
           "test_simion_component_pa_plan": 0.140915,

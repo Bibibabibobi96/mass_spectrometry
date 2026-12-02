@@ -8,7 +8,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.oa_tof_design.analyze_ideal_acceptance_aperture_campaign import analyze_campaign
+from msplatform.applications.oa_recorded_aperture import compare_recorded_pre_pulse_apertures
+from msplatform.io.manifest_records import file_record
+
+def analyze_campaign(*,campaign_path,runs_root,threshold_mm=4.0):
+    rows=json.loads(campaign_path.read_text(encoding="utf-8"))["experiments"]["rows"]
+    return compare_recorded_pre_pulse_apertures(campaign=file_record(campaign_path),
+        screen_manifests={row["run_id"]:file_record(runs_root/row["run_id"]/"run_manifest.json") for row in rows},threshold_mm=threshold_mm)
 
 
 def _sha(path: Path) -> str:
@@ -18,15 +24,19 @@ def _sha(path: Path) -> str:
 class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
     def test_analysis_identities_preserve_raw_bytes_and_uppercase(self) -> None:
         modules = (
-            "analyze_ideal_acceptance_aperture_campaign",
-            "analyze_ideal_acceptance_aperture_full_flight",
             "analyze_paper1_c1_source", "analyze_paper1_c1_stage",
             "analyze_paper1_connector_gap_residual",
-            "publish_ideal_acceptance_aperture_comparison",
-            "paper1_c3_j3_mapping", "paper1_j2_real_field_selection",
+            "paper1_j2_real_field_selection",
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "frozen-input.bin"
+            from msplatform.workflows.oa_tof_design.three_zone_t5_simion_candidate import _file_record
+            for payload in (b"", b"abc", b"a\r\nb\rc\n\x00\xff", b"x" * (1024 * 1024 + 1)):
+                path.write_bytes(payload)
+                self.assertEqual(_file_record(path)['sha256'],hashlib.sha256(payload).hexdigest().upper())
+                self.assertEqual(file_record(path)["sha256"],hashlib.sha256(payload).hexdigest().upper())
+            with self.assertRaises(ValueError):
+                _file_record(Path(directory)/'absent.bin')
             for name in modules:
                 module = importlib.import_module(
                     "msplatform.workflows.oa_tof_design." + name
@@ -38,6 +48,15 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     module._sha256(Path(directory) / "absent.bin")
 
+    def _seal(self,run):
+        project='rf_multipole_ion_optics_to_single_reflection_oa_tof_mass_analyzer';mode='rf_to_oatof_simion_single_flight'
+        config=dict(schema_version=2,project=project,mode=mode,run_id=run.name,inputs={})
+        path=run/'run_config.json';path.write_text(json.dumps(config),encoding='utf-8')
+        outputs=[run/'summary.json',run/'results/pre_pulse_time_series_screening_receipt.json',run/'results/pre_pulse_time_series_states.csv']
+        manifest=dict(schema_version=2,role='simulation_run_manifest',status='success',project=project,mode=mode,
+            run_id=run.name,run_config=file_record(path),inputs={},outputs=[file_record(p) for p in outputs])
+        (run/'run_manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
+
     def _campaign(self, root: Path) -> Path:
         rows = []
         for realization in ("square", "cylindrical"):
@@ -45,7 +64,7 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
                 run_id = f"run-{realization}-{height}"
                 connection = "rf_octupole_oatof_shield_terminal_direct_mating_gap_0mm" if height == "090" else f"rf_octupole_oatof_shield_terminal_aperture_100x{height}_direct_mating_gap_0mm"
                 rows.append({"run_id": run_id, "experiment_id": f"experiment-{realization}-{height}", "overrides": {"single_flight_layout_profile_id": f"three_zone_ideal_acceptance_300mm_{realization}_v1", "connection_profile_id": connection}})
-        value = {"campaign_id": "ideal_acceptance_300mm_aperture_height_pre_pulse_n5000", "experiments": {"shared": {"single_flight_three_zone_candidate": {"sha256": "A" * 64}}, "rows": rows}}
+        value = {"schema_version":7,"role":"rf_multipole_oatof_experiment_campaign","status":"exploration","campaign_id": "ideal_acceptance_300mm_aperture_height_pre_pulse_n5000", "experiments": {"shared": {"single_flight_three_zone_candidate": {"sha256": "A" * 64}}, "rows": rows}}
         path = root / "campaign.json"
         path.write_text(json.dumps(value), encoding="utf-8")
         return path
@@ -62,13 +81,14 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
                 writer.writerow({"particle_id": particle_id, "event": "pre_pulse_time_series_state", "sample_index": 1, "z_mm": z, "vz_mm_per_us": 1.0 + 2.0 * z, "survival_status": "alive"})
         layout = row["overrides"]["single_flight_layout_profile_id"]
         connection = row["overrides"]["connection_profile_id"]
-        receipt = {"role": "rf_oatof_pre_pulse_time_series_screening_receipt", "status": "success", "pulse_disabled": True, "particle_count": 5000, "state_row_count": 4, "identities": {"campaign_id": "ideal_acceptance_300mm_aperture_height_pre_pulse_n5000", "experiment_id": "wrong" if tamper else row["experiment_id"], "connection_profile_id": connection, "layout_profile_id": layout, "candidate_sha256": "A" * 64}, "outputs": {"states": {"sha256": _sha(states)}}, "terminal_census": {"window_complete": {"count": 4}, "splat": {"count": 4996}}, "sample_census": [{"alive_count": 4, "missing_count": 4996}]}
+        receipt = {"schema_version":1,"role": "rf_oatof_pre_pulse_time_series_screening_receipt", "status": "success", "pulse_disabled": True, "particle_count": 5000, "state_row_count": 4, "identities": {"campaign_id": "ideal_acceptance_300mm_aperture_height_pre_pulse_n5000", "experiment_id": "wrong" if tamper else row["experiment_id"], "connection_profile_id": connection, "layout_profile_id": layout, "candidate_sha256": "A" * 64}, "outputs": {"states": {"sha256": _sha(states)}}, "terminal_census": {"window_complete": {"count": 4}, "splat": {"count": 4996}}, "sample_census": [{"alive_count": 4, "missing_count": 4996}]}
         receipt_path = results / "pre_pulse_time_series_screening_receipt.json"
         receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
-        summary = {"role": "rf_oatof_simion_single_flight_summary", "status": "success", "pulse_disabled": True}
+        summary = {"schema_version":1,"role": "rf_oatof_simion_single_flight_summary", "status": "success", "pulse_disabled": True}
         (run / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
         manifest = {"outputs": [{"path": str(states), "sha256": _sha(states)}, {"path": str(receipt_path), "sha256": _sha(receipt_path)}]}
         (run / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self._seal(run)
 
     def test_compares_all_arms_with_complete_mother_denominator(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -107,7 +127,7 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             campaign_path = self._campaign(root)
-            with self.assertRaisesRegex(ValueError, "missing run manifest"):
+            with self.assertRaisesRegex(ValueError, "historical run manifest|missing run manifest"):
                 analyze_campaign(campaign_path=campaign_path, runs_root=root / "runs")
 
     def test_rejects_failed_arm(self) -> None:
@@ -127,5 +147,6 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
             manifest = json.loads(manifest_path.read_text())
             manifest["outputs"][1]["sha256"] = _sha(receipt_path)
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            self._seal(target)
             with self.assertRaisesRegex(ValueError, "not a successful pre-pulse screen"):
                 analyze_campaign(campaign_path=campaign_path, runs_root=runs)
