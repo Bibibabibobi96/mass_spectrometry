@@ -17,7 +17,9 @@
 `NEEDS_CLARIFICATION`，不会依据目标指标代选。能力声明、器件接口和各变体证据分别校验。
 
 独立二区计算入口是`python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus`，
-接受显式输入合同，`--self-test`只验证解析参考。轻量验证入口为
+接受显式输入合同，`--self-test`只验证解析参考。`ideal_field.two_zone_ideal_field()` 将同一理论接成公共
+`FieldProvider`，由 `trace_particles()` 的实际 DOP853 消费；模型、SI 局部坐标、区间边界和独立解析验证见
+[公共 tracing](../../../../docs/TRACING.md)。它不包含边缘场、碰撞或原生资格。轻量验证入口为
 [`../../workflows/resources/oa_verify.ps1`](../../workflows/resources/oa_verify.ps1)，不启动商业求解器。
 该门禁还使用显式`-LuaExe`或本机 SIMION 2020 所附 Lua 检查构建参数合同；没有Lua时明确跳过该项。
 各API的参数和坐标约定以源码及理论为准；不提供隐藏的仪器电压、尺寸或焦面默认值。

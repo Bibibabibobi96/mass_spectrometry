@@ -15,7 +15,7 @@ import scipy
 from scipy.integrate import solve_ivp
 
 from msplatform.analysis.particle_census import partition_cohort
-from msplatform.fields import FieldProvider, UniformField
+from msplatform.fields import FieldProvider, PiecewiseUniformField, UniformField
 from msplatform.physics import CONSTANTS, GasEnvironment, normalize_charge_c
 from msplatform.contracts.species import validate_species
 from msplatform.results.model import TraceResult as TraceResult
@@ -55,8 +55,8 @@ def _required(mapping: Mapping[str, Any], fields: set[str], name: str,
         raise ValueError(f"{name} missing {sorted(missing)} or unknown fields {sorted(extra)}")
 
 
-def preflight(recipe: Mapping[str, Any]) -> UniformField:
-    """Validate the supported combination and its required SI scientific inputs."""
+def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None) -> FieldProvider:
+    """Validate one supported SI combination and its optional injected field implementation."""
     if not isinstance(recipe, Mapping):
         raise ValueError("resolved recipe must be a mapping")
     _required(recipe, {"schema_version", "frame_id", "clock", "constants", "gas_environment", "field_source",
@@ -71,11 +71,25 @@ def preflight(recipe: Mapping[str, Any]) -> UniformField:
     if recipe.get("particle_field_coupling", "prescribed") != "prescribed":
         raise ValueError("only prescribed particle-field coupling is supported")
     field = recipe["field_source"]
-    if not isinstance(field, Mapping):
-        raise ValueError("field_source must be a mapping")
-    _required(field, {"kind", "time_dependence", "electric_field_v_m", "magnetic_field_t"}, "field_source")
-    if field["kind"] != "uniform" or field["time_dependence"] != "static":
-        raise ValueError("only static uniform E and B are supported")
+    if not isinstance(field, Mapping) or not isinstance(field.get("kind"), str):
+        raise ValueError("field_source must be a mapping with an explicit kind")
+    if field["kind"] == "uniform":
+        _required(field, {"kind", "time_dependence", "electric_field_v_m", "magnetic_field_t"}, "field_source")
+        if field["time_dependence"] != "static":
+            raise ValueError("uniform field must be static")
+        selected_field: FieldProvider = UniformField(
+            _vector(field["electric_field_v_m"], "electric_field_v_m"),
+            _vector(field["magnetic_field_t"], "magnetic_field_t"))
+    elif field["kind"] == "piecewise_uniform":
+        selected_field = PiecewiseUniformField.from_dict(field)
+        if field["frame_id"] != recipe["frame_id"]:
+            raise ValueError("piecewise field and recipe frames differ")
+    else:
+        raise ValueError("unsupported field_source kind")
+    if field_provider is not None:
+        if not hasattr(field_provider, "to_dict") or field_provider.to_dict() != field:
+            raise ValueError("injected FieldProvider differs from the resolved field_source")
+        selected_field = field_provider
     env = recipe["gas_environment"]
     if not isinstance(env, Mapping) or dict(env) != GasEnvironment("vacuum").to_dict():
         raise ValueError("only the public vacuum environment without collisions is supported")
@@ -148,8 +162,7 @@ def preflight(recipe: Mapping[str, Any]) -> UniformField:
             if plane in terminal_planes:
                 raise ValueError("coincident terminal planes have undefined competing outcomes")
             terminal_planes.add(plane)
-    return UniformField(_vector(field["electric_field_v_m"], "electric_field_v_m"),
-                        _vector(field["magnetic_field_t"], "magnetic_field_t"))
+    return selected_field
 
 class _Cancelled(Exception):
     pass
@@ -240,14 +253,15 @@ def _solve_particle(particle: Mapping[str, Any], field: FieldProvider, recipe: M
 
 
 class ScipyParticleTracer:
-    """DOP853 nonrelativistic, prescribed static uniform E/B with plane events."""
+    """DOP853 nonrelativistic tracing for declared static uniform or piecewise fields."""
     capabilities = {"electric": True, "magnetic": True, "time_dependence": "static",
-                    "field_representation": "uniform", "collisions": False, "coupling": "prescribed",
-                    "geometry": "axis_aligned_plane", "checkpoint": False}
+                    "field_representation": ("uniform", "piecewise_uniform"), "collisions": False,
+                    "coupling": "prescribed", "geometry": "axis_aligned_plane", "checkpoint": False}
 
-    def trace(self, recipe: Mapping[str, Any], *, cancelled: Callable[[], bool] | None = None) -> TraceResult:
+    def trace(self, recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
+              cancelled: Callable[[], bool] | None = None) -> TraceResult:
         """Integrate each original particle, preserving clock and complete cohort identities."""
-        field = preflight(recipe)
+        field = preflight(recipe, field_provider=field_provider)
         initial = [dict(particle) for particle in recipe["initial_states"]]
         for particle in initial:
             particle["charge_c"] = normalize_charge_c(particle["charge_state"], particle["charge_c"])
@@ -291,6 +305,7 @@ class ScipyParticleTracer:
         return TraceResult(initial, terminals, event_rows, arrays, status, integrity)
 
 
-def trace_particles(recipe: Mapping[str, Any], *, cancelled: Callable[[], bool] | None = None) -> TraceResult:
-    """Trace a resolved SI recipe using the selected supported tracer."""
-    return ScipyParticleTracer().trace(recipe, cancelled=cancelled)
+def trace_particles(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None = None,
+                    cancelled: Callable[[], bool] | None = None) -> TraceResult:
+    """Trace a resolved SI recipe with an optional identity-checked FieldProvider."""
+    return ScipyParticleTracer().trace(recipe, field_provider=field_provider, cancelled=cancelled)

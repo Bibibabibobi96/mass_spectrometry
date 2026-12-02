@@ -19,6 +19,14 @@ MATLAB 六条活动链只调用由上述 JSON 确定性生成、含版本/单位
 
 定向结果：公共物理/资源/参考/物种 26 tests PASS；OA 48 tests PASS；MR 86 tests PASS、14 项因本机无指定冻结证据而 skip。科学修正后的 OA 根 `315.0764409817767 V`、焦面 `47.55095540322624 mm` 及两组峰值均值按公共常量重算，原容差未放宽。未运行 MATLAB/COMSOL/SIMION native；生成资源和静态调用检查不代替这些验证。
 
+### D1.2 真实能力视图与 OA 理想场
+
+现有 `capabilities()` 直接调用真实 resolver/compiler/planner，并新增由当次验证结果生成的 `component_views` 与 `combination`。视图保留 provider、project、接口 variant、科学结构参数和 model；参考追踪新增 `trace_reference` 查询，明确 field source、tracer、species、碰撞、时变和数值选项。环境可用性、执行准备、已有验证和 native 资格仍分开；非法组合由原 validator 拒绝，没有新增手工布尔能力表或第二注册表。EI/Wehnelt build-only、双锥气场、Assembly 与独立 Component 均走相应真实 validator。
+
+OA 新增唯一 `ideal_field.two_zone_ideal_field()`，将既有二区理论投影为公共 `PiecewiseUniformField`，并注入同一 `ScipyParticleTracer`。模型 `orthogonal_accelerator.two_zone_piecewise_uniform.v1` 明确 SI、局部 frame、静态 E/B、非重叠区间及显式区外场；没有另造积分器或删除 uniform/native 能力。公共参考电子用例另验证 `q=-e`、版本化质量和独立轨道。
+
+实际低成本案例为 +1、100 u，100/50/0 V，4/6 mm 二区加 2 mm 漂移。公共 DOP853 穿过两个观察面并在检测面正常终止；独立匀加速/能量守恒 oracle 给答案。实测终态时间误差约 1.87e-13 s、速度误差约 3.86e-6 m/s，完整粒子 ID 和 6D 状态保留。能力组 17 tests、理想场/参考组合 27 tests 及后续电子 8 tests 均 PASS；不支持模式、来源不一致和空区域负例通过。该结果不授予 RF、任意几何、原生、碰撞、GUI/CAD 或收集率资格。详见 [TRACING](../TRACING.md)。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

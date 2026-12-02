@@ -1,12 +1,16 @@
 # 公共粒子 tracing
 
-新公开链数值积分非相对论 Lorentz 方程，支持明确真空中静态均匀 E+B 和具名轴对齐平面。
+新公开链数值积分非相对论 Lorentz 方程，支持明确真空中静态均匀 E+B、具名 OA 二区分段理想场和轴对齐平面。
 四份作者配置在[参考配方](../recipes/reference/uniform_e.toml)及其同目录；参考单元不是完整仪器。
+
+`components.orthogonal_accelerator.ideal_field.two_zone_ideal_field()` 从既有 OA 理论生成 `model_id=orthogonal_accelerator.two_zone_piecewise_uniform.v1` 的公共 `FieldProvider`。局部 frame 为 `orthogonal_accelerator_repeller_to_exit_si_v1`，原点在排斥极、+z 朝出口；两区使用显式 SI 电场区间，区外显式为零 E/B，区间内下界含、上界不含。`trace_particles(..., field_provider=...)` 核对其与 resolved `field_source` 完全一致后交给同一个 DOP853；也可只由序列化合同重建。该模型不含边缘场、碰撞、空间电荷或相对论修正，当前通用作者 TOML 编译器仍只接受参考均匀场。
+
+`tests/components/orthogonal_accelerator/analysis/test_ideal_field_tracing.py` 的实际案例使用独立匀加速/能量守恒公式给出预期穿面时间、终态和速度，不调用被测积分器构造 oracle。100 V/50 V/0 V、4 mm/6 mm 与 2 mm 漂移的 +1、100 u 案例已实测通过；终态时间误差约 1.87e-13 s，速度误差约 3.86e-6 m/s。它只验证此具名理想模型，不授予原生几何、任意拼接、RF 或其他组件能力。
 当前参考作者配方采用 schema3，显式 `species` 注册表分别声明 `species_id`、`species_kind`、
 质量和带符号电荷态；初态以 species_id 引用，解析后物理值必须与注册表一致。
 电子必须明确声明 `electron`、电荷态 −1，并使用版本化电子质量；负离子明确为 `ion`，不由电荷推断种类。
 参考示例的正离子、负离子和电子验证限于非相对论真空均匀场，不代表电子碰撞或原生求解器资格。
-参考 tracer 的时变场、碰撞、自洽、非参考几何由能力预检拒绝。选择 max_step 时须避免一步多次穿面；切触未保证检测。
+参考 tracer 对尚未接入的时变场、碰撞、自洽和几何组合在积分前拒绝。选择 max_step 时须避免一步多次穿面；切触未保证检测。
 
 ## 安装与运行
 

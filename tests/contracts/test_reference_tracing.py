@@ -90,6 +90,24 @@ class ReferenceTracingTests(unittest.TestCase):
                 self.assertEqual(samples["time_s"][0], 2e-7)
                 self.assertEqual(result.data_integrity["status"], "complete")
 
+    def test_electron_uses_signed_charge_versioned_mass_and_independent_oracle(self):
+        from msplatform.physics import ELECTRON_CONSTANTS
+        r = recipe([2000, 0, 0], [0, 0, 0])
+        electron = {"species_id": "electron", "species_kind": "electron",
+                    "mass_kg": ELECTRON_CONSTANTS["mass_kg"], "charge_state": -1,
+                    "charge_c": -E_CHARGE}
+        r["species"] = [electron]
+        r["initial_states"][0].update(species_id="electron", mass_kg=electron["mass_kg"],
+                                      charge_state=-1, charge_c=-E_CHARGE)
+        result = trace_particles(r)
+        samples = result.trajectories
+        position, velocity = oracle(r["initial_states"][0], samples["time_s"],
+                                    [2000, 0, 0], [0, 0, 0])
+        np.testing.assert_allclose(samples["position_m"], position, atol=2e-12, rtol=0)
+        np.testing.assert_allclose(samples["velocity_m_s"], velocity, atol=2e-6, rtol=0)
+        self.assertLess(result.terminal_states[0]["velocity_m_s"][0], 0)
+        self.assertEqual(result.data_integrity["status"], "complete")
+
     def test_event_attribution_and_zero_hits(self):
         r = recipe([0, 0, 0], [0, 0, 0])
         r["surfaces"] = [{"surface_id": "grid", "component_id": "tube", "electrode_id": "plate",

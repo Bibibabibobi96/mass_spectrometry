@@ -307,3 +307,61 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertIn("explicitly assembled design", rejected["reason"]["message"])
         with self.assertRaises(ValueError):
             capability_api.capabilities(dict(schema_version=2,operation="trace",arguments={}))
+
+
+class ComponentCapabilityViewTests(unittest.TestCase):
+    def query(self, operation, arguments):
+        return capability_api.capabilities(dict(schema_version=1, operation=operation, arguments=arguments))
+
+    def test_provider_views_use_actual_oa_and_rf_variant_identities(self):
+        for example, expected in (("oa_two_three_geometric_v1", {"two_zone", "three_zone"}),
+                                  ("rf_oatof_functional_v1", None)):
+            study = example_api.load_example(example)
+            views = []
+            for request in study.component_requests.values():
+                result = self.query("resolve_component", dict(request=request))
+                self.assertEqual(result["contract_status"], "accepted", result)
+                self.assertTrue(result["component_views"])
+                self.assertTrue(all(row["identity_source"] == "actual_validated_provider_output"
+                                    for row in result["component_views"]))
+                views.extend(result["component_views"])
+            if expected is not None:
+                self.assertEqual({row["variant_id"] for row in views}, expected)
+            else:
+                rf = next(row for row in views if row["component_id"] == "rf_multipole")
+                self.assertEqual((rf["variant_id"], rf["radial_order_n"], rf["electrode_count"]),
+                                 ("bare_rods", 4, 8))
+
+    def test_build_only_components_report_actual_baseline_not_particle_support(self):
+        for directory, operation, project, model in (
+            ("apertured_tube_electron_impact_ion_source", "build_ei_model",
+             "apertured_tube_electron_impact_ion_source", "ei_source.long_thin_apertured_tube.yield_feasibility.v1"),
+            ("transverse_helical_filament_wehnelt_electron_gun", "build_wehnelt_model",
+             "transverse_helical_filament_wehnelt_electron_gun", "wehnelt.transverse_helical_filament.thermal_transport.v1"),
+        ):
+            root = Path(__file__).resolve().parents[2] / "src/msplatform/components" / directory / "config"
+            arguments = dict(baseline=json.loads((root / "baseline.json").read_text(encoding="utf-8")),
+                             modes=json.loads((root / "numerical_modes.json").read_text(encoding="utf-8")),
+                             mode_id="build_only_smoke", evidence_particle_count=3)
+            result = self.query(operation, arguments)
+            self.assertEqual(result["contract_status"], "accepted", result)
+            view = result["component_views"][0]
+            self.assertEqual((view["project_id"], view["model_id"]), (project, model))
+            self.assertEqual(result["combination"]["particle_tracer"], "not_applicable")
+            self.assertEqual(result["native_qualification"], "not_granted")
+
+    def test_reference_field_tracer_particle_combination_uses_real_preflight(self):
+        from msplatform.recipes import load_recipe
+        source = Path(__file__).resolve().parents[2] / "recipes/reference/uniform_e.toml"
+        resolved = load_recipe(source).to_dict()
+        accepted = self.query("trace_reference", dict(recipe=resolved))
+        self.assertEqual(accepted["contract_status"], "accepted", accepted)
+        self.assertEqual(accepted["component_views"][0]["component_id"], "reference_cell")
+        self.assertEqual(accepted["combination"]["particle_tracer"], "scipy_dop853")
+        self.assertEqual(accepted["combination"]["collision_model"], "none")
+        invalid = copy.deepcopy(resolved)
+        invalid["field_source"]["time_dependence"] = "dynamic"
+        rejected = self.query("trace_reference", dict(recipe=invalid))
+        self.assertEqual(rejected["contract_status"], "rejected")
+        self.assertEqual(rejected["combination"]["time_dependence"], "dynamic")
+        self.assertEqual(rejected["native_qualification"], "not_granted")
