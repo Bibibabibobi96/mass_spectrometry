@@ -1206,6 +1206,8 @@ print('FROZEN_ION_CONSUMER_PASS')
         self.assertIn("OATOF_CANDIDATE_RUN_CONFIG_PATH", source)
         self.assertIn("runConfig.run_instance.particle_count", source)
         self.assertIn("runConfig.inputs.candidate_particle_table", source)
+        self.assertIn('oatof_execute_model("managed_two_zone_cpt",', source)
+        self.assertNotIn('run_oatof_model(', source)
         for forbidden in (
             "MassAmu=",
             "FineTimestepNs=",
@@ -2174,6 +2176,14 @@ print('FROZEN_ION_CONSUMER_PASS')
                               ("ProducerHandoffPath", "producer_handoff_path")):
                 self.assertEqual(command[command.index("-" + name) + 1], runtime_plan[key])
             self.assertEqual(command[command.index("-ParticleCount") + 1], "100")
+            source_ion = runtime_plan["candidate_inputs"]["candidate_particle_table"]
+            self.assertEqual(command[command.index("-SourceIonPath") + 1], source_ion["path"])
+            self.assertEqual(sha256(Path(source_ion["path"])), source_ion["sha256"])
+            Path(source_ion["path"]).write_bytes(b"changed prepared population")
+            with mock.patch("msplatform.workflows.oa_candidate.run_candidate_workflow._run_command") as launch:
+                with self.assertRaisesRegex(ValueError, "prepared particle source or validation changed"):
+                    execute_stage(stage, runtime_plan, "unused")
+            launch.assert_not_called()
 
 
     def test_shared_builder_negative_contracts_fail_before_output_creation(self):
@@ -2195,6 +2205,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 (shared + ["-ParticleSeed", "7", "-TemplateIob", str(root_path / "formal_template.iob")], "Runtime TemplateIob must not reference a historical release path", True),
                 (shared + ["-ParticleSeed", "7", "-TemplateIob", str(nonformal_template)],
                  "PA construction requires the managed Candidate workflow and its active Store stage", False),
+                (shared + ["-ParticleSeed", "7", "-TemplateIob", str(nonformal_template)],
+                 "Runtime build requires an explicit frozen SourceIonPath", True),
             ]
             for ordinal, (arguments, expected, deferred) in enumerate(cases):
                 output = root_path / f"output_{ordinal}"

@@ -70,6 +70,8 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
     template = _nonformal_template(stage, plan)
     if closure is None:
         raise RuntimeError("candidate source closure is required")
+    from .prepare_candidate_run import verify_prepared_particle_source
+    verify_prepared_particle_source(plan)
     artifact_project_root = run_root.resolve().parent.parent
     arguments = [
         "-OutputDir",
@@ -91,6 +93,7 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
         str(template),
         "-ParticleSeed",
         str(plan.get("run_instance", {}).get("particle_source_seed", "")),
+        "-SourceIonPath", plan["candidate_inputs"]["candidate_particle_table"]["path"],
         "-StoreCapacitySessionPath", plan["store_capacity_session_path"],
         "-ComponentPlanPath", plan["component_plan_path"],
         "-CompletionPath", str(logs / "simion_build_completion.json"),

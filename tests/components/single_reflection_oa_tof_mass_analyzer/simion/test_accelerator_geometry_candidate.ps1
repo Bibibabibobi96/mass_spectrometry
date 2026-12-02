@@ -32,7 +32,6 @@ $gem = Join-Path $simionRoot 'two_zone_accelerator.gem'
 $program = Join-Path $simionRoot 'oatof_ideal_grounded.lua'
 $fly2 = Join-Path $simionRoot 'oatof_ideal_grounded.fly2'
 $iobBuilder = Join-Path $simionRoot 'build_oatof_iob.lua'
-$ionGenerator = Join-Path $simionRoot 'generate_comsol_consistent_particles.ps1'
 $logAnalyzer = Join-Path $simionRoot 'analyze_ideal_field_log.ps1'
 
 New-Item -ItemType Directory -Force -Path $scratchDir,$runDir,$resultDir,$logDir | Out-Null
@@ -126,14 +125,16 @@ try {
   }
 }
 $ionPath = Join-Path $scratchDir 'candidate_fixedN100.ion'
-& $ionGenerator -N 100 -MassAmu $baseline.validation_target.mass_amu -Charge 1 `
-  -EnergyMeanEv $baseline.validation_target.initial_energy_mean_ev `
-  -EnergyStdEv $baseline.validation_target.initial_energy_sigma_ev `
-  -HalfWidthXmm ($baseline.particle_source.size_x_mm/2) `
-  -HalfWidthYmm ($baseline.particle_source.size_y_mm/2) `
-  -HalfWidthZmm ($baseline.particle_source.size_z_mm/2) `
-  -CenterXmm $baseline.particle_source.center_x_mm -CenterYmm $baseline.particle_source.center_y_mm `
-  -CenterZmm $sourceCenterZ -Seed $baseline.particle_source.seed -Output $ionPath | Out-Null
+& $PythonExe -m msplatform.workflows.oa_tof_design.particle_source `
+  --particle-count 100 --mass-amu $baseline.validation_target.mass_amu --charge 1 `
+  --energy-mean-ev $baseline.validation_target.initial_energy_mean_ev `
+  --energy-std-ev $baseline.validation_target.initial_energy_sigma_ev `
+  --half-width-x-mm ($baseline.particle_source.size_x_mm/2) `
+  --half-width-y-mm ($baseline.particle_source.size_y_mm/2) `
+  --half-width-z-mm ($baseline.particle_source.size_z_mm/2) `
+  --center-x-mm $baseline.particle_source.center_x_mm --center-y-mm $baseline.particle_source.center_y_mm `
+  --center-z-mm $sourceCenterZ --seed $baseline.particle_source.seed --output $ionPath | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Python ION source generation failed.' }
 
 $oldOverride = $env:OATOF_ACCELERATOR_PA_OVERRIDE
 try {

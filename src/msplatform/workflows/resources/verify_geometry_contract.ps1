@@ -44,6 +44,9 @@ $resolvedLuaPath = Join-Path $simionDir 'oatof_resolved.lua'
 $comsolSourceDir = Join-Path $repoRoot 'src/msplatform/adapters/comsol/matlab'
 $comsolSources = @(
   (Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\run_oatof_model.m')
+  (Join-Path $comsolSourceDir 'private/oatof_execute_model.m')
+  (Join-Path $comsolSourceDir 'private/oatof_build_saved_particle_solution.m')
+  (Join-Path $comsolSourceDir 'run_candidate_contract_build.m')
 ) + @(Get-ChildItem -LiteralPath $comsolSourceDir -Filter 'oatof_*.m' -File |
   Select-Object -ExpandProperty FullName)
 $acceleratorComsolSource = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\build_sectioned_geometry.m'
@@ -53,7 +56,7 @@ $comsolSources += @($acceleratorComsolSource, $acceleratorGridComsolSource, $acc
 $simionLua = Join-Path $simionDir 'oatof_ideal_grounded.lua'
 $simionFly2 = Join-Path $simionDir 'oatof_ideal_grounded.fly2'
 $simionDeliveryBuilder = Join-Path $simionDir 'build_oatof_simion_runtime.ps1'
-$ionGeneratorPath = Join-Path $simionDir 'generate_comsol_consistent_particles.ps1'
+$ionGeneratorPath = Join-Path $repoRoot 'src/msplatform/particle_release/dotnet_gaussian_box_ion11.py'
 $detectorGem = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_detector_ground.gem'
 $acceleratorGemPath = Join-Path $simionDir 'two_zone_accelerator.gem'
 $flightTubeGemPath = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_flight_tube_ground.gem'
@@ -278,6 +281,8 @@ Assert-Contains $comsol 'options.ContractPath (1,1) string = ""' 'COMSOL candida
 Assert-Contains $comsol "assert(strlength(contractPath) > 0, 'oatof:MissingResolvedContract', ..." 'COMSOL explicit resolved contract requirement'
 Assert-NotContains $comsol "contractPath = string(fullfile(projectRoot, 'config', 'resolved_geometry.json'));" 'COMSOL implicit project contract fallback'
 Assert-Contains $comsol 'contract = load_oatof_contract(contractPath);' 'COMSOL candidate contract binding'
+Assert-Contains $comsol 'oatof_execute_model("managed_two_zone_cpt", ...' 'COMSOL managed two-zone trace admission'
+Assert-Contains $comsol 'oatof_execute_model("prepare_only", varargin{:})' 'COMSOL build-only named entry'
 Assert-Contains $comsol 'char(options.OutputModelPath), char(contractPath)' 'COMSOL authoritative contract forwarding'
 Assert-Contains $comsol "p.set('detector_radius', sprintf('%.12g[mm]', geometryMm.detector_radius)" 'COMSOL detector radius parameter'
 Assert-Contains $comsol "p.set('E_mean_eV', sprintf('%.12g[V]', contract.validation_target.initial_energy_mean_ev)" 'COMSOL mean initial energy'
@@ -299,9 +304,9 @@ Assert-Contains $comsol "Flight tube shield (grounded, one-piece shell with both
 Assert-Contains $comsol 'build_accelerator_grids(geom1,sheets)' 'COMSOL accelerator-grid component delegation'
 Assert-Contains $comsol "'z',{'z_accel_grid1','z_accel_grid2'}" 'COMSOL accelerator exit-grid coordinate contract'
 Assert-Contains $comsol "'width',{'2*(accel_shield_half-accel_ring_gap)','2*accel_shield_half'}" 'COMSOL accelerator exit-grid aperture contract'
-Assert-Contains $ionGenerator '[double]$CenterXmm' 'SIMION ION parameterized source x center'
-Assert-Contains $ionGenerator '[double]$CenterYmm' 'SIMION ION parameterized source y center'
-Assert-Contains $ionGenerator '[double]$CenterZmm' 'SIMION ION parameterized source z center'
+Assert-Contains $ionGenerator 'center_xyz_mm: tuple[float, float, float]' 'SIMION ION parameterized source center'
+Assert-Contains $ionGenerator 'zip(center_xyz_mm, half_width_xyz_mm)' 'SIMION ION independent Cartesian source extents'
+Assert-Contains $deliveryBuilder 'Copy-ComponentFrozenIon' 'SIMION runtime consumes the prepared particle source'
 Assert-Contains $comsol 'if nargin<1, mass_amu = contract.validation_target.mass_amu; end' 'COMSOL standard mass'
 Assert-Contains $comsol "geom1.feature('detector').set('r', 'detector_radius')" 'COMSOL detector radius geometry'
 Assert-Contains $comsol "geometryMm.detector_thickness" 'COMSOL detector thickness/position linkage'

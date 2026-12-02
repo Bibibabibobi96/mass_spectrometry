@@ -2813,6 +2813,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|run_candidate_contract_build)\\.m$", "reason": "oa_managed_comsol_installed_resources_changed"}],
+            "modules": ["tests/contracts/test_installed_scientific_core.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
@@ -5563,6 +5568,10 @@
           "reason": "oa_detector_calculation_changed"
         },
         {
+          "regex": "^src/msplatform/(?:workflows/oa_candidate/(?:candidate_source_closure|candidate_simion_stage|radial_compaction)\\.py|workflows/resources/verify_geometry_contract\\.ps1|adapters/simion/resources/build_oatof_simion_runtime\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$",
+          "reason": "oa_managed_geometry_and_release_changed"
+        },
+        {
           "prefix": "tests/components/single_reflection_oa_tof_mass_analyzer/",
           "reason": "single_reflection_oa_tof_mass_analyzer_path_changed"
         },
@@ -5695,6 +5704,23 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:adapters/comsol/matlab/(?:private/oatof_(?:execute_model|build_saved_particle_solution)|oatof_finalize_saved_solution|run_oatof_model|run_candidate_contract_build)\\.m|workflows/oa_candidate/candidate_source_closure\\.py)$", "reason": "oa_managed_comsol_model_and_source_closure_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_causal_workflow.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_installed_paths.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:workflows/oa_candidate/(?:candidate_simion_stage|radial_compaction)\\.py|adapters/simion/resources/build_oatof_simion_runtime\\.ps1|particle_release/dotnet_gaussian_box_ion11\\.py)$", "reason": "oa_prepared_ion_delivery_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/adapters/solidworks/(?:saved_comsol_model\\.py|resources/(?:ms_export_oatof_to_solidworks|export_oatof_cad_step|oatof_cad_export_manifest)\\.m)$", "reason": "saved_comsol_model_cad_changed"}],
             "modules": [

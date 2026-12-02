@@ -163,7 +163,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 return evidence
             parent, _ = run_candidate_workflow(first_plan, sys.executable, stage_executor=produce)
             before = {path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
-            source_id = 'src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py'
+            source_id = 'src/msplatform/compute/oa_peak_analysis.py'
             old_source_path = source_owner._source_path
             changed = root/'current_analysis.py'
             changed.write_bytes(old_source_path(source_id, REPO_ROOT).read_bytes()+b'\n# explicit analysis-only source fixture revision\n')
@@ -353,7 +353,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             replace_source(prefix+'oatof_report_model_timing.m',lambda text:text+'\n% display-only change\n')
             replace_source('src/msplatform/workflows/oa_candidate/run_candidate_workflow.py',lambda text:text+'\n# cleanup presentation only\n')
             self.assertEqual(candidate_comsol_source_phases(closure),original)
-            replace_source(prefix+'oatof_build_saved_particle_solution.m',
+            replace_source(prefix+'private/oatof_build_saved_particle_solution.m',
                 lambda text:text.replace("es.selection.named('sel_vac');","es.selection.named('sel_all');"))
             field_changed=candidate_comsol_source_phases(closure)
             self.assertNotEqual(field_changed['native'],original['native'])

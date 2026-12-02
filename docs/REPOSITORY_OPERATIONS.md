@@ -699,7 +699,7 @@ Ion-release and assembly compatibility aliases have retired. Active imports, CLI
 - `projects/rf_multipole_ion_optics/workflows/same_solver_convergence/run_comparison.ps1`：粒子物理来源探针。
 - `projects/rf_multipole_ion_optics/workflows/mass_filter_reference/compare_responses.ps1`、`run_comsol.ps1`、`run_simion.ps1`：峰形模块来源探针。
 - `projects/rf_multipole_ion_optics/runtime/run_simion_finite_3d_transport.ps1`：内嵌Python的schema校验。
-- `src/msplatform/adapters/simion/resources/generate_comsol_consistent_particles.ps1`：用显式选择的 Python 调用 `msplatform.particle_release.dotnet_gaussian_box_ion11`。
+- OA 结构与径向计算直接用 `msplatform.particle_release.dotnet_gaussian_box_ion11` 生成冻结 ION；SIMION 运行时在校验来源后复制已准备的原字节。
 
 上述入口随各自科学调用和来源探针一起迁移，最迟P4；公共兼容测试保留行为保证后再退出旧桥导入。
 IP与MR的有限桥冻结声明、单反射候选及重分析清单同时交付canonical源码和schema；

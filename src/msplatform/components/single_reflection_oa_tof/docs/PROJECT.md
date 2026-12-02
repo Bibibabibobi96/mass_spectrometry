@@ -521,9 +521,11 @@ rerun COMSOL or alter model physics, the five-species scientific failure or Form
 
 ### 可安装COMSOL原生资源切片
 
+`run_oatof_model` 提供显式几何及场准备。受管二区 N=100 阶段使用冻结的 resolved 合同及 ION，调用私有原生模型入口。原始 `sol2/pdset1` 先保存，同路径再完成 GUI 与观测导出。当前检查和新代码下尚未运行的原生范围见[仓库迁移记录](../../../../../docs/development/architecture-migration.md)。
+
 OA-only配对静态场的MATLAB构建/导出器及加速器实体、仪器投影和零厚栅helper的唯一实现位于
-`msplatform.backends.comsol/matlab/`。活动静态场任务通过`native_resource_directory()`安装路径调用；
-候选与Formal几何继续使用同一组helper，项目旧副本已退役。Shared mesh helpers have their sole executable sources in `msplatform.backends.comsol/matlab/`;
+`msplatform.adapters.comsol/matlab/`。活动静态场任务通过`native_resource_directory()`安装路径调用；
+候选与历史几何读取使用同一组 helper，项目旧副本已退役。Shared mesh helpers have their sole executable sources in `msplatform.adapters.comsol/matlab/`;
 the old common copies are retired.本次只迁移源码与软件接线，不新增MPH、原生求解、保存重开、GUI/CAD或科学资格。
 
 paired静态场SIMION采样器和paired脉冲SIMION回调现唯一保存在`msplatform.backends.simion/resources/`。

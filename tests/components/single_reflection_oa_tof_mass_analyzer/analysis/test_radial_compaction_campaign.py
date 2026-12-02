@@ -431,6 +431,8 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                 "from msplatform.execution.host_resource_python import await_managed_process_start; await_managed_process_start(); "
                 "import json, os; from msplatform.workflows.oa_candidate "
                 "import radial_compaction as run_campaign; print(json.dumps({'source': run_campaign.__file__, "
+                "'generator': run_campaign.particle_generator.__file__, "
+                "'validator': run_campaign.validate_particle_source.__code__.co_filename, "
                 "'host_state': os.environ['MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH'], 'pid': os.getpid()}), flush=True)"
             )
             stdout, stderr = root / "stdout.log", root / "stderr.log"
@@ -457,6 +459,9 @@ class RadialCompactionCampaignTests(unittest.TestCase):
             self.assertEqual(Path(observed["source"]).resolve(),
                              Path(radial.frozen_source_path(closure, radial.EXTRA_SOURCE_IDS[0])).resolve())
             self.assertEqual(observed["host_state"], str(shared_state))
+            for name, source_id in (("generator", "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py"),
+                                    ("validator", "src/msplatform/workflows/oa_tof_design/particle_source.py")):
+                self.assertEqual(Path(observed[name]).resolve(), Path(radial.frozen_source_path(closure, source_id)).resolve())
             self.assertFalse(shared_state.exists())
             self.assertFalse(list(code_root.rglob("*.sqlite3")))
 
@@ -1059,7 +1064,7 @@ def run(case_root, run_id, context, managed):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch.object(radial, "prepare_simion_inputs") as prepare:
-                prepared = radial._prepare_case(case, root, self.baseline, 17, mesh)
+                prepared = radial._prepare_case(case, root, self.baseline, 17, mesh, particle_count=100)
             prepare.assert_called_once_with(radial.SimionInputsRequest(
                 load_json(prepared["resolved_path"]), prepared["case_root"] / "prepared", 17))
             contracts = prepared["baseline_path"].parent
@@ -1073,7 +1078,7 @@ def run(case_root, run_id, context, managed):
             with patch.object(radial, "compile_design_overrides") as compiler, \
                     patch.object(radial, "prepare_simion_inputs") as prepare:
                 with self.assertRaisesRegex(ValueError, "new run identity"):
-                    radial._prepare_case(case, root, self.baseline, 17, mesh)
+                    radial._prepare_case(case, root, self.baseline, 17, mesh, particle_count=100)
             compiler.assert_not_called()
             prepare.assert_not_called()
             self.assertEqual(prepared["baseline_path"].read_bytes(), baseline_bytes)
@@ -1085,12 +1090,12 @@ def run(case_root, run_id, context, managed):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with patch.object(radial, "prepare_simion_inputs"):
-                prepared = radial._prepare_case(case, root, self.baseline, 17, mesh)
+                prepared = radial._prepare_case(case, root, self.baseline, 17, mesh, particle_count=100)
             (prepared["baseline_path"].parent / "candidate_solver_numerics.json").unlink()
             changed = {**case, "shared_shield_inner_radius_mm": 250.0}
             before = prepared["baseline_path"].read_bytes()
             with self.assertRaisesRegex(ValueError, "new run identity"):
-                radial._prepare_case(changed, root, self.baseline, 18, mesh)
+                radial._prepare_case(changed, root, self.baseline, 18, mesh, particle_count=100)
             self.assertEqual(prepared["baseline_path"].read_bytes(), before)
 
     def test_build_parent_uses_observation_without_hard_deadline(self) -> None:
@@ -1197,37 +1202,30 @@ def run(case_root, run_id, context, managed):
             self.assertEqual((case_root / "results/actual_particles.csv").read_bytes(), cli_csv.read_bytes())
             self.assertFalse(list(case_root.rglob("*analysis*")))
 
-    @unittest.skipUnless(shutil.which("pwsh"), "Production ION generator requires PowerShell")
     def test_campaign_source_rebuilds_its_named_mother_population(self) -> None:
         from msplatform.particle_release.dotnet_gaussian_box_ion11 import generate_particle_source, _serialized_particle_source
 
         with tempfile.TemporaryDirectory(prefix="radial-source-identity-") as directory:
             root = Path(directory)
             fixed = self.config["fixed_contract"]
-            case = radial._prepare_case(self.config["radius_screen"][0], root, self.baseline,
-                                        fixed["particle_source_seed"], fixed["default_reflectron_mesh_mm"])
-            resolved = radial.load_json(case["resolved_path"])
-            source, target = resolved["particle_source"], resolved["validation_target"]
-            options = {"MassAmu": target["mass_amu"], "Charge": 1,
-                       "EnergyMeanEv": target["initial_energy_mean_ev"], "EnergyStdEv": target["initial_energy_sigma_ev"],
-                       **{f"HalfWidth{axis.upper()}mm": source[f"size_{axis}_mm"] / 2 for axis in "xyz"},
-                       **{f"Center{axis.upper()}mm": source[f"center_{axis}_mm"] for axis in "xyz"},
-                       "Seed": fixed["particle_source_seed"]}
             outputs = {}
             for count in (100, fixed["particle_count"]):
-                path = root / f"N{count}.ion"
-                result = subprocess.run(["pwsh", "-NoProfile", "-File",
-                    str(PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "generate_comsol_consistent_particles.ps1"),
-                    "-PythonExe", sys.executable, "-N", str(count), "-Output", str(path),
-                    *[value for key, value in options.items() for value in (f"-{key}", str(value))]],
-                    cwd=radial.REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
-                    env={**radial.os.environ, "PYTHONPATH": str(radial.REPO_ROOT), "PYTHONDONTWRITEBYTECODE": "1"})
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                case = radial._prepare_case(self.config["radius_screen"][0], root / str(count), self.baseline,
+                    fixed["particle_source_seed"], fixed["default_reflectron_mesh_mm"], particle_count=count)
+                path = Path(case["source_ion"]["path"])
+                path.relative_to(root / str(count) / "inputs")
+                report = radial.load_json(Path(str(path) + ".validation.json"))
+                self.assertEqual(report["source_sha256"], case["source_ion"]["sha256"])
+                self.assertEqual(report["seed"], fixed["particle_source_seed"])
+                self.assertEqual(report["particle_count"], count)
+                self.assertEqual(report["generator_sha256"], radial.sha256(Path(radial.particle_generator.__file__)))
                 outputs[count] = path.read_bytes()
             self.assertEqual(radial.hashlib.sha256(outputs[1000]).hexdigest().upper(), fixed["particle_table_sha256"])
             self.assertEqual(outputs[100], b"\r\n".join(outputs[1000].splitlines()[:100]) + b"\r\n")
             self.assertEqual(radial.hashlib.sha256(outputs[100]).hexdigest().upper(),
                              "3BD65B6CD43C5C122708D98BBD0BC0D9BD599D9FBBF17C5BB76B469613ECF26D")
+            resolved = radial.load_json(case["resolved_path"])
+            source, target = resolved["particle_source"], resolved["validation_target"]
             old_source = _serialized_particle_source(generate_particle_source(
                 particle_count=fixed["particle_count"], mass_amu=target["mass_amu"], charge=1,
                 energy_mean_ev=target["initial_energy_mean_ev"], energy_std_ev=target["initial_energy_sigma_ev"],
@@ -1385,6 +1383,9 @@ def run(case_root, run_id, context, managed):
                     "baseline_path": case_root / "baseline.json", "resolved_path": case_root / "resolved.json",
                     "text_dir": case_root / "text", "context_sha256": "A" * 64,
                     "store_capacity_session_path": root / "session.json", "component_plan_path": root / "inputs/plan.json"}
+            ion = root / "inputs/source.ion"
+            ion.write_bytes(b"explicit frozen source fixture")
+            case["source_ion"] = radial.file_record(ion)
             build = {"schema_version": 1, "role": "oatof_component_build_completion",
                      "run_id": "20261028_120000__test__simion__radial-build", "context_sha256": "A" * 64,
                      "operations": [{"operation_id": "build", "observation": {"exit_confirmed": True, "returncode": 0},
@@ -1396,7 +1397,7 @@ def run(case_root, run_id, context, managed):
                 command = run.call_args.args[0]
                 for option, value in (("-ComponentPlanPath", case["component_plan_path"]),
                                       ("-StoreCapacitySessionPath", case["store_capacity_session_path"]),
-                                      ("-ParticleCount", 100)):
+                                      ("-ParticleCount", 100), ("-SourceIonPath", ion)):
                     self.assertEqual(command[command.index(option) + 1], str(value))
                 self.assertEqual(command[command.index("-File") + 1], str(root / "frozen" / source_id))
                 self.assertFalse({"-ReuseComponents", "-ReusableComponentDir", "-ResumeRefinedReflectron"} & set(command))
@@ -1427,6 +1428,12 @@ def run(case_root, run_id, context, managed):
                                                seed=17, run_id=build["run_id"], particle_count=100)
                         self.assertEqual(caught.exception.observed_process_exit_confirmed, arm == "worker_nonzero")
                         self.assertFalse(case.get("build_complete", False))
+                ion.write_bytes(b"changed frozen population")
+                with patch.object(radial, "_observe_operation") as launch:
+                    with self.assertRaisesRegex(AssertionError, "manifest radial prepared particle source byte count changed"):
+                        radial._build_case(case, simion_exe=Path(sys.executable), template_iob=root / "template.iob",
+                                           seed=17, run_id=build["run_id"], particle_count=100)
+                launch.assert_not_called()
 
     def test_builder_closeout_keeps_native_and_managed_facts_separate(self) -> None:
         for arm in ("worker_nonzero", "worker_unknown", "native_unknown"):

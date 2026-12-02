@@ -32,11 +32,11 @@ class PhysicsResourceTests(unittest.TestCase):
         names = (
             "configure_oatof_segmented_output.m", "export_finite_3d_particle_outputs.m",
             "solve_finite_3d_transport.m", "solve_deterministic_rf_quadrupole_particles.m",
-            "oatof_configure_particle_model.m", "oatof_build_saved_particle_solution.m",
+            "oatof_configure_particle_model.m", "private/oatof_build_saved_particle_solution.m",
         )
         for name in names:
             with self.subTest(name=name):
-                text = MATLAB_OUTPUT.with_name(name).read_text(encoding="utf-8")
+                text = (MATLAB_OUTPUT.parent / name).read_text(encoding="utf-8")
                 self.assertIn("repository_particle_physics", text)
                 self.assertNotRegex(text, r"1\.66054|1\.602176|9\.109383")
 

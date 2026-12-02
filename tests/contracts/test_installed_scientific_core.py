@@ -1898,6 +1898,11 @@ for owner_name in (
 assert importlib.util.find_spec('msplatform.backends.comsol.rf_finite_extraction') is None
 assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "matlab").exists()
 assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "launcher").exists()
+assert (matlab_directory / 'private/oatof_execute_model.m').is_file()
+assert (matlab_directory / 'private/oatof_build_saved_particle_solution.m').is_file()
+assert (matlab_directory / 'oatof_finalize_saved_solution.m').is_file()
+assert not (matlab_directory / 'oatof_build_saved_particle_solution.m').exists()
+assert not (matlab_directory / 'oatof_build_model_core.m').exists()
 from msplatform.adapters.comsol.resources import LAUNCHER_RESOURCES, NATIVE_RESOURCES
 from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource_path
 assert {'ms_stage1_ei_source.m', 'load_ei_source_contract.m', 'comsolstartup.m'} <= NATIVE_RESOURCES

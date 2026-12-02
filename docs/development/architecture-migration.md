@@ -394,6 +394,22 @@ RF `CrossSolverLifecycleTests.test_source_pair_discards_manifest_verifier_stdout
 
 OA 已保存资产诊断的 SIMION 原始采样回执在子进程前登记，Python 子操作将其明确结果目录登记进现有发布记录。失败后的登记保留已有结果并保全原子进程异常。原宽门禁日志只证明旧向量子程序入口失败，未保存其内部异常到该日志；当前向量计算入口与 Store 整方法现已通过（99.503 s）。两个失败保全小检查通过（0.232 s），覆盖原报告和部分结果，不运行商业程序。
 
+`123397322b634134d03bcaef26ba5e85092eec04` 已普通推送，任务分支本地、tracking 和远端一致。
+
+### OA 原生二区准入与唯一冻结释放
+
+二区现行受管任务原调用 `run_oatof_model` 的已退役全飞行分支，启动到实际建模之前便会被拒绝。`run_candidate_contract_build.m` 现由既有受管入口使用冻结 resolved 合同及 N=100 释放表提交到 `matlab/private/oatof_execute_model.m`。私有原生建模仅在该受管调用验证二区、N=100 和显式运行输出后继续。`run_oatof_model` 仍服务明确的几何或场准备。旧可见 `oatof_build_model_core.m` 与根目录原始求解实现已删除，原始求解转入 MATLAB 私有范围，保存尾部由 `oatof_finalize_saved_solution` 供同一路径后处理。
+
+以 `123397322` 对照，原始模型和求解正文的 57,749 字节、GUI 保存尾部的 1,355 字节在换行归一后相同，证明文件 `oa-private-matlab-body-identity.json`。原 `sol2/pdset1` 及先保存全母群、后原位更新 GUI 的顺序保持。新尝试绑定新入口、真实实现及原生任务来源。旧 closure 从原清单读取原有标识，不把新实现回填旧资产。普通 wheel/sdist 均配置打包私有文件；离仓检查等待固定提交实跑。
+
+实际 R2025b `matlab.unittest` Cartesian 8 项（3.9103 s）、保存完成/同尺寸失败 2 项（1.7641 s）、准备路径 3 项（44.995、13.409、13.237 s）及 managed 任务到达私有计算边界 1 项（14.314 s）通过。该 managed 叶在临时冻结代码中显式替身，首次匿名 `run` 因 MATLAB 静态工作区失败，改由普通函数调用后复验。MATLAB Code Analyzer 检查五个生产文件无语法错误，报告三个旧 suppression 信息及一项原有未使用赋值。`.venv/Scripts/python.exe -m unittest -v` 的相位来源选择和原生任务输入各通过一项，物性三项通过（0.014 s），最初资源测试把含子目录字符串传给 `Path.with_name` 后失败，已修。真实 OA `oatof_verify.ps1 -PreflightOnly -PythonExe <venv>` 通过（9.568 s），保全 host lease 释放；还执行了三份 MR plain Lua 夹具，覆盖原失败移动路径，无 SIMION 飞行。新二区模型尚未运行商业求解，原聚合三阶段仍活动，C-F01 尚未闭合。
+
+OA Candidate 与 radial 运行时均消费同一 public release provider 预先生成且校验的 ION。构建器通过现有 `Copy-ComponentFrozenIon` 保留字节，缺件或篡改在启动前拒绝。删除 `generate_comsol_consistent_particles.ps1` 及构建器再生成分支。径向 seed `20260729` 的 N100 和 N1000 SHA-256 分别为 `3BD65B6CD43C5C122708D98BBD0BC0D9BD599D9FBBF17C5BB76B469613ECF26D`、`D300469758FED94E2771C1C9CA36AFF38128F42163523F3611D65990D5587179`，N100 为精确 CRLF 前缀。8 个唯一聚焦方法通过，涉及冻结 worker 的实际公共控制面、来源校验和原失败分支；最后 3 方法为 47.901 s，前两组 1.953、45.355 s 有重叠。旧路径 AST 和首次中间失败如实保留在原证据，未启动商业工具。
+
+OA 明确两路径 Changed `-PlanOnly -PlanPath` 选择当前三模块、径向、安装与物性合同。当前广匹配也选出其它 COMSOL 资源相关 owner；计划未执行这些阶段。原记录见 `oa-private-comsol-and-delivery-plan.json`。入口驱动、原生资源与已冻结释放之外的其他 D3/D4 条目仍逐项见下表。
+
+OA 原 `test_analysis_implementation_change_runs_only_frozen_csv_analysis` 改为修改实际首选分析源码 `compute.oa_peak_analysis`，全方法通过（223.430 s）。仅 CSV 分析阶段重跑、原生/导出/同步复用以及下一代全复用的原断言保持。生成盘点 1,470 项，`--check` 与原完整及当前 owner 方法均通过（9.318 s）；Ruff 和暂存差异检查通过。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

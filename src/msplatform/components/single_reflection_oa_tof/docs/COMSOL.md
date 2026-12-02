@@ -12,8 +12,8 @@
 
 ## 活动入口
 
-- 具名生产入口：`../../../src/msplatform/adapters/comsol/matlab/run_oatof_model.m`，科学合同由调用方显式传入 `ContractPath`
-- 模型树内部实现：`../comsol/oatof_build_model_core.m`，不作为位置参数公开入口
+- 几何或场准备采用 [`run_oatof_model.m`](../../../adapters/comsol/matlab/run_oatof_model.m)，由调用方显式提供 `ContractPath` 和准备模式。
+- 二区 N=100 求解仅由当前受管任务 [`run_candidate_contract_build.m`](../../../adapters/comsol/matlab/run_candidate_contract_build.m) 调用，使用冻结释放表，经 MATLAB 私有函数完成求解和同一路径保存。保存与独立后处理证据分别记录。
 - MATLAB单元：`../tests/comsol/test_support/run_oatof_matlab_unit_tests.m`
 - Formal写入合同：`../tests/comsol/test_support/run_oatof_formal_write_contract_tests.m`
 - 旧 N=100 candidate 和极端粒子数测试脚本已退役，其旧 composite retrace 不可执行；当前公共 Study 从 [tracing](../../../../../docs/TRACING.md) 进入。历史运行按原 manifest 只读。

@@ -82,6 +82,9 @@ if (-not $DeferRunFinalization) {
 }
 if ($ParticleSeed -notmatch '^-?\d+$') { throw 'ParticleSeed is required and must be an explicit integer run-instance input.' }
 $particleSeedValue = [int]$ParticleSeed
+if ([string]::IsNullOrWhiteSpace($SourceIonPath)) {
+  throw 'Runtime build requires an explicit frozen SourceIonPath; particle generation belongs to input preparation.'
+}
 if ([string]::IsNullOrWhiteSpace($ContractPath)) { throw 'Runtime build requires an explicit resolved ContractPath.' }
 $contractPath = [IO.Path]::GetFullPath($ContractPath)
 if (-not (Test-Path -LiteralPath $contractPath -PathType Leaf)) { throw "Runtime ContractPath is missing: $contractPath" }
@@ -181,13 +184,10 @@ $geometry = $contract.geometry_mm
 $accelerator = $contract.geometry_derivation.accelerator
 $build = $contract.simion_geometry_build
 $detector = $contract.simion_detector_marker
-$source = $contract.particle_source
 $sourceIonIdentity=$null
-if($SourceIonPath){
   $sourceIonIdentity=Copy-ComponentFrozenIon -Source $SourceIonPath -Destination (Join-Path $outputFull "oatof_comsol_524amu_gaussian_N$ParticleCount.ion") `
     -RunRoot $expectedRunRoot -Count $ParticleCount -MassAmu $contract.validation_target.mass_amu `
     -Charge $contract.validation_target.charge_state -Python $python -RepoRoot $repoRoot
-}
 $voltage = $contract.electrodes_V
 
 function Invoke-OwnedSimionArguments {
@@ -573,20 +573,6 @@ foreach($component in $componentPlan.components){
   $private.receipt.controller_path=Join-Path $outputFull ($stem+'.pa0')
   $componentReceipts+=@{role=$role;source='published_standalone_responses';cache_hit=$cacheHit;
     controller_path=$private.receipt.controller_path;asset=$private.receipt;wall_seconds=$watch.Elapsed.TotalSeconds}
-}
-
-if(-not$SourceIonPath){
-$ionGenerator = Join-Path $PSScriptRoot 'generate_comsol_consistent_particles.ps1'
-  foreach ($particleCount in @($ParticleCount)) {
-    $ionPath = Join-Path $outputFull "oatof_comsol_524amu_gaussian_N$particleCount.ion"
-    & $ionGenerator -N $particleCount -MassAmu $contract.validation_target.mass_amu -Charge 1 `
-      -EnergyMeanEv $contract.validation_target.initial_energy_mean_ev `
-      -EnergyStdEv $contract.validation_target.initial_energy_sigma_ev `
-      -HalfWidthXmm ($source.size_x_mm/2) -HalfWidthYmm ($source.size_y_mm/2) `
-      -HalfWidthZmm ($source.size_z_mm/2) -CenterXmm $source.center_x_mm `
-      -CenterYmm $source.center_y_mm -CenterZmm $source.center_z_mm `
-      -Seed $particleSeedValue -Output $ionPath | Out-Null
-  }
 }
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'SIMION_DELIVERY_CHECKLIST.md') `

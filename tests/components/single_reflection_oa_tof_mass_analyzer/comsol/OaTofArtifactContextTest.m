@@ -6,7 +6,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
     end
     methods (TestMethodSetup)
         function prepare(testCase)
-            clear oatof_paths workspace_paths resolve_path_identity run_oatof_model oatof_build_model_core oatof_build_saved_particle_solution
+            clear oatof_paths workspace_paths resolve_path_identity run_oatof_model oatof_execute_model oatof_build_saved_particle_solution
             testCase.repositoryRoot=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
             testCase.activeProject=fullfile(testCase.repositoryRoot,'src','msplatform','components','single_reflection_oa_tof');
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(testCase.activeProject));
@@ -26,11 +26,11 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             alias=fullfile(testCase.folder,'execution_alias');
             makeFixtureJunction(alias,context);
             testCase.addTeardown(@() removeFixtureJunction(alias));
-            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
-            clear oatof_build_model_core
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','private','oatof_build_saved_particle_solution.m'));
+            clear oatof_execute_model oatof_build_saved_particle_solution
             rehash
             output=fullfile(alias,'comsol','future','model.mph');
-            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output);
+            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output,FieldDesignOnly=true);
             testCase.verifyEqual(string(result.execution_output),string(output));
             testCase.verifyEqual(string(resolve_path_identity(output)),string(fullfile(context,'comsol','future','model.mph')));
             testCase.verifyFalse(isfile(fullfile(context,'comsol','future','model.mph')));
@@ -45,7 +45,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             makeFixtureJunction(alias,outside);
             testCase.addTeardown(@() removeFixtureJunction(alias));
             testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact,ContractPath=contract, ...
-                OutputModelPath=fullfile(alias,'future.mph')),'oatof:OutputModelPath');
+                OutputModelPath=fullfile(alias,'future.mph'),FieldDesignOnly=true),'oatof:OutputModelPath');
         end
         function namedEntryRejectsFormalJunction(testCase)
             testCase.assumeTrue(ispc);
@@ -56,7 +56,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             makeFixtureJunction(alias,formal);
             testCase.addTeardown(@() removeFixtureJunction(alias));
             testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact,ContractPath=contract, ...
-                OutputModelPath=fullfile(alias,'future.mph')),'oatof:OutputModelPath');
+                OutputModelPath=fullfile(alias,'future.mph'),FieldDesignOnly=true),'oatof:OutputModelPath');
         end
         function ordinaryDefaultPathsUseComponentRoot(testCase)
             paths=oatof_paths();
@@ -98,7 +98,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             [~,artifact,contract]=testCase.snapshot();
             output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','probe','model.mph');
             testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact,ContractPath=contract, ...
-                OutputModelPath=output,AcceleratorGeometry=struct('invalid',1)), ...
+                OutputModelPath=output,AcceleratorGeometry=struct('invalid',1),FieldDesignOnly=true), ...
                 'oatof:AcceleratorProjection');
         end
         function namedEntryPreservesExecutionOutputSpelling(testCase)
@@ -106,12 +106,11 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             scratch=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','probe');
             mkdir(fullfile(scratch,'nested'));
             output=fullfile(scratch,'nested','..','model.mph');
-            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
-            clear oatof_build_model_core
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','private','oatof_build_saved_particle_solution.m'));
+            clear oatof_execute_model oatof_build_saved_particle_solution
             rehash
-            testCase.assertEqual(which('oatof_build_model_core'), ...
-                resolve_path_identity(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m')));
-            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output);
+            testCase.verifyEmpty(which('oatof_build_saved_particle_solution'));
+            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output,FieldDesignOnly=true);
             testCase.verifyEqual(result.execution_output,string(output));
             testCase.verifyNotEqual(result.execution_output, ...
                 string(java.io.File(char(output)).getCanonicalPath()));
@@ -121,7 +120,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','formal','comsol','model.mph');
             for geometryOnly=[false,true]
                 testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact,ContractPath=contract, ...
-                    OutputModelPath=output,GeometryOnly=geometryOnly),'oatof:OutputModelPath');
+                    OutputModelPath=output,GeometryOnly=geometryOnly,FieldDesignOnly=~geometryOnly),'oatof:OutputModelPath');
             end
         end
         function namedEntryRejectsOutsideLifecycleRoot(testCase)
@@ -129,8 +128,31 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             output=fullfile(testCase.folder,'outside','model.mph');
             for geometryOnly=[false,true]
                 testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact,ContractPath=contract, ...
-                    OutputModelPath=output,GeometryOnly=geometryOnly),'oatof:OutputModelPath');
+                    OutputModelPath=output,GeometryOnly=geometryOnly,FieldDesignOnly=~geometryOnly),'oatof:OutputModelPath');
             end
+        end
+        function managedTaskReachesPrivateNativeKernel(testCase)
+            [project,artifact,contract]=testCase.snapshot();
+            matlabRoot=fullfile(project,'..','..','adapters','comsol','matlab');
+            output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','runs','managed','model.mph');
+            source=fullfile(testCase.folder,'selected.ion');
+            writelines("stubbed numerical boundary",source);
+            config=fullfile(testCase.folder,'run_config.json');
+            writeText(config,jsonencode(struct('run_instance',struct('particle_source_seed',7, ...
+                'particle_count',100),'inputs',struct('candidate_particle_table',source))));
+            task=fullfile(matlabRoot,'run_candidate_contract_build.m');
+            native=fullfile(matlabRoot,'private','oatof_build_saved_particle_solution.m');
+            writeText(native,join(["function [r,m,c,s]=oatof_build_saved_particle_solution(varargin)"; ...
+                "error('fixture:ManagedNativeReached','private numerical boundary');"; "end"],newline));
+            testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('COMSOL_BOOTSTRAP_REPORT', ...
+                fullfile(testCase.folder,'build.txt')));
+            testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_CANDIDATE_ARTIFACT_ROOT',artifact));
+            testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_CANDIDATE_CONTRACT_PATH',contract));
+            testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_CANDIDATE_MODEL_PATH',output));
+            testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_CANDIDATE_RUN_CONFIG_PATH',config));
+            rehash
+            testCase.verifyError(@() runTaskScript(task),'fixture:ManagedNativeReached');
+            testCase.verifyFalse(isfile(output));
         end
         function geometryOnlyRequiresExplicitContract(testCase)
             [~,artifact,~]=testCase.snapshot();
@@ -164,14 +186,14 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
         function frozenExplicitContractUsesCanonicalResourcesAndRestoresContext(testCase)
             [project,artifact,contract]=testCase.snapshot();
             output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','default','model.mph');
-            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
-            clear run_oatof_model oatof_build_model_core load_oatof_contract
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','private','oatof_build_saved_particle_solution.m'));
+            clear run_oatof_model oatof_execute_model oatof_build_saved_particle_solution load_oatof_contract
             originalPath=path;originalFolder=pwd;
             restore=onCleanup(@() path(originalPath));
             folderRestore=onCleanup(@() cd(originalFolder));
             backend=resolve_path_identity(fullfile(project,'..','..','adapters','comsol','matlab'));
             addpath(backend);
-            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output);
+            result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output,FieldDesignOnly=true);
             testCase.verifyEqual(result.execution_output,string(output));
             testCase.verifyEqual(which('run_oatof_model'),fullfile(backend,'run_oatof_model.m'));
             testCase.verifyEqual(which('load_oatof_contract'),fullfile(backend,'load_oatof_contract.m'));
@@ -182,15 +204,12 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             [~,artifact,~]=testCase.snapshot();
             output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','missing','model.mph');
             originalPath=path;originalFolder=pwd;
-            for fieldDesignOnly=[false,true]
-                testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact, ...
-                    OutputModelPath=output,FieldDesignOnly=fieldDesignOnly), ...
-                    'oatof:MissingResolvedContract');
-                testCase.verifyEqual(path,originalPath);
-                testCase.verifyEqual(pwd,originalFolder);
-            end
             testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact, ...
-                ContractPath=fullfile(testCase.folder,'absent.json'),OutputModelPath=output), ...
+                OutputModelPath=output,FieldDesignOnly=true),'oatof:MissingResolvedContract');
+            testCase.verifyEqual(path,originalPath);
+            testCase.verifyEqual(pwd,originalFolder);
+            testCase.verifyError(@() run_oatof_model(ArtifactRoot=artifact, ...
+                ContractPath=fullfile(testCase.folder,'absent.json'),OutputModelPath=output,FieldDesignOnly=true), ...
                 'oatof:MissingResolvedContract');
             testCase.verifyEqual(path,originalPath);
             testCase.verifyEqual(pwd,originalFolder);
@@ -201,7 +220,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
     end
     methods (Access=private)
         function [project,artifact,contract]=snapshot(testCase)
-            clear oatof_paths workspace_paths resolve_path_identity run_oatof_model oatof_build_model_core oatof_build_saved_particle_solution
+            clear oatof_paths workspace_paths resolve_path_identity run_oatof_model oatof_execute_model oatof_build_saved_particle_solution
             snapshotRoot=fullfile(testCase.folder,'source_snapshot');
             artifact=string(fullfile(testCase.folder,'artifacts'));
             command=sprintf(['python -c "from pathlib import Path; ' ...
@@ -224,8 +243,19 @@ end
 function writeCoreTransportFixture(path)
 fid=fopen(path,'w');assert(fid>=0);
 cleanup=onCleanup(@()fclose(fid));
-fprintf(fid,'function result=oatof_build_model_core(varargin)\nresult=struct(''execution_output'',string(varargin{17}));\nend\n');
+fprintf(fid,['function [result,model,context,state]=oatof_build_saved_particle_solution(varargin)\n' ...
+    'result=struct(''execution_output'',string(varargin{17}));model=[];context=struct();state=struct();\nend\n']);
 clear cleanup
+end
+
+function writeText(path,value)
+fid=fopen(path,'w');assert(fid>=0);
+cleanup=onCleanup(@()fclose(fid));
+fprintf(fid,'%s\n',value);
+end
+
+function runTaskScript(script)
+run(script);
 end
 
 function makeFixtureJunction(link,target)

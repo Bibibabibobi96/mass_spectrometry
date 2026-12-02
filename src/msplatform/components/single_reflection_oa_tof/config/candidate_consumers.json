@@ -5,9 +5,9 @@
   "coverage_semantics": "static_input_routing_only",
   "consumers": {
     "comsol": {
-      "input": "candidate_resolved_geometry.json + candidate_solver_numerics.json",
-      "entrypoint": "src/msplatform/adapters/comsol/matlab/run_oatof_model.m",
-      "binding": "ContractPath",
+      "input": "candidate_resolved_geometry.json + frozen N=100 candidate_particle_table",
+      "entrypoint": "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m",
+      "binding": "managed_two_zone_cpt with explicit ContractPath and frozen run_config.json",
       "output": "candidate COMSOL MPH"
     },
     "simion": {

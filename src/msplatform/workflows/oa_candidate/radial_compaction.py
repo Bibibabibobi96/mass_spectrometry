@@ -58,6 +58,8 @@ from msplatform.workflows.oa_tof_design.sync_geometry_contract import package_re
 from msplatform.workflows.oa_tof_design import radial_analysis as analysis
 from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
 from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
+from msplatform.particle_release import dotnet_gaussian_box_ion11 as particle_generator
+from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
 from msplatform.workflows.oa_candidate.prepare_candidate_run import (
     _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
 )
@@ -562,7 +564,7 @@ def _compile_case_contract(
 
 def _prepare_case(
     case: dict[str, Any], run_root: Path, baseline: dict[str, Any], seed: int,
-    default_mesh: dict[str, Any],
+    default_mesh: dict[str, Any], *, particle_count: int,
 ) -> dict[str, Any]:
     case_root = run_root / "cases" / case["case_id"]
     contracts = case_root / "contracts"
@@ -587,6 +589,16 @@ def _prepare_case(
     verify_routing_coverage(load_json(PROJECT_ROOT / "config/candidate_consumers.json"),
                             load_json(PROJECT_ROOT / "config/design_variables.json"))
     prepare_simion_inputs(SimionInputsRequest(resolved, prepared, seed))
+    validate_standard_particle_count(particle_count)
+    source, target = resolved["particle_source"], resolved["validation_target"]
+    ion = run_root / "inputs/particle_sources" / (case["case_id"] + ".ion")
+    validation = particle_generator.write_particle_source(
+        source_path=ion, particle_count=particle_count, mass_amu=target["mass_amu"], charge=1,
+        energy_mean_ev=target["initial_energy_mean_ev"], energy_std_ev=target["initial_energy_sigma_ev"],
+        half_width_xyz_mm=tuple(source[f"size_{axis}_mm"] / 2 for axis in "xyz"),
+        center_xyz_mm=tuple(source[f"center_{axis}_mm"] for axis in "xyz"), seed=seed,
+        validator=validate_particle_source)
+    _write_json(Path(str(ion) + ".validation.json"), validation)
     return {
         **case,
         "case_root": case_root,
@@ -594,6 +606,7 @@ def _prepare_case(
         "resolved_path": resolved_path,
         "text_dir": prepared / "simion",
         "simion_dir": case_root / "simion",
+        "source_ion": file_record(ion),
         "run_id": run_root.name,
         "context_sha256": run_config.get("context_sha256"),
         "continuation_parent_context_sha256": run_config.get("continuation_parent_context_sha256"),
@@ -677,6 +690,7 @@ def _build_case(
 ) -> None:
     if case.get("build_complete") is True:
         return
+    verify_record("radial prepared particle source", case["source_ion"])
     run_config = load_json(case["case_root"].parents[1] / "run_config.json")
     builder = Path(frozen_source_path(
         load_json(Path(run_config["inputs"]["execution_source_closure"])),
@@ -697,6 +711,7 @@ def _build_case(
         "-ContextSha256", case["context_sha256"],
         "-ComponentPlanPath", str(case["component_plan_path"]),
         "-ParticleCount", str(particle_count),
+        "-SourceIonPath", str(case["source_ion"]["path"]),
         "-CompletionPath", str(logs / "build_completion.json"),
         "-ParticleSeed", str(seed),
         "-DeferRunFinalization",
@@ -925,6 +940,12 @@ def _bind_frozen_execution_context(
     closure = load_json(Path(config["inputs"]["execution_source_closure"]))
     selected_python = Path(closure["runtime"]["python_executable"]).resolve(strict=True)
     verify_candidate_source_closure(closure)
+    if Path(particle_generator.__file__).resolve() != Path(frozen_source_path(
+            closure, "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py")).resolve():
+        raise ValueError("radial particle generator differs from its frozen implementation")
+    if Path(validate_particle_source.__code__.co_filename).resolve() != Path(frozen_source_path(
+            closure, "src/msplatform/workflows/oa_tof_design/particle_source.py")).resolve():
+        raise ValueError("radial particle validator differs from its frozen implementation")
     if (request.get("role") != "run_artifact_workflow_request" or request.get("schema_version") != 1
             or payload.get("project") != PROJECT_ID or payload.get("run_id") != run_root.name
             or config.get("role") != RUN_ROLE or config.get("project") != PROJECT_ID
@@ -1076,7 +1097,7 @@ def _execute_campaign(
     run_config["_resource_releases"] = resource_releases
     _record_phase(run_root, "prepare_cases")
     primary = [
-        _prepare_case(case, run_root, baseline, seed, default_mesh)
+        _prepare_case(case, run_root, baseline, seed, default_mesh, particle_count=count)
         for case in config["radius_screen"]
     ]
     if dry_run:
@@ -1159,7 +1180,7 @@ def _execute_campaign(
                 )},
                 **ring_case,
             }
-            candidate = _prepare_case(merged, run_root, baseline, seed, default_mesh)
+            candidate = _prepare_case(merged, run_root, baseline, seed, default_mesh, particle_count=count)
             if "actual" not in candidate["replay_units"]:
                 build(candidate)
             compensation.append(candidate)

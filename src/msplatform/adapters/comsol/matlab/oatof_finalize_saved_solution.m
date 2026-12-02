@@ -1,12 +1,9 @@
-function result = oatof_build_model_core(varargin)
-%OATOF_BUILD_MODEL_CORE Complete model delivery from the native saved solution.
-% Positional arguments are forwarded unchanged to the original native builder.
-arguments (Repeating)
-    varargin
-end
-[result,model,context,state]=oatof_build_saved_particle_solution(varargin{:});
-if ~isempty(result)
-    return
+function result = oatof_finalize_saved_solution(model,context,state)
+%OATOF_FINALIZE_SAVED_SOLUTION Export observations and update the saved GUI model.
+arguments
+    model
+    context (1,1) struct
+    state (1,1) struct
 end
 paths=state.paths;output_model_path=state.output_model_path;
 label=state.label;modelPath=state.modelPath;

@@ -6,13 +6,11 @@ classdef OaTofCartesianReleaseTest < matlab.unittest.TestCase
     end
     methods (TestMethodSetup)
         function prepareRelease(testCase)
-            projectRoot=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(projectRoot));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(projectRoot,'comsol')));
-            repositoryRoot=fileparts(fileparts(projectRoot));
+            repositoryRoot=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
             resourceRoot=fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab');
-            testCase.contractPath=string(fullfile(projectRoot,'config','resolved_geometry.json'));
-            addpath(resourceRoot); testCase.addTeardown(@() rmpath(resourceRoot));
+            testCase.contractPath=string(fullfile(repositoryRoot,'src','msplatform','components', ...
+                'single_reflection_oa_tof','config','resolved_geometry.json'));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(resourceRoot));
             testCase.assertEqual(which('oatof_read_cartesian_release'),fullfile(resourceRoot,'oatof_read_cartesian_release.m'));
             fixture=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             testCase.path=fullfile(fixture.Folder,'cartesian.csv');
@@ -58,7 +56,7 @@ classdef OaTofCartesianReleaseTest < matlab.unittest.TestCase
         end
         function rejectsCartesianFullBuildWithoutOriginalIdCensus(testCase)
             testCase.verifyError(@() run_oatof_model(CartesianRelease="a.csv", ...
-                ContractPath=testCase.contractPath),'oatof:CartesianBuildScope');
+                ContractPath=testCase.contractPath),'oatof:RetiredCompositeFlight');
         end
     end
 end

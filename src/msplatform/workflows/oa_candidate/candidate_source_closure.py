@@ -81,9 +81,10 @@ RELATIVE_PATHS = (
     "src/msplatform/adapters/comsol/matlab/oatof_build_drift_geometry.m",
     "src/msplatform/adapters/comsol/matlab/oatof_build_grid_geometry.m",
     "src/msplatform/adapters/comsol/matlab/oatof_build_mesh.m",
-    "src/msplatform/adapters/comsol/matlab/oatof_build_model_core.m",
+    "src/msplatform/adapters/comsol/matlab/private/oatof_execute_model.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_finalize_saved_solution.m",
     "src/msplatform/adapters/comsol/matlab/oatof_validate_candidate_solution.m",
-    "src/msplatform/adapters/comsol/matlab/oatof_build_saved_particle_solution.m",
+    "src/msplatform/adapters/comsol/matlab/private/oatof_build_saved_particle_solution.m",
     "src/msplatform/adapters/comsol/matlab/oatof_save_run_model.m",
     "src/msplatform/adapters/comsol/matlab/oatof_write_saved_particle_context.m",
     "src/msplatform/adapters/comsol/matlab/oatof_postprocess_saved_solution.m",
@@ -445,12 +446,13 @@ def project_comsol_native_implementation(closure: dict[str, Any]) -> dict[str, d
     declared={item["source_id"]:item for item in closure["sources"]}
     current = "src/msplatform/adapters/comsol/matlab/"
     historical = "projects/single_reflection_oa_tof_mass_analyzer/comsol/"
-    prefix = current if current + "oatof_build_saved_particle_solution.m" in declared else historical
-    names={"native_builder":"oatof_build_saved_particle_solution.m",
-           "save_model":"oatof_save_run_model.m"}
+    builder = "oatof_build_saved_particle_solution.m"
+    current_builder = current + "private/" + builder
+    prefix = current if current_builder in declared or current + builder in declared else historical
+    names = {"native_builder": current_builder if current_builder in declared else prefix + builder,
+             "save_model": prefix + "oatof_save_run_model.m"}
     result={}
-    for role,name in names.items():
-        identifier=prefix+name
+    for role, identifier in names.items():
         if identifier not in declared:
             raise ValueError("Original native implementation has no comparable saved-stage fact; request the necessary new native stage or analyze sufficient sealed CSV through msplatform.workflows.historical_comsol_detector")
         result[role]={key:declared[identifier][key] for key in ("source_id","bytes","sha256")}
@@ -473,7 +475,10 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     matlab_prefix = "src/msplatform/adapters/comsol/matlab/"
     workflow_prefix = "src/msplatform/workflows/oa_candidate/"
     component_prefix = "src/msplatform/components/single_reflection_oa_tof/"
-    if matlab_prefix + "oatof_build_model_core.m" not in sources:
+    finalizer = "oatof_finalize_saved_solution.m"
+    if matlab_prefix + finalizer not in sources:
+        finalizer = "oatof_build_model_core.m"
+    if matlab_prefix + finalizer not in sources:
         matlab_prefix = prefix + "comsol/"
         workflow_prefix = prefix + "analysis/"
         component_prefix = prefix
@@ -505,7 +510,7 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
         "src/msplatform/adapters/comsol/matlab/oatof_detector_arrival_reducer.m")
     export_names += ("src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m",)
     export_names += tuple(matlab_prefix+name for name in (
-        "oatof_build_model_core.m", "oatof_postprocess_saved_solution.m", "reextract_oatof_saved_solution.m",
+        finalizer, "oatof_postprocess_saved_solution.m", "reextract_oatof_saved_solution.m",
         "oatof_write_saved_particle_context.m", "oatof_export_detector_events.m",
         "oatof_particle_plot_view.m", "oatof_create_result_nodes.m",
         "oatof_validate_candidate_solution.m"))
@@ -589,7 +594,10 @@ def _comsol_dispatch_from_tree(tree: Any, phase: str) -> str:
 
 def project_comsol_named_entry(closure: dict[str, Any]) -> str:
     """Bind the actual named native parameter entry, with no historical lowering."""
-    path=Path(closure["code_root"])/"src/msplatform/adapters/comsol/matlab/run_oatof_model.m"
+    prefix = "src/msplatform/adapters/comsol/matlab/"
+    current = prefix + "private/oatof_execute_model.m"
+    identifier = current if any(row["source_id"] == current for row in closure["sources"]) else prefix + "run_oatof_model.m"
+    path = Path(closure["code_root"]) / identifier
     return path.read_bytes().decode("utf-8")
 
 

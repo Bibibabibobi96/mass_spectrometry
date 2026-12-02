@@ -2595,63 +2595,9 @@
       }
     },
     {
-      "path": "src/msplatform/adapters/comsol/matlab/oatof_build_model_core.m",
-      "entry": "installed_package_resource",
-      "responsibility": "function result = oatof_build_model_core(varargin)",
-      "consumers": [
-        "src/msplatform/workflows/oa_candidate/candidate_source_closure.py"
-      ],
-      "scientific_owner": "Component and Assembly scientific inputs",
-      "execution_owner": "COMSOL LiveLink adapter through existing execution",
-      "data_owner": "native source closure and explicit field or model products",
-      "target": "adapters/comsol",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": [
-          "msplatform.adapters.comsol"
-        ]
-      }
-    },
-    {
       "path": "src/msplatform/adapters/comsol/matlab/oatof_build_reflectron_geometry.m",
       "entry": "installed_package_resource",
       "responsibility": "function [ringtags,z_mid_expr] = oatof_build_reflectron_geometry(geom1,n_rings1,n_rings2)",
-      "consumers": [
-        "src/msplatform/workflows/oa_candidate/candidate_source_closure.py"
-      ],
-      "scientific_owner": "Component and Assembly scientific inputs",
-      "execution_owner": "COMSOL LiveLink adapter through existing execution",
-      "data_owner": "native source closure and explicit field or model products",
-      "target": "adapters/comsol",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": [
-          "msplatform.adapters.comsol"
-        ]
-      }
-    },
-    {
-      "path": "src/msplatform/adapters/comsol/matlab/oatof_build_saved_particle_solution.m",
-      "entry": "installed_package_resource",
-      "responsibility": "function [result,model,context,state] = oatof_build_saved_particle_solution(mass_amu, label, solver_mode, field_mode, d1_mm, n_rings2, mesh_hmax_refl_mm, bore_r_mm, ring_thickness_mm, n_particles, n_rings1, accel_bore_half_mm, fixed_particle_table, fine_tstep_ns, mesh_hmax_accel_mm, drift_tstep_ns, output_model_path, contract_path, allow_particle_loss, acceleratorGeometry, acceleratorElectrical, sideOpening, fieldDesignOnly,cartesianRelease,artifactRoot,geometryOnly)",
       "consumers": [
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py"
       ],
@@ -2824,6 +2770,33 @@
       "responsibility": "function result = oatof_extract_detector_arrivals(t,x,y,z,detector_z,freeze_tolerance_mm,approach_window_mm,detector_x,detector_y,active_radius_mm)",
       "consumers": [
         "src/msplatform/adapters/comsol/resources.py",
+        "src/msplatform/workflows/oa_candidate/candidate_source_closure.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "COMSOL LiveLink adapter through existing execution",
+      "data_owner": "native source closure and explicit field or model products",
+      "target": "adapters/comsol",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": [
+          "msplatform.adapters.comsol"
+        ]
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/comsol/matlab/oatof_finalize_saved_solution.m",
+      "entry": "installed_package_resource",
+      "responsibility": "function result = oatof_finalize_saved_solution(model,context,state)",
+      "consumers": [
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
@@ -3242,6 +3215,62 @@
       }
     },
     {
+      "path": "src/msplatform/adapters/comsol/matlab/private/oatof_build_saved_particle_solution.m",
+      "entry": "installed_package_resource",
+      "responsibility": "function [result,model,context,state] = oatof_build_saved_particle_solution(mass_amu, label, solver_mode, field_mode, d1_mm, n_rings2, mesh_hmax_refl_mm, bore_r_mm, ring_thickness_mm, n_particles, n_rings1, accel_bore_half_mm, fixed_particle_table, fine_tstep_ns, mesh_hmax_accel_mm, drift_tstep_ns, output_model_path, contract_path, allow_particle_loss, acceleratorGeometry, acceleratorElectrical, sideOpening, fieldDesignOnly,cartesianRelease,artifactRoot,geometryOnly)",
+      "consumers": [
+        "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
+        "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "COMSOL LiveLink adapter through existing execution",
+      "data_owner": "native source closure and explicit field or model products",
+      "target": "adapters/comsol",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": [
+          "msplatform.adapters.comsol"
+        ]
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/comsol/matlab/private/oatof_execute_model.m",
+      "entry": "installed_package_resource",
+      "responsibility": "function result = oatof_execute_model(scope, options)",
+      "consumers": [
+        "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
+        "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "COMSOL LiveLink adapter through existing execution",
+      "data_owner": "native source closure and explicit field or model products",
+      "target": "adapters/comsol",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": [
+          "msplatform.adapters.comsol"
+        ]
+      }
+    },
+    {
       "path": "src/msplatform/adapters/comsol/matlab/read_assembly_stationary_solution.m",
       "entry": "installed_package_resource",
       "responsibility": "function result = read_assembly_stationary_solution(model, studyTag, solutionTag, datasetTag)",
@@ -3483,7 +3512,8 @@
       "consumers": [
         "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py",
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
-        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py"
+        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py",
+        "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "COMSOL LiveLink adapter through existing execution",
@@ -3508,7 +3538,7 @@
     {
       "path": "src/msplatform/adapters/comsol/matlab/run_oatof_model.m",
       "entry": "installed_package_resource",
-      "responsibility": "function result = run_oatof_model(options)",
+      "responsibility": "function result = run_oatof_model(varargin)",
       "consumers": [
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
         "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
@@ -6860,34 +6890,6 @@
         "src/msplatform/backends/simion/dual_cone_stage_execution.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
         "src/msplatform/backends/simion/grounded_runtime.py"
-      ],
-      "scientific_owner": "Component and Assembly scientific inputs",
-      "execution_owner": "SIMION technical adapter through existing execution",
-      "data_owner": "frozen native resources and explicit source identities",
-      "target": "adapters/simion",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": [
-          "msplatform.adapters.simion"
-        ]
-      }
-    },
-    {
-      "path": "src/msplatform/adapters/simion/resources/generate_comsol_consistent_particles.ps1",
-      "entry": "installed_package_resource",
-      "responsibility": "param(",
-      "consumers": [
-        "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1",
-        "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -19289,7 +19291,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Ideal accelerator physics; no files or solver startup.",
       "consumers": [
-        "src/msplatform/adapters/comsol/matlab/oatof_build_saved_particle_solution.m",
+        "src/msplatform/adapters/comsol/matlab/private/oatof_build_saved_particle_solution.m",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
         "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
         "src/msplatform/backends/simion/oa_focus_plan.py",
@@ -32108,6 +32110,7 @@
       "responsibility": "Repository-wide solver-neutral particle-release authoring and materialization.",
       "consumers": [
         "src/msplatform/workflows/native_tracing.py",
+        "src/msplatform/workflows/oa_candidate/radial_compaction.py",
         "src/msplatform/workflows/oa_tof_design/particle_source.py"
       ],
       "scientific_owner": "msplatform.__init__",
@@ -32276,8 +32279,10 @@
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
         "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py",
+        "src/msplatform/workflows/oa_candidate/radial_compaction.py",
         "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py",
-        "src/msplatform/workflows/oa_tof_design/particle_source.py"
+        "src/msplatform/workflows/oa_tof_design/particle_source.py",
+        "src/msplatform/workflows/resources/verify_geometry_contract.ps1"
       ],
       "scientific_owner": "msplatform.dotnet_gaussian_box_ion11",
       "execution_owner": "not_applicable_pure_domain",
@@ -36271,6 +36276,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Freeze an isolated oa-TOF candidate run and compile its ordered workflow.",
       "consumers": [
+        "src/msplatform/workflows/oa_candidate/candidate_simion_stage.py",
         "src/msplatform/workflows/oa_candidate/radial_compaction.py",
         "src/msplatform/workflows/oa_candidate/run_candidate.py",
         "src/msplatform/workflows/oa_candidate/run_candidate_workflow.py",
@@ -37552,7 +37558,8 @@
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
         "src/msplatform/workflows/oa_candidate/candidate_source_closure.py",
-        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py"
+        "src/msplatform/workflows/oa_candidate/prepare_candidate_run.py",
+        "src/msplatform/workflows/oa_candidate/radial_compaction.py"
       ],
       "scientific_owner": "Assembly OA–TOF science",
       "execution_owner": "msplatform.execution and ArtifactStore",
