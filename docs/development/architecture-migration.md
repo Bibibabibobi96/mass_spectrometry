@@ -109,6 +109,8 @@ OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、
 
 此表是 IP 工程截面与事件观测，尚无通用 SI 追踪产物所需的全部出生、终态与 detector 资格。vendor events/samples、分批归并、场审计、释放/注入、component-exit 的 CSV 仍在审计。C-F06、DA12、DA24 在全链闭合前保持部分实现。
 
+IP 主 diagnostics 的离散事件现只读规范表，保留顺序、reason、时钟、轴和速度；`samples.csv` 仍提供独立采样轨迹。原生 events/samples 的 CSV 由本仓 Lua 写手定义。batch merge、复用、ZIP 封存读取、GUI replay 与恢复仍需要该 wire，故保留其数据及资源。诊断组 20 项通过（7.991 s），包括历史/当前等价、原 raw events 缺失、当前规范表损坏不回退、旋转帧及加权母群。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

@@ -131,9 +131,19 @@ def prepare_data(run: Path) -> dict[str, Any]:
     preparation.validate_diagnostics_config(contract)
     from msplatform.results.ip_continuation import native_data_directory
     native = native_data_directory(run)
-    events = iter_csv_rows(native / "events.csv", {"particle_id", "event", "reason", "t_us", *VALUES})
-    samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
     canonical = read_particle_state(particle_state_path(run))
+    # The canonical event product preserves emitted order, reason, absolute time,
+    # project position and velocity. Sampled trajectories are a distinct product.
+    axes = ("transverse_x_mm", "transverse_y_mm", "axial_z_mm") if "coordinate_transform" in c else (
+        "axial_z_mm", "transverse_y_mm", "transverse_x_mm")
+    velocity_axes = ("velocity_x_m_s", "velocity_y_m_s", "velocity_axial_m_s") if "coordinate_transform" in c else (
+        "velocity_axial_m_s", "velocity_y_m_s", "velocity_x_m_s")
+    events = (dict(particle_id=row["particle_id"], event=row["event"], reason=row["terminal_reason"],
+                   t_us=float(row["time_us"]),
+                   **dict(zip(VALUES[:3], (float(row[key]) for key in axes))),
+                   **dict(zip(VALUES[3:], (float(row[key]) / 1000 for key in velocity_axes))))
+              for row in canonical)
+    samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
     sources, terminals, tracks, exits = {}, {}, {}, {}
     mass = c["source"]["species"]["mass_amu"]
     for raw in chain(samples, events):
@@ -556,7 +566,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None) -> dict:
     native = native_data_directory(run)
     source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json")]
     source_paths.append(particle_state_path(run))
-    source_paths.extend([native / "events.csv", native / "samples.csv"])
+    source_paths.append(native / "samples.csv")
     source_paths.extend(data["census_source_paths"])
     if context_path.is_file():
         source_paths.append(context_path)

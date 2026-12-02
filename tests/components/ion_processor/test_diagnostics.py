@@ -32,7 +32,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.run = Path(self.temp.name)
         for sub in ("inputs", "simion", "results"):
             (self.run/sub).mkdir()
-        c = {"source_profile": "exploration", "source": {"species": {"mass_amu":524}},
+        c = {"particle_state_format": "ip_event_parquet_v1", "source_profile": "exploration", "source": {"species": {"mass_amu":524}, "particle_count": 3},
              "baseline": {"electric":{"rf_frequency_hz":3700000,"rf_quench_delay_cycles":.5},"clock":{"epoch_us":0,"frame_id":"test_local"},"schedule":{"capture_end_us":1,"transfer_end_us":2,"extraction_start_us":3,"terminal_us":4}},
              "native_projection":{"electrodes":[{"electrode_id":1,"name":"test_electrode","solids":[{"shape":"box","min_mm":[0,-1,-1],"max_mm":[4,-.8,1]}],"cutouts":[]}]}}
         contract={"schema_version":1,"role":"ion_processor_diagnostics","max_ordinary_bracket_us":1.05,"max_extraction_bracket_us":.025,"evolution_interval_us":.5,"png_dpi":180,
@@ -48,16 +48,66 @@ class DiagnosticsTests(unittest.TestCase):
         samples=[state(1,1),state(1,2),state(2,1),state(3,1)]
         self.write_csv(self.run/"simion/events.csv",events,[*columns,"event","reason"])
         self.write_csv(self.run/"simion/samples.csv",samples,columns)
-        canonical=[dict(particle_id=r["particle_id"],event=r["event"],status="alive" if r["event"]=="source" else "lost") for r in events]
-        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
-        canonical = [{**dict.fromkeys(PARTICLE_STATE_COLUMNS, 0), **row,
-                      "terminal_reason": "none"} for row in canonical]
-        self.write_csv(self.run/"results/particle_state.csv", canonical, PARTICLE_STATE_COLUMNS)
 
-    @staticmethod
-    def write_csv(path,rows,columns):
+    def write_csv(self, path,rows,columns):
         with path.open("w",encoding="utf-8",newline="") as stream:
             writer=csv.DictWriter(stream,fieldnames=columns);writer.writeheader();writer.writerows(rows)
+        if path.name == "events.csv":
+            self.write_canonical_events(rows)
+
+    def write_canonical_events(self, events):
+        """Publish the current canonical table for these explicit synthetic events."""
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        from msplatform.results.ip_particle_state import write_particle_state
+        config = json.loads((self.run / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+        positions = ("z_mm", "x_mm", "y_mm") if "coordinate_transform" in config else ("x_mm", "z_mm", "y_mm")
+        velocities = ("vz_mm_us", "vx_mm_us", "vy_mm_us") if "coordinate_transform" in config else (
+            "vx_mm_us", "vz_mm_us", "vy_mm_us")
+        canonical = []
+        for raw in events:
+            row = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+            row.update(particle_id=int(raw["particle_id"]), event=raw["event"],
+                       status="alive" if raw["event"] == "source" else "unknown",
+                       terminal_reason=raw["reason"], time_us=float(raw["t_us"]))
+            row.update(zip(PARTICLE_STATE_COLUMNS[7:10], (float(raw[k]) for k in positions)))
+            row.update(zip(PARTICLE_STATE_COLUMNS[10:13], (float(raw[k]) * 1000 for k in velocities)))
+            canonical.append(row)
+        write_particle_state(self.run, canonical, config)
+
+
+    def test_current_discrete_events_read_only_canonical_product(self):
+        before = prepare_data(self.run)
+        (self.run / "simion/events.csv").unlink()
+        after = prepare_data(self.run)
+        for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
+            self.assertEqual(after[name], before[name])
+
+    def test_historical_and_current_discrete_events_have_identical_read_semantics(self):
+        from msplatform.results.ip_particle_state import read_particle_state
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        current = prepare_data(self.run)
+        path = self.run / "results/particle_state.parquet"
+        rows = read_particle_state(path)
+        self.write_csv(self.run / "results/particle_state.csv", rows, PARTICLE_STATE_COLUMNS)
+        path.unlink()
+        config_path = self.run / "inputs/resolved_model.json"
+        config = json.loads(config_path.read_text())
+        config.pop("particle_state_format")
+        config_path.write_text(json.dumps(config))
+        historical = prepare_data(self.run)
+        for name in ("sources", "terminals", "tracks", "exit_efficiencies"):
+            self.assertEqual(historical[name], current[name])
+
+    def test_missing_or_corrupt_current_events_never_read_raw_fallback(self):
+        path = self.run / "results/particle_state.parquet"
+        original = path.read_bytes()
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "missing declared"):
+            prepare_data(self.run)
+        path.write_bytes(b"corrupt")
+        with self.assertRaises(Exception):
+            prepare_data(self.run)
+        path.write_bytes(original)
 
     def test_interpolation_limits_and_loss_not_alive(self) -> None:
         from msplatform.analysis import particle_census
@@ -370,6 +420,10 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertEqual(metadata["git"]["sha"],"frozen-test-sha")
             self.assertEqual(metadata["git"]["source"],"frozen inputs/source_context.json")
             self.assertIn("not every integration step",metadata["display_claim"])
+            consumed = {Path(record["path"]).name for record in metadata["source_records"]}
+            self.assertIn("particle_state.parquet", consumed)
+            self.assertIn("samples.csv", consumed)
+            self.assertNotIn("events.csv", consumed)
 
     def test_long_apparatus_views_keep_physical_transverse_limits(self) -> None:
         data=prepare_data(self.run)

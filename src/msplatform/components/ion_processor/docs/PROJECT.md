@@ -426,6 +426,22 @@ Parquet选择与写入均要求显式冻结格式声明；新GUI replay也冻结
 已声明的新产品缺失、两种表示同时存在、坏 schema 或非有限值均失败关闭。
 历史仅按原完整列顺序读取 CSV，不改写历史载荷，不将缺失的新产品回退为旧 CSV。
 
+D4后续读取切片：主diagnostics的离散事件现在只消费上述canonical产品，按冻结配置恢复
+project位置与速度分量，保持原事件顺序、reason及绝对时钟；速度由m/s换算为mm/us供既有
+统计路径使用。采样轨迹为独立产品，继续流式读取samples.csv。历史canonical完整列CSV
+经过同一读取器，未声明的新Parquet、缺件及损坏不能回退至raw events.csv。
+主诊断图的来源记录据实际消费只登记canonical与samples；section/post-extraction子图仍自行
+记录其实际raw inputs，不扩大本切片声明。
+
+`ip_runtime.lua`通过项目自有`scientific_event_csv.lua`生成events/samples，header和15位序列化
+由项目代码定义，并非SIMION固定CSV ABI。原batch merge的完整source/terminal cohort检查、
+whole-unit/partial复用、ZIP封存回读以及GUI replay逐表/重复Fly比较仍消费这些raw文件；
+恢复准入亦检查其存在。故本次没有删除或重复转存raw event/sample文件，没有另建默认表。
+迁移这些执行／历史消费者与采样轨迹存储仍是独立未闭合边界。本切片diagnostics 20项
+通过（7.991秒），覆盖当前／历史canonical读取等价、raw events缺失不影响主诊断、当前产品
+缺件／损坏不回退、旋转帧及加权母群；图元数据验证只列实际主诊断输入。Ruff与diff检查通过。
+这些为纯软件与合成事件检查，不新增SIMION运行或科学资格。
+
 保留范围：SIMION Lua 的 events/samples、分批归并、场审计、释放/注入和 component-exit
 CSV 仍是现有边界；本切片未迁移这些角色，也未证明完整 C-F06、DA12 或 DA24。
 Store 封存/发布仍由原 native-functional stage 承担，没有第二套生命周期。
@@ -447,7 +463,7 @@ IP 单位/帧/分母的定义属于项目合同，不宣称供应商推荐科学
 
 `runtime.lua`以公共`scientific_event_csv.lua`写events／samples，原15位精度、采样与轨迹请求政策不变；
 `functional.prepare`在输出前检查并把同一写入器冻结到运行及可执行源码闭包，缺资源拒绝。
-`diagnostics`默认流式读取，保留完整母群、原ID、6D和绝对时钟；帧／权重继续沿既有权威解释。
+`diagnostics`对samples流式读取，对离散事件消费canonical产品，保留完整母群、原ID、6D和绝对时钟；帧／权重继续沿既有权威解释。
 格式损坏失败，不用少行输入制造通过。新公共化不改变碰撞种子、驱动、积分或接受规则。
 
 canonical状态保留原reason：接受为transmitted、明确逃逸／电极损失为lost；协议timeout为timeout，
