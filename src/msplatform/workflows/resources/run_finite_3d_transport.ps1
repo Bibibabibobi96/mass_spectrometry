@@ -250,7 +250,7 @@ function Invoke-FiniteComsolAnalysis {
   try{
     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
     $exitStatePlotLabel=$ProjectId.Replace('_',' ')
-    $exit=& $invokePython 'exit_plot' @('-B','-m','msplatform.workflows.rf_exit_state_plot',
+    $exit=& $invokePython 'exit_plot' @('-B','-m','msplatform.applications.rf_exit_diagnostic',
       '--series',"$exitStatePlotLabel=$primaryState=$RunId",'--output',$exitStatePlot,'--manifest',$exitStatePlotManifest,
       '--title',"$exitStatePlotLabel exit-state diagnostic",'--purpose','Regular single-run multipole exit-state diagnostic',
       '--allow-no-exit','--repo-root',$repoRoot)

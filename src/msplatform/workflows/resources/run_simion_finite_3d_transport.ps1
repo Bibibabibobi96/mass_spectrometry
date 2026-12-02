@@ -1489,7 +1489,7 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
   try{
     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
     $exitStatePlotLabel=$ProjectId.Replace('_',' ')
-    & $python -m msplatform.workflows.rf_exit_state_plot `
+    & $python -m msplatform.applications.rf_exit_diagnostic `
       --series "$exitStatePlotLabel=$primaryState=$RunId" `
       --output $exitStatePlot --manifest $exitStatePlotManifest `
       --title "$exitStatePlotLabel exit-state diagnostic" `

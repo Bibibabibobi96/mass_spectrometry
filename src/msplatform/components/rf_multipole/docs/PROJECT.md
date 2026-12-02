@@ -1,5 +1,8 @@
 # RF多极杆离子光学项目状态
 
+有限输运和已记录比较的退出观测由 `applications.rf_exit_diagnostic` 发布。结果保存选中事件、母群与源 SHA，
+共享坐标和直方图边界沿原计算。显式无出口时只写 not_applicable 回执，原记录保持可复查。
+
 2026-12-01：RF release-construction、numerical qualification、follow-up及具名同源sampling实现归 `msplatform.components.rf_multipole`；通用observables／统计内核仍归公共层。真实PowerShell冻结路径、campaign和测试同步，无旧模块转发。89项首轮中的87项及两项旧引用修复后的22项定向测试通过，科学边界16/16通过；未改变科学合同或启动商业native。
 
 2026-12-01原生补充：RF离散物理见证现选择实际杆件／环壳中径向与轴向最小余量最大的已表示节点，不再使用第一个边缘节点。一次RF recorded-birth→OA→TOF普通安装小例在字段组合核验中失败关闭，未进入Fly；只读IOB诊断确认源节点为金属、但边缘点缺少完整相邻金属单元。修复不改变几何、驱动、母群或碰撞规则。相关22项软件回归通过；完整原生链仍须在修复后候选上复验。

@@ -3470,6 +3470,10 @@
       "repository_gate_group": "regression",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$",
+          "reason": "rf_exit_diagnostics_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$",
           "reason": "rf_transport_evidence_decision_changed"
         },
@@ -3631,6 +3635,11 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_exit_diagnostic|analysis/particles/rf_exit_(?:figures|state)|results/rf_exit_state)\\.py$", "reason": "rf_exit_diagnostics_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_exit_state_plot.py", "tests/components/rf_multipole_ion_optics/domain/test_transport_campaign.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$", "reason": "rf_transport_evidence_decision_changed"}],
             "modules": ["tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py"],

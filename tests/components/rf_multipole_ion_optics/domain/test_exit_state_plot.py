@@ -14,13 +14,8 @@ import numpy as np
 
 from msplatform.analysis.particle_styles import prepare_visual_style_map
 
-from msplatform.workflows.rf_exit_state_plot import (
+from msplatform.analysis.particles.rf_exit_figures import (
     HISTOGRAMS,
-    NoExitState,
-    main,
-    export_four_domain_figure,
-    load_exit_state,
-    export_figure,
     prepare_scales,
     prepare_shared_scale_contract,
     render_four_domain_comparison,
@@ -28,6 +23,9 @@ from msplatform.workflows.rf_exit_state_plot import (
     validate_comparison_states,
     validate_shared_scale_contract,
 )
+from msplatform.analysis.particles.rf_exit_state import NoExitState
+from msplatform.applications.rf_exit_diagnostic import export_figure, export_four_domain_figure, main
+from msplatform.results.rf_exit_state import load_exit_state
 
 
 COLUMNS = [
@@ -172,15 +170,45 @@ class ExitStatePlotTests(unittest.TestCase):
             self.assertEqual(state.source_particle_count, 3)
             argv = ["exit_state_plot", "--series", f"single={source}", "--output", str(output),
                     "--manifest", str(manifest), "--title", "fixture", "--purpose", "test", "--allow-no-exit"]
-            with patch("sys.argv", argv), patch(
-                    "msplatform.workflows.rf_exit_state_plot.file_sha256",
-                    side_effect=AssertionError("No-exit metadata does not need a new payload hash")):
+            no_hash = AssertionError("No-exit metadata does not need a new payload hash")
+            with (patch("sys.argv", argv),
+                  patch("msplatform.results.rf_exit_state.file_sha256", side_effect=no_hash),
+                  patch("msplatform.applications.rf_exit_diagnostic.file_sha256", side_effect=no_hash)):
                 self.assertEqual(main(), 0)
             document = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertEqual(document["status"], "not_applicable")
             self.assertEqual(document["reason"], "no_supported_exit_state_rows")
             self.assertIsNone(document["figure"])
             self.assertEqual(document["scientific_status"], "not_evaluated")
+            self.assertFalse(output.exists())
+
+    def test_exit_diagnostic_refuses_to_replace_its_source_table(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "state.csv"
+            output, report = root / "plot.png", root / "plot.json"
+            write_fixture(source, selected_count=2)
+            original = source.read_bytes()
+            state = load_exit_state(source, "source")
+            alias = root / "alias.csv"
+            os.link(source, alias)
+            for figure, manifest in ((source, report), (output, source), (output, alias)):
+                with self.subTest(figure=figure.name, manifest=manifest.name):
+                    with self.assertRaisesRegex(ValueError, "cannot replace a source table"):
+                        export_figure([state], figure, manifest, "title", "test")
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertEqual(alias.read_bytes(), original)
+                    self.assertFalse(output.exists())
+                    self.assertFalse(report.exists())
+
+            alias.unlink()
+            write_fixture(source, selected_count=0)
+            original = source.read_bytes()
+            argv = ["exit_state_plot", "--series", f"source={source}", "--output", str(output),
+                    "--manifest", str(source), "--title", "title", "--purpose", "test", "--allow-no-exit"]
+            with patch("sys.argv", argv), self.assertRaisesRegex(ValueError, "cannot replace a source table"):
+                main()
+            self.assertEqual(source.read_bytes(), original)
             self.assertFalse(output.exists())
 
     def test_time_truncated_no_exit_does_not_infer_loss(self):
@@ -585,7 +613,7 @@ class ExitStatePlotTests(unittest.TestCase):
                 return real_replace(source_path, destination_path)
 
             with patch(
-                "msplatform.workflows.rf_exit_state_plot._replace_path",
+                "msplatform.applications.rf_exit_diagnostic._replace_path",
                 side_effect=fail_manifest_install,
             ):
                 with self.assertRaisesRegex(OSError, "manifest commit"):

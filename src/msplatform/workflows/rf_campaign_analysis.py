@@ -40,12 +40,12 @@ def _load_json(path: Path) -> dict[str, Any]:
     return value
 
 
-def _resolve_catalog_module(repo_root: Path, module: str) -> str:
+def _resolve_catalog_module(repo_root: Path, role: str, module: str) -> str:
     prefix = "msplatform.workflows."
     leaf = module.removeprefix(prefix)
-    project_owned = module.startswith(prefix) and leaf.isidentifier() and "." not in leaf
-    public_owned = module == "msplatform.workflows.rf_exit_state_plot"
-    if not project_owned and not public_owned:
+    analysis_owner = role == "analysis_module" and module.startswith(prefix) and leaf.isidentifier()
+    figure_owner = role == "plot_module" and module == "msplatform.applications.rf_exit_diagnostic"
+    if not analysis_owner and not figure_owner:
         raise ValueError(f"analysis capability module is outside multipole analysis: {module}")
     source_prefix = Path("src") if (repo_root / "src").is_dir() else Path()
     relative = source_prefix / Path(*module.split(".")).with_suffix(".py")
@@ -289,7 +289,7 @@ def campaign_request_preflight(
             raise ValueError(f"Unknown analysis capability: {request['capability_id']}")
         capability = matches[0]
         modules = {
-            name: _resolve_catalog_module(repo_root, module)
+            name: _resolve_catalog_module(repo_root, name, module)
             for name, module in capability["consumer"].items()
         }
         references = request["experiment_ids"]

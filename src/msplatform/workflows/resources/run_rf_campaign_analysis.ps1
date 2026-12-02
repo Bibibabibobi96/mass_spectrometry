@@ -14,6 +14,8 @@ if(-not$python){$python=$storeRequest.package.path_context.python}
 $plan=Get-Content -LiteralPath $PlanPath -Raw -Encoding UTF8|ConvertFrom-Json
 $preflight=Get-Content -LiteralPath $PreflightPath -Raw -Encoding UTF8|ConvertFrom-Json
 if([string]$plan.status-ne'READY'){throw "Campaign analysis is not ready: $($plan.status)"}
+$plotModule='msplatform.applications.rf_exit_diagnostic'
+if([string]$plan.consumer.plot_module-ne$plotModule){throw 'Campaign exit diagnostic owner differs from the installed application.'}
 $package=New-RfStoreWorkerPackage -Request $storeRequest
 try{
   $outputs=[ordered]@{}
@@ -33,7 +35,7 @@ try{
     $inputs[$property.Name]=Copy-VerifiedRunInput -Source $source -Destination (Join-Path $package.input_dir ("$($property.Name).py"))
   }
   $analysisArgs=@('-m',[string]$plan.consumer.analysis_module)
-  $plotArgs=@('-m',[string]$plan.consumer.plot_module)
+  $plotArgs=@('-m',$plotModule)
   for($index=0;$index-lt@($plan.sources).Count;$index+=1){
     $source=@($plan.sources)[$index];$number=$index+1;$label=[string]$source.experiment_id
     $manifest=Copy-VerifiedRunInput -Source ([string]$source.run_manifest_path) -Destination (Join-Path $package.input_dir ("source_{0:D3}_run_manifest.json"-f$number))

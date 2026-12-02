@@ -184,11 +184,12 @@ class TransportCampaignTests(unittest.TestCase):
         self.assertEqual(
             set(capability["allowed_parameters"]), {"bin_count", "dpi"}
         )
+        self.assertRegex(capability["consumer"]["analysis_module"], r"^msplatform\.workflows\.[a-z][a-z0-9_]*$")
+        for configured in catalog["capabilities"]:
+            self.assertEqual(configured["consumer"]["plot_module"], "msplatform.applications.rf_exit_diagnostic")
         for module in capability["consumer"].values():
-            self.assertRegex(module, r"^msplatform\.(analysis|workflows)\.[a-z][a-z0-9_]*$")
-            prefix = "src/" if module.startswith("msplatform.") else ""
             self.assertTrue(
-                (REPO_ROOT / (prefix + module.replace(".", "/") + ".py")).is_file()
+                (REPO_ROOT / ("src/" + module.replace(".", "/") + ".py")).is_file()
             )
 
     def test_campaign_analysis_status_validates_analysis_without_writing_runs(self) -> None:

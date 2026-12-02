@@ -9,6 +9,15 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 退出诊断图
+
+有限三维 COMSOL、有限三维 SIMION 和现行 RF 记录比较使用 `msplatform.applications.rf_exit_diagnostic`。
+`results.rf_exit_state` 读取绑定的源表，`analysis.particles.rf_exit_figures` 核对群体并使用原坐标和直方图。应用负责发布图和回执，旧模块删除。
+源表在有出口／无出口两条路径都受写入别名保护。无出口只保留原 not_applicable 回执。
+离仓隔离源码 28 个方法通过（12.953 s），包含真实 finite PowerShell 观测片段、群体拒绝、无出口描述和失败回滚。
+真实离仓命令另有五个进程验证，原／现正常图及回执逐字一致，原覆盖缺陷可复现，现行及旧入口反例通过。
+证据见 `stage-rf-exit-diagnostic/{targeted.json,offcheckout-parity.json}`。RF 比较前置的实际科学和产物选择仍继续收口。
+
 ### D4 RF 输运判定
 
 有限三维 COMSOL 和 SIMION 的现用 PowerShell 调用 `python -m msplatform.applications.rf_transport_evidence`。
