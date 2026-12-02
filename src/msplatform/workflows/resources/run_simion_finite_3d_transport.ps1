@@ -235,14 +235,14 @@ if($ContinuationPredecessorManifestPath){
   $continuationPredecessor=Split-Path -Parent $ContinuationPredecessorManifestPath
   if([IO.Path]::GetFileName($continuationPredecessor)-ceq$RunId){throw 'Continuation requires a distinct predecessor.'}
   Push-Location $repoRoot
-  try{$chainJson=& $python -m msplatform.workflows.rf_batch_continuation --predecessor $continuationPredecessor --project $ProjectId
+  try{$chainJson=& $python -m msplatform.applications.rf_continuation ancestry --predecessor $continuationPredecessor --project $ProjectId --mode resolved_design_transport
     if($LASTEXITCODE-ne0){throw 'RF continuation ancestry is invalid.'}}
   finally{Pop-Location}
   $continuationChain=@(($chainJson-join"`n")|ConvertFrom-Json)
   try{
     Protect-RfSimionContinuationEvidence -Chain $continuationChain -Guards $continuationGuards
     Push-Location $repoRoot
-    try{$chainCheck=& $python -m msplatform.workflows.rf_batch_continuation --predecessor $continuationPredecessor --project $ProjectId
+    try{$chainCheck=& $python -m msplatform.applications.rf_continuation ancestry --predecessor $continuationPredecessor --project $ProjectId --mode resolved_design_transport
       if($LASTEXITCODE-ne0-or(($chainCheck-join"`n")|ConvertFrom-Json|ConvertTo-Json -Compress)-cne($continuationChain|ConvertTo-Json -Compress)){throw 'RF continuation ancestry changed during admission.'}}
     finally{Pop-Location}
   }catch{
@@ -931,16 +931,16 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
       experiment_id=$(if($campaignSelection){[string]$campaignSelection.experiment_id}else{$null});
       case_set=$CaseSet;stop_stage=$StopStage;
       operating_mode_id=$modeId;
-      operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null});
-      reference_comsol_run_id=$ReferenceComsolRunId}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $runConfig -Encoding UTF8
+      operating_point_id=$(if($sourceFamily){$OperatingPointId}else{$null})}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $runConfig -Encoding UTF8
 
   $continuationUnits=@{};$continuationAllReuse=$false
   if($continuationPredecessor){
     $continuationCases=if($segmented){
       @('axial_acceleration_rf_on')+$(if($CaseSet-eq'primary_and_zero_axial_control'){@('zero_axial_drop_rf_on')}elseif($CaseSet-eq'primary_and_rf_off_energy_control'){@('axial_acceleration_rf_off')}else{@()})
     }else{@('rf_on')+$(if($CaseSet-ne'primary_only'){@('zero_rf_control')}else{@()})}
-    $planArguments=@('-m','msplatform.workflows.rf_batch_continuation',
-      '--predecessor',$continuationPredecessor,'--project',$ProjectId,'--run-dir',$runDir,'--retention',$RetentionClass)
+    $planArguments=@('-m','msplatform.applications.rf_continuation','prepare',
+      '--predecessor',$continuationPredecessor,'--project',$ProjectId,'--mode','resolved_design_transport',
+      '--run-dir',$runDir,'--retention',$RetentionClass,'--output-layout','finite')
     foreach($case in $continuationCases){$planArguments+=@('--case',$case)}
     if($mechanicalExitEnabled){$planArguments+='--mechanical'}
     Push-Location $codeRoot

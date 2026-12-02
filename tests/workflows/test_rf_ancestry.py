@@ -101,7 +101,7 @@ class RfAncestryTests(unittest.TestCase):
     def test_existing_cli_reads_current_result_owner_without_old_alias(self):
         with tempfile.TemporaryDirectory() as directory:
             run = terminal(Path(directory), 'run')
-            command = [sys.executable,'-B','-m','msplatform.workflows.rf_batch_continuation',
+            command = [sys.executable,'-B','-m','msplatform.applications.rf_continuation','ancestry',
                        '--predecessor',str(run),'--project',PROJECT,'--mode',MODE]
             result = subprocess.run(command, cwd=directory, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode,0,result.stderr)
@@ -111,6 +111,7 @@ class RfAncestryTests(unittest.TestCase):
         except ModuleNotFoundError:
             old_spec = None
         self.assertIsNone(old_spec)
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_batch_continuation'))
 
 
 if __name__ == '__main__':

@@ -4,6 +4,9 @@ from pathlib import Path
 import subprocess
 import sys
 import sysconfig
+import shutil
+from importlib.resources import files
+import importlib.util
 
 
 def run(root, arm, timer, blocked_roots):
@@ -15,19 +18,23 @@ def run(root, arm, timer, blocked_roots):
     from msplatform.execution.terminal_publication import publish_terminal_state
     from msplatform.io.strict_json import StrictJsonError
     from msplatform.results.rf_continuation import read_rf_ancestry
-    from msplatform.workflows import rf_batch_continuation as continuation
+    from msplatform.applications import rf_continuation as continuation
 
     purelib=Path(sysconfig.get_paths()['purelib']).resolve()
     module=Path(continuation.__file__).resolve()
-    assert module==purelib/'msplatform/workflows/rf_batch_continuation.py'
+    assert module==purelib/'msplatform/applications/rf_continuation.py'
+    assert importlib.util.find_spec('msplatform.workflows.rf_batch_continuation') is None
+    assert Path(read_rf_ancestry.__code__.co_filename).resolve()==purelib/'msplatform/results/rf_continuation.py'
     base=Path(root)/('installed-rf-continuation-'+str(arm));base.mkdir(exist_ok=False)
     parent=base/'20261114_120000__sim__simion__fixture'
     direct=base/'20261114_120001__sim__simion__fixture'
     cli=base/'20261114_120002__sim__simion__fixture'
+    worker_parent=base/'20261114_120003__sim__simion__fixture'
+    worker_child=base/'20261114_120004__sim__simion__fixture'
     names=['resolved_design','particle_table','simion_program_source','numerical_contract',
            'simion_layout_template_iob','simion_layout_template_con']
     case='interface_readiness';project='rf_multipole_ion_optics';mode='transport_interface_readiness'
-    for run in (parent,direct,cli):
+    for run in (parent,direct,cli,worker_parent,worker_child):
         for directory in ('inputs','results','logs'): (run/directory).mkdir(parents=True,exist_ok=True)
         inputs={}
         for name in names:
@@ -40,17 +47,23 @@ def run(root, arm, timer, blocked_roots):
         partition.write_text(json.dumps({'particle_count':2,'batch_count':2,'batches':[
             {'index':i,'particle_id_min':i,'particle_id_max':i,'simion_particle_id_offset':i-1} for i in (1,2)]}),encoding='utf8')
         inputs['simion_execution_batch_plan']=str(partition)
-        config={'schema_version':1,'run_id':run.name,'project':project,'mode':mode,'inputs':inputs}
+        config={'schema_version':1 if run in (parent,worker_parent) else 2,'run_id':run.name,'project':project,'mode':mode,'inputs':inputs}
         (run/'run_config.json').write_text(json.dumps(config),encoding='utf8')
-    outputs=[];index=2
-    for relative in (Path('logs/batch_02/simion_stdout.txt'),Path('results/particle_state__batch_02.csv'),Path('results/solver_summary__batch_02.json')):
-        target=parent/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(relative.name,encoding='utf8');outputs.append(target)
-    receipt=parent/f'results/simion_batch_completion__{case}__batch_02.json'
-    receipt.write_text(json.dumps({'role':'multipole_simion_completed_batch','case':case,'batch_index':index,
-        'particle_id_min':index,'particle_id_max':index,'particle_count':1,
-        'outputs':[str(p.relative_to(parent)) for p in outputs]}),encoding='utf8');outputs.append(receipt)
-    manifest=build_run_manifest(parent/'run_config.json','failed',output_paths=outputs,retention_api=retention_api)
-    publish_terminal_state(parent,{'status':'failed'},manifest)
+    def publish_original(run,indices):
+        outputs=[]
+        for index in indices:
+            unit=[]
+            for relative in (Path(f'logs/batch_{index:02d}/simion_stdout.txt'),Path(f'results/particle_state__batch_{index:02d}.csv'),Path(f'results/solver_summary__batch_{index:02d}.json')):
+                target=run/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_text('INERT '+relative.name,encoding='utf8');unit.append(target)
+            receipt=run/f'results/simion_batch_completion__{case}__batch_{index:02d}.json'
+            receipt.write_text(json.dumps({'role':'multipole_simion_completed_batch','case':case,'batch_index':index,
+                'particle_id_min':index,'particle_id_max':index,'particle_count':1,
+                'outputs':[str(p.relative_to(run)) for p in unit]}),encoding='utf8');outputs.extend([*unit,receipt])
+        manifest=build_run_manifest(run/'run_config.json','failed',output_paths=outputs,retention_api=retention_api)
+        publish_terminal_state(run,{'status':'failed'},manifest)
+    publish_original(parent,[2])
+    publish_original(worker_parent,[1,2])
+    worker_original={p:p.read_bytes() for p in worker_parent.rglob('*') if p.is_file()}
     original=(parent/'run_manifest.json').read_bytes()
     blocked=json.dumps([str(Path(p).resolve()) for p in blocked_roots])
     bootstrap=r'''import importlib.abc,json,os,pathlib,runpy,sys
@@ -64,32 +77,39 @@ class Guard(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}:raise AssertionError('author import: '+fullname)
 sys.meta_path.insert(0,Guard())
-import msplatform.workflows.rf_batch_continuation as target,sysconfig
-assert pathlib.Path(target.__file__).resolve()==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/workflows/rf_batch_continuation.py'
-sys.argv[0]='msplatform.workflows.rf_batch_continuation'
-runpy.run_module('msplatform.workflows.rf_batch_continuation',run_name='__main__')
+import msplatform.applications.rf_continuation as target,sysconfig
+assert pathlib.Path(target.__file__).resolve()==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/applications/rf_continuation.py'
+sys.argv[0]='msplatform.applications.rf_continuation'
+runpy.run_module('msplatform.applications.rf_continuation',run_name='__main__')
 '''
     def invoke(arguments):
         return subprocess.run([sys.executable,'-I','-B','-c',bootstrap,blocked,*arguments],cwd=base,
             capture_output=True,text=True,encoding='utf8',timeout=30,check=False)
     with timer('rf_continuation_installed',str(arm)):
         assert read_rf_ancestry(parent,project,mode,record_verifier=verify_record)==[parent.resolve()]
-        result=continuation.prepare(direct,parent,[case],'compact',False,names,'prepared')
+        result=continuation.prepare_rf_continuation(direct,parent,[case],'compact',False,names,'prepared')
         assert [unit['action'] for unit in result['replay']['units']]==['replay','reuse']
         assert (direct/'inputs/simion_whole_unit_replay_plan.json').is_file()
-        ancestry=invoke(['--predecessor',str(parent),'--project',project,'--mode',mode])
+        ancestry=invoke(['ancestry','--predecessor',str(parent),'--project',project,'--mode',mode])
         assert ancestry.returncode==0,(ancestry.stdout,ancestry.stderr)
         assert json.loads(ancestry.stdout)==[str(parent.resolve())]
-        command=['--predecessor',str(parent),'--project',project,'--mode',mode,'--run-dir',str(cli),
+        command=['prepare','--predecessor',str(parent),'--project',project,'--mode',mode,'--run-dir',str(cli),
                  '--case',case,'--retention','compact','--output-layout','prepared']
         for name in names: command.extend(['--input',name])
         planned=invoke(command)
         assert planned.returncode==0,(planned.stdout,planned.stderr)
         assert [unit['action'] for unit in json.loads(planned.stdout)['replay']['units']]==['replay','reuse']
+        assert json.loads(planned.stdout)['replay']['schema_version']==2
+        written=cli/'inputs/simion_whole_unit_replay_plan.json';written_bytes=written.read_bytes()
+        for flag,value in (('--project','wrong_original_owner'),('--mode','wrong_original_mode'),('--case','unrequested_case')):
+            changed=list(command);changed[changed.index(flag)+1]=value
+            denied=invoke(changed)
+            assert denied.returncode!=0,(denied.stdout,denied.stderr)
+            assert written.read_bytes()==written_bytes,'rejected identity replaced current plan'
         state=parent/'results/particle_state__batch_02.csv';old=state.read_bytes()
         try:
             state.write_bytes(old+b'!')
-            try: continuation.prepare(direct,parent,[case],'compact',False,names,'prepared')
+            try: continuation.prepare_rf_continuation(direct,parent,[case],'compact',False,names,'prepared')
             except ContractError as error: assert 'hash differs' in str(error),str(error)
             else: raise AssertionError('tampered predecessor accepted')
         finally: state.write_bytes(old)
@@ -106,9 +126,38 @@ runpy.run_module('msplatform.workflows.rf_batch_continuation',run_name='__main__
         module_bytes=module.read_bytes()
         try:
             module.unlink()
-            missing=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,blocked,'--predecessor',str(parent),'--project',project,'--mode',mode],cwd=base,capture_output=True,text=True,encoding='utf8',timeout=30,check=False)
-            assert missing.returncode!=0 and missing.stderr.rstrip().splitlines()[-1:] == ["ModuleNotFoundError: No module named 'msplatform.workflows.rf_batch_continuation'"],missing.stderr
+            missing=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,blocked,'ancestry','--predecessor',str(parent),'--project',project,'--mode',mode],cwd=base,capture_output=True,text=True,encoding='utf8',timeout=30,check=False)
+            assert missing.returncode!=0 and missing.stderr.rstrip().splitlines()[-1:] == ["ModuleNotFoundError: No module named 'msplatform.applications.rf_continuation'"],missing.stderr
             assert 'author read:' not in missing.stderr and 'author import:' not in missing.stderr,missing.stderr
         finally: module.write_bytes(module_bytes)
         assert module.read_bytes()==module_bytes
+        # Execute the real all-reused PS helper off checkout. Its two actual
+        # Python CLI calls must stay installed; native/refine boundaries throw.
+        package=Path(str(files('msplatform'))).resolve()
+        worker_script=base/'verify-prepared-worker.ps1'
+        worker_script.write_text(r'''param($Package,$Run,$Parent,$Python)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+. (Join-Path $Package 'execution/resources/run_artifact_support.ps1')
+. (Join-Path $Package 'adapters/simion/resources/simion_execution.ps1')
+. (Join-Path $Package 'workflows/resources/rf_store_worker.ps1')
+function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
+function Initialize-RfSimionPaBasis {throw 'REFINE_MUST_NOT_START'}
+function Invoke-RfSimionAdaptiveBatchWave {throw 'FLY_MUST_NOT_START'}
+$configPath=Join-Path $Run 'run_config.json';$config=Get-Content $configPath -Raw|ConvertFrom-Json -AsHashtable
+$context=Initialize-RfStoreSimionPreparedContinuation -ManifestPath (Join-Path $Parent 'run_manifest.json') -RunDir $Run -PythonExe $Python -RepositoryRoot $Run -RunConfig $config -RunConfigPath $configPath -CaseName interface_readiness -InputNames @('resolved_design','particle_table','simion_program_source','numerical_contract','simion_layout_template_iob','simion_layout_template_con') -BatchPlanPath (Join-Path $Run 'inputs/simion_execution_batch_plan.json') -DispatchPlanPath (Join-Path $Run 'NATIVE_MUST_NOT_CREATE')
+try{
+ if(-not$context.all_reused-or$context.units.Count-ne2){throw 'Installed RF worker lost the original complete units'}
+ if(Test-Path (Join-Path $Run 'NATIVE_MUST_NOT_CREATE')){throw 'All-reuse started dispatch'}
+}finally{foreach($guard in $context.guards){$guard.Dispose()}}
+'RF_INSTALLED_PS_CONTINUATION=PASS NATIVE=0'
+''',encoding='utf8')
+        import os
+        environment=dict(os.environ);environment.pop('PYTHONPATH',None)
+        worker=subprocess.run([shutil.which('pwsh'),'-NoProfile','-NonInteractive','-File',str(worker_script),
+            str(package),str(worker_child),str(worker_parent),sys.executable],cwd=base,env=environment,
+            capture_output=True,text=True,encoding='utf8',errors='replace',timeout=30,check=False)
+        assert worker.returncode==0,(worker.stdout,worker.stderr)
+        assert 'RF_INSTALLED_PS_CONTINUATION=PASS NATIVE=0' in worker.stdout
+        print(worker.stdout.strip(),flush=True)
+        assert {p:p.read_bytes() for p in worker_original}==worker_original
     print('INSTALLED_RF_CONTINUATION=PASS native=NOT_STARTED arm='+str(arm),flush=True)

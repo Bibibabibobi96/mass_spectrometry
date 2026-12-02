@@ -17,7 +17,7 @@ from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.capacity_ledger import initialize_capacity_ledger, load_capacity_ledger
 from tests.test_support.historical_capacity_witness import record_historical_object
 from tests.test_support.historical_capacity_witness import register_writing
-from msplatform.workflows.rf_batch_continuation import prepare
+from msplatform.applications.rf_continuation import prepare_rf_continuation
 
 
 class RfContinuationTests(unittest.TestCase):
@@ -234,7 +234,7 @@ exit 0
                              if row["path"] == parent.relative_to(artifact_root).as_posix())
                 self.assertEqual((entry["class"], entry["status"]), ("rebuildable_payload", "ready"))
                 original = manifest_path.read_bytes()
-                replay = prepare(child, parent, [workflow], "compact", False, names, "prepared")
+                replay = prepare_rf_continuation(child, parent, [workflow], "compact", False, names, "prepared")
                 self.assertEqual(replay["replay"]["replay_unit_count"], 0)
                 self.assertEqual(manifest_path.read_bytes(), original)
 
@@ -266,8 +266,9 @@ exit 0
                     analyzer = run / "inputs/analyzer.py"
                     analyzer.write_text(run.name, encoding="utf-8")
                     inputs["analyzer"] = str(analyzer)
-                    (run / "run_config.json").write_text(json.dumps({"schema_version": 1, "run_id": run.name,
-                        "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs}), encoding="utf-8")
+                    (run / "run_config.json").write_text(json.dumps({"schema_version": 1 if run == parent else 2, "run_id": run.name,
+                        "project": "rf_multipole_ion_optics", "mode": mode, "inputs": inputs,
+                        "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
                 outputs = []
                 def complete(index):
                     log = Path(f"logs/batch_{index:02d}/simion_stdout.txt")
@@ -286,15 +287,15 @@ exit 0
                     (parent / "run_manifest.json").write_text(json.dumps(value), encoding="utf-8")
                 complete(2)
                 publish()
-                partial = prepare(child, parent, [case], "compact", False, names, "prepared")
+                partial = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                 self.assertEqual([unit["action"] for unit in partial["replay"]["units"]], ["replay", "reuse"])
                 complete(1)
                 publish()
                 original = (parent / "run_manifest.json").read_bytes()
-                full = prepare(child, parent, [case], "compact", False, names, "prepared")
+                full = prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                 self.assertEqual(full["replay"]["replay_unit_count"], 0)
                 (child / "inputs/analyzer.py").write_text("changed postprocessing", encoding="utf-8")
-                self.assertEqual(prepare(child, parent, [case], "compact", False, names, "prepared")["replay"]["reusable_unit_count"], 2)
+                self.assertEqual(prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")["replay"]["reusable_unit_count"], 2)
                 if os.name == "nt" and shutil.which("pwsh"):
                     repo = Path(__file__).resolve().parents[4]
                     script = r"""
@@ -328,16 +329,64 @@ try{
                     path = child / "inputs" / f"{changed}.json"
                     path.write_text("changed native layout", encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, changed):
-                        prepare(child, parent, [case], "compact", False, names, "prepared")
+                        prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                     path.write_text(changed, encoding="utf-8")
                 (parent / ".run_terminal_publication.json").write_text("{}", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "publication"):
-                    prepare(child, parent, [case], "compact", False, names, "prepared")
+                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                 (parent / ".run_terminal_publication.json").unlink()
                 (child / "inputs/particle_table.json").write_text("new source", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "particle_table"):
-                    prepare(child, parent, [case], "compact", False, names, "prepared")
+                    prepare_rf_continuation(child, parent, [case], "compact", False, names, "prepared")
                 self.assertEqual((parent / "run_manifest.json").read_bytes(), original)
+
+    def test_inherited_single_prepared_batch_keeps_noncompact_trajectory_without_relaunch(self):
+        case='interface_readiness';names=['resolved_design','particle_table']
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);parent,child,grand=[root/f'20261203_12000{i}__test__python__rf-continuation' for i in range(3)]
+            for run in (parent,child,grand):
+                (run/'inputs').mkdir(parents=True);(run/'results').mkdir();(run/'logs').mkdir()
+                inputs={}
+                for name in names:
+                    path=run/'inputs'/(name+'.json');path.write_text(name);inputs[name]=str(path)
+                for name,value in [('simion_fly_physics',dict(role='multipole_simion_fly_physics',cases={case:{'rf':7}})),
+                    ('simion_execution_batch_plan',dict(particle_count=1,batch_count=1,batches=[dict(index=1,particle_id_min=1,particle_id_max=1,simion_particle_id_offset=0)]))]:
+                    path=run/'inputs'/(name+'.json');path.write_text(json.dumps(value));inputs[name]=str(path)
+                config=dict(schema_version=1 if run==parent else 2,run_id=run.name,project='rf_multipole_ion_optics',
+                    mode='transport_interface_readiness',inputs=inputs,
+                    artifact_retention=dict(policy_version=1,**{'class':'solver_review'},reason='inert continuation fixture; no native execution'))
+                (run/'run_config.json').write_text(json.dumps(config))
+            outputs=[]
+            for name in ('logs/simion_stdout.txt','results/particle_state.csv','results/solver_summary.json','results/trajectory_samples.csv'):
+                path=parent/name;path.write_text('INERT original '+name);outputs.append(path)
+            receipt=parent/f'results/simion_batch_completion__{case}__batch_01.json'
+            receipt.write_text(json.dumps(dict(role='multipole_simion_completed_batch',case=case,batch_index=1,
+                particle_id_min=1,particle_id_max=1,particle_count=1,outputs=[str(path.relative_to(parent)) for path in outputs])))
+            outputs.append(receipt)
+            (parent/'run_manifest.json').write_text(json.dumps(build_run_manifest(parent/'run_config.json','failed',output_paths=outputs,retention_api=_manifest_retention_api)))
+            original={path:path.read_bytes() for path in parent.rglob('*') if path.is_file()}
+            first=prepare_rf_continuation(child,parent,[case],'solver_review',False,names,'prepared')
+            self.assertEqual(first['replay']['replay_unit_count'],0)
+            config_path=child/'run_config.json';config=json.loads(config_path.read_text())
+            config['inputs'].update(continuation_plan=str(child/'inputs/simion_whole_unit_replay_plan.json'),
+                continuation_predecessor_manifest=str(parent/'run_manifest.json'))
+            config_path.write_text(json.dumps(config))
+            (child/'run_manifest.json').write_text(json.dumps(build_run_manifest(config_path,'failed',output_paths=[],retention_api=_manifest_retention_api)))
+            result=prepare_rf_continuation(grand,child,[case],'solver_review',False,names,'prepared')
+            self.assertEqual(result['replay']['replay_unit_count'],0)
+            self.assertEqual(result['replay']['reusable_unit_count'],1)
+            self.assertEqual(result['replay']['units'][0]['terminal_outputs'],first['replay']['units'][0]['terminal_outputs'])
+            self.assertEqual({path:path.read_bytes() for path in original},original)
+
+    def test_archived_inventory_names_are_read_only_and_forbidden_in_current_scope(self):
+        from msplatform.results.rf_continuation import rf_source_inventory_projection
+        inventory={'files':[{'path':'projects/rf_multipole_ion_optics/runtime/simion_particle_source.py','sha256':'old'}]}
+        before=json.dumps(inventory,sort_keys=True)
+        self.assertEqual(rf_source_inventory_projection(inventory,archived=True),
+            {'src/msplatform/backends/simion/rf_particle_source.py':'old'})
+        self.assertEqual(json.dumps(inventory,sort_keys=True),before)
+        with self.assertRaisesRegex(ValueError,'archived source alias'):
+            rf_source_inventory_projection(inventory,archived=False)
 
     def test_partial_and_full_reuse_require_bound_scientific_inputs(self):
         names = ("multipole_resolved_design", "particle_source", "solver_numerics", "simion_grid_audit",
@@ -381,9 +430,10 @@ try{
                 plan.write_text(json.dumps({"dispatch": "single_wave_parallel", "particle_count": 2, "batch_count": 2,
                     "batches": [{"index": i, "particle_id_min": i, "particle_id_max": i, "simion_particle_id_offset": i - 1} for i in (1, 2)]}), encoding="utf-8")
                 inputs["simion_execution_batch_plan"] = str(plan)
-                (run / "run_config.json").write_text(json.dumps({"schema_version": 1, "run_id": run.name,
+                (run / "run_config.json").write_text(json.dumps({"schema_version": 1 if run == parent else 2, "run_id": run.name,
                     "project": "rf_multipole_ion_optics", "mode": "resolved_design_transport", "inputs": inputs,
-                    "parameters": {"case_set": "primary_only"}}), encoding="utf-8")
+                    "parameters": {"case_set": "primary_only"},
+                    "artifact_retention": {"policy_version":1,"class":"solver_review","reason":"inert continuation fixture; no native execution"}}), encoding="utf-8")
             (parent / "results").mkdir()
             (parent / "logs").mkdir()
             def complete(index: int, owner: Path = parent) -> list[Path]:
@@ -402,11 +452,11 @@ try{
                 manifest = build_run_manifest(parent / "run_config.json", "failed", output_paths=outputs, retention_api=_manifest_retention_api)
                 (parent / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             publish()
-            partial = prepare(child, parent, ["rf_on"], "compact", False)
+            partial = prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             self.assertEqual((partial["replay"]["reusable_unit_count"], partial["replay"]["replay_unit_count"]), (1, 1))
-            two_cases = prepare(child, parent, ["rf_on", "zero_rf_control"], "compact", False)
+            two_cases = prepare_rf_continuation(child, parent, ["rf_on", "zero_rf_control"], "compact", False)
             self.assertEqual((two_cases["replay"]["reusable_unit_count"], two_cases["replay"]["replay_unit_count"]), (1, 3))
-            partial = prepare(child, parent, ["rf_on"], "compact", False)
+            partial = prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             (child / "results").mkdir()
             (child / "logs").mkdir()
             child_config = json.loads((child / "run_config.json").read_text(encoding="utf-8"))
@@ -421,18 +471,18 @@ try{
             grand_config = json.loads(json.dumps(child_config).replace(str(child).replace("\\", "\\\\"), str(grand).replace("\\", "\\\\")))
             grand_config["run_id"] = grand.name
             (grand / "run_config.json").write_text(json.dumps(grand_config), encoding="utf-8")
-            inherited = prepare(grand, child, ["rf_on"], "compact", False)
+            inherited = prepare_rf_continuation(grand, child, ["rf_on"], "compact", False)
             self.assertEqual((inherited["replay"]["reusable_unit_count"], inherited["replay"]["replay_unit_count"]), (2, 0))
             self.assertTrue(any(str(parent) in item["path"] for item in inherited["replay"]["units"][0]["terminal_outputs"]))
             outputs.extend(complete(2))
             publish()
-            full = prepare(child, parent, ["rf_on"], "compact", False)
+            full = prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             self.assertEqual((full["replay"]["reusable_unit_count"], full["replay"]["replay_unit_count"]), (2, 0))
             child_physics = child / "inputs/simion_fly_physics.json"
             unused_changed = json.loads(json.dumps(physics_document))
             unused_changed["cases"]["unused_case"]["rf"] = 3
             child_physics.write_text(json.dumps(unused_changed), encoding="utf-8")
-            self.assertEqual(prepare(child, parent, ["rf_on"], "compact", False)["replay"]["reusable_unit_count"], 2)
+            self.assertEqual(prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)["replay"]["reusable_unit_count"], 2)
             child_physics.write_text(json.dumps(physics_document), encoding="utf-8")
             parent_manifest = parent / "run_manifest.json"
             parent_before = hashlib.sha256(parent_manifest.read_bytes()).digest()
@@ -440,13 +490,13 @@ try{
             original_state = state.read_bytes()
             state.write_bytes(b"corrupted")
             with self.assertRaisesRegex(ContractError, "hash differs"):
-                prepare(child, parent, ["rf_on"], "compact", False)
+                prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             state.write_bytes(original_state)
             physics = child / "inputs/simion_fly_physics.json"
             for key in physical_keys:
                 physics.write_text(json.dumps({**physics_document, key: "changed"}), encoding="utf-8")
                 with self.subTest(changed_physical_field=key), self.assertRaisesRegex(ValueError, "simion_fly_physics"):
-                    prepare(child, parent, ["rf_on"], "compact", False)
+                    prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             physics.write_text(json.dumps(physics_document), encoding="utf-8")
             inventory = child / "inputs/code_inventory.json"
             original_inventory = json.loads(inventory.read_text(encoding="utf-8"))
@@ -454,11 +504,30 @@ try{
             changed_inventory["files"][2]["sha256"] = "different-batch-slicing"
             inventory.write_text(json.dumps(changed_inventory), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "batch source code differs"):
-                prepare(child, parent, ["rf_on"], "compact", False)
+                prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
             inventory.write_text(json.dumps(original_inventory), encoding="utf-8")
             (child / "inputs/particle_source.json").write_text("different", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "particle_source"):
-                prepare(child, parent, ["rf_on"], "compact", False)
+                prepare_rf_continuation(child, parent, ["rf_on"], "compact", False)
+            (child / "inputs/particle_source.json").write_text("particle_source",encoding="utf-8")
+            # New writes follow the real managed producer schema2. Original
+            # schema1 predecessor metadata stays sealed/read-only.
+            config_path=child/'run_config.json'
+            original_config=config_path.read_bytes()
+            last_plan=(child/'inputs/simion_whole_unit_replay_plan.json').read_bytes()
+            for version in (1,True,3):
+                document=json.loads(original_config);document['schema_version']=version
+                config_path.write_text(json.dumps(document),encoding='utf-8')
+                with self.subTest(current_schema=version),self.assertRaisesRegex(ValueError,'managed schema2'):
+                    prepare_rf_continuation(child,parent,['rf_on'],'compact',False)
+                self.assertEqual((child/'inputs/simion_whole_unit_replay_plan.json').read_bytes(),last_plan)
+            config_path.write_bytes(original_config)
+            inventory_document=json.loads(inventory.read_text())
+            inventory_document['files'][2]['path']='projects/rf_multipole_ion_optics/runtime/simion_particle_source.py'
+            inventory.write_text(json.dumps(inventory_document),encoding='utf-8')
+            with self.assertRaisesRegex(ValueError,'archived source alias'):
+                prepare_rf_continuation(child,parent,['rf_on'],'compact',False)
+            inventory.write_text(json.dumps(original_inventory),encoding='utf-8')
             self.assertEqual(hashlib.sha256(parent_manifest.read_bytes()).digest(), parent_before)
 
 

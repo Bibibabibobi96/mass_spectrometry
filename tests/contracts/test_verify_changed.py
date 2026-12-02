@@ -85,7 +85,7 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertEqual(modules.count(module), 1)
 
     def test_rf_batch_continuation_selects_actual_consumers_and_installation(self):
-        request, _ = self.plan('-ChangedPath', 'src/msplatform/workflows/rf_batch_continuation.py')
+        request, _ = self.plan('-ChangedPath', 'src/msplatform/applications/rf_continuation.py')
         selected = [row for row in request['stages'] if row['selected']]
         domain = next(row for row in selected if row['name'] == 'rf_multipole_domain_tests')
         self.assertEqual(domain['command']['arguments'][:2], ['-m', 'tools.repository.gate_unittest'])
@@ -626,7 +626,7 @@ foreach($case in $cases){{
             "src/msplatform/execution/resources/frozen_python_package.ps1",
             "src/msplatform/io/strict_json.py",
             "src/msplatform/particle_release/paired_mass_scan.py",
-            "src/msplatform/workflows/rf_batch_continuation.py",
+            "src/msplatform/applications/rf_continuation.py",
             "src/msplatform/workflows/rf_design_profiles.py",
             "src/msplatform/workflows/rf_resource_budget.py",
             "src/msplatform/workflows/rf_runtime_profiles.py",

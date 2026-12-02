@@ -2505,7 +2505,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/rf_batch_continuation.py",
+                "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
                 "reason": "installed_rf_batch_continuation_changed"
               }
             ],
@@ -3494,7 +3494,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_batch_continuation.py",
+          "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
           "reason": "installed_rf_batch_continuation_changed"
         },
         {
@@ -3650,7 +3650,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/rf_batch_continuation.py",
+                "regex": "^src/msplatform/(?:applications|results)/rf_continuation\\.py$",
                 "reason": "installed_rf_batch_continuation_changed"
               }
             ],

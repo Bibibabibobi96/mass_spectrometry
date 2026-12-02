@@ -118,14 +118,14 @@ function Initialize-RfStoreSimionPreparedContinuation {
         all_reused=$false;chain=@();predecessor=$parent}
     Push-Location $RepositoryRoot
     try {
-        $chain = & $PythonExe -m msplatform.workflows.rf_batch_continuation `
+        $chain = & $PythonExe -m msplatform.applications.rf_continuation ancestry `
             --predecessor $parent --project $RunConfig.project --mode $RunConfig.mode
         if ($LASTEXITCODE -ne 0) { throw 'RF continuation ancestry is invalid.' }
         $context.chain = @(($chain -join "`n") | ConvertFrom-Json)
         Protect-RfSimionContinuationEvidence -Chain $context.chain -Guards $context.guards
-        $arguments = @('-m','msplatform.workflows.rf_batch_continuation',
-            '--predecessor',$parent,'--project',$RunConfig.project,'--run-dir',$RunDir,
-            '--case',$CaseName,'--output-layout','prepared')
+        $arguments = @('-m','msplatform.applications.rf_continuation','prepare',
+            '--predecessor',$parent,'--project',$RunConfig.project,'--mode',$RunConfig.mode,'--run-dir',$RunDir,
+            '--case',$CaseName,'--retention','compact','--output-layout','prepared')
         foreach ($name in $InputNames) { $arguments += @('--input',$name) }
         $planned = & $PythonExe @arguments
         if ($LASTEXITCODE -ne 0) { throw 'RF prepared continuation identity is invalid.' }

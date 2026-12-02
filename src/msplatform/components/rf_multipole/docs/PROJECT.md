@@ -1735,12 +1735,12 @@ contain these installed owners plus research config/variants rather than the old
 The architecture boundary and 125 focused tests pass. Full RF consumers, ordinary installation, native runs and
 complete Changed remain required; this ownership migration alone does not qualify any scientific run.
 
-The RF whole-batch continuation planner is available through the installed
-`msplatform.workflows.rf_batch_continuation` owner. Its implementation is byte-identical
-to the retired project runtime body. All six production calls use the installed API
-or module CLI; explicit predecessor identity, complete-unit replay and field-checkpoint
-ancestry remain unchanged. The old project implementation is removed, with no forwarding
-alias. The remaining RF runtime package still has active consumers and is not retired.
+The RF native runners use `msplatform.applications.rf_continuation` for explicit
+ancestry and preparation of whole-unit replay. The archived results reader verifies
+the original case, layout, partition and file identities. The same shared replay planner
+selects complete reusable units. An inherited one-batch prepared trajectory now uses its
+exact recorded filename under noncompact retention and avoids a redundant flight.
+The finite runner and the prepared Store worker use the same phase commands.
 
 Focused ordinary wheel and sdist-rebuilt-wheel probes passed from external working
 directories with author-tree imports denied. Both direct and CLI paths reused one
