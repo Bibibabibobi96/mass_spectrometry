@@ -1,4 +1,4 @@
-"""The existing workflow terminal publisher, shared by installed and legacy owners."""
+"""Terminal publication for managed stages."""
 from __future__ import annotations
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from msplatform.execution.terminal_publication import publish_terminal_state, re
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
 
 
-def publish_workflow_terminal(completion_path: Path, session_path: Path, wait_path: Path | None, *,
+def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path: Path | None, *,
         retention_api: Callable[[], tuple[Any, Any, Any, Any]], ceiling: int | None = None,
         additional_output_paths: Sequence[Path] = ()) -> dict[str, Any]:
     """Publish the original frozen completion with its original aggregate ceiling."""

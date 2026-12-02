@@ -27,7 +27,7 @@ from msplatform.execution.run_paths import create_execution_alias, path_capacity
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
-from msplatform.execution.workflow_publication import publish_workflow_terminal
+from msplatform.execution.stage_publication import publish_stage_terminal
 
 
 _STORE_STAGE = ContextVar("managed_native_store_stage", default=None)
@@ -516,7 +516,7 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
             resume=retention_path.exists())
     observed_logs = [Path(name) for name in session.file_roles
                      if Path(name).parent == root / "logs" and Path(name).is_file()]
-    return publish_workflow_terminal(completion_path, root / "logs/capacity_session.json", None,
+    return publish_stage_terminal(completion_path, root / "logs/capacity_session.json", None,
         retention_api=lambda: _retention_api(session, completion_api), additional_output_paths=[*observed_logs, *getattr(session, "_additional_failed_evidence", ())])
 
 

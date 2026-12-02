@@ -608,7 +608,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.assertIn("artifact_store", inspect.signature(store_owner.run_managed_stage).parameters)
         owner_source = inspect.getsource(store_owner)
         self.assertIn("retention_policy.apply_retention", owner_source)
-        self.assertIn("publish_workflow_terminal", owner_source)
+        self.assertIn("publish_stage_terminal", owner_source)
         self.assertTrue(callable(ArtifactStore.publish_run))
 
     def test_store_capacity_has_no_retired_baseline_or_raw_budget_compatibility(self) -> None:

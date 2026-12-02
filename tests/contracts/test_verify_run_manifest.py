@@ -28,6 +28,50 @@ REPO_ROOT = Path(__file__).parents[2]
 
 
 class ManifestOutputListTests(unittest.TestCase):
+    def test_stage_terminal_publication_is_idempotent_and_rejects_changed_completion(self):
+        from importlib.util import find_spec
+
+        from msplatform.execution.stage_publication import publish_stage_terminal
+
+        self.assertIsNone(find_spec("msplatform.execution.workflow_publication"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request = root / "execution_request.json"
+            request.write_text(json.dumps({
+                "package": {"software": []},
+                "prepared": {"owner_kind": "managed_action"},
+            }), encoding="utf-8")
+            config = root / "run_config.json"
+            config.write_text(json.dumps({"inputs": {"execution_request": str(request)}}), encoding="utf-8")
+            (root / "retention_actions.json").write_text('{"removed":[]}', encoding="utf-8")
+            for name in ("summary.json", "run_manifest.json"):
+                (root / name).write_text('{"status":"checkpoint"}', encoding="utf-8")
+            completion = root / "completion.json"
+            declaration = {
+                "run_config": {"path": str(config)},
+                "status": "failed",
+                "summary": {"status": "failed", "reason": "original"},
+                "output_paths": [],
+                "required_output_paths": [],
+                "manifest_extra_fields": {},
+            }
+            completion.write_text(json.dumps(declaration), encoding="utf-8")
+            manifest = {
+                "run_id": "stage-1", "status": "failed", "outputs": [],
+                "recorded_at_utc": "t", "host": "h", "python": "p",
+            }
+            session = root / "session.json"
+            with patch("msplatform.execution.stage_publication.build_run_manifest", return_value=manifest):
+                published = publish_stage_terminal(completion, session, None, retention_api=lambda: None)
+                self.assertEqual(published, manifest)
+                self.assertEqual(publish_stage_terminal(completion, session, None, retention_api=lambda: None),
+                                 manifest)
+                declaration["summary"]["reason"] = "changed"
+                completion.write_text(json.dumps(declaration), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    publish_stage_terminal(completion, session, None, retention_api=lambda: None)
+                self.assertEqual(json.loads((root / "summary.json").read_text(encoding="utf-8"))["reason"], "original")
+
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 required")
     def test_same_producer_publication_checks_metadata_without_second_payload_reader(self):
         from functools import partial
@@ -35,7 +79,7 @@ class ManifestOutputListTests(unittest.TestCase):
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.owner import run_managed_stage
         from msplatform.execution.resources import resource_path
-        from msplatform.execution.workflow_publication import publish_workflow_terminal
+        from msplatform.execution.stage_publication import publish_stage_terminal
         from msplatform.io.manifest_records import file_record
         from msplatform.storage import ArtifactStore
 
@@ -65,7 +109,7 @@ class ManifestOutputListTests(unittest.TestCase):
                 calls["verifier"] += 1
                 raise AssertionError("SECOND_PAYLOAD_READER")
 
-            with patch("msplatform.execution.workflow_publication.build_run_manifest",
+            with patch("msplatform.execution.stage_publication.build_run_manifest",
                        side_effect=counted_writer), \
                     patch.object(_canonical_manifest_verification, "verify_run_manifest",
                                  side_effect=unexpected_verifier):
@@ -96,7 +140,7 @@ class ManifestOutputListTests(unittest.TestCase):
                         target.write_text(json.dumps(changed, indent=2) + "\n", encoding="utf-8")
                         caught = None
                         try:
-                            replayed = publish_workflow_terminal(completion, session, None,
+                            replayed = publish_stage_terminal(completion, session, None,
                                                                  retention_api=_manifest_retention_api)
                         except ValueError as error:
                             caught = str(error)
