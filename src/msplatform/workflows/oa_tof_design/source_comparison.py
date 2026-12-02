@@ -353,8 +353,8 @@ def _source_files(config_path: Path, analysis_path: Path) -> dict[str, Path]:
     from msplatform.components.orthogonal_accelerator import three_zone_ideal_theory as accelerator_theory
     from msplatform.components.single_reflection_oa_tof import ideal_source_comparison
     from msplatform.components.single_reflection_oa_tof import three_zone_ideal_theory
-    from msplatform.components.single_reflection_oa_tof import oatof_oaaccelerator_coupling
-    from msplatform.components.single_reflection_oa_tof import reflectron_dual_stage_solver
+    from msplatform.assembly.models.oa_tof import accelerator_reflectron as oatof_oaaccelerator_coupling
+    from msplatform.components.single_reflection_tof import reflectron_theory as reflectron_dual_stage_solver
     from . import numerical_case, source_experiment, figures
     modules = {"entrypoint": sys.modules[__name__], "numerical_case": numerical_case,
         "particle_physics": particle_physics,
@@ -502,12 +502,14 @@ def _freeze_worker_package(session: Any, frozen: dict[str, dict], *, seed: int,
                            max_workers: int | None) -> tuple[Path, list[dict]]:
     """Use the existing provider enumerator, copier and isolated module executor."""
     from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
-    from msplatform.components.registry import provider_descriptor
     provider = _source_package_root()
-    # The selected provider declares its component source closure. The existing
-    # enumerator still owns path validation, parent initializers and resources.
-    component_roots = [name.replace('.', '/') for name in
-                       provider_descriptor('single_reflection_oa_tof').source_closure]
+    # Freeze the actual independent component and joint-model dependencies.
+    # The retained namespace contains scientific kernels, not a component provider.
+    # Assembly is included because its package initializer imports the public API.
+    component_roots = ["msplatform/components/orthogonal_accelerator",
+                       "msplatform/components/single_reflection_tof",
+                       "msplatform/components/single_reflection_oa_tof",
+                       "msplatform/components/rf_multipole", "msplatform/assembly"]
     selected = enumerate_python_sources(provider.parent, package_roots=[
         "msplatform/analysis", "msplatform/contracts", "msplatform/execution", "msplatform/io",
         *component_roots, "msplatform/workflows/oa_tof_design",

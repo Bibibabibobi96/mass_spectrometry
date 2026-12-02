@@ -138,6 +138,17 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return f"applications import exceeds named SIMION model preparation: {target}"
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
+            if source_module == "msplatform.assembly.models.oa_tof.accelerator_reflectron" and target in {
+                    "msplatform.components.orthogonal_accelerator.accelerator_time_focus",
+                    "msplatform.components.orthogonal_accelerator.accelerator_time_focus.AcceleratorState",
+                    "msplatform.components.orthogonal_accelerator.accelerator_time_focus.PhysicsContractError",
+                    "msplatform.components.orthogonal_accelerator.accelerator_time_focus.accelerator_state",
+                    "msplatform.components.orthogonal_accelerator.accelerator_time_focus.normalized_time_to_plane_mm_sqrt_v",
+                    "msplatform.components.single_reflection_tof.reflectron_theory",
+                    "msplatform.components.single_reflection_tof.reflectron_theory.normalized_derivatives",
+                    "msplatform.components.single_reflection_tof.reflectron_theory.normalized_flight_time_mm_sqrt_v",
+                    "msplatform.components.single_reflection_tof.reflectron_theory.normalized_third_derivative"}:
+                return None
             return f"assembly imports provider-specific physics instead of neutral component data: {target}"
         if source_module == "msplatform.storage.store" and target in {
                 "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock",

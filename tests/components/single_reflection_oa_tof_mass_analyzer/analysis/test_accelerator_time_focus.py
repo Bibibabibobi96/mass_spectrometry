@@ -37,7 +37,7 @@ class AcceleratorTimeFocusTest(unittest.TestCase):
         self.assertAlmostEqual(result["canonical_focus_and_detector_z_mm"], 0.0)
 
     def test_coupled_analyzer_uses_one_provider_implementation(self) -> None:
-        from msplatform.components.single_reflection_oa_tof import oatof_oaaccelerator_coupling as consumer
+        from msplatform.assembly.models.oa_tof import accelerator_reflectron as consumer
         from msplatform.components.orthogonal_accelerator import accelerator_time_focus as provider
 
         self.assertIs(consumer.accelerator_state, provider.accelerator_state)

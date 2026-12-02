@@ -8,6 +8,10 @@
 成员身份生成。能力查询会校验形状、实体选择和名称碰撞，且不会启动 CAD 引擎。
 导出与冷读的实测范围见[当前迁移记录](development/architecture-migration.md#当前批次-d-检查点)。
 
+联合 OA–反射器理想匹配归 `assembly.models.oa_tof.accelerator_reflectron`，消费独立 OA
+的时间量与下游 TOF 的反射器理论。二区可直接使用 `AcceleratorState`，三区提供独立求出的导数；
+这是轴向理想模型。
+
 按任务进入：[装配与公共机制](INTEGRATION.md#装配与公共机制)、
 [单反射整机](INTEGRATION.md#单反射整机)、[共同场／有限脉冲](INTEGRATION.md#共同场与有限脉冲)、
 [门禁与剩余动作](INTEGRATION.md#依赖冻结与门禁)。组件自身资格继续归各项目PROJECT。

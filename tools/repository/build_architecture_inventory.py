@@ -312,8 +312,12 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "remove state_relaunch from public trace planning in D1; preserve continuous and legal partitioned tracing",
             "exception": "historical records remain readable without starting a new relaunch",
         },
-        "src/msplatform/components/single_reflection_oa_tof/reflectron_dual_stage_solver.py": {
-            "disposition": "replace legacy atomic-mass selection with AMU_KG in D1; requalify affected numerical identities",
+        "src/msplatform/components/single_reflection_tof/reflectron_theory.py": {
+            "disposition": "independent downstream ideal reflectron theory using public AMU_KG",
+        },
+        "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py": {
+            "disposition": "joint ideal timing model consuming independent OA and TOF science",
+            "relation": "scientific_coupling",
         },
         "src/msplatform/workflows/oa_tof_design/validate_longitudinal_prediction.py": {
             "disposition": "replace legacy atomic-mass selection with AMU_KG in D1; retain prediction semantics",

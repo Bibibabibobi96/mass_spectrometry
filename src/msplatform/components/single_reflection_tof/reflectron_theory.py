@@ -175,7 +175,7 @@ def solve_reflectron_fields(
 
     The solution enforces first- and second-order energy focusing for the reflectron
     segment beginning at the accelerator first-order focus plane.  For global oa-TOF
-    second-order focusing, use ``oatof_oaaccelerator_coupling.py`` because the
+    second-order focusing, use ``assembly.models.oa_tof.accelerator_reflectron`` because the
     accelerator contributes its own second derivative.
     """
 

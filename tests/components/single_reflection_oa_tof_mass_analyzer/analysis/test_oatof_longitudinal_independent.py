@@ -15,8 +15,8 @@ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import 
     accelerator_state,
     normalized_time_to_plane_mm_sqrt_v,
 )
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import solve_coupled_reflectron_fields
-from msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import solve_coupled_reflectron_fields
+from msplatform.components.single_reflection_tof.reflectron_theory import (
     normalized_flight_time_mm_sqrt_v,
     solve_reflectron_fields,
 )

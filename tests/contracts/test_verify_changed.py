@@ -489,13 +489,12 @@ foreach($case in $cases){{
         self.assertEqual(len({row["name"] for row in repository["stages"]}), len(repository["stages"]))
 
     def test_sfi_owner_plan_retains_preflight_and_unique_test_shards(self):
-        prefix = 'src/msplatform/components/single_reflection_oa_tof'
         stage = 'single_reflection_oa_tof_mass_analyzer_static'
         expected = {'.'.join(path.relative_to(REPO_ROOT).with_suffix('').parts)
                     for path in (REPO_ROOT / 'tests/components/single_reflection_oa_tof_mass_analyzer').rglob('test_*.py')}
         for arguments in (
             ('-Scope', 'Owner', '-Owner', 'single_reflection_oa_tof_mass_analyzer'),
-            ('-ChangedPath', prefix + '/reflectron_dual_stage_solver.py'),
+            ('-ChangedPath', 'src/msplatform/components/single_reflection_tof/reflectron_theory.py'),
         ):
             with self.subTest(arguments=arguments):
                 request, _ = self.plan(*arguments)

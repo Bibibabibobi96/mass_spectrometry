@@ -83,6 +83,8 @@ SolidWorks 的 COM、原生保存、模型查看进程与 MATLAB/PowerShell 资�
 
 paired static-field 当前只编译已验证的局部 OA GEM，使用原开口栅格化、理想网格和电极映射，移除整机旧编译调用及无关 PA 描述。canonical split compiler 共用纯 GEM 域操作。原局部 GEM 4248B 与冻结 SHA `6a7aaf100dacf3008458824d3afc9955b73063bdd419bbb8de9bab961963d920` 完全相同，COMSOL 边值问题整个文档相等。旧 plan3/5 父输入仍经精确来源验证。paired 预检 21 项（16.430 s）和 split/Store 惰性整合 7 项（218.560 s）通过。该证据未启动商业求解器；paired 作者接口仍引用历史父输入，不能推及全部新分体作者。
 
+联合 OA–反射器理想匹配归 `assembly/models/oa_tof/accelerator_reflectron.py`，独立反射器归 `components/single_reflection_tof/reflectron_theory.py`。旧两模块无转发。二区 `AcceleratorState` 与三区显式导数各有合同；冻结 worker 切换到真实数学依赖，活动 funnel 权威按同工具刷新身份，历史 witness 不改。曾只导入模块的预检命令现运行真实数学。76 项定向通过；实际合同生成 101 个样本。零商业调用。仍有其他联合科学消费者在原项目包，继续按实际依赖迁移。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

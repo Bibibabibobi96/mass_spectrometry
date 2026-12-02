@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 from scipy.special import ndtri
 
 from msplatform.analysis.peak_metrics import AnalysisSettings, compute_peak_metrics
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
     CoupledReflectronSolution,
     solve_coupled_reflectron_from_accelerator_derivatives,
 )

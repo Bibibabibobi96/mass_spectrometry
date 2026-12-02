@@ -1,11 +1,17 @@
-"""Coupled ideal accelerator/reflectron mathematics."""
+"""Joint ideal OA/dual-stage-reflectron matching from independent component inputs.
+
+The AcceleratorState convenience path is the independent two-zone OA model.
+The derivative boundary accepts externally derived two/three-zone timing data;
+it does not infer a third acceleration zone from a two-zone state. The model
+matches ideal axial timing only, without fringe fields or native qualification.
+"""
 from __future__ import annotations
 import math
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Sequence
 from msplatform.contracts.particle_physics import AMU_KG as ATOMIC_MASS_CONSTANT_KG, ELEMENTARY_CHARGE_C
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import AcceleratorState, PhysicsContractError, accelerator_state, normalized_time_to_plane_mm_sqrt_v
-from msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver import normalized_derivatives as reflectron_normalized_derivatives, normalized_flight_time_mm_sqrt_v as reflectron_normalized_time, normalized_third_derivative as reflectron_normalized_third_derivative
+from msplatform.components.single_reflection_tof.reflectron_theory import normalized_derivatives as reflectron_normalized_derivatives, normalized_flight_time_mm_sqrt_v as reflectron_normalized_time, normalized_third_derivative as reflectron_normalized_third_derivative
 
 
 @dataclass(frozen=True)
@@ -53,12 +59,19 @@ def _as_int(value: Any, name: str, *, minimum: int) -> int:
     return int(numeric)
 
 
+def _require_two_zone_accelerator(accelerator: AcceleratorState) -> None:
+    if not isinstance(accelerator, AcceleratorState):
+        raise PhysicsContractError(
+            "AcceleratorState requires the two-zone OA model; use explicit timing derivatives for three-zone OA")
+
+
 def accelerator_normalized_time_to_focus(
     energy_per_charge_v: float,
     accelerator: AcceleratorState,
 ) -> float:
     """Return accelerator release-to-focus time with m/q factored out."""
 
+    _require_two_zone_accelerator(accelerator)
     return normalized_time_to_plane_mm_sqrt_v(
         energy_per_charge_v,
         accelerator.intermediate_relative_v,
@@ -74,6 +87,7 @@ def accelerator_normalized_derivatives_at_focus(
 ) -> tuple[float, float, float]:
     """Return first through third derivatives of accelerator time to its focus."""
 
+    _require_two_zone_accelerator(accelerator)
     w = _finite_float(
         nominal_energy_per_charge_v, "nominal_energy_per_charge_v"
     )
@@ -443,6 +457,7 @@ def solve_coupled_reflectron_fields(
     require_accelerator_focus: bool = True,
 ) -> CoupledReflectronSolution:
     """Solve global first- and second-order conditions for the coupled 1D system."""
+    _require_two_zone_accelerator(accelerator)
     w0 = accelerator.nominal_energy_per_charge_v
     w_min = w0 if energy_min_v is None else _finite_float(energy_min_v, "energy_min_v")
     w_max = w0 if energy_max_v is None else _finite_float(energy_max_v, "energy_max_v")
@@ -487,6 +502,7 @@ def source_position_samples(
 ) -> list[dict[str, float | int]]:
     """Sample the source-position family and return release-to-detector times."""
 
+    _require_two_zone_accelerator(accelerator)
     mu = _finite_float(mass_to_charge_th, "mass_to_charge_th")
     _positive(mu, "mass_to_charge_th")
     width = _finite_float(source_full_width_mm, "source_full_width_mm")
@@ -561,6 +577,8 @@ def derive(
 
     design = contract["design"]
     acc = design["oa_accelerator"]
+    if acc.get("variant_id", "two_zone") != "two_zone":
+        raise PhysicsContractError("contract derivation supports two-zone OA only; use explicit timing derivatives for three-zone OA")
     acc_geometry = acc["local_geometry_mm"]
     acc_voltage = acc["electrodes_V"]
     gap1 = float(_first(acc_geometry, "gap1", "d1"))

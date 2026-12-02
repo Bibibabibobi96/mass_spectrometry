@@ -22,7 +22,7 @@ from msplatform.components.single_reflection_oa_tof.design_compilation import (
     derive_accelerator_outer_envelope_min_z,
     derive_shield_bounds,
 )
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
     solve_coupled_reflectron_from_accelerator_derivatives,
 )
 

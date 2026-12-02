@@ -27,7 +27,7 @@ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import 
     PhysicsContractError,
     accelerator_state,
 )
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
     CoupledReflectronSolution,
     coupled_flight_time_s,
     solve_coupled_reflectron_fields,

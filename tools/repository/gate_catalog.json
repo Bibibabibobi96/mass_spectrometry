@@ -5150,6 +5150,10 @@
           "reason": "installed_tof_provider_changed"
         },
         {
+          "regex": "^src/msplatform/(?:assembly/models/oa_tof/|components/single_reflection_tof/reflectron_theory\\.py$)",
+          "reason": "joint_oa_tof_science_changed"
+        },
+        {
           "prefix": "src/msplatform/workflows/oa_tof_design/",
           "reason": "installed_tof_design_workflow_changed"
         },

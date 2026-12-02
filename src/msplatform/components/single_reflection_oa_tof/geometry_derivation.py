@@ -5,7 +5,7 @@ import math
 from typing import Any, Mapping
 
 from msplatform.components.orthogonal_accelerator.accelerator_time_focus import accelerator_state
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import solve_coupled_reflectron_fields
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import solve_coupled_reflectron_fields
 
 
 def verify_geometry_derivation(contract: Mapping[str, Any]) -> dict[str, float | int | str]:

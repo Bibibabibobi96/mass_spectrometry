@@ -2308,16 +2308,19 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             "# Inert geometry prerequisite for owner transport only.\n", encoding="utf-8")
         for source in ("src/msplatform/workflows/oa_tof_design/resolve_geometry.py",
                        "src/msplatform/workflows/oa_tof_design/sync_geometry_contract.py",
-                       "src/msplatform/components/single_reflection_oa_tof/reflectron_dual_stage_solver.py",
-                       "src/msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py",
+                       "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
+                       "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
                        "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py"):
             path = root / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# Inert theory prerequisite for owner transport only.\n", encoding="utf-8")
         for package in ("src/msplatform", "src/msplatform/workflows", "src/msplatform/workflows/oa_tof_design",
                         "src/msplatform/components", "src/msplatform/components/single_reflection_oa_tof",
-                        "src/msplatform/components/orthogonal_accelerator"):
-            (root / package / "__init__.py").write_text("", encoding="utf-8")
+                        "src/msplatform/components/single_reflection_tof", "src/msplatform/components/orthogonal_accelerator",
+                        "src/msplatform/assembly", "src/msplatform/assembly/models", "src/msplatform/assembly/models/oa_tof"):
+            directory = root / package
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "__init__.py").write_text("", encoding="utf-8")
         catalog = json.loads((REPO_ROOT / "tools/repository/gate_catalog.json").read_text(encoding="utf-8"))
         route = next(x for x in catalog["routes"] if x["stage"] == "single_reflection_oa_tof_mass_analyzer_static")
         peer = next(x for x in catalog["routes"] if x["stage"] == "machine_contracts")

@@ -10,13 +10,13 @@ from msplatform.components.orthogonal_accelerator.accelerator_time_focus import 
     accelerator_state,
     linear_phase_space_timing_coefficients,
 )
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
     coupled_normalized_flight_time_mm_sqrt_v,
     derive as derive_coupled,
     solve_coupled_reflectron_from_accelerator_derivatives,
     source_position_samples,
 )
-from msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver import (
+from msplatform.components.single_reflection_tof.reflectron_theory import (
     normalized_derivatives,
     normalized_flight_time_mm_sqrt_v,
     solve_reflectron_fields,
@@ -66,6 +66,41 @@ def _github_math_blocks(lines: list[str], name: str) -> list[str]:
 
 
 class OatofLongitudinalTheoryTest(unittest.TestCase):
+    def test_independent_three_zone_state_uses_explicit_derivative_boundary(self):
+        from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
+            solve_coupled_reflectron_fields, PhysicsContractError)
+        from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
+            AffineSource, OuterGeometry, derive_three_zone_state)
+        from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+            InnerSolution, ReflectronGeometry, compute_time_derivatives)
+        source = AffineSource.from_velocity(mass_to_charge_th=100., center_extraction_position_mm=1.498375640839315,
+            center_velocity_m_per_s=-2.9323518410018137, velocity_slope_m_per_s_per_mm=228.80604377795845)
+        state = derive_three_zone_state(source, OuterGeometry(3.25, 17., .3, 250., 2000.), -1.0391326394637137)
+        mirror = ReflectronGeometry(120., 96.1563, 600., 600.)
+        derivatives = compute_time_derivatives(source, state, mirror,
+            InnerSolution(1701.7426470142593, 9.880402594946794, -1.0391326394637137))
+        with self.assertRaisesRegex(PhysicsContractError, "two-zone OA model"):
+            solve_coupled_reflectron_fields(state, 120., 600., 600.)
+        solution = solve_coupled_reflectron_from_accelerator_derivatives(
+            state.center_energy_per_charge_v, 120., 600., 600.,
+            *derivatives.accelerator_components[:2],
+            accelerator_third_derivative=derivatives.accelerator_components[2])
+        self.assertEqual(solution.nominal_energy_per_charge_v, state.center_energy_per_charge_v)
+        self.assertLess(abs(solution.total_first_derivative_residual), 1e-14)
+        self.assertLess(abs(solution.total_second_derivative_residual), 1e-14)
+
+    def test_old_component_modules_absent_and_three_zone_author_not_reinterpreted_as_two_zone(self):
+        import importlib.util
+        import copy
+        for name in ("oatof_oaaccelerator_coupling", "reflectron_dual_stage_solver"):
+            self.assertIsNone(importlib.util.find_spec("msplatform.components.single_reflection_oa_tof." + name))
+        contract = json.loads((PROJECT_DIR / "config/candidates/oatof_longitudinal_coupled_reference.json").read_text(encoding="utf-8"))
+        changed = copy.deepcopy(contract)
+        changed["design"]["oa_accelerator"]["variant_id"] = "three_zone"
+        with self.assertRaisesRegex(ValueError, "two-zone OA only"):
+            derive_coupled(changed)
+        self.assertNotIn("variant_id", contract["design"]["oa_accelerator"])
+
     def test_linear_phase_space_derivatives_recalculate_reflectron(self) -> None:
         accelerator = accelerator_state(
             2247.5764701146,
@@ -246,7 +281,7 @@ class OatofLongitudinalTheoryTest(unittest.TestCase):
         )
         result, _ = derive_coupled(contract)
         coupled_dict = result["coupled_reflectron"]
-        from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import CoupledReflectronSolution
+        from msplatform.assembly.models.oa_tof.accelerator_reflectron import CoupledReflectronSolution
 
         coupled = CoupledReflectronSolution(
             **{

@@ -397,7 +397,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
                 provider = root / "provider/msplatform"
                 provider.mkdir(parents=True)
                 (provider / "__init__.py").write_text("", encoding="utf-8")
-                for relative in ("analysis", "contracts", "execution", "io", "components/orthogonal_accelerator",
+                for relative in ("analysis", "contracts", "execution", "io", "assembly", "components/orthogonal_accelerator",
                                  "components/single_reflection_oa_tof", "components/single_reflection_tof",
                                  "components/rf_multipole", "workflows/oa_tof_design"):
                     package = provider / relative
@@ -476,6 +476,9 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertIn(module, selected)
             self.assertIn(resource, selected)
             self.assertIn("msplatform/components/rf_multipole/grounded_shield.py", selected)
+            self.assertIn("msplatform/assembly/models/oa_tof/accelerator_reflectron.py", selected)
+            self.assertIn("msplatform/components/single_reflection_tof/reflectron_theory.py", selected)
+            self.assertNotIn("msplatform/components/single_reflection_oa_tof/oatof_oaaccelerator_coupling.py", selected)
             self.assertNotIn("msplatform/backends/simion/ip_geometry.py", selected)
             executor = Path(selected[resource]["path"])
             driver = root / "probe.ps1"

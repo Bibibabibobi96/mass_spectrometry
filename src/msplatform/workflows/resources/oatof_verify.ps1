@@ -71,14 +71,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Resolved-geometry gate failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Generated-input freshness gate failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus --self-test
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory self-test failed.' }
-& $python -m msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver --self-test
-if ($LASTEXITCODE -ne 0) { throw 'Reflectron theory self-test failed.' }
-& $python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling --self-test
-if ($LASTEXITCODE -ne 0) { throw 'Coupled longitudinal theory self-test failed.' }
+& $python -m unittest `
+  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_current_baseline_reproduces_uncoupled_reflectron `
+  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_reflectron_derivatives_match_independent_finite_difference `
+  tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_oatof_longitudinal_theory.OatofLongitudinalTheoryTest.test_coupled_time_retains_accelerator_time
+if ($LASTEXITCODE -ne 0) { throw 'Independent reflectron and joint longitudinal theory tests failed.' }
 & $python -m msplatform.components.orthogonal_accelerator.accelerator_time_focus `
   (Join-Path $projectRoot 'config\candidates\accelerator_grid_aligned_strict_focus.json') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Accelerator theory contract gate failed.' }
-& $python -m msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling `
+& $python -c "import json,sys;from msplatform.assembly.models.oa_tof.accelerator_reflectron import derive;result,rows=derive(json.load(open(sys.argv[1],encoding='utf-8')));print('COUPLED_LONGITUDINAL_CONTRACT=COMPUTED QUALIFICATION=DIAGNOSTIC_ONLY SAMPLES='+str(len(rows)))" `
   (Join-Path $projectRoot 'config\candidates\oatof_longitudinal_coupled_reference.json') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Coupled longitudinal theory contract gate failed.' }
 & (Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_geometry_contract.ps1') -SkipRuntime -SimionExe $SimionExe -PythonExe $python

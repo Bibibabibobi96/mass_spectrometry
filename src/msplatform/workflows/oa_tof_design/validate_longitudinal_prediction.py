@@ -26,11 +26,11 @@ from msplatform.contracts.particle_physics import (
     AMU_KG as ATOMIC_MASS_CONSTANT_KG,
     ELEMENTARY_CHARGE_C,
 )
-from msplatform.components.single_reflection_oa_tof.oatof_oaaccelerator_coupling import (
+from msplatform.assembly.models.oa_tof.accelerator_reflectron import (
     accelerator_normalized_time_to_focus,
     coupled_flight_time_s,
 )
-from msplatform.components.single_reflection_oa_tof.reflectron_dual_stage_solver import (
+from msplatform.components.single_reflection_tof.reflectron_theory import (
     normalized_flight_time_mm_sqrt_v,
 )
 

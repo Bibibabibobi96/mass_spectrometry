@@ -7,7 +7,7 @@
     "docs/theory/dual_stage_reflectron.md",
     "docs/theory/oatof_oaaccelerator_coupling.md"
   ],
-  "reference_implementation": "analysis/oatof_oaaccelerator_coupling.py",
+  "reference_implementation": "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
   "design": {
     "oa_accelerator": {
       "local_geometry_mm": {
