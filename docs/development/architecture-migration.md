@@ -195,6 +195,10 @@ OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 ra
 
 OA N100 传输的专用 `run_n100_transport.ps1` 已删除。当前接线直接调用同一个受保护 `run_candidate_flight.ps1`，保持 N100/Q8 参数、工作目录别名、运行清单与受管完成回执；冻结子进程用 `calculate(SimionDetectorAnalysisRequest(...))` 执行原探测器统计。技术解码唯一归 `adapters.simion.detector_census`，实现 4721 B 逐字保持；独立分析与 radial、历史场诊断同步切换。原输出 CSV 与数值字典实测相等，新 JSON 的序列化空白可不同。已封存回执不改写。
 
+配对静电由 `calculate(PairedStaticFieldRequest(...), ...)` 和 `msplatform paired-static-field` 提交同一个边值问题与显式 COMSOL 来源。保留 fresh、已保存解、已完成采样和受保护的 failed prepared 四种原能力。现行请求只改变明确选择的来源，失配直接拒绝。旧公开 `run_paired_static_comparison` 实际移除，原 action/Store 及终态恢复继续位于既有 owner，新增执行所用 caller 源码冻结。
+
+定向准入/真 action 5 项（7.116 s）、原来源保护及终态恢复 8 项（15.498 s）通过。受管已完成采样复用用例通过（47.911 s）：只启动 SIMION 惰性操作和分析，归档直接 caller 源码，来源 asset 保护保持。离仓目录发出的现行 CLI 的三项拒绝通过，非法请求未创建 Store；此为源码环境。发行探针共享导入及隔离暂存树依赖扫描（15.428 s）通过，最终双发行及真实商业计算未在此单元执行。
+
 两轮共 36 个唯一软件方法通过，含原生 action 在不可信运行包时拒绝、真实冻结分析及缺／重／混合／篡改来源拒绝、径向复用。主 Agent 的三来源 PlanOnly 与发行探针共享导入两项通过（9.878 s）。隔离 AST 首轮识别前一配对单元对 MR 明示 P/S 分组常量的两条实际边，约束到该具名科学 owner 后原方法通过（8.138 s）。发行探针使用旧记录逐字验证原 CSV，同时检查现行公开请求与旧脚本/模块缺席。商业 Fly、最终成套安装未验；完整 OA 总控及原 saved-MPH 到 SolidWorks 原生交付仍在迁移范围。
 
 定向命令 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_reference_workflow tests.contracts.test_reference_species tests.contracts.test_public_recipe_entry` 14 项通过（12.214 s），含可独立求解的轨道、作者字节、直接输入冻结后改外部对象、缓存重用和三类粒子。OA Candidate 设计与接受度两测试模块 28 项通过（4.254 s）；原定向接受度 10 项通过，含冻结源篡改及惰性整合发布（其中两项 89.283 s），部分方法与 28 项重复。普通双发行、真实 native 和全部 D3 工作未完成。
@@ -266,6 +270,37 @@ RF case 政策随后归组件 `transport_metrics`，CSV 解码归 `results.rf_tr
 README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开发标准明确 `research/`、预设、`compute/`、领域方法、独立产物依赖和科学耦合之间的职责。操作指南分开描述 Run/stage 记录与现有 Store 的实际目录，并使用 CAD 结果引用读取，不再使用旧研究目录作为输出位置。AGENTS 只同步开发标准的导航锚点。迁移执行及未闭合边界仍以本页为唯一进度。
 
 `pwsh -NoLogo -NoProfile -File tools/repository/verify_documentation.ps1 -StructureOnly` 首次检出 16 个旧路径或锚点。更新当前 SIMION 文档、组件入口和规范导航后通过，当前链接文件 323、错误 0。历史源记录保持原字节；结构验证不授予安装、物理或商业工具资格。
+
+### D 逐项核对（集成中）
+
+下表区分已取得的证据和仍需完成的验收。最终 D6 运行以一个固定代码提交绑定，不合并不同提交的通过记录。
+
+| 编号 | 取得的证据 | 尚需对账 |
+|---|---|---|
+| DA01 | C0 真实点位原件、两份 manifest、逐分量实算及深路径原 observer 回执重读。C-F02、03、04、07、08 已有定向实修证据。 | C-F01 的完整 OA 旧主干、C-F05 当前文档与 C-F06 IP vendor wire/规范产品边界。原 C FAIL、SKIP 按原范围留存。 |
+| DA02 | 公共 AMU/e 跨语言来源、N₂ 身份裁决、OA 数值重算、现行三物种解析/冷读及源合同。 | 以最终发行和适用 native 配置确认。 |
+| DA03 | 在真实 Component 预检及 STEP 准入调用上验证支持与拒绝。 | 各已存在求解域仍按实现分别列出环境、能力和验证范围，未知模式不授资格。 |
+| DA04 | OA 二区实际公共 `PiecewiseUniformField` 和 DOP853 与独立运动学结果对账。 | 最终发行复验；任意几何、RF 理想推广和商业精度仍未验证。 |
+| DA05 | 分体 RF/OA/TOF 的几何、几何求场投影、追踪准入、真实 detector STEP；联合理论及 MR 适用性已归具名科学 owner。 | 完整同版装配的 native 场与追踪、分体 scalar-world 未支持范围。 |
+| DA06 | COMSOL/SIMION/CAD 资源和多条真执行路径归技术适配器，旧 `exporters` 根删除，公开探测器角色 v2 独立于历史 v1。 | `backends` 中真正混合的 SIMION 编译/执行和 COMSOL `static_field_binding` 尚在；其余自有 `backend` 字段按字段语义迁移。 |
+| DA07 | 公共 `calculate` 可真实提交参考/原生追踪、解析场、CAD、OA 设计与探测器、双锥气场、Wehnelt 等，两项普通作者研究共用参考内核。 | 仍活动的专用请求/父容器逐链退出，已有能力继续验证。 |
+| DA08 | 联合 OA/反射器模型、MR 科学策略、静态场适用性、数据解码/分析及现行 AST 具名边已有证据。 | 所有剩余混合 owner 的实际依赖及调用审计，尤其 OA aggregate、RF–IP 与静态场 lineage。 |
+| DA09 | 旧 composite 生产、独立 Candidate 编译/输入/分析/传输脚本、其它列明写手与别名已实际删除。 | OA 总控及剩余原生专用生产仍活动，不能以当前软件通过认定整条退役。 |
+| DA10 | 通用重释 writer、公开旧参数、IP 注入和 MR 旧匹配退出，当前作者拒绝旧边；合法分批/历史冷读保留。 | 最终安装负例和同版连续 native 抽查。 |
+| DA11 | `particle_release`、公共追踪动词、MATLAB RF 自有字段及探测器归档角色已有定向证据。 | 剩余活动名称以具体域角色为单位核对，真实第三方 ABI 与封存字节保留。 |
+| DA12 | 公共粒子产品冷读、规范谱及配对观察单份 Parquet、IP 生命周期规范表和诊断消费。 | 完整 native wire、结果源和局部工程观测的格式逐项账；未移除仍参与恢复的真实文件。 |
+| DA13 | 共享峰宽/校准，谱、RF 输运、配对统计、粒子解码与图拆分已有实际调用及对照。 | 剩余具体研究分析 owner、产物选择及缺失观测范围。 |
+| DA14 | 单 Store，真实 worker 保护与回收、缺件局部重建，合法剩余预算和失败保留已有软件证据。 | 最终集成范围验证。 |
+| DA15 | Kimi 原显式失败保留，选测定向复验；移除 13 个重复义务及两个重复阶段，无关键路径加速结论。 | 同版必要 Repository 的实际调用、唯一检查、重复、skip、wall 与范围。 |
+| DA16 | 两类发行所需正反向探针已持续补接，嵌入片段、真实源行为与隔离导入已有小验收。 | 普通 wheel 与 sdist 重建 wheel 的同代码离仓真执行尚未完成。 |
+| DA17 | 本机实际 SIMION、MATLAB、COMSOL 可定位；已有真实单实体 STEP、plain Lua、MATLAB 软件以及真实惰性子进程证据。 | 同版真实小 N Fly、CAD 冷读及适用商用环境边界。历史和 stub 不能授新资格。 |
+| DA18 | 当前开发标准与 README、Store 布局和操作指南已更新，并通过导航结构检查。 | 活动能力、命令、数据说明随最后消费者和最终文档复验。 |
+| DA19 | 上述主题逐项记录入口、删除、所有权和保留消费者。 | 最终完整四列表须与安装证据、剩余实际旧路径一一对应。 |
+| DA20 | 主题提交逐步普通推送，保护 Kimi 原目录与证据。 | 最终 CLOC 全口径、代码和文档提交及实际远端校验。完整 M06–M08 留待后续。 |
+| DA21 | 产品积/zip/显式对、固定/冻结参数；MR Jacobian/回退、气场前解及现有批 replay 有各自定向。 | 其余仍活研究的真实适用范围、停止和结果选择证据。 |
+| DA22 | 参考场的既有 P 与生成规格可走同一计算，另有多类直接能力及已存模型/样本接线。 | 按最终代码重验代表性交叉衔接，未验证的原生组合单列。 |
+| DA23 | 既有 claim/Store 保留，已有 P、失败恢复、实际完整批复用和缺件重建定向证明；重分析可在已回收原生资产后进行。 | 绑定最终候选并明确缓存失效与技术失败范围。 |
+| DA24 | 已移除多条默认 CSV 镜像并保留唯一科学产品引用，原记录维持。 | 其余 active writer、外部 wire、历史原尺寸资产与 active 恢复用途的逐项保留账。 |
 
 ## 当前批次 C 检查点
 

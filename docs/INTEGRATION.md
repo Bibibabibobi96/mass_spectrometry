@@ -3100,12 +3100,17 @@ population/frame/clock readers remain read-only.
 
 ## 当前 paired 静态场／脉冲 Store 入口
 
-`msplatform.workflows.paired_accelerator_static_field.store_workflow.run_paired_static_comparison`
-接收显式 context、artifact_store、request_path、run_id 和 committed_new_bytes；可选
-`saved_model_manifest`、`saved_samples_manifest` 或 `prepared_model_manifest` 分别绑定已保存解、
-同边值问题同采样点的已完成样本、或有可信 writer/host 停止证据的 Store failed prepared 模型。
+`msplatform.compute.paired_static_field.PairedStaticFieldRequest` 显式选择同一个边值问题文件和 COMSOL 来源。
+`fresh` 新求解。`saved_model` 原位采样已保存解。`saved_samples` 使用同边值问题、同采样点的已完成样本。
+`failed_prepared` 要求有可信 writer/host 停止证据的 Store failed prepared 模型。后三种均须提供 `source_manifest`，
+准入拒绝时停止提交。`calculate` 另接收 context、artifact_store、run_id 和 committed_new_bytes。
+
+```powershell
+msplatform paired-static-field common-bvp.json --comsol-source saved_samples --source-manifest published/run_manifest.json --execution-environment environment.json --profile paired --workspace ./workspace --artifact-root ./store --run-id 20261202_120000__test__python__paired-static --reserve-bytes 33554432
+```
+
 `recover_paired_static_publication(context, artifact_store=..., stage_asset_id=..., store_run_id=...)`
-只恢复现有终态发布，不重新求解或提升失败状态。
+仅重新发布原终态，并保留原执行状态。
 
 `msplatform.workflows.paired_accelerator_pulse.store_workflow.run_paired_pulse_comparison`
 接收同一组 Store／run 参数；`dry_run=True`仅准备，原生执行要求 `solver_authorized=True`、显式

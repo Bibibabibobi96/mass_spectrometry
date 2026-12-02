@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
-from functools import partial
 import json
 from pathlib import Path
 
@@ -10,16 +9,12 @@ from msplatform.analysis.paired_static_samples import validate_samples
 from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
 from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
-from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples
 from msplatform.backends.simion.paired_static_store import run_paired_static_simion
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage, run_managed_stage
+from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
-from msplatform.execution.stage_policy import read_stage_policy
-from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record, record_path, require_completed_terminal_publication, verify_record
+from msplatform.io.manifest_records import file_record
 
 _MATLAB = ('comsolstartup.m','build_and_export_paired_accelerator_field.m','oatof_build_accelerator_geometry.m',
            'build_sectioned_geometry.m','build_accelerator_grids.m','add_comsol_size_feature.m',
@@ -39,7 +34,8 @@ def _freeze(session, source, name):
     return target, frozen
 
 
-def _action(session, *, request_record, source_records, source_base, limits, saved_model=None, saved_samples=None):
+def _action(session, *, caller_record, request_record, source_records, source_base, limits, saved_model=None, saved_samples=None):
+    _freeze(session,caller_record,'paired_calculation.py')
     request_path,_ = _freeze(session,request_record,'request.json')
     for name, record in source_records.items():
         _freeze(session,record,'sources/'+name+'.json')
@@ -168,62 +164,6 @@ def _action(session, *, request_record, source_records, source_base, limits, sav
         comsol_source=('completed_samples' if saved_samples else 'fresh_solve' if saved_model is None else saved_model['source_stage'])),output_paths=outputs,
         required_output_paths=outputs,retention_preserve_paths=[],manifest_extra_fields={})
 
-
-def run_paired_static_comparison(context, *, artifact_store, request_path: Path, run_id: str,
-                                 committed_new_bytes: int, saved_model_manifest: Path | None = None,
-                                 saved_samples_manifest: Path | None = None,
-                                 prepared_model_manifest: Path | None = None) -> dict:
-    """Run the actual paired static diagnostic on a sealed common BVP request.
-
-    An explicit successful saved model is sampled in place without a new solve.
-    This does not grant numerical equivalence or accept old stopped producer
-    checkpoints. Source and consumed records remain OS guarded.
-    """
-    if sum(value is not None for value in (saved_model_manifest,saved_samples_manifest,prepared_model_manifest))>1:
-        raise ValueError('choose exactly one model or completed sample source')
-    if type(committed_new_bytes) is not int or committed_new_bytes <= 0:
-        raise ValueError('paired static requires a positive Store budget')
-    request_path=Path(request_path).resolve(strict=True)
-    request_record=file_record(request_path,'required_evidence')
-    stage,policy=read_stage_policy(context,'paired_accelerator_static_field')
-    with ExitStack() as guards:
-        guards.enter_context(guarded_file_identity(request_path,expected_bytes=request_record['bytes'],expected_sha256=request_record['sha256']))
-        request=json.loads(request_path.read_text(encoding='utf-8-sig'))
-        verify_record('paired static request',request_record)
-        if set(request.get('source_records',{}))!={'parent_manifest','frontend_geometry','oatof_resolved'}:
-            raise ValueError('paired static request source records differ')
-        sources={}
-        for name,value in request['source_records'].items():
-            path=record_path(value,base_dir=request_path.parent).resolve(strict=True)
-            record=dict(value,path=str(path),exists=True,retention_role='required_evidence')
-            verify_record('paired static '+name,record)
-            guards.enter_context(guarded_file_identity(path,expected_bytes=record['bytes'],expected_sha256=record['sha256']))
-            sources[name]=record
-        parent_path=Path(sources['parent_manifest']['path'])
-        require_completed_terminal_publication(parent_path)
-        parent=json.loads(parent_path.read_text(encoding='utf-8-sig'))
-        if parent.get('role')!='simulation_run_manifest' or parent.get('status')!='success':
-            raise ValueError('paired static parent must be successfully published')
-        saved_model=(guards.enter_context(guard_paired_saved_model(artifact_store,saved_model_manifest))
-                     if saved_model_manifest is not None else None)
-        if prepared_model_manifest is not None:
-            saved_model=guards.enter_context(guard_paired_failed_prepared_model(artifact_store,prepared_model_manifest))
-        saved_samples=(guards.enter_context(guard_paired_saved_samples(artifact_store,saved_samples_manifest))
-                       if saved_samples_manifest is not None else None)
-        return run_managed_stage(context,descriptor=dict(project='instrument_assembly',mode='paired_accelerator_static_field',
-                software=['SIMION 2020','COMSOL 6.4','MATLAB R2025b']),run_id=run_id,
-            payload=dict(qualification='descriptive_only_no_equivalence_tolerance'),committed_new_bytes=committed_new_bytes,
-            commitment_inputs=[request_record,*sources.values(),policy,*([saved_model['manifest'],saved_model['plan'],
-                saved_model['solution'],saved_model['model'],*saved_model.get('source_chain',[])] if saved_model is not None else []),
-                *([saved_samples['manifest'],saved_samples['plan'],saved_samples['samples'],saved_samples['facts']]
-                  if saved_samples is not None else [])],retention=stage['artifact_retention'],
-            expected_operation_ids=(['paired_simion','paired_analysis'] if saved_samples else ['paired_simion','paired_comsol','paired_analysis']),
-            operation_dependencies={'paired_analysis':(['paired_simion'] if saved_samples else ['paired_simion','paired_comsol'])},
-            action=partial(_action,request_record=request_record,source_records=sources,source_base=request_path.parent,
-                limits=stage['limits'],saved_model=saved_model,saved_samples=saved_samples),
-            action_record=file_record(Path(__file__).resolve(),'required_evidence'),artifact_store=artifact_store,
-            completion_api=no_particle_batch_completion_api,
-            use_short_execution_path=True)
 
 
 def recover_paired_static_publication(context, *, artifact_store, stage_asset_id: str,

@@ -19,13 +19,15 @@ if TYPE_CHECKING:
     from .oa_detector_analysis import DetectorAnalysisRequest
     from .oa_simion_detector import SimionDetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
+    from .paired_static_field import PairedStaticFieldRequest
     from .wehnelt_model import WehneltBuildRequest
 
 
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
-                       | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest,
+                       | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
+                       | PairedStaticFieldRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -45,6 +47,9 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     from .wehnelt_model import WehneltBuildRequest, calculate_wehnelt_model
     if isinstance(request, WehneltBuildRequest):
         return calculate_wehnelt_model(request, **execution_options)
+    from .paired_static_field import PairedStaticFieldRequest, calculate_paired_static_field
+    if isinstance(request, PairedStaticFieldRequest):
+        return calculate_paired_static_field(request, **execution_options)
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)

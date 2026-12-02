@@ -2700,10 +2700,11 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_tof/paired_static_field|workflows/paired_accelerator_static_field/preparation)\\.py$", "reason": "paired_static_preparation_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_tof/paired_static_field|compute/paired_static_field|workflows/paired_accelerator_static_field/(?:preparation|store_workflow))\\.py$", "reason": "paired_static_calculation_changed"}],
             "modules": [
               "tests/contracts/test_paired_static_public_store.py",
               "tests/contracts/test_paired_static_physical.py",
+              "tests/contracts/test_paired_static_workflow.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_static_field_prepare.py",
               "tests/contracts/test_installed_scientific_core.py"
             ],

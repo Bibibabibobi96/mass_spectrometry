@@ -227,6 +227,21 @@ def _run_gas_flow(args) -> dict:
     return product.reference
 
 
+def _run_paired_static_field(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.paired_static_field import PairedStaticFieldRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.storage import ArtifactStore
+
+    request = PairedStaticFieldRequest(args.request, args.comsol_source, args.source_manifest)
+    if args.reserve_bytes <= 0:
+        raise ValueError("paired static requires a positive Store budget")
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root),
+                       run_id=args.run_id, committed_new_bytes=args.reserve_bytes)
+    return _report_native_stage_result(result)
+
+
 def _run_ion_processor_native(args) -> int:
     """Compose standalone IP science, deployment and Store recovery."""
     from msplatform.execution.context import load_environment
@@ -279,6 +294,16 @@ def _build_parser() -> argparse.ArgumentParser:
     wehnelt.add_argument("--environment-profile", required=True)
     wehnelt.add_argument("--workspace", type=Path, required=True)
     wehnelt.add_argument("--artifact-root", type=Path, required=True)
+    paired = commands.add_parser("paired-static-field", help="compare COMSOL and SIMION on one explicit static BVP")
+    paired.add_argument("request", type=Path)
+    paired.add_argument("--comsol-source", choices=("fresh", "saved_samples", "saved_model", "failed_prepared"), default="fresh")
+    paired.add_argument("--source-manifest", type=Path)
+    paired.add_argument("--execution-environment", type=Path, required=True)
+    paired.add_argument("--profile", required=True)
+    paired.add_argument("--workspace", type=Path, required=True)
+    paired.add_argument("--artifact-root", type=Path, required=True)
+    paired.add_argument("--run-id", required=True)
+    paired.add_argument("--reserve-bytes", type=int, required=True)
     ion_processor = commands.add_parser("ion-processor-native-functional",
         help="run or recover the standalone IP native functional Store stage")
     ion_processor.add_argument("ip_action", choices=("run", "recover-stage", "recover-publication"))
@@ -342,6 +367,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "wehnelt-build-only":
             return _run_wehnelt_build_only(args)
+        if args.command == "paired-static-field":
+            return _run_paired_static_field(args)
         if args.command == "ion-processor-native-functional":
             return _run_ion_processor_native(args)
         if args.command == "rf-stationary":

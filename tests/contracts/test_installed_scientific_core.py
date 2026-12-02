@@ -2210,14 +2210,24 @@ guide = export_guide_contract(dict(ip['model'], native_projection=projection), i
 assert len(guide['rod_array']['rods']) == 8
 from msplatform.workflows.paired_accelerator_static_field.preparation import prepare as prepare_paired_field
 from msplatform.workflows.paired_accelerator_static_field import store_workflow as paired_store
+from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 assert pathlib.Path(paired_store.__file__).resolve().is_relative_to(installed_purelib)
 assert pathlib.Path(prepare_paired_field.__code__.co_filename).resolve().is_relative_to(installed_purelib)
-assert callable(paired_store.run_paired_static_comparison) and callable(paired_store.recover_paired_static_publication)
+assert callable(paired_store.recover_paired_static_publication)
+assert not hasattr(paired_store, 'run_paired_static_comparison')
 assert installed_missing_module('msplatform.backends.comsol.paired_static_field')
 assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field.runtime')
 assert not (installed_purelib/'msplatform/workflows/resources/paired_accelerator_static_field.ps1').exists()
 paired = fixture['paired_static']
 assert prepare_paired_field(root/'paired-request.json', root/'paired-installed') == paired['expected_plan']
+assert PairedStaticFieldRequest(root/'paired-request.json').comsol_source == 'fresh'
+paired_refusal = subprocess.run([sys.executable, '-I', '-m', 'msplatform', 'paired-static-field',
+    str(root/'paired-request.json'), '--comsol-source', 'saved_samples', '--execution-environment', str(root/'absent-paired-env.json'),
+    '--workspace', str(root/'absent-paired-workspace'), '--artifact-root', str(root/'absent-paired-store'),
+    '--profile', 'paired', '--run-id', 'installed-rejection', '--reserve-bytes', '4096'],
+    cwd=root, capture_output=True, text=True, timeout=30, check=False)
+assert paired_refusal.returncode == 2 and 'selected reuse requires one' in paired_refusal.stderr, paired_refusal.stderr
+assert not (root/'absent-paired-store').exists()
 
 spec = fixture['source']
 states = generate_release_states(spec)

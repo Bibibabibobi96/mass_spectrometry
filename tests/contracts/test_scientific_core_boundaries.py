@@ -270,6 +270,17 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.compute.oa_peak_analysis" and target in {
                 "msplatform.execution.context", "msplatform.execution.context.python_runtime_version"}:
             return None
+        if source_module == "msplatform.compute.paired_static_field" and target in {
+                "msplatform.adapters.comsol.paired_static_model_source",
+                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_saved_model",
+                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_failed_prepared_model",
+                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_saved_samples",
+                "msplatform.execution.completion", "msplatform.execution.completion.no_particle_batch_completion_api",
+                "msplatform.execution.owner", "msplatform.execution.owner.run_managed_stage",
+                "msplatform.execution.stage_policy", "msplatform.execution.stage_policy.read_stage_policy",
+                "msplatform.workflows.paired_accelerator_static_field.store_workflow",
+                "msplatform.workflows.paired_accelerator_static_field.store_workflow._action"}:
+            return None
         if source_module in {"msplatform.workflows.oa_tof_design.single_reflection_analysis",
                              "msplatform.workflows.oa_tof_design.truncation_diagnostics"} and (
                 parts[:3] == ["msplatform", "compute", "oa_peak_analysis"] or target == "msplatform.compute"):

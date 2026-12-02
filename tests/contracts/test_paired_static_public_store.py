@@ -12,7 +12,8 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.paired_accelerator_static_field.store_workflow import run_paired_static_comparison
+from msplatform.compute.api import calculate
+from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 from tests.contracts.test_paired_static_store import INERT
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
 
@@ -63,15 +64,12 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
                  patch('msplatform.workflows.paired_accelerator_static_field.store_workflow.require_launcher_completion'):
-                result=run_paired_static_comparison(context,artifact_store=store,request_path=request_path,
-                    run_id='20261127_145000__test__python__paired-public',committed_new_bytes=32*1024*1024)
+                result=calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145000__test__python__paired-public', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 run=Path(result['run_directory'])
                 model=run/'comsol/paired_accelerator_static.mph'; original=model.read_bytes()
                 model_source.append(str(model))
-                reused=run_paired_static_comparison(context,artifact_store=store,request_path=request_path,
-                    run_id='20261127_145001__test__python__paired-public-saved',committed_new_bytes=32*1024*1024,
-                    saved_model_manifest=run/'run_manifest.json')
+                reused=calculate(PairedStaticFieldRequest(request_path, comsol_source='saved_model', source_manifest=run / 'run_manifest.json'), context=context, artifact_store=store, run_id='20261127_145001__test__python__paired-public-saved', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(reused['status'],'success')
                 self.assertEqual(model.read_bytes(),original)
                 self.assertFalse((Path(reused['run_directory'])/'comsol/paired_accelerator_static.mph').exists())
@@ -128,11 +126,16 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
             env=dict(MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN='',MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_OWNER_PID='',
                      MASS_SPECTROMETRY_HOST_EXECUTION_LEASE_ROLE='')
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport):
-                result=run_paired_static_comparison(context,artifact_store=store,request_path=request_path,
-                    run_id='20261127_145002__test__python__paired-public-samples',committed_new_bytes=32*1024*1024,
-                    saved_samples_manifest=manifest)
+                result=calculate(PairedStaticFieldRequest(request_path, comsol_source='saved_samples', source_manifest=manifest), context=context, artifact_store=store, run_id='20261127_145002__test__python__paired-public-samples', committed_new_bytes=32 * 1024 * 1024)
             self.assertEqual(result['status'],'success')
             self.assertEqual(operations,['paired_simion','paired_analysis'])
+            from msplatform.compute import paired_static_field
+            run = Path(result['run_directory'])
+            self.assertEqual((run/'inputs/paired_calculation.py').read_bytes(),
+                             Path(paired_static_field.__file__).read_bytes())
+            self.assertEqual(json.loads((run/'run_config.json').read_text())['parameters']['comsol_source'],
+                             'saved_samples')
+
             with store._db() as db:
                 required=db.execute('SELECT required FROM refs WHERE run_id=? AND asset_id=?',(result['store_run_id'],asset)).fetchone()
             self.assertEqual(required,(1,))
@@ -195,8 +198,7 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
             with patch.dict(os.environ,env),patch.object(RunSession,'run_process',new=transport), \
                  patch('msplatform.workflows.paired_accelerator_static_field.store_workflow.require_launcher_completion'):
                 with self.assertRaises(Exception) as first_failure:
-                    run_paired_static_comparison(context,artifact_store=store,request_path=request_path,
-                        run_id='20261127_145010__test__python__paired-failed',committed_new_bytes=32*1024*1024)
+                    calculate(PairedStaticFieldRequest(request_path), context=context, artifact_store=store, run_id='20261127_145010__test__python__paired-failed', committed_new_bytes=32 * 1024 * 1024)
                 manifests=list(store.root.glob('assets/native_stage/*/*/runs/*paired-failed/run_manifest.json'))
                 self.assertEqual(len(manifests),1);manifest=manifests[0]
                 outputs=json.loads(manifest.read_text(encoding='utf8'))['outputs']
@@ -207,9 +209,7 @@ class PairedPreparedRecoveryTests(unittest.TestCase):
                     source.append(guarded['model']['path']);before=Path(source[0]).read_bytes()
                 with store._db() as db:
                     failed_id=db.execute("SELECT id FROM assets WHERE state='failed'").fetchone()[0]
-                result=run_paired_static_comparison(context,artifact_store=store,request_path=request_path,
-                    run_id='20261127_145011__test__python__paired-prepared',committed_new_bytes=32*1024*1024,
-                    prepared_model_manifest=manifest)
+                result=calculate(PairedStaticFieldRequest(request_path, comsol_source='failed_prepared', source_manifest=manifest), context=context, artifact_store=store, run_id='20261127_145011__test__python__paired-prepared', committed_new_bytes=32 * 1024 * 1024)
                 self.assertEqual(result['status'],'success')
                 self.assertEqual(Path(source[0]).read_bytes(),before)
                 self.assertEqual(store.asset_status(failed_id)['state'],'failed')

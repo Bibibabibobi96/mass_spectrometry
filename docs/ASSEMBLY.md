@@ -161,10 +161,11 @@ ExecutionContext 和 ArtifactStore；Python 只组合一次 `standalone_native_s
 内部 controller 保留 Fast Adjust、整批恢复、GUI、源/场/粒子身份和分段／连续语义。它不是通用
 `msplatform run` 的别名，也不把该独立组合声明为公共原出生 tracing 已覆盖的能力。
 
-共同静态场比较使用 [Store 公共 API](INTEGRATION.md#当前-paired-静态场脉冲-store-入口)：
-`run_paired_static_comparison(context, artifact_store=..., request_path=..., run_id=..., committed_new_bytes=...)`。
+共同静态场比较使用 `msplatform paired-static-field`，也可将 `PairedStaticFieldRequest` 直接提交给
+`calculate(request, context=..., artifact_store=..., run_id=..., committed_new_bytes=...)`。
 它支持新求解、受保护的已保存解原位采样、同边值问题同采样点的已完成样本复用，及有完整 writer/host
 证据的 Store failed prepared 模型原位重开。`recover_paired_static_publication` 只恢复已有终态发布。
+请求与来源模式的用法见[配对场与脉冲](INTEGRATION.md#当前-paired-静态场脉冲-store-入口)。
 经验证的历史平面成功借用链同时保护消费者与原成功来源；缺 writer completion 的历史失败资产、
 未认证借用链和中断状态不会自动获准。有限脉冲研究使用同一节登记的
 `run_paired_pulse_comparison`；可选 `predecessor_manifest` 只消费显式父 run 的已完成阶段和完整批。
