@@ -3504,10 +3504,6 @@
           "reason": "guide_production_test_runner_changed"
         },
         {
-          "exact": "tests/components/ion_processor/test_component_exit.py",
-          "reason": "guide_shared_test_fixture_changed"
-        },
-        {
           "exact": "tests/components/ion_processor/test_functional.py",
           "reason": "guide_shared_test_fixture_changed"
         },
@@ -3944,7 +3940,6 @@
               }
             ],
             "modules": [
-              "tests/components/ion_processor/test_upstream_admission.py",
               "tests/assembly/accelerator_interface/test_accelerator_interface.py",
               "tests/execution/test_dependencies.py"
             ],
@@ -6586,8 +6581,8 @@
           "reason": "installed_ip_continuation_reader_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/ip_exit.py",
-          "reason": "installed_ip_continuation_reader_changed"
+          "exact": "src/msplatform/results/ip_source.py",
+          "reason": "installed_ip_source_reader_changed"
         }
       ],
       "command": {

@@ -51,6 +51,12 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 门禁目录中的 6 处已删资源/测试引用同步移除，MR/RF 当前文档区分历史生产记录与现行只读能力。D0 附件加入跨语言文件名引用，注册表现实消费者包括 `design_request`、RF profile、OA 科学路径、执行编译器及 PowerShell；该修正回应独立复核，不再把注册表调用方列为空。
 
+IP standalone 中实际从另一组件机械出口读取并重新释放的生产分支已删，覆盖公共 CLI `--injected-source`、functional/SIMION PowerShell、注入准入模块和 schema。已无活动执行调用的 `ip_exit` 写手同样删除；`results.ip_source` 接管原释放记录读取，`results.component_exit_history` 仍解码历史冻结出口。已验证的本地独立释放、同一 IP 完整及 partial 批次复用、显式旧场路径保护及连续装配保留。历史 predecessor 的注入状态若在封存记录内，仍由保护路径覆盖。
+
+MR 的 IP 准备-only 需求提案和主动 Lua 电压查询有实际用途。其原依赖配置保留两个有效时序资源，schema 2 删去旧 producer/callable、状态 schema 及旧 API 版本；当前电压投影要求明确版本和身份。旧产物不回写，需求提案不构造新源或执行飞行。11 项集成复核通过（13.820 s），含当前 Lua 电压、当前及历史准备引用、三项选测与公开选项拒绝；IP 来源 reader 选测另 1 项通过（5.809 s）。原开发切面曾对现已退役写手验证一组 Parquet 读取，在查明无当前执行者后未交付该增强。
+
+定向 `unittest` 原冻结来源 2、准备 10、物种 6、实际本地准备 1（12.023 s）、完整批重分析 1（1.991 s）、partial 批 2（4.295 s）、连续 IP schedule 1（10.683 s）、历史出口 reader 2（0.734 s）通过。受管恢复 5 个方法均有通过证据，其中一个 Windows live writer 首次从 stdin 启动失败，按真实 `-m unittest` 重跑通过（0.630 s）。Ruff、PowerShell 解析及 diff 检查通过。未重跑真实商业 Fly 或最终双发行；供应商 wire 及本仓 Lua 科学表的保留原因仍见 D4。
+
 ### D0/D5 盘点与物性选测去重
 
 盘点与生成物性校验由现有 `machine_contracts` owner 各执行一次。目录保留原触发条件和 locked 模式。盘点触发可补入所需检查，但未知/删除源仍触发完整 owner fallback。

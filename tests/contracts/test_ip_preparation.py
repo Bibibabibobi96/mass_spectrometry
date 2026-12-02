@@ -39,9 +39,9 @@ class IpPreparationTests(unittest.TestCase):
     def test_environment_and_baseline_use_the_captured_author_bytes(self) -> None:
         original = {name: self.authorities[name].read_bytes() for name in ("baseline", "gas_environment")}
         real_compile = preparation.compile_source
-        def mutate_after_snapshot(config, *, admission=None):
+        def mutate_after_snapshot(config):
             self.authorities["gas_environment"].write_text("{}", encoding="utf-8")
-            return real_compile(config, admission=admission)
+            return real_compile(config)
         with patch.object(preparation, "compile_source", side_effect=mutate_after_snapshot):
             result = self.materialize()
         for name in original:
@@ -128,14 +128,12 @@ class IpPreparationTests(unittest.TestCase):
         self.assertEqual(compiled["states"], generate_release_states(self.config["source"]))
         self.assertEqual({row["mass_amu"] for row in compiled["states"]}, {original + 17})
 
-    def test_empty_upstream_keeps_original_clock_and_zero_native_source(self) -> None:
-        admission = dict(rows=[], contract=dict(frame_id=self.config["source"]["frame_id"]),
-                         census=dict(mother_count=100), clock=dict(clock_epoch_id="original_upstream_epoch"))
-        compiled = preparation.compile_source(self.config, admission=admission)
-        self.assertEqual(compiled["states"], [])
-        self.assertEqual(compiled["clock_epoch_id"], "original_upstream_epoch")
-        self.assertEqual(compiled["config"]["source"]["particle_count"], 0)
-        self.assertEqual(compiled["config"]["source"]["mother_particle_count"], 100)
+    def test_removed_injected_admission_cannot_prepare_a_new_native_source(self) -> None:
+        with self.assertRaises(TypeError):
+            preparation.compile_source(self.config, admission={})
+        injected = {**self.config, 'source_profile': 'upstream', 'injected_source': {}}
+        with self.assertRaisesRegex(ValueError, 'independent local particle release'):
+            preparation.compile_source(injected)
         self.assertEqual(list(self.run.iterdir()), [])
 
     def test_explicit_zero_pressure_materializes_without_relaxing_other_gas_constraints(self) -> None:

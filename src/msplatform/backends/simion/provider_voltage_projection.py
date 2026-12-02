@@ -21,6 +21,11 @@ def project_provider_voltages(source: dict, request: dict, inputs: Path, lua_exe
     point["lift_v"] = derive_lift_seed(source, request)
     baseline["electric"]["lift_v"] = point["lift_v"]
     dependency = json.loads((inputs / "accelerator_dependency.json").read_text(encoding="utf-8-sig"))
+    if (dependency.get("schema_version") != 2
+            or dependency.get("role") != "ion_processor_component_preparation_dependency"
+            or dependency.get("provider_project_id") != "ion_processor"
+            or dependency.get("execution_scope") != "prepare_only_no_solver"):
+        raise ValueError("unsupported current IP voltage schedule dependency")
     if dependency["provider_voltage_schedule"] != "src/msplatform/adapters/simion/resources/native_drive.lua":
         raise ValueError("provider voltage schedule must belong to the selected IP component")
     schedule = freeze_file(native_resource_path("native_drive.lua"),

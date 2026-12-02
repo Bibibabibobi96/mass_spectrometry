@@ -1700,6 +1700,12 @@ assert not hasattr(gas_adapter, 'main') and not hasattr(gas_adapter, 'compiled_g
 gas_parser_args = ['gas-flow','--compiled-inputs','manifest.json','--deployment','deployment.json',
                    '--workspace','study','--engineering-profile','local']
 assert installed_cli._build_parser().parse_args(gas_parser_args).command == 'gas-flow'
+# Retired cross-component standalone injection is absent from both installed interfaces.
+for ip_retired in ('ip_handoff','ip_exit'):
+    assert importlib.util.find_spec('msplatform.backends.simion.' + ip_retired) is None
+from msplatform.adapters.simion import resources as installed_simion_resources_module
+simion_adapter_dir = pathlib.Path(installed_simion_resources_module.__file__).resolve().parent
+assert not (simion_adapter_dir / 'resources' / 'ip_injected_source.schema.json').exists()
 
 # Process a small pre-recorded detector cohort with the published calculation API.
 from msplatform.compute.oa_detector_analysis import DetectorAnalysisRequest

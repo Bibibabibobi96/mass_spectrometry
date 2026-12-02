@@ -210,9 +210,14 @@ IP冻结输入保留该引用；未发布的准备包仍按原记录边界拒绝
 不重建速度、不执行求解。实例路由由冻结配方指定，测试粒子权重不表示实际电流。
 单位、父母群、边界事件与唯一时钟由接收方独立验收；实际端面与数值z=0观察面分别保留。
 
-### 真实上游状态注入
+### 历史上游状态与当前连续传播
 
-上游接续准入的唯一实现位于`msplatform.backends.simion.ip_handoff`，其schema随SIMION backend资源冻结；RF封存结果读取位于`msplatform.backends.simion.transport_result`。坐标映射位于`msplatform.components.ion_processor.coordinates`，出口发布位于`msplatform.backends.simion.ip_exit`，continuation ancestry与保护路径位于`msplatform.results.ip_continuation` (also owns the read-only native data directory selector; existing owner protection and plan failure semantics remain unchanged)。项目`functional`、`batching`和保护路径投影直接消费这些安装模块，旧项目坐标、出口、提取的continuation helper、`upstream_admission.py`及旧schema均已退役且无转发。原ID、物种、母群、相对权重、出生／到达钟、科学负结果和零出口语义保持；生命周期、manifest与退役核验继续使用安装execution实现。
+历史上游注入和 IP 出口快照只读。由 `msplatform.results.ip_source` 解读已冻结的释放记录，
+由 `msplatform.results.component_exit_history` 读取旧出口表。坐标映射归 `components.ion_processor.coordinates`；
+同一 IP 运行的 continuation ancestry 和保护由 `results.ip_continuation` 管理。当前原出生路径用已解析连续装配，
+保留原始粒子 ID、物种、出生时间、仪器时钟与完整母群。独立 IP 功能试验使用自己的显式释放请求。
+原 `--injected-source`、注入 schema 和向另一组件导出的状态写手已退出。
+
 
 The read-only native-data selector now has the same installed results owner as
 continuation ancestry. Twelve original plan/absence/error cases retain their
@@ -441,7 +446,8 @@ section图只从canonical提取terminal/reason分组，并读取具名snapshot�
 由项目代码定义，并非SIMION固定CSV ABI。原batch merge的完整source/terminal cohort检查、
 whole-unit/partial复用、ZIP封存回读以及GUI replay逐表/重复Fly比较仍消费这些raw文件；
 恢复准入亦检查其存在。故本次没有删除或重复转存raw event/sample文件，没有另建默认表。
-迁移这些执行／历史消费者与采样轨迹存储仍是独立未闭合边界。本切片diagnostics 20项
+迁移这些执行／历史消费者与采样轨迹存储仍是独立未闭合边界。
+本切片diagnostics 20项
 通过（7.991秒），覆盖当前／历史canonical读取等价、raw events缺失不影响主诊断、当前产品
 缺件／损坏不回退、旋转帧及加权母群；图元数据验证只列实际主诊断输入。Ruff与diff检查通过。
 这些为纯软件与合成事件检查，不新增SIMION运行或科学资格。
@@ -451,8 +457,7 @@ section 10项（15.094秒，含terminal分组current/historical）通过；Ruff�
 缺件／损坏均失败关闭，raw events缺失
 不影响这些事件读取；测试未删除真实run或改动原生恢复资产。
 
-保留范围：SIMION Lua 的 events/samples、分批归并、场审计、释放/注入和 component-exit
-CSV 仍是现有边界；本切片未迁移这些角色，也未证明完整 C-F06、DA12 或 DA24。
+SIMION Lua 的 events/samples 仍服务分批归并、恢复、封存和指定轨迹消费者。释放与历史观察文件各有原角色。完整 C-F06、DA12 和 DA24 仍需核对这些边界。
 Store 封存/发布仍由原 native-functional stage 承担，没有第二套生命周期。
 本轮产品冷读10项（含非object/错误类型元数据与未声明Parquet拒绝）、既有diagnostics 17项、GUI replay 5项、RF原始event witness 5项及
 particle-state合同7项通过；functional 43项通过（1项既有可选层跳过，175.696秒）。
@@ -567,14 +572,12 @@ with an explicit repository root for research configuration. Installed resources
 PowerShell lifecycle, workspace resolution, resource profiles and the structural seed
 placeholder. This owner migration does not itself qualify a native operation.
 
-`compile_source(config, *, admission=None)` accepts an explicit in-memory research request
-and preserves the existing release or validated `ip_handoff` admission, original birth,
-arrival, mother/species identity and clock. It needs no vendor file, seed or field and does
-not write files. `materialize_inputs(run, config, *, configuration_files, hs1_source,
-admission=None)` freezes the corresponding explicit research files and official HS1 source
-and writes unsolved GEM/FLY2/configuration inputs. Those files must describe the same values
-as the supplied request before admission-derived replacement; conflicting representations
-fail before output writes. A research edit is applied by updating that selected authority
+`compile_source(config)` accepts an explicit in-memory IP release request and preserves
+the existing sampler, original birth, mother/species identity and clock. It needs no vendor file,
+seed or field and writes no files. `materialize_inputs(run, config, *, configuration_files,
+hs1_source)` freezes the corresponding research files and official HS1 source and writes unsolved
+GEM, FLY2 and configuration inputs. The files must describe the same values as the supplied request.
+Conflicting representations fail before output writes. A research edit is applied by updating that selected authority
 and parsing its values, with no hidden project defaults. Diagnostic controls are validated
 only when explicitly supplied. Materialized inputs are not a PreparedModel or FieldBundle:
 no IOB, Refine, Fly or GUI readiness is implied.

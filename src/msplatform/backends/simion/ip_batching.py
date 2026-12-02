@@ -30,7 +30,7 @@ from msplatform.backends.simion.native_completion import require_one_fly_complet
 from msplatform.backends.simion.particle_batching import merge_rebased_particle_csvs
 from msplatform.execution import simion_dispatch as resource_scheduler
 from msplatform.backends.simion.source import project_direct_velocity, render_standard_beams, render_source_states
-from msplatform.backends.simion.ip_handoff import frozen_release_states
+from msplatform.results.ip_source import frozen_release_states
 from msplatform.components.ion_processor.coordinates import to_project_position, to_project_vector
 from msplatform.results import ip_continuation
 from msplatform.results.ip_continuation import continuation_ancestry, continuation_protection_paths

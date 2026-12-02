@@ -127,7 +127,6 @@ class ChangedGateContractTests(unittest.TestCase):
                    if row['name'].startswith('instrument_assembly')
                    for module in row['command']['parameters'].get('SelectedTestModules', [])]
         self.assertCountEqual(modules, [
-            'tests.components.ion_processor.test_upstream_admission',
             'tests.assembly.accelerator_interface.test_accelerator_interface',
             'tests.execution.test_dependencies',
         ])
@@ -1168,8 +1167,7 @@ exit 0
                  if relative.startswith("analysis/") and not relative.startswith("analysis/test_") else prefix) + relative)
                 self.assertIn("ion_processor_static", stages)
                 self.assertNotIn("instrument_assembly", stages)
-        for relative in ("test_component_exit.py",
-                         "test_functional.py", "__init__.py",
+        for relative in ("test_functional.py", "__init__.py",
                          "test_support/unknown_helper.py", "test_support/test_helper.py",
                          "nested/support/test_helper.py", "analysis/retained_provider.py",
                          "analysis/unknown_provider.py", "run_future.ps1"):

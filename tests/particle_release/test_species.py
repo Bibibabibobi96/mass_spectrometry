@@ -112,7 +112,7 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
                 validate_materialized_release(path)
 
     def test_legacy_event_source_is_read_only_and_current_generation_is_unchanged(self):
-        from msplatform.backends.simion.ip_handoff import frozen_release_states
+        from msplatform.results.ip_source import frozen_release_states
         request = halton_spec(2)
         request["common_time_of_birth_s"] = 0.0000025
         request["species"] = {"species_kind": "ion", "mass_amu": 100., "charge_state": 1}
@@ -130,7 +130,7 @@ class ParticleReleaseSpeciesTests(unittest.TestCase):
                 "2,terminal,acceptance_surface,3,4,5,6,0.004,0.005,0.006\n",
                 encoding="utf-8", newline="")
             before = events.read_bytes()
-            with patch("msplatform.backends.simion.ip_handoff.generate_release_states",
+            with patch("msplatform.results.ip_source.generate_release_states",
                        side_effect=AssertionError("historical reader invoked a producer")):
                 states = frozen_release_states(root, {"source": old}, historical=True)
             self.assertEqual(states, [

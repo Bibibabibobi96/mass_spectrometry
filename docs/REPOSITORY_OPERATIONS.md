@@ -779,7 +779,7 @@ integration新增公开门禁时必须注册，目录与文件系统不一致即
 OA提供者的普通tests变更留在OA owner；跨项目生产目录依赖不包含该测试子树。
 集成夹具实际导入的`test_bare_three_zone_component.py`及其测试包初始化仍精确触发集成回归；
 OA生产代码与runtime库存声明的真实消费者依赖保持原路由。
-IP普通Python测试留在IP owner；集成实际导入的`test_component_exit.py`与`test_functional.py`仍精确触发集成回归。
+IP 普通 Python 测试由 IP owner 运行。集成实际导入的 `test_functional.py` 触发集成回归。历史出口表只有只读消费，原写手测试已随生产入口退出。
 IP生产／未知路径、测试support与包初始化保持保守集成依赖；独立测试变更不再令集成两模块扩大为完整owner。
 需要补充或精确选择测试的owner在同一目录声明`test_selection`。明确的新增／修改测试模块进入实际
 执行集合；生产与测试混合改动保留原owner门禁。删除、重命名旧路径、共享fixture、包初始化及未知

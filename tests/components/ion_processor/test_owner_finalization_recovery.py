@@ -203,30 +203,6 @@ if($Failure){exit 7}
                 process.terminate()
                 process.join(30)
 
-    def test_injected_source_records_are_absolute_guarded_and_reject_drift(self) -> None:
-        from contextlib import ExitStack
-        from msplatform.io.manifest_records import file_record
-        source = self.root / "injected/source.json"
-        source.parent.mkdir()
-        states = source.parent / "states.csv"
-        states.write_bytes(b"canonical source fixture")
-        record = dict(file_record(states), path="states.csv")
-        source.write_text(json.dumps({"source_states": record}), encoding="utf-8")
-        with ExitStack() as guards:
-            records = native_functional._source_records(guards, native_field_run=None,
-                continuation_manifest=None, injected_source=source)
-            self.assertTrue(all(Path(row["path"]).is_absolute() for row in records))
-            with self.assertRaises(PermissionError):
-                states.write_bytes(b"blocked writer")
-        states.write_bytes(b"tampered source")
-        with ExitStack() as guards, self.assertRaisesRegex(ValueError, "byte count|SHA-256"):
-            native_functional._source_records(guards, native_field_run=None,
-                continuation_manifest=None, injected_source=source)
-        states.unlink()
-        with ExitStack() as guards, self.assertRaises(FileNotFoundError):
-            native_functional._source_records(guards, native_field_run=None,
-                continuation_manifest=None, injected_source=source)
-
     def test_recovery_adapters_fail_closed_for_live_writer_missing_and_tampered_inputs(self) -> None:
         messages = ("active native binding prevents run publication recovery",
                     "run writer lock evidence is unavailable",

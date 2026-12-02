@@ -368,9 +368,8 @@ controller-state夹具的两个配置读取显式使用UTF-8；campaign夹具经
 
 `msplatform.analysis.mr_event_analysis` 直接调用 `msplatform.analysis.peak_metrics`；
 回归在拒绝旧峰形桥导入时执行真实 KDE，保持原适配及拒绝行为。
-`config/ion_processor_dependency.json` 的 `state_schema` 指向唯一规范资源
-`src/msplatform/contracts/schemas`，不恢复旧目录资源副本。
-`provider_voltage_schedule` 现同样直接指向安装SIMION backend的`resources/native_drive.lua`；
+`config/ion_processor_dependency.json` schema 2 只声明当前 IP 电压投影依赖。
+`provider_voltage_schedule` 指向 SIMION 适配器内的 `resources/native_drive.lua`；
 电压投影、IP/Prism距离研究与冻结integration均校验并冻结该同一资源，不再读取已退役项目Lua副本。
 时序编译直接使用安装IP component；原仪器时钟、15电极顺序及冻结输入内相对路径不变。
 联合与分段研究的科学事件CSV writer现直接冻结安装SIMION backend资源，原运行内别名与记录语义不变。

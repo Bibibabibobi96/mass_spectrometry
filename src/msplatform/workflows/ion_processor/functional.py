@@ -17,9 +17,6 @@ from msplatform.execution.inputs import enumerate_python_sources, freeze_file
 from msplatform.backends.simion.workbench_seed import freeze_workbench_seed
 from msplatform.workflows.ion_processor import preparation
 from msplatform.workflows.ion_processor import field_reference
-from msplatform.backends.simion.ip_handoff import (
-    load_injected_source,
-)
 
 from msplatform.components.ion_processor.coordinates import (
     transform_from_config,
@@ -58,8 +55,7 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path | None = None,
-            source_profile: str = "functional", configuration_directory: Path | None = None,
-            injected_source: Path | None = None, protected_injected_paths: list[Path] | None = None) -> None:
+            source_profile: str = "functional", configuration_directory: Path | None = None) -> None:
     """Freeze contracts, official HS1, RF kernel and shared release for one run."""
     repo = project.resolve(strict=True).parents[3]
     provider = Path(str(files("msplatform"))).resolve(strict=True)
@@ -112,20 +108,12 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
     selected_config_files = dict(config_files)
     config["source_profile"] = source_profile
     config["source_authority_file"] = config_files["source"]
-    if injected_source is not None and protected_injected_paths is not None:
-        from msplatform.backends.simion.ip_handoff import injected_source_protection_paths
-        if set(injected_source_protection_paths(injected_source)) != {Path(path).resolve() for path in protected_injected_paths}:
-            raise ValueError("injected source protection authorities changed after admission")
-    admission = load_injected_source(injected_source) if injected_source is not None else None
-    if injected_source is not None and protected_injected_paths is not None:
-        if set(injected_source_protection_paths(injected_source)) != {Path(path).resolve() for path in protected_injected_paths}:
-            raise ValueError("injected source protection authorities changed while freezing")
     authorities = {name: configuration / filename for name, filename in config_files.items()}
     authorities.update({name: configuration / (name + ".json") for name in
                        ("geometry_sources", "source_parameter_sources", "component_matching_derivation")
                        if (configuration / (name + ".json")).is_file()})
     compiled = preparation.materialize_inputs(run, config, configuration_files=authorities,
-        hs1_source=simion_dir / "examples/collision_hs1/collision_hs1.lua", admission=admission)
+        hs1_source=simion_dir / "examples/collision_hs1/collision_hs1.lua")
     config, states = compiled["config"], compiled["states"]
     write_json(inputs / "source_context.json", {
         "git_sha": "unavailable", "worktree_porcelain": "unavailable",
@@ -204,10 +192,6 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
         run_config["parameters"]["native_geometry_frame"] = transform_from_config(config).from_frame_id
     run_config["parameters"].update(source_profile=config["source_profile"], source_authority_file=config["source_authority_file"],
                                     configuration_directory=str(configuration.resolve()))
-    if admission is not None:
-        run_config["parameters"].update(clock_epoch_id=admission["clock"]["clock_epoch_id"],
-            mother_particle_count=admission["census"]["mother_count"],
-            source_handoff="real_mechanical_exit__original_birth_and_absolute_arrival_preserved")
     write_json(run / "run_config.json", run_config)
 
 
@@ -224,8 +208,6 @@ def main() -> None:
     parser.add_argument("--status",choices=("success","failed"))
     parser.add_argument("--source-profile",choices=("functional","exploration"),default="functional")
     parser.add_argument("--configuration-directory",type=Path)
-    parser.add_argument("--injected-source",type=Path)
-    parser.add_argument("--protected-injected-path",type=Path,action="append")
     parser.add_argument("--project-root",type=Path)
     args=parser.parse_args()
     if args.action=="compare-geometry-study":
@@ -240,7 +222,7 @@ def main() -> None:
         project_root = args.project_root or Path(str(files(
             "msplatform.components.ion_processor")))
         prepare(args.run,project_root,args.simion_dir,args.native_field_run,args.source_profile,
-                args.configuration_directory,args.injected_source,args.protected_injected_path)
+                args.configuration_directory)
     elif args.action=="adopt-native-field":
         if args.native_field_run is None: parser.error("adopt-native-field requires --native-field-run")
         field_reference.adopt_native_field(args.run, args.native_field_run)

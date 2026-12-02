@@ -38,7 +38,7 @@
 
 前一解析场workflow未形成运行证据，已删除无生产消费者的解析场及其专用测试；旧curvature/offset仅在历史解释中保留。
 不得将历史解析场输出或普通GUI静态电势显示混为原生动态场证据。旧0.2 mm场族的15组原生响应Refine完成（15.47 s），当前0.1 mm场族已求解；旧场不自动继承资格，当前恢复与结果边界见PROJECT。
-RF波形复用[`rf_drive.lua`](../../../../../src/msplatform/backends/simion/resources/rf_drive.lua)，所有阶段使用唯一绝对instrument time。
+RF波形复用[`rf_drive.lua`](../../../../../src/msplatform/adapters/simion/resources/rf_drive.lua)，所有阶段使用唯一绝对instrument time。
 LP浮动屏蔽件电极14平时与LP common-mode同步，引出脉冲时消费原生电压配置中的相对偏置；
 当前跟随Pull的−900 V修正及条件对照见PROJECT。HP屏蔽件电极15与HP common-mode同步；
 屏蔽件与接地外边界的关系由原生几何统一派生，避免4 kV抬升把离子云暴露于未经声明的近地泄漏场。
@@ -74,7 +74,7 @@ HS1示例的2.27e-18 m²用于He与约200 amu离子示例，不是N2与524 amu�
 ## 被动引出受力与碰撞审计
 
 新准备的resolved输入声明`extraction_force_audit`并冻结
-[`extraction_force_audit.lua`](../../../../../src/msplatform/backends/simion/resources/ip_extraction_force_audit.lua)；它在实际primary quench后，
+[`extraction_force_audit.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_extraction_force_audit.lua)；它在实际primary quench后，
 围绕既有HS1调用记录同时间、同位置的pre/post速度。相邻步的上一post-HS1至当前pre-HS1速度差
 是实际数值传播增量，当前post减pre是实际碰撞跳变。记录不改粒子状态、积分步长或随机流；
 初始化只查询全部15个单位响应，使首正式批资源观测包含这些原生场的实际载入。
@@ -375,21 +375,20 @@ and the P11 placement gap are recorded in PROJECT.
 ### Canonical preparation versus native execution
 
 Scientific preparation is available from `msplatform.workflows.ion_processor.preparation`;
-`compile_source` accepts the explicit research dictionary and optional already validated
-`msplatform.backends.simion.ip_handoff.load_injected_source` result. It preserves the existing
-source sampler and source/clock projection without requiring HS1, an IOB seed or a field.
+`compile_source` accepts the explicit research dictionary for a local IP release. It uses the
+existing source sampler and source/clock projection without requiring HS1, an IOB seed or a field.
+Use the public continuous assembly for particles traversing more than one component.
 The existing `native_projection` and `ip_geometry.render_gem` remain the geometry-only route;
 no fake release is needed to obtain a GEM.
 
 `materialize_inputs` additionally requires explicit research-authority paths and an explicit
-official HS1 source path. Raw authority values must match the supplied request before
-admission-derived changes. It preflights selected resources, authority identity and the
+official HS1 source path. Raw authority values must match the supplied request before any output writes. It preflights selected resources, authority identity and the
 unchanged HS1 adapter before writes. The adapter's sole source is now
 [`collision_hs1.py`](../../../../../src/msplatform/backends/simion/collision_hs1.py). Current IP Lua
-sources are installed [`ip_runtime.lua`](../../../../../src/msplatform/backends/simion/resources/ip_runtime.lua),
-[`ip_build_workbench.lua`](../../../../../src/msplatform/backends/simion/resources/ip_build_workbench.lua),
-[`ip_probe_native_field.lua`](../../../../../src/msplatform/backends/simion/resources/ip_probe_native_field.lua)
-and [`ip_extraction_force_audit.lua`](../../../../../src/msplatform/backends/simion/resources/ip_extraction_force_audit.lua).
+sources are installed [`ip_runtime.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_runtime.lua),
+[`ip_build_workbench.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_build_workbench.lua),
+[`ip_probe_native_field.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_probe_native_field.lua)
+and [`ip_extraction_force_audit.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_extraction_force_audit.lua).
 They retain exact original bytes and run-local names, so sibling dependencies are unchanged.
 No large legacy placeholder PA or vendor source is shipped in the wheel.
 

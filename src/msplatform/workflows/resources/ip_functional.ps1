@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$RunId,[Parameter(Mandatory)][string]$PythonExe,[Parameter(Mandatory)][string]$ResourceProfileRunsRoot,[string]$SimionExe='',[string]$NativeFieldRun='',[string]$ContinuationPredecessorManifestPath='',
- [string]$ConfigurationDirectory='',[string]$InjectedSource='',
+ [string]$ConfigurationDirectory='',
  [ValidateSet('functional','exploration')][string]$SourceProfile='functional')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -225,13 +225,7 @@ $pathEnvironmentNames=@('MASS_SPECTROMETRY_ARTIFACT_ROOT','MASS_SPECTROMETRY_EXE
 $savedPathEnvironment=Save-RunEnvironment -Names $pathEnvironmentNames
 Invoke-RunToolRootContext -RepoRoot $repoRoot -Operation {
 try {
- $injectedAuthorities=@();$continuationAuthorities=@()
- if($InjectedSource){
-  $InjectedSource=(Resolve-Path -LiteralPath $InjectedSource).Path
-  $projection=& $python -c 'import json,sys;from pathlib import Path;from msplatform.backends.simion.ip_handoff import injected_source_protection_paths;print(json.dumps([str(p) for p in injected_source_protection_paths(Path(sys.argv[1]))]))' $InjectedSource
-  if($LASTEXITCODE-ne0){throw 'Injected source protection projection failed'}
-  $injectedAuthorities=@(($projection|ConvertFrom-Json))
- }
+ $continuationAuthorities=@()
  if($NativeFieldRun){$NativeFieldRun=(Resolve-Path -LiteralPath $NativeFieldRun).Path}
  if($ContinuationPredecessorManifestPath){
   $ContinuationPredecessorManifestPath=(Resolve-Path -LiteralPath $ContinuationPredecessorManifestPath).Path
@@ -261,8 +255,6 @@ try {
  $prepareArguments=@('-m','msplatform.workflows.ion_processor.functional','prepare','--run',$run,'--simion-dir',(Split-Path -Parent $SimionExe),'--source-profile',$SourceProfile)
  if($ConfigurationDirectory){$prepareArguments+=@('--configuration-directory',$configurationRoot)}
  if($NativeFieldRun){$prepareArguments+=@('--native-field-run',$NativeFieldRun)}
- if($InjectedSource){$prepareArguments+=@('--injected-source',$InjectedSource)}
- foreach($path in $injectedAuthorities){$prepareArguments+=@('--protected-injected-path',[string]$path)}
  & $python @prepareArguments
  if($LASTEXITCODE-ne0){throw 'Input preparation failed'}
  $profile.limits.transient_run_directory_bytes=$committedNewBytes
@@ -270,14 +262,6 @@ try {
  $config.inputs.runtime_profiles=Join-Path $package.input_dir 'runtime_profiles.json'
  $config.inputs.execution_request=Join-Path $package.input_dir 'execution_request.json'
  Write-RunJson -Path $package.run_config -Value $config
- $resolvedSource=(Get-Content (Join-Path $package.input_dir 'resolved_model.json') -Raw|ConvertFrom-Json).source
- if($InjectedSource-and$resolvedSource.particle_count-eq0){
-  & $python -m msplatform.workflows.ion_processor.functional analyze --run $run
-  if($LASTEXITCODE-ne0){throw 'Empty upstream admission publication failed'}
-  $finished=$true
-  Write-Output "ION_PROCESSOR_RESULT=empty_upstream_admission RUN=$run SOLVER_EXECUTED=false"
-  return
- }
  if($NativeFieldRun-and-not$partialContinuation){
   $model=Get-Content (Join-Path $package.input_dir 'resolved_model.json') -Raw|ConvertFrom-Json
   Protect-IonProcessorPreviousField -FieldRun $NativeFieldRun -ResolvedModel $model -Context $continuationFieldGuards

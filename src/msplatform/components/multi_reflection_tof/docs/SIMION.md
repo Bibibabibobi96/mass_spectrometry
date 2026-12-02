@@ -36,7 +36,7 @@ MR拥有分析器设计、匹配目标、场消费合同和P/S控制；跨项目
 | OA→MR完整飞行 | `msplatform.workflows.oa_mr.store_workflow` 及上述集成状态 | 显式科学请求、ExecutionContext、ArtifactStore；冻结CompositionPlan及显式局部范围，OA receipt、源与MR科学合同 |
 
 [accelerator_interfaces.json](../config/accelerator_interfaces.json)只声明MR支持的provider选择与依赖，
-[IP依赖](../config/ion_processor_dependency.json)冻结producer代码与源身份；
+[IP 电压依赖](../config/ion_processor_dependency.json)只绑定电压时序与共有波形资源；
 [匹配请求示例](../config/ion_processor_matching_request.json)供显式作者输入，不从MR锚点反推位姿。
 几何与实测六维状态使用同一直接位姿，源变换只应用一次：位置旋转平移，速度只旋转，能量与绝对时间保持。
 能量差应报告；需调压时由提供者重新求场／实测，不能在导入CSV中补加能量。
@@ -111,8 +111,7 @@ replay 是当前仍支持的只读/装配能力。
 历史 schema version 5 的`ip_prism_contour_focus_experiment`合同曾以每行明确的来源、几何、网格及步长，
 消费B／C／D各自完整出口与母群，而不是把旧平板场用于新轮廓。来源诊断失败时，只有完整物理事件和
 实际消费记录通过身份核验才允许交接；保留原producer状态，不将其改为成功。
-电压通过冻结的IP原生Lua时序投影，不在Python复制电压公式。跨项目依赖由
-`config/ion_processor_dependency.json`声明，实际进口源码闭包冻结进本次输入。
+历史电压投影按原封存 Lua 时序及其 run 输入解释。当前 `config/ion_processor_dependency.json` 仅用于新准备提案的电压依赖。
 
 每行还须显式声明`lens_elements`列表；空列表保持无透镜几何。
 有限圆杆四极透镜逐项声明`name、frame_id、center_mm、length_mm、inscribed_radius_mm、rod_radius_mm、voltage_v`，

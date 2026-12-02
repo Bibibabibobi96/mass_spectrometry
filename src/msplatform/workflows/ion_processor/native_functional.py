@@ -75,33 +75,9 @@ def _guard_terminal_manifest(stack: ExitStack, manifest: Path) -> dict[str, Any]
     return record
 
 
-def _guard_injected_source(stack: ExitStack, source: Path) -> list[dict[str, Any]]:
-    source = source.resolve(strict=True)
-    contract = _read(source)
-    selected = {"contract": (source, None)}
-    for name in ("clock_authority", "source_states", "mother_census", "mother_fates",
-                 "producer_manifest", "preparation_manifest", "preparation_source"):
-        value = contract.get(name)
-        if value is not None:
-            selected[name] = (record_path(value, base_dir=source.parent), value)
-    records = []
-    for name, (path, expected) in selected.items():
-        record = dict(expected) if expected is not None else file_record(path, "required_evidence")
-        record["path"] = str(path.resolve())
-        stack.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"],
-                                                  expected_sha256=record["sha256"]))
-        if name in {"producer_manifest", "preparation_manifest"}:
-            require_completed_terminal_publication(path)
-        records.append(dict(record, retention_role="required_evidence"))
-    return records
-
-
 def _source_records(stack: ExitStack, *, native_field_run: Path | None,
-                    continuation_manifest: Path | None,
-                    injected_source: Path | None) -> list[dict[str, Any]]:
+                    continuation_manifest: Path | None) -> list[dict[str, Any]]:
     records = []
-    if injected_source is not None:
-        records.extend(_guard_injected_source(stack, injected_source))
     if native_field_run is not None:
         records.append(_guard_terminal_manifest(
             stack, native_field_run.resolve(strict=True) / "run_manifest.json"))
@@ -161,7 +137,6 @@ def _execute(session: RunSession, *, request: Mapping[str, Any],
             ("configuration_directory", "-ConfigurationDirectory"),
             ("native_field_run", "-NativeFieldRun"),
             ("continuation_manifest", "-ContinuationPredecessorManifestPath"),
-            ("injected_source", "-InjectedSource"),
         )
         for name, option in options:
             if request.get(name) is not None:
@@ -199,7 +174,7 @@ def _annotate_failure(failure: BaseException, scope: Mapping[str, Any] | None) -
 def run_native_functional(*, context: ExecutionContext, artifact_store: Any,
         run_id: str, source_profile: str = "functional",
         configuration_directory: Path | None = None, native_field_run: Path | None = None,
-        continuation_manifest: Path | None = None, injected_source: Path | None = None) -> dict[str, Any]:
+        continuation_manifest: Path | None = None) -> dict[str, Any]:
     """Run the unchanged standalone IP science under an explicit ArtifactStore."""
     if source_profile not in {"functional", "exploration"}:
         raise ValueError("source_profile must be functional or exploration")
@@ -221,14 +196,12 @@ def run_native_functional(*, context: ExecutionContext, artifact_store: Any,
         committed = max(2 * 1024**3, count * 50 * 1024**2 + 256 * 1024**2)
     request = dict(source_profile=source_profile, configuration_directory=configuration,
         native_field_run=native_field_run, continuation_manifest=continuation_manifest,
-        injected_source=injected_source,
         resource_profile_runs_root=context.workspace / "artifacts/components/ion_processor/runs")
     launcher = Path(str(files("msplatform.workflows"))) / "resources/ip_functional.ps1"
     launcher_record = file_record(launcher.resolve(strict=True), "required_evidence")
     with ExitStack() as guards:
         sources = _source_records(guards, native_field_run=native_field_run,
-                                  continuation_manifest=continuation_manifest,
-                                  injected_source=injected_source)
+                                  continuation_manifest=continuation_manifest)
         budget_record = file_record(budget_path, "required_evidence")
         scope = None
         try:
@@ -242,8 +215,7 @@ def run_native_functional(*, context: ExecutionContext, artifact_store: Any,
                         payload=dict(workflow=MODE, source_profile=source_profile,
                             configuration_directory=str(configuration),
                             native_field_run=str(native_field_run) if native_field_run else None,
-                            continuation_predecessor_manifest=str(continuation_manifest) if continuation_manifest else None,
-                            injected_source=str(injected_source) if injected_source else None),
+                            continuation_predecessor_manifest=str(continuation_manifest) if continuation_manifest else None),
                         committed_new_bytes=committed,
                         commitment_inputs=[budget_record, launcher_record, *sources],
                         retention=dict(policy_version=1, **{"class": profile["retention_class"]},

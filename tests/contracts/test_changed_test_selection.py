@@ -1603,7 +1603,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
 
     def test_installed_ip_reader_selects_its_actual_project_and_installation(self) -> None:
         paths = ("src/msplatform/results/ip_continuation.py",
-                 "src/msplatform/backends/simion/ip_exit.py")
+                 "src/msplatform/results/ip_source.py")
         with tempfile.TemporaryDirectory(prefix="ip_reader_consumer_plans_") as directory:
             for index, path in enumerate(paths):
                 with self.subTest(path=path):
@@ -2057,7 +2057,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         shared = (production + "retained_provider.py", production + "unknown_provider.py",
                   ip + "test_support/unknown_helper.py", ip + "test_support/test_helper.py",
                   ip + "nested/support/test_helper.py", ip + "__init__.py",
-                  ip + "test_component_exit.py", ip + "test_functional.py")
+                  ip + "test_functional.py")
         cases.extend(consumers + [path] for path in shared)
         selected = self.selections(REPO_ROOT, [
             dict(stage="instrument_assembly", paths=paths) for paths in cases

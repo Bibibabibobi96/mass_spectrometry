@@ -26,7 +26,6 @@ from msplatform.components.ion_processor.timing import derive_native_timing
 from msplatform.components.ion_processor.coordinates import transform_from_config, to_project_position, to_project_vector
 from msplatform.backends.simion.source import project_direct_velocity, render_standard_beams, render_source_states
 from msplatform.backends.simion.ip_geometry import render_gem, _represent_selected_ip_design
-from msplatform.backends.simion.ip_handoff import release_states, freeze_injected_source
 from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
 from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.resources import resource_path
@@ -286,41 +285,25 @@ def validate_field_diagnostics_config(config: dict[str, Any]) -> None:
         raise ValueError("field sections cannot be empty")
 
 
-def compile_source(config: dict[str, Any], *, admission: dict[str, Any] | None = None) -> dict[str, Any]:
+def compile_source(config: dict[str, Any]) -> dict[str, Any]:
     """Compile the existing source/clock projection without vendor, seed or file writes.
 
-    Admission is the explicit validated result of ip_handoff.load_injected_source;
-    standalone sources use the existing release specification and deterministic sampler.
+    Independent local releases use the existing specification and deterministic sampler.
     """
     config = copy.deepcopy(config)
     if "physical_design_selection" in config:
         raise ValueError("supply physical selection explicitly, not through a prior output configuration")
-    states = []
-    if admission is not None:
-        states = release_states(admission)
-        species = {(row["mass_amu"], row["charge_state"]) for row in states}
-        if len(species) > 1:
-            raise ValueError("current IP diagnostics support one actual upstream species per run")
-        config["source"] = dict(frame_id=admission["contract"]["frame_id"], particle_count=len(states),
-            mother_particle_count=admission["census"]["mother_count"],
-            species=dict(zip(("mass_amu", "charge_state"), next(iter(species)))) if species else None)
-        config["source_profile"] = "upstream"
-        config["source_authority_file"] = "injected_source.json"
-        config["injected_source"] = dict(clock_epoch_id=admission["clock"]["clock_epoch_id"],
-            particle_ids=[row["particle_id"] for row in states],
-            mother_particle_count=admission["census"]["mother_count"])
-        if states and config["numerics"]["seed"] + max(config["injected_source"]["particle_ids"]) - 1 > 2**31 - 2:
-            raise ValueError("original upstream particle ID exceeds IP per-particle seed envelope")
+    if "injected_source" in config or config.get("source_profile") == "upstream":
+        raise ValueError("IP preparation requires an independent local particle release")
     selected = validate_configs(config)
     config["baseline"] = project_ip_baseline(config["gas_environment"], config["baseline"])
-    if admission is None:
-        states = generate_release_states(config["source"])
+    states = generate_release_states(config["source"])
     config["native_timing"] = derive_native_timing(config["baseline"])
     beams, companions = [], []
     for ordinal, row in enumerate(states, 1):
         vx, vy, vz = (row[k] for k in ("vx_m_s", "vy_m_s", "vz_m_s"))
         energy = kinetic_energy_ev(row["mass_amu"], vx, vy, vz)
-        arrival = row["arrival_time_us"] if admission is not None else 0
+        arrival = 0
         x, y, z = to_project_position(config, [row["x_mm"], row["y_mm"], row["z_mm"]])
         direction = to_project_vector(config, [vx, vy, vz])
         state, beam = project_direct_velocity(particle_id=ordinal, time_us=arrival,
@@ -341,15 +324,13 @@ def compile_source(config: dict[str, Any], *, admission: dict[str, Any] | None =
     config["numerical_boundaries"] = derive_numerical_boundaries(config["native_projection"])
     if any(row["x_mm"] <= config["numerical_boundaries"]["upstream_exit_x_mm"] for row in states):
         raise ValueError("source births must lie strictly inside the upstream numerical observation")
-    if admission is not None and any(row["arrival_time_us"] >= config["baseline"]["schedule"]["capture_end_us"] for row in states):
-        raise ValueError("IP injection must arrive before the declared capture checkpoint")
     return dict(config=config, states=states, fly2=render_standard_beams(beams),
                 source_states=render_source_states(companions),
-                clock_epoch_id="ion_processor_epoch_zero_v1" if admission is None else admission["clock"]["clock_epoch_id"])
+                clock_epoch_id="ion_processor_epoch_zero_v1")
 
 
 def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files: dict[str, Path],
-                       hs1_source: Path, admission: dict[str, Any] | None = None) -> dict[str, Any]:
+                       hs1_source: Path) -> dict[str, Any]:
     """Freeze explicit research/vendor authorities and unsolved native input files.
 
     No project defaults, repository lookup, seed, field adoption or run owner is used.
@@ -370,7 +351,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
             raise ValueError(f"IP research authority differs from supplied configuration: {name}")
         config[name] = document
     supplied_config = config
-    compiled = compile_source(config, admission=admission)
+    compiled = compile_source(config)
     config = compiled["config"]
     projection = config["native_projection"]
     environment = resolve_ip_environment(supplied_config["gas_environment"], supplied_config["baseline"], domain=BoxDomain(
@@ -387,8 +368,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
                     ("voltage_waveforms.lua", "voltage_waveforms.lua"))})
     native["native_run_path.lua"] = resource_path("native_run_path.lua")
     required_authorities = {"baseline", "gas_environment", "numerics", "acceptance", "native_operating_point"}
-    if admission is None:
-        required_authorities.add("source")
+    required_authorities.add("source")
     required_authorities.update(key for key in ("coordinate_transform", "diagnostics", "field_diagnostics") if key in config)
     if not required_authorities.issubset(authorities):
         raise ValueError("IP materialization missing explicit research authorities: " + ", ".join(sorted(required_authorities - authorities.keys())))
@@ -405,18 +385,13 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
     inputs.mkdir(exist_ok=True)
     solver.mkdir(exist_ok=True)
     for name, source in authorities.items():
-        if name == "source" and admission is not None:
-            continue
         destination = inputs / (name + ".json")
         if name in frozen_author_bytes:
             with destination.open("xb") as stream:
                 stream.write(frozen_author_bytes[name])
         else:
             freeze_file(source, destination)
-    if admission is not None:
-        freeze_injected_source(admission, run)
-    else:
-        materialize_release_from_file(inputs / "source.json", inputs / "release.csv", inputs / "release_receipt.json")
+    materialize_release_from_file(inputs / "source.json", inputs / "release.csv", inputs / "release_receipt.json")
     for name, source in native.items():
         freeze_file(source, solver / name)
     collision_original = freeze_file(Path(hs1_source), inputs / "collision_hs1_original.lua")
@@ -438,8 +413,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
     config["particle_state_format"] = "ip_event_parquet_v1"
     write_json(inputs / "resolved_model.json", config)
     epoch_path = inputs / "instrument_epoch.json"
-    if admission is None:
-        write_json(epoch_path, {"instrument_time_us": config["baseline"]["clock"]["epoch_us"]})
-        write_json(inputs / "clock_authority.json", dict(schema_version=1, role="canonical_clock_authority", clock_epoch_id="ion_processor_epoch_zero_v1", instrument_time_unit="us", canonical_time_basis="instrument_epoch_absolute_time", authority=dict(path="inputs/instrument_epoch.json", sha256=file_sha256(epoch_path), field="instrument_time_us"), solver_local_time_basis="elapsed_time_from_zero_us", adapter_materialization="instrument_time_us_equals_authority_epoch_plus_solver_elapsed_once", handoff_policy="preserve_instrument_time_us_and_clock_epoch_id", legacy_new_campaign_allowed=False))
+    write_json(epoch_path, {"instrument_time_us": config["baseline"]["clock"]["epoch_us"]})
+    write_json(inputs / "clock_authority.json", dict(schema_version=1, role="canonical_clock_authority", clock_epoch_id="ion_processor_epoch_zero_v1", instrument_time_unit="us", canonical_time_basis="instrument_epoch_absolute_time", authority=dict(path="inputs/instrument_epoch.json", sha256=file_sha256(epoch_path), field="instrument_time_us"), solver_local_time_basis="elapsed_time_from_zero_us", adapter_materialization="instrument_time_us_equals_authority_epoch_plus_solver_elapsed_once", handoff_policy="preserve_instrument_time_us_and_clock_epoch_id", legacy_new_campaign_allowed=False))
     write_json(inputs / "clock_validation.json", validate_clock_authority(inputs / "clock_authority.json", run))
     return compiled

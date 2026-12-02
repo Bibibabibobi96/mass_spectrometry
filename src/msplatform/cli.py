@@ -263,8 +263,7 @@ def _run_ion_processor_native(args) -> int:
                     run_id=args.run_id, source_profile=args.source_profile,
                     configuration_directory=args.configuration_directory,
                     native_field_run=args.native_field_run,
-                    continuation_manifest=args.continuation_predecessor_manifest,
-                    injected_source=args.injected_source)
+                    continuation_manifest=args.continuation_predecessor_manifest)
             except (ValueError, OSError, RuntimeError, KeyError) as error:
                 import sys
                 for note in getattr(error, "__notes__", ()):
@@ -292,7 +291,6 @@ def _build_parser() -> argparse.ArgumentParser:
     ion_processor.add_argument("--configuration-directory", type=Path)
     ion_processor.add_argument("--native-field-run", type=Path)
     ion_processor.add_argument("--continuation-predecessor-manifest", type=Path)
-    ion_processor.add_argument("--injected-source", type=Path)
     ion_processor.add_argument("--execution-environment", type=Path)
     ion_processor.add_argument("--environment-profile")
     ion_processor.add_argument("--workspace", type=Path)

@@ -7,7 +7,7 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-from msplatform.backends.simion.ip_handoff import frozen_release_states
+from msplatform.results.ip_source import frozen_release_states
 from msplatform.components.ion_processor.coordinates import (
     transform_from_config, to_project_position, to_project_vector, to_local_position, to_local_vector,
 )
