@@ -18,6 +18,27 @@ class FieldProvider(Protocol):
         ...
 
 
+def field_from_contract(field: Mapping[str, Any], frame_id: str) -> FieldProvider:
+    """Validate one declared static SI field in its explicit coordinate frame."""
+    if not isinstance(frame_id, str) or not frame_id:
+        raise ValueError("field frame_id must be explicit")
+    if not isinstance(field, Mapping) or not isinstance(field.get('kind'), str):
+        raise ValueError("field_source must be a mapping with an explicit kind")
+    if field['kind'] == 'uniform':
+        if set(field) != {'kind', 'time_dependence', 'electric_field_v_m', 'magnetic_field_t'}:
+            raise ValueError("uniform field has missing or unknown fields")
+        if field['time_dependence'] != 'static':
+            raise ValueError("uniform field must be static")
+        return UniformField(_field_vector(field['electric_field_v_m'], 'electric_field_v_m'),
+                            _field_vector(field['magnetic_field_t'], 'magnetic_field_t'))
+    if field['kind'] == 'piecewise_uniform':
+        selected = PiecewiseUniformField.from_dict(field)
+        if selected.frame_id != frame_id:
+            raise ValueError("piecewise field and recipe frames differ")
+        return selected
+    raise ValueError("unsupported field_source kind")
+
+
 @dataclass(frozen=True)
 class UniformField:
     """Spatially unbounded, prescribed and static uniform electric and magnetic fields."""
@@ -37,6 +58,8 @@ class UniformField:
 def _field_vector(value: Any, name: str) -> NDArray[np.float64]:
     if not isinstance(value, (tuple, list, np.ndarray)) or len(value) != 3:
         raise ValueError(f"{name} must have three components")
+    if any(isinstance(item, (bool, np.bool_)) or not isinstance(item, (int, float, np.integer, np.floating)) for item in value):
+        raise ValueError(f"{name} must contain finite numbers")
     vector = np.asarray(value, dtype=np.float64)
     if not np.all(np.isfinite(vector)):
         raise ValueError(f"{name} must contain finite values")

@@ -287,6 +287,10 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--reserve-bytes", type=int, default=0)
     run.add_argument("--tracing-execution", type=Path,
                      help="explicit JSON engineering controls for supported native tracing")
+    batch = commands.add_parser("run-batch", help="preflight and run a reference TOML parameter expansion")
+    batch.add_argument("parameters", type=Path)
+    batch.add_argument("--artifact-root", required=True)
+    batch.add_argument("--source-revision", help="explicit repository SHA for provenance")
     for command in (validate, run):
         command.add_argument("--execution-environment", help="explicit native machine deployment JSON")
         command.add_argument("--profile", help="named native engineering profile")
@@ -348,6 +352,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 high_water_bytes=args.high_water_bytes, low_water_bytes=args.low_water_bytes,
                                 safety_bytes=args.safety_bytes, reserve_bytes=args.reserve_bytes,
                                 source_revision=args.source_revision, context=context, **controls)
+        elif args.command == "run-batch":
+            from msplatform.compute.api import calculate_many
+            from msplatform.compute.inputs import load_reference_requests
+            requests = load_reference_requests(args.parameters)
+            output = calculate_many(requests, artifact_root=args.artifact_root, source_revision=args.source_revision)
         elif args.command == "results":
             from msplatform.workflows.tracing import inspect_results
             output = inspect_results(args.run_id, artifact_root=args.artifact_root)
@@ -355,8 +364,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from msplatform.storage import ArtifactStore
             output = ArtifactStore(args.artifact_root).collect(target_bytes=args.target_bytes)
         print(json.dumps(output, ensure_ascii=False, allow_nan=False, indent=2))
-        status = (output.get("summary") or {}).get("execution_status") if isinstance(output, dict) else None
-        return 1 if status in {"failed", "cancelled", "interrupted"} else 0
+        results = output if isinstance(output, list) else [output]
+        failed = {"failed", "cancelled", "interrupted"}
+        return int(any((result.get("summary") or {}).get("execution_status") in failed
+                       for result in results if isinstance(result, dict)))
     except (ValueError, OSError, RuntimeError, KeyError) as error:
         parser.exit(2, f"msplatform: {error}\n")
 

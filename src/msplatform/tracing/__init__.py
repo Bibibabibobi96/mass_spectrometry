@@ -15,7 +15,7 @@ import scipy
 from scipy.integrate import solve_ivp
 
 from msplatform.analysis.particle_census import partition_cohort
-from msplatform.fields import FieldProvider, PiecewiseUniformField, UniformField
+from msplatform.fields import FieldProvider, field_from_contract
 from msplatform.physics import CONSTANTS, GasEnvironment, normalize_charge_c
 from msplatform.contracts.species import validate_species
 from msplatform.results.model import TraceResult as TraceResult
@@ -71,21 +71,7 @@ def preflight(recipe: Mapping[str, Any], *, field_provider: FieldProvider | None
     if recipe.get("particle_field_coupling", "prescribed") != "prescribed":
         raise ValueError("only prescribed particle-field coupling is supported")
     field = recipe["field_source"]
-    if not isinstance(field, Mapping) or not isinstance(field.get("kind"), str):
-        raise ValueError("field_source must be a mapping with an explicit kind")
-    if field["kind"] == "uniform":
-        _required(field, {"kind", "time_dependence", "electric_field_v_m", "magnetic_field_t"}, "field_source")
-        if field["time_dependence"] != "static":
-            raise ValueError("uniform field must be static")
-        selected_field: FieldProvider = UniformField(
-            _vector(field["electric_field_v_m"], "electric_field_v_m"),
-            _vector(field["magnetic_field_t"], "magnetic_field_t"))
-    elif field["kind"] == "piecewise_uniform":
-        selected_field = PiecewiseUniformField.from_dict(field)
-        if field["frame_id"] != recipe["frame_id"]:
-            raise ValueError("piecewise field and recipe frames differ")
-    else:
-        raise ValueError("unsupported field_source kind")
+    selected_field = field_from_contract(field, recipe["frame_id"])
     if field_provider is not None:
         if not hasattr(field_provider, "to_dict") or field_provider.to_dict() != field:
             raise ValueError("injected FieldProvider differs from the resolved field_source")

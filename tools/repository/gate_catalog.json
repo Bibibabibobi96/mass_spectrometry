@@ -1187,8 +1187,12 @@
                 "reason": "reference_constants_changed"
               },
               {
-                "regex": "^src/msplatform/(?:workflows/reference_tracing|compute/(?:reference_trace|api|__init__))\\.py$",
+                "regex": "^src/msplatform/(?:workflows/reference_tracing|compute/(?:reference_trace|api|inputs|sampling|__init__))\\.py$",
                 "reason": "reference_chain_changed"
+              },
+              {
+                "regex": "^research/reference_(?:field_response|injection_velocity)/requests\\.toml$",
+                "reason": "reference_research_author_changed"
               },
               {
                 "exact": "src/msplatform/workflows/tracing.py",
@@ -1210,6 +1214,8 @@
             "modules": [
               "tests/contracts/test_reference_recipe.py",
               "tests/contracts/test_reference_tracing.py",
+              "tests/contracts/test_compute_sampling.py",
+              "tests/contracts/test_reference_field_products.py",
               "tests/contracts/test_artifact_store.py",
               "tests/contracts/test_reference_workflow.py"
             ],

@@ -73,6 +73,15 @@ run 使用同一快照解析、归档 `author.toml` 并计算 provenance 的 `au
 可用 `--source-revision <完整SHA>` 显式记录构建来源；未提供时标记来源 SHA 不可用，
 不从研究目录猜测源码来源。该记录不决定物理缓存命中。
 
+研究参数文件可由 `msplatform run-batch requests.toml --artifact-root <Store>` 提交。
+加载器将 product、等长 zip 或显式 pairs 的全部请求解析并预检后，再调用同一计算入口。
+每次运行记下基础作者及参数文件 SHA，科学身份只取有效科学输入。
+示例见[电场响应](../research/reference_field_response/README.md)与[注入速度](../research/reference_injection_velocity/README.md)。
+
+已知静态场可先用 `calculate(ReferenceFieldRequest(frame_id, field_source), artifact_root=...)`
+独立发布。追踪请求可将返回值设为 `field_reference`，并声明自己需要的同一场。
+Store 验证身份和文件并持有 claim。缺失或不兼容的显式引用在准入前失败。
+
 ## 原生配方与当前验证边界
 
 同一 `validate`/`run` 和 `run_recipe` 接受schema2原生配方，作者输入仍只读取一次。

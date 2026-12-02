@@ -89,6 +89,12 @@ OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 ra
 
 OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、seed 和输出目录。旧 `prepare_candidate_consumers.py` 与 CLI 删除；原有冻结子进程、radial 及机器路由改用同一 app，SIMION adapter 渲染 wire，组件负责覆盖约束。31 个定向测试通过，覆盖不同设计逐字节相同的 Lua/Fly2、冻结源及 seed、拒绝无效输入和旧入口缺席。MPH→SolidWorks 的既有交付合同仍单独验证。
 
+两个普通 TOML 研究分别比较电场和注入条件，复用同一基础作者与 `calculate_many`。`compute.inputs` 先读取并冻结全批，`compute.sampling` 按 product、zip 或显式 pairs 展开。每次 Run 保存基础与参数作者 SHA、模式及顺序，科学身份独立于研究组织。以 `.venv/Scripts/python.exe -m msplatform run-batch <参数文件> --artifact-root <临时目录>` 从仓库外对两题各跑两次真实参考计算，4 个 Run 均 succeeded。电场题检测计数 1/1，注入题 0/0，均使用现有 Store。此为开发安装源码运行，普通发行待测。
+
+独立场请求与追踪内部生成共用场实现和资产 key。若追踪显式引用已有场，当前验证资产 ID、内容、frame 与实现，持 claim 全程；不存在或不兼容则在 begin_run 前拒绝。上游独立发布可跨 B 失败、重试及合格缓存回收保留。测试覆盖两条来源同身份/复用、错误引用防回退、失败保护。参考项目与 OA 解析场既有回归 11 PASS（1.668 s）。代码抽取改变实现源码 SHA，旧版本计算缓存会按原身份机制重建；物理输入无变化。
+
+研究展开、独立场/下游、参考完整发布与实际选测在同一次定向复验中 16 PASS（13.439 s）。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

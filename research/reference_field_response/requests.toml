@@ -1,0 +1,7 @@
+base = "../../recipes/reference/uniform_e.toml"
+
+[parameters]
+mode = "product"
+
+[parameters.axes]
+"field_source.electric_field_v_m" = [[1000.0, 0.0, 0.0], [2000.0, 0.0, 0.0]]
