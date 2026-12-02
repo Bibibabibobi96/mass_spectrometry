@@ -21,8 +21,10 @@ class DependencyJsonKeysTests(unittest.TestCase):
                     raise ValueError('duplicate JSON key: ' + key)
                 result[key] = value
             return result
-        path = ROOT / 'src/msplatform/workflows/config/runtime_dependencies.json'
+        path = ROOT / 'src/msplatform/execution/resources/runtime_dependencies.json'
         document = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique)
+        self.assertEqual((document['schema_version'], document['role']), (4, 'runtime_dependencies'))
+        self.assertFalse((ROOT / 'src/msplatform/workflows/config/runtime_dependencies.json').exists())
         self.assertNotIn('single_reflection_flight', document['consumer_ids'])
         for group in document['providers']:
             for kind in ('python_packages', 'python_modules', 'files'):
@@ -41,7 +43,7 @@ class DependencyJsonKeysTests(unittest.TestCase):
             script.write_text(r'''
 . $env:DEP_SCRIPT
 $doc = [System.Text.Json.JsonDocument]::Parse('{"a":{"same":1},"b":{"same":2}}')
-try { Assert-WorkflowDependencyJsonUniqueKeys -Value $doc.RootElement } finally { $doc.Dispose() }
+try { Assert-RuntimeDependencyJsonUniqueKeys -Value $doc.RootElement } finally { $doc.Dispose() }
 try {
   Freeze-ConsumerDependencies -Python $env:DEP_PYTHON -RepoRoot $env:DEP_REPO -ContractPath $env:DEP_CONTRACT `
     -InputDir $env:DEP_OUTPUT -OwnerId instrument_assembly -ConsumerId oa_mr

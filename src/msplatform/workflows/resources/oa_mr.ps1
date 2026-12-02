@@ -449,7 +449,7 @@ $retainGuiWorkbenchFiles=($null-ne$nativeRuntimeCheckpointPath)-or$RetainGuiWork
 try{
   if($BatchContinuationRunPath){$continuationParent=(Resolve-Path -LiteralPath $BatchContinuationRunPath).Path}
   $failureStage='freeze_executable_dependencies'
-  $dependencyPath=Join-Path $packageRoot 'workflows/config/runtime_dependencies.json'
+  $dependencyPath=Join-Path $packageRoot 'execution/resources/runtime_dependencies.json'
   $frozen=Freeze-ConsumerDependencies -Python $Python -RepoRoot $sourceRoot -CorePackageRoot $packageRoot -ContractPath $dependencyPath -InputDir (Join-Path $runDir 'inputs') -OwnerId $projectId -ConsumerId oa_mr
   $script:pythonRoot=[string]$frozen.execution_root
   if([string]::IsNullOrWhiteSpace($ContractPath)){

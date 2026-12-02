@@ -910,7 +910,7 @@ foreach($scope in @('Owner','Repository')){
     def test_sfi_retired_entries_and_current_configs_have_distinct_selection(self) -> None:
         paths = ['src/msplatform/workflows/single_reflection_flight/recorded_birth.py',
                  'src/msplatform/workflows/resources/single_reflection_flight.ps1',
-                 'src/msplatform/workflows/config/assembly_registry.json', 'src/msplatform/workflows/config/runtime_dependencies.json']
+                 'src/msplatform/workflows/config/assembly_registry.json', 'src/msplatform/execution/resources/runtime_dependencies.json']
         results = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
         for path, result in zip(paths, results, strict=True):
             with self.subTest(path=path):

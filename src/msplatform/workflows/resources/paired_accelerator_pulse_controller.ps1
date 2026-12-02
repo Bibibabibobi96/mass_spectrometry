@@ -37,7 +37,7 @@ $pathContext=@{host_resource_state_path=[string]$hostContext.host_state_path;exe
 . (Join-Path $executionResources 'resource_process_support.ps1')
 . (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/dependencies.ps1')
-. (Join-Path $packageRoot 'workflows/resources/frontend_flight_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/frontend_flight_support.ps1')
 $project='instrument_assembly';$consumer='paired_accelerator_pulse'
 $package=$null;$lease=$null;$paGuards=@();$frozen=$null;$writerUnknown=$false
 $failure=$null;$stage='initialization';$reusedParticleSolution=$false;$reusedBaseline=$false;$reusedReplay=$false;$reusedParticleExports=$false;$nativeExecuted=$false
@@ -138,7 +138,7 @@ try{
   $requestPath=Copy-VerifiedRunInput -Source $Request -Destination (Join-Path $package.input_dir 'request.json')
   if(-not$DryRun){$budgetPath=Copy-VerifiedRunInput -Source $ExecutionBudgetPath -Destination (Join-Path $package.input_dir 'execution_budget.json')}
   $frozen=Freeze-ConsumerDependencies -Python $Python -RepoRoot $RepoRoot -CorePackageRoot $packageRoot `
-    -ContractPath (Join-Path $packageRoot 'workflows/config/runtime_dependencies.json') `
+    -ContractPath (Join-Path $packageRoot 'execution/resources/runtime_dependencies.json') `
     -InputDir $package.input_dir -OwnerId $project -ConsumerId $consumer
   $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable -Depth 100
   $config.inputs.code_inventory=[string]$frozen.code_inventory_path

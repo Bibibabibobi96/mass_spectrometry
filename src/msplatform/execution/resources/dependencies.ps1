@@ -185,10 +185,10 @@ function Publish-DependencyInventory {
     }
   }
   $core = Get-DependencyCoreRoot -RepoRoot $RepoRoot -CorePackageRoot $CorePackageRoot
-  $canonicalContract = [IO.Path]::GetFullPath((Join-Path $core 'workflows/config/runtime_dependencies.json'))
+  $canonicalContract = [IO.Path]::GetFullPath((Join-Path $core 'execution/resources/runtime_dependencies.json'))
   $isCanonicalContract = [IO.Path]::GetFullPath($ContractPath) -eq $canonicalContract
   $relative = if ($isCanonicalContract) {
-    'src/msplatform/workflows/config/runtime_dependencies.json'
+    'src/msplatform/execution/resources/runtime_dependencies.json'
   } else {
     [IO.Path]::GetRelativePath([IO.Path]::GetFullPath($RepoRoot), [IO.Path]::GetFullPath($ContractPath)).Replace('\','/')
   }
@@ -220,20 +220,20 @@ function Publish-DependencyInventory {
   }
 }
 
-function Assert-WorkflowDependencyJsonUniqueKeys {
+function Assert-RuntimeDependencyJsonUniqueKeys {
   <# Reject ambiguous keys only for this named machine contract. #>
   param([Parameter(Mandatory)][System.Text.Json.JsonElement]$Value)
   if ($Value.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($property in $Value.EnumerateObject()) {
       if (-not $seen.Add($property.Name)) {
-        throw "Workflow runtime dependency contract contains duplicate JSON key: $($property.Name)"
+        throw "Runtime dependency contract contains duplicate JSON key: $($property.Name)"
       }
-      Assert-WorkflowDependencyJsonUniqueKeys -Value $property.Value
+      Assert-RuntimeDependencyJsonUniqueKeys -Value $property.Value
     }
   } elseif ($Value.ValueKind -eq [System.Text.Json.JsonValueKind]::Array) {
     foreach ($item in $Value.EnumerateArray()) {
-      Assert-WorkflowDependencyJsonUniqueKeys -Value $item
+      Assert-RuntimeDependencyJsonUniqueKeys -Value $item
     }
   }
 }
@@ -255,13 +255,13 @@ function Freeze-ConsumerDependencies {
   $jsonOptions = [System.Text.Json.JsonDocumentOptions]::new()
   $jsonOptions.MaxDepth = 100
   $jsonDocument = [System.Text.Json.JsonDocument]::Parse([string]$contractText, $jsonOptions)
-  try { Assert-WorkflowDependencyJsonUniqueKeys -Value $jsonDocument.RootElement }
+  try { Assert-RuntimeDependencyJsonUniqueKeys -Value $jsonDocument.RootElement }
   finally { $jsonDocument.Dispose() }
   $contract = $contractText | ConvertFrom-Json -Depth 100
   if (@(Compare-Object @('schema_version','role','owner_id','consumer_ids','providers') @($contract.PSObject.Properties.Name)).Count -ne 0 -or
-      $contract.schema_version -ne 3 -or $contract.role -cne 'workflow_runtime_dependencies' -or
+      $contract.schema_version -ne 4 -or $contract.role -cne 'runtime_dependencies' -or
       $contract.owner_id -cne $OwnerId) {
-    throw 'Workflow runtime dependency contract identity or fields differ from schema 3.'
+    throw 'Runtime dependency contract identity or fields differ from schema 4.'
   }
   $consumers = @($contract.consumer_ids)
   if (-not $consumers.Count -or @($consumers | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -or
@@ -270,9 +270,9 @@ function Freeze-ConsumerDependencies {
   }
   $repo = [IO.Path]::GetFullPath($RepoRoot)
   $core = Get-DependencyCoreRoot -RepoRoot $repo -CorePackageRoot $CorePackageRoot
-  $canonicalContract=[IO.Path]::GetFullPath((Join-Path $core 'workflows/config/runtime_dependencies.json'))
+  $canonicalContract=[IO.Path]::GetFullPath((Join-Path $core 'execution/resources/runtime_dependencies.json'))
   $isCanonicalContract=[IO.Path]::GetFullPath($ContractPath)-eq$canonicalContract
-  $contractRelative=if($isCanonicalContract){'src/msplatform/workflows/config/runtime_dependencies.json'}else{
+  $contractRelative=if($isCanonicalContract){'src/msplatform/execution/resources/runtime_dependencies.json'}else{
     [IO.Path]::GetRelativePath($repo, [IO.Path]::GetFullPath($ContractPath)).Replace('\','/')}
   $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   $sources = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

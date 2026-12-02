@@ -18,7 +18,7 @@ from msplatform.execution.inputs import python_import_roots
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INTEGRATION_ROOT = REPO_ROOT / "integrations"
-INVENTORY = REPO_ROOT / "src/msplatform/workflows/config/runtime_dependencies.json"
+INVENTORY = REPO_ROOT / "src/msplatform/execution/resources/runtime_dependencies.json"
 DEPENDENCIES = REPO_ROOT / "src/msplatform/execution/resources/dependencies.ps1"
 
 
@@ -40,7 +40,7 @@ class DependencyTests(unittest.TestCase):
             script.write_text("""param($Repo,$Destination,$Python)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/dependencies.ps1')
-$null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath (Join-Path $Repo 'src/msplatform/workflows/config/runtime_dependencies.json') -InputDir $Destination -OwnerId instrument_assembly -ConsumerId retired_workflow
+$null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath (Join-Path $Repo 'src/msplatform/execution/resources/runtime_dependencies.json') -InputDir $Destination -OwnerId instrument_assembly -ConsumerId retired_workflow
 """, encoding='utf-8')
             result = subprocess.run([shutil.which('pwsh'), '-NoProfile', '-File', str(script),
                 str(REPO_ROOT), str(output), sys.executable], cwd=root,
@@ -76,7 +76,7 @@ $null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath 
                     for name, raw in sources.items():
                         (package / name).write_bytes(raw)
                     relative = package.relative_to(author).as_posix()
-                    declaration = dict(schema_version=3, role="workflow_runtime_dependencies",
+                    declaration = dict(schema_version=4, role="runtime_dependencies",
                         owner_id="instrument_assembly", consumer_ids=["oa_mr"], providers=[
                             dict(provider_scope="repository_core", provider_project="msplatform", files=[],
                                  python_packages=[dict(source_repo_path=relative,
@@ -183,7 +183,7 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{author}
             freeze_script.write_text("""param($Repo,$Destination,$Python)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/dependencies.ps1')
-$null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath (Join-Path $Repo 'src/msplatform/workflows/config/runtime_dependencies.json') -InputDir $Destination -OwnerId instrument_assembly -ConsumerId oa_mr
+$null=Freeze-ConsumerDependencies -Python $Python -RepoRoot $Repo -ContractPath (Join-Path $Repo 'src/msplatform/execution/resources/runtime_dependencies.json') -InputDir $Destination -OwnerId instrument_assembly -ConsumerId oa_mr
 """, encoding="utf-8", newline="\n")
             environment = dict(os.environ, PYTHONPATH="", PYTHONNOUSERSITE="1",
                                SIMULATION_PYTHON_EXE=sys.executable,
@@ -785,8 +785,8 @@ try {{
                 path.write_text(f"VALUE = {number}\n", encoding="utf-8")
                 groups[0]["files"].append(dict(id=f"provider{number}", source_repo_path=source,
                     consumers=["oa_mr"]))
-            contract = root / "src/msplatform/workflows/config/dependencies.json"
-            contract.write_text(json.dumps(dict(schema_version=3, role="workflow_runtime_dependencies",
+            contract = root / "src/msplatform/execution/resources/selected_dependencies.json"
+            contract.write_text(json.dumps(dict(schema_version=4, role="runtime_dependencies",
                 owner_id="instrument_assembly", consumer_ids=["oa_mr"], providers=groups)), encoding="utf-8")
             package = root / "src/msplatform/pkg"
             package.mkdir(parents=True)
@@ -821,7 +821,8 @@ if((Get-Content $f.dependency_contract_path -Raw)-cne(Get-Content '{contract}' -
 $valid=Get-Content '{contract}' -Raw
 $cases=@(
   @{{change={{param($d) $d.owner_id='legacy'}};message='*identity*'}},
-  @{{change={{param($d) $d.schema_version=1}};message='*schema 3*'}},
+  @{{change={{param($d) $d.schema_version=1}};message='*schema 4*'}},
+  @{{change={{param($d) $d.schema_version=3;$d.role='workflow_runtime_dependencies'}};message='*schema 4*'}},
   @{{change={{param($d) $d.providers[0].provider_project='unknown'}};message='*scientific-core provider*'}},
   @{{change={{param($d) $d.providers[0].files[0].source_repo_path='common/provider3.txt'}};message='*escapes provider*'}},
   @{{change={{param($d) $d.providers[0].files[0].source_repo_path='integrations/../common/provider3.txt'}};message='*escapes its provider*'}},

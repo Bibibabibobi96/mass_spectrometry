@@ -10,7 +10,7 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[3]
-SUPPORT = REPO / "src/msplatform/workflows/resources/frontend_flight_support.ps1"
+SUPPORT = REPO / "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1"
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 unavailable")
@@ -26,7 +26,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Get-RunNativeExecutionContext {param($Package,$Paths,$Tool) @{run_dir=$Root;projected_paths=@($Paths);environment=@{}}}
 function Project-RunPath {param($Paths,$ArtifactRunDir,$RunDir,$Python) return $Paths}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation,$Environment) &$Operation}
-$executionResources=Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Support))) 'execution/resources'
+$executionResources=Join-Path (Split-Path -Parent $Support) '../../../execution/resources'
 $hostContext=@{workspace=$Root;python_executable=(Join-Path $PSHOME 'pwsh.exe');host_state_path=(Join-Path $Root 'fixture.sqlite3');policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
@@ -88,7 +88,7 @@ $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 function Get-RunNativeExecutionContext {param($Package,$Paths,$Tool) @{run_dir=$Root;projected_paths=@($Paths);environment=@{}}}
 function Project-RunPath {param($Paths,$ArtifactRunDir,$RunDir,$Python) return $Paths}
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation,$Environment) &$Operation}
-$executionResources=Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Support))) 'execution/resources'
+$executionResources=Join-Path (Split-Path -Parent $Support) '../../../execution/resources'
 $hostContext=@{workspace=$Root;python_executable=(Join-Path $PSHOME 'pwsh.exe');host_state_path=(Join-Path $Root 'fixture.sqlite3');policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
@@ -221,7 +221,7 @@ function Project-RunPath {param($Paths,$ArtifactRunDir,$RunDir,$Python) return $
 function Invoke-RunToolRootContext {param($RepoRoot,$Operation,$Environment) &$Operation}
 $root=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory (Join-Path $root inputs),(Join-Path $root results),(Join-Path $root logs) -Force|Out-Null
-$executionResources=Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $Support))) 'execution/resources'
+$executionResources=Join-Path (Split-Path -Parent $Support) '../../../execution/resources'
 $hostContext=@{workspace=$Root;python_executable=(Join-Path $PSHOME 'pwsh.exe');host_state_path=(Join-Path $Root 'fixture.sqlite3');policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')

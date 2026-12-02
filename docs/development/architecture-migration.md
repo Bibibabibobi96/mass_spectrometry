@@ -516,6 +516,19 @@ OA 三个现行 campaign 选测失败方法定向复验通过（28.527 s）。�
 原始命令、收据和来源在仓库外 `architecture-d-20261202/stage-particle-source-wire/`。
 旧装配阶段、通用 PA 缓存及 OA 整合留给各自主题。未运行商业软件与 Repository 门禁。
 
+### D2 运行依赖声明与 SIMION 飞行资源
+
+当前冻结依赖由 `execution/resources/runtime_dependencies.json` 和既有冻结机制承接。声明 schema 4
+采用 `runtime_dependencies` 角色，旧声明不进入新冻结。原已冻结记录保持原字节。
+SIMION 前端飞行资源位于 `adapters/simion/resources/frontend_flight_support.ps1`，
+移除两个原路径，现有消费者读同一声明，实际飞行和观察协议沿用原实现。
+
+独立检出 `stage-runtime-declaration` 的 `targeted.log` 记录 4 项（9.495 s）通过，
+涵盖声明重复字段、旧 schema、来源边界及实际两个消费方的冻结入口。原 `frontend-support.log`
+一项通过，另一个方法的两个子例受测试脚本查找旧资源深度影响而失败；修正真实测试调用后，
+`frontend-support-route-fix.log` 记录三个继续执行与重放方法复验通过。
+本段仅含资源及声明切换；配对和 OA–MR 的生产入口退役由对应条目记账。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

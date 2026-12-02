@@ -1511,7 +1511,7 @@ $result|ConvertTo-Json -Compress
 
     def test_direct_integration_gate_owns_only_its_tests(self) -> None:
         for path in ("tests/execution/test_dependencies.py",
-                     "src/msplatform/workflows/config/runtime_dependencies.json",
+                     "src/msplatform/execution/resources/runtime_dependencies.json",
                      "tools/repository/verify_integration.ps1",
                      "src/msplatform/execution/resources/dependencies.ps1",
                      "src/msplatform/workflows/native_tracing.py",
@@ -1520,7 +1520,7 @@ $result|ConvertTo-Json -Compress
                 expected = {"instrument_assembly"}
                 if path in {
                     "tools/repository/verify_integration.ps1",
-                    "src/msplatform/workflows/config/runtime_dependencies.json",
+                    "src/msplatform/execution/resources/runtime_dependencies.json",
                     "src/msplatform/workflows/native_tracing.py",
                     "src/msplatform/backends/simion/tracing_collection.py",
                 }:
@@ -1552,7 +1552,7 @@ $result|ConvertTo-Json -Compress
                           "rf_multipole_hexapole_static", "rf_multipole_octupole_static"})
 
     def test_direct_integration_gate_routes_its_declared_frozen_dependencies(self) -> None:
-        inventory = json.loads((REPO_ROOT / "src/msplatform/workflows/config/runtime_dependencies.json").read_text(encoding="utf-8"))
+        inventory = json.loads((REPO_ROOT / "src/msplatform/execution/resources/runtime_dependencies.json").read_text(encoding="utf-8"))
         for group in inventory["providers"]:
             for dependency in group["files"] + group["python_modules"]:
                 with self.subTest(dependency=dependency["source_repo_path"]):
@@ -2780,7 +2780,7 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
                 shutil.copyfile(REPO_ROOT / relative, destination)
             gate = repo / "tools/repository/verify_integration.ps1"
             gate.write_text("throw 'PlanOnly must not execute stages'\n", encoding="utf-8")
-            inventory_path = "src/msplatform/workflows/config/runtime_dependencies.json"
+            inventory_path = "src/msplatform/execution/resources/runtime_dependencies.json"
             route = dict(stage="instrument_assembly", dependency_profile="locked",
                          repository_gate_group="regression",
                          matches=[dict(prefix="src/msplatform/workflows/", reason="assembly_changed")],
@@ -2788,7 +2788,7 @@ class RuntimeInventoryRouteTests(unittest.TestCase):
                          command=dict(runner="powershell", script="tools/repository/verify_integration.ps1"))
             (repo / "tools/repository/gate_catalog.json").write_text(json.dumps(dict(
                 schema_version=2, role="repository_gate_catalog", routes=[route])), encoding="utf-8")
-            inventory = dict(schema_version=3, role="workflow_runtime_dependencies", providers=[
+            inventory = dict(schema_version=4, role="runtime_dependencies", providers=[
                 dict(files=[dict(source_repo_path="src/msplatform/first_dependency.json")],
                      python_packages=[], python_modules=[])])
             target = repo / inventory_path

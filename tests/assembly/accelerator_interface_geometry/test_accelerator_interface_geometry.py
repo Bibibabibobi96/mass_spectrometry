@@ -232,7 +232,7 @@ class AcceleratorGeometryTests(unittest.TestCase):
         inputs.mkdir()
         command = f"""
 . '{repo / 'src/msplatform/execution/resources/dependencies.ps1'}'
-$path='{repo / 'src/msplatform/workflows/config/runtime_dependencies.json'}'
+$path='{repo / 'src/msplatform/execution/resources/runtime_dependencies.json'}'
 $snapshot=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{repo}' -ContractPath $path -InputDir '{inputs}' -OwnerId instrument_assembly -ConsumerId oa_mr
 ConvertTo-Json -InputObject @($snapshot.import_roots) | Out-File -LiteralPath '{inputs / "import_roots.json"}' -Encoding utf8NoBOM
 """

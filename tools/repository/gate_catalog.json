@@ -1010,7 +1010,7 @@
           "reason": "assembly_execution_contract_changed"
         },
         {
-          "exact": "src/msplatform/workflows/config/runtime_dependencies.json",
+          "exact": "src/msplatform/execution/resources/runtime_dependencies.json",
           "reason": "assembly_execution_contract_changed"
         },
         {
@@ -2721,7 +2721,7 @@
                 "reason": "assembly_execution_contract_changed"
               },
               {
-                "exact": "src/msplatform/workflows/config/runtime_dependencies.json",
+                "exact": "src/msplatform/execution/resources/runtime_dependencies.json",
                 "reason": "assembly_execution_contract_changed"
               }
             ],
@@ -4015,7 +4015,7 @@
           "PythonExe": "{python}"
         }
       },
-      "runtime_dependencies_path": "src/msplatform/workflows/config/runtime_dependencies.json",
+      "runtime_dependencies_path": "src/msplatform/execution/resources/runtime_dependencies.json",
       "repository_gate_command": {
         "runner": "powershell",
         "script": "tools/repository/verify_integration.ps1",

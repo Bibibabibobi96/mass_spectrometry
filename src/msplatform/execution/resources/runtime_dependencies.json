@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "role": "workflow_runtime_dependencies",
+  "schema_version": 4,
+  "role": "runtime_dependencies",
   "owner_id": "instrument_assembly",
   "consumer_ids": [
     "oa_mr",
@@ -60,42 +60,42 @@
           ]
         },
         {
-          "id": "msplatform_workflows_frontend_flight_support",
-          "source_repo_path": "src/msplatform/workflows/resources/frontend_flight_support.ps1",
+          "id": "simion_frontend_flight_support",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
-          "id": "msplatform_backends_simion_resources_build_native_corridor_iob_lua",
+          "id": "msplatform_simion_resources_build_native_corridor_iob_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_resources_run_iob_flight_lua",
+          "id": "msplatform_simion_resources_run_iob_flight_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/run_iob_flight.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_mirror_cycle_counter_lua",
+          "id": "msplatform_simion_mirror_cycle_counter_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_resources_mrtof_candidate_lua",
+          "id": "msplatform_simion_resources_mrtof_candidate_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_resources_candidate_voltage_map_lua",
+          "id": "msplatform_simion_resources_candidate_voltage_map_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
           "consumers": [
             "oa_mr"
@@ -173,7 +173,7 @@
           ]
         },
         {
-          "id": "msplatform_backends_simion_4_instance_seed_iob",
+          "id": "msplatform_simion_4_instance_seed_iob",
           "source_repo_path": "src/msplatform/adapters/simion/resources/4_instance_seed.iob",
           "consumers": [
             "oa_mr"
@@ -282,35 +282,35 @@
           ]
         },
         {
-          "id": "msplatform_backends_comsol_livelink_environment_ps1",
+          "id": "msplatform_comsol_livelink_environment_ps1",
           "source_repo_path": "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
-          "id": "msplatform_backends_comsol_livelink_failure_classification_ps1",
+          "id": "msplatform_comsol_livelink_failure_classification_ps1",
           "source_repo_path": "src/msplatform/adapters/comsol/launcher/livelink_failure_classification.ps1",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
-          "id": "msplatform_backends_comsol_livelink_r2025b_comsolstartup_m",
+          "id": "msplatform_comsol_livelink_r2025b_comsolstartup_m",
           "source_repo_path": "src/msplatform/adapters/comsol/matlab/comsolstartup.m",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
-          "id": "msplatform_backends_comsol_resolve_comsol_64_ps1",
+          "id": "msplatform_comsol_resolve_comsol_64_ps1",
           "source_repo_path": "src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
-          "id": "msplatform_backends_comsol_run_comsol_r2025b_ps1",
+          "id": "msplatform_comsol_run_comsol_r2025b_ps1",
           "source_repo_path": "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1",
           "consumers": [
             "paired_accelerator_pulse"
@@ -348,7 +348,7 @@
           ]
         },
         {
-          "id": "msplatform_backends_simion_assets_iob_instance_seeds_iob_seed_placeholder_01_pa0",
+          "id": "msplatform_simion_assets_iob_instance_seeds_iob_seed_placeholder_01_pa0",
           "source_repo_path": "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0",
           "consumers": [
             "oa_mr",
@@ -356,7 +356,7 @@
           ]
         },
         {
-          "id": "msplatform_backends_simion_short_pa_path_support_ps1",
+          "id": "msplatform_simion_short_pa_path_support_ps1",
           "source_repo_path": "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
           "consumers": [
             "oa_mr",
@@ -364,21 +364,21 @@
           ]
         },
         {
-          "id": "msplatform_backends_simion_native_fast_adjust_runtime_support_ps1",
+          "id": "msplatform_simion_native_fast_adjust_runtime_support_ps1",
           "source_repo_path": "src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_assemble_native_fast_adjust_family_lua",
+          "id": "msplatform_simion_assemble_native_fast_adjust_family_lua",
           "source_repo_path": "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
-          "id": "msplatform_backends_simion_native_corridor_runtime_support_ps1",
+          "id": "msplatform_simion_native_corridor_runtime_support_ps1",
           "source_repo_path": "src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1",
           "consumers": [
             "oa_mr"

@@ -7093,6 +7093,33 @@
       }
     },
     {
+      "path": "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1",
+      "entry": "installed_package_resource",
+      "responsibility": "Set-StrictMode -Version Latest",
+      "consumers": [
+        "src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": [
+          "msplatform.adapters.simion"
+        ]
+      }
+    },
+    {
       "path": "src/msplatform/adapters/simion/resources/gem2pa_geometry.lua",
       "entry": "installed_package_resource",
       "responsibility": "-- The shared GEM preprocessing/build transport. No Refine, Fast Adjust or Fly.",
@@ -31155,10 +31182,10 @@
       "entry": "installed_package_resource",
       "responsibility": "Set-StrictMode -Version Latest",
       "consumers": [
+        "src/msplatform/adapters/simion/resources/frontend_flight_support.ps1",
         "src/msplatform/execution/resources/__init__.py",
         "src/msplatform/execution/resources/run_artifact_support.ps1",
-        "src/msplatform/execution/resources/run_paths_owner.ps1",
-        "src/msplatform/workflows/resources/frontend_flight_support.ps1"
+        "src/msplatform/execution/resources/run_paths_owner.ps1"
       ],
       "scientific_owner": "not_applicable_platform",
       "execution_owner": "msplatform.execution",
@@ -31187,6 +31214,35 @@
       "consumers": [
         "src/msplatform/execution/resources/__init__.py",
         "src/msplatform/execution/run_paths.py"
+      ],
+      "scientific_owner": "not_applicable_platform",
+      "execution_owner": "msplatform.execution",
+      "data_owner": "ArtifactStore",
+      "target": "execution",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": [
+          "msplatform.execution"
+        ]
+      }
+    },
+    {
+      "path": "src/msplatform/execution/resources/runtime_dependencies.json",
+      "entry": "installed_package_resource",
+      "responsibility": "runtime_dependencies",
+      "consumers": [
+        "src/msplatform/execution/resources/dependencies.ps1",
+        "src/msplatform/workflows/resources/oa_mr.ps1",
+        "src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1"
       ],
       "scientific_owner": "not_applicable_platform",
       "execution_owner": "msplatform.execution",
@@ -34721,35 +34777,6 @@
       "exception": null,
       "verification": {
         "selected": "owner resource/import validation; no direct Python/profile consumer discovered",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "independent_capability_with_ordered_product_dependencies",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": [
-          "msplatform.workflows"
-        ]
-      }
-    },
-    {
-      "path": "src/msplatform/workflows/config/runtime_dependencies.json",
-      "entry": "installed_package_resource",
-      "responsibility": "workflow_runtime_dependencies",
-      "consumers": [
-        "src/msplatform/execution/resources/dependencies.ps1",
-        "src/msplatform/workflows/resources/oa_mr.ps1",
-        "src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1"
-      ],
-      "scientific_owner": "named workflow config; D3 confirms the scientific domain before migration",
-      "execution_owner": "msplatform.execution and ArtifactStore",
-      "data_owner": "named scientific product; canonical results and Store references",
-      "target": "domain request and thin compute wiring (D3)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
         "status": "D0 selection only; no new PASS inferred",
         "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
       },
@@ -38965,33 +38992,6 @@
       "responsibility": "[CmdletBinding()]",
       "consumers": [
         "src/msplatform/workflows/resources/mr_verify.ps1"
-      ],
-      "scientific_owner": "named workflow resources; D3 confirms the scientific domain before migration",
-      "execution_owner": "msplatform.execution and ArtifactStore",
-      "data_owner": "named scientific product; canonical results and Store references",
-      "target": "domain request and thin compute wiring (D3)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "independent_capability_with_ordered_product_dependencies",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": [
-          "msplatform.workflows"
-        ]
-      }
-    },
-    {
-      "path": "src/msplatform/workflows/resources/frontend_flight_support.ps1",
-      "entry": "installed_package_resource",
-      "responsibility": "Set-StrictMode -Version Latest",
-      "consumers": [
-        "src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1"
       ],
       "scientific_owner": "named workflow resources; D3 confirms the scientific domain before migration",
       "execution_owner": "msplatform.execution and ArtifactStore",
