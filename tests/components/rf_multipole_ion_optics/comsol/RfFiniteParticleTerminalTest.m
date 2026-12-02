@@ -7,14 +7,16 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
  end
  methods (TestClassSetup)
   function projectHelper(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'comsol')));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
   end
   function actualPureExportFunctions(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
-   materializeActualExportFunctions(fullfile(root,'comsol','export_finite_3d_particle_outputs.m'),folder.Folder);
-   materializeActualExportFunctions(fullfile(root,'comsol','solve_deterministic_rf_quadrupole_particles.m'),folder.Folder,{'particleStateRow'});
+   materializeActualExportFunctions(fullfile(matlabRoot,'export_finite_3d_particle_outputs.m'),folder.Folder);
+   materializeActualExportFunctions(fullfile(matlabRoot,'solve_deterministic_rf_quadrupole_particles.m'),folder.Folder,{'particleStateRow'});
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(folder.Folder));
    testCase.addTeardown(@clearExportFunctions);
   end
@@ -61,18 +63,19 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
     'rf:TerminalAcceptance');
   end
   function deterministicActualTerminalCsvKeepsUnknownAndOriginalClock(testCase,deterministicCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-   text=fileread(fullfile(root,'comsol','solve_deterministic_rf_quadrupole_particles.m'));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   text=fileread(fullfile(matlabRoot,'solve_deterministic_rf_quadrupole_particles.m'));
    first=strfind(text,'    finalSample=terminalIndex(i);');last=strfind(text,[newline 'end' newline 'stateNames=']);
    terminalBody=text(first(1):last(1)-1);
    i=3;ions=zeros(3,11);ions(:,1)=79.5;source=struct('mass_amu',100);
    record=recordFixture(true);t=[79.5;79.75;80]*1e-6;
    record.terminal_observation=struct('solution_end_index',3,'solution_end_time_s',80e-6, ...
     'last_finite_solution_index',3,'last_finite_time_s',80e-6,'finite_at_solution_end',true, ...
-    'finite_track_ended',false,'native_termination_cause','not_observed');
+    'finite_samples_ceased',false,'native_termination_cause','not_observed');
    if strcmp(deterministicCase,'ended')
     t=t(1:2);record.terminal_observation.last_finite_solution_index=2;record.terminal_observation.last_finite_time_s=t(end);
-    record.terminal_observation.finite_at_solution_end=false;record.terminal_observation.finite_track_ended=true;
+    record.terminal_observation.finite_at_solution_end=false;record.terminal_observation.finite_samples_ceased=true;
    end
    vx=zeros(size(t));vy=vx;vz=ones(size(t));terminalX=zeros(1,3);terminalY=terminalX;terminalZ=10*ones(1,3);
    if strcmp(deterministicCase,'radial'),terminalX(i)=21;end
@@ -108,7 +111,7 @@ lastIndex=4;lastTime=4;
 if finalFinite,lastIndex=6;lastTime=6;end
 record=struct('terminal_observation',struct('solution_end_index',6,'solution_end_time_s',6, ...
  'last_finite_solution_index',lastIndex,'last_finite_time_s',lastTime, ...
- 'finite_at_solution_end',logical(finalFinite),'finite_track_ended',logical(~finalFinite), ...
+ 'finite_at_solution_end',logical(finalFinite),'finite_samples_ceased',logical(~finalFinite), ...
  'native_termination_cause','not_observed'));
 end
 function reason=reasonFixture(finalFinite)
@@ -156,7 +159,7 @@ if strcmp(kind,'rejected')
  record.position_mm(:,1)=[0;2;2];expected.acceptance='rejected';
 elseif strcmp(kind,'ended')
  record.terminal_observation.solution_end_index=5;record.terminal_observation.solution_end_time_s=4;
- record.terminal_observation.finite_at_solution_end=false;record.terminal_observation.finite_track_ended=true;
+ record.terminal_observation.finite_at_solution_end=false;record.terminal_observation.finite_samples_ceased=true;
  expected.eventReason='ended_without_loss_evidence';expected.canonicalReason='ended_without_loss_evidence';
 elseif strcmp(kind,'accepted')
  record.position_mm(:,3)=[0;5;8];expected.status='transmitted';

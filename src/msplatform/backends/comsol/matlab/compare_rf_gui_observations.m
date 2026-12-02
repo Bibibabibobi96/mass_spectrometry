@@ -8,6 +8,8 @@ function report=compare_rf_gui_observations(saved,current,savedOutcomes,currentO
 % Source transport precision is not an integration or repeated-solve budget.
 assert(nargin==2||nargin==4,'rfquad:GuiObservation','Provide two observations and optionally both project outcome arrays.');
 outcomesAvailable=nargin==4;
+saved=readGuiObservation(saved);
+current=readGuiObservation(current);
 if outcomesAvailable
  assert(iscell(savedOutcomes)&&iscell(currentOutcomes)&&numel(savedOutcomes)==numel(saved.records)&& ...
   numel(currentOutcomes)==numel(current.records),'rfquad:GuiObservation','Both project outcome arrays must cover the complete mother population.');
@@ -59,6 +61,28 @@ report=struct('status','DIAGNOSTIC_ONLY','scientific_result','NOT_EVALUATED', ..
  'per_particle_diagnostics',{details},'terminal_outcomes',{currentOutcomes});
 end
 
+function observation=readGuiObservation(observation)
+% Unversioned v1 MAT snapshots are decoded in memory at the read boundary.
+legacy=~isfield(observation,'schema_version');
+assert(legacy||isequal(observation.schema_version,2), ...
+ 'rfquad:GuiObservation','Unknown RF GUI observation schema.');
+for index=1:numel(observation.records)
+ record=observation.records{index};
+ terminal=record.terminal_observation;
+ if legacy
+  assert(isfield(terminal,'finite_track_ended')&&~isfield(terminal,'finite_samples_ceased'), ...
+   'rfquad:GuiObservation','Expected the original terminal observation field in an unversioned snapshot.');
+  terminal.finite_samples_ceased=terminal.finite_track_ended;
+  terminal=rmfield(terminal,'finite_track_ended');
+ else
+  assert(isfield(terminal,'finite_samples_ceased')&&~isfield(terminal,'finite_track_ended'), ...
+   'rfquad:GuiObservation','Expected the current terminal observation field in a versioned snapshot.');
+ end
+ record.terminal_observation=orderfields(terminal);
+ observation.records{index}=record;
+end
+end
+
 function validateGuiObservationRecord(record,inventory)
 rows=numel(record.time_s);
 assert(rows>0&&all(isfinite(record.time_s))&&all(diff(record.time_s)>0)&& ...
@@ -66,8 +90,9 @@ assert(rows>0&&all(isfinite(record.time_s))&&all(diff(record.time_s)>0)&& ...
  isequal(size(record.velocity_m_s),[rows 3])&&all(isfinite(record.position_mm),'all')&& ...
  all(isfinite(record.velocity_m_s),'all'),'rfquad:GuiObservation','A stored original-ID observation has invalid clock or complete finite6D.');
 terminal=record.terminal_observation;
-assert(terminal.solution_end_time_s==inventory(end)&&terminal.last_finite_time_s==record.time_s(end)&& ...
+assert(islogical(terminal.finite_samples_ceased)&&isscalar(terminal.finite_samples_ceased)&& ...
+ terminal.solution_end_time_s==inventory(end)&&terminal.last_finite_time_s==record.time_s(end)&& ...
  terminal.finite_at_solution_end==(record.time_s(end)==inventory(end))&& ...
- ~(terminal.finite_at_solution_end&&terminal.finite_track_ended), ...
+ ~(terminal.finite_at_solution_end&&terminal.finite_samples_ceased), ...
  'rfquad:GuiObservation','Within-run terminal observation contradicts its own stored clock.');
 end

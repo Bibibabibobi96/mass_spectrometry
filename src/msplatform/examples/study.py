@@ -39,6 +39,8 @@ class StudyDefinition:
     def field_numerics(self) -> dict[str, Any]:
         """Expand field stopping settings over the example's single geometry grid."""
         settings = copy.deepcopy(self._document["numerics"]["fields"])
+        if "frontend_domains" in settings:
+            return settings
         convergence = settings.pop("frontend_refine_convergence_v")
         domains = self.geometry_numerics["frontend_domains"]
         if set(convergence) != set(domains):

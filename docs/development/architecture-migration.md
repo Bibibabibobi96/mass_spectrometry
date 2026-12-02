@@ -59,6 +59,14 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 命令为 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_platform_capabilities`，18 项通过（9.109 s）。另用同一 unittest 入口各运行 `tests.contracts.test_step_export` 中的分体探测器导出冷读、根名碰撞及成员标签方法，3 项通过（8.416 s）；分体纯投影 1 项通过（2.537 s），77 个成员名。真实 CAD 输出限一个下游 detector 实体，独立进程重读并检查成员路径、实体有效性和体积界。完整分体 STEP 与双发行未跑。后续 D2 继续切换旧 composite 的当前消费者。Ruff 与 diff-check 通过。
 
+分体示例加载器现在可直接读取包内独立 RF/OA/TOF 作者输入与显式场网格域。公共能力/STEP 夹具由三个当前组件直接装配；增加对 composite provider 不被调用的拒绝桩。capabilities、退役边界、分体模型、分体投影和单实体冷读共 24 项通过（14.384 s）。旧示例、注册与 plan5 producer 的剩余消费者单列迁移，当前尚有生产代码。
+
+### D2 RF 终态观测字段（C-F08）
+
+RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。
+
+MATLAB MCP `runtests` 的首次三类（70 个发现结果）因三处测试使用迁移前的目录，在 setup 失败且未进入科学断言。将夹具指向真实仓库 COMSOL MATLAB 资源后，从同三个测试类定向选择终态原因、导出、末样本和 GUI 快照合同共 12 项，12 PASS（11.423 s），含旧 MAT 冷读前后字节一致、诊断等价和两项版本拒绝。COMSOL 求解器未启动；该证据为 MATLAB 与 stub。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

@@ -10,8 +10,9 @@ classdef RfParticleRecordReductionTest < matlab.unittest.TestCase
  end
  methods (TestClassSetup)
   function projectHelper(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'comsol')));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
   end
  end
  methods (TestMethodSetup)
@@ -112,7 +113,7 @@ classdef RfParticleRecordReductionTest < matlab.unittest.TestCase
    [records,receipt]=extract_rf_particle_records([], 'sol','part','cpt',[17 91],2.5,[0 10],100,3);
    observation=records{1}.terminal_observation;
    testCase.verifyTrue(observation.finite_at_solution_end);
-   testCase.verifyFalse(observation.finite_track_ended);
+   testCase.verifyFalse(observation.finite_samples_ceased);
    testCase.verifyEqual(observation.solution_end_index,6);
    testCase.verifyEqual(observation.solution_end_time_s,6,'AbsTol',0);
    testCase.verifyEqual(receipt.solution_end_time_s,6,'AbsTol',0);
@@ -123,7 +124,7 @@ classdef RfParticleRecordReductionTest < matlab.unittest.TestCase
    records=extract_rf_particle_records([], 'sol','part','cpt',[17 91],2.5,[0 10],100,3);
    observation=records{1}.terminal_observation;
    testCase.verifyFalse(observation.finite_at_solution_end);
-   testCase.verifyTrue(observation.finite_track_ended);
+   testCase.verifyTrue(observation.finite_samples_ceased);
    testCase.verifyEqual(observation.last_finite_solution_index,4);
    testCase.verifyEqual(observation.last_finite_time_s,4,'AbsTol',0);
    testCase.verifyEqual(observation.solution_end_time_s,6,'AbsTol',0);

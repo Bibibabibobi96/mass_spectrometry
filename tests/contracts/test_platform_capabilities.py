@@ -161,22 +161,12 @@ class ComsolGeometryCapabilitiesTests(unittest.TestCase):
 class PlatformCapabilitiesTests(unittest.TestCase):
     def setUp(self):
         from tests.contracts.test_support.split_rf_fixture import split_case
-        from msplatform.components.single_reflection_oa_tof.accelerator_geometry import (
-            resolve_accelerator_geometry, apply_side_opening, resolve_oa_provider)
-        from msplatform.components.single_reflection_tof.from_oatof_resolved import project_oatof_resolved_downstream
         clock = dict(clock_epoch_id="epoch", authority_sha256="A" * 64, phase_reference_instrument_time_us=0.)
         self.case, self.recipe, self.compiled, self.model = split_case(clock, dict(mode="timed", time_us=10., width_us=2.))
-        old = component_api.resolve_component(self.case.component_requests['oatof']).resolved_design
-        projection = apply_side_opening(resolve_accelerator_geometry(old,variant_id='three_zone_square'),
-                                        side_opening=old['mechanical_side_opening'])
-        source = resolve_oa_provider(old,projection=projection,geometry_profile_id=None)['source']
-        self.components = {'multipole':component_api.resolve_component(self.case.component_requests['multipole']),
-            'oa':component_api.resolve_component({'provider_id':'orthogonal_accelerator','design':{'instrument_geometry':source}}),
-            'tof':component_api.resolve_component({'provider_id':'single_reflection_tof','design':project_oatof_resolved_downstream(old)})}
+        self.components = {name: component_api.resolve_component(request)
+                           for name, request in self.case.component_requests.items()}
         self.assembly = assembly_api.assemble(self.recipe,self.components)
         self.geometry_numerics = copy.deepcopy(self.case.geometry_numerics)
-        # Explicit capacity for the unchanged 85.057 MiB detector; grids stay identical.
-        self.geometry_numerics['geometry_build']['detector']['max_mib']=128.
         self.drive = copy.deepcopy(self.model.document['drive'])
 
     def query(self, operation, arguments, **kwargs):

@@ -10,10 +10,11 @@ classdef RfInterfaceGuiParityTest < matlab.unittest.TestCase
  end
  methods (TestClassSetup)
   function actualGuiFunctions(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'comsol')));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
-   text=fileread(fullfile(root,'workflows','interface_readiness','comsol','verify_nocollision_comsol.m'));
+   text=fileread(fullfile(matlabRoot,'interface_readiness','verify_nocollision_comsol.m'));
    names={'validateGuiReleaseBinding','guiAllowedReleaseFilenames','guiNativeBirthObservation','guiCensusAndTerminal','persistGuiObservation'};
    for index=1:numel(names)
     name=names{index};first=regexp(text,['(?m)^function[^\n]*=' name '\(']);assert(isscalar(first));
@@ -25,15 +26,16 @@ classdef RfInterfaceGuiParityTest < matlab.unittest.TestCase
  end
  methods (Test)
   function frozenHeaderSelectsItsOwnExtractionAndClassifier(testCase)
-   root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
+   repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
+   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
    frozenProject=fullfile(folder.Folder,'project');mkdir(fullfile(frozenProject,'comsol'));
    taskDirectory=fullfile(frozenProject,'workflows','interface_readiness','comsol');mkdir(taskDirectory);
-   copyfile(fullfile(root,'comsol','extract_rf_particle_records.m'),fullfile(frozenProject,'comsol'));
-   copyfile(fullfile(root,'comsol','visit_rf_particle_windows.m'),fullfile(frozenProject,'comsol'));
-   copyfile(fullfile(root,'comsol','classify_finite_particle_terminal.m'),fullfile(frozenProject,'comsol'));
-   copyfile(fullfile(root,'comsol','compare_rf_gui_observations.m'),fullfile(frozenProject,'comsol'));
-   text=fileread(fullfile(root,'workflows','interface_readiness','comsol','verify_nocollision_comsol.m'));
+   copyfile(fullfile(matlabRoot,'extract_rf_particle_records.m'),fullfile(frozenProject,'comsol'));
+   copyfile(fullfile(matlabRoot,'visit_rf_particle_windows.m'),fullfile(frozenProject,'comsol'));
+   copyfile(fullfile(matlabRoot,'classify_finite_particle_terminal.m'),fullfile(frozenProject,'comsol'));
+   copyfile(fullfile(matlabRoot,'compare_rf_gui_observations.m'),fullfile(frozenProject,'comsol'));
+   text=fileread(fullfile(matlabRoot,'interface_readiness','verify_nocollision_comsol.m'));
    stop=strfind(text,'runConfigPath=getenv(');testCase.assertEqual(numel(stop),1);
    prefix=fullfile(taskDirectory,'frozen_header.m');writeGuiTestFile(prefix,text(1:stop-1));
    originalPath=path;testCase.addTeardown(@()path(originalPath));
@@ -156,6 +158,24 @@ classdef RfInterfaceGuiParityTest < matlab.unittest.TestCase
    testCase.verifyError(@()compare_rf_gui_observations(saved,invalid,outcomes,outcomes),'rfquad:GuiObservation');
    loaded=load(file);testCase.verifyEqual(loaded.observation,invalid);
   end
+  function legacySnapshotColdReadMatchesCurrentObservation(testCase)
+   folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+   [current,metadata]=observationFixture();
+   legacy=rmfield(current,'schema_version');
+   legacy.records=cellfun(@legacyTerminalObservation,legacy.records,'UniformOutput',false);
+   file=fullfile(folder.Folder,'legacy_observations.mat');
+   persistGuiObservation(file,legacy,metadata,'saved_before_compute');
+   before=readSnapshotBytes(file);
+   loaded=load(file);
+   diagnostic=compare_rf_gui_observations(loaded.observation,current);
+   testCase.verifyEqual(diagnostic.terminal_observation_difference_count,0);
+   testCase.verifyEqual(diagnostic.maximum_position_error_mm,0);
+   testCase.verifyEqual(readSnapshotBytes(file),before);
+   mislabeled=legacy;mislabeled.schema_version=2;
+   testCase.verifyError(@()compare_rf_gui_observations(mislabeled,current),'rfquad:GuiObservation');
+   unknown=current;unknown.schema_version=99;
+   testCase.verifyError(@()compare_rf_gui_observations(unknown,current),'rfquad:GuiObservation');
+  end
  end
 end
 
@@ -190,14 +210,26 @@ a=struct('particle_id',9,'time_s',[1;2;3],'position_mm',[0 0 0;1 0 1;2 0 2], ...
  'velocity_m_s',ones(3,3),'terminal_observation',terminalObservation(3,true));
 b=struct('particle_id',41,'time_s',[1;2],'position_mm',[0 0 0;1 0 1], ...
  'velocity_m_s',ones(2,3),'terminal_observation',terminalObservation(2,false));
-saved=struct('time_s',[0;1;2;3],'records',{{a,b}});
+saved=struct('schema_version',2,'time_s',[0;1;2;3],'records',{{a,b}});
 interface=struct('planes',struct('census',struct('z_mm',10)));
 g=struct('enclosure',struct('physical_detector_radius_mm',10,'outer_half_width_mm',20));
 end
 
+function record=legacyTerminalObservation(record)
+terminal=record.terminal_observation;
+terminal.finite_track_ended=terminal.finite_samples_ceased;
+record.terminal_observation=rmfield(terminal,'finite_samples_ceased');
+end
+
+function bytes=readSnapshotBytes(path)
+file=fopen(path,'rb');
+closeFile=onCleanup(@()fclose(file)); %#ok<NASGU>
+bytes=fread(file,Inf,'*uint8');
+end
+
 function value=terminalObservation(last,atEnd)
 value=struct('solution_end_index',4,'solution_end_time_s',3,'last_finite_solution_index',last+1, ...
- 'last_finite_time_s',last,'finite_at_solution_end',atEnd,'finite_track_ended',~atEnd,'native_termination_cause','not_observed');
+ 'last_finite_time_s',last,'finite_at_solution_end',atEnd,'finite_samples_ceased',~atEnd,'native_termination_cause','not_observed');
 end
 
 function [current,changed,id]=parityMutation(saved,outcomes,kind)
@@ -213,7 +245,7 @@ switch kind
    current.records{index}.terminal_observation.solution_end_time_s=4;
    current.records{index}.terminal_observation.solution_end_index=5;
    current.records{index}.terminal_observation.finite_at_solution_end=false;
-   current.records{index}.terminal_observation.finite_track_ended=true;
+   current.records{index}.terminal_observation.finite_samples_ceased=true;
   end
   id='rfquad:GuiParityTerminal';
  case 'outcome',changed{2}.status='lost';changed{2}.reason='electrode';id='rfquad:GuiParityTerminal';

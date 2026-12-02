@@ -338,7 +338,7 @@ assert(numel(ids)==expectedParticles&&all(isfinite(ids))&&all(ids==fix(ids))&&al
 [records,receipt]=extract_rf_particle_records(model,'sol2','pdset1','cpt', ...
  ids(nativeOrder)',[],[g.rod_z_min g.rod_z_max],1,256);
 assert(numel(records)==expectedParticles,'rfquad:GuiObservationCount','Stored mother population differs.');
-saved=struct('time_s',times,'records',{records},'extraction',receipt);
+saved=struct('schema_version',2,'time_s',times,'records',{records},'extraction',receipt);
 end
 
 function echo=guiNativeBirthObservation(saved,metadata,nativeOrder)

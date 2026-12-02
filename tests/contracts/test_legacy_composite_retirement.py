@@ -15,6 +15,24 @@ from msplatform.contracts.machine_contracts import ContractError
 
 
 class LegacyCompositeRetirementTests(unittest.TestCase):
+    def test_canonical_split_example_needs_no_composite_provider(self):
+        from tests.contracts.test_support.split_rf_fixture import split_case
+        from msplatform.components.registry import provider_descriptor
+        original = provider_descriptor
+
+        def independent_only(provider):
+            if provider == 'single_reflection_oa_tof':
+                raise AssertionError('canonical split fixture invoked retired composite')
+            return original(provider)
+
+        case = examples.load_example('rf_split_oatof_native_small_v1')
+        with patch('msplatform.components.catalog.provider_descriptor', side_effect=independent_only):
+            _, _, compiled, model = split_case(dict(case.drive['clock'], **case.release['clock']), case.drive['pulse'])
+        self.assertEqual(set(case.component_requests), {'multipole', 'oa', 'tof'})
+        self.assertEqual(compiled.frontend_geometry['composition_plan']['schema_version'], 6)
+        self.assertEqual(set(model.document['drive']['groups']), {'multipole', 'oa', 'tof'})
+        self.assertEqual(case.field_numerics, case.document['numerics']['fields'])
+
     def test_public_execution_rejects_before_owner_and_pure_history_is_readable(self):
         # Import before stubbing model validation so module-level bindings stay real.
         import msplatform.backends.simion.field_execution  # noqa: F401
