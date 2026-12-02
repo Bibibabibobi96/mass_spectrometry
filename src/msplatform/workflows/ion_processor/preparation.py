@@ -19,7 +19,7 @@ from msplatform.gas.field import prepare_gas_field
 from msplatform.components.ion_processor.gas_regions import (
     project_ip_baseline, resolve_ip_environment,
 )
-from msplatform.backends.simion.gas_runtime import compile_gas_runtime
+from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
 from msplatform.particle_release.release import generate_release_states, materialize_release_from_file, validate_release_spec
 from msplatform.components.ion_processor.native_geometry import native_projection, select_physical_design
 from msplatform.components.ion_processor.timing import derive_native_timing

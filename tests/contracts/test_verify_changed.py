@@ -718,7 +718,7 @@ ConvertTo-Json -Compress -InputObject $paths
         for path in ("src/msplatform/contracts/gas.py", "src/msplatform/gas/field.py",
                      "src/msplatform/gas/thermodynamics.py", "src/msplatform/contracts/rigid_transform.py",
                      "src/msplatform/contracts/particle_physics.py", "src/msplatform/io/manifest_records.py",
-                     "src/msplatform/backends/simion/gas_runtime.py"):
+                     "src/msplatform/adapters/simion/gas_runtime.py"):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
                 modules = [contract_test_path(value) for row in request["stages"]
@@ -745,7 +745,7 @@ ConvertTo-Json -Compress -InputObject $paths
             "dual_cone_iob", "dual_cone_placement", "dual_cone_native_guards", "dual_cone_managed_stages")}
         paths = ("src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
                  "src/msplatform/adapters/simion/resources/collision_sds_binding.lua",
-                 "src/msplatform/backends/simion/gas_runtime.py", "src/msplatform/contracts/gas.py",
+                 "src/msplatform/adapters/simion/gas_runtime.py", "src/msplatform/contracts/gas.py",
                  "src/msplatform/gas/field.py")
         for path in paths:
             with self.subTest(path=path):
@@ -882,7 +882,7 @@ ConvertTo-Json -Compress -InputObject $paths
     def test_ip_gas_dependencies_select_consumers_without_native_stages(self):
         for path in ("src/msplatform/components/ion_processor/gas_regions.py",
                      "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
-                     "src/msplatform/backends/simion/gas_runtime.py"):
+                     "src/msplatform/adapters/simion/gas_runtime.py"):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
                 modules = [contract_test_path(value) for row in request["stages"]

@@ -1403,7 +1403,8 @@ r_z = gas_field_api.prepare_gas_field(grid_spec,data=grid)
 assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(.5,0,.5))).state.pressure_pa == 200
 assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(1,0,1))).state.status == 'no_data'
 assert gas_field_api.sample_gas(r_z,FramedPosition('gas_local',(0,0,.5))).state.bulk_velocity_m_s == (0,0,100)
-from msplatform.backends.simion import gas_runtime as gas_runtime_api
+from msplatform.adapters.simion import gas_runtime as gas_runtime_api
+assert importlib.util.find_spec('msplatform.backends.simion.gas_runtime') is None
 generated_gas = gas_runtime_api.compile_gas_runtime(r_z)
 assert "local nr,nz=2,2" in generated_gas and "geometry_support_not_separately_proved" in generated_gas
 assert "function field.sample" in gas_runtime_api.compile_gas_runtime(uniform,placement=placement)
@@ -1480,7 +1481,7 @@ for project_id, documents in fixture['standalone_contracts'].items():
     origins[module_name] = str(origin)
 from msplatform.components.dual_cone_tandem_quadrupole.geometry import resolve_geometry
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
 from msplatform.contracts.gas import GasSpecies
 from msplatform.backends.simion.dual_cone_geometry import render_gem
 cone = fixture['dual_cone']
@@ -1498,7 +1499,7 @@ manifest = materialize_gas_runtime(field,root/'uniform.lua',root/'uniform-manife
 assert manifest['role'] == 'dual_cone_gas_field_export'
 assert (root/'uniform.lua').read_bytes() == cone['uniform_lua'].encode()
 import msplatform.components.dual_cone_tandem_quadrupole.gas_field as cone_gas_module
-import msplatform.backends.simion.gas_runtime as joint_gas_module
+import msplatform.adapters.simion.gas_runtime as joint_gas_module
 assert pathlib.Path(cone_gas_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 assert pathlib.Path(joint_gas_module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')))
 for retired in ('gas_runtime.py','uniform_gas_runtime.py'):
@@ -8330,7 +8331,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
                                           ('expected', 'resolved_model.json'))}
             from msplatform.backends.simion.dual_cone_geometry import render_gem
             from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-            from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+            from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
             cone_config = REPO_ROOT / 'src/msplatform/components/dual_cone_tandem_quadrupole/config'
             dual_cone = {name: json.loads((cone_config / filename).read_text(encoding='utf-8'))
                 for name, filename in (('baseline', 'baseline.json'), ('resolved', 'resolved_geometry.json'),

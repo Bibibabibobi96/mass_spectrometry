@@ -287,7 +287,7 @@ def compile_continuous_hs1_gas(baseline: dict, *, environment_author: dict, bath
                                outer_domain: BoxDomain, placement: RigidTransform,
                                parent_domain: BoxDomain) -> tuple[str, str]:
     """Compile explicit IP bath and outer fields in the selected native frame."""
-    from msplatform.backends.simion.gas_runtime import compile_gas_runtime
+    from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
     from msplatform.components.ion_processor.gas_regions import (
         resolve_ip_continuous_environment, validate_continuous_hs1_gas, validate_continuous_parent_coverage)
     from msplatform.gas.field import prepare_gas_field

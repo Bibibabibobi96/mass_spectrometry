@@ -3811,3 +3811,7 @@ FILTER=extensions=.py,.m,.ps1,.lua,.gem,.fly2,.json,.toml,.yml,.yaml,.c,.h,.cc,.
 ### D MR Stripe 形状数值归部件
 
 `components.multi_reflection_tof.stripe_shape_selection` 唯一持有 B 样条根求解和来源回执。既有 Exact-K、Stripe 及联合试验调用，四份 PowerShell 源冻结列表均直达该科学实现。原 419 行字节不变，同输入的回执 SHA-256 为 `456EB6F5B8FAE5FDEF1BDA3E22C1553859B10F4A8ABF96DDCF5DC516A9385AF0`。原六项通过（10.023 s），含禁止装载原技术树的冷进程和旧模块缺席。证据见 `stage-mr-stripe-shape/targeted.log` 及 `mr-stripe-shape-science/`。实际数值 worker 的旧调用正在后续职责迁移。未运行商业软件、完整门禁或双发行验收。
+
+### D SIMION 气体编码器归技术适配器
+
+`adapters.simion.gas_runtime` 持有原气体查表和 Lua 编码。三个实际调用和双锥 PowerShell 冻结清单已切换，旧模块缺席。移动文件原字节不变，六组生成 Lua 与物化 JSON 原字节相同。独立检出 15 项通过（27.802 s），含实际独立 Lua、拒绝及 Changed 路由。完整证据见 `gas-runtime-adapter-cut/` 与 `stage-gas-runtime-adapter/`。未运行 SIMION 求解器、Repository 或两路安装。

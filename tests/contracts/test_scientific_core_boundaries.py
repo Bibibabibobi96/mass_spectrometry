@@ -243,6 +243,9 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
     if parts[0] == "msplatform":
         if error := _namespace_error(target):
             return error
+        if source_module == "msplatform.adapters.simion.gas_runtime" and target in {
+                "msplatform.gas.field", "msplatform.gas.field.GasField"}:
+            return None
         if (source_module == "msplatform.applications.assembly_fields"
                 and _named_import_edge(target, SIMION_FIELD_APPLICATION_EDGES)
                 or source_module == "msplatform.adapters.simion.assembly_fields"
@@ -821,7 +824,7 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
         self.assertEqual(core_boundary_errors("from msplatform.gas.field import prepare_gas_field",
                          "msplatform.components.dual_cone_tandem_quadrupole.gas_field", dependencies=set()), [])
         self.assertEqual(core_boundary_errors("from msplatform.gas.field import GasField",
-                         "msplatform.backends.simion.gas_runtime", dependencies=set()), [])
+                         "msplatform.adapters.simion.gas_runtime", dependencies=set()), [])
         self.assertEqual(core_boundary_errors("from msplatform.gas.field import prepare_gas_field",
                          "msplatform.workflows.ion_processor.preparation", dependencies=set()), [])
         for source in ("from msplatform.contracts.gas import GasState",

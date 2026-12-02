@@ -4725,6 +4725,34 @@
       }
     },
     {
+      "path": "src/msplatform/adapters/simion/gas_runtime.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Compile explicit static gas to Lua 5.1; explicitly materialize when requested.",
+      "consumers": [
+        "src/msplatform/backends/simion/dual_cone_transport.py",
+        "src/msplatform/backends/simion/rf_tracing_execution.py",
+        "src/msplatform/workflows/ion_processor/preparation.py",
+        "src/msplatform/workflows/resources/dual_cone_verify.ps1"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/adapters/simion/gem_domain.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Shared SIMION numerical box validation and exact GEM domain wrapping.",
@@ -4871,6 +4899,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Serialize frozen scientific values into data-only Lua companions.",
       "consumers": [
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/adapters/simion/ip_mr_field_transport.py",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
         "src/msplatform/adapters/simion/scalar_binding_transport.py",
@@ -4878,7 +4907,6 @@
         "src/msplatform/backends/simion/dual_cone_stages.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
-        "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/ip_gui_replay.py",
         "src/msplatform/backends/simion/model.py",
@@ -13841,34 +13869,6 @@
         "src/msplatform/backends/simion/split_scalar_binding.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/backends/simion/tracing_program.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/backends/simion/gas_runtime.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Compile explicit static gas to Lua 5.1; explicitly materialize when requested.",
-      "consumers": [
-        "src/msplatform/backends/simion/dual_cone_transport.py",
-        "src/msplatform/backends/simion/rf_tracing_execution.py",
-        "src/msplatform/workflows/ion_processor/preparation.py",
-        "src/msplatform/workflows/resources/dual_cone_verify.ps1"
       ],
       "scientific_owner": "consuming component/Assembly owns science",
       "execution_owner": "msplatform.execution through the technology adapter",
@@ -26601,7 +26601,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Static gas inputs: no device, file, vendor or execution policy.",
       "consumers": [
-        "src/msplatform/backends/simion/gas_runtime.py",
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_mr_tracing_admission.py",
         "src/msplatform/backends/simion/rf_tracing_execution.py",
         "src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
@@ -27021,6 +27021,7 @@
       "responsibility": "Solver- and device-neutral particle physics formulas and constants.",
       "consumers": [
         "src/msplatform/adapters/comsol/prepulse_replay.py",
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/adapters/simion/rf_ion11_source.py",
         "src/msplatform/analysis/axis_field_transport.py",
         "src/msplatform/analysis/cooling_diagnostics.py",
@@ -27031,7 +27032,6 @@
         "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
         "src/msplatform/backends/simion/dual_cone_particle_data.py",
         "src/msplatform/backends/simion/dual_cone_transport.py",
-        "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/mr_field_audit.py",
         "src/msplatform/backends/simion/oa_focus_source.py",
@@ -27234,6 +27234,7 @@
         "src/msplatform/adapters/comsol/assembly_field_export.py",
         "src/msplatform/adapters/comsol/assembly_particle_tracing.py",
         "src/msplatform/adapters/comsol/assembly_trace_inputs.py",
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
         "src/msplatform/analysis/field_comparison.py",
         "src/msplatform/analysis/mr_field_audit.py",
@@ -27249,7 +27250,6 @@
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/dual_cone_transport_execution.py",
         "src/msplatform/backends/simion/fields.py",
-        "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/geometry.py",
         "src/msplatform/backends/simion/ip_compiler.py",
         "src/msplatform/backends/simion/mr_field_audit.py",
@@ -31860,7 +31860,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Pure static uniform, piecewise and legacy-policy r-z gas sampling.",
       "consumers": [
-        "src/msplatform/backends/simion/gas_runtime.py",
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/backends/simion/rf_tracing_execution.py",
         "src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
         "src/msplatform/components/ion_processor/gas_regions.py",
@@ -32007,6 +32007,7 @@
         "src/msplatform/adapters/comsol/prepulse_replay.py",
         "src/msplatform/adapters/simion/downstream_fields_worker.py",
         "src/msplatform/adapters/simion/field_worker.py",
+        "src/msplatform/adapters/simion/gas_runtime.py",
         "src/msplatform/adapters/simion/model_execution.py",
         "src/msplatform/adapters/simion/pa_identity.py",
         "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
@@ -32029,7 +32030,6 @@
         "src/msplatform/backends/simion/dual_cone_transport.py",
         "src/msplatform/backends/simion/field_audit.py",
         "src/msplatform/backends/simion/field_closure.py",
-        "src/msplatform/backends/simion/gas_runtime.py",
         "src/msplatform/backends/simion/ip_batching.py",
         "src/msplatform/backends/simion/ip_compiler.py",
         "src/msplatform/backends/simion/ip_gui_replay.py",

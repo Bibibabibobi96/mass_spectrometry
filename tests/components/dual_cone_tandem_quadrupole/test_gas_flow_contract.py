@@ -297,7 +297,7 @@ class GasFlowContractTests(unittest.TestCase):
             manifest_path = root / "gas_field_manifest.json"
             from msplatform.contracts.gas_field import read_gas_field_data
             from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
-            from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+            from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
             from msplatform.io.manifest_records import file_record
 
             paths = dict(field_csv=csv_path, field_metadata=metadata_path, science=csv_path.parent / "science_resolved.json",

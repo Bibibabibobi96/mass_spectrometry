@@ -60,7 +60,7 @@ try {
       'src\msplatform\contracts\gas_field.py',
       'src\msplatform\components\dual_cone_tandem_quadrupole\gas_field_validation.py',
       'src\msplatform\components\dual_cone_tandem_quadrupole\gas_field.py',
-      'src\msplatform\backends\simion\gas_runtime.py',
+      'src\msplatform\adapters\simion\gas_runtime.py',
       'src\msplatform\adapters\simion\resources\collision_sds_binding.lua',
       'src\msplatform\backends\simion\dual_cone_geometry.py'
     )

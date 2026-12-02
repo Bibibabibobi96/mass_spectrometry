@@ -37,7 +37,7 @@ UNIFORM_SPEC = PROJECT / "config" / "uniform_rear_gas_field.json"
 def write_uniform_gas_fixture(output_lua, output_manifest, *, spec_path, interface_path):
     """Actual current component projection/compiler over explicit research fixtures."""
     from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-    from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+    from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
     from msplatform.io.manifest_records import file_record
 
     environment_path = PROJECT / "config/gas_environment.json"
@@ -198,7 +198,7 @@ class SimionGeometryTests(unittest.TestCase):
         self.assertIn("trajectory_samples.csv", (PROJECT.parents[1] / "backends/simion/dual_cone_transport.py").read_text(encoding="utf-8"))
 
     def test_published_gas_runtime_real_entry_preserves_output_and_rejects_tampering(self) -> None:
-        from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.results.gas_field import read_gas_field
         from tests.contracts.test_support.dual_cone_transport import write_published_gas_fixture
@@ -342,7 +342,7 @@ from pathlib import Path
 from msplatform.execution import inputs as frozen_inputs
 from msplatform.backends.simion import dual_cone_transport as p
 from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
-from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
 from msplatform.io.manifest_records import file_record
 import json
 assert Path(p.__file__).resolve().is_relative_to(Path.cwd())

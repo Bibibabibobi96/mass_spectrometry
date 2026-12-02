@@ -446,7 +446,7 @@ class RuntimeReplayTests(unittest.TestCase):
         from msplatform.components.ion_processor.gas_regions import project_ip_baseline, resolve_ip_environment
         from msplatform.components.ion_processor.coordinates import transform_from_config
         from msplatform.gas.field import prepare_gas_field
-        from msplatform.backends.simion.gas_runtime import compile_gas_runtime
+        from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
         projection = config["native_projection"]
         gas_spec = resolve_ip_environment(config["gas_environment"], config["baseline"], domain=BoxDomain(
             projection["origin_mm"], projection["maximum_mm"], (True,)*3, (True,)*3)).fields[0]

@@ -15,7 +15,7 @@ class MismatchTests(unittest.TestCase):
             )
             from msplatform.contracts.gas_field import read_gas_field_data
             from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
-            from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+            from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
             from msplatform.io.manifest_records import file_record
 
             interface = json.loads(GAS_INTERFACE.read_text())
@@ -319,7 +319,7 @@ class PublishedGasPreparationTests(unittest.TestCase):
 
     def test_current_runtime_keeps_direct_source_and_rejects_explicit_broken_producer(self):
         from msplatform.backends.simion.dual_cone_transport import validate_runtime_manifest
-        from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
         from msplatform.contracts.gas_field import read_gas_field_data
         from msplatform.io.manifest_records import file_record
@@ -426,7 +426,7 @@ class LargeGasRuntimeFreezeTests(unittest.TestCase):
 class ExplicitUniformStudyTests(unittest.TestCase):
     def test_named_control_and_explicit_pressure_reach_actual_preparation_and_program(self):
         from msplatform.backends.simion.dual_cone_transport import prepare_transport, SDS_FILES
-        from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
+        from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
         from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
         from msplatform.io.manifest_records import file_record
@@ -505,7 +505,7 @@ assert(installs==1 and seeds==1);print('EXPLICIT_UNIFORM_SDS=PASS')
                         # Exercise real generated no-data/outside states through the
                         # actual Program and SDS binding; the supplier is inert.
                         from tests.contracts.test_gas_field_sampling import GasSamplingTests
-                        from msplatform.backends.simion.gas_runtime import compile_gas_runtime
+                        from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
                         missing_field = GasSamplingTests().grid((True, False, False, False))
                         missing_lua = root / "missing-support.lua"
                         missing_lua.write_text(compile_gas_runtime(missing_field), encoding="utf8", newline="\n")

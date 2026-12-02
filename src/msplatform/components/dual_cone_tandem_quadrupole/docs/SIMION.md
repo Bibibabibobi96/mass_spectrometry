@@ -85,7 +85,7 @@ approximation below is unchanged and is not claimed shape-equivalent to that STE
 ## 气体场接口
 
 The component `gas_field` module constructs explicit accepted CFD or cylindrical
-prescribed input; `msplatform.backends.simion.gas_runtime` is the single compiler
+prescribed input; `msplatform.adapters.simion.gas_runtime` is the single compiler
 and materializer. `build_gas_runtime.ps1` uses these same bodies. Current interface
 and compiled ABI version2 provides only `sample(x_mm,y_mm,z_mm,frame_id)`, returning
 status, Pa, K and Cartesian m/s velocity together. Both old component emitters

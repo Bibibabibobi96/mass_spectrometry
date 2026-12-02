@@ -97,7 +97,7 @@ def materialize_published_gas_runtime(opened_gas, *, interface, output_lua, outp
     The caller owns source validation and output lifecycle; errors propagate unchanged.
     """
     from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_cfd_gas_field
-    from .gas_runtime import materialize_gas_runtime
+    from msplatform.adapters.simion.gas_runtime import materialize_gas_runtime
 
     field, metadata = prepare_cfd_gas_field(opened_gas.data, interface=interface,
         producer_reference=opened_gas.artifact.reference, source_records=opened_gas.artifact.data_records)
@@ -214,7 +214,7 @@ def validate_runtime_manifest(path: Path, interface: dict[str, Any]) -> tuple[di
         if not re.search(rf"\b{name}\s*=\s*function\b|\bfunction\s+[^\n]*\b{name}\b", source):
             raise ValueError(f"gas-field runtime Lua omits required function {name}")
     if rebuilt_uniform is not None:
-        from msplatform.backends.simion.gas_runtime import compile_gas_runtime
+        from msplatform.adapters.simion.gas_runtime import compile_gas_runtime
         if source != compile_gas_runtime(rebuilt_uniform):
             raise ValueError("uniform gas runtime differs from its resolved environment")
     return manifest, runtime
