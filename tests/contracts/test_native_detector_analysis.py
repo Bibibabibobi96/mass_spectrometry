@@ -8,6 +8,7 @@ import unittest
 import numpy as np
 
 from msplatform.analysis.peak_metrics import AnalysisSettings
+from msplatform.results.peak_spectrum import read_peak_spectrum
 from msplatform.contracts.species import validate_species
 from msplatform.execution.terminal_publication import publish_terminal_state
 from msplatform.io.manifest_records import file_record
@@ -90,6 +91,10 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
             self.assertEqual(result["status"], "complete")
             self.assertEqual(result["summary"]["detector_observed_count"], 4)
             self.assertEqual(result["summary"]["time_basis"], "flight_time_from_verified_birth")
+            spectrum = read_peak_spectrum(path / "results", result["spectrum_product"], columns=["tof_grid_us"])
+            self.assertEqual(spectrum.column_names, ["tof_grid_us"])
+            self.assertEqual(spectrum.num_rows, AnalysisSettings().grid_points)
+            self.assertFalse((path / "results/spectra.csv").exists())
             self.assertEqual(path, store.inspect_run(run))
             store.collect(100_000_000)
             self.assertIsNotNone(store.find_asset("trajectory-complete4"))
@@ -149,6 +154,9 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
                 surface_id="detector_active_face", nominal_mass_da=524, settings=AnalysisSettings(), reserve_bytes=20_000_000)
             result = json.loads((path / "results/metrics.json").read_text(encoding="utf-8"))
             self.assertEqual(result["status"], "unavailable")
+            self.assertIsNone(result["spectrum_product"])
+            self.assertFalse((path / "results/spectra.parquet").exists())
+            self.assertFalse((path / "results/spectra.csv").exists())
             self.assertEqual(result["summary"]["detector_observed_count"], 0)
             self.assertIsNone(result["metrics"])
             self.assertFalse((path / "results/peak_overview.png").exists())

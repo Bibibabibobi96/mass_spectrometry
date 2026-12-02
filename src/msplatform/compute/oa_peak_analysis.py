@@ -25,6 +25,7 @@ from msplatform.analysis.single_reflection_plotting import (
     plot_single as _plot_single, plot_source_mapping as _plot_source_mapping)
 from msplatform.io.file_identity import file_sha256
 from msplatform.results import single_reflection_particle_table as particle_table
+from msplatform.results.peak_spectrum import write_peak_spectrum
 
 
 PROJECT_DIR = Path(str(files("msplatform.components.single_reflection_oa_tof"))).resolve()
@@ -151,18 +152,10 @@ def analyze_single(
     }
     if result_schema_version == 4:
         result["analysis_contract_schema_version"] = int(contract["schema_version"])
+    result["spectrum_product"] = write_peak_spectrum(
+        output_dir, spectra, analysis_metadata=metrics["analysis_metadata"])
     write_json(output_dir / "metrics.json", result)
     frame.to_csv(output_dir / "particles_normalized.csv", index=False)
-    pd.DataFrame(
-        {
-            "tof_grid_us": spectra["time_grid_us"],
-            "tof_density": spectra["time_density"],
-            "tof_intensity_normalized": spectra["time_density_normalized"],
-            "mass_grid_Da": spectra["mass_grid_Da"],
-            "mass_density": spectra["mass_density"],
-            "mass_intensity_normalized": spectra["mass_density_normalized"],
-        }
-    ).to_csv(output_dir / "spectra.csv", index=False)
     _plot_single(
         frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
         result_schema_version=result_schema_version,

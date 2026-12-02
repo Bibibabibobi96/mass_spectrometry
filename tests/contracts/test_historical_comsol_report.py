@@ -7,7 +7,7 @@ import sys
 from unittest.mock import patch
 import unittest
 
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
@@ -70,8 +70,8 @@ class HistoricalComsolReportTests(unittest.TestCase):
             self.assertEqual(metrics["runtime"]["analysis_contract_sha256"],
                              original["runtime"]["analysis_contract_sha256"])
             self.assertEqual(metrics["runtime"]["numpy_version"], original["runtime"]["numpy_version"])
-            self.assertEqual((published / "results/spectra.csv").read_bytes(),
-                             (root / "baseline/spectra.csv").read_bytes())
+            self.assertEqual((published / "results/spectra.parquet").read_bytes(),
+                             (root / "baseline/spectra.parquet").read_bytes())
             (source / "results/events.csv").write_text("tampered", encoding="utf-8")
             with self.assertRaises(ValueError):
                 publish_historical_comsol_report(file_record(source / "run_manifest.json"), **kwargs)
@@ -114,6 +114,9 @@ class HistoricalComsolReportTests(unittest.TestCase):
                     analysis_contract_input="analysis_contract", geometry_input="geometry", store=store, reserve_bytes=20_000_000)
                 result = json.loads((store.inspect_run(run) / "results/metrics.json").read_text(encoding="utf-8"))
                 self.assertEqual(result["status"], "unavailable")
+                self.assertIsNone(result["spectrum_product"])
+                self.assertFalse((path / "results/spectra.parquet").exists())
+                self.assertFalse((path / "results/spectra.csv").exists())
                 self.assertEqual(result["reason"], "fewer_than_three_detector_events")
                 self.assertIsNone(result["metrics"])
                 self.assertEqual(result["detector_observation"]["detector_observed_count"], hit_count)

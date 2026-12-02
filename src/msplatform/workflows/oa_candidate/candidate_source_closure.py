@@ -525,6 +525,17 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
         if previous_analysis[1] in sources:
             raise ValueError("COMSOL analysis phase declares both historical and current detector producers")
         analysis_names += current_analysis
+        # Bind the actual format owner only when selected frozen code imports it.
+        # Earlier complete closures retain their original CSV-producing source set.
+        import ast
+        helper = current_analysis[0]
+        helper_tree = ast.parse(candidate_frozen_source_text(closure, (helper,))[helper])
+        spectrum_owner = "src/msplatform/results/peak_spectrum.py"
+        if any(isinstance(node, ast.ImportFrom) and node.module == "msplatform.results.peak_spectrum"
+               for node in ast.walk(helper_tree)):
+            if spectrum_owner not in sources:
+                raise ValueError("COMSOL analysis phase lacks its selected peak-spectrum product owner")
+            analysis_names += (spectrum_owner,)
     else:
         # Inspect only the original records; never insert current code into a
         # historical closure or execute its former analyzer to backfill output.

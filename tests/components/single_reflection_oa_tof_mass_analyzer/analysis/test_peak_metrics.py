@@ -425,7 +425,7 @@ class SourceMappingAndBootstrapTest(unittest.TestCase):
             source = root / "particles.csv"
             pd.DataFrame({"Ion": [3, 7, 11], "TofUs": tof}).to_csv(source, index=False)
             result = analyze_single(source, root / "output", 524.0)
-            spectrum_columns = pd.read_csv(root / "output" / "spectra.csv").columns.tolist()
+            spectrum_columns = pd.read_parquet(root / "output" / "spectra.parquet").columns.tolist()
 
         metadata = result["metrics"]["analysis_metadata"]
         self.assertEqual(metadata["method_id"], "common_gaussian_kde_nominal_mass_v1")
@@ -961,7 +961,10 @@ class PeakResultProtocolTests(unittest.TestCase):
             self.assertNotIn("mass_resolution", strict["metrics"])
             self.assertEqual(strict["metrics"]["nominal_mass_resolution_fwhm"],
                              legacy["metrics"]["mass_resolution"])
-            for name in ("spectra.csv", "particles_normalized.csv"):
+            pd.testing.assert_frame_equal(pd.read_parquet(root / "legacy/spectra.parquet"),
+                                          pd.read_parquet(root / "strict/spectra.parquet"), check_exact=True)
+            self.assertFalse((root / "strict/spectra.csv").exists())
+            for name in ("particles_normalized.csv",):
                 self.assertEqual((root / "legacy" / name).read_bytes(),
                                  (root / "strict" / name).read_bytes())
             self.assertEqual(source.read_bytes(), original)

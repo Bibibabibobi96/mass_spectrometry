@@ -1753,6 +1753,11 @@ detector_request.write_text(json.dumps(dict(schema_version=1, role='oatof_comsol
 detector_receipt = installed_calculate(DetectorAnalysisRequest(detector_request))
 detector_metrics = json.loads((detector_output / 'metrics.json').read_text(encoding='utf-8'))
 assert detector_receipt['status'] == 'PASS' and detector_metrics['metrics']['particles'] == 3
+from msplatform.results.peak_spectrum import read_peak_spectrum
+detector_table = read_peak_spectrum(detector_output, detector_metrics['spectrum_product'], columns=['mass_grid_Da'])
+assert detector_table.column_names == ['mass_grid_Da']
+assert detector_table.num_rows == detector_metrics['spectrum_product']['rows'] == 4001
+assert not (detector_output / 'spectra.csv').exists()
 assert detector_receipt['raw_events']['sha256'] == hashlib.sha256(detector_events.read_bytes()).hexdigest().upper()
 assert detector_events.read_text(encoding='utf-8') == detector_payload
 from msplatform.adapters.comsol.resources import native_resource_directory, native_resource_path, native_resource_text

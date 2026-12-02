@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import msplatform.execution.retention as _canonical_retention
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import hashlib
 import json
@@ -590,25 +590,58 @@ print('FROZEN_ION_CONSUMER_PASS')
             closure = freeze_candidate_source_closure(root/"code", root/"artifacts", science_root=REPO_ROOT,
                 resolved_contract=PROJECT_ROOT/"config/resolved_geometry.json",
                 analysis_contract=PROJECT_ROOT/"config/analysis_contract.json")
+            # Exercise the actual frozen detector application before invalidation.
+            from types import SimpleNamespace
+            from msplatform.workflows.oa_candidate.candidate_comsol_stage import analyze_detector_request
+            from msplatform.workflows.oa_candidate.run_candidate_workflow import _stage_source_paths
+            from msplatform.results.peak_spectrum import read_peak_spectrum
+            protected = _stage_source_paths(closure, "comsol_candidate")
+            self.assertIn(Path(closure["code_root"])/"src/msplatform/results/peak_spectrum.py", protected)
+            events, request = root/"events.csv", root/"request.json"
+            events.write_text("Ion,TofUs\n3,71.0000\n7,71.0001\n11,71.0002\n", encoding="utf-8")
+            output = root/"analysis"
+            request.write_text(json.dumps(dict(schema_version=1,
+                role="oatof_comsol_detector_events_analysis_request", solver="COMSOL", label="frozen grid",
+                nominal_mass_Da=524., raw_events_csv=str(events), analysis_output_dir=str(output),
+                event_extraction={}, aggregate_metrics_owner="python_reference_analysis")), encoding="utf-8")
+            def run_analysis(command, log, environment):
+                completed = subprocess.run(command, cwd=root, env={**os.environ, **environment},
+                    capture_output=True, text=True, timeout=60)
+                log.write_text(completed.stdout+completed.stderr, encoding="utf-8")
+                self.assertEqual(completed.returncode, 0, completed.stdout+completed.stderr)
+            analyze_detector_request(request, closure, root/"analysis.log",
+                                     runtime=SimpleNamespace(_run_command=run_analysis))
+            report = json.loads((output/"metrics.json").read_text(encoding="utf-8"))
+            self.assertEqual(read_peak_spectrum(output, report["spectrum_product"]).num_rows, 4001)
+            self.assertFalse((output/"spectra.csv").exists())
             before = candidate_comsol_source_phases(closure)
             analysis_ids = {row["source_id"] for row in before["analysis"]["sources"]}
             self.assertIn("src/msplatform/compute/oa_peak_analysis.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py", analysis_ids)
             self.assertIn("src/msplatform/compute/oa_detector_analysis.py", analysis_ids)
+            self.assertIn("src/msplatform/results/peak_spectrum.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/reference_analysis_core.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/analyze_comsol_detector_events.py", analysis_ids)
-            identifier = "src/msplatform/analysis/peak_metrics.py"
-            self.assertIn(identifier, analysis_ids)
-            self.assertIn("src/msplatform/io/file_identity.py", analysis_ids)
-            path = Path(closure["code_root"])/identifier
-            path.write_bytes(path.read_bytes()+b"\n# changed analysis implementation fixture\n")
-            row = next(item for item in closure["sources"] if item["source_id"] == identifier)
-            row.update(bytes=path.stat().st_size, sha256=sha256(path))
-            verify_candidate_source_closure(closure)
-            after = candidate_comsol_source_phases(closure)
-            self.assertNotEqual(before["analysis"], after["analysis"])
-            for phase in ("native", "export", "sync"):
-                self.assertEqual(before[phase], after[phase])
+            for identifier in ("src/msplatform/analysis/peak_metrics.py",
+                               "src/msplatform/results/peak_spectrum.py"):
+                self.assertIn(identifier, analysis_ids)
+                self.assertIn("src/msplatform/io/file_identity.py", analysis_ids)
+                path = Path(closure["code_root"])/identifier
+                path.write_bytes(path.read_bytes()+b"\n# changed analysis implementation fixture\n")
+                row = next(item for item in closure["sources"] if item["source_id"] == identifier)
+                row.update(bytes=path.stat().st_size, sha256=sha256(path))
+                verify_candidate_source_closure(closure)
+                after = candidate_comsol_source_phases(closure)
+                self.assertNotEqual(before["analysis"], after["analysis"])
+                for phase in ("native", "export", "sync"):
+                    self.assertEqual(before[phase], after[phase])
+                before = after
+            missing_owner = dict(closure, sources=[row for row in closure["sources"]
+                if row["source_id"] != "src/msplatform/results/peak_spectrum.py"])
+            (Path(closure["code_root"])/"src/msplatform/results/peak_spectrum.py").unlink()
+            with self.assertRaisesRegex(ValueError, "lacks its selected peak-spectrum product owner"):
+                candidate_comsol_source_phases(missing_owner)
+
 
 
     def test_detector_calculation_phase_requires_one_bound_current_or_historical_producer(self):

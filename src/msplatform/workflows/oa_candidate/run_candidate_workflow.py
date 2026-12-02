@@ -46,6 +46,7 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/adapters/comsol/",
         "src/msplatform/compute/oa_detector_analysis.py",
         "src/msplatform/compute/oa_peak_analysis.py",
+        "src/msplatform/results/peak_spectrum.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
         "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py",

@@ -185,6 +185,10 @@ Wehnelt 的独立 build-only 请求走 `calculate(WehneltBuildRequest(...), cont
 
 随后删除混装的 `analysis/mass_spectrum.py`。`analysis.spectra.mass_spectrum` 只计算内存表、拟合、统计和图用质心，`compute.mass_spectrum` 接线记录选择、规范写入，`visualization.mass_spectrum` 只消费计算结果。原历史 worker 绑定新源码并调用同一应用。13 个唯一测试、16 次定向执行通过，冻结 witness 的统计、峰形、标定精确相同。受管 Python 子进程和 Store 重读通过（124.133 s，实测 solver 调用为 0）；其后仅抽取图用质心，复验两个纯内核及真实 writer，主 Agent 重放安装探针的源码对账片段（7.353 s），两张图的 SHA 也与旧 witness 相同。最终安装待测。
 
+当前 OA detector 谱网格的三个实际发布方统一使用 `results.peak_spectrum`。`compute.oa_peak_analysis`、受保护原生轨迹/公共 detector 报告及从旧导出生成的新历史分析报告均只保存一张六列 binary64 `spectra.parquet`。原曲线仍在内存；JSON 新增 schema 1 引用、行数、字节和 SHA，保留原 scalar schema 3/4。无可计算曲线时引用为 null，发布不造空网格。规范列声明 µs、Da 和密度单位，记录原方法、质量映射和时钟。旧 CSV 数据和历史 manifest 不改；不同访问目的的 `comparison_spectra.csv`、`particles_normalized.csv`、`source_mapping_bins.csv` 仍各有独立产品，不计入本切面关闭。
+
+定向 22 个唯一用例通过，含 14 个产品和 Store（12.176 s）、4 个直接 detector API（7.757 s）、2 个 scalar/metadata、冻结当前流程及历史来源投影。真实冻结子进程完成 4001 行产品并拒绝缺失/受污染来源（33.785 s）；历史投影复验（19.899 s）。首次缺源夹具保留了源码 payload，较早触发闭包保护，随后移除整个夹具来源并验证专用缺件。原 scalar report（除新增引用）、峰 PNG、规范粒子 CSV 和源在基线 `837c5a923` 对照中逐字节一致。安装探针片段的 4001 行单列冷读在开发源码通过（4.413 s 外层）。真实 PlanOnly 选中三实际发布方测试和安装各一次；普通双发行、商业 solver 未运行。
+
 ### D4 IP functional 的截面与生命周期产品（C-F06 部分）
 
 新 functional 与 GUI replay 写入唯一 `results/particle_state.parquet`，规范列由 `contracts/particle_events.py` 定义。保留 int64 ID、binary64、工程单位、局部轴对应、绝对时钟、species 与实际分母。冻结声明选择当前产品。缺件、双表示、未知版本、错误单位或破损文件明确拒绝；旧完整列 CSV 由只读分支打开。分析/诊断、GUI 回放和来源记录已切换。

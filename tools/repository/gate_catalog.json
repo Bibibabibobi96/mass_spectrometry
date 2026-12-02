@@ -1720,6 +1720,20 @@
           {
             "matches": [
               {
+                "exact": "src/msplatform/results/peak_spectrum.py",
+                "reason": "published_peak_spectrum_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_peak_spectrum_product.py",
+              "tests/contracts/test_native_detector_analysis.py",
+              "tests/contracts/test_historical_comsol_report.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "exact": "src/msplatform/adapters/simion/scalar_fill.py",
                 "reason": "scalar_pa_fill_changed"
               },
@@ -5164,7 +5178,7 @@
           "reason": "field_comparison_dependency_changed"
         },
         {
-          "regex": "^src/msplatform/compute/oa_(?:detector_analysis|peak_analysis)\\.py$",
+          "regex": "^src/msplatform/(?:compute/oa_(?:detector_analysis|peak_analysis)|results/peak_spectrum)\\.py$",
           "reason": "oa_detector_calculation_changed"
         },
         {
@@ -5311,7 +5325,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/compute/oa_(?:detector_analysis|peak_analysis)\\.py$",
+                "regex": "^src/msplatform/(?:compute/oa_(?:detector_analysis|peak_analysis)|results/peak_spectrum)\\.py$",
                 "reason": "oa_detector_calculation_changed"
               },
               {

@@ -20,6 +20,7 @@ from msplatform.execution.context import python_runtime_version
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.io.manifest_records import record_path
 from msplatform.results.single_reflection_particle_table import read_particle_table
+from msplatform.results.peak_spectrum import write_peak_spectrum
 from msplatform.results.historical_comsol_request import load_request
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
@@ -125,14 +126,13 @@ def _publish_source(source, manifest_record, *, request_output, events_output, a
                     if isinstance(value, np.ndarray):
                         return value.tolist()
                     raise TypeError(f"Cannot serialize {type(value)!r}")
+                result["spectrum_product"] = (write_peak_spectrum(
+                    output, spectra, analysis_metadata=metrics["analysis_metadata"])
+                    if spectra is not None else None)
                 (output / "metrics.json").write_text(json.dumps(result, ensure_ascii=False, indent=2,
                     sort_keys=True, default=convert) + "\n", encoding="utf-8")
                 frame.to_csv(output / "particles_normalized.csv", index=False)
                 if spectra is not None:
-                    pd.DataFrame({"tof_grid_us": spectra["time_grid_us"], "tof_density": spectra["time_density"],
-                        "tof_intensity_normalized": spectra["time_density_normalized"],
-                        "mass_grid_Da": spectra["mass_grid_Da"], "mass_density": spectra["mass_density"],
-                        "mass_intensity_normalized": spectra["mass_density_normalized"]}).to_csv(output / "spectra.csv", index=False)
                     plot_single(frame, metrics, spectra, request["label"], output / "peak_overview.png", result_schema_version=4)
                 if source_arrays is not None:
                     pd.DataFrame({"initial_z_bin_center_mm": source_arrays["z_bin_center_mm"],

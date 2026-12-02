@@ -13,6 +13,7 @@ from msplatform.analysis.single_reflection_plotting import plot_single
 from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.results.particle_data import read_particle_data
+from msplatform.results.peak_spectrum import write_peak_spectrum
 
 
 def publish_native_detector_peak(reference, *, source_artifact_root: Path, store, species_id: str,
@@ -88,14 +89,15 @@ def _publish_analysis(store, reference, data, result, *, species_id, surface_id,
                     if isinstance(value, np.ndarray):
                         return value.tolist()
                     raise TypeError(f"Cannot serialize {type(value)!r}")
+                spectra = result["spectra"]
+                report["spectrum_product"] = (write_peak_spectrum(
+                    output, spectra, analysis_metadata=result["metrics"]["analysis_metadata"],
+                    time_reference={"kind": result["summary"]["time_basis"], "unit": "us",
+                                    "clock": data["metadata"]["clock"]})
+                    if spectra is not None else None)
                 (output / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2,
                     sort_keys=True, default=convert) + "\n", encoding="utf-8")
-                spectra = result["spectra"]
                 if spectra is not None:
-                    pd.DataFrame({"tof_grid_us": spectra["time_grid_us"], "tof_density": spectra["time_density"],
-                        "tof_intensity_normalized": spectra["time_density_normalized"],
-                        "mass_grid_Da": spectra["mass_grid_Da"], "mass_density": spectra["mass_density"],
-                        "mass_intensity_normalized": spectra["mass_density_normalized"]}).to_csv(output / "spectra.csv", index=False)
                     plot_single(pd.DataFrame({"tof_us": spectra["tof_us"]}), result["metrics"], spectra,
                                 species_id, output / "peak_overview.png", result_schema_version=4)
                 store.publish_run(work, run_id=run_id, required_assets=tuple(sorted(asset_ids)))
