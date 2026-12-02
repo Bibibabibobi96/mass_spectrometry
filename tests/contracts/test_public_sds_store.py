@@ -20,7 +20,8 @@ class PublicSdsStoreTests(unittest.TestCase):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from tests.test_support.historical_capacity_witness import record_historical_object
         from msplatform.recipes import load_recipe
-        from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
+        from msplatform.compute.api import calculate
+        from msplatform.compute.native_trace import NativeTraceRequest
         from tests.components.dual_cone_tandem_quadrupole.test_gas_flow_contract import _write_fixture
         from tests.contracts.test_execution_runtime import NormalOwnerTests
         from tests.contracts.test_terminal_evidence import row, wire
@@ -142,9 +143,9 @@ class PublicSdsStoreTests(unittest.TestCase):
                 return dict(observation=dict(exit_code=0,root_process_id=os.getpid(),root_process_started_at_utc_ticks=12345),host_release=dict(inherited=False,token='inert',error=None,result=dict(status='released',token='inert')))
             with patch('msplatform.execution.run_session.run_observed_process',side_effect=observed),\
                     patch('msplatform.execution.executable_identity.windows_binary_version',return_value='inert'):
-                result=run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                result=calculate(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 first_calls=len(calls)
-                repeated=run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                repeated=calculate(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
             self.assertEqual(result['run_state']['execution_status'],'succeeded')
             self.assertEqual(result['run_state']['publication_status'],'ready')
             self.assertEqual(set(result['provenance']['stages']),{'geometry','model','fields','trace'})

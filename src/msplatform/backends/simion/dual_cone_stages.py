@@ -596,9 +596,9 @@ def plan_saved_field_fly(
 
 def require_trajectory_product(reference: Mapping | OpenedArtifact) -> OpenedArtifact:
     """Read only the actual published dual-cone terminal data, not old fields/code."""
-    product = open_artifact(reference.reference if isinstance(reference, OpenedArtifact) else reference,
-                            expected_kind="trajectory_result")
-    if (product.metadata.get("backend") != "simion"
+    from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
+    product = read_trajectory_product(reference)
+    if (trajectory_particle_tracer(product) != "simion"
             or product.metadata.get("model") != "dual_cone_sds_gas_assisted_transport"):
         raise ValueError("trajectory product does not belong to dual-cone SIMION transport")
     for name in ("final_state", "metrics", "preparation_receipt", "source_csv"):

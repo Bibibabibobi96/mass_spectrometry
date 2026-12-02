@@ -30,7 +30,7 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
         self.selection = copy.deepcopy(self.fixtures[0].selection)
         self.method = dict(schema_version=1, kind="event_time_position")
 
-    def opened(self, fixture, *, field=None, changes=None):
+    def opened(self, fixture, *, field=None, changes=None, product_version=1):
         collection = copy.deepcopy(fixture.collection)
         provenance = copy.deepcopy(fixture.provenance)
         states = copy.deepcopy(fixture.states)
@@ -49,14 +49,26 @@ class PublishedTrajectoryComparisonTests(unittest.TestCase):
                  ("canonical_source_states", "canonical_source_states.json"), ("field_reference", "field_reference.json")]}
         data.update(fixture.clock_records)
         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed", inputs={},
-            outputs=list(data.values()), products={"trajectory":dict(schema_version=1, kind="trajectory_result",
-                status="complete", metadata=dict(backend="simion", clock=dict(clock_epoch_id="epoch",
+            outputs=list(data.values()), products={"trajectory":dict(schema_version=product_version, kind="trajectory_result",
+                status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock=dict(clock_epoch_id="epoch",
                     authority_sha256=fixture.clock.authority_sha256), model_identity_sha256="B"*64), data=data)})
         run = fixture.root / ("compare_" + str(len(list(fixture.root.glob("compare_*")))))
         run.mkdir()
         publish_terminal_state(run,{"status":"failed"},manifest)
         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"),product_id="trajectory"),
                              expected_kind="trajectory_result")
+
+    def test_issued_v1_and_current_v2_compare_without_changing_original_contracts(self):
+        for left_version in (1, 2):
+            with self.subTest(left_version=left_version):
+                left = self.opened(self.fixtures[0], product_version=left_version)
+                right = self.opened(self.fixtures[1], product_version=2)
+                originals = [source.manifest_location.read_bytes() for source in (left, right)]
+                result = compare_published_trajectories(left, right, selection=self.selection, method=self.method)
+                self.assertEqual(result["status"], "comparison_completed")
+                self.assertEqual([source.manifest_location.read_bytes() for source in (left, right)], originals)
+                self.assertNotIn("backend", right.metadata)
+                self.assertEqual(right.metadata["particle_tracer"], "simion")
 
     def test_actual_manifest_differences_no_tools_writes_and_different_run_clock_paths(self):
         left = self.opened(self.fixtures[0])

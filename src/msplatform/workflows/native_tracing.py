@@ -8,16 +8,16 @@ from __future__ import annotations
 import base64
 import copy
 from contextlib import ExitStack
-from dataclasses import dataclass
 import json
 from pathlib import Path
 import tempfile
-from typing import Any, Mapping
+from typing import Any
 
 from msplatform import assembly, components
+from msplatform.compute import native_trace
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
 from msplatform.io.manifest_records import file_record
-from msplatform.recipes import SimulationRecipe, validate_recipe
+from msplatform.recipes import validate_recipe
 from msplatform.results.particle_data import read_particle_data, summarize_particle_data, write_particle_data
 from msplatform.results.model import TraceResult
 from msplatform.storage import ArtifactStore
@@ -674,45 +674,16 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
                       "producer_owner": _native_owner_evidence(store, artifact)}
 
 
-@dataclass(frozen=True, init=False)
-class NativeTraceRequest:
-    """Frozen current native inputs and resource closure, independent of author files.
-
-    The resolved schema2 contract retains its existing scientific identities.
-    Construction validates all captured snapshots without resolving source paths.
-    """
-    _document: dict
-    source_bytes: bytes | None
-
-    def __init__(self, resolved: Mapping):
-        document = validate_recipe(resolved)
-        if document['schema_version'] != 2:
-            raise ValueError('native tracing requires the current schema2 resolved native inputs')
-        object.__setattr__(self, '_document', copy.deepcopy(document))
-        object.__setattr__(self, 'source_bytes', None)
-
-    @classmethod
-    def from_author(cls, author: SimulationRecipe) -> NativeTraceRequest:
-        """Preserve the adapter's actual one-read author bytes without rereading."""
-        request = cls(author.to_dict())
-        object.__setattr__(request, 'source_bytes', author.source_bytes)
-        return request
-
-    def to_dict(self) -> dict:
-        """Return an independent copy of the complete frozen native inputs."""
-        return copy.deepcopy(self._document)
-
-
 def _author_sha256(work):
     path = work / 'author.toml'
     return file_sha256(path) if path.is_file() else None
 
 
-def run_native_trace(request: NativeTraceRequest, *, context, artifact_root,
+def run_native_trace(request: native_trace.NativeTraceRequest, *, context, artifact_root,
                       high_water_bytes=None, low_water_bytes=None, safety_bytes=0,
                       reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None) -> dict:
     """Execute frozen native inputs through their existing owners and Store."""
-    if not isinstance(request, NativeTraceRequest):
+    if not isinstance(request, native_trace.NativeTraceRequest):
         raise TypeError('native execution requires a NativeTraceRequest')
     if context is None:
         raise ValueError("native execution requires an explicit ExecutionContext")

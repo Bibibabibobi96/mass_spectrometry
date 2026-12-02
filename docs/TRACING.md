@@ -85,7 +85,7 @@ Store 验证身份和文件并持有 claim。缺失或不兼容的显式引用�
 ## 原生配方与当前验证边界
 
 同一 `validate`/`run` 和 `run_recipe` 接受schema2原生配方，作者输入仍只读取一次。
-Python 可将完整已解析的 schema2 输入冻结为 `workflows.native_tracing.NativeTraceRequest`，
+Python 可将完整已解析的 schema2 输入冻结为 `msplatform.compute.native_trace.NativeTraceRequest`，
 经共享 `compute.api.calculate` 直接提交，同时提供当前原生 ExecutionContext、Store 与预算。
 现有资源内容和身份仍需完整。只在实际读取作者文件时归档其原字节并填作者 SHA。
 安装包 `msplatform.examples` 中的 `oa_split_tof_native_small_v1.toml`、

@@ -68,6 +68,10 @@ class DualConeParticleDataTests(unittest.TestCase):
                     plan={"source_count": 1}, values=values, iob=root / "x.iob", native_guards=[], solver=root,
                     audit=audit, limits={}, canonical_result=dict(species=species,
                         frame_id=world.to_frame_id, clock={"clock_epoch_id": "inert"}))
+            product = result["manifest_extra_fields"]["products"]["trajectory"]
+            self.assertEqual(product["schema_version"], 2)
+            self.assertEqual(product["metadata"]["particle_tracer"], "simion")
+            self.assertNotIn("backend", product["metadata"])
             self.assertIn("particle_data_execution_json", result["manifest_extra_fields"]["products"]["trajectory"]["data"])
             self.assertEqual(read_particle_data(session.result_dir / "particle_data")["initial_states"][0]["particle_id"], 7)
 

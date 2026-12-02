@@ -251,6 +251,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
     from msplatform.recipes import load_recipe as installed_load_recipe
     from msplatform.workflows.mass_scan import prepare_mass_scan as installed_prepare_mass_scan
     from msplatform.workflows.native_tracing import preflight_native as installed_preflight
+    from msplatform.compute.native_trace import NativeTraceRequest as InstalledNativeTraceRequest
     installed_expected = json.loads((root / 'installed_b_resource_hashes.json').read_text(encoding='utf-8'))
     installed_package = installed_files('msplatform.examples')
     installed_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
@@ -348,7 +349,11 @@ with section_timing('b_native_preflight', sys.argv[2]):
             assert pathlib.Path(str(installed_resource)).resolve().is_relative_to(installed_purelib)
             assert hashlib.sha256(installed_resource.read_bytes()).hexdigest() == installed_expected[installed_name + '.' + installed_ext]
         installed_path = pathlib.Path(str(installed_package.joinpath(installed_name + '.toml')))
-        installed_recipe = installed_load_recipe(installed_path).to_dict()
+        installed_author = installed_load_recipe(installed_path)
+        installed_recipe = installed_author.to_dict()
+        assert InstalledNativeTraceRequest(installed_recipe).source_bytes is None
+        assert InstalledNativeTraceRequest.from_author(installed_author).source_bytes == installed_path.read_bytes()
+        assert not hasattr(importlib.import_module('msplatform.workflows.native_tracing'), 'NativeTraceRequest')
         assert installed_recipe['schema_version'] == 2
         installed_capability = installed_preflight(installed_recipe)
         assert installed_capability['implemented'] is True and installed_capability['native_verified'] is False
@@ -3009,15 +3014,27 @@ comparison_manifest = dict(schema_version=2,role='simulation_run_manifest',statu
 comparison_run = comparison_root/'publication';comparison_run.mkdir()
 publish_terminal_state(comparison_run,{'status':'failed'},comparison_manifest)
 comparison_ref = dict(manifest=file_record(comparison_run/'run_manifest.json'),product_id='trajectory')
+comparison_v2_run = comparison_root/'current-publication';comparison_v2_run.mkdir()
+comparison_v2_manifest = copy.deepcopy(comparison_manifest)
+comparison_v2 = comparison_v2_manifest['products']['trajectory']
+comparison_v2['schema_version'] = 2
+comparison_v2['metadata']['particle_tracer'] = comparison_v2['metadata'].pop('backend')
+publish_terminal_state(comparison_v2_run,{'status':'failed'},comparison_v2_manifest)
+comparison_v2_ref = dict(manifest=file_record(comparison_v2_run/'run_manifest.json'),product_id='trajectory')
 with patch('subprocess.Popen',side_effect=AssertionError('comparison launched tool')), \
      patch.object(pathlib.Path,'mkdir',side_effect=AssertionError('comparison created workspace')), \
      patch.object(pathlib.Path,'write_text',side_effect=AssertionError('comparison wrote data')):
     from msplatform.backends.simion.trajectory_comparison import compare_published_trajectories
-    from msplatform.results.artifacts import open_artifact
-    described = compare_published_trajectories(open_artifact(comparison_ref, expected_kind='trajectory_result'),
-        open_artifact(comparison_ref, expected_kind='trajectory_result'), selection=comparison['selection'],
+    from msplatform.results.trajectory_product import read_trajectory_product
+    installed_trajectory_v1 = read_trajectory_product(comparison_ref)
+    installed_trajectory_v2 = read_trajectory_product(comparison_v2_ref)
+    assert installed_trajectory_v1.product_schema_version == 1 and installed_trajectory_v2.product_schema_version == 2
+    assert installed_trajectory_v1.metadata['backend'] == installed_trajectory_v2.metadata['particle_tracer'] == 'simion'
+    assert 'backend' not in installed_trajectory_v2.metadata and 'particle_tracer' not in installed_trajectory_v1.metadata
+    described = compare_published_trajectories(installed_trajectory_v1,
+        installed_trajectory_v2, selection=comparison['selection'],
         method=dict(schema_version=1,kind='event_time_position'))
-    analyzed = simion_api.analyze(comparison_ref, selection=comparison['selection'],
+    analyzed = simion_api.analyze(comparison_v2_ref, selection=comparison['selection'],
         method=dict(schema_version=1,kind='time_peak',settings=None,
             time_reference=dict(clock_epoch_id=clock.clock_epoch_id,authority_sha256=clock.authority_sha256,
                                 instrument_time_us=20.)))

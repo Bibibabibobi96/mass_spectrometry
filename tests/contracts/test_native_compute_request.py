@@ -10,7 +10,8 @@ from msplatform.compute.api import calculate
 from msplatform.recipes import load_recipe
 from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace, _author_sha256
+from msplatform.compute.native_trace import NativeTraceRequest
+from msplatform.workflows import native_tracing
 from msplatform.workflows.native_tracing import _native_backend_sources
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,10 +65,10 @@ class NativeComputeRequestTests(unittest.TestCase):
                 self.assertEqual(recipe, direct.to_dict())
                 if len(calls) == 1:
                     self.assertFalse((work / 'author.toml').exists())
-                    self.assertIsNone(_author_sha256(work))
+                    self.assertIsNone(native_tracing._author_sha256(work))
                 else:
                     self.assertEqual((work / 'author.toml').read_bytes(), captured)
-                    self.assertEqual(_author_sha256(work), file_sha256(work / 'author.toml'))
+                    self.assertEqual(native_tracing._author_sha256(work), file_sha256(work / 'author.toml'))
                 self.assertTrue(recipe['resource_snapshots'])
                 raise RuntimeError('inert downstream failure')
 
@@ -88,8 +89,9 @@ class NativeComputeRequestTests(unittest.TestCase):
         snapshot['sha256'] = '0' * 64
         with self.assertRaises(ValueError):
             NativeTraceRequest(document)
-        with self.assertRaisesRegex(TypeError, 'NativeTraceRequest'):
-            run_native_trace(author, context=None, artifact_root='unused')
+        self.assertFalse(hasattr(native_tracing, 'NativeTraceRequest'))
+        with self.assertRaisesRegex(TypeError, 'unsupported calculation request: SimulationRecipe'):
+            calculate(author, context=None, artifact_root='unused')
         request = NativeTraceRequest.from_author(author)
         exposed = request.to_dict()
         exposed['resource_snapshots'] = {}

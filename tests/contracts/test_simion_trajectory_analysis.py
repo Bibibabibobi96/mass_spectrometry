@@ -59,7 +59,7 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
     def write(self, name, value):
         (self.root / name).write_text(json.dumps(value), encoding="utf-8")
 
-    def opened(self):
+    def opened(self, *, product_version=1):
         self.write("source_provenance.json", self.provenance)
         self.write("canonical_source_states.json", self.states)
         self.collection["source_provenance_record"] = file_record(self.root / "source_provenance.json")
@@ -68,14 +68,24 @@ class PublishedTrajectoryAnalysisTests(unittest.TestCase):
             source_provenance=file_record(self.root / "source_provenance.json"),
             canonical_source_states=file_record(self.root / "canonical_source_states.json"), **self.clock_records)
         manifest = dict(schema_version=2, role="simulation_run_manifest", status="failed",
-            inputs={}, outputs=list(data.values()), products={"trajectory": dict(schema_version=1,
-                kind="trajectory_result", status="complete", metadata=dict(backend="simion", clock={"clock_epoch_id": "epoch",
+            inputs={}, outputs=list(data.values()), products={"trajectory": dict(schema_version=product_version,
+                kind="trajectory_result", status="complete", metadata=dict(**{"backend" if product_version == 1 else "particle_tracer": "simion"}, clock={"clock_epoch_id": "epoch",
                 "authority_sha256": self.clock.authority_sha256}, model_identity_sha256="B" * 64), data=data)})
         run = self.root / ("published_" + str(len(list(self.root.glob("published_*")))))
         run.mkdir()
         publish_terminal_state(run, {"status": "failed"}, manifest)
         return open_artifact(dict(manifest=file_record(run / "run_manifest.json"), product_id="trajectory"),
                              expected_kind="trajectory_result")
+
+    def test_current_v2_product_analysis_preserves_declared_role_and_issued_bytes(self):
+        source = self.opened(product_version=2)
+        before = source.manifest_location.read_bytes()
+        result = analyze(source, selection=self.selection, method=self.method)
+        self.assertEqual(source.product_schema_version, 2)
+        self.assertEqual(source.metadata["particle_tracer"], "simion")
+        self.assertNotIn("backend", source.metadata)
+        self.assertEqual(result["status"], "analysis_completed")
+        self.assertEqual(source.manifest_location.read_bytes(), before)
 
     def test_snapshot_history_does_not_authorize_a_new_native_source(self):
         from msplatform.backends.simion.source import project_source_states

@@ -43,6 +43,7 @@ class OpenedArtifact:
     """An independent metadata snapshot and verified, read-only file locations."""
 
     kind: str
+    product_schema_version: int | None
     product_id: str
     _reference: dict[str, Any]
     _metadata: dict[str, Any]
@@ -53,7 +54,8 @@ class OpenedArtifact:
 
     def __init__(self, *, kind: str, product_id: str, reference: dict[str, Any],
                  metadata: dict[str, Any], records: dict[str, dict[str, Any]],
-                 paths: dict[str, Path], producer: dict[str, Any], manifest_location: Path | None = None):
+                 paths: dict[str, Path], producer: dict[str, Any], manifest_location: Path | None = None,
+                 product_schema_version: int | None = None):
         location = Path(reference['manifest']['path']) if manifest_location is None else Path(manifest_location)
         if not location.is_absolute():
             raise ValueError('opened artifact requires an explicit absolute manifest location')
@@ -62,6 +64,24 @@ class OpenedArtifact:
                             ("_producer", producer)):
             object.__setattr__(self, name, copy.deepcopy(value))
         object.__setattr__(self, '_manifest_location', location)
+        object.__setattr__(self, 'product_schema_version', product_schema_version)
+        object.__setattr__(self, '_verified_product', None)
+
+    def verify_product_record(self) -> dict[str, Any] | None:
+        """Recheck only a previously authenticated product's manifest, not its payloads.
+
+        Direct manual construction has no authenticated product snapshot. Member
+        bytes retain their existing verified-at-open/data_path semantics.
+        """
+        product = self._verified_product
+        if product is None:
+            return None
+        verify_record("manifest", dict(self._reference["manifest"], path=str(self._manifest_location)))
+        require_completed_terminal_publication(self._manifest_location)
+        if (product["schema_version"] != self.product_schema_version or product["kind"] != self.kind
+                or product["metadata"] != self._metadata or product["data"] != self._records):
+            raise ValueError("opened artifact snapshot differs from its authenticated product")
+        return copy.deepcopy(product)
 
     @property
     def reference(self) -> dict[str, Any]:
@@ -111,8 +131,9 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
                   resolver: ArtifactResolver | None = None) -> OpenedArtifact:
     """Verify a manifest-bound complete product; no tools, writes, locks or replay.
 
-    Products v1 are extra_fields in the existing manifest, not a separate index:
+    Products are extra_fields in the existing manifest, not a separate index:
     {schema_version, kind, status: 'complete', metadata, data: {name: file_record}}.
+    Trajectory v2 names its particle tracer; other product kinds remain v1.
     Every selected data record must also be one of that manifest's input/output
     records. Missing unrelated execution code does not invalidate readable data.
     """
@@ -146,10 +167,17 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
     products = manifest.get("products")
     product = products.get(product_id) if isinstance(products, dict) else None
     if (not isinstance(product, dict) or type(product.get("schema_version")) is not int
-            or product["schema_version"] != 1 or product.get("kind") != expected_kind
+            or product["schema_version"] not in ((1, 2) if expected_kind == "trajectory_result" else (1,))
+            or product.get("kind") != expected_kind
             or product.get("status") != "complete" or not isinstance(product.get("metadata"), dict)
             or not isinstance(product.get("data"), dict) or not product["data"]):
         raise ValueError("artifact product is missing, incomplete, unknown-version or the wrong kind")
+    if expected_kind == "trajectory_result":
+        if product["schema_version"] == 2:
+            from .trajectory_product import validate_trajectory_metadata
+            validate_trajectory_metadata(2, product["metadata"])
+        elif "particle_tracer" in product["metadata"]:
+            raise ValueError("trajectory metadata name differs from its declared product version")
     if expected_kind == "historical_detector_export":
         metadata = product["metadata"]
         if (manifest.get("status") != "success"
@@ -205,6 +233,8 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
             paths[name] = path
             located_records.append((record, path.resolve()))
     producer = {name: copy.deepcopy(manifest.get(name)) for name in ("run_id", "project", "mode", "status")}
-    return OpenedArtifact(kind=expected_kind, product_id=product_id,
+    result = OpenedArtifact(kind=expected_kind, product_id=product_id,
         reference=dict(reference), metadata=product["metadata"], records=records, paths=paths, producer=producer,
-        manifest_location=manifest_path)
+        manifest_location=manifest_path, product_schema_version=product["schema_version"])
+    object.__setattr__(result, '_verified_product', copy.deepcopy(product))
+    return result

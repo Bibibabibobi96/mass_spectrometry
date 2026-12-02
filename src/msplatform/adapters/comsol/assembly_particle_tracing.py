@@ -630,8 +630,8 @@ def _execute_particle_trace(session: Any, *, background: OpenedArtifact, plan: d
         return {'status': 'success', 'summary': {'native_execution': 'succeeded', 'data_integrity': result.data_integrity},
                 'output_paths': products, 'required_output_paths': products,
                 'retention_preserve_paths': [], 'manifest_extra_fields': {'products': {'trajectory': {
-                    'schema_version': 1, 'kind': 'trajectory_result', 'status': 'complete',
-                    'metadata': {'backend': 'comsol', 'data_integrity': result.data_integrity}, 'data': records}}}}
+                    'schema_version': 2, 'kind': 'trajectory_result', 'status': 'complete',
+                    'metadata': {'particle_tracer': 'comsol', 'data_integrity': result.data_integrity}, 'data': records}}}}
     except BaseException as error:
         error.failure_output_paths = [*getattr(error, 'failure_output_paths', ()),
             *(path for path in (output, facts, native_release) if path.is_file())]

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
+from .native_trace import NativeTraceRequest
 from .reference_trace import (
     ReferenceFieldReference, ReferenceFieldRequest, ReferenceTraceRequest,
     prepare_reference_field, run_reference_trace,
@@ -11,7 +12,6 @@ from .reference_trace import (
 
 if TYPE_CHECKING:
     from msplatform.results.artifacts import OpenedArtifact
-    from msplatform.workflows.native_tracing import NativeTraceRequest
     from .cad import CadExportRequest, CadInspectionRequest
     from .gas_flow import GasFlowRequest
     from .oa_acceptance import TransportAcceptanceRequest
@@ -63,15 +63,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         return analyze_simion_detector(request)
-    from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
     if isinstance(request, NativeTraceRequest):
+        from msplatform.workflows.native_tracing import run_native_trace
         return run_native_trace(request, **execution_options)
-    if execution_options:
-        raise TypeError("independent OA calculations take no execution options")
     from .oa_design import OaDesignRequest, compile_oa_design
+    from .oa_acceptance import TransportAcceptanceRequest, assess_transport_files
+    if isinstance(request, (OaDesignRequest, TransportAcceptanceRequest)) and execution_options:
+        raise TypeError("independent OA calculations take no execution options")
     if isinstance(request, OaDesignRequest):
         return compile_oa_design(request)
-    from .oa_acceptance import TransportAcceptanceRequest, assess_transport_files
     if isinstance(request, TransportAcceptanceRequest):
         return assess_transport_files(request)
     raise TypeError(f"unsupported calculation request: {type(request).__name__}")

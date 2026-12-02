@@ -13,6 +13,7 @@ from msplatform.analysis.single_reflection_plotting import plot_single
 from msplatform.adapters.comsol.detector_facts import validate_comsol_particle_facts
 from msplatform.execution.native_source_guard import guard_native_source
 from msplatform.results.particle_data import read_particle_data
+from msplatform.results.trajectory_product import trajectory_particle_tracer
 from msplatform.results.peak_spectrum import write_peak_spectrum
 
 
@@ -27,7 +28,7 @@ def publish_native_detector_peak(reference, *, source_artifact_root: Path, store
     asset_ids: set[str] = set()
     with guard_native_source(reference, expected_kind="trajectory_result",
             expected_artifact_root=Path(source_artifact_root), artifact_store=store, asset_ids=asset_ids) as source:
-        if source.metadata.get("backend") != "comsol" or source.producer.get("status") != "success":
+        if trajectory_particle_tracer(source) != "comsol" or source.producer.get("status") != "success":
             raise ValueError("a successful COMSOL trajectory product is required")
         plan = json.loads(source.data_path("plan").read_text(encoding="utf-8-sig"))
         detector = plan.get("detector_active_face")

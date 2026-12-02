@@ -608,6 +608,9 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 self.assertEqual(failed.calls, [])
             self.assertEqual(seed_path.read_bytes(), original_seed)
             product=result['manifest_extra_fields']['products']['trajectory']
+            self.assertEqual(product['schema_version'], 2)
+            self.assertEqual(product['metadata']['particle_tracer'], 'simion')
+            self.assertNotIn('backend', product['metadata'])
             self.assertNotIn('tracing_workbench',product['data'])
             self.assertIn('native_controls',product['data']);self.assertIn('native_stdout',product['data'])
             self.assertIn('tracing_units', product['data'])

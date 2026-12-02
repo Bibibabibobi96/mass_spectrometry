@@ -822,7 +822,7 @@ def _fly_and_collect_transport(
         data["source_to_device"] = records["prepared_source_to_device"]
     metadata = dict(
         **({"placement": plan["placement"], "frame_id": plan["placement"]["to_frame_id"]} if "placement" in plan else {}),
-        backend="simion",
+        particle_tracer="simion",
         model="dual_cone_sds_gas_assisted_transport",
         execution_count=plan["source_count"],
         mother_count=plan["source_count"],
@@ -848,7 +848,7 @@ def _fly_and_collect_transport(
         manifest_extra_fields={
             "products": {
                 "trajectory": dict(
-                    schema_version=1, kind="trajectory_result", status="complete", metadata=metadata, data=data
+                    schema_version=2, kind="trajectory_result", status="complete", metadata=metadata, data=data
                 )
             }
         },

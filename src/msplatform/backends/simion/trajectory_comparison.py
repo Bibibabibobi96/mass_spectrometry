@@ -9,6 +9,7 @@ from msplatform.analysis.particle_census import subset_efficiency
 from msplatform.assembly.handoff import HandoffMother
 from msplatform.contracts.clock import require_same_clock
 from msplatform.io.manifest_records import validate_file_record
+from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
 from .trajectory_analysis import _load_published_trajectory, _classifications
 
 
@@ -51,8 +52,9 @@ def compare_published_trajectories(left, right, *, selection, method) -> dict:
             or type(method["schema_version"]) is not int or method["schema_version"] != 1
             or method["kind"] != "event_time_position"):
         raise ValueError("unsupported published comparison method")
+    left, right = read_trajectory_product(left), read_trajectory_product(right)
     loaded = [_load_published_trajectory(source) for source in (left, right)]
-    if any(source.metadata.get("backend") != "simion" for source in (left, right)):
+    if any(trajectory_particle_tracer(source) != "simion" for source in (left, right)):
         raise ValueError("published comparison requires actual SIMION trajectory products")
     require_same_clock(loaded[0]["clock"], loaded[1]["clock"])
     if (any(loaded[0]["original"][key] != loaded[1]["original"][key]

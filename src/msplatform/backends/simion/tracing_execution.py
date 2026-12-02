@@ -231,7 +231,7 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
     """Recompute a pulse from a completed, manifest-bound original-birth pilot."""
     import json
     from msplatform.analysis.pulse_selection import select_discovery_pulse
-    from msplatform.results.artifacts import open_artifact
+    from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
     from .artifacts import CompiledPreparedModel
     from .tracing_program import discovery_pilot_pulse
 
@@ -241,8 +241,8 @@ def resolve_discovery_selection(discovery, model, *, field_manifest_record=None,
     document = require_prepared_model(model)
     pilot_author = {'phase': 'discovery', 'author': author}
     discovery_pilot_pulse(pilot_author, document['drive']['pulse'])
-    pilot = open_artifact(discovery['pilot'], expected_kind='trajectory_result')
-    if pilot.metadata.get('backend') != 'simion':
+    pilot = read_trajectory_product(discovery['pilot'])
+    if trajectory_particle_tracer(pilot) != 'simion':
         raise ValueError('discovery pilot requires a SIMION tracing product')
     def read(key):
         return json.loads(pilot.data_path(key).read_text(encoding='utf-8-sig'))
@@ -1500,7 +1500,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     # PA/IOB execution dependencies are deliberately not mandatory analysis data.
     data = {key:record for key,record in records.items() if not key.startswith('tracing_workbench') and not key.startswith('resource_')}
     paths = [Path(record['path']) for record in records.values()]
-    metadata = dict(backend='simion',model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
+    metadata = dict(particle_tracer='simion',model_identity_sha256=document['model_identity_sha256'],clock=document['drive']['clock'],
         execution_profile=plan['execution_profile'],execution_count=len(plan['rows']),mother_count=len(plan['source_provenance']['mother_records']),
         native_calls=collection['native_calls'],refine_calls=0,field_recomputed=False,scientific_qualification='not_granted',
         shared_dispatcher_migration='installed',unit_count=len(plan['units']),unit_size=unit_size,
@@ -1516,4 +1516,4 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     if plan['flight'].get('tracing_kind')=='rf_ip':
         metadata.update(tracing_kind='rf_ip',collision_model='hs1',field_domain_coupling='monolithic_joint_solve',native_state_wire_format='legacy_shared_RF_NATIVE_STATE_V1')
     return dict(status='success',summary=metadata,output_paths=paths,required_output_paths=paths,retention_preserve_paths=[],
-        manifest_extra_fields={'products':{'trajectory':dict(schema_version=1,kind='trajectory_result',status='complete',metadata=metadata,data=data)}})
+        manifest_extra_fields={'products':{'trajectory':dict(schema_version=2,kind='trajectory_result',status='complete',metadata=metadata,data=data)}})

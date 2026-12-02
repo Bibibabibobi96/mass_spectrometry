@@ -194,10 +194,10 @@ def analyze(result: OpenedArtifact | Mapping[str, Any], *,
     supply them. The common time reference is not a particle birth or age.
     """
     from msplatform.contracts.machine_contracts import ContractError
-    from msplatform.results.artifacts import open_artifact
+    from msplatform.results.trajectory_product import read_trajectory_product, trajectory_particle_tracer
 
-    source = result if isinstance(result, OpenedArtifact) else open_artifact(result, expected_kind="trajectory_result")
-    if source.kind != "trajectory_result" or source.metadata.get("backend") != "simion":
+    source = read_trajectory_product(result)
+    if source.kind != "trajectory_result" or trajectory_particle_tracer(source) != "simion":
         raise ContractError("analysis requires a trajectory result from the supported SIMION data adapter")
     if not isinstance(selection, Mapping) or not isinstance(method, Mapping):
         raise ContractError("analysis requires explicit selection and method contracts")

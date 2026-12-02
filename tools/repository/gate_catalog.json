@@ -1742,6 +1742,30 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/results/(?:artifacts|trajectory_product)\\.py$", "reason": "trajectory_product_role_changed"}],
+            "modules": [
+              "tests/contracts/test_artifact_reader.py",
+              "tests/contracts/test_trajectory_product.py",
+              "tests/contracts/test_simion_trajectory_analysis.py",
+              "tests/contracts/test_simion_trajectory_comparison.py",
+              "tests/contracts/test_comsol_particle_tracing.py",
+              "tests/contracts/test_dual_cone_particle_data.py",
+              "tests/contracts/test_native_detector_analysis.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/compute/native_trace.py", "reason": "native_trace_request_changed"}],
+            "modules": [
+              "tests/contracts/test_native_compute_request.py",
+              "tests/contracts/test_public_rf_ip_store.py",
+              "tests/contracts/test_public_sds_store.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:results/single_reflection_particle_table|compute/oa_peak_analysis|workflows/historical_comsol_detector)\\.py$", "reason": "detected_observation_product_changed"}],
             "modules": [
               "tests/contracts/test_detected_observation_export.py",

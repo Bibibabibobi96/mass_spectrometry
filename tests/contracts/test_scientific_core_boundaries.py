@@ -301,8 +301,14 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 parts[:3] == ["msplatform", "compute", "oa_peak_analysis"] or target == "msplatform.compute"):
             return None
         if source_module == "msplatform.compute.api" and target in {
-                "msplatform.workflows.native_tracing", "msplatform.workflows.native_tracing.NativeTraceRequest",
+                "msplatform.workflows.native_tracing",
                 "msplatform.workflows.native_tracing.run_native_trace"}:
+            return None
+        if source_module == "msplatform.workflows.native_tracing" and target in {
+                "msplatform.compute", "msplatform.compute.native_trace"}:
+            return None
+        if source_module == "msplatform.workflows.tracing" and target in {
+                "msplatform.compute.native_trace", "msplatform.compute.native_trace.NativeTraceRequest"}:
             return None
         if source_module == SOLIDWORKS_VIEWER_WORKER and target in {
                 "msplatform.execution.recorded_file_removal",

@@ -157,7 +157,7 @@ MR 完整候选电压计算由 `components.multi_reflection_tof.candidate_voltag
 
 OA 原 saved-MPH 到 SolidWorks 交付，仍使用原 saved model、原实体清单、SW2022 版本/计数/保存复核和既有 owner。`adapters.solidworks.saved_comsol_model.export_saved_model` 接收明确文件记录与受管执行 callback，实际生成 MATLAB task。共享 SolidWorks exporter 唯一持有 native 输出及完成检查，旧 Python `candidate_cad_stage.py`、`run_candidate_cad_sync.m` 及三个重复 COMSOL CAD 资源删除。原 sealed closure 的旧来源 ID 只留在精确历史读取条件；当前冻结实际 CAD 导出、转接与清单资源。此能力独立于 Assembly→STEP 数学/文件合同。
 
-9 个定向软件方法通过，含新 adapter 3 项（31.714 s）、真实任务/工作目录别名、原 source role 与桥接，均使用惰性提交或精确历史读取。主 Agent 的真实门禁路由及发行探针共享名称 2 项（1.782 s）、隔离暂存树边界 1 项（12.818 s）通过。两次真实 Store 复用定向仍记失败：49.559 s 时来源保护检出同期修改 `run_candidate_workflow.py`，129.979 s 时阶段快照仍引用同期迁移前的 PA response 文件。两次原失败保持，待用集成固定源码复验同一方法。未开启商业 LiveLink/SolidWorks GUI，也未将此活动包装退役写成 OA 总控全部替代。
+9 个定向软件方法通过，含新 adapter 3 项（31.714 s）、真实任务/工作目录别名、原 source role 与桥接，均使用惰性提交或精确历史读取。主 Agent 的真实门禁路由及发行探针共享名称 2 项（1.782 s）、隔离暂存树边界 1 项（12.818 s）通过。两次实际 Store 复用定向均保留为失败：49.559 s 时来源保护检出同期修改 `run_candidate_workflow.py`，129.979 s 时阶段快照仍引用 PA response 旧路径。集成后在固定 `edb108079` 的外部 worktree 执行原方法 `test_orchestration_only_change_reuses_all_stages_but_generator_change_rejects`，1 项通过（276.710 s），原再执行/拒绝语义均有证据。命令使用 `.venv/Scripts/python.exe -B -m unittest discover -s tests/components/single_reflection_oa_tof_mass_analyzer/analysis -p test_candidate_workflow.py -k test_orchestration_only_change_reuses_all_stages_but_generator_change_rejects -v`，设置该 worktree 的 `PYTHONPATH` 与独立 host SQLite。日志为外部 `edb108079-cad-store-reuse.log`。未开启商业 LiveLink/SolidWorks GUI，OA 总控仍有活动生产。
 
 ### D2 IP–MR 标量基与历史匹配
 
@@ -193,6 +193,10 @@ SIMION 未求解模型的原生文件物化由 `adapters.simion.model_execution`
 
 归档、版本拒绝和从实际 Store 回收原生缓存后重分析共 6 项通过（4.818 s）。嵌入发行探针的当前归档、Store 冷读和已发布角色检查已在源码环境执行，结果 `2 comsol`；发行探针共享导入测试通过（0.120 s）。本单元尚无普通双发行或新商业重飞，其他产品中的通用 `backend` 字段继续按实际技术角色逐个核对。
 
+三个当前 trajectory owner（COMSOL、SIMION 及双锥 Fly）发布 `trajectory_result` 版本 2，仅以 `particle_tracer` 标记追踪技术。`results.trajectory_product` 按通用读取器认证的版本选角色。旧版本 1 有原 `backend` 标记时按原文冷读，无标记历史只供通用资料读取；混用、缺标、未知版本拒绝授予技术角色。已打开对象的角色复验只查原 manifest 和终态日志状态，实际数据读取各自核验所用成员，角色检查不重哈希大 payload。其他产物版本与既有 wire 不变。
+
+四组 53 个唯一软件方法通过（32 项 6.516 s、15 项 7.267 s、2 项 0.927 s、4 项 32.807 s），含当前 SIMION/双锥动作、原/新跨版本比较、真实 Store 保护及停止恢复；COMSOL 私有整个原生动作未跑，覆盖其软件观测与合同。主 Agent 实际执行嵌入发行探针对同一已发表数据的旧／新版本冷读、交叉比较及当前分析，连共享名称检查共 2 项（1.313 s）通过，仍属源码环境。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。
@@ -202,6 +206,8 @@ MATLAB MCP `runtests` 的首次三类（70 个发现结果）因三处测试使�
 ### D3 直接计算的首批真实调用
 
 `msplatform.compute.api.calculate` 接受现场使用的独立 OA 设计、OA transport 产品验收、解析场追踪。参考 CLI 的 TOML 路径通过一次读取后的同一快照提交，直接 Python 调用可提供 SI 声明而无需文件或装配，由同一 FieldProvider、DOP853、Store 和冷读路径发布。旧 `workflows/reference_tracing.py` 已删除。无作者文件时 provenance 留 null，不生成虚构 TOML。原 native 入口及共同历史重读仍在迁移范围。
+
+原生 schema 2 直接科学请求由 `compute.native_trace.NativeTraceRequest` 持有，旧 `workflows.native_tracing` 的请求类型导出退出。公共 CLI 和两个真实 Store 追踪测试改用同一 `calculate` 提交，原 native 生命周期和资源/科学身份保持。已解析快照可独立提交，实际作者字节只在适配器曾读取时归档，无作者时 SHA 为空。定向 3 项（2.895 s）通过，含移走原作者及资源文件后的现场快照、实际 Store 失败收尾和错误类型拒绝。隔离暂存树依赖检查通过（13.016 s）。发行探针检查新类型和旧导出缺席，普通安装及待定真实原生范围另验。
 
 OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 radial 编译调整到对应入口，旧独立 `compile_candidate_design.py` 模块及命令已删除。已有设计结果可直接进入静态输入生成器；失败与重试保持原产品。原二区与分体三区之间的科学差异仍需独立处理。OA finite-transport 由组件唯一校验完整群体、Q8、来源身份和接受量，原 Candidate 的两个调用统一。SIMION 准入复用身份同步，COMSOL/CAD 身份不变。Candidate 总控及三个原生阶段仍活。
 

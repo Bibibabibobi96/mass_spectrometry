@@ -29,7 +29,7 @@ def run_recipe(recipe_path: str | Path, *, artifact_root: str | Path,
             high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,
             safety_bytes=safety_bytes, reserve_bytes=reserve_bytes,
             source_revision=source_revision, cancelled=cancelled)
-    from .native_tracing import NativeTraceRequest
+    from msplatform.compute.native_trace import NativeTraceRequest
     return calculate(NativeTraceRequest.from_author(loaded), artifact_root=artifact_root,
         high_water_bytes=high_water_bytes, low_water_bytes=low_water_bytes,
         safety_bytes=safety_bytes, reserve_bytes=reserve_bytes,
