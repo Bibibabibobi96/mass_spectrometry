@@ -4321,7 +4321,9 @@ print('INSTALLED_COLLISION_OVERLAY=PASS')
 
 # The old project capture is a software fixture, not a native SIMION qualification.
 from msplatform.analysis import detector_census
-from msplatform.backends.simion import detector_census as simion_detector_census
+from msplatform.adapters.simion import detector_census as simion_detector_census
+assert installed_missing_module('msplatform.backends.simion.detector_census')
+assert not (installed_purelib/'msplatform/adapters/simion/resources/run_n100_transport.ps1').exists()
 census_module=pathlib.Path(detector_census.__file__).resolve()
 simion_census_module=pathlib.Path(simion_detector_census.__file__).resolve()
 for module_path in (census_module,simion_census_module):
@@ -4345,7 +4347,9 @@ def reject(event,values):
         if any(path.is_relative_to(source) for source in blocked): raise AssertionError('author source read: '+str(path))
 sys.addaudithook(reject)
 module=importlib.import_module('msplatform.analysis.detector_census')
-reader=importlib.import_module('msplatform.backends.simion.detector_census')
+reader=importlib.import_module('msplatform.adapters.simion.detector_census')
+from msplatform.compute.api import calculate
+from msplatform.compute.oa_simion_detector import SimionDetectorAnalysisRequest
 for imported in (module,reader):
     assert pathlib.Path(imported.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
 fixture=json.loads((work/'expected.json').read_text(encoding='utf-8'))
@@ -4376,6 +4380,10 @@ for name,old in fixture['cases'].items():
         csv=table.to_csv(index=False).encode('utf-8')
         assert csv==old['csv_text'].encode('utf-8') and hashlib.sha256(csv).hexdigest()==old['csv_sha256'],name
         assert list(table.columns)==old['columns'] and [str(value) for value in table.dtypes]==old['dtypes'],name
+        if name=='computed':
+            report=work/'computed-particles.csv'
+            assert calculate(SimionDetectorAnalysisRequest(log,ion,report,'test','fixed',radius,allow))==expected
+            assert report.read_bytes()==csv
     check_inputs()
 print('INSTALLED_DETECTOR_CENSUS=PASS')
 """
@@ -4383,7 +4391,7 @@ census_args=[sys.executable,'-I','-B','-X','utf8','-c',census_child,str(census_w
 census_result=subprocess.run(census_args,cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
 assert census_result.returncode==0 and 'INSTALLED_DETECTOR_CENSUS=PASS' in census_result.stdout,census_result.stdout+census_result.stderr
 for module_path,module_name in ((census_module,'msplatform.analysis.detector_census'),
-                                (simion_census_module,'msplatform.backends.simion.detector_census')):
+                                (simion_census_module,'msplatform.adapters.simion.detector_census')):
     census_held=module_path.with_name(module_path.name+'.missing')
     census_module_bytes=module_path.read_bytes()
     assert not census_held.exists()

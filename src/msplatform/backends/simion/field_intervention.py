@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.analysis.detector_census import analyze_detector_census
-from msplatform.backends.simion.detector_census import read_detector_census
+from msplatform.adapters.simion.detector_census import read_detector_census
 
 
 from msplatform.contracts.field_intervention import _case

@@ -127,7 +127,7 @@ def analyze_recorded_ideal_field_matrix(*, source_manifest: Path, artifact_store
                                         detector_radius_mm: float = 40.0) -> dict:
     """Publish the original 24-case matrix from one sealed successful source."""
     from msplatform.analysis.detector_census import analyze_detector_census
-    from msplatform.backends.simion.detector_census import read_detector_census
+    from msplatform.adapters.simion.detector_census import read_detector_census
     from msplatform.contracts.field_intervention import IDEAL_MATRIX_CASES, IDEAL_MATRIX_DISTRIBUTIONS
     if type(budget_bytes) is not int or budget_bytes <= 0:
         raise ValueError('budget_bytes must be a positive integer')

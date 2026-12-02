@@ -5227,8 +5227,12 @@
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/detector_census.py",
+          "exact": "src/msplatform/adapters/simion/detector_census.py",
           "reason": "installed_detector_census_consumer_changed"
+        },
+        {
+          "exact": "src/msplatform/compute/oa_simion_detector.py",
+          "reason": "oa_simion_detector_calculation_changed"
         },
         {
           "exact": "src/msplatform/analysis/detector_census.py",
@@ -5402,17 +5406,22 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/detector_census.py",
+                "exact": "src/msplatform/adapters/simion/detector_census.py",
                 "reason": "installed_detector_census_consumer_changed"
               },
               {
                 "exact": "src/msplatform/analysis/detector_census.py",
                 "reason": "installed_detector_census_consumer_changed"
+              },
+              {
+                "exact": "src/msplatform/compute/oa_simion_detector.py",
+                "reason": "oa_simion_detector_calculation_changed"
               }
             ],
             "modules": [
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_solver_diagnostics.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_radial_compaction_campaign.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_n100_transport.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_causal_workflow.py",
               "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py"

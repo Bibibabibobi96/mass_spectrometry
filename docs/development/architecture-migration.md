@@ -187,6 +187,10 @@ MATLAB MCP `runtests` 的首次三类（70 个发现结果）因三处测试使�
 
 OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 radial 编译调整到对应入口，旧独立 `compile_candidate_design.py` 模块及命令已删除。已有设计结果可直接进入静态输入生成器；失败与重试保持原产品。原二区与分体三区之间的科学差异仍需独立处理。OA finite-transport 由组件唯一校验完整群体、Q8、来源身份和接受量，原 Candidate 的两个调用统一。SIMION 准入复用身份同步，COMSOL/CAD 身份不变。Candidate 总控及三个原生阶段仍活。
 
+OA N100 传输的专用 `run_n100_transport.ps1` 已删除。当前接线直接调用同一个受保护 `run_candidate_flight.ps1`，保持 N100/Q8 参数、工作目录别名、运行清单与受管完成回执；冻结子进程用 `calculate(SimionDetectorAnalysisRequest(...))` 执行原探测器统计。技术解码唯一归 `adapters.simion.detector_census`，实现 4721 B 逐字保持；独立分析与 radial、历史场诊断同步切换。原输出 CSV 与数值字典实测相等，新 JSON 的序列化空白可不同。已封存回执不改写。
+
+两轮共 36 个唯一软件方法通过，含原生 action 在不可信运行包时拒绝、真实冻结分析及缺／重／混合／篡改来源拒绝、径向复用。主 Agent 的三来源 PlanOnly 与发行探针共享导入两项通过（9.878 s）。隔离 AST 首轮识别前一配对单元对 MR 明示 P/S 分组常量的两条实际边，约束到该具名科学 owner 后原方法通过（8.138 s）。发行探针使用旧记录逐字验证原 CSV，同时检查现行公开请求与旧脚本/模块缺席。商业 Fly、最终成套安装未验；完整 OA 总控及原 saved-MPH 到 SolidWorks 原生交付仍在迁移范围。
+
 定向命令 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_reference_workflow tests.contracts.test_reference_species tests.contracts.test_public_recipe_entry` 14 项通过（12.214 s），含可独立求解的轨道、作者字节、直接输入冻结后改外部对象、缓存重用和三类粒子。OA Candidate 设计与接受度两测试模块 28 项通过（4.254 s）；原定向接受度 10 项通过，含冻结源篡改及惰性整合发布（其中两项 89.283 s），部分方法与 28 项重复。普通双发行、真实 native 和全部 D3 工作未完成。
 
 OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、seed 和输出目录。旧 `prepare_candidate_consumers.py` 与 CLI 删除；原有冻结子进程、radial 及机器路由改用同一 app，SIMION adapter 渲染 wire，组件负责覆盖约束。31 个定向测试通过，覆盖不同设计逐字节相同的 Lua/Fly2、冻结源及 seed、拒绝无效输入和旧入口缺席。MPH→SolidWorks 的既有交付合同仍单独验证。

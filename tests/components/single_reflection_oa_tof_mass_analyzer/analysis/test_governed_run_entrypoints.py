@@ -39,11 +39,11 @@ class GovernedRunEntrypointTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("particle_tracing=$false", transverse)
         self.assertNotIn("particle_tracking", transverse)
-        transport = entry_source("simion/workbench/run_n100_transport.ps1").read_text(encoding="utf-8")
-        self.assertIn("$packageRoot", transport)
-        self.assertIn("inputs/code", transport)
-        self.assertNotIn(".venv", transport)
-        self.assertNotIn("PYTHONPATH", transport)
+        self.assertFalse(entry_source("simion/workbench/run_n100_transport.ps1").exists())
+        flight = entry_source("simion/workbench/run_candidate_flight.ps1").read_text(encoding="utf-8")
+        self.assertIn("StoreCapacitySessionPath", flight)
+        self.assertIn("Protect-ImmutablePaSource", flight)
+
 
 
 if __name__ == "__main__":

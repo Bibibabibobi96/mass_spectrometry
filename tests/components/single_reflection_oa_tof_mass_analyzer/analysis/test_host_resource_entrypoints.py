@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,56 +45,6 @@ function Exit-HostExecutionLease {
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "PowerShell 7 required")
 class HostResourceEntrypointTests(unittest.TestCase):
-    def test_fixed_n100_forwards_actual_inputs_to_guarded_flight_boundary(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="n100-guard-route-") as directory:
-            root = Path(directory)
-            workbench = root / "src/msplatform/adapters/simion/resources"
-            workbench.mkdir(parents=True)
-            transport = workbench / "run_n100_transport.ps1"
-            transport.write_bytes((PROJECT.parents[1] / "adapters/simion/resources" / "run_n100_transport.ps1").read_bytes())
-            support = root / "src/msplatform/execution/resources/run_artifact_support.ps1"
-            support.parent.mkdir(parents=True)
-            support.write_text("function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 32|Set-Content -LiteralPath $Path -Encoding utf8}\n", encoding="utf-8")
-            (workbench / "run_candidate_flight.ps1").write_text(r'''
-param($ExecutionRequestPath,$RuntimeReceiptPath,$StoreCapacitySessionPath,$PythonExe,$RepositoryRoot)
-$request=Get-Content -LiteralPath $ExecutionRequestPath -Raw|ConvertFrom-Json
-@{request=$request;runtime=$RuntimeReceiptPath;session=$StoreCapacitySessionPath;python=$PythonExe;repo=$RepositoryRoot}|
- ConvertTo-Json -Depth 32|Set-Content -LiteralPath $env:OA_TEST_CAPTURE -Encoding utf8
-throw 'deliberate guard boundary rejection'
-''', encoding="utf-8")
-            inputs = {}
-            for key, suffix in (("IobPath", ".iob"), ("IonPath", ".ion"),
-                                ("AnalyzerScript", ".ps1"), ("ResolvedContractPath", ".json"),
-                                ("RuntimeReceiptPath", ".json"), ("StoreCapacitySessionPath", ".json")):
-                path = root / (key + suffix)
-                path.write_text("fixture", encoding="utf-8")
-                inputs[key] = str(path)
-            inputs["SimionExe"] = sys.executable
-            inputs["PythonExe"] = sys.executable
-            for key in ("LogPath", "ErrorPath", "DiagnosticsPath", "ParticleCsv", "SummaryPath", "CompletionPath"):
-                inputs[key] = str(root / "outputs" / (key + ".json"))
-            inputs.update(RunId="fixture-run", ContextSha256="a" * 64)
-            captured = root / "captured.json"
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", str(transport),
-                *[value for key, item in inputs.items() for value in ("-" + key, item)]], cwd=root,
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
-                env=dict(os.environ, OA_TEST_CAPTURE=str(captured)), check=False)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("deliberate guard boundary rejection", result.stderr)
-            record = json.loads(captured.read_text(encoding="utf-8-sig"))
-            self.assertEqual(record["runtime"], inputs["RuntimeReceiptPath"])
-            self.assertEqual(record["session"], inputs["StoreCapacitySessionPath"])
-            self.assertEqual(record["python"], sys.executable)
-            self.assertEqual(Path(record["repo"]), root / "inputs/code")
-            request = record["request"]
-            self.assertEqual(request["context_sha256"], "a" * 64)
-            self.assertEqual(request["run_id"], "fixture-run")
-            self.assertEqual(request["result_receipt"], inputs["CompletionPath"])
-            self.assertEqual(request["argv"], ["--default-num-particles", "100", "--nogui", "fly",
-                "--trajectory-quality", "8", "--retain-trajectories", "0", "--particles", inputs["IonPath"],
-                "--adjustable", "trajectory_quality=8", "--adjustable", "trajectory_log_enable=1", inputs["IobPath"]])
-            self.assertFalse(Path(inputs["ParticleCsv"]).exists())
-
     def run_failure(self, relative: str, arguments: list[str], *, nested: bool = False,
                     expect_lease_release: bool = True) -> str:
         with tempfile.TemporaryDirectory(prefix="oa_resource_entry_test_") as directory:
@@ -349,14 +298,10 @@ foreach($nested in @($false,$true)) {
             self.assertIn("-Refines", line)
         iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_oatof_iob.lua" in line)
         self.assertNotIn("-Refines", iob_line)
-        transport = (PROJECT.parents[1] / "adapters/simion/resources" / "run_n100_transport.ps1").read_text(encoding="utf-8")
-        self.assertNotIn("Start-Process", transport)
-        self.assertIn("'run_candidate_flight.ps1'", transport)
-        flight = (PROJECT.parents[1] / "adapters/simion/resources" / "run_candidate_flight.ps1").read_text(encoding="utf-8")
+        self.assertFalse((PROJECT.parents[1] / "adapters/simion/resources/run_n100_transport.ps1").exists())
+        flight = (PROJECT.parents[1] / "adapters/simion/resources/run_candidate_flight.ps1").read_text(encoding="utf-8")
         self.assertLess(flight.index("Enter-HostExecutionLease -Role SIMION -Stage flight"),
                         flight.index("Invoke-RepositoryManagedPythonProcess"))
-        for name in ("RuntimeReceiptPath", "StoreCapacitySessionPath", "PythonExe", "RepositoryRoot"):
-            self.assertIn("-" + name, transport)
 
     def test_frozen_scheduler_closure_uses_bound_python_and_shared_inheritance(self) -> None:
         from msplatform.workflows.oa_candidate.candidate_source_closure import (
@@ -399,14 +344,11 @@ try {
   $child=Enter-HostExecutionLease -Role SIMION -Stage flight
   if(-not $child.inherited -or $child.token -ne $lease.token){throw 'Nested grant duplicated'}
   Exit-HostExecutionLease -Lease $child
-  $transport='./src/msplatform/adapters/simion/resources/run_n100_transport.ps1'
-  $arguments=@{SimionExe='absent';IobPath='absent';IonPath='absent';LogPath='absent';ErrorPath='absent';
-    DiagnosticsPath='absent';ParticleCsv='absent';SummaryPath='absent';AnalyzerScript='absent';
-    ResolvedContractPath='absent';ExpectedParticleCount=99;RuntimeReceiptPath='absent';StoreCapacitySessionPath='absent';
-    CompletionPath='absent';ContextSha256='absent';RunId='absent';PythonExe='absent'}
-  $expectedFailure=$false
-  try { & $transport @arguments } catch { $expectedFailure=$_.Exception.Message -like '*fixed N=100*' }
-  if(-not $expectedFailure){throw 'Frozen transport did not reach its input validation'}
+  $flight='./src/msplatform/adapters/simion/resources/run_candidate_flight.ps1'
+  if(-not(Test-Path -LiteralPath $flight)){throw 'Frozen guarded flight action missing'}
+  if(Test-Path -LiteralPath './src/msplatform/adapters/simion/resources/run_n100_transport.ps1'){
+    throw 'Retired N100 wrapper unexpectedly frozen'
+  }
   Assert-HostResourceHeavyStage
 } finally { Exit-HostExecutionLease -Lease $lease }
 if(@((Get-HostResourceStatus).records).Count){throw 'Frozen grant leaked'}

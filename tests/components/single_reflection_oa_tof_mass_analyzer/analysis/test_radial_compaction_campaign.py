@@ -701,7 +701,7 @@ def run(case_root, run_id, context, managed):
             altered = copy.deepcopy(changed)
             altered[section][key] = "different"
             self.assertFalse(radial._same_flight_dependencies(altered, original))
-        census = "src/msplatform/backends/simion/detector_census.py"
+        census = "src/msplatform/adapters/simion/detector_census.py"
         with_census = copy.deepcopy(original)
         with_census["sources"][census] = "new"
         self.assertTrue(radial._same_flight_dependencies(with_census, original))

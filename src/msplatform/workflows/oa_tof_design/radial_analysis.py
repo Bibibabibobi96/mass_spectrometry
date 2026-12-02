@@ -10,7 +10,7 @@ import numpy as np
 
 from msplatform.analysis import detector_census
 from msplatform.analysis.peak_metrics import compute_peak_metrics
-from msplatform.backends.simion.detector_census import read_detector_census
+from msplatform.adapters.simion.detector_census import read_detector_census
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 

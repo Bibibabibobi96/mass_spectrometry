@@ -1,10 +1,14 @@
 """Frozen SIMION Candidate construction and scientific completion checks."""
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
 from msplatform.contracts.machine_contracts import load_json, sha256
+from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.execution.inputs import python_import_roots
 from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
 from msplatform.contracts.particle_count_policy import validate_standard_particle_count
 from msplatform.workflows.oa_candidate.candidate_source_closure import frozen_source_path, verify_candidate_source_closure
@@ -120,39 +124,15 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
     particle_csv = run_root / "results" / "simion_particles.csv"
     diagnostics = run_root / "results" / "simion_transport_diagnostics.json"
     transport_summary = run_root / "results" / "simion_transport_summary.json"
-    transport = frozen_source_path(
-        closure, "src/msplatform/adapters/simion/resources/run_n100_transport.ps1"
+    execute_n100_flight(
+        plan, closure, simion_exe=simion_exe, iob=iob, ion=ion_n100,
+        runtime_receipt=Path(stage["output_dir"]) / "simion_runtime_receipt.json",
+        runtime=runtime,
     )
-    analyzer = frozen_source_path(
-        closure, "src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1"
-    )
-    _run_managed_stage_command(
-        _powershell(
-            transport,
-            [
-                "-SimionExe", simion_exe,
-                "-IobPath", str(iob),
-                "-IonPath", str(ion_n100),
-                "-LogPath", str(logs / "simion_n100.log"),
-                "-ErrorPath", str(logs / "simion_n100.stderr.log"),
-                "-DiagnosticsPath", str(diagnostics),
-                "-ParticleCsv", str(particle_csv),
-                "-SummaryPath", str(transport_summary),
-                "-AnalyzerScript", analyzer,
-                "-ResolvedContractPath", stage["contract_path"],
-                "-ExpectedParticleCount", "100",
-                "-ExpectedTrajectoryQuality", "8",
-                "-DetectorRadiusMm", str(detector_radius_mm),
-                "-RuntimeReceiptPath", str(Path(stage["output_dir"]) / "simion_runtime_receipt.json"),
-                "-StoreCapacitySessionPath", plan["store_capacity_session_path"],
-                "-CompletionPath", str(logs / "simion_flight_completion.json"),
-                "-ContextSha256", plan["context_sha256"],
-                "-RunId", plan["run_id"],
-                "-PythonExe", closure["runtime"]["python_executable"],
-            ],
-        ),
-        logs / "simion_transport_launcher.log",
-        plan, logs / "simion_flight_completion.json", "oatof_candidate_flight_process_result",
+    analyze_n100_transport(
+        plan, closure, iob=iob, ion=ion_n100, contract=Path(stage["contract_path"]),
+        particle_csv=particle_csv, diagnostics=diagnostics, summary=transport_summary,
+        detector_radius_mm=detector_radius_mm, runtime=runtime,
     )
     assess_transport_files(TransportAcceptanceRequest(
         transport_summary=transport_summary, source=ion_n100, particles=particle_csv,
@@ -166,3 +146,98 @@ def execute_simion_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe
         "particle_csv": str(particle_csv),
         "transport_diagnostics": str(diagnostics),
     }
+
+
+def execute_n100_flight(plan: dict, closure: dict, *, simion_exe: str, iob: Path,
+                        ion: Path, runtime_receipt: Path, runtime: Any) -> None:
+    """Use the existing guarded private-runtime action with the original N100/Q8 argv."""
+    from .candidate_stage_execution import _powershell
+    from msplatform.execution.run_paths import project_native_run_path
+    def native(path: Path) -> str:
+        return project_native_run_path(str(path.resolve()))
+    logs = Path(plan["run_root"]) / "logs"
+    particle_csv = Path(plan["run_root"]) / "results/simion_particles.csv"
+    for path in (logs / "simion_n100.log", logs / "simion_n100.stderr.log",
+                 logs / "simion_flight_completion.json", particle_csv,
+                 Path(plan["run_root"]) / "results/simion_transport_diagnostics.json",
+                 Path(plan["run_root"]) / "results/simion_transport_summary.json"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            raise RuntimeError(f"Refusing to overwrite SIMION transport output: {path}")
+    for path in (Path(simion_exe), iob, ion):
+        if not path.is_file():
+            raise RuntimeError(f"Required SIMION transport input is missing: {path}")
+    request_path = logs / "candidate_n100_flight_request.json"
+    if request_path.exists():
+        raise RuntimeError("Candidate N100 flight request already exists")
+    write_json_atomic(request_path, {
+        "schema_version": 1, "role": "oatof_candidate_flight_request",
+        "executable": str(Path(simion_exe).resolve()),
+        "argv": ["--default-num-particles", "100", "--nogui", "fly",
+                 "--trajectory-quality", "8", "--retain-trajectories", "0",
+                 "--particles", native(ion), "--adjustable", "trajectory_quality=8",
+                 "--adjustable", "trajectory_log_enable=1", native(iob)],
+        "cwd": native(iob.parent), "stdout": native(logs / "simion_n100.log"),
+        "stderr": native(logs / "simion_n100.stderr.log"),
+        "result_receipt": native(logs / "simion_flight_completion.json"),
+        "warning_seconds": 1800, "context_sha256": plan["context_sha256"],
+        "run_id": plan["run_id"], "case_id": "design_candidate", "mode": "native",
+    })
+    runtime._run_managed_stage_command(
+        _powershell(frozen_source_path(closure, "src/msplatform/adapters/simion/resources/run_candidate_flight.ps1"), [
+            "-ExecutionRequestPath", str(request_path), "-RuntimeReceiptPath", str(runtime_receipt),
+            "-StoreCapacitySessionPath", plan["store_capacity_session_path"],
+            "-PythonExe", closure["runtime"]["python_executable"],
+            "-RepositoryRoot", str(closure["code_root"]),
+        ]), logs / "simion_transport_launcher.log", plan,
+        logs / "simion_flight_completion.json", "oatof_candidate_flight_process_result",
+    )
+
+
+def analyze_n100_transport(plan: dict, closure: dict, *, iob: Path, ion: Path, contract: Path,
+                           particle_csv: Path, diagnostics: Path, summary: Path,
+                           detector_radius_mm: float, runtime: Any) -> None:
+    """Calculate from frozen source, then bind the existing finite-transport evidence."""
+    from .candidate_comsol_stage import _FROZEN_PYTHON_BOOTSTRAP
+    verify_candidate_source_closure(closure)
+    if any(item.get("source_id", "").endswith("/run_n100_transport.ps1") for item in closure["sources"]):
+        raise ValueError("SIMION analysis declares both historical and current transport producers")
+    required = ("src/msplatform/compute/oa_simion_detector.py",
+                "src/msplatform/compute/api.py", "src/msplatform/compute/__init__.py",
+                "src/msplatform/adapters/simion/detector_census.py",
+                "src/msplatform/analysis/detector_census.py")
+    for source_id in required:
+        frozen_source_path(closure, source_id)
+    code_root = Path(closure["code_root"])
+    payload = dict(log_path=str(Path(plan["run_root"]) / "logs/simion_n100.log"),
+        ion_path=str(ion), particle_csv=str(particle_csv), mode="candidate_n100_transport",
+        distribution="fixedN100", detector_radius_mm=detector_radius_mm)
+    runtime._run_command([
+        closure["runtime"]["python_executable"], "-I", "-B", "-c",
+        _FROZEN_PYTHON_BOOTSTRAP +
+        "import json\n"
+        "from msplatform.compute.oa_simion_detector import SimionDetectorAnalysisRequest\n"
+        "from msplatform.adapters.simion import detector_census\n"
+        "from msplatform.compute.api import calculate\n"
+        "check_frozen_core()\n"
+        "data=json.loads(sys.argv[2])\n"
+        "for key in ('log_path','ion_path','particle_csv'): data[key]=Path(data[key])\n"
+        "result=calculate(SimionDetectorAnalysisRequest(**data))\n"
+        "check_frozen_core()\n"
+        "Path(sys.argv[3]).write_text(json.dumps(result,indent=2,allow_nan=False)+'\\n',encoding='utf-8')\n",
+        str(code_root), json.dumps(payload), str(diagnostics),
+    ], Path(plan["run_root"]) / "logs/simion_detector_analysis.log",
+       {"PYTHONPATH": os.pathsep.join(python_import_roots(code_root)), "PYTHONDONTWRITEBYTECODE": "1"})
+    census = load_json(diagnostics)
+    if any(census.get(key) != 100 for key in ("Emitted", "Crossed", "Hit")):
+        raise RuntimeError("SIMION N=100 transport census failed")
+    def record(path: Path) -> dict:
+        return {"path": str(path.resolve()), "sha256": sha256(path).upper()}
+    write_json_atomic(summary, {
+        "schema_version": 1, "role": "oa_tof_simion_n100_transport_summary", "status": "success",
+        "expected_particle_count": 100, "trajectory_quality": 8,
+        "detector_radius_mm": detector_radius_mm,
+        "emitted": census["Emitted"], "crossed": census["Crossed"], "hit": census["Hit"],
+        "iob": record(iob), "ion": record(ion), "resolved_contract": record(contract),
+        "particle_csv": record(particle_csv), "diagnostics": record(diagnostics),
+    })

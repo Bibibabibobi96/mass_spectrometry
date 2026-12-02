@@ -463,12 +463,12 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 sys.path.extend([str(Path(sys.argv[4])/'src'), sys.argv[4]])  # Live checkout is available but not authority.
 from msplatform.analysis import detector_census
 from msplatform.workflows.oa_tof_design import solver_diagnostics as diagnostics
-from msplatform.backends.simion import detector_census as simion_census
+from msplatform.adapters.simion import detector_census as simion_census
 from msplatform.adapters.simion import ion_table
 assert Path(diagnostics.__file__).resolve()==source_root/'src/msplatform/workflows/oa_tof_design/solver_diagnostics.py'
 assert Path(ion_table.__file__).resolve()==source_root/'src/msplatform/adapters/simion/ion_table.py'
 assert Path(detector_census.__file__).resolve()==source_root/'src/msplatform/analysis/detector_census.py'
-assert Path(simion_census.__file__).resolve()==source_root/'src/msplatform/backends/simion/detector_census.py'
+assert Path(simion_census.__file__).resolve()==source_root/'src/msplatform/adapters/simion/detector_census.py'
 assert diagnostics.detector_census is detector_census
 initial, crossings=simion_census.read_detector_census(Path(sys.argv[2]),Path(sys.argv[3]),allow_incomplete_census=True)
 particles, result=detector_census.analyze_detector_census(initial,crossings,
@@ -497,12 +497,12 @@ print('FROZEN_ION_CONSUMER_PASS')
                     verify_candidate_source_closure(closure)
                 missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertNotEqual(missing.returncode, 0)
-                self.assertIn("ImportError: cannot import name 'ion_table' from 'msplatform.backends.simion'", missing.stderr)
+                self.assertIn("ImportError: cannot import name 'ion_table' from 'msplatform.adapters.simion'", missing.stderr)
                 self.assertNotIn("FROZEN_ION_CONSUMER_PASS", missing.stdout)
             finally:
                 frozen.write_bytes(content)
             verify_candidate_source_closure(closure)
-            census_identifier = "src/msplatform/backends/simion/detector_census.py"
+            census_identifier = "src/msplatform/adapters/simion/detector_census.py"
             census_frozen = Path(frozen_source_path(closure, census_identifier))
             self.assertEqual(census_frozen.read_bytes(), (REPO_ROOT / census_identifier).read_bytes())
             census_content = census_frozen.read_bytes()
@@ -512,7 +512,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                     verify_candidate_source_closure(closure)
                 missing = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
                 self.assertNotEqual(missing.returncode, 0)
-                self.assertIn("ModuleNotFoundError: No module named 'msplatform.backends.simion.detector_census'", missing.stderr)
+                self.assertIn("ModuleNotFoundError: No module named 'msplatform.adapters.simion.detector_census'", missing.stderr)
                 self.assertNotIn("FROZEN_ION_CONSUMER_PASS", missing.stdout)
             finally:
                 census_frozen.write_bytes(census_content)
@@ -1960,9 +1960,9 @@ print('FROZEN_ION_CONSUMER_PASS')
         required = {
             "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
             "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-            "src/msplatform/adapters/simion/resources/run_n100_transport.ps1",
-            "src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1",
-            "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
+            "src/msplatform/compute/oa_simion_detector.py",
+            "src/msplatform/adapters/simion/resources/run_candidate_flight.ps1",
+            "src/msplatform/analysis/detector_census.py",
         }
         self.assertTrue(required.issubset(set(RELATIVE_PATHS)))
 

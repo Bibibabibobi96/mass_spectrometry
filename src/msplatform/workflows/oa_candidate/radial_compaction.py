@@ -97,7 +97,7 @@ EXTRA_SOURCE_IDS = (
 ANALYSIS_ONLY_SOURCES = frozenset({
     "src/msplatform/analysis/peak_metrics.py",
     "src/msplatform/analysis/detector_census.py",
-    "src/msplatform/backends/simion/detector_census.py",
+    "src/msplatform/adapters/simion/detector_census.py",
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
     "src/msplatform/analysis/particle_state_comparison.py",
     "src/msplatform/workflows/oa_tof_design/radial_analysis.py",

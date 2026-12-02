@@ -134,6 +134,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return f"applications import exceeds named SIMION model preparation: {target}"
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
+            if source_module == "msplatform.assembly.models.mr_static_field" and target in {
+                    "msplatform.components.multi_reflection_tof.candidate_voltage",
+                    "msplatform.components.multi_reflection_tof.candidate_voltage.PS_GROUPS"}:
+                return None
             if source_module == "msplatform.assembly.models.oa_tof.accelerator_reflectron" and target in {
                     "msplatform.components.orthogonal_accelerator.accelerator_time_focus",
                     "msplatform.components.orthogonal_accelerator.accelerator_time_focus.AcceleratorState",
@@ -171,6 +175,18 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return None
         if source_module in {"msplatform.workflows.simion_field_reference", "msplatform.workflows.dual_cone_stages"} and target in {
                 "msplatform.adapters.simion.model_execution", "msplatform.adapters.simion.model_execution._clock_reference"}:
+            return None
+        if source_module in {"msplatform.workflows.historical_field_diagnostic",
+                             "msplatform.workflows.ideal_field_diagnostic",
+                             "msplatform.workflows.oa_tof_design.radial_analysis",
+                             "msplatform.workflows.oa_tof_design.solver_diagnostics",
+                             "msplatform.compute.oa_simion_detector"} and target in {
+                "msplatform.adapters.simion.detector_census",
+                "msplatform.adapters.simion.detector_census.analyze_simion_log",
+                "msplatform.adapters.simion.detector_census.read_detector_census"}:
+            return None
+        if source_module == "msplatform.adapters.simion.detector_census" and target in {
+                "msplatform.analysis.detector_census", "msplatform.analysis.detector_census.analyze_detector_census"}:
             return None
         simion_stage_dependencies = {
             "field_worker": {"field_audit", "field_identity", "native_plans"},

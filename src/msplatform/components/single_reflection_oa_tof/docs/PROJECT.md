@@ -1021,7 +1021,7 @@ instrument clock仅用于调度与诊断，禁止作为分辨率声明；集成�
 
 ## 当前能力与边界
 
-辅助`msplatform.analysis.detector_census.analyze_detector_census`只报告出生相对时间的Gaussian proxy；`msplatform.backends.simion.detector_census`只读取ION／日志、规范化原始crossing并以既有`analyze_simion_log`签名编排该中性分析。新输出使用
+辅助`msplatform.analysis.detector_census.analyze_detector_census`只报告出生相对时间的Gaussian proxy；`msplatform.adapters.simion.detector_census`只读取ION／日志、规范化原始crossing并以既有`analyze_simion_log`签名编排该中性分析。新输出使用
 `GaussianProxyFwhmTofNs`与`GaussianProxyTimeEquivalentResolution`，替代旧的`FwhmTofNs`／
 `ResolutionFwhm`歧义字段。方法标签、时间参考和`ResolutionClaim=false`随结果发布，不能用于上文的
 脉冲相对分辨率声明。缺失事件保留为`not_observed`母群成员；允许不完整census不再放松唯一ID约束。

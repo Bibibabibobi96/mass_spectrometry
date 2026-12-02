@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 from msplatform.adapters.simion.ion_table import read_ion_table
-from msplatform.backends.simion import detector_census as simion_detector_census
+from msplatform.adapters.simion import detector_census as simion_detector_census
 from msplatform.analysis import detector_census
 
 from msplatform.analysis.particle_state_comparison import compare_particle_exports
@@ -84,7 +84,8 @@ class SolverDiagnosticsTest(unittest.TestCase):
             (root / "particles.ion").write_text("0,524,1,0,0,0,0,0,5,1,0\n", encoding="ascii")
             (root / "simion.log").write_text("", encoding="utf-8")
             code = root / "frozen code"
-            closure = freeze_candidate_source_closure(code, root / "artifacts", Path(sys.executable), science_root=Path(__file__).resolve().parents[4])
+            closure = freeze_candidate_source_closure(code, root / "artifacts", Path(sys.executable),
+                science_root=Path(__file__).resolve().parents[4], extra_source_ids=(source_id,))
             verify_candidate_source_closure(closure)
             frozen_source = (code / source_id).read_text(encoding="utf-8")
             self.assertEqual(frozen_source, (repo / source_id).read_text(encoding="utf-8"))

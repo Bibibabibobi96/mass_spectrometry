@@ -52,6 +52,12 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py",
     ),
     "simion_candidate": (
+        "src/msplatform/compute/oa_simion_detector.py",
+        "src/msplatform/compute/api.py",
+        "src/msplatform/compute/__init__.py",
+        "src/msplatform/adapters/simion/",
+        "src/msplatform/analysis/detector_census.py",
+        "src/msplatform/analysis/spectra/",
         "src/msplatform/backends/simion/",
         "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",

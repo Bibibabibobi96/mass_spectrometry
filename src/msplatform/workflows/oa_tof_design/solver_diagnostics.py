@@ -14,7 +14,7 @@ import pandas as pd
 
 from msplatform.analysis import detector_census
 from msplatform.analysis.particle_state_comparison import compare_particle_exports
-from msplatform.backends.simion.detector_census import read_detector_census
+from msplatform.adapters.simion.detector_census import read_detector_census
 
 
 FIELD_PATTERN = re.compile(

@@ -59,7 +59,7 @@ Python／PowerShell合成夹具及外层default-vs-false诊断不被自动改写
 
 ## Detector-crossing census
 
-`msplatform.backends.simion.detector_census.read_detector_census`唯一读取本项目使用的ION与
+`msplatform.adapters.simion.detector_census.read_detector_census`唯一读取本项目使用的ION与
 `TRACE: detector_crossing`表示，校验原始ID、唯一事件、有限值和完整性，并把仪器时间转换为出生相对TOF。
 `msplatform.analysis.detector_census.analyze_detector_census`唯一拥有母群`not_observed`闭合、显式半径命中选择、
 等ID效率、样本sigma／Gaussian proxy、相关性和原CSV／JSON schema；它不读取供应商文件，也不授予分辨率资格。

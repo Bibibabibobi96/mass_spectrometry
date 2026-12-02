@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
     from .oa_detector_analysis import DetectorAnalysisRequest
+    from .oa_simion_detector import SimionDetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
     from .wehnelt_model import WehneltBuildRequest
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
-                       | CadExportRequest | CadInspectionRequest,
+                       | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -52,6 +53,11 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         if execution_options:
             raise TypeError("independent detector analysis takes no execution options")
         return analyze_detector_events(request)
+    from .oa_simion_detector import SimionDetectorAnalysisRequest, analyze_simion_detector
+    if isinstance(request, SimionDetectorAnalysisRequest):
+        if execution_options:
+            raise TypeError("independent detector analysis takes no execution options")
+        return analyze_simion_detector(request)
     from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
     if isinstance(request, NativeTraceRequest):
         return run_native_trace(request, **execution_options)

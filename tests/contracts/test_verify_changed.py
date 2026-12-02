@@ -296,14 +296,18 @@ class ChangedGateContractTests(unittest.TestCase):
                     self.assertIn("tests.contracts.test_installed_scientific_core", {v.removesuffix(".py").replace("/", ".") for row in common for v in row["command"]["arguments"][2:]})
 
     def test_installed_detector_census_selects_actual_consumers(self):
-        for source_id in ("src/msplatform/backends/simion/detector_census.py",
-                          "src/msplatform/analysis/detector_census.py"):
+        for source_id in ("src/msplatform/adapters/simion/detector_census.py",
+                          "src/msplatform/analysis/detector_census.py",
+                          "src/msplatform/compute/oa_simion_detector.py"):
             with self.subTest(source_id=source_id):
                 request, _ = self.plan("-ChangedPath", source_id)
                 modules = {value for row in request["stages"]
                    if row["name"].startswith("single_reflection_oa_tof_mass_analyzer_static")
                    for value in row["command"].get("parameters", {}).get("SelectedTestModules", [])}
-        self.assertEqual(modules, {'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_solver_diagnostics', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_radial_compaction_campaign', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_workflow', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_causal_workflow', 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_postprocess_workflow'})
+                self.assertEqual(modules, {
+                    'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.' + name for name in (
+                        'test_solver_diagnostics', 'test_radial_compaction_campaign', 'test_candidate_n100_transport',
+                        'test_candidate_workflow', 'test_candidate_causal_workflow', 'test_candidate_postprocess_workflow')})
 
     def test_installed_particle_comparison_selects_both_real_analyzers(self):
         request, _ = self.plan(
