@@ -56,7 +56,7 @@
 | 加速器横向场均匀性 | [`workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1`](../../workflows/resources/run_accelerator_transverse_field_uniformity.ps1) | 只读Formal COMSOL保存场，不重求粒子 |
 | oaTOF径向紧凑化 | [`radial_compaction.py`](../../workflows/oa_candidate/radial_compaction.py) | 默认[`campaign合同`](config/radial_compaction_campaign.json)，新建可显式`--campaign`；续跑用新run ID与`--resume-from`，范围见[项目状态](docs/PROJECT.md)；SIMION-only Candidate，不自动推广Formal |
 | 反射器电压场补偿 | `msplatform.workflows.reflectron_compensation.run_compensation_study` | 显式轴响应、固定端点和同母群三臂；经公共Recipe与ArtifactStore运行；真实原生全链尚待验证 |
-| CAD导出 | [`cad/ms_export_oatof_to_solidworks.m`](../../exporters/solidworks/resources/ms_export_oatof_to_solidworks.m) | 读取指定模型与合同 |
+| CAD导出 | [`cad/ms_export_oatof_to_solidworks.m`](../../adapters/solidworks/resources/ms_export_oatof_to_solidworks.m) | 读取指定模型与合同 |
 | 项目软件验证 | [`tools/repository/verify.ps1`](../../../../tools/repository/verify.ps1) `-Scope Owner -Owner single_reflection_oa_tof_mass_analyzer` | 一次前置检查及完整测试的计权分片；不代表物理资格 |
 | 专项验证与历史发布复核 | [`verify_project.ps1`](../../workflows/resources/oatof_verify.ps1) 的 `-ParameterizedGeometrySmoke`、`-CandidateComsolSync`、`-CandidateCadReport`、`-RecordedReleaseVerification` | 各开关只执行具名能力；默认入口仅承担 Static Owner 软件验证 |
 
@@ -97,7 +97,7 @@ src/msplatform/
 ├─ components/single_reflection_oa_tof/ # 几何、科学合同与验证
 ├─ workflows/resources/                 # 可安装PowerShell入口与项目验证器
 ├─ backends/{comsol,simion}/            # 原生模型及SIMION资源
-└─ exporters/solidworks/resources/      # CAD导出资源
+└─ adapters/solidworks/resources/      # CAD导出资源
 tests/components/single_reflection_oa_tof_mass_analyzer/  # 全部项目测试与冻结witness
 ```
 

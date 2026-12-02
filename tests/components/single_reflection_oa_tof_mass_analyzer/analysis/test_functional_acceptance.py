@@ -48,7 +48,7 @@ class FunctionalAcceptanceTests(unittest.TestCase):
         from msplatform.workflows.oa_candidate.run_candidate_workflow import _stage_source_paths
         source_ids = ["src/msplatform/components/single_reflection_oa_tof/functional_acceptance.py",
                       "src/msplatform/compute/oa_acceptance.py",
-                      "src/msplatform/backends/comsol/example.py", "src/msplatform/exporters/solidworks/example.py"]
+                      "src/msplatform/backends/comsol/example.py", "src/msplatform/adapters/solidworks/example.py"]
         closure = {"code_root": "frozen", "sources": [{"source_id": name} for name in source_ids]}
         simion = _stage_source_paths(closure, "simion_candidate")
         for source_id in source_ids[:2]:

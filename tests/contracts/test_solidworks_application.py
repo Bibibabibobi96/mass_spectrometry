@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from msplatform.applications import solidworks as sw
+from msplatform.adapters.solidworks import session as sw
 
 
 class Document:
@@ -100,6 +100,35 @@ class Application:
 
 
 class SolidWorksApplicationTests(unittest.TestCase):
+    def test_adapter_sources_and_public_glue_import_without_com_or_retired_aliases(self):
+        code = '''
+import builtins, importlib.util
+original = builtins.__import__
+def blocked(name, *args, **kwargs):
+    if name.split('.')[0] in {'pythoncom', 'win32com', 'winreg'}:
+        raise AssertionError('optional COM host imported before an actual adapter operation')
+    return original(name, *args, **kwargs)
+builtins.__import__ = blocked
+from msplatform.components.multi_reflection_tof import cad_parts, cad_pose, cad_semantics
+from msplatform.exporters import mr_resolved_cad
+from msplatform.adapters.solidworks import session, resolved_geometry
+sources = resolved_geometry.source_paths()
+assert set(sources) == {'resolved_geometry', 'semantics', 'pose', 'bridge', 'installation'}
+assert all(path.is_file() for path in sources.values())
+assert sources['semantics'].name == 'cad_semantics.py'
+assert not hasattr(mr_resolved_cad, 'export_parts')
+for name in ('msplatform.exporters.solidworks', 'msplatform.exporters.mr_cad_parts',
+             'msplatform.exporters.mr_cad_pose', 'msplatform.applications.solidworks',
+             'msplatform.applications.solidworks_worker'):
+    assert importlib.util.find_spec(name) is None, name
+print('SOLIDWORKS_ADAPTER_IMPORT=PASS')
+'''
+        with TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, '-c', code], cwd=directory,
+                                    capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('SOLIDWORKS_ADAPTER_IMPORT=PASS', result.stdout)
+
     def test_explicit_cold_viewer_requests_visible_creation_and_activates_only_original_document(self):
         calls = []
         self.app.DocumentVisible = lambda visible, kind: calls.append((visible, kind))

@@ -17,7 +17,7 @@ function result = ms_export_oatof_to_solidworks(modelPath, outputDir, visibleSol
     msplatformRoot = fileparts(fileparts(fileparts(thisDir)));
     projectRoot = fullfile(msplatformRoot, 'components', 'single_reflection_oa_tof');
     paths = oatof_paths(options.ArtifactRoot, projectRoot);
-    solidworksRoot = fullfile(msplatformRoot, 'exporters', 'solidworks', 'resources');
+    solidworksRoot = fullfile(msplatformRoot, 'adapters', 'solidworks', 'resources');
     addpath(thisDir, solidworksRoot);
     if strlength(modelPath) == 0
         modelPath = fullfile(paths.comsolFormalDir, ...

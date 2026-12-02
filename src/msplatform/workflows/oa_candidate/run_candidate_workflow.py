@@ -61,7 +61,7 @@ STAGE_SOURCE_PREFIXES = {
     ),
     "cad_candidate": (
         "src/msplatform/backends/comsol/",
-        "src/msplatform/exporters/solidworks/",
+        "src/msplatform/adapters/solidworks/",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
         "src/msplatform/workflows/oa_candidate/candidate_cad_stage.py",

@@ -1845,7 +1845,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:api\\.py|applications/)",
+                "regex": "^src/msplatform/(?:api\\.py|applications/|adapters/solidworks/(?:session|viewer_worker)\\.py$)",
                 "reason": "explicit_model_view_changed"
               }
             ],
@@ -3934,7 +3934,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "prefix": "src/msplatform/exporters/solidworks/",
+          "regex": "^src/msplatform/(?:adapters|exporters)/solidworks/",
           "reason": "solidworks_backend_changed"
         },
         {
@@ -4083,7 +4083,7 @@
           "reason": "installed_mr_prepared_field_changed"
         },
         {
-          "exact": "src/msplatform/exporters/mr_cad_parts.py",
+          "regex": "^src/msplatform/(?:exporters/mr_cad_(?:parts|pose)|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
           "reason": "installed_complete_mr_oa_cad_parts_changed"
         },
         {
@@ -4660,7 +4660,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/exporters/mr_cad_parts.py",
+                "regex": "^src/msplatform/(?:exporters/mr_cad_(?:parts|pose)|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
                 "reason": "installed_complete_mr_oa_cad_parts_changed"
               }
             ],

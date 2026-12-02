@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.applications.model_execution import execute_open_model
-from msplatform.applications import solidworks_worker
+from msplatform.adapters.solidworks import viewer_worker as solidworks_worker
 from msplatform.results.artifacts import open_artifact
 from msplatform.storage import ArtifactStore
 from msplatform.execution.context import ExecutionContext
@@ -32,7 +32,7 @@ def inert_worker_entry(request_path, mode):
     import sys
     from types import SimpleNamespace
     from unittest.mock import patch
-    from msplatform.applications import solidworks, solidworks_worker
+    from msplatform.adapters.solidworks import session as solidworks, viewer_worker as solidworks_worker
 
     request = json.loads(Path(request_path).read_text(encoding='utf-8'))
     root = Path(request['run_directory'])
@@ -387,7 +387,7 @@ class OpenModelExecutionTests(unittest.TestCase):
                 def real_inert_view(session, operation_id, **options):
                     if operation_id == 'view_model':
                         session.declare_file(session.artifact_run_dir/'inert_child_exit', 'required_evidence')
-                        self.assertEqual(options['arguments'][:5], ['-I', '-X', 'utf8', '-m', 'msplatform.applications.solidworks_worker'])
+                        self.assertEqual(options['arguments'][:5], ['-I', '-X', 'utf8', '-m', 'msplatform.adapters.solidworks.viewer_worker'])
                         options['arguments'] = ['-I', '-X', 'utf8', '-c', code, options['arguments'][-1]]
                     return original_run_process(session, operation_id, **options)
 

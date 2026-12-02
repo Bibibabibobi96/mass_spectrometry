@@ -2672,10 +2672,14 @@ print('INSTALLED_EXPORTED_AXIS_TRANSPORT=PASS')
 # EXPORTED_AXIS_TRANSPORT_INSTALLED_END
 
 # MR_CAD_PARTS_INSTALLED_BEGIN
-from msplatform.exporters import mr_cad_parts as mr_cad_api
+from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_api
 mr_cad_fixture=fixture['mr_cad_parts']
 mr_cad_path=pathlib.Path(mr_cad_api.__file__).resolve()
-assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/exporters/mr_cad_parts.py'
+assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/cad_parts.py'
+for old_cad_module in ('msplatform.exporters.mr_cad_parts', 'msplatform.exporters.mr_cad_pose',
+                       'msplatform.exporters.solidworks', 'msplatform.applications.solidworks',
+                       'msplatform.applications.solidworks_worker'):
+    assert importlib.util.find_spec(old_cad_module) is None, old_cad_module
 assert mr_cad_path.stat().st_size==mr_cad_fixture['module_bytes']
 assert hashlib.sha256(mr_cad_path.read_bytes()).hexdigest()==mr_cad_fixture['module_sha256']
 mr_cad_inputs=copy.deepcopy((mr_cad_fixture['geometry'],mr_cad_fixture['authority']))
@@ -2704,8 +2708,8 @@ for mr_cad_invalid in ('voltage','detector'):
 mr_cad_missing_path=mr_cad_path.with_suffix('.missing')
 mr_cad_path.rename(mr_cad_missing_path)
 try:
-    mr_cad_missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.exporters.mr_cad_parts'],cwd=root,capture_output=True,timeout=30)
-    assert mr_cad_missing.returncode!=0 and b'msplatform.exporters.mr_cad_parts' in mr_cad_missing.stderr,mr_cad_missing.stderr
+    mr_cad_missing=subprocess.run([sys.executable,'-I','-B','-c','import msplatform.components.multi_reflection_tof.cad_parts'],cwd=root,capture_output=True,timeout=30)
+    assert mr_cad_missing.returncode!=0 and b'msplatform.components.multi_reflection_tof.cad_parts' in mr_cad_missing.stderr,mr_cad_missing.stderr
 finally:
     mr_cad_missing_path.rename(mr_cad_path)
 assert hashlib.sha256(mr_cad_path.read_bytes()).hexdigest()==mr_cad_fixture['module_sha256']

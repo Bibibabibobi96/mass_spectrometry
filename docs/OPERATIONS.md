@@ -240,7 +240,7 @@ Compute或求解器后的错误不自动重算。
 
 自2026-07-15起，所有项目的新建、修改、验证和交付均只使用**MATLAB R2025b**与
 **SolidWorks 2022**。MATLAB/COMSOL任务必须通过上述R2025b入口运行；凡涉及STEP导入、
-零件、装配或CAD保存的任务必须使用`msplatform.exporters.solidworks`中的SolidWorks 2022桥接。不得启动、
+零件、装配或CAD保存的任务必须使用`msplatform.adapters.solidworks`中的SolidWorks 2022桥接。不得启动、
 调用或为兼容而降级到MATLAB R2022或SolidWorks 2013。历史文档中出现的旧版本仅用于解释当时
 结果，不构成可用入口或复现环境。
 

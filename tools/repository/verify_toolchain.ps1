@@ -16,7 +16,7 @@ $matlabRoot = if ($env:MATLAB_R2025B_ROOT) {
     Join-Path $env:ProgramFiles 'MATLAB\R2025b\MatlabR2025b'
 }
 $matlabExe = Join-Path $matlabRoot 'bin\matlab.exe'
-. (Join-Path $PSScriptRoot '..\..\src\msplatform\exporters\solidworks\resources\resolve_solidworks_2022.ps1')
+. (Join-Path $PSScriptRoot '..\..\src\msplatform\adapters\solidworks\resources\resolve_solidworks_2022.ps1')
 $solidWorksPaths = Get-SolidWorks2022Paths
 $solidWorksExe = $solidWorksPaths.Executable
 $swInterop = $solidWorksPaths.Interop

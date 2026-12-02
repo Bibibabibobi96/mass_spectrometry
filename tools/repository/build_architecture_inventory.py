@@ -222,6 +222,8 @@ def owners(path: str) -> tuple[str, str, str, str]:
         return workflow_owner(path), "msplatform.execution and ArtifactStore", "named scientific product; canonical results and Store references", "domain request and thin compute wiring (D3)"
     if path.startswith("src/msplatform/adapters/cadquery/"):
         return "Component and Assembly geometry contracts", "CadQuery technical adapter through existing execution", "STEP and explicit CAD projection records", "adapters/cadquery"
+    if path.startswith("src/msplatform/adapters/solidworks/"):
+        return "Component CAD semantics and delivered geometry contracts", "SolidWorks adapter through existing execution", "verified native CAD products, resource and source identities", "adapters/solidworks"
     if path.startswith(("src/msplatform/backends/", "src/msplatform/exporters/")):
         technology = (PurePosixPath(path).parts[3] if path.startswith("src/msplatform/backends/")
                       else "solidworks" if "/solidworks" in path else "cadquery")

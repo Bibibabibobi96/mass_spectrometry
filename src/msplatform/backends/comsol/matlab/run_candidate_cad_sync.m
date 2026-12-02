@@ -10,7 +10,7 @@ assert(~isempty(outputDir), 'OATOF_CANDIDATE_CAD_DIR is required.');
 
 matlabRoot = fileparts(mfilename('fullpath'));
 msplatformRoot = fileparts(fileparts(fileparts(matlabRoot)));
-solidworksRoot = fullfile(msplatformRoot, 'exporters', 'solidworks', 'resources');
+solidworksRoot = fullfile(msplatformRoot, 'adapters', 'solidworks', 'resources');
 addpath(matlabRoot, solidworksRoot);
 
 fid = fopen(reportPath, 'w');

@@ -158,15 +158,24 @@ try{
  # CAD_PARTS_SOURCE_AUDIT_BEGIN
  # Resolve the actual selected provider in the same Python/root context as CAD.
  $cadPartsSelectedSource=& {
-  $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.exporters import mr_cad_parts;print(json.dumps(str(Path(mr_cad_parts.__file__).resolve(strict=True))))'
+  $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_parts;print(json.dumps(str(Path(mr_cad_parts.__file__).resolve(strict=True))))'
   if($LASTEXITCODE-ne0){throw 'Selected canonical CAD parts source is unavailable.'}
   $selected|ConvertFrom-Json
  }
  $cadPartsSnapshotIdentity=$null
  $cadPartsSnapshot=Copy-VerifiedRunInput -Source $cadPartsSelectedSource -Destination (Join-Path $package.input_dir 'mr_cad_parts.py') -VerifiedIdentity ([ref]$cadPartsSnapshotIdentity)
- $cadPartsSourceIdentity=@{module='msplatform.exporters.mr_cad_parts';path=[string]$cadPartsSelectedSource;exists=$true;
+ $cadPartsSourceIdentity=@{module='msplatform.components.multi_reflection_tof.cad_parts';path=[string]$cadPartsSelectedSource;exists=$true;
   bytes=$cadPartsSnapshotIdentity.bytes;sha256=$cadPartsSnapshotIdentity.sha256}
  # CAD_PARTS_SOURCE_AUDIT_END
+ $cadAdapterSources=@()
+ $selectedSources=& $python -I -B -c 'import json;from msplatform.adapters.solidworks.resolved_geometry import source_paths;print(json.dumps({k:str(v) for k,v in source_paths().items()}))'
+ if($LASTEXITCODE-ne0){throw 'Selected SolidWorks implementation source closure is unavailable.'}
+ $selectedSources=$selectedSources|ConvertFrom-Json
+ foreach($entry in $selectedSources.PSObject.Properties){
+  $identity=$null
+  $snapshot=Copy-VerifiedRunInput -Source $entry.Value -Destination (Join-Path $package.input_dir ('cad_source_'+$entry.Name+'.py')) -VerifiedIdentity ([ref]$identity)
+  $cadAdapterSources+=@{name=$entry.Name;path=[string]$entry.Value;snapshot=[string]$snapshot;bytes=$identity.bytes;sha256=$identity.sha256}
+ }
  $geometry=Copy-VerifiedRunInput -Source $geometry -Destination (Join-Path $package.input_dir 'resolved_geometry.json')
  $authority=Copy-VerifiedRunInput -Source $authority -Destination (Join-Path $package.input_dir 'frozen_input.json')
  $materialization=Copy-VerifiedRunInput -Source $materialization -Destination (Join-Path $package.input_dir 'assembly_materialization.json')
@@ -248,6 +257,7 @@ try{
   step_exchange_tolerance_mm=$(if($electrical){0.005}else{$null});step_exchange_user_approved_date=$(if($electrical){'2026-10-13'}else{$null});step_volume_deviations_reported_separately=[bool]$electrical;
   original_stripe_run=$original;stripe_pose_run=$pose;exchange_format=$ExchangeFormat;curve_representation=$(if($publish-or$electrical){'published_original_native_bspline_and_features'}elseif($original){'original_native_bspline_and_features'}else{'frozen_resolved_polyline'})}
  $config.parameters.cad_parts_source=$cadPartsSourceIdentity
+ $config.parameters.solidworks_sources=$cadAdapterSources
  Write-RunJson -Path $package.run_config -Depth 100 -Value $config
  $cadStage=if($publish){'cad_delivery_publication'}else{'cad_export'}
  $cadBudget=Get-HostResourceBudget -Role GATE -Stage $cadStage
@@ -270,6 +280,9 @@ if($ConnectedStepContacts){$arguments+='--connected-step-contacts'}
 if($FrozenMirrorPose){$arguments+='--frozen-mirror-pose'}
 if($electrical-and$overview){$arguments+=@('--english-overview',$overview,'--overview-manifest',$overviewManifest)}
  # CAD_PARTS_EXECUTION_AUDIT_BEGIN
+ foreach($entry in $cadAdapterSources){
+  if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected SolidWorks source changed before execution: '+$entry.name)}
+ }
  if(-not(Test-RunFilesIdentical -Left $cadPartsSelectedSource -Right $cadPartsSnapshot)){
   throw 'Selected CAD parts source changed before execution.'
  }
@@ -285,6 +298,9 @@ if($electrical-and$overview){$arguments+=@('--english-overview',$overview,'--ove
   throw
  }finally{
   try{
+   foreach($entry in $cadAdapterSources){
+    if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected SolidWorks source changed during execution: '+$entry.name)}
+   }
    if(-not(Test-RunFilesIdentical -Left $cadPartsSelectedSource -Right $cadPartsSnapshot)){
     throw 'Selected CAD parts source changed during execution.'
    }

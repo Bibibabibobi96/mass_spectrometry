@@ -13,7 +13,7 @@ import sys
 import time
 from typing import Any
 
-from msplatform.applications import solidworks
+from msplatform.adapters.solidworks import session as solidworks
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.recorded_file_removal import write_json_atomic

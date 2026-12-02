@@ -74,7 +74,7 @@ RELATIVE_PATHS = (
     "src/msplatform/backends/simion/resources/verify_component_pa.lua",
     "src/msplatform/backends/simion/resources/SIMION_DELIVERY_CHECKLIST.md",
     "src/msplatform/backends/simion/resources/oatof_ideal_grounded.lua",
-    "src/msplatform/exporters/solidworks/resources/import_step_to_solidworks.m",
+    "src/msplatform/adapters/solidworks/resources/import_step_to_solidworks.m",
     "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
     *SCIENCE_RELATIVE_PATHS,
     "src/msplatform/backends/comsol/matlab/oatof_build_detector_geometry.m",

@@ -45,7 +45,7 @@ DOMAIN_IMPORTS = {
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "exporters": SCIENTIFIC_DOMAINS | {"components", "exporters", "adapters", "execution", "results"},
     "adapters": {"adapters", "components", "contracts", "io"},
-    "applications": SCIENTIFIC_DOMAINS | {"applications", "execution", "results"},
+    "applications": SCIENTIFIC_DOMAINS | {"applications", "adapters", "execution", "results"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "exporters", "applications"},
     "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing", "visualization"},
     "visualization": {"visualization"},
@@ -57,10 +57,12 @@ PATH_LOADERS = {"importlib.util.spec_from_file_location", "importlib.machinery.S
 ENVIRONMENT_PROBES = {"os.getenv", "os.environ", "os.name", "sys.path", "sys.platform",
                       "shutil.which", "importlib.util.find_spec"}
 SOLIDWORKS_HOST_ADAPTERS = {
-    "msplatform.exporters.mr_resolved_cad",
-    "msplatform.exporters.solidworks.import_step_to_solidworks",
-    "msplatform.exporters.solidworks.installation",
+    "msplatform.adapters.solidworks.session",
+    "msplatform.adapters.solidworks.resolved_geometry",
+    "msplatform.adapters.solidworks.import_step_to_solidworks",
+    "msplatform.adapters.solidworks.installation",
 }
+SOLIDWORKS_VIEWER_WORKER = "msplatform.adapters.solidworks.viewer_worker"
 STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.parameterized_geometry_smoke",
     "msplatform.workflows.rf_campaign_analysis",
@@ -108,13 +110,13 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared component provider or infrastructure module: {module}"
     if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
         return f"undeclared installed backend: {module}"
-    if parts[1] == "adapters" and len(parts) > 2 and parts[2] != "cadquery":
+    if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks"}:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "exporters" and len(parts) > 2 and parts[2] not in {
-            "execution", "operations", "mr_cad_parts", "mr_resolved_cad", "mr_cad_pose", "solidworks"}:
+            "execution", "operations", "mr_resolved_cad"}:
         return f"undeclared installed exporter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
-            "solidworks", "solidworks_worker", "model_execution", "simion", "simion_model_execution", "operations"}:
+            "model_execution", "simion", "simion_model_execution", "operations"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -144,6 +146,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_module == SOLIDWORKS_VIEWER_WORKER and target in {
+                "msplatform.execution.recorded_file_removal",
+                "msplatform.execution.recorded_file_removal.write_json_atomic"}:
+            return None
         if source_module == "msplatform.execution.historical_mass_spectrum_worker" and target in {
                 "msplatform.compute.mass_spectrum", "msplatform.compute.mass_spectrum.analyze_mass_spectrum"}:
             return None
@@ -194,13 +200,13 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         return f"scientific core imports a repository owner: {target}"
     if parts[0] in {"cadquery", "OCP"} and not source_module.startswith("msplatform.adapters.cadquery."):
         return f"{source_domain} imports optional CAD kernel: {target}"
-    if (parts[0] in {"win32com", "pythoncom", "pywintypes"} and source_domain != "applications"
-            and source_module not in SOLIDWORKS_HOST_ADAPTERS):
+    if parts[0] in {"win32com", "pythoncom", "pywintypes"} and source_module not in SOLIDWORKS_HOST_ADAPTERS:
         return f"{source_domain} imports optional application machinery: {target}"
     if (parts[0] in HOST_MODULES and source_domain != "execution"
             and source_module not in SOLIDWORKS_HOST_ADAPTERS
             and not (source_module == "msplatform.io.file_identity" and parts[0] == "ctypes")
-            and not (source_domain == "applications" and parts[0] == "subprocess")):
+            and not ((source_domain == "applications" or source_module == SOLIDWORKS_VIEWER_WORKER)
+                     and parts[0] == "subprocess")):
         return f"{source_domain} imports host/process machinery: {target}"
     if parts[0] not in sys.stdlib_module_names | set(sys.builtin_module_names) | dependencies:
         return f"scientific core imports an undeclared dependency: {target}"
@@ -310,7 +316,7 @@ def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
                     errors.append(f"{node.lineno}: {error}")
         if (source_domain != "execution" and (name in ENVIRONMENT_PROBES or name.startswith("platform."))
                 and not (name == "os.name" and module in {"msplatform.io.file_identity", "msplatform.io.manifest_records", "msplatform.storage.store"})
-                and not (source_domain == "applications" and name == "os.environ")
+                and not ((source_domain == "applications" or module == SOLIDWORKS_VIEWER_WORKER) and name == "os.environ")
                 and not (module in SOLIDWORKS_HOST_ADAPTERS and name == "os.environ")
                 and not (name == "os.environ" and _mr_numeric_thread_environment_access(node, module, parents))):
             errors.append(f"{node.lineno}: scientific core probes host/search-path state: {name}")
@@ -645,14 +651,14 @@ lib.import_module('.helper', __package__)
             ("msplatform.execution.process", "import subprocess; import os; os.environ.get('PATH')"),
             ("msplatform.capabilities", "from msplatform.exporters.operations import plan_step_export"),
             ("msplatform.adapters.cadquery.step", "from msplatform.components.rf_multipole import geometry_members"),
-            ("msplatform.applications.solidworks", "from msplatform.execution import owner"),
+            (SOLIDWORKS_VIEWER_WORKER, "from msplatform.execution.recorded_file_removal import write_json_atomic"),
             ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
-            ("msplatform.applications.solidworks", "import pythoncom"),
+            ("msplatform.adapters.solidworks.session", "import pythoncom"),
             ("msplatform.applications.model_execution", "from msplatform.execution import owner"),
             ("msplatform.applications.simion", "from msplatform.execution import run_session"),
             ("msplatform.applications.simion_model_execution", "from msplatform.execution import run_session"),
             ("msplatform.applications.operations", "from msplatform.backends.simion import model"),
-            ("msplatform.applications.solidworks_worker", "import subprocess; import os; child = os.environ.copy()"),
+            (SOLIDWORKS_VIEWER_WORKER, "import subprocess; import os; child = os.environ.copy()"),
             ("msplatform.results.artifacts", "from msplatform.io.manifest_records import verify_record"),
             ("msplatform.io.file_identity", "import ctypes; import os; supported = os.name == 'nt'"),
             ("msplatform.io.manifest_records", "import os; windows = os.name == 'nt'"),
@@ -692,10 +698,10 @@ lib.import_module('.helper', __package__)
             ("msplatform.exporters.step", "from msplatform import applications"),
             ("msplatform.exporters.unreviewed", "import math"),
             ("msplatform.applications.unreviewed", "import subprocess"),
-            ("msplatform.applications.solidworks_worker", "import ctypes"),
-            ("msplatform.applications.solidworks_worker", "import multiprocessing"),
-            ("msplatform.applications.solidworks_worker", "import sys; sys.path.append(author_checkout)"),
-            ("msplatform.applications.solidworks_worker", "from msplatform.backends.simion.field_execution import execute_fields"),
+            (SOLIDWORKS_VIEWER_WORKER, "import ctypes"),
+            (SOLIDWORKS_VIEWER_WORKER, "import multiprocessing"),
+            (SOLIDWORKS_VIEWER_WORKER, "import sys; sys.path.append(author_checkout)"),
+            (SOLIDWORKS_VIEWER_WORKER, "from msplatform.backends.simion.field_execution import execute_fields"),
             ("msplatform.applications.operations", "from msplatform.backends.simion.operations import trace_particles"),
             ("msplatform.applications.operations", "import importlib; importlib.import_module('msplatform.backends.simion.operations')"),
             ("msplatform.applications.operations", "import msplatform.backends.simion as simion; simion.trace_particles()"),

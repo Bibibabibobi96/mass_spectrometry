@@ -27,7 +27,7 @@ def _protected_source(session: RunSession, source: OpenedArtifact) -> OpenedArti
 
 def _inspection_input(source: OpenedArtifact, checks):
     """Read the already published report; caller names cannot replace its facts."""
-    from msplatform.applications.solidworks import validate_geometry_checks
+    from msplatform.adapters.solidworks.session import validate_geometry_checks
     validate_geometry_checks(checks)
     path = source.data_path('report')
     report = json.loads(path.read_text(encoding='utf-8-sig'))
@@ -106,7 +106,7 @@ def execute_open_model(session: RunSession, *, model_reference: Mapping[str, Any
         if path.exists() or path.is_symlink():
             raise FileExistsError('viewer refuses existing request or evidence')
         session.declare_file(path, 'required_evidence')
-    from msplatform.applications import solidworks, solidworks_worker
+    from msplatform.adapters.solidworks import session as solidworks, viewer_worker as solidworks_worker
     worker_records = {name: file_record(Path(module.__file__).resolve(), 'required_evidence')
                       for name, module in (('viewer_adapter', solidworks), ('viewer_worker', solidworks_worker))}
     for name, record in worker_records.items():
@@ -133,7 +133,7 @@ def execute_open_model(session: RunSession, *, model_reference: Mapping[str, Any
     session.add_input('model_view_request', request_record)
     session.add_input('model_view_source_manifest', source.reference['manifest'])
     session.run_process('view_model', executable=session.context.python_executable,
-        arguments=['-I', '-X', 'utf8', '-m', 'msplatform.applications.solidworks_worker', str(paths['request'])],
+        arguments=['-I', '-X', 'utf8', '-m', 'msplatform.adapters.solidworks.viewer_worker', str(paths['request'])],
         role='GATE', stage='solidworks_gui_review', limits=limits)
     value = json.loads(paths['receipt'].read_text(encoding='utf-8-sig'))
     if (value.get('role') != 'solidworks_model_view_receipt' or type(value.get('schema_version')) is not int or value['schema_version'] != 2

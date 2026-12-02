@@ -43,7 +43,7 @@ SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；
 使用[`mr_study_store --study resolved_cad_export`](../../../workflows/mr_study_store.py)，其
 [生成器](../../../../../src/msplatform/exporters/mr_resolved_cad.py)调用共享SolidWorks桥接。
 完整 MR＋OA／探测器／C0 的纯部件计划由
-[`msplatform.exporters.mr_cad_parts`](../../../../../src/msplatform/exporters/mr_cad_parts.py)唯一实现；
+[`msplatform.components.multi_reflection_tof.cad_parts`](../../../../../src/msplatform/components/multi_reflection_tof/cad_parts.py)唯一实现；
 它消费冻结几何与显式电压，不是 MR-only provider，不创建 CAD／求场／轨迹或运行 owner。
 启动器在同一显式 Python 环境中解析实际模块路径，通过现有 verified-copy 机制保存
 `inputs/mr_cad_parts.py`，将其列入 run config 输入并记录实际源路径、大小和 SHA；

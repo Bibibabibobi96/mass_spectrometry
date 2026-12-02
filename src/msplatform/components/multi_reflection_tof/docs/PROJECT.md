@@ -1109,7 +1109,7 @@ neither of the native opt-in checks was enabled by this run.
 ### 完整装配 CAD 部件计划的规范归属
 
 完整 MR＋OA／探测器／C0 的纯 `rectangle`、镜体／槽投影和 `compile_parts` 归
-`msplatform.exporters.mr_cad_parts`，原 CAD 生成器只作具名调用，不保留同体或转发别名。
+`msplatform.components.multi_reflection_tof.cad_parts`，原 CAD 生成器只作具名调用，不保留同体或转发别名。
 原二十槽电压、独立实体、冻结倾镜多边形、OA 位移和零厚参考面语义不变；
 这不新增 MR-only catalog／通用 STEP 支持或商业 CAD 资格。
 实际源选择、verified copy 和 live 执行审计见 [CAD 实施说明](CAD.md#唯一活动生成入口)。

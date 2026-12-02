@@ -5,7 +5,7 @@ classdef OaTofCadExportTest < matlab.unittest.TestCase
         function addCommonFolderToPath(testCase)
             repositoryRoot = fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
             backendRoot = fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab');
-            exporterRoot = fullfile(repositoryRoot,'src','msplatform','exporters','solidworks','resources');
+            exporterRoot = fullfile(repositoryRoot,'src','msplatform','adapters','solidworks','resources');
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(backendRoot));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(exporterRoot));
         end
