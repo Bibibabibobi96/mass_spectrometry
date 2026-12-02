@@ -1,7 +1,6 @@
 """Installed RF stationary sample recipes over the public execution owner."""
 from __future__ import annotations
 
-import csv
 import json
 import math
 from functools import partial
@@ -395,16 +394,9 @@ def execute_simion_samples(session: Any, *, request: Mapping[str, Any], limits: 
             immutable_input_records=[controller_record, sampler,
                 file_record(session.canonical_path(points), "required_evidence")])
         case_outputs[field_case] = output
-    samples = session.declare_file(session.result_dir / "stationary_field_samples.csv", "required_evidence")
-    with samples.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=sampling.FIELD_OUTPUT_COLUMNS)
-        writer.writeheader()
-        for field_case in sampling.FIELD_CASES:
-            with case_outputs[field_case].open(encoding="utf-8-sig", newline="") as source:
-                writer.writerows(csv.DictReader(source))
     validation = session.declare_file(session.result_dir / "stationary_field_sample_validation.json", "required_evidence")
-    _validation_document(authority, samples, validation)
-    outputs = [samples, validation, *case_outputs.values()]
+    write_json_atomic(validation, sampling.build_stationary_field_sample_index(case_outputs, _json(authority)))
+    outputs = [validation, *case_outputs.values()]
     return dict(status="success", summary=dict(role="rf_simion_stationary_samples",
         refine_calls=0, fly_calls=0, iob_calls=0, scientific_qualification="not_granted"),
         output_paths=list(map(str, outputs)), required_output_paths=list(map(str, outputs)),
@@ -558,8 +550,14 @@ def _compare_generic(arguments: Any) -> None:
         case = authority[field_case]
         validate_static_comparison_authority(dict(schema_version=authority["schema_version"],
             role="static_field_comparison_authority", coordinate_tolerance_mm=authority["coordinate_tolerance_mm"], **case))
-    tables = [pd.read_csv(path, float_precision="round_trip", dtype={"sample_id": str, "region": str, "field_case": str},
-                          keep_default_na=False) for path in (arguments.reference, arguments.candidate)]
+    def read_table(path):
+        if path.suffix.lower() == ".json":
+            return pd.DataFrame.from_records(sampling.load_stationary_field_output_rows(path),
+                                             columns=sampling.FIELD_OUTPUT_COLUMNS)
+        return pd.read_csv(path, float_precision="round_trip", keep_default_na=False,
+                           dtype={"sample_id": str, "region": str, "field_case": str})
+
+    tables = [read_table(path) for path in (arguments.reference, arguments.candidate)]
     for table in tables:
         identities = [SimpleNamespace(sample_id=row["sample_id"], region=row["region"], field_case=row["field_case"],
             x_mm=float(row["x_mm"]), y_mm=float(row["y_mm"]), z_mm=float(row["z_mm"]))

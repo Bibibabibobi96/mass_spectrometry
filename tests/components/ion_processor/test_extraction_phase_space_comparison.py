@@ -41,6 +41,111 @@ def cases_fixture() -> list[dict]:
 
 
 class ExtractionPhaseSpaceComparisonTests(unittest.TestCase):
+    def published_current_case(self, run):
+        from tests.components.ion_processor.test_geometry_comparison import source_fixture
+        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        from msplatform.results.ip_particle_state import FORMAT, write_particle_state
+        from msplatform.io.manifest_records import file_record
+        source_fixture(run, "flat")
+        historical = recorded.load_recorded_case(run, "fixture")
+        config_path = run / "inputs/resolved_model.json"
+        config = json.loads(config_path.read_text())
+        config["particle_state_format"] = FORMAT
+        config_path.write_text(json.dumps(config))
+        with (run / "simion/events.csv").open(newline="") as stream:
+            events = list(csv.DictReader(stream))
+        rows = []
+        for event in events:
+            row = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+            row.update(particle_id=int(event["particle_id"]), event=event["event"],
+                       status="alive" if event["event"] == "source" else "unknown",
+                       terminal_reason=event["reason"], time_us=float(event["t_us"]))
+            row.update(zip(PARTICLE_STATE_COLUMNS[7:10], (float(event[k]) for k in ("z_mm", "x_mm", "y_mm"))))
+            row.update(zip(PARTICLE_STATE_COLUMNS[10:13], (float(event[k])*1000 for k in ("vz_mm_us", "vx_mm_us", "vy_mm_us"))))
+            rows.append(row)
+        product = write_particle_state(run, rows, config)
+        manifest_path = run / "run_manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["outputs"] = [file_record(Path(record["path"])) for record in manifest["outputs"]]
+        manifest["outputs"].append(file_record(product))
+        manifest_path.write_text(json.dumps(manifest))
+        return historical, product
+
+    def test_current_cold_states_match_historical_without_raw_dependency(self):
+        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            historical, product = self.published_current_case(run)
+            (run / "simion/events.csv").unlink()
+            before = {p: p.read_bytes() for p in run.rglob("*") if p.is_file()}
+            current = recorded.load_recorded_case(run, "fixture")
+            for name in ("states", "stages", "particle_weights", "lp_length_mm", "lift_v"):
+                self.assertEqual(current[name], historical[name])
+            for kind in ("sources", "exits", "terminals"):
+                self.assertEqual(set(current[kind]), set(historical[kind]))
+                for pid, row in current[kind].items():
+                    old = historical[kind][pid]
+                    for field in ("event", "reason"):
+                        self.assertEqual(row[field], old[field])
+                    for field in ("t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"):
+                        self.assertEqual(row[field], float(old[field]))
+            self.assertEqual(current["event_source_path"], str(product))
+            self.assertIn(str(product), [r["path"] for r in current["source_records"]])
+            self.assertNotIn(str(run/"simion/events.csv"), [r["path"] for r in current["source_records"]])
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            with self.assertRaises((ValueError, AssertionError, FileNotFoundError)):
+                recorded.load_recorded_case(run, "fixture", include_raw_event_evidence=True)
+
+    def test_current_cold_states_reject_missing_tampered_unbound_or_conflicting_product(self):
+        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        for scenario in ("missing", "tampered", "unbound", "conflict", "ambiguous", "undeclared"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                run = Path(temporary)
+                _, product = self.published_current_case(run)
+                if scenario == "missing":
+                    product.unlink()
+                elif scenario == "tampered":
+                    product.write_bytes(b"corrupt")
+                elif scenario == "ambiguous":
+                    (run/"results/particle_state.csv").write_text("unused historical duplicate")
+                elif scenario == "undeclared":
+                    from msplatform.io.manifest_records import file_record
+                    path = run/"inputs/resolved_model.json"
+                    config = json.loads(path.read_text())
+                    config.pop("particle_state_format")
+                    path.write_text(json.dumps(config))
+                    manifest_path = run/"run_manifest.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    manifest["outputs"] = [file_record(path) if Path(r["path"]) == path else r for r in manifest["outputs"]]
+                    manifest_path.write_text(json.dumps(manifest))
+                else:
+                    path = run/"run_manifest.json"
+                    manifest = json.loads(path.read_text())
+                    if scenario == "unbound":
+                        manifest["outputs"] = [r for r in manifest["outputs"] if Path(r["path"]) != product]
+                    else:
+                        record = next(r for r in manifest["outputs"] if Path(r["path"]) == product)
+                        manifest["outputs"].append({**record, "sha256": "0"*64})
+                    path.write_text(json.dumps(manifest))
+                with self.assertRaises((ValueError, AssertionError, FileNotFoundError)):
+                    recorded.load_recorded_case(run, "fixture")
+
+    def test_current_forensic_request_retains_distinct_raw_terminal_identity(self):
+        from msplatform.workflows.ion_processor import extraction_phase_space_comparison as recorded
+        from msplatform.workflows.ion_processor.geometry_comparison import loss_evidence
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            historical, _ = self.published_current_case(run)
+            current = recorded.load_recorded_case(run, "fixture", include_raw_event_evidence=True)
+            before = loss_evidence([historical])
+            after = loss_evidence([current])
+            for group in before:
+                for row in group:
+                    for field in ("t_us", "x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us"):
+                        row[field] = float(row[field])
+            self.assertEqual(after, before)
+
     def test_recorded_selected_geometry_retains_authority_and_rejects_tamper(self):
         from msplatform.components.ion_processor.native_geometry import select_physical_design
         from msplatform.backends.simion.ip_geometry import represent_selected_ip_design

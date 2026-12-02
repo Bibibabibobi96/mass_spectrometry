@@ -441,7 +441,7 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_stationary.py",
+          "regex": "^src/msplatform/(?:workflows/rf_stationary|components/rf_multipole/stationary_field_sampling)\\.py$",
           "reason": "static_field_comparison_consumer_changed"
         },
         {
@@ -3587,6 +3587,14 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:workflows/rf_stationary|components/rf_multipole/stationary_field_sampling)\\.py$", "reason": "rf_stationary_member_output_changed"}],
+            "modules": [
+              "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {

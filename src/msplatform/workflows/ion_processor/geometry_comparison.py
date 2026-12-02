@@ -479,7 +479,8 @@ def analyze_geometry_study(run: Path) -> dict:
     study = _json(study_path)
     if study.get("schema_version") != 2 or study.get("role") != "ion_processor_geometry_control_study":
         raise ValueError("unsupported geometry study contract")
-    cases = [load_recorded_case(Path(cell["run"]), cell["label"], include_samples=True, allow_failed=True) for cell in study["cells"]]
+    cases = [load_recorded_case(Path(cell["run"]), cell["label"], include_samples=True,
+                                allow_failed=True, include_raw_event_evidence=True) for cell in study["cells"]]
     validate_geometry_cases(cases, study)
     execution_evidence = comparison_execution_evidence(cases)
     stats, intervals, common = prepare_statistics(cases, allow_empty_common=True)

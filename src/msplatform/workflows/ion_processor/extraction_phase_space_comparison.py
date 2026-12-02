@@ -25,6 +25,7 @@ from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import require_completed_terminal_publication
+from msplatform.results.ip_particle_state import particle_state_path, read_particle_state, project_event_rows
 from msplatform.workflows.ion_processor.preparation import derive_numerical_boundaries, recorded_native_projection
 from msplatform.workflows.ion_processor.spatial_crossings import (
     VALUES, prepare_spatial_crossings_from_samples,
@@ -55,8 +56,12 @@ def _write_csv(path: Path, rows: list[dict], fields: list[str] | None = None) ->
 
 
 def load_recorded_case(run: Path, label: str, *, include_samples: bool = False,
-                       allow_failed: bool = False) -> dict:
-    """Verify only consumed immutable records, keeping raw loss evidence upstream."""
+                       allow_failed: bool = False, include_raw_event_evidence: bool = False) -> dict:
+    """Cold read declared states; historical wire retains its exact old decoder.
+
+    Raw lexical terminal lines are a distinct forensic product, required only
+    when the geometry consumer explicitly asks for their line numbers/hashes.
+    """
     run = Path(run).resolve()
     require_completed_terminal_publication(run / "run_manifest.json")
     manifest = _json(run / "run_manifest.json")
@@ -72,24 +77,35 @@ def load_recorded_case(run: Path, label: str, *, include_samples: bool = False,
         if relative in records and any(records[relative][k] != record[k] for k in ("sha256", "bytes")):
             raise ValueError("conflicting consumed record")
         records[relative] = record
-    consumed = ("inputs/resolved_model.json", "inputs/diagnostics.json", "simion/events.csv",
+    config_name = "inputs/resolved_model.json"
+    if config_name not in records:
+        raise ValueError(f"consumed record not manifest-bound: {config_name}")
+    verify_record(config_name, records[config_name], base_dir=run)
+    config = _json(run / config_name)
+    current_events = (config.get("particle_state_format") is not None
+                      or (run / "results/particle_state.parquet").exists())
+    event_path = particle_state_path(run) if current_events else run / "simion/events.csv"
+    event_name = event_path.relative_to(run).as_posix()
+    consumed = (config_name, "inputs/diagnostics.json", event_name,
                 "results/diagnostic_snapshots.csv", "results/diagnostic_losses.csv")
+    if include_raw_event_evidence and event_name != "simion/events.csv":
+        consumed += ("simion/events.csv",)
     if include_samples:
         consumed += ("simion/samples.csv",)
     if manifest["status"] == "failed":
         consumed += ("summary.json",)
-    for name in consumed:
+    for name in consumed[1:]:
         if name not in records:
             raise ValueError(f"consumed record not manifest-bound: {name}")
         verify_record(name, records[name], base_dir=run)
-    config = _json(run / consumed[0])
     if manifest["status"] == "failed":
         summary = _json(run / "summary.json")
         if summary.get("role") != "ion_processor_functional_summary":
             raise ValueError("failed source lacks a measured physical summary")
     if "coordinate_transform" not in config:
         raise ValueError("comparison requires declared project XYZ frame")
-    events = _table(run / "simion/events.csv")
+    events = (list(project_event_rows(read_particle_state(event_path), config))
+              if current_events else _table(event_path))
     sources, exits, terminals = {}, {}, {}
     for row in events:
         target = {"source": sources, "extraction_exit": exits, "terminal": terminals}.get(row["event"])
@@ -148,6 +164,7 @@ def load_recorded_case(run: Path, label: str, *, include_samples: bool = False,
     geometry = config["baseline"]["geometry"]
     return dict(label=label, run=str(run), config=config, states=states, stages=["birth", *stages, "exit_z0"],
                 sources=sources, exits=exits, terminals=terminals, particle_weights=particle_weights,
+                event_source_path=str(event_path),
                 lp_length_mm=geometry["lp_length_mm"], lift_v=config["baseline"]["electric"]["lift_v"],
                 source_records=[dict(record, path=str(run / name)) for name, record in records.items() if name in consumed])
 
@@ -442,7 +459,7 @@ def export_comparison(run_mapping: dict[str, Path], output_directory: Path, stud
     for case in cases:
         for pid, row in case["terminals"].items():
             if pid not in case["exits"]:
-                losses.append(dict(case=case["label"], particle_id=pid, reason=row["reason"], **{key: row[key] for key in ("t_us", *VALUES)}, source_events=str(Path(case["run"]) / "simion/events.csv")))
+                losses.append(dict(case=case["label"], particle_id=pid, reason=row["reason"], **{key: row[key] for key in ("t_us", *VALUES)}, source_events=case["event_source_path"]))
     _write_csv(out / "loss_comparison.csv", losses, ["case", "particle_id", "reason", "t_us", *VALUES, "source_events"])
     with plt.rc_context({"font.family":"DejaVu Sans", "font.size":9, "svg.fonttype":"none"}):
         figures = build_comparison_figures(cases, stats)

@@ -487,6 +487,12 @@ def build_stationary_sampling_authority(
 
 def validate_stationary_output_authority(authority: Mapping[str, Any], input_path: Path) -> None:
     """Require native output rows to match every authorized point and status."""
+    _validate_stationary_records_authority(authority, load_stationary_field_output_csv(input_path))
+
+
+def _validate_stationary_records_authority(
+    authority: Mapping[str, Any], records: tuple[StationaryFieldRecord, ...],
+) -> None:
     expected = {"schema_version", "role", "source", "bvp_by_case", "potential_reference",
                 "frame_id", "units", "transform", "points_sha256", "point_count", "points",
                 "status_by_field_case"}
@@ -494,7 +500,6 @@ def validate_stationary_output_authority(authority: Mapping[str, Any], input_pat
             or authority.get("schema_version") != 1
             or authority.get("role") != "multipole_stationary_field_sampling_authority"):
         raise StationaryFieldContractError("stationary output authority fields differ")
-    records = load_stationary_field_output_csv(input_path)
     points = {str(row["sample_id"]): row for row in authority["points"]}
     if len(points) != authority["point_count"] or len(records) != 2 * len(points):
         raise StationaryFieldContractError("stationary output point coverage differs")
@@ -600,27 +605,107 @@ def _validate_paired_field_cases(
             )
 
 
+def _stationary_member_rows(paths: Mapping[str | None, Path]) -> tuple[dict[str, str], ...]:
+    rows = []
+    for field_case, path in paths.items():
+        encoding = "utf-8-sig" if field_case is not None else "utf-8"
+        with path.open(encoding=encoding, newline="") as handle:
+            reader = csv.DictReader(handle)
+            if tuple(reader.fieldnames or ()) != FIELD_OUTPUT_COLUMNS:
+                raise StationaryFieldContractError(
+                    "field output columns or column order differ from the canonical contract")
+            for row in reader:
+                if None in row or any(value is None for value in row.values()):
+                    raise StationaryFieldContractError("field output row fields differ")
+                if field_case is not None and row["field_case"] != field_case:
+                    raise StationaryFieldContractError("stationary member field_case differs")
+                rows.append(row)
+    return tuple(rows)
+
+
+def load_stationary_field_output_rows(path: Path) -> tuple[dict[str, str], ...]:
+    """Read exact native members or an issued merged CSV without field coercion.
+
+    Authority comparisons decide invalid field support themselves. Ordinary
+    readers still apply the existing finite typed-record parser afterwards.
+    """
+    path = Path(path)
+    if path.suffix.lower() != ".json":
+        return _stationary_member_rows({None: path})
+    from contextlib import ExitStack
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.io.manifest_records import validate_file_record
+    document = load_json_object(path)
+    _require_exact_keys(document, {"schema_version", "role", "status", "field_cases", "columns",
+        "units", "point_count", "row_count", "members"}, "stationary sample index")
+    if (type(document["schema_version"]) is not int or document["schema_version"] != 2
+            or document["role"] != "multipole_stationary_field_sample_validation"
+            or document["status"] != "PASS" or document["field_cases"] != list(FIELD_CASES)
+            or document["columns"] != list(FIELD_OUTPUT_COLUMNS) or document["units"] != _PLAN_UNITS
+            or type(document["point_count"]) is not int or document["point_count"] <= 0
+            or type(document["row_count"]) is not int or document["row_count"] != 2 * document["point_count"]):
+        raise StationaryFieldContractError("stationary sample index contract differs")
+    members = _require_mapping(document["members"], "stationary members")
+    _require_exact_keys(members, set(FIELD_CASES), "stationary members")
+    paths = {}
+    with ExitStack() as guards:
+        for case in FIELD_CASES:
+            member = _require_mapping(members[case], "stationary member")
+            _require_exact_keys(member, {"path", "bytes", "sha256"}, "stationary member")
+            if member["path"] != f"stationary_field_samples__{case}.csv":
+                raise StationaryFieldContractError("stationary member requires its exact relative basename")
+            target = (path.parent / member["path"]).resolve(strict=True)
+            if target.parent != path.parent.resolve():
+                raise StationaryFieldContractError("stationary member escapes its index directory")
+            record = validate_file_record(dict(member, path=str(target), exists=True,
+                retention_role="required_evidence"), "stationary " + case)
+            guards.enter_context(guarded_file_identity(target, expected_bytes=record["bytes"],
+                                                       expected_sha256=record["sha256"]))
+            paths[case] = target
+        rows = _stationary_member_rows(paths)
+    if len(rows) != document["row_count"] or len({row["sample_id"] for row in rows}) != document["point_count"]:
+        raise StationaryFieldContractError("stationary sample index point coverage differs")
+    return rows
+
+
+def build_stationary_field_sample_index(case_paths: Mapping[str, Path], authority: Mapping[str, Any]) -> dict:
+    """Index only the two actual native CSVs after the existing authority checks."""
+    from msplatform.io.manifest_records import file_record
+    if set(case_paths) != set(FIELD_CASES):
+        raise StationaryFieldContractError("stationary members must contain both exact field cases")
+    if len({Path(path).resolve().parent for path in case_paths.values()}) != 1:
+        raise StationaryFieldContractError("stationary members must share their index directory")
+    members = {}
+    for case in FIELD_CASES:
+        path = Path(case_paths[case])
+        if path.name != f"stationary_field_samples__{case}.csv":
+            raise StationaryFieldContractError("stationary member requires its exact relative basename")
+        record = file_record(path, "required_evidence")
+        members[case] = dict(path=path.name, bytes=record["bytes"], sha256=record["sha256"])
+    rows = _stationary_member_rows({case: Path(case_paths[case]) for case in FIELD_CASES})
+    records = _validated_stationary_records(rows)
+    _validate_stationary_records_authority(authority, records)
+    return dict(schema_version=2, role="multipole_stationary_field_sample_validation", status="PASS",
+        field_cases=list(FIELD_CASES), columns=list(FIELD_OUTPUT_COLUMNS), units=dict(_PLAN_UNITS),
+        point_count=len({row.sample_id for row in records}), row_count=len(records), members=members)
+
+
 def load_stationary_field_output_csv(
     path: Path,
 ) -> tuple[StationaryFieldRecord, ...]:
-    """Load and strictly validate a complete two-case field-output CSV.
+    """Load and validate complete two-case rows from the index or merged CSV.
 
     Required columns are exact.  ``(field_case, sample_id)`` is the unique
     output key; both cases must contain the same spatial IDs, regions, and
     coordinates.  All potential and electric-field values must be finite.
     """
 
-    with path.open(encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if tuple(reader.fieldnames or ()) != FIELD_OUTPUT_COLUMNS:
-            raise StationaryFieldContractError(
-                "field output columns or column order differ from the "
-                "canonical contract"
-            )
-        records = tuple(
-            _record_from_row(row, row_number)
-            for row_number, row in enumerate(reader, start=2)
-        )
+    return _validated_stationary_records(load_stationary_field_output_rows(path))
+
+
+def _validated_stationary_records(rows: Sequence[Mapping[str, str]]) -> tuple[StationaryFieldRecord, ...]:
+    records = tuple(_record_from_row(row, number) for number, row in enumerate(rows, start=2))
     if not records:
         raise StationaryFieldContractError("field output CSV is empty")
     keys = [(record.field_case, record.sample_id) for record in records]

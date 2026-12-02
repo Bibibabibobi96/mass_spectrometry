@@ -45,7 +45,7 @@ class StaticFieldConsumersTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); h='sample_id,region,field_case,x_mm,y_mm,z_mm,potential_V,Ex_V_per_m,Ey_V_per_m,Ez_V_per_m\n'
             a=''.join(f'001,rod,{case},1,2,3,0,0,2,0\n1,rod,{case},0,0,0,0,0,0,0\nNA,rod,{case},1,2,3,0,0,2,0\n' for case in ('differential','static'))
-            b=''.join(f'001,rod,{case},1,3,3,0,2,0,0\n2,rod,{case},0,0,0,0,0,0,0\nNA,rod,{case},1,3,3,0,2,0,0\n' for case in ('differential','static'))
+            b=''.join(f'001,rod,{case},1,3,3,0,2,0,0\n2,rod,{case},0,0,0,NaN,unsupported,NaN,NaN\nNA,rod,{case},1,3,3,0,2,0,0\n' for case in ('differential','static'))
             (root/'a.csv').write_text(h+a,encoding='utf-8');(root/'b.csv').write_text(h+b,encoding='utf-8')
             value={'schema_version':1,'role':'multipole_static_field_comparison_authority','differential':authority(),'static':authority(),'coordinate_tolerance_mm':0.}
             (root/'authority.json').write_text(json.dumps(value),encoding='utf-8')
@@ -53,7 +53,30 @@ class StaticFieldConsumersTests(unittest.TestCase):
                 'rf-stationary','compare','--reference',str(root/'a.csv'),'--candidate',str(root/'b.csv'),'--output',str(root/'out.json'),
                 '--comparison-authority',str(root/'authority.json')],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            historical=json.loads((root/'out.json').read_text(encoding='utf-8'))
+            from msplatform.io.manifest_records import file_record
+            from msplatform.components.rf_multipole.stationary_field_sampling import FIELD_OUTPUT_COLUMNS
+            for name,payload in (("a",a),("b",b)):
+                folder=root/name;folder.mkdir();members={}
+                for case in ("differential","static"):
+                    member=folder/f"stationary_field_samples__{case}.csv"
+                    member.write_text(h+''.join(row+'\n' for row in payload.splitlines() if row.split(',')[2]==case),encoding="utf-8")
+                    record=file_record(member,"required_evidence")
+                    members[case]={"path":member.name,"bytes":record["bytes"],"sha256":record["sha256"]}
+                (folder/"index.json").write_text(json.dumps(dict(schema_version=2,
+                    role="multipole_stationary_field_sample_validation",status="PASS",
+                    field_cases=["differential","static"],columns=list(FIELD_OUTPUT_COLUMNS),
+                    units={"length":"mm","potential":"V","electric_field":"V/m"},
+                    point_count=3,row_count=6,members=members)),encoding="utf-8")
+            result=subprocess.run([sys.executable,'-B','-m','msplatform.cli',
+                'rf-stationary','compare','--reference',str(root/'a/index.json'),'--candidate',str(root/'b/index.json'),'--output',str(root/'out.json'),
+                '--comparison-authority',str(root/'authority.json')],cwd=ROOT,capture_output=True,text=True,encoding='utf-8',timeout=60,check=False)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             value=json.loads((root/'out.json').read_text(encoding='utf-8'))
+            self.assertEqual(value,historical)
+            from msplatform.components.rf_multipole.stationary_field_sampling import load_stationary_field_output_csv
+            with self.assertRaises(ValueError):
+                load_stationary_field_output_csv(root/'b/index.json')
             self.assertEqual(value['schema_version'],1);self.assertEqual(value['role'],'multipole_static_field_comparison')
             self.assertEqual(value['status'],'DESCRIPTIVE_ONLY')
             for case in ('differential','static'):

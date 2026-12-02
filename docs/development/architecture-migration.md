@@ -428,6 +428,22 @@ OA 原 `test_analysis_implementation_change_runs_only_frozen_csv_analysis` 改�
 
 首轮 `test_bound_pilot_selection_and_missing_or_mismatched_evidence` 的旧测试替身绕过现行轨迹产品实读。夹具改为真实发布 `particle_tracer` v2 并用新封存运行表达缺证/不完整，保留原科学准入与拒绝。与原 v1 冷读/篡改方法合跑 2 项通过（2.511 s），模型求值仍为原定向软件夹具。IP 独立合成诊断三项原错误为旧 `staticmethod` 绑定，恢复当前 Parquet 夹具实例方法后 3 项通过（0.628 s），生产科学与状态断言未改。
 
+该主题 `0690c22aaf16035147433badc36425d454f3a7d1` 已正常推送，任务分支本地与远端一致。
+
+### RF 静态采样与 IP 冷读收口
+
+当前 `msplatform rf-stationary simion-sample` 不再重复合并落盘 `stationary_field_samples.csv`。两份原生差分/静态 CSV 是唯一字段数据，原字节保留。`stationary_field_sample_validation.json` v2 绑定精确 case、列、单位、点数、相对文件名、字节和 SHA-256。当前 CLI `validate`/`compare` 以该 JSON 作为输入，冷读期间保护成员，并拒绝缺件、越界、错 case 和篡改。历史合并 CSV 和 COMSOL 原有单表仍有其原有效读取路径；有比较授权时无支持行按原判据排除，常规严格数值输入仍拒绝它们。
+
+首组 7 定向方法通过（6.393 s），含两个真实公共比较入口的同结果及两份原生字节。集成复验 22 个唯一方法，首轮 20 PASS、1 ERROR（原测试预期旧验证异常类型）、1 skip（Lua 不在 PATH），耗时 19.826 s。两项分别改用实际守卫报错和本机 plain Lua，补验 2/2 通过（0.335 s）；全源码依赖 10.402 s 通过。原失败、skip 与重复方法单列，无真实商业采样。
+
+首次提交门禁拒绝两个 RF 测试子进程缺 `cwd`。补齐独立目录和 `-I` 后，实际四个公共命令随原授权方法通过（1.880 s），提交复查同一源码。暂存投影重新生成和校验 1,470 项。
+
+IP 当前 extraction phase-space 比较通过真实 `ip_event_parquet_v1` `particle_state.parquet` 及 manifest 身份读取工程状态。缺件、冲突或篡改不回退原始 events。原历史输入仍按原 CSV 解码；几何 loss forensic 显式请求原终态字节、行与哈希证据。现行普通状态分析可在无原始事件 CSV 时运行，取证请求在该场景明确拒绝。原始 unit/汇总 events/samples 继续用于 `ip_batching`、原样重放、完整/partial 续跑和力预算，samples 含独立采样轨迹。本单元未删除原始文件，未授通用 SI 追踪产物资格。
+
+IP 同结果、缺件、篡改、未登记、冲突和历史保留共 34 项（最终 2.652 s），既有原始 loss 证据和几何导出相关 4 项（13.053 s）通过，Ruff 与 `diff --check` 通过。现行前缀继续覆盖真实 IP Owner。
+
+2026-12-02 独立评审要求先退役仍运行的 OA Candidate 聚合、分离装配求场和推进 IP 规范边界，再用干净检出的目标版本定向复验原红项与选测。首次 Repository 仅用于问题定位；最终范围等待生产路径和红项收敛后冻结。OA 当前进一步实施独立 COMSOL 已存模型产物、SIMION 同母群受管求值与 saved-MPH CAD 接线。最新阶段没有再次启动 Repository。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

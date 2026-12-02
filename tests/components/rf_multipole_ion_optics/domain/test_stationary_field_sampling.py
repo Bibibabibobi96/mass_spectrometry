@@ -236,6 +236,24 @@ class StationaryFieldSamplingTest(unittest.TestCase):
             "--comparison-authority",str(comparison_authority),"--output",str(compared)]),0)
         result=json.loads(compared.read_text(encoding="utf-8"))
         self.assertEqual(result["field_cases"]["differential"]["paired_valid_count"],len(points))
+        from msplatform.components.rf_multipole.stationary_field_sampling import build_stationary_field_sample_index
+        import subprocess
+        import sys
+        members={case:self._write_rows(f"stationary_field_samples__{case}.csv",
+            [row for row in rows if row["field_case"]==case]) for case in ("differential","static")}
+        index=self.root/"stationary_field_sample_validation.json"
+        index.write_text(json.dumps(build_stationary_field_sample_index(members,authority)),encoding="utf-8")
+        # A fresh public CLI process accepts the current index against historical CSV.
+        for extra in ([],["--comparison-authority",str(comparison_authority)]):
+            child=subprocess.run([sys.executable,"-I","-B","-m","msplatform.cli","rf-stationary","compare",
+                "--reference",str(index),"--candidate",str(output),"--output",str(compared),*extra],
+                cwd=self.root,capture_output=True,text=True,timeout=60,check=False)
+            self.assertEqual(child.returncode,0,child.stdout+child.stderr)
+        for extra in ([],["--authority",str(authority_path)]):
+            child=subprocess.run([sys.executable,"-I","-B","-m","msplatform.cli","rf-stationary","validate",
+                "--input",str(index),"--output",str(validation),*extra],
+                cwd=self.root,capture_output=True,text=True,timeout=60,check=False)
+            self.assertEqual(child.returncode,0,child.stdout+child.stderr)
         candidate["bvp_by_case"]["static"]["exterior"]="ground"
         candidate_path.write_text(json.dumps(candidate),encoding="utf-8")
         errors = io.StringIO()
@@ -371,7 +389,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
             def __init__(session):
                 session.expected_operation_ids=("sample_differential","sample_static")
                 session.input_dir=self.root/"inputs";session.result_dir=self.root/"results"
-                session.run_dir=self.root;session.log_dir=self.root/"logs";session.operations=[]
+                session.run_dir=self.root;session.log_dir=self.root/"logs";session.operations=[];session.case_bytes={}
                 session.artifact_run_dir=self.root
                 session.context=type("Context",(),{"tools":{"simion":controller}})()
             def declare_file(session,path,role):
@@ -388,6 +406,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
                     for point in points:
                         writer.writerow(dict(point,field_case=field_case,potential_V="0",
                             Ex_V_per_m="0",Ey_V_per_m="0",Ez_V_per_m="0"))
+                session.case_bytes[field_case]=output.read_bytes()
         session=Session()
         request={"resolved_design":str(resolved_path),"sampling_plan":str(plan_path),
             "controller_pa":str(controller),"origin_mm":[0,0,0],"cell_mm":[1,1,1],
@@ -398,8 +417,51 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         self.assertEqual(result["summary"]["fly_calls"],0)
         self.assertEqual(result["summary"]["iob_calls"],0)
         samples=self.root/"results/stationary_field_samples.csv"
-        self.assertTrue(samples.is_file())
-        self.assertEqual(json.loads((self.root/"results/stationary_field_sample_validation.json").read_text(encoding="utf-8-sig"))["status"],"PASS")
+        self.assertFalse(samples.exists())
+        index=self.root/"results/stationary_field_sample_validation.json"
+        document=json.loads(index.read_text(encoding="utf-8-sig"))
+        self.assertEqual(document["schema_version"],2)
+        self.assertEqual(document["status"],"PASS")
+        self.assertEqual(set(document["members"]),{"differential","static"})
+        for case, payload in session.case_bytes.items():
+            self.assertEqual((index.parent/document["members"][case]["path"]).read_bytes(),payload)
+        self.assertEqual(len(load_stationary_field_output_csv(index)),document["row_count"])
+        authority=session.input_dir/"stationary_field_sampling_authority.json"
+        # Public readers cold-open only the index and its exact two native members.
+        for args in (["validate","--input",str(index)],
+                     ["validate","--input",str(index),"--authority",str(authority)],
+                     ["compare","--reference",str(index),"--candidate",str(index)]):
+            self.assertEqual(main([*args,"--output",str(self.root/"reader.json")]),0)
+        original=index.read_bytes()
+        member=index.parent/document["members"]["static"]["path"]
+        payload=member.read_bytes()
+        member.unlink()
+        with self.assertRaises(FileNotFoundError):load_stationary_field_output_csv(index)
+        member.write_bytes(payload+b"\n")
+        with self.assertRaisesRegex(ValueError, "byte count does not match"):
+            load_stationary_field_output_csv(index)
+        member.write_bytes(payload[:-1]+b"X")
+        with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
+            load_stationary_field_output_csv(index)
+        member.write_bytes(payload)
+        for mutation in ("path","bytes","case","schema"):
+            bad=json.loads(original)
+            if mutation=="path":bad["members"]["static"]["path"]="../stationary_field_samples__static.csv"
+            elif mutation=="bytes":bad["members"]["static"]["bytes"]=True
+            elif mutation=="case":del bad["members"]["static"]
+            else:bad["schema_version"]=1
+            index.write_text(json.dumps(bad),encoding="utf-8")
+            with self.assertRaises(ValueError):load_stationary_field_output_csv(index)
+        index.write_bytes(original)
+        # Even a rehashed member cannot claim the wrong case identity.
+        from msplatform.io.manifest_records import file_record
+        member.write_bytes(payload.replace(b",static,",b",differential,"))
+        bad=json.loads(original);record=file_record(member,"required_evidence")
+        bad["members"]["static"].update(bytes=record["bytes"],sha256=record["sha256"])
+        index.write_text(json.dumps(bad),encoding="utf-8")
+        with self.assertRaisesRegex(StationaryFieldContractError,"field_case differs"):
+            load_stationary_field_output_csv(index)
+        member.write_bytes(payload);index.write_bytes(original)
         self.assertFalse((self.root/"simion/quad_monolithic.iob").exists())
 
     def test_simion_sampling_resource_uses_no_save_pa_double_and_canonical_units(self):
