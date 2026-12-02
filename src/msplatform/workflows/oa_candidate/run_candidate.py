@@ -279,7 +279,7 @@ def _consume_preview(
             or Path(plan.get("planning_root", "")).resolve() != plan_path.parent.resolve()
             or Path(plan.get("run_root", "")).resolve() != artifact_root / "runs" / run_id
             or [stage["stage_id"] for stage in plan.get("stages", [])] != [
-                "comsol_candidate", "simion_candidate", "cad_candidate", "structural_acceptance"]):
+                "comsol_candidate", "simion_candidate", "cad_candidate"]):
         raise ValueError("Candidate preparation is incomplete or has a different identity; use a new run identity")
     entry = plan.get("entry_request", {})
     request_sha256 = sha256(request)
@@ -385,7 +385,6 @@ def prepare_execution(
         "comsol_candidate",
         "simion_candidate",
         "cad_candidate",
-        "structural_acceptance",
     ]:
         raise ValueError("candidate workflow is not the governed fixed linear sequence")
     document["entry_request"] = {

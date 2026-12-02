@@ -14,7 +14,8 @@ from typing import Any, Callable
 
 from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
 
-from msplatform.compute.oa_acceptance import TransportAcceptanceRequest, assess_transport_files
+from msplatform.compute.oa_acceptance import TransportAcceptanceRequest
+from msplatform.compute.api import calculate
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.io.file_identity import FileIdentityGuard, guarded_file_identity
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -39,6 +40,7 @@ StageExecutor = Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]]
 # for its admitted child to complete naturally.
 STAGE_PROCESS_WARNING_S = 4 * 60 * 60
 CAD_PYTHON_PREFLIGHT_TIMEOUT_S = 30
+STRUCTURAL_ACCEPTANCE_SCOPE = "structural_build_and_contract"
 REUSABLE_STAGES = ("comsol_candidate", "simion_candidate", "cad_candidate")
 STAGE_SOURCE_PREFIXES = {
     "comsol_candidate": (
@@ -249,7 +251,7 @@ def _candidate_summary(status: str, stage_results: list[dict[str, Any]],
     return {
         "schema_version": 1, "role": "oa_tof_candidate_run_summary", "status": status,
         "candidate_decision": decision,
-        "acceptance_scope": "structural_build_and_contract" if status == "success" else None,
+        "acceptance_scope": STRUCTURAL_ACCEPTANCE_SCOPE if status == "success" else None,
         "performance_claim_allowed": False, "failure_stage": failure_stage,
         "stages": stage_results, "recorded_release_modified": False, "recorded_at_utc": _utc_now(),
     }
@@ -260,16 +262,53 @@ def _finalize_candidate_summary(run_root: Path, status: str, stage_results: list
                                 identity_guards: dict | None = None) -> dict[str, Any]:
     """Close the scientific summary; the managed Store stage owns publication."""
     run_root = run_root.resolve()
+    runtime_plan = load_json(run_root / "candidate_workflow_plan.json")
     config = load_json(run_root / "run_config.json")
     if run_root.name != config.get("run_id"):
         raise ValueError("run folder and run_config run_id differ")
     _verify_campaign_binding(config)
-    runtime_plan = load_json(run_root / "candidate_workflow_plan.json")
-    if status == "success":
-        verify_candidate_source_closure(runtime_plan.get("execution_source_closure", {}))
     expected_stages = [item["stage_id"] for item in runtime_plan["stages"]]
     if [item.get("stage_id") for item in stage_results] != expected_stages:
         raise ValueError("stage results must cover every workflow stage in declared order")
+    if status == "success":
+        verify_candidate_source_closure(runtime_plan.get("execution_source_closure", {}))
+        evidence = {item["stage_id"]: item.get("evidence", {}) for item in stage_results}
+        required = {
+            "comsol_candidate": ("model", "sync_report", "analysis_request", "analysis_receipt"),
+            "simion_candidate": (
+                "iob", "ion_n100", "stage_summary", "runtime_report",
+                "transport_summary", "particle_csv", "transport_diagnostics",
+            ),
+            "cad_candidate": ("cad_report",),
+        }
+        for source_stage, keys in required.items():
+            for key in keys:
+                path = Path(evidence.get(source_stage, {}).get(key, ""))
+                if not path.is_file():
+                    raise RuntimeError(f"cross-stage evidence is missing: {source_stage}.{key}")
+        source_record = runtime_plan["candidate_inputs"]["candidate_particle_table"]
+        comsol_ion = Path(source_record["path"])
+        if not comsol_ion.is_file() or sha256(comsol_ion) != str(source_record["sha256"]).upper():
+            raise RuntimeError("frozen candidate particle source is missing or changed")
+        simion_ion = Path(evidence["simion_candidate"]["ion_n100"])
+        functional = calculate(TransportAcceptanceRequest(
+            transport_summary=Path(evidence["simion_candidate"]["transport_summary"]),
+            source=simion_ion, particles=Path(evidence["simion_candidate"]["particle_csv"]),
+            reference_source=comsol_ion, expected_particle_count=100, expected_trajectory_quality=8))
+        output_dir = run_root / "results"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        acceptance = {
+            "schema_version": 1,
+            "role": "oa_tof_candidate_acceptance",
+            "status": "success",
+            "scope": STRUCTURAL_ACCEPTANCE_SCOPE,
+            "performance_claim_allowed": False,
+            "recorded_release_modified": False,
+            **functional,
+            "evidence": evidence,
+        }
+        path = output_dir / "candidate_acceptance.json"
+        path.write_text(json.dumps(acceptance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if status != "success" and not failure_stage:
         raise ValueError("non-success candidate runs require failure_stage")
     summary = _candidate_summary(status, stage_results, failure_stage)
@@ -514,45 +553,6 @@ def execute_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: str) 
     closure = plan.get("execution_source_closure")
     if closure is not None:
         verify_candidate_source_closure(closure)
-    if stage_id == "structural_acceptance":
-        evidence = {item["stage_id"]: item.get("evidence", {}) for item in plan["stage_results_so_far"]}
-        required = {
-            "comsol_candidate": ("model", "sync_report", "analysis_request", "analysis_receipt"),
-            "simion_candidate": (
-                "iob", "ion_n100", "stage_summary", "runtime_report",
-                "transport_summary", "particle_csv", "transport_diagnostics",
-            ),
-            "cad_candidate": ("cad_report",),
-        }
-        for source_stage, keys in required.items():
-            for key in keys:
-                path = Path(evidence.get(source_stage, {}).get(key, ""))
-                if not path.is_file():
-                    raise RuntimeError(f"cross-stage evidence is missing: {source_stage}.{key}")
-        source_record = plan["candidate_inputs"]["candidate_particle_table"]
-        comsol_ion = Path(source_record["path"])
-        if not comsol_ion.is_file() or sha256(comsol_ion) != str(source_record["sha256"]).upper():
-            raise RuntimeError("frozen candidate particle source is missing or changed")
-        simion_ion = Path(evidence["simion_candidate"]["ion_n100"])
-        functional = assess_transport_files(TransportAcceptanceRequest(
-            transport_summary=Path(evidence["simion_candidate"]["transport_summary"]),
-            source=simion_ion, particles=Path(evidence["simion_candidate"]["particle_csv"]),
-            reference_source=comsol_ion, expected_particle_count=100, expected_trajectory_quality=8))
-        output_dir = Path(stage["output_dir"])
-        output_dir.mkdir(parents=True, exist_ok=True)
-        acceptance = {
-            "schema_version": 1,
-            "role": "oa_tof_candidate_acceptance",
-            "status": "success",
-            "scope": stage["acceptance_scope"],
-            "performance_claim_allowed": bool(stage["performance_claim_allowed"]),
-            "recorded_release_modified": False,
-            **functional,
-            "evidence": evidence,
-        }
-        path = output_dir / "candidate_acceptance.json"
-        path.write_text(json.dumps(acceptance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return {"acceptance": str(path), "scope": acceptance["scope"]}
     return execute_candidate_stage(stage, plan, simion_exe, runtime=sys.modules[__name__])
 
 
@@ -950,11 +950,13 @@ def _failure_results(
         failure["failure_class"] = failure_class
     declared = [item["stage_id"] for item in stages]
     if stage_id not in declared:
-        stage_id = next(
-            identifier for identifier in declared if identifier not in {
-                item.get("stage_id") for item in kept
-            }
-        )
+        remaining = [identifier for identifier in declared
+                     if identifier not in {item.get("stage_id") for item in kept}]
+        if not remaining:
+            # Final result validation failed after native work completed. Keep
+            # those receipts and statuses; failure belongs to the overall result.
+            return kept
+        stage_id = remaining[0]
         failure["stage_id"] = stage_id
     prefix = []
     for identifier in declared:
@@ -1147,14 +1149,6 @@ def _execute_candidate_stages(
                     }
                 )
                 continue
-            if current_stage == "structural_acceptance":
-                for reused_stage, output_records in reused_records.items():
-                    for name, record in output_records.items():
-                        _verify_reused_output(
-                            Path(reused[reused_stage][name]),
-                            record,
-                            f"{reused_stage}.{name}", identity_guards.get(Path(reused[reused_stage][name]).resolve()),
-                        )
             stage_for_execution = dict(stage)
             if current_stage == "cad_candidate":
                 if cad_model_path is None:
@@ -1262,7 +1256,12 @@ def _execute_candidate_stages(
                     outputs=_receipt_outputs(evidence),
                     identity_guards=identity_guards,
                 )
-        current_stage = stages[-1]["stage_id"]
+        current_stage = "structural_acceptance"  # Diagnostic scope, no executable stage.
+        _verify_frozen_run_inputs(run_root)
+        for reused_stage, output_records in reused_records.items():
+            for name, record in output_records.items():
+                _verify_reused_output(Path(reused[reused_stage][name]), record,
+                    f"{reused_stage}.{name}", identity_guards.get(Path(reused[reused_stage][name]).resolve()))
         summary = _finalize_candidate_summary(run_root, "success", results, identity_guards=identity_guards)
         return run_root, summary
     except KeyboardInterrupt as exc:
@@ -1564,7 +1563,7 @@ def _execute_candidate_science_worker(run_config_path: Path, capacity_session_pa
     required = [Path(value) for stage in summary.get("stages", [])
                 for value in stage.get("evidence", {}).values()
                 if isinstance(value, str) and Path(value).is_file() and Path(value).is_relative_to(run_root)]
-    required.extend(path for path in _require_success_evidence(summary)
+    required.extend(path for path in _require_success_evidence(summary, run_root=run_root)
                     if path not in required and path.is_relative_to(run_root))
     write_json_atomic(science_path, {
         "schema_version": 1, "role": "oa_candidate_science_result", "run_id": run_root.name,
@@ -1580,11 +1579,14 @@ def _execute_candidate_science_worker(run_config_path: Path, capacity_session_pa
         raise failure
 
 
-def _require_success_evidence(summary: dict[str, Any]) -> list[Path]:
+def _require_success_evidence(summary: dict[str, Any], *, run_root: Path) -> list[Path]:
     """Bind every declared scientific success output, including raw events."""
     if summary.get("status") != "success":
         return []
-    required: list[Path] = []
+    acceptance = run_root / "results/candidate_acceptance.json"
+    if not acceptance.is_file():
+        raise RuntimeError("successful Candidate is missing required acceptance")
+    required: list[Path] = [acceptance]
     for stage in summary.get("stages", []):
         if stage.get("stage_id") != "comsol_candidate":
             continue

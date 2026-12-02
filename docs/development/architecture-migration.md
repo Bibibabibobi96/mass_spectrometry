@@ -353,6 +353,16 @@ RF 数值输入规则归既有 `contracts.transport_interface`，GEM 发布工�
 
 重新导出仅包含本提交内容的干净 index 副本，使用独立锁定 Python 复验全源码科学边界。原 18 条诊断涉及的依赖边均已修复，1 项通过（12.229 s）。归属盘点 1,468 项重新生成并通过 `--check`。这次源码边界复验独立于未结束的首次 Repository 门禁。
 
+求场、轨迹、RF 和 PA 的上述切换提交为 `bd4b872b7e4c0e420f279f9b8699fb8a5ea8a269`。本地 HEAD、本地 tracking 引用及远端实查一致，提交前开发标准通过。
+
+### OA 接受发布与 COMSOL 阶段快照
+
+移除当前 OA `structural_acceptance` 可执行阶段、配置和分派。实际发布仍在第三个原生阶段 CAD 之后，复验已复用输出、原粒子源身份和必要原生证据，由 `calculate(TransportAcceptanceRequest(...))` 计算相同 N100/Q8 判据。`candidate_acceptance.json` 仍为同一角色、scope 和序列化，发布校验直接要求该文件。接受失败保持原 overall failure 诊断和 `no_candidate_decision`，此前成功的三个原生阶段及回执可继续按原规则复用。当前三阶段及二区 COMSOL 保存和失败恢复仍由实际旧总控接线。
+
+COMSOL 阶段源投影一次认证闭包并同时选择实际 dispatch 和峰谱组装源码。保持旧闭包已有读取路径和各原生关联身份。原 Repository 发现每次投影验证两次，复验保持一次调用、各 phase AST、真实来源及篡改拒绝。另一个 CAD 夹具现在核对由 SolidWorks owner 生成的运行绑定脚本留在 run inputs，launcher、共享 exporter 和 MATLAB 实现仍绑定实际源码闭包。
+
+6 个唯一软件方法通过（0.533、0.016、19.029、24.781、20.975、34.691 s），覆盖真实源读回、原粒子源一致、接受 JSON 原字节、失败留证、CAD 准备文件归属和已完成预览。主 Agent 将来源与阶段声明校验放在接受文件生成之前，原接受方法在独立环境补验 1 项通过（0.707 s），两个当前源码的方向检查及 Ruff 通过。campaign 的全 Store 变体仍随必要 Repository 对账。未启动商用工具。
+
 同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
 
 | CLOC 口径 | Files | Blank | Comment | Code |
@@ -374,7 +384,7 @@ RF 数值输入规则归既有 `contracts.transport_interface`，GEM 发布工�
 | 原生 trace 公开请求/技术角色 | `compute.native_trace.NativeTraceRequest`、原执行 owner、`results.trajectory_product` | 旧 workflow 类型导出、三个当前轨迹 writer 的 `backend` 字段 | 旧 v1 冷读原 `backend`；field bundle、solver、wire 分角色，有些尚需迁移 |
 | 跨组件末态变新源 | 原出生 `particle_release`、连续装配、合法完整粒子批和冻结历史观察读取 | 通用 `HandoffResult`/writer、旧 source 参数、独立 IP 注入、IP–MR 匹配 writer 及现行 `state_handoff` | 历史母群、时钟、导出只读；同一批重放及有真实身份的模型前驱继续支持 |
 | OA/TOF 复合 provider 与整机编译 | 当前独立 OA、TOF 实例及 Assembly，几何/理想科学/STEP 同一成员来源 | 旧 composite 注册、作者和关联编译分支，旧 `compile_frontend_geometry` | 封存 plan3/5 输入用于精确旧验证；活动分体 scalar-world 支持另有边界 |
-| OA 候选独立编译、探测、N100、CAD 包装 | 共享 OA 设计、输入、探测器统计与受保护 SIMION 动作；saved-MPH 由 SolidWorks 技术 owner | 两个原 standalone 计算脚本、N100 PS、旧 CAD Python/MATLAB 专用包装及重复 MATLAB 资源 | 原二区科学及原生编排还由 OA aggregate 和三段既有 stage 承担；SW SLDASM 与 Assembly STEP 分属真实合同 |
+| OA 候选独立编译、探测、N100、CAD 包装及接受 | 共享 OA 设计、冻结粒子准备、探测器统计、受保护 SIMION 动作及 `TransportAcceptanceRequest`；saved-MPH 由 SolidWorks 技术 owner | 两个原 standalone 计算脚本、`static_inputs`、`structural_acceptance`、N100 PS、旧 CAD Python/MATLAB 专用包装及重复 MATLAB 资源 | 原二区科学及原生编排还由 OA aggregate 和三段既有 stage 承担；SW SLDASM 与 Assembly STEP 分属真实合同 |
 | 外部几何、求解资源及 PA | `adapters/cadquery`、`adapters/solidworks`、`adapters/comsol`、`adapters/simion` 的真实操作和冻结来源 | 整个 `exporters` 根，多批已列明的旧 COMSOL、SIMION 技术模块与资源 | 剩余 `backends/simion` 和 COMSOL binding 中仍混有装配/调度/lineage，需继续拆分 |
 | 双锥气场及 paired 静电 | `GasFlowRequest` 与 `PairedStaticFieldRequest`，现行共享入口和同一 Store owner | 双锥 adapter CLI、旧配对 COMSOL 准备入口与配对直接 wrapper | 已完成样本、保存/失败 prepared 原生文件使用其独立精确冷读与恢复，不继承未验证资格 |
 | 工程粒子与分析表 | IP 规范粒子表、谱网格/混合谱/配对观察 Parquet，显式选中观察导出 | 默认粒子 CSV/整表 JSON 镜像中的已列明写手与当前消费 | 原生 Lua/COMSOL 输入和必要的可恢复 wire、轨迹采样、完整归档及独立图因真实用途保留 |

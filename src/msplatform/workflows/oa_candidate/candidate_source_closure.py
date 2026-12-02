@@ -464,6 +464,8 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     They only decide which already-supported operation consumes changed code.
     No process-owner/path transport file is a scientific field identity.
     """
+    import ast
+
     prefix = "projects/single_reflection_oa_tof_mass_analyzer/"
     sources = {item["source_id"]: item for item in closure["sources"]}
     if len(sources) != len(closure["sources"]):
@@ -519,17 +521,20 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
         "src/msplatform/compute/__init__.py", "src/msplatform/compute/api.py")
     previous_analysis = ("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
         "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py")
-    if any(name in sources for name in current_analysis[:2]):
+    identifier = "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py"
+    current_detector = any(name in sources for name in current_analysis[:2])
+    if current_detector:
         if set(current_analysis) - sources.keys():
             raise ValueError("COMSOL analysis phase lacks its complete current calculation sources")
         if previous_analysis[1] in sources:
             raise ValueError("COMSOL analysis phase declares both historical and current detector producers")
+    selected = (identifier, current_analysis[0]) if current_detector else (identifier,)
+    source_text = candidate_frozen_source_text(closure, selected)
+    if current_detector:
         analysis_names += current_analysis
         # Bind the actual format owner only when selected frozen code imports it.
         # Earlier complete closures retain their original CSV-producing source set.
-        import ast
-        helper = current_analysis[0]
-        helper_tree = ast.parse(candidate_frozen_source_text(closure, (helper,))[helper])
+        helper_tree = ast.parse(source_text[current_analysis[0]])
         spectrum_owner = "src/msplatform/results/peak_spectrum.py"
         if any(isinstance(node, ast.ImportFrom) and node.module == "msplatform.results.peak_spectrum"
                for node in ast.walk(helper_tree)):
@@ -549,9 +554,7 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     analysis_names += (component_prefix+"config/analysis_contract.json",)
     sync_names = (matlab_prefix+"verify_oatof_comsol_sync.m",
                   "src/msplatform/adapters/comsol/matlab/load_oatof_contract.m", "src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m")
-    import ast
-    identifier = "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py"
-    tree = ast.parse(candidate_frozen_source_text(closure, (identifier,))[identifier])
+    tree = ast.parse(source_text[identifier])
     return {"native": {"sources": records(native_names),
                         "implementation": project_comsol_native_implementation(closure),
                         "dispatch": _comsol_dispatch_from_tree(tree,"native"),

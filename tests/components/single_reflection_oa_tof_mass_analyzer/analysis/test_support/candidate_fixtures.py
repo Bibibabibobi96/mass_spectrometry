@@ -330,7 +330,6 @@ class CandidateFixtures:
                     "transport_diagnostics",
                 ),
                 "cad_candidate": ("report", "cad_report"),
-                "structural_acceptance": ("acceptance",),
             }[stage_id]
             evidence = {}
             for name in names:
@@ -338,9 +337,19 @@ class CandidateFixtures:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f"{stage_id}:{name}\n", encoding="utf-8")
                 evidence[name] = str(path)
-            if tamper_closure and stage_id in {
-                "structural_acceptance",
-            }:
+            if stage_id == "simion_candidate":
+                # Explicit synthetic transport records for the real shared
+                # final check; these fixtures are never native flight evidence.
+                Path(evidence["ion_n100"]).write_bytes(Path(plan["candidate_inputs"]["candidate_particle_table"]["path"]).read_bytes())
+                particles = Path(evidence["particle_csv"])
+                particles.write_text("Ion\n" + "\n".join(str(i) for i in range(1, 101)) + "\n", encoding="utf-8")
+                Path(evidence["transport_summary"]).write_text(json.dumps({
+                    "schema_version": 1, "role": "oa_tof_simion_n100_transport_summary",
+                    "status": "success", "expected_particle_count": 100, "trajectory_quality": 8,
+                    "emitted": 100, "crossed": 100, "hit": 100,
+                    "ion": {"sha256": sha256(Path(evidence["ion_n100"]))},
+                    "particle_csv": {"sha256": sha256(particles)}}), encoding="utf-8")
+            if tamper_closure and stage_id == "cad_candidate":
                 closure = plan["execution_source_closure"]
                 code_root = Path(closure["code_root"])
                 target = code_root / closure["sources"][0]["source_id"]

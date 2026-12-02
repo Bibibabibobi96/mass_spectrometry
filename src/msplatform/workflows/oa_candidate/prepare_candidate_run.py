@@ -605,11 +605,7 @@ def prepare_candidate_run(
                 "entrypoint": frozen_source_path(source_closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"),
                 "task_script": str(run_root / "inputs/cad_export_task.m"),
             },
-            {
-                "stage_id": "structural_acceptance",
-                "status": "ready" if frozen_template is not None else "blocked",
-                "output_dir": str(run_root / "results"),
-            },
+
         ],
         "promotion": {
             "included": False,

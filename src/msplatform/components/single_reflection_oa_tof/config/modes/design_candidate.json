@@ -13,8 +13,7 @@
     "required_stages": [
       "comsol_candidate",
       "simion_candidate",
-      "cad_candidate",
-      "structural_acceptance"
+      "cad_candidate"
     ],
     "performance_claim_allowed": false,
     "automatic_promotion": false
