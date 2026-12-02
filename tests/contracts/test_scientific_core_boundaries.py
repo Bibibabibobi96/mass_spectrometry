@@ -198,6 +198,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "corridor_field": {
                     "msplatform.backends.comsol.static_field_binding",
                 },
+                "ip_mr_scalar_basis": {
+                    "msplatform.backends.simion.ip_model",
+                    "msplatform.backends.simion.model",
+                },
                 "historical_detector_extraction": {
                     "msplatform.backends.simion.native_stage_completion",
                 },

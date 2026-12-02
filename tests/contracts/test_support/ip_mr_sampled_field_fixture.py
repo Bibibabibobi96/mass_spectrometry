@@ -15,7 +15,7 @@ from tests.contracts import test_carrier_rf_pulse_scalar_binding as sf, test_ip_
 from tests.contracts.test_support import carrier_rf_pulse_scalar_owner_fixture as owner_fixture
 from msplatform.assembly.factory import assemble
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
+from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSICS
 from msplatform.backends.simion.mr_compiler import compile_complete_mr_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build

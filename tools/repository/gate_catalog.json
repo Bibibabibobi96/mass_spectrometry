@@ -1829,7 +1829,7 @@
                 "reason": "installed_stage_api_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/ip_mr_scalar_basis.py",
+                "regex": "^src/msplatform/(?:adapters/comsol|assembly)/ip_mr_scalar_basis\\.py$",
                 "reason": "ip_mr_scalar_basis_consumer_changed"
               }
             ],
@@ -3520,10 +3520,6 @@
           "reason": "mr_design_provider_changed"
         },
         {
-          "exact": "src/msplatform/components/multi_reflection_tof/config/ion_processor_matching_request.json",
-          "reason": "accelerator_interface_inputs_changed"
-        },
-        {
           "prefix": "tests/particle_release/",
           "reason": "source_release_dependency_changed"
         },
@@ -4373,7 +4369,6 @@
           "test_fixed_mirror_stripe_operating_point": 0.000113,
           "test_ion_processor_assembly": 7.316668,
           "test_ion_processor_energy_comparison": 0.38626,
-          "test_ion_processor_handoff": 4.478902,
           "test_ip_prism_aperture_diagnostics": 4.304261,
           "test_ip_prism_collision_fixture": 0.000172,
           "test_ip_prism_distance_runner": 6.975362,
@@ -4546,7 +4541,6 @@
               "tests/components/multi_reflection_tof/analysis/test_measured_component_analysis.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_diagnostics.py",
               "tests/components/multi_reflection_tof/analysis/test_recorded_joint_trial.py",
-              "tests/components/multi_reflection_tof/analysis/test_ion_processor_handoff.py",
               "tests/assembly/multi_reflection_tof/analysis/test_ion_processor_assembly.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py"
             ],
@@ -4917,20 +4911,11 @@
               {
                 "exact": "src/msplatform/workflows/mr_design/execution_contract.py",
                 "reason": "mr_execution_contract_changed"
-              },
-              {
-                "exact": "src/msplatform/assembly/ip_mr_handoff.py",
-                "reason": "assembly_measured_handoff_changed"
-              },
-              {
-                "exact": "src/msplatform/contracts/schemas/ion_processor_matching_request.schema.json",
-                "reason": "mr_matching_request_contract_changed"
               }
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_distance_study.py",
               "tests/components/multi_reflection_tof/analysis/test_ip_prism_aperture_diagnostics.py",
-              "tests/components/multi_reflection_tof/analysis/test_ion_processor_handoff.py",
               "tests/components/multi_reflection_tof/analysis/test_ion_processor_energy_comparison.py",
               "tests/components/multi_reflection_tof/analysis/test_joint_flight_preparation.py",
               "tests/components/multi_reflection_tof/analysis/test_prepare_accelerator_interface.py",

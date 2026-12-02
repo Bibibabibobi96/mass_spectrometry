@@ -61,7 +61,7 @@ class ScalarWindowTests(unittest.TestCase):
         from tests.contracts import test_ip_mr_model as model_fixture
         from msplatform.assembly.factory import assemble
         from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-        from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
+        from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
         from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
         from msplatform.components.catalog import resolve_component
         from pathlib import Path

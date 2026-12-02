@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from msplatform.assembly.model import Assembly
-from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
+from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from .scalar_sample_binding import _read, _small_product, verify_scalar_sample, attach_refinement_windows
 from msplatform.io.manifest_records import record_path, validate_file_record, verify_record
 from msplatform.results.artifacts import OpenedArtifact

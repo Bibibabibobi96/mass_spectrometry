@@ -8,7 +8,7 @@ from importlib.resources import files
 from tests.contracts import test_ip_mr_model as fixtures
 from msplatform.assembly.model import Assembly
 from msplatform.adapters.comsol.assembly_geometry import project_assembly_geometry
-from msplatform.backends.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
+from msplatform.adapters.comsol.ip_mr_scalar_basis import project_ip_mr_scalar_basis
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.artifacts import CompiledPreparedModel
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, require_prepared_model
@@ -71,6 +71,31 @@ class IpMrScalarBasisTests(unittest.TestCase):
                     self.assertEqual(vector[key],row['polarity']*row['rf_amplitude_v'] if row['kind']=='rf' else 0.)
             else:self.assertIsNone(result['rf_reference'])
             self.assertEqual((assembly,model.document,projection,self.operator),before)
+
+    def test_neutral_basis_projection_retains_admissibility_without_native_dependencies(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from msplatform.assembly.ip_mr_scalar_basis import project_ip_mr_basis_vectors
+
+        assembly, model, projection = self.cases[-1]
+        plan = assembly.composition_plan
+        rows = require_prepared_model(model)['native_drive_rows']
+        groups = projection['electrode_groups']
+        before = copy.deepcopy((plan, rows, groups))
+        with patch.object(Path, 'read_text', side_effect=AssertionError('basis projection read a file')), \
+             patch('subprocess.Popen', side_effect=AssertionError('basis projection launched a process')):
+            actual = project_ip_mr_basis_vectors(plan, rows, groups)
+            self.assertEqual(len(actual['ip_unit_volt']), 15)
+            self.assertIsNotNone(actual['rf_reference'])
+            for change in ('coverage', 'schedule', 'rf_signature', 'mr_kind'):
+                invalid = copy.deepcopy(rows)
+                if change == 'coverage': invalid.pop()
+                elif change == 'schedule': next(r for r in invalid if r['kind'] == 'ip_schedule')['schedule_index'] = 0
+                elif change == 'rf_signature': next(r for r in invalid if r['kind'] == 'rf')['phase_rad'] += .1
+                else: next(r for r in invalid if r['kind'] == 'static')['kind'] = 'rf'
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    project_ip_mr_basis_vectors(plan, invalid, groups)
+        self.assertEqual((plan, rows, groups), before)
 
     def test_mismatched_geometry_source_clock_and_operator_refuse(self):
         assembly,model,projection=self.cases[-1]

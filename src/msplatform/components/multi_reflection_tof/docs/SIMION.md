@@ -37,7 +37,7 @@ MR拥有分析器设计、匹配目标、场消费合同和P/S控制；跨项目
 
 [accelerator_interfaces.json](../config/accelerator_interfaces.json)只声明MR支持的provider选择与依赖，
 [IP 电压依赖](../config/ion_processor_dependency.json)只绑定电压时序与共有波形资源；
-[匹配请求示例](../config/ion_processor_matching_request.json)供显式作者输入，不从MR锚点反推位姿。
+当前请求明确声明装配位姿与匹配目标；旧匹配作者模板只属于历史交接记录。
 几何与实测六维状态使用同一直接位姿，源变换只应用一次：位置旋转平移，速度只旋转，能量与绝对时间保持。
 能量差应报告；需调压时由提供者重新求场／实测，不能在导入CSV中补加能量。
 `preserve_measured_workpoint`保留来源抬升电压，`provider_voltage_and_geometry`派生候选；
