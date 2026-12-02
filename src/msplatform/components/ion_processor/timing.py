@@ -5,6 +5,12 @@ import math
 from typing import Any
 
 
+def require_zero_schedule_epoch(epoch_us: Any, *, authority: str = 'IP schedule') -> None:
+    """Require the zero instrument epoch supported by the joint IP schedule."""
+    if type(epoch_us) not in (int, float) or epoch_us != 0:
+        raise ValueError(f'{authority} requires the existing zero instrument epoch')
+
+
 def derive_native_timing(baseline: dict[str, Any]) -> dict[str, Any]:
     """Compile author-selected LP switch alignment on the instrument clock.
 

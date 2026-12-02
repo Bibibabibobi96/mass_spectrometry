@@ -169,13 +169,19 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.adapters.simion.collision_hs1",
                 "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:
             return None
+        if source_module in {"msplatform.workflows.simion_field_reference", "msplatform.workflows.dual_cone_stages"} and target in {
+                "msplatform.adapters.simion.model_execution", "msplatform.adapters.simion.model_execution._clock_reference"}:
+            return None
         simion_stage_dependencies = {
             "field_worker": {"field_audit", "field_identity", "native_plans"},
             "geometry_execution": {"compiler", "generic_geometry", "native_plans"},
+            "model_execution": {"generic_geometry", "model", "native_plans", "native_source_guard"},
             "runtime_materialization": set(),
         }
         if source_module.startswith("msplatform.adapters.simion."):
             stage = source_module.rsplit(".", 1)[-1]
+            if stage == "model_execution" and parts[1] == "results":
+                return None
             if stage in simion_stage_dependencies and (
                     parts[1] == "execution" or parts[1:3] == ["backends", "simion"]
                     and len(parts) > 3 and parts[3] in simion_stage_dependencies[stage]):

@@ -7,7 +7,7 @@ from typing import Any, Callable, Mapping
 from msplatform.results.artifacts import OpenedArtifact
 from msplatform.execution.run_session import RunSession
 from .field_closure import load_field_model
-from .model_execution import _execute_model_preparation, _require_materializer
+from msplatform.adapters.simion.model_execution import _execute_model_preparation, _require_materializer
 
 
 def prepare_view(session: RunSession, *, model_reference: Mapping | OpenedArtifact,

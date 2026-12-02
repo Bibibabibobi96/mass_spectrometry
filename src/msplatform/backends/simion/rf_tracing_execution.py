@@ -7,7 +7,7 @@ from msplatform.contracts.gas import BoxDomain
 from msplatform.contracts.rigid_transform import RigidTransform
 from .artifacts import NativeStagePlan, CompiledPreparedModel
 from .model import model_geometry, resolve_ip_schedule_authorities
-from .model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path,native_resource_path
 from .source import lua_value,render_restart_fly2

@@ -353,7 +353,7 @@ class TracingUnitOwnerTests(unittest.TestCase):
             with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',
                     return_value='inert_fixture_not_simion') as version_lookup,patch.dict(os.environ,private),patch(
                     'msplatform.execution.capacity_policy.load_capacity_policy',return_value=policy),patch(
-                    'msplatform.backends.simion.model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
+                    'msplatform.adapters.simion.model_execution._protected_source'),patch.object(RunSession,'run_process',new=single),patch.object(
                     RunSession,'run_process_group',new=group),patch('msplatform.backends.simion.tracing_execution.plan_tracing_execution',wraps=plan_tracing_execution),patch(
                     'msplatform.execution.simion_dispatch.plan_simion_dispatch',side_effect=dispatch),patch(
                     'msplatform.execution.processes.resource_path',side_effect=lambda name:copied/name if name=='batch_process_owner.ps1' else real_resource(name)):

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from msplatform.backends.simion.model_execution import _protect_model_geometry, _protected_source
+from msplatform.adapters.simion.model_execution import _protect_model_geometry, _protected_source
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.owner import standalone_native_store
 from msplatform.io.manifest_records import file_record

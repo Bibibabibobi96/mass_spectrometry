@@ -2780,7 +2780,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         paths = [
             'src/msplatform/backends/simion/assembly_geometry.py',
             'src/msplatform/backends/simion/generic_scalar_binding.py',
-            'src/msplatform/backends/simion/model_execution.py',
+            'src/msplatform/adapters/simion/model_execution.py',
             'src/msplatform/backends/simion/native_plans.py',
             'src/msplatform/adapters/simion/resources/build_model_iob.lua',
             'src/msplatform/adapters/simion/resources/native_drive.lua',

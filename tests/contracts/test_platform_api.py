@@ -584,7 +584,7 @@ class PlatformApiTests(unittest.TestCase):
         from dataclasses import asdict
         from types import SimpleNamespace
         from msplatform.backends.simion.model import require_prepared_model
-        from msplatform.backends.simion.model_execution import execute_model
+        from msplatform.adapters.simion.model_execution import execute_model
         case, _, _, compiled = split_example()
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory); path=root/'compiled.json'; path.write_text(json.dumps(asdict(compiled)),encoding='utf8')

@@ -20,7 +20,7 @@ from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from .field_closure import FieldModelSource, data_record
 from .artifacts import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
-from .model_execution import _clock_reference, _protected_source, _require_materializer
+from msplatform.adapters.simion.model_execution import _clock_reference, _protected_source, _require_materializer
 from msplatform.adapters.simion.native_io import apply_native_io_mode
 from msplatform.adapters.simion.resources import native_resource_path
 from .source import lua_value

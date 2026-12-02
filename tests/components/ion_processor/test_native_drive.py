@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from msplatform.workflows.ion_processor.preparation import lua_literal
-from msplatform.components.ion_processor.timing import derive_native_timing
+from msplatform.components.ion_processor.timing import derive_native_timing, require_zero_schedule_epoch
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
@@ -19,6 +19,20 @@ REPO = PROJECT.parents[3]
 
 class NativeDriveTests(unittest.TestCase):
     """Check RF quarter-cycle, DC switches, lift and extraction electrode roles."""
+
+    def test_joint_schedule_zero_epoch_policy_preserves_standalone_timing(self) -> None:
+        for epoch in (0, 0.0, -0.0):
+            with self.subTest(epoch=epoch):
+                require_zero_schedule_epoch(epoch)
+        for epoch in (True, False, '0', None, 1, -1, float('nan'), float('inf')):
+            with self.subTest(epoch=epoch), self.assertRaisesRegex(ValueError, 'IP schedule requires the existing zero instrument epoch'):
+                require_zero_schedule_epoch(epoch)
+        with self.assertRaisesRegex(ValueError, 'custom schedule requires the existing zero instrument epoch'):
+            require_zero_schedule_epoch(1, authority='custom schedule')
+        baseline = json.loads((PROJECT / 'config/baseline.json').read_text(encoding='utf-8'))
+        baseline['clock']['epoch_us'] = 7.25
+        baseline['electric']['rf_quench_alignment'] = 'requested_time'
+        self.assertEqual(derive_native_timing(baseline)['primary_quench_us'], baseline['schedule']['extraction_start_us'])
 
     def test_frozen_voltage_schedule_with_independent_expected_values(self) -> None:
         lua = os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1") or str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe")

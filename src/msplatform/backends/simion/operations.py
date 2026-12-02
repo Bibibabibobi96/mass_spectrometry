@@ -207,7 +207,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     from uuid import uuid4
     from msplatform.backends.simion.compiler import CompiledSimionGeometry
     from msplatform.backends.simion.model import project_resolved_drive, compile_prepared_model
-    from msplatform.backends.simion.model_execution import execute_model
+    from msplatform.adapters.simion.model_execution import execute_model
     from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.adapters.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
@@ -271,9 +271,12 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     epoch_record = file_record((data_root / contract["authority"]["path"]).resolve(), "required_evidence")
     clock_reference = dict(contract=contract_record, authority=epoch_record, data_root=str(data_root))
     if joint_ip or joint_ip_mr or (static_world and ("ip_schedule" in drive or "ip_schedules" in drive)):
+        from msplatform.components.ion_processor.timing import require_zero_schedule_epoch
         epoch = json.loads((data_root / contract["authority"]["path"]).read_text(encoding="utf-8-sig"))
-        if type(epoch.get("instrument_time_us")) not in (int, float) or epoch["instrument_time_us"] != 0:
-            raise ContractError("IP schedule requires the existing zero instrument epoch")
+        try:
+            require_zero_schedule_epoch(epoch.get("instrument_time_us"))
+        except ValueError as exc:
+            raise ContractError(str(exc)) from exc
     geometry_plan = (compiled.frontend_geometry['source_snapshot']['composition_plan'] if static_world else compiled.frontend_geometry['composition_plan'])
     selected = geometry_plan['scope']['instance_ids']
     components = {name: compiled.components_resolved[name] for name in selected}

@@ -139,7 +139,7 @@ def _target_plan(*, target, request=None, available=None):
                         != device_placement(geometry["resolved"], geometry["numerics"],
                                             model.get("placement")).to_contract()):
                     raise ValueError("explicit geometry and model requests have conflicting world placement or frame")
-                from msplatform.backends.simion.model_execution import _clock_reference
+                from msplatform.adapters.simion.model_execution import _clock_reference
                 _clock_reference(dict(drive=dict(clock=model["clock"])), arguments["clock_authority_reference"])
                 authorities.extend(arguments["clock_authority_reference"][key] for key in ("contract", "authority"))
             if model is None:

@@ -173,7 +173,8 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 prepare_reused_ip_mr_collisions(selected['model_reference'],scalar_field_basis=selection,
                     priority_evidence=bad_evidence,reuse_reference=derived_fields.reference,
                     output_directory=Path(tmp)/'bad-priority-preflight')
-            from msplatform.backends.simion import model_execution, operations
+            from msplatform.backends.simion import operations
+            from msplatform.adapters.simion import model_execution
             solve_stage=copy.deepcopy(stage['stages']['trace'])
             solve_stage['limits']['reserved_run_payload_bytes']=solve_stage['limits']['transient_run_directory_bytes']
             stage['stages']['solve_fields']=solve_stage

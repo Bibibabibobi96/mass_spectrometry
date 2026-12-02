@@ -161,6 +161,10 @@ HS1 Lua 适配、RF 完成判定、运行包物化、GEM 几何执行和场 work
 
 22 个定向解析/平台方法通过（7.845 s）。`StoreFieldWorkerTests.test_miss_hit_missing_member_rebuilds_and_releases` 实际运行 `-I -B -X utf8 -m msplatform.adapters.simion.field_worker`，在独立数据库上覆盖六种缓存/缺件/原字节失效情形，共 12 个惰性原生动作，方法通过（141.545 s）。对应命令与过程事实见仓库外 `simion-stage-adapters-worker-context.json`。初次暂存隔离边界暴露真实 IP HS1 导入，约束到唯一调用后隔离边界 16 项通过（15.383 s）。四条当前 worker 路由与安装探针编译通过；探针约束新模块为发行路径且旧路径缺席，普通双发行及真实 SIMION 未执行。
 
+SIMION 未求解模型的原生文件物化由 `adapters.simion.model_execution` 执行。唯一 IP 联合时序零仪器纪元规则由 `components.ion_processor.timing.require_zero_schedule_epoch` 判定，原独立 IP 任意纪元数学保持。原 backend 模块删除，四个主执行/保护函数 AST 等价，准备函数仅改委托导入名。公共 model owner、真实场/追踪、第三阶段分体物化和原 Store 仍共用原运输/源保护与记录版本。
+
+模型执行、真实 Store 保护及 plain Lua 共 13 项通过（24.864 s）；四种独立解释器导入顺序通过（4.120 s）。主 Agent 的两组当前接线、门禁选测及探针导入 4 项通过（5.906 s），隔离暂存树边界 16 项通过（13.965 s）。对应证据见外部 `simion-model-transport-*.json` 和 `simion-model-transport-focused.log`。商业 native 与最终发行仍待验。
+
 ### D2 / D4 公共探测器归档角色
 
 原生 COMSOL 轨迹的公开探测器归档由当前追踪 writer 生成 schema 2，仅以 `particle_tracer` 表示技术角色。`results.public_detector_contract` 先认证发布的文件清单，再按精确版本读取；旧 schema 1 的 `backend` 只从封存证据读取，两个版本的混用和未知版本拒绝。plan、原生事实以及历史清单均保留原字节。

@@ -726,7 +726,7 @@ def prepare_model(
     geometry = json.loads(source.data_path("compiled_geometry").read_text(encoding="utf-8-sig"))
     placement = source.metadata.get("placement") if placement is None else placement
     plan = plan_model_stage(geometry, electric_field=electric_field, clock=clock, physics=physics, placement=placement)
-    from msplatform.backends.simion.model_execution import _clock_reference
+    from msplatform.adapters.simion.model_execution import _clock_reference
 
     _clock_reference(dict(drive=dict(clock=plan["projection"]["clock"])), clock_authority_reference)
     result = _run(

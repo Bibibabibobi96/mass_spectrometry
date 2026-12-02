@@ -20,10 +20,11 @@ from msplatform.execution.inputs import freeze_file
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
+from msplatform.components.ion_processor.timing import require_zero_schedule_epoch
 
-from .model import require_prepared_model
+from msplatform.backends.simion.model import require_prepared_model
 from msplatform.adapters.simion.native_io import apply_native_io_mode
-from .native_plans import plan_model_preparation
+from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path
 
 
@@ -50,8 +51,7 @@ def _clock_reference(document: dict, reference: Mapping[str, Any]) -> Path:
         raise ValueError('model epoch record differs from the actual contract authority path')
     if 'geometry' in document and document['geometry']['frontend_geometry'].get('role') in {'simion_rf_ip_geometry', 'simion_ip_mr_complete_geometry'}:
         value = json.loads(authority.read_text(encoding='utf-8-sig')).get('instrument_time_us')
-        if type(value) not in (int, float) or value != 0:
-            raise ValueError('RF–IP model requires the existing zero instrument epoch')
+        require_zero_schedule_epoch(value, authority='RF–IP model')
     expected = document['drive']['clock']
     require_same_clock(ClockIdentity(expected['clock_epoch_id'], expected['authority_sha256']),
         ClockIdentity(receipt['clock_epoch_id'], receipt['authority_sha256']))
@@ -244,8 +244,8 @@ def _execute_model_preparation(session: RunSession, *, model, assets: Mapping[st
     frozen = session.input_dir / 'native_sources'
     provider_paths={}
     if document['geometry']['frontend_geometry'].get('role')=='simion_neutral_multi_domain_collision_geometry':
-        from .generic_geometry import multi_domain_source_paths
-        from .model import model_geometry
+        from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
+        from msplatform.backends.simion.model import model_geometry
         provider_paths=multi_domain_source_paths(model_geometry(model))
         if not isinstance(provider_source_records,Mapping) or set(provider_source_records)!=set(provider_paths):raise ValueError('multi-domain model source closure differs')
         for name,path in provider_paths.items():

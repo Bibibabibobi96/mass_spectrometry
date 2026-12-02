@@ -15,7 +15,7 @@ from .dual_cone_transport_execution import (
     _native_operation,
     _write_spec,
 )
-from .model_execution import _protected_source, _clock_reference
+from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 
 
@@ -307,7 +307,7 @@ def execute_geometry(session, *, plan, limits, allow_asynchronous_io):
 
 
 def execute_model(session, *, source, model, clock_reference, limits, allow_asynchronous_io):
-    from .model_execution import MODEL_RESOURCES
+    from msplatform.adapters.simion.model_execution import MODEL_RESOURCES
 
     sources = _sources(session, MODEL_RESOURCES)
     records = _copy_raw(session, source, limits=limits)

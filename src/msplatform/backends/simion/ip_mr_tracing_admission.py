@@ -155,7 +155,7 @@ def admit_ip_mr_tracing_fields(reference: Mapping[str, Any] | OpenedArtifact) ->
 
 def protect_ip_mr_tracing_fields(session: Any, admission: Mapping[str, Any]) -> None:
     """Protect every published owner and register the exact borrowed field bytes."""
-    from .model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _protected_source
     source = admission['source']
     owned = [str(source.data_locations[key]) for key in source.data_records]
     from msplatform.execution.owner import current_managed_native_store

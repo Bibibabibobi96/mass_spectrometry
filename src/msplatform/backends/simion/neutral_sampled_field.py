@@ -110,7 +110,7 @@ def protect_neutral_records(session, products, records):
     from msplatform.execution.owner import current_managed_native_store
     from msplatform.backends.simion.native_source_guard import guard_simion_native_source
     from msplatform.io.file_identity import guarded_file_identity
-    from .model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _protected_source
 
     scope = current_managed_native_store()
     if scope is None:

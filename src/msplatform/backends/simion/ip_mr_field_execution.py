@@ -145,7 +145,7 @@ def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_fie
 
 
 def _protect_input_sources(session: Any, plan: Mapping[str, Any]) -> None:
-    from .model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _protected_source
 
     references = [plan['prepared_source']['manifest']]
     references.extend(row['manifest_record'] for row in plan['source_references'])
@@ -450,7 +450,7 @@ def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, prio
 
 def execute_reused_ip_mr_collisions(session, *, model_reference, scalar_field_basis, priority_evidence, reuse_reference):
     """Publish an independently admitted basis using protected original collisions."""
-    from .model_execution import _protected_source
+    from msplatform.adapters.simion.model_execution import _protected_source
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record
     plan=prepare_reused_ip_mr_collisions(model_reference,scalar_field_basis=scalar_field_basis,

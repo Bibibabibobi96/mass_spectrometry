@@ -10,7 +10,7 @@ from msplatform.results.artifacts import OpenedArtifact, open_artifact
 from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model
-from .model_execution import _clock_reference
+from msplatform.adapters.simion.model_execution import _clock_reference
 
 
 @dataclass(frozen=True)

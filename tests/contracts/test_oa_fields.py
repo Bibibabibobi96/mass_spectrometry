@@ -10,7 +10,8 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import (
     model_plan, _InertModelSession, _inert_small_materialization, _clock_authority_reference,
 )
-from msplatform.backends.simion import field_closure, field_execution, model_execution, rf_field_execution as family
+from msplatform.backends.simion import field_closure, field_execution, rf_field_execution as family
+from msplatform.adapters.simion import model_execution
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_rf_fields import InertFieldSession, execute, store_scope, publish_terminal_state

@@ -1899,6 +1899,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/simion/model_execution.py", "reason": "simion_model_worker_changed"}],
+            "modules": [
+              "tests/contracts/test_simion_model_execution.py",
+              "tests/execution/test_model_store_protection.py",
+              "tests/contracts/test_platform_api.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
             "modules": [
               "tests/contracts/test_geometry_execution.py",
@@ -2400,7 +2410,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:assembly_geometry|ip_geometry|model|model_execution|native_plans|generic_scalar_binding|operations|rf_tracing_execution|rf_tracing_program|tracing_execution|tracing_units|collision_hs1)\\.py$",
+                "regex": "^src/msplatform/(?:backends/simion/(?:assembly_geometry|ip_geometry|model|native_plans|generic_scalar_binding|operations|rf_tracing_execution|rf_tracing_program|tracing_execution|tracing_units)|adapters/simion/(?:model_execution|collision_hs1))\\.py$",
                 "reason": "neutral_ip_geometry_schedule_consumer_changed"
               },
               {

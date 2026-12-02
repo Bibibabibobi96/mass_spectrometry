@@ -217,7 +217,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         from pathlib import Path
         import json
         from msplatform.backends import simion
-        from msplatform.backends.simion.model_execution import _protected_source
+        from msplatform.adapters.simion.model_execution import _protected_source
         from msplatform.io.manifest_records import file_record
         binding = self.resolve()
         def ref(name):
@@ -394,7 +394,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                     (root / "simion/world/world.fly2").write_bytes(b"inert")
         with patch("msplatform.backends.simion.split_scalar_workbench._admit_world", return_value=(source,self.model,binding,carriers)),\
              patch("msplatform.results.artifacts.open_artifact", return_value=source),\
-             patch("msplatform.backends.simion.model_execution._protected_source"):
+             patch("msplatform.adapters.simion.model_execution._protected_source"):
             result = execute_split_scalar_world(InertSession(), fields_reference=reference, scalar_field_basis={}, limits={})
         product = result["manifest_extra_fields"]["products"]["fields"]
         self.assertEqual(product["metadata"]["collision_source_reference"], reference)

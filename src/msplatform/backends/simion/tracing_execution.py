@@ -1017,7 +1017,7 @@ def execute_tracing(session, *, fields_reference, particles, propagation, observ
     from .artifacts import CompiledPreparedModel
     from .field_closure import require_downstream_reuse
     from .field_identity import working_point_member_id
-    from .model_execution import _protected_source,_clock_reference
+    from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference
 
     if 'immutable_input_records' not in inspect.signature(session.run_process).parameters:
         raise ValueError('tracing requires the installed immutable-input observed-process boundary')
@@ -1166,7 +1166,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.resources import resource_path
-    from .model_execution import _protected_source,_clock_reference
+    from msplatform.adapters.simion.model_execution import _protected_source, _clock_reference
     from msplatform.adapters.simion.resources import native_resource_path
     records = {}
 
@@ -1252,7 +1252,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         borrowed = [*borrowed, selector_original, selector_copy]
     if plan.get('discovery_resolution') is not None:
         from msplatform.results.artifacts import open_artifact
-        from .model_execution import _protected_source
         pilot = open_artifact(plan['observations']['pulse_discovery']['pilot'], expected_kind='trajectory_result')
         _protected_source(session, pilot.reference['manifest'], required_paths=[
             str(pilot.data_path(key)) for key in ('collection', 'observations', 'compiled_model', 'source_provenance')])
@@ -1269,7 +1268,6 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
         from .ip_mr_tracing_admission import protect_ip_mr_tracing_fields
         protect_ip_mr_tracing_fields(session,ip_mr_admission)
     if scalar_field_basis is not None:
-        from .model_execution import _protected_source
         from msplatform.io.manifest_records import verify_record
         admitted = _resolve_scalar_basis(source, model, plan, scalar_field_basis)
         if admitted != expected_scalar_basis:

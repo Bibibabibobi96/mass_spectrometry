@@ -172,7 +172,7 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
     """Validate the actual IP source, operating point, clock and schedule."""
     from msplatform.contracts.clock import require_same_clock
     from msplatform.components.ion_processor.native_geometry import select_physical_design
-    from msplatform.components.ion_processor.timing import derive_native_timing
+    from msplatform.components.ion_processor.timing import derive_native_timing, require_zero_schedule_epoch
 
     neutral = compiled.frontend_geometry.get('role') in {'simion_neutral_world_collision_geometry', 'simion_neutral_multi_domain_collision_geometry'}
     snapshot = compiled.frontend_geometry['source_snapshot'] if neutral else None
@@ -182,8 +182,7 @@ def _validated_ip_schedule(schedule, clock, compiled, components, selected, ip):
     require_same_clock(ClockIdentity(**dict(schedule['clock'])), ClockIdentity(
         clock['clock_epoch_id'], clock['authority_sha256']))
     baseline, point = schedule['baseline'], schedule['native_operating_point']
-    if type(baseline['clock']['epoch_us']) not in (int, float) or baseline['clock']['epoch_us'] != 0:
-        raise ValueError('IP schedule requires the existing zero instrument epoch')
+    require_zero_schedule_epoch(baseline['clock']['epoch_us'])
     choice = baseline.get('physical_design_selection')
     if not isinstance(choice, dict) or set(choice) != {'native_grid_mm', 'native_aux_segments'}:
         raise ValueError('IP schedule requires its explicit selected geometry authority')

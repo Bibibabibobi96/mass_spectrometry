@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_prepared_model import model_inputs, oa_model_inputs, LUA
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
-from msplatform.backends.simion.model_execution import execute_model, _protected_source, _clock_reference
+from msplatform.adapters.simion.model_execution import execute_model, _protected_source, _clock_reference
 from msplatform.backends.simion.native_plans import plan_model_preparation
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value
@@ -187,7 +187,7 @@ def _managed_store(store):
 
 class ModelExecutionTests(unittest.TestCase):
     def test_shared_preparation_accepts_only_exact_original_or_view_operation_graph(self):
-        from msplatform.backends.simion.model_execution import _execute_model_preparation
+        from msplatform.adapters.simion.model_execution import _execute_model_preparation
         for graph in ((), ('materialize_geometry',),
                 ('materialize_geometry','build_model','verify_model','unrelated'),
                 ('materialize_geometry','build_model','verify_model','view_model','extra')):

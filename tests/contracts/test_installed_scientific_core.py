@@ -265,13 +265,14 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.collision_hs1': ('adapt_hs1_for_repeat_fly',),
         'msplatform.adapters.simion.field_worker': ('main',),
         'msplatform.adapters.simion.geometry_execution': ('execute_geometry',),
+        'msplatform.adapters.simion.model_execution': ('execute_model',),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
         'msplatform.adapters.simion.runtime_materialization': ('stage_verified_simion_runtime',),
     }.items():
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
-    for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution',
+    for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution', 'model_execution',
                                  'rf_batch_completion', 'runtime_materialization'):
         assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
     from contextlib import ExitStack

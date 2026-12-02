@@ -249,7 +249,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     manifest_path.write_bytes(manifest_bytes + b' ')
                 return freeze_file(source_path, destination, **kwargs)
             try:
-                with patch('msplatform.backends.simion.model_execution._protected_source'),\
+                with patch('msplatform.adapters.simion.model_execution._protected_source'),\
                      patch('msplatform.execution.inputs.freeze_file', side_effect=mutate_at_copy),\
                      self.assertRaisesRegex(ValueError, 'frozen birth authority manifest differs'):
                     execute_tracing(changing, fields_reference=artifact, particles=packet, propagation=self.policy,
@@ -268,7 +268,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                                  (producer/'run_manifest.json').read_bytes())
                 self.assertEqual(session.calls, [])
                 raise RuntimeError('recovery boundary reached')
-            with patch('msplatform.backends.simion.model_execution._protected_source'),\
+            with patch('msplatform.adapters.simion.model_execution._protected_source'),\
                  patch('msplatform.backends.simion.tracing_units.prepare_tracing_recovery', side_effect=stop_at_recovery),\
                  self.assertRaisesRegex(RuntimeError, 'recovery boundary reached'):
                 execute_tracing(session, fields_reference=artifact, particles=packet, propagation=self.policy,
@@ -276,7 +276,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     recovery_reference={'path': 'explicit-fixture'}, birth_source_authority=authority)
             self.assertEqual(session.calls, [])
             successful = Session(root/'successful')
-            with patch('msplatform.backends.simion.model_execution._protected_source'):
+            with patch('msplatform.adapters.simion.model_execution._protected_source'):
                 result = execute_tracing(successful, fields_reference=artifact, particles=packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, limits={},
                     birth_source_authority=authority)
@@ -286,7 +286,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertEqual([row['id'] for row in successful.calls], list(successful.expected_operation_ids))
             source.write_bytes(b'changed before freeze')
             rejected = Session(root/'rejected')
-            with patch('msplatform.backends.simion.model_execution._protected_source'), self.assertRaises(AssertionError):
+            with patch('msplatform.adapters.simion.model_execution._protected_source'), self.assertRaises(AssertionError):
                 execute_tracing(rejected, fields_reference=artifact, particles=packet, propagation=self.policy,
                     observations=self.observations, numerics=self.numerics, limits={},
                     birth_source_authority=authority)
@@ -542,7 +542,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                             return super().run_process(operation_id,immutable_input_records=immutable_input_records,**kwargs)
                     session=AliasSession(alias,fault)
                     try:
-                        with patch('msplatform.backends.simion.model_execution._protected_source'):
+                        with patch('msplatform.adapters.simion.model_execution._protected_source'):
                             arguments=dict(fields_reference=artifact,particles=self.packet,propagation=self.policy,
                                 observations=self.observations,numerics=self.numerics,limits={},allow_asynchronous_io=False)
                             if fault:
@@ -581,7 +581,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             artifact,Session,producer=tracing_action_fixture(self,root)
             metadata,records=artifact.metadata,artifact.data_records
             session=Session()
-            with patch('msplatform.backends.simion.model_execution._protected_source') as protection:
+            with patch('msplatform.adapters.simion.model_execution._protected_source') as protection:
                 result=execute_tracing(session,fields_reference=artifact,particles=self.packet,propagation=self.policy,
                     observations=self.observations,numerics=self.numerics,limits={})
             self.assertEqual(protection.call_count,1)
@@ -601,7 +601,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     fake.write_bytes(bytes([original_seed[0] ^ 1]) + original_seed[1:])
                 failed = Session(root/('bad_'+fault))
                 with patch('msplatform.adapters.simion.resources.structural_seed_path', return_value=fake),\
-                        patch('msplatform.backends.simion.model_execution._protected_source'),\
+                        patch('msplatform.adapters.simion.model_execution._protected_source'),\
                         self.subTest(fault=fault), self.assertRaises((AssertionError, FileNotFoundError, ValueError)):
                     execute_tracing(failed, fields_reference=artifact, particles=self.packet, propagation=self.policy,
                         observations=self.observations, numerics=self.numerics, limits={})
@@ -625,7 +625,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             self.assertTrue(all(row['kwargs']['role']=='SIMION' for row in session.calls))
             empty={'role':'retired_state_handoff','rows':[]}
             zero=Session(root/'zero');zero.expected_operation_ids=();zero.operation_dependencies={}
-            with patch('msplatform.backends.simion.model_execution._protected_source'),\
+            with patch('msplatform.adapters.simion.model_execution._protected_source'),\
                  self.assertRaisesRegex(ValueError,'continuous assembly'):
                 execute_tracing(zero,fields_reference=artifact,particles=empty,
                     propagation=dict(self.policy,scope='state_relaunch'),observations=self.observations,
@@ -637,7 +637,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'field_bundle'):require_downstream_reuse(wrong,metadata['downstream_identity'])
             for fault,message,count in [('verify_marker','completion marker',2),('completion','completion',3)]:
                 failed=Session(root/fault,fault)
-                with patch('msplatform.backends.simion.model_execution._protected_source'),self.subTest(fault=fault),self.assertRaisesRegex(ValueError,message):
+                with patch('msplatform.adapters.simion.model_execution._protected_source'),self.subTest(fault=fault),self.assertRaisesRegex(ValueError,message):
                     execute_tracing(failed,fields_reference=artifact,particles=self.packet,propagation=self.policy,
                         observations=self.observations,numerics=self.numerics,limits={})
                 self.assertEqual(len(failed.calls),count)
