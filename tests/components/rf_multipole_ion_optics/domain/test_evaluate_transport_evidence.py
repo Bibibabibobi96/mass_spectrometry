@@ -1,12 +1,82 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
-from msplatform.workflows.rf_transport_evidence import evaluate
+from msplatform.analysis.rf_transport_evidence import evaluate
+from msplatform.applications import rf_transport_evidence as application
 
 
 class TransportEvidenceTest(unittest.TestCase):
+    @staticmethod
+    def cli_fixture(root):
+        metrics = dict(primary_case_id='rf_on', control_case_id='zero_rf_control', cases={
+            'rf_on': dict(transmission_fraction=0.9),
+            'zero_rf_control': dict(transmission_fraction=0.2)})
+        evidence = dict(schema_version=1, role='multipole_transport_evidence_contract',
+            project_id='fixture', design_profile_id='baseline', evaluation='rf_vs_zero_rf',
+            thresholds=dict(minimum_primary_transmission=0.8, minimum_transmission_improvement=0.5))
+        paths = root/'metrics.json', root/'evidence.json'
+        for path, value in zip(paths, (metrics, evidence)):
+            path.write_text(json.dumps(value), encoding='utf-8')
+        arguments = ['--metrics', str(paths[0]), '--evidence', str(paths[1]),
+            '--project-id', 'fixture', '--design-profile-id', 'baseline']
+        return metrics, evidence, paths, arguments
+
+    def test_actual_cli_success_and_scientific_failure_preserve_decision(self):
+        self.assertIs(application.evaluate, evaluate)
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.rf_transport_evidence'))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            metrics, evidence, paths, arguments = self.cli_fixture(root)
+            for expected_exit, threshold in ((0, 0.8), (1, 0.95)):
+                evidence['thresholds']['minimum_primary_transmission'] = threshold
+                paths[1].write_text(json.dumps(evidence), encoding='utf-8')
+                before = {p: p.read_bytes() for p in paths}
+                output = root/'decision.json'
+                result = subprocess.run([sys.executable, '-I', '-B', '-m',
+                    'msplatform.applications.rf_transport_evidence', *arguments, '--output', str(output)],
+                    cwd=root, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, expected_exit, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                self.assertEqual(result.stderr, b'')
+                decision = evaluate(metrics, evidence, project_id='fixture', design_profile_id='baseline')
+                expected = root/'expected.json'
+                expected.write_text(json.dumps(decision, indent=2)+'\n', encoding='utf-8')
+                self.assertEqual(output.read_bytes(), expected.read_bytes())
+                self.assertEqual({p: p.read_bytes() for p in paths}, before)
+
+    def test_decision_refuses_exact_resolved_and_hardlink_input_aliases(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            _, _, paths, arguments = self.cli_fixture(root)
+            (root/'nested').mkdir()
+            before = {p: p.read_bytes() for p in paths}
+            for source in paths:
+                link = root/('link-'+source.name)
+                os.link(source, link)
+                for output in (source, root/'nested'/'..'/source.name, link):
+                    with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'aliases a declared input'):
+                        application.main([*arguments, '--output', str(output)])
+                self.assertEqual(link.read_bytes(), before[source])
+            self.assertEqual({p: p.read_bytes() for p in paths}, before)
+
+    def test_invalid_identity_is_not_replaced_by_output_alias_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            _, _, paths, arguments = self.cli_fixture(Path(temporary))
+            before = {p: p.read_bytes() for p in paths}
+            arguments[arguments.index('baseline')] = 'wrong-profile'
+            with self.assertRaisesRegex(ValueError, 'identity differs'):
+                application.main([*arguments, '--output', str(paths[0])])
+            self.assertEqual({p: p.read_bytes() for p in paths}, before)
+
     def test_rf_metrics_are_scored_only_by_explicit_evidence(self) -> None:
         metrics = {
             "primary_case_id": "rf_on",

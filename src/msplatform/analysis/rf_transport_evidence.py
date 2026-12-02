@@ -1,12 +1,7 @@
-"""Evaluate solver metrics against an explicit versioned evidence contract."""
-
+"""Score explicit RF transport evidence without file or execution ownership."""
 from __future__ import annotations
 
-import argparse
-import json
-from pathlib import Path
 from typing import Any
-
 from msplatform.contracts.machine_contracts import validate_schema
 
 
@@ -58,25 +53,3 @@ def evaluate(
     }
     validate_schema(result, "multipole_evidence_evaluation.schema.json")
     return result
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--metrics", required=True, type=Path)
-    parser.add_argument("--evidence", required=True, type=Path)
-    parser.add_argument("--project-id", required=True)
-    parser.add_argument("--design-profile-id", required=True)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    result = evaluate(
-        json.loads(args.metrics.read_text(encoding="utf-8-sig")),
-        json.loads(args.evidence.read_text(encoding="utf-8-sig")),
-        project_id=args.project_id,
-        design_profile_id=args.design_profile_id,
-    )
-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return 0 if result["status"] == "PASS" else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

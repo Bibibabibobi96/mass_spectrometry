@@ -284,7 +284,7 @@ function Invoke-FiniteComsolAnalysis {
     Push-Location $codeRoot
     try{
       $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-      $evidenceExit=& $invokePython 'evidence' @('-B','-m','msplatform.workflows.rf_transport_evidence',
+      $evidenceExit=& $invokePython 'evidence' @('-B','-m','msplatform.applications.rf_transport_evidence',
         '--metrics',$evidenceMetrics,'--evidence',$evidence,'--project-id',$ProjectId,'--design-profile-id',$DesignProfileId,'--output',$evaluation)
     }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}
     if(-not(Test-Path -LiteralPath $evaluation -PathType Leaf)){throw 'COMSOL evidence evaluation did not create its decision.'}

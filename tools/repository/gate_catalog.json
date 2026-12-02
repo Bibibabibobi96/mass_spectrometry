@@ -3470,6 +3470,10 @@
       "repository_gate_group": "regression",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$",
+          "reason": "rf_transport_evidence_decision_changed"
+        },
+        {
           "exact": "tests/comsol/test_unclassified_support.py",
           "reason": "rf_comsol_test_support_changed"
         },
@@ -3627,6 +3631,11 @@
           "tests/components/rf_multipole_ion_optics/__init__.py"
         ],
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:analysis|applications)/rf_transport_evidence\\.py$", "reason": "rf_transport_evidence_decision_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_evaluate_transport_evidence.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:workflows/rf_stationary|components/rf_multipole/stationary_field_sampling)\\.py$", "reason": "rf_stationary_member_output_changed"}],
             "modules": [

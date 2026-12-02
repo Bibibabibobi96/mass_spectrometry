@@ -1503,7 +1503,7 @@ output.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf
     Push-Location $codeRoot
     try{
       $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-      & $python -m msplatform.workflows.rf_transport_evidence --metrics $metrics --evidence $evidence `
+      & $python -m msplatform.applications.rf_transport_evidence --metrics $metrics --evidence $evidence `
         --project-id $ProjectId --design-profile-id $DesignProfileId --output $evaluation
       $evidenceExit=$LASTEXITCODE
     }finally{Remove-Item Env:PYTHONPATH -ErrorAction SilentlyContinue;Pop-Location}

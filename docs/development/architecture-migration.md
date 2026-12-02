@@ -9,6 +9,15 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 输运判定
+
+有限三维 COMSOL 和 SIMION 的现用 PowerShell 调用 `python -m msplatform.applications.rf_transport_evidence`。
+`analysis.rf_transport_evidence.evaluate` 使用原指标、阈值及配对 schema，应用只读显式来源并写判定，旧模块删除。
+旧命令在临时有效输入上可覆盖指标，现行命令拒绝与指标或判据指向同一文件的输出。正常 PASS/FAIL 的 JSON、退出码与验证顺序保持。
+阶段离仓源码测试 6 项通过，实际参数和原失败证明见 `stage-rf-transport-evidence/targeted.json`、
+`agent5-rf-evidence-validation/`。两条真实 PowerShell 参数的旧新对照与输入保护共 19 个离仓子进程检查通过（26.547 s），
+这些使用隔离源码。最终同代码普通双发行和商业求解仍待验收。
+
 ### D4 RF 事件校验与原输入保护
 
 现行验证命令为 `python -m msplatform.applications.rf_event_validation`。输入合同和表格复验由
