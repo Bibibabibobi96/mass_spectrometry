@@ -14,9 +14,9 @@ function result = export_oatof_cad_step(modelPath, outputDir, executionMode,opti
         options.ArtifactRoot (1,1) string = ""
     end
 
-    componentRoot = fileparts(fileparts(mfilename('fullpath')));
-    addpath(componentRoot);
-    paths = oatof_paths(options.ArtifactRoot, fileparts(fileparts(mfilename('fullpath'))));
+    msplatformRoot = fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
+    projectRoot = fullfile(msplatformRoot, 'components', 'single_reflection_oa_tof');
+    paths = oatof_paths(options.ArtifactRoot, projectRoot);
     if executionMode == "export"
         oatof_assert_historical_output_protected(outputDir,paths.cadFormalDir);
     end

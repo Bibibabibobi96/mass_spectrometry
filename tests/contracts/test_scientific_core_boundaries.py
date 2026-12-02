@@ -173,6 +173,14 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.adapters.simion.collision_hs1",
                 "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:
             return None
+        if source_module == "msplatform.workflows.oa_candidate.candidate_stage_execution" and target in {
+                "msplatform.adapters.solidworks.saved_comsol_model",
+                "msplatform.adapters.solidworks.saved_comsol_model.SavedModelCadExportRequest",
+                "msplatform.adapters.solidworks.saved_comsol_model.export_saved_model"}:
+            return None
+        if source_module == "msplatform.adapters.solidworks.saved_comsol_model" and target in {
+                "msplatform.execution.run_paths", "msplatform.execution.run_paths.project_native_run_path"}:
+            return None
         if source_module in {"msplatform.workflows.simion_field_reference", "msplatform.workflows.dual_cone_stages"} and target in {
                 "msplatform.adapters.simion.model_execution", "msplatform.adapters.simion.model_execution._clock_reference"}:
             return None

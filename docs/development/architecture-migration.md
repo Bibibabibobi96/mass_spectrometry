@@ -155,6 +155,10 @@ MR 完整候选电压计算由 `components.multi_reflection_tof.candidate_voltag
 
 定向 CAD/STEP 28 项首轮 27 通过、1 错误（40.892 s）。旧夹具曾把断开的第二个 IP 当作合法装配；改为真实连接装配的两次整体平移，并保留断开拒绝后，原科学检查通过（2.714 s）。实际软件回归包括单实体 CadQuery 冷读、开放/实体探针、冻结原输入和管理边界；无需启动 SolidWorks。两个旧根缺席及 SDK 阻断子进程通过（0.426 s）。MR 交付 51 项通过（137.473 s），含旧包逐字节保全、篡改拒绝和 9 个实际惰性 PowerShell 来源子情形。两份真实选测覆盖对应运行/发布与安装（8.044 s 外层）。隔离暂存树 `9a3700620931746211120c8d8fc2b9896d9e472c` 的边界 16 项通过（18.350 s）。普通双发行、商业 SolidWorks GUI 未验。
 
+OA 原 saved-MPH 到 SolidWorks 交付，仍使用原 saved model、原实体清单、SW2022 版本/计数/保存复核和既有 owner。`adapters.solidworks.saved_comsol_model.export_saved_model` 接收明确文件记录与受管执行 callback，实际生成 MATLAB task。共享 SolidWorks exporter 唯一持有 native 输出及完成检查，旧 Python `candidate_cad_stage.py`、`run_candidate_cad_sync.m` 及三个重复 COMSOL CAD 资源删除。原 sealed closure 的旧来源 ID 只留在精确历史读取条件；当前冻结实际 CAD 导出、转接与清单资源。此能力独立于 Assembly→STEP 数学/文件合同。
+
+9 个定向软件方法通过，含新 adapter 3 项（31.714 s）、真实任务/工作目录别名、原 source role 与桥接，均使用惰性提交或精确历史读取。主 Agent 的真实门禁路由及发行探针共享名称 2 项（1.782 s）、隔离暂存树边界 1 项（12.818 s）通过。两次真实 Store 复用定向仍记失败：49.559 s 时来源保护检出同期修改 `run_candidate_workflow.py`，129.979 s 时阶段快照仍引用同期迁移前的 PA response 文件。两次原失败保持，待用集成固定源码复验同一方法。未开启商业 LiveLink/SolidWorks GUI，也未将此活动包装退役写成 OA 总控全部替代。
+
 ### D2 IP–MR 标量基与历史匹配
 
 连续装配的 IP–MR 标量基和有序电压投影归 `assembly.ip_mr_scalar_basis`，原 COMSOL 请求验证和原生投影入口归 `adapters.comsol.ip_mr_scalar_basis`。真实 SIMION 标量绑定使用同一结果，电压时序、单位响应顺序和科学数值维持原定义。组装暂时使用具名的现有连续模型和 IP 端口解析，通用层禁止其他技术反向依赖。原 `backends.comsol.ip_mr_scalar_basis` 路径已退出。10 项原软件方法通过（100.914 s），另 1 项实模型纯投影通过（11.637 s），均未启动商业求解。
@@ -342,7 +346,7 @@ README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开�
 
 | 原发现 | 本轮接续 |
 |---|---|
-| C-F01 | 旧 OA 编译与 N100 包装等实际退出；saved-MPH 原生交付接线和整个 OA 旧总控另核。 |
+| C-F01 | 旧 OA 编译、N100 及 saved-MPH CAD 专用包装等实际退出；整个 OA 旧总控仍需核查。 |
 | C-F02 | D1 代码及定向闭合，最终检查普通发行拒绝和连续追踪。 |
 | C-F03 | 当前 composite 注册和生产删除，原历史父数据只读。 |
 | C-F04 | 单一常量权威和可复核的数值变更已验证。 |

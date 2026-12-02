@@ -18,8 +18,8 @@
     },
     "cad": {
       "input": "candidate COMSOL MPH",
-      "entrypoint": "cad/ms_export_oatof_to_solidworks.m",
-      "binding": "modelPath",
+      "entrypoint": "msplatform.adapters.solidworks.saved_comsol_model.export_saved_model",
+      "binding": "model_record (path, bytes, sha256)",
       "output": "candidate STEP and SolidWorks assembly"
     }
   },

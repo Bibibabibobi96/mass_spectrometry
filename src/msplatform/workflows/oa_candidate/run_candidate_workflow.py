@@ -46,6 +46,7 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/adapters/comsol/",
         "src/msplatform/compute/oa_detector_analysis.py",
         "src/msplatform/compute/oa_peak_analysis.py",
+        "src/msplatform/results/single_reflection_particle_table.py",
         "src/msplatform/results/peak_spectrum.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
@@ -76,6 +77,8 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/workflows/oa_candidate/candidate_cad_stage.py",
     ),
 }
+# Original sealed closures retain these former byte-role identities; current
+# CAD sources are owned solely by the SolidWorks adapter.
 CAD_MATLAB_SOURCES = frozenset({
     "src/msplatform/adapters/comsol/matlab/" + name for name in (
         "export_oatof_cad_step.m", "ms_export_oatof_to_solidworks.m",

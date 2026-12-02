@@ -1230,6 +1230,15 @@ print('FROZEN_ION_CONSUMER_PASS')
         self.assertNotIn(cad_source, comsol)
         self.assertNotIn(cad_source, simion)
         self.assertIn(cad_source, cad)
+        # Original byte-role IDs remain readable; current sources select only
+        # the sole SolidWorks owner without invalidating upstream physics.
+        current = "src/msplatform/adapters/solidworks/resources/export_oatof_cad_step.m"
+        closure["sources"][1]["source_id"] = current
+        for stage_id in ("comsol_candidate", "simion_candidate"):
+            self.assertNotIn(current, {path.relative_to(PROJECT_ROOT.parents[1]).as_posix()
+                                      for path in _stage_source_paths(closure, stage_id)})
+        self.assertIn(current, {path.relative_to(PROJECT_ROOT.parents[1]).as_posix()
+                                for path in _stage_source_paths(closure, "cad_candidate")})
 
 
     def _entry_preview_inputs(self, root):
@@ -2230,6 +2239,9 @@ print('FROZEN_ION_CONSUMER_PASS')
                 host_state_path=str(Path(root) / "TEST_ONLY_HOST.sqlite3"),
                 policy_path=str(REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json"))
             plan["execution_run_directory"] = plan["run_root"]
+            model = Path(stage["model_path"])
+            model.parent.mkdir(parents=True, exist_ok=True)
+            model.write_bytes(b"inert saved CAD model fixture")
             environments = []
 
             def fake_run(command, _log_path, environment, **_kwargs):
@@ -2366,7 +2378,8 @@ print('FROZEN_ION_CONSUMER_PASS')
 
             def changed_freeze(*args, **kwargs):
                 closure = freeze(*args, **kwargs)
-                source_id = 'src/msplatform/workflows/oa_candidate/'+changed_name
+                source_id = ('src/msplatform/adapters/solidworks/' if changed_name == 'saved_comsol_model.py'
+                             else 'src/msplatform/workflows/oa_candidate/') + changed_name
                 record = next(r for r in closure['sources'] if r['source_id'] == source_id)
                 target = Path(closure['code_root'])/source_id
                 content = target.read_text(encoding='utf-8')
@@ -2383,8 +2396,8 @@ print('FROZEN_ION_CONSUMER_PASS')
 
             mutations = {
                 'candidate_simion_stage.py': ('"-ParticleCount", "100"', '"-ParticleCount", "99"'),
-                'candidate_cad_stage.py': ('"OATOF_CANDIDATE_CAD_DIR": stage["output_dir"]',
-                    '"OATOF_CANDIDATE_CAD_DIR": str(Path(stage["output_dir"]) / "review")'),
+                'saved_comsol_model.py': ('"OATOF_CANDIDATE_CAD_DIR": str(request.output_dir)',
+                    '"OATOF_CANDIDATE_CAD_DIR": str(request.output_dir / "review")'),
                 'candidate_comsol_stage.py': ('run_candidate_contract_build.m', 'different_scientific_builder.m'),
             }
             changed_name = 'run_candidate_workflow.py'
@@ -2398,7 +2411,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 if item['stage_id'] in ('comsol_candidate','simion_candidate','cad_candidate')))
             self.assertEqual({p:p.read_bytes() for p in before}, before)
 
-            changed_name = 'candidate_cad_stage.py'
+            changed_name = 'saved_comsol_model.py'
             with mock.patch.object(preparation, 'freeze_candidate_source_closure', side_effect=changed_freeze):
                 _, cad_plan = self.native_workflow_plan(root, '20260727_180250')
             observed = []

@@ -610,7 +610,7 @@ def prepare_candidate_run(
                 "model_path": str(comsol_model),
                 "output_dir": str(run_root / "cad"),
                 "entrypoint": frozen_source_path(source_closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"),
-                "task_script": str(frozen_code_root / "src/msplatform/adapters/comsol/matlab/run_candidate_cad_sync.m"),
+                "task_script": str(run_root / "inputs/cad_export_task.m"),
             },
             {
                 "stage_id": "structural_acceptance",

@@ -208,24 +208,25 @@ class CandidatePostprocessTests(unittest.TestCase):
             runtime=SimpleNamespace(_verify_frozen_cad_python=lambda *args:sys.executable,_run_managed_stage_command=observe,
                 _record_candidate_native_completion=lambda *args:True)
             stage={"environment":{},"report_path":str(run/"logs/build.txt"),"model_path":str(run/"model.mph"),"contract_path":str(PROJECT_ROOT/"config/resolved_geometry.json")}
-            with mock.patch.dict(os.environ,{"MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY":str(execution),"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps(dict(workspace=str(root), python_executable=sys.executable, host_state_path=str(root / "TEST_ONLY_HOST.sqlite3"), policy_path=str(PROJECT_ROOT.parents[1] / "src/msplatform/execution/resources/host_resource_policy.json")))}), \
+            with mock.patch.dict(os.environ,{"MASS_SPECTROMETRY_RUN_DIRECTORY":str(run),"MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY":str(execution),"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps(dict(workspace=str(root), python_executable=sys.executable, host_state_path=str(root / "TEST_ONLY_HOST.sqlite3"), policy_path=str(PROJECT_ROOT.parents[1] / "src/msplatform/execution/resources/host_resource_policy.json")))}), \
                     mock.patch.object(adapter,"analyze_detector_request",return_value=run/"analysis_receipt.json"):
                 adapter.execute_comsol_stage(stage,{"execution_source_closure":closure,"run_root":str(run),"run_id":run.name,
                 "host_context":CandidateFixtures.host_context(run),"execution_run_directory":str(execution)},sys.executable,runtime=runtime)
             self.assertEqual(len(commands),2)
-            from msplatform.workflows.oa_candidate.candidate_cad_stage import execute_cad_stage
+            from msplatform.workflows.oa_candidate.candidate_stage_execution import execute_candidate_stage as execute_cad_stage
+            (run/"model.mph").write_bytes(b"inert saved CAD fixture")
             def stop_cad(command,*args):
                 commands.append(command)
                 raise RuntimeError("STOP_AT_CAD_NATIVE_BOUNDARY")
             runtime._run_managed_stage_command=stop_cad
-            with mock.patch.dict(os.environ,{"MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY":str(execution),"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps(dict(workspace=str(root), python_executable=sys.executable, host_state_path=str(root / "TEST_ONLY_HOST.sqlite3"), policy_path=str(PROJECT_ROOT.parents[1] / "src/msplatform/execution/resources/host_resource_policy.json")))}):
+            with mock.patch.dict(os.environ,{"MASS_SPECTROMETRY_RUN_DIRECTORY":str(run),"MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY":str(execution),"MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps(dict(workspace=str(root), python_executable=sys.executable, host_state_path=str(root / "TEST_ONLY_HOST.sqlite3"), policy_path=str(PROJECT_ROOT.parents[1] / "src/msplatform/execution/resources/host_resource_policy.json")))}):
                 with self.assertRaisesRegex(RuntimeError,"STOP_AT_CAD_NATIVE_BOUNDARY"):
-                    execute_cad_stage(dict(stage,output_dir=str(run/"cad")),
+                    execute_cad_stage(dict(stage,stage_id="cad_candidate",output_dir=str(run/"cad")),
                         {"execution_source_closure":closure,"run_root":str(run),"run_id":run.name,
                          "host_context":CandidateFixtures.host_context(run),"execution_run_directory":str(execution)},sys.executable,runtime=runtime)
             self.assertEqual(len(commands),3)
             self.assertEqual([command[command.index("-RunDir")+1] for command in commands],[str(execution)]*3)
-            self.assertFalse((run/"model.mph").exists())
+            self.assertEqual((run/"model.mph").read_bytes(),b"inert saved CAD fixture")
             self.assertFalse((run/"cad/oaTOF_solidworks_export_report.json").exists())
 
 

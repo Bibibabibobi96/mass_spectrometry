@@ -270,6 +270,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.scalar_pa_payload': ('finalize_scalar_pair',),
         'msplatform.adapters.simion.standalone_pa_family_cli': ('main',),
         'msplatform.adapters.comsol.static_field_source': ('scalar_binding_problem',),
+        'msplatform.adapters.solidworks.saved_comsol_model': ('SavedModelCadExportRequest', 'export_saved_model'),
         'msplatform.assembly.models.mr_static_field': ('scalar_binding_problem_from_admitted_sources',),
         'msplatform.adapters.simion.refine_numerics': ('resolve_native_refine_numerics', 'native_refine_options', 'native_refine_identity_matches'),
         'msplatform.adapters.simion.rf_batch_completion': ('main',),
@@ -291,6 +292,15 @@ with section_timing('b_native_preflight', sys.argv[2]):
     installed_refine_identity = installed_refine.resolve_native_refine_numerics(refine_request)
     assert installed_refine.native_refine_options(installed_refine_identity) == {'convergence': 0.1, 'skipped_point': False}
     assert not installed_refine.native_refine_identity_matches(dict(installed_refine_identity, refine_skipped_point=True), installed_refine_identity)
+    assert importlib.util.find_spec('msplatform.workflows.oa_candidate.candidate_cad_stage') is None
+    installed_saved_cad = importlib.import_module('msplatform.adapters.solidworks.saved_comsol_model')
+    comsol_cad_dir = installed_purelib/'msplatform/adapters/comsol/matlab'
+    solidworks_cad_dir = installed_purelib/'msplatform/adapters/solidworks/resources'
+    for saved_cad_name in ('ms_export_oatof_to_solidworks.m', 'export_oatof_cad_step.m', 'oatof_cad_export_manifest.m'):
+        assert not (comsol_cad_dir / saved_cad_name).exists()
+        assert (solidworks_cad_dir / saved_cad_name).is_file()
+        assert 'src/msplatform/adapters/solidworks/resources/' + saved_cad_name in installed_saved_cad.EXPORT_SOURCES
+    assert not (comsol_cad_dir / 'run_candidate_cad_sync.m').exists()
     from contextlib import ExitStack
     from types import SimpleNamespace
     from msplatform.io.file_identity import guarded_file_identity

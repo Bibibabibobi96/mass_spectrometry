@@ -1932,6 +1932,11 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/adapters/solidworks/saved_comsol_model.py", "reason": "saved_comsol_model_cad_changed"}],
+            "modules": ["tests/contracts/test_installed_scientific_core.py"],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"exact": "src/msplatform/adapters/simion/geometry_execution.py", "reason": "simion_geometry_worker_changed"}],
             "modules": [
               "tests/contracts/test_geometry_execution.py",
@@ -5276,6 +5281,10 @@
           "reason": "oa_simion_detector_calculation_changed"
         },
         {
+          "regex": "^src/msplatform/adapters/solidworks/(?:saved_comsol_model\\.py|resources/(?:ms_export_oatof_to_solidworks|export_oatof_cad_step|oatof_cad_export_manifest)\\.m)$",
+          "reason": "saved_comsol_model_cad_changed"
+        },
+        {
           "exact": "src/msplatform/analysis/detector_census.py",
           "reason": "installed_detector_census_consumer_changed"
         },
@@ -5444,6 +5453,15 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/adapters/solidworks/(?:saved_comsol_model\\.py|resources/(?:ms_export_oatof_to_solidworks|export_oatof_cad_step|oatof_cad_export_manifest)\\.m)$", "reason": "saved_comsol_model_cad_changed"}],
+            "modules": [
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_saved_model_cad_export.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py"
+            ],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {
