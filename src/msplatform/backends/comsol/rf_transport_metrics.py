@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from msplatform.analysis.particle_census import partition_cohort
+from msplatform.analysis.particles.transport import summarize_transport_observations
 from msplatform.components.rf_multipole.interface_geometry import transport_observations
 
 import argparse
@@ -10,7 +11,6 @@ import csv
 import json
 import math
 from pathlib import Path
-from statistics import stdev
 from typing import Any
 
 
@@ -97,6 +97,14 @@ def _case_metrics(
         raise ValueError(f"event rows do not close source cohort for {case_id}")
     entrance = [float(row["entrance_port_radius_mm"]) for row in rows]
     exit_values = [float(row["exit_port_radius_mm"]) for row in rows]
+    scalar_observations = summarize_transport_observations(
+        accepted_radii_mm=radii, accepted_energies_eV=energies,
+        maximum_path_radii_mm=max_rods, entrance_radii_mm=entrance,
+        exit_radii_mm=exit_values, entrance_limit_mm=entrance_port_radius_mm,
+        exit_limit_mm=exit_port_radius_mm)
+    # The canonical RF producer records maximum radius inside the rod region;
+    # generic transport statistics neither infer that region nor classify fate.
+    maximum_rod_radius_mm = scalar_observations.pop("maximum_trajectory_radius_mm")
     return {
         "particles": len(source),
         "transmitted": len(transmitted),
@@ -112,12 +120,8 @@ def _case_metrics(
         "terminal_fates_resolved": not unknown_ids,
         "acceptance": acceptance,
         "weight_metrics": dict(status="not_computable", reason="complete_source_weights_not_recorded"),
-        "entrance_passed": sum(entrance_port_radius_mm is None or value <= entrance_port_radius_mm for value in entrance if math.isfinite(value)),
-        "exit_passed": sum(exit_port_radius_mm is None or value <= exit_port_radius_mm for value in exit_values if math.isfinite(value)),
-        "exit_rms_radius_mm": math.sqrt(sum(value * value for value in radii) / len(radii)) if radii else None,
-        "mean_output_energy_eV": sum(energies) / len(energies) if energies else None,
-        "output_energy_standard_deviation_eV": stdev(energies) if len(energies) > 1 else None,
-        "maximum_rod_radius_mm": max(max_rods),
+        **scalar_observations,
+        "maximum_rod_radius_mm": maximum_rod_radius_mm,
     }
 
 

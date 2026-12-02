@@ -1,4 +1,5 @@
 """Lightweight regression of automatic observation time and honest empty diagnostics."""
+import itertools
 import csv
 import json
 from pathlib import Path
@@ -34,12 +35,15 @@ class AutomaticTimeTests(unittest.TestCase):
         result=m.common_packet(*self.fixture(spacing=.5),.02)
         self.assertFalse(result[0]);self.assertNotEqual(result[2],'available')
     def test_exports_preserve_sources_and_return_written_statistics(self):
-        for extracted in (False, True):
-            with self.subTest(extracted=extracted):
+        for extracted, historical in itertools.product((False, True), repeat=2):
+            with self.subTest(extracted=extracted, historical=historical):
                 with tempfile.TemporaryDirectory(prefix='packet_empty_',) as temporary:
                     run=Path(temporary)/'run';out=Path(temporary)/'out'
                     for name in ('inputs','simion','results'):(run/name).mkdir(parents=True)
-                    (run/'inputs/resolved_model.json').write_text(json.dumps({'source':{'species':{'mass_amu':524}},'native_timing':{'pulse_start_us':0},'baseline':{'geometry':{'lp_center_mm':170}}}))
+                    config = {'particle_state_format': 'ip_event_parquet_v1',
+                              'source': {'species': {'mass_amu': 524}, 'particle_count': 1},
+                              'native_timing': {'pulse_start_us': 0}, 'baseline': {'geometry': {'lp_center_mm': 170}}}
+                    (run/'inputs/resolved_model.json').write_text(json.dumps(config))
                     (run/'inputs/diagnostics.json').write_text('{"max_extraction_bracket_us":0.02}')
                     fields=['event','particle_id','reason','t_us',*m.VARS]
                     with (run/'simion/events.csv').open('w',newline='') as stream:
@@ -51,17 +55,56 @@ class AutomaticTimeTests(unittest.TestCase):
                     with (run/'simion/samples.csv').open('w',newline='') as stream:
                         w=csv.DictWriter(stream,fieldnames=['particle_id','t_us',*m.VARS]);w.writeheader()
                         w.writerows([row(1,.99),row(1,.995)])
-                    (run/'results/particle_state.csv').write_text('particle_id,event,status\n')
+                    from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+                    from msplatform.results.ip_particle_state import write_particle_state, read_particle_state
+                    canonical = []
+                    for event, reason, t in events:
+                        observation = row(1, t)
+                        state = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+                        state.update(particle_id=1, event=event, status='alive', terminal_reason=reason, time_us=t,
+                                     axial_z_mm=observation['x_mm'], transverse_x_mm=observation['z_mm'],
+                                     transverse_y_mm=observation['y_mm'], velocity_axial_m_s=0.,
+                                     velocity_x_m_s=-1000., velocity_y_m_s=0.)
+                        canonical.append(state)
+                    product = write_particle_state(run, canonical, config)
+                    if historical:
+                        rows = read_particle_state(product)
+                        product.unlink()
+                        product = run/'results/particle_state.csv'
+                        with product.open('w', newline='') as stream:
+                            writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                            writer.writeheader(); writer.writerows(rows)
+                        config.pop('particle_state_format')
+                        (run/'inputs/resolved_model.json').write_text(json.dumps(config))
+                    # No panel may depend on the no-longer-consumed synthetic raw events.
+                    (run/'simion/events.csv').unlink()
+
+                    saved_product = product.read_bytes()
+                    product.unlink()
+                    with self.assertRaises(ValueError):
+                        m.export_post_extraction(run, out)
+                    product.write_bytes(b'corrupt')
+                    with self.assertRaises(Exception):
+                        m.export_post_extraction(run, out)
+                    product.write_bytes(saved_product)
                     sources={p:p.read_bytes() for p in run.rglob("*") if p.is_file()}
                     result=m.export_post_extraction(run,out)
                     self.assertEqual(sources,{p:p.read_bytes() for p in run.rglob("*") if p.is_file()})
                     self.assertEqual(result,json.loads((out/"post_extraction_statistics.json").read_text()))
                     self.assertEqual(result['packet_status'],'available' if extracted else 'no_extracted_ions')
                     self.assertEqual(len(list(out.iterdir())),6)
+                    if extracted:
+                        self.assertAlmostEqual(result['observed_crossing']['vz_mm_us']['mean'], -1.)
+                        self.assertAlmostEqual(result['observed_crossing']['z_mm']['mean'], 0.)
+                        self.assertAlmostEqual(result['observed_crossing']['y_mm']['mean'], 170.)
                     for name in ('post_extraction_common_time_states.csv','post_extraction_plane_states.csv'):
                         self.assertEqual(len((out/name).read_text().splitlines()),2 if extracted else 1)
                     metadata=json.loads((out/'post_extraction_packet.metadata.json').read_text())
                     self.assertEqual(metadata['cohort']['extracted_count'],int(extracted))
+                    consumed = {Path(record['path']).name for record in metadata['source_records']}
+                    self.assertIn(product.name, consumed)
+                    self.assertIn('samples.csv', consumed)
+                    self.assertNotIn('events.csv', consumed)
                     self.assertEqual(metadata['producer']['path'],str(m.PRODUCER_SOURCE_PATH))
                     self.assertEqual(metadata['producer']['sha256'],m.PRODUCER_SOURCE_SHA256)
                     with self.assertRaises(FileExistsError):m.export_post_extraction(run,out)

@@ -120,3 +120,21 @@ def read_particle_state(path: Path) -> list[dict]:
         raise ValueError("unsupported IP particle state file")
     _validate_rows(rows)
     return rows
+
+
+def project_event_rows(rows, config):
+    """Decode section events to project mm, mm/us and absolute us in stored order.
+
+    This is the existing IP diagnostic observation convention, not a second stored
+    product. Original CSV decimal spelling cannot be recovered from binary64.
+    """
+    positions = ("transverse_x_mm", "transverse_y_mm", "axial_z_mm") if "coordinate_transform" in config else (
+        "axial_z_mm", "transverse_y_mm", "transverse_x_mm")
+    velocities = ("velocity_x_m_s", "velocity_y_m_s", "velocity_axial_m_s") if "coordinate_transform" in config else (
+        "velocity_axial_m_s", "velocity_y_m_s", "velocity_x_m_s")
+    for row in rows:
+        yield dict(particle_id=int(row["particle_id"]), event=row["event"], reason=row["terminal_reason"],
+                   t_us=float(row["time_us"]),
+                   **dict(zip(("x_mm", "y_mm", "z_mm"), (float(row[key]) for key in positions))),
+                   **dict(zip(("vx_mm_us", "vy_mm_us", "vz_mm_us"),
+                              (float(row[key]) / 1000 for key in velocities))))

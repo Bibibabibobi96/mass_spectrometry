@@ -116,3 +116,19 @@ class IPParticleStateTests(unittest.TestCase):
                 pq.write_table(invalid, path)
                 with self.assertRaises(ValueError):
                     read_particle_state(path)
+
+    def test_project_event_decoder_preserves_order_reason_clock_axes_and_units(self):
+        from msplatform.results.ip_particle_state import project_event_rows
+        rows = [dict(self.row, event=event, terminal_reason=reason, time_us=time,
+                     axial_z_mm=1., transverse_x_mm=2., transverse_y_mm=3.,
+                     velocity_axial_m_s=4000., velocity_x_m_s=5000., velocity_y_m_s=6000.)
+                for event, reason, time in (("source", "none", 17.), ("terminal", "timeout", 19.))]
+        for transformed in (False, True):
+            config = {'coordinate_transform': {}} if transformed else {}
+            decoded = list(project_event_rows(rows, config))
+            self.assertEqual([(r['event'], r['reason'], r['t_us']) for r in decoded],
+                             [('source', 'none', 17.), ('terminal', 'timeout', 19.)])
+            self.assertEqual([decoded[0][key] for key in ('x_mm', 'y_mm', 'z_mm')],
+                             [2., 3., 1.] if transformed else [1., 3., 2.])
+            self.assertEqual([decoded[0][key] for key in ('vx_mm_us', 'vy_mm_us', 'vz_mm_us')],
+                             [5., 6., 4.] if transformed else [4., 6., 5.])

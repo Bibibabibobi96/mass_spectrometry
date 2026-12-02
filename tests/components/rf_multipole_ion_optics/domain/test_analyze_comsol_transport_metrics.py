@@ -23,6 +23,13 @@ class AnalyzeComsolTransportMetricsTests(unittest.TestCase):
         self.assertEqual(result["metrics_authority"], "python_canonical_particle_state_and_events")
         self.assertEqual(result["cases"]["finite_3d_rf_on"]["transmission_fraction"], 1.0)
         self.assertEqual(result["cases"]["finite_3d_rf_on"]["exit_rms_radius_mm"], 3.0)
+        selected = result["cases"]["finite_3d_rf_on"]
+        self.assertEqual({name: selected[name] for name in (
+            "entrance_passed", "exit_passed", "exit_rms_radius_mm", "mean_output_energy_eV",
+            "output_energy_standard_deviation_eV", "maximum_rod_radius_mm")},
+            dict(entrance_passed=1, exit_passed=1, exit_rms_radius_mm=3.,
+                 mean_output_energy_eV=5., output_energy_standard_deviation_eV=None,
+                 maximum_rod_radius_mm=1.))
 
     def test_unknown_lifecycle_and_acceptance_rejection_are_independent_axes(self):
         state, events, resolved, numerics = scenario([

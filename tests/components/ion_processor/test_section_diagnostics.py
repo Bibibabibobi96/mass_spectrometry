@@ -148,3 +148,55 @@ assert s.subtract((0,0,10,10),(3,2,7,8)) == [(0,0,3,10),(7,0,10,10),(3,0,7,2),(3
 
 
 if __name__=='__main__':unittest.main()
+
+
+class CanonicalSectionEventTests(unittest.TestCase):
+    def test_terminal_grouping_current_and_precise_history_without_raw_inputs(self):
+        import csv
+        import json
+        import tempfile
+        from unittest.mock import patch
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        from msplatform.results.ip_particle_state import write_particle_state, read_particle_state
+        for historical in (False, True):
+            with self.subTest(historical=historical), tempfile.TemporaryDirectory() as temporary:
+                run = Path(temporary)
+                for name in ('inputs', 'results'):
+                    (run / name).mkdir()
+                config = dict(particle_state_format='ip_event_parquet_v1',
+                    coordinate_transform=dict(translation_mm=[0, 0, 9.8], to_frame_id='test_world'),
+                    baseline=dict(geometry={}), native_projection=dict(electrodes=[]),
+                    source=dict(species=dict(mass_amu=524), particle_count=2))
+                model = run / 'inputs/resolved_model.json'
+                model.write_text(json.dumps(config))
+                (run / 'inputs/diagnostics.json').write_text('{}')
+                rows = []
+                for particle, reason in ((1, 'acceptance_surface'), (2, 'timeout')):
+                    row = dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.)
+                    row.update(particle_id=particle, event='terminal', status='unknown', terminal_reason=reason)
+                    rows.append(row)
+                product = write_particle_state(run, rows, config)
+                if historical:
+                    rows = read_particle_state(product); product.unlink()
+                    product = run / 'results/particle_state.csv'
+                    with product.open('w', newline='') as stream:
+                        writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+                        writer.writeheader(); writer.writerows(rows)
+                    config.pop('particle_state_format'); model.write_text(json.dumps(config))
+                (run / 'results/diagnostic_snapshots.csv').write_text('particle_id,snapshot,status\n1,capture,alive\n2,capture,alive\n')
+                context = SectionDiagnostics()
+                with patch.object(context, 'atlas'), patch.object(context, 'clouds'), patch.object(context, 'extraction'):
+                    context.export(run, run / 'results')
+                self.assertEqual(context.RETAINED_IDS, {'2'})
+                consumed = {Path(record['path']).name for record in context.SOURCE_RECORDS}
+                self.assertIn(product.name, consumed)
+                self.assertNotIn('events.csv', consumed)
+                self.assertNotIn('samples.csv', consumed)
+                before = product.read_bytes()
+                product.unlink()
+                with self.assertRaises(ValueError):
+                    context.export(run, run / 'results')
+                product.write_bytes(b'corrupt')
+                with self.assertRaises(Exception):
+                    context.export(run, run / 'results')
+                product.write_bytes(before)

@@ -430,8 +430,12 @@ D4后续读取切片：主diagnostics的离散事件现在只消费上述canonic
 project位置与速度分量，保持原事件顺序、reason及绝对时钟；速度由m/s换算为mm/us供既有
 统计路径使用。采样轨迹为独立产品，继续流式读取samples.csv。历史canonical完整列CSV
 经过同一读取器，未声明的新Parquet、缺件及损坏不能回退至raw events.csv。
-主诊断图的来源记录据实际消费只登记canonical与samples；section/post-extraction子图仍自行
-记录其实际raw inputs，不扩大本切片声明。
+主诊断图与post-extraction图的事件均消费canonical，采样轨迹继续消费samples。
+section图只从canonical提取terminal/reason分组，并读取具名snapshot表；不读取raw events或samples。
+三类诊断图均按实际消费记录来源，保留section中字符串粒子ID分组、接受面排除规则，
+以及post-extraction原z=0平面、负vz、绝对时间、mm和mm/us条件。
+`project_event_rows`是同一canonical到项目观测约定的唯一解码，不落地第二份表；binary64
+换算不声称恢复原15位CSV文本或供应商原始字节。
 
 `ip_runtime.lua`通过项目自有`scientific_event_csv.lua`生成events/samples，header和15位序列化
 由项目代码定义，并非SIMION固定CSV ABI。原batch merge的完整source/terminal cohort检查、
@@ -441,6 +445,11 @@ whole-unit/partial复用、ZIP封存回读以及GUI replay逐表/重复Fly比较
 通过（7.991秒），覆盖当前／历史canonical读取等价、raw events缺失不影响主诊断、当前产品
 缺件／损坏不回退、旋转帧及加权母群；图元数据验证只列实际主诊断输入。Ruff与diff检查通过。
 这些为纯软件与合成事件检查，不新增SIMION运行或科学资格。
+后续默认子图读取切片验证：canonical codec 11项（1.193秒）、主diagnostics 20项
+（7.363秒）、post-extraction 5项（3.778秒，含current/historical及有／无出口四种冷读），
+section 10项（15.094秒，含terminal分组current/historical）通过；Ruff与diff检查通过。
+缺件／损坏均失败关闭，raw events缺失
+不影响这些事件读取；测试未删除真实run或改动原生恢复资产。
 
 保留范围：SIMION Lua 的 events/samples、分批归并、场审计、释放/注入和 component-exit
 CSV 仍是现有边界；本切片未迁移这些角色，也未证明完整 C-F06、DA12 或 DA24。
