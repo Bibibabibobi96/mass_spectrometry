@@ -714,19 +714,20 @@ schema 3的同一提供者始终发布实际入口／出口：裸杆按杆端面
 
 ## 已记录轨迹相位诊断
 
-[`plot_transport_phase_diagnostics.py`](../../../workflows/rf_transport_phase_diagnostics.py)保留为既有描述性分析入口，
-唯一模块命令见[README](../README.md#工作流入口)。它读取两份已记录轨迹，以相同原始ID比较；有限状态、
+公开入口为 `msplatform rf-phase-diagnostics`，命令见[README](../README.md#工作流入口)。
+`applications.rf_phase_diagnostics` 读取四份显式文件记录并输出独立目录中的报告与图。两份轨迹以相同原始 ID 比较；有限状态、
 原记录顺序中的严格前向位置与递增时间、完整显示网格支持区间均须满足，重复或反向轨迹不排序去重，
 缺支持区间直接失败，不补造终止后位置。原采样步长、平面选择、相位公式和差异阈值保持；零方差相关
 发布null及状态，JSON禁止非有限数。
 
-输出记录两份输入的实际字节/SHA、观测ID、单位、显示网格及各粒子支持区间。当前默认设计只决定诊断
-平面与RF周期，不证明原CSV使用同一设计；母群、frame与clock证据未提供时均明确为unspecified，
-相同ID不授予共同源、配对物理试验或科学资格。旧`plane_metrics`及`transverse_difference_onset`字段
-继续供[接口评估](../../../workflows/rf_interface_readiness/assess_integration.py)消费。
+输出记录输入的实际字节/SHA、观测 ID、单位、显示网格及各粒子支持区间。显式诊断设计和接口决定诊断平面与 RF 周期。
+原 CSV 的设计、母群、frame 和 clock 仍按原记录证据判断，缺证据时明确为 unspecified，
+相同 ID 不授予共同源、配对物理试验或科学资格。`msplatform rf-interface-assessment` 读取 `plane_metrics` 和
+`transverse_difference_onset`，校验两份现行 schema 3 比较身份，以及接口结果中声明的原模式 SHA。
+结果仍保存边缘定位、接口误差预算和合并判定三份 JSON。两次实验保持各自的来源、数值判据和范围。
 
 长期验证入口为[`test_interface_integration_gate.py`](../../../../../tests/components/rf_multipole_ion_optics/analysis/test_interface_integration_gate.py)，
-覆盖真实`--help`、CSV→JSON/PNG→接口评估CLI及无效窗口/轨迹拒绝；该层不运行求解器，不授予native或Formal资格。
+覆盖真实 CSV→JSON/PNG→接口评估 CLI、源覆盖拒绝及无效窗口/轨迹拒绝。该层为已记录数据的软件分析。
 
 ## 部件与组装边界
 

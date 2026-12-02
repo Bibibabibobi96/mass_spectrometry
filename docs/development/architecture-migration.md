@@ -9,6 +9,15 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 相位诊断与接口评估
+
+`msplatform rf-phase-diagnostics` 使用显式两轨迹、诊断设计和接口记录，保留原统计、图和观测范围。
+`msplatform rf-interface-assessment` 消费两份现行比较，接口结果的原模式 SHA 必须与明确目标一致；应用用单一组件判据写三份原报告。
+旧两个模块均删除，无转发，来源别名／篡改拒绝。正式阶段固定源码离仓 20 方法通过（5.130 s），含两个实际公开命令、旧命令负例和原现行比较见证。
+首个阶段检出证实旧下游拒绝现行 schema 3（10 方法通过，1 失败，4.598 s）。现行正例与错目标负例覆盖实际下游。
+独立原新见证证明相位标量和 PNG、接口三份 JSON 及五种原决定逐字相同。Changed 精确选中接口集成测试，证据 `stage-rf-phase-integration/`。
+首次失败保留在 `stage-rf-phase-diagnostics/`；本主题未开启受管进程、商业或 Repository。普通双发行仍待正式候选。
+
 ### D2 RF 粒子源的应用准入和技术转换
 
 GitHub Changed 46987544159 保留为 FAIL，Repository 跳过。Ruff 报事件见证的两个未使用导入；已启动的安装夹具在 OA 组件整个文件 SHA 处失败。

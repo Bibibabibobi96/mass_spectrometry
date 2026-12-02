@@ -441,6 +441,30 @@ def _run_rf_analysis(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _run_rf_phase_diagnostics(args) -> int:
+    from msplatform.applications.rf_phase_diagnostics import diagnose_phase
+    from msplatform.io.manifest_records import file_record
+
+    inputs = (args.comsol_trajectory, args.simion_trajectory, args.resolved_design, args.interface)
+    result = diagnose_phase(*(file_record(path.resolve(strict=True), "required_evidence") for path in inputs),
+                            output_directory=args.output_directory, output_label=args.output_label)
+    print(json.dumps({key: result[key] for key in ("summary_record", "figure_record")}, allow_nan=False))
+    return 0
+
+
+def _run_rf_interface_assessment(args) -> int:
+    from msplatform.applications.rf_interface_assessment import assess_integration
+    from msplatform.io.manifest_records import file_record
+
+    fields = ('component_regression', 'interface_comparison', 'field_convergence', 'phase_diagnostics',
+              'internal_release', 'mode', 'integration_contract', 'functional_result')
+    inputs = {field: file_record(path.resolve(strict=True), "required_evidence")
+              for field in fields if (path := getattr(args, field)) is not None}
+    result = assess_integration(**inputs, output_directory=args.output_directory)
+    print(json.dumps(result['output_records'], allow_nan=False))
+    return 0
+
+
 def _add_rf_analysis_parsers(commands):
     actions = {}
     for name, (_, fields) in _rf_analysis_actions().items():
@@ -456,6 +480,20 @@ def _add_rf_analysis_parsers(commands):
     cross.add_argument("--particle-table", type=Path)
     cross.add_argument("--frequency-hz", type=float)
     cross.add_argument("--phase-rad", type=float, default=0.0)
+
+    phase = commands.add_parser("rf-phase-diagnostics", help="compare phase and position of two recorded RF tracks")
+    for field in ("comsol-trajectory", "simion-trajectory", "resolved-design", "interface", "output-directory"):
+        phase.add_argument("--" + field, type=Path, required=True)
+    phase.add_argument("--output-label", required=True)
+    phase.set_defaults(handler=_run_rf_phase_diagnostics)
+
+    integration = commands.add_parser("rf-interface-assessment", help="compare recorded RF and OA interface evidence")
+    for field in ("component-regression", "interface-comparison", "field-convergence", "phase-diagnostics",
+                  "internal-release", "mode", "output-directory"):
+        integration.add_argument("--" + field, type=Path, required=True)
+    for field in ("integration-contract", "functional-result"):
+        integration.add_argument("--" + field, type=Path)
+    integration.set_defaults(handler=_run_rf_interface_assessment)
 
 
 def _build_parser() -> argparse.ArgumentParser:

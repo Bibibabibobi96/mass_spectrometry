@@ -1,28 +1,37 @@
 from __future__ import annotations
 
 import csv
+import os
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.workflows import rf_transport_phase_diagnostics as phase
+from msplatform.applications import rf_phase_diagnostics as phase
+from msplatform.results.rf_phase_tracks import read_tracks
+from msplatform.analysis.particles.rf_phase_differences import interpolate
+from msplatform.analysis.transport_diagnostics import diagnostic_planes
+from msplatform.io.manifest_records import file_record
+from msplatform.components.rf_multipole.resolved_design_access import (
+    load as load_contract, DEFAULT_RESOLVED, DEFAULT_INTERFACE,
+)
 
-from msplatform.workflows.rf_interface_readiness import assess_integration as MODULE
-
-SCRIPT = Path(MODULE.__file__)
+from msplatform.applications import rf_interface_assessment
+from msplatform.components.rf_multipole import integration_assessment as MODULE
+from msplatform.results.rf_cross_solver import validate_comparison_result
 
 
 class IntegrationGateTests(unittest.TestCase):
     def test_legacy_mixed_result_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "identity is invalid"):
-            MODULE.validate_comparison_result(
+            validate_comparison_result(
                 {
                     "schema_version": 1,
                     "execution_status": "success",
@@ -92,9 +101,8 @@ class IntegrationGateTests(unittest.TestCase):
 
 
 class TransportPhaseDiagnosticsTests(unittest.TestCase):
-    """Exercise the existing CLI and its actual downstream JSON consumer."""
+    """Exercise explicit recorded analysis and its actual downstream JSON consumer."""
 
-    CLI = "msplatform.workflows.rf_transport_phase_diagnostics"
     REPO = Path(__file__).resolve().parents[4]
     COLUMNS = ("particle_id", "axial_z_mm", "time_us", "transverse_x_mm", "transverse_y_mm")
 
@@ -102,8 +110,8 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="rf_phase_")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.resolved, interface = phase.load_contract()
-        self.planes = phase.diagnostic_planes(self.resolved, interface)
+        self.resolved, interface = load_contract()
+        self.planes = diagnostic_planes(self.resolved, interface)
         self.end = max(self.planes.values()) + 1.
         self.comsol = self.root / "comsol.csv"
         self.simion = self.root / "simion.csv"
@@ -121,19 +129,84 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
-    def run_cli(self, *arguments):
-        return subprocess.run([sys.executable, "-B", "-m", self.CLI, *map(str, arguments)],
-                              cwd=self.REPO, capture_output=True, text=True, timeout=60, check=False)
+    def export(self, **replacements):
+        inputs = dict(comsol_trajectory=file_record(self.comsol), simion_trajectory=file_record(self.simion),
+                      resolved_design=file_record(DEFAULT_RESOLVED), interface=file_record(DEFAULT_INTERFACE))
+        inputs.update(replacements)
+        return phase.diagnose_phase(**inputs, output_directory=self.root/"output", output_label="fixture")
 
-    def export(self):
-        result = self.run_cli("--run-dir", self.root, "--comsol-trajectory", self.comsol,
-                              "--simion-trajectory", self.simion, "--output-label", "fixture")
-        return result, self.root / "results/cross_solver/transport_no_collision_phase_diagnostics_fixture.json"
+    def output_path(self):
+        return self.root/"output/transport_no_collision_phase_diagnostics_fixture.json"
 
-    def test_module_help_works_from_repository_root(self):
-        result = self.run_cli("--help")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--comsol-trajectory", result.stdout)
+    def test_old_module_is_absent_and_application_has_no_second_cli(self):
+        for module, app in (("msplatform.workflows.rf_transport_phase_diagnostics", phase),
+                            ("msplatform.workflows.rf_interface_readiness.assess_integration", rf_interface_assessment)):
+            with self.subTest(module=module):
+                legacy = subprocess.run([sys.executable, "-B", "-m", module, "--help"], cwd=self.root,
+                    capture_output=True, text=True, timeout=30, check=False)
+                self.assertNotEqual(legacy.returncode, 0)
+                self.assertIn("No module named", legacy.stderr)
+                self.assertFalse(hasattr(app, "main"))
+
+    def test_changed_recorded_bytes_fail_before_any_output(self):
+        record = file_record(self.comsol)
+        self.comsol.write_bytes(self.comsol.read_bytes()+b"\n")
+        with self.assertRaises((ValueError, AssertionError)):
+            self.export(comsol_trajectory=record)
+        self.assertFalse(self.output_path().parent.exists())
+
+    def test_output_cannot_replace_input_by_path_or_hardlink(self):
+        output = self.output_path()
+        output.parent.mkdir()
+        original = self.comsol.read_bytes()
+        for hardlink in (False, True):
+            if hardlink:
+                os.link(self.comsol, output)
+                record = file_record(self.comsol)
+            else:
+                output.write_bytes(original)
+                record = file_record(output)
+            with self.subTest(hardlink=hardlink), self.assertRaisesRegex(ValueError, "aliases a declared input"):
+                self.export(comsol_trajectory=record)
+            self.assertEqual(self.comsol.read_bytes(), original)
+            self.assertEqual(output.read_bytes(), original)
+            output.unlink()
+
+    def test_report_and_figure_cannot_share_a_file(self):
+        summary = self.output_path()
+        summary.parent.mkdir()
+        summary.write_bytes(b"unchanged")
+        figure = summary.with_suffix(".png")
+        os.link(summary, figure)
+        with self.assertRaisesRegex(ValueError, "report and figure must be different files"):
+            self.export()
+        self.assertEqual(summary.read_bytes(), b"unchanged")
+        self.assertEqual(figure.read_bytes(), b"unchanged")
+
+    def test_output_label_is_a_single_safe_name(self):
+        for label in ("../source", "..", "", "unsafe/name", "unsafe\\name"):
+            with self.subTest(label=label), self.assertRaisesRegex(ValueError, "safe single filename"):
+                phase.diagnose_phase({}, {}, {}, {}, output_directory=self.root/"absent", output_label=label)
+        self.assertFalse((self.root/"absent").exists())
+
+    def test_explicit_input_guards_remain_live_through_plotting(self):
+        resolved, interface = self.root/"resolved.json", self.root/"interface.json"
+        resolved.write_bytes(DEFAULT_RESOLVED.read_bytes())
+        interface.write_bytes(DEFAULT_INTERFACE.read_bytes())
+        paths = (self.comsol, self.simion, resolved, interface)
+        original = {p: p.read_bytes() for p in paths}
+        actual_plot = phase.plot_phase_differences
+
+        def guarded_plot(*arguments):
+            for path in paths:
+                with self.assertRaises(OSError):
+                    with path.open("wb"):
+                        pass
+            actual_plot(*arguments)
+
+        with patch.object(phase, "plot_phase_differences", side_effect=guarded_plot):
+            self.export(resolved_design=file_record(resolved), interface=file_record(interface))
+        self.assertEqual({p: p.read_bytes() for p in paths}, original)
 
     def test_tracks_reject_ambiguous_nonfinite_and_invalid_identity_before_interpolation(self):
         for scenario in ("reverse_z", "duplicate_z", "reverse_time", "duplicate_time", "nonfinite", "fractional_id", "zero_id", "negative_id", "one_sample", "empty"):
@@ -150,41 +223,47 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             elif scenario == "empty": rows = []
             self.write_rows(self.comsol, rows)
             with self.subTest(scenario=scenario), self.assertRaises(ValueError):
-                phase.load_tracks(self.comsol)
+                read_tracks(file_record(self.comsol))
         self.comsol.write_text("particle_id,time_us\n7,1\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "trajectory columns"):
-            phase.load_tracks(self.comsol)
+            read_tracks(file_record(self.comsol))
 
     def test_support_boundaries_are_inclusive_and_do_not_clamp_missing_windows(self):
-        track = phase.load_tracks(self.comsol)[7]
-        np.testing.assert_array_equal(phase.interpolate(track, np.array([0., self.end]), "time"), track["time"][[0, -1]])
+        track = read_tracks(file_record(self.comsol))[7]
+        np.testing.assert_array_equal(interpolate(track, np.array([0., self.end]), "time"), track["time"][[0, -1]])
         for points in ([-.1], [self.end+.1], [float("inf")]):
             with self.subTest(points=points), self.assertRaisesRegex(ValueError, "support interval"):
-                phase.interpolate(track, np.array(points), "time")
+                interpolate(track, np.array(points), "time")
         self.write_rows(self.simion, [row for row in self.rows if row["axial_z_mm"] > 0])
-        result, output = self.export()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("support interval", result.stderr)
-        self.assertFalse(output.parent.exists())
+        with self.assertRaisesRegex(ValueError, "support interval"):
+            self.export()
+        self.assertFalse(self.output_path().parent.exists())
 
     def test_different_observed_ids_fail_without_dropping_a_particle(self):
         self.write_rows(self.simion, self.rows[:3])
-        result, output = self.export()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("particle IDs differ", result.stderr)
-        self.assertFalse(output.parent.exists())
+        with self.assertRaisesRegex(ValueError, "particle IDs differ"):
+            self.export()
+        self.assertFalse(self.output_path().parent.exists())
 
     def test_zero_variance_correlation_is_null_in_strict_json(self):
         self.write_rows(self.simion, self.rows)
-        result, output = self.export()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.export()
+        output = self.output_path()
         report = json.loads(output.read_text(encoding="utf-8"), parse_constant=lambda value: self.fail(value))
         self.assertIsNone(report["rod_phase_distance_pearson_r"])
         self.assertEqual(report["rod_phase_distance_correlation_status"], "zero_variance")
 
     def test_cli_preserves_valid_arithmetic_records_evidence_and_feeds_existing_gate(self):
-        result, output = self.export()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.output_path()
+        process = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-phase-diagnostics",
+            "--comsol-trajectory", str(self.comsol), "--simion-trajectory", str(self.simion),
+            "--resolved-design", str(DEFAULT_RESOLVED), "--interface", str(DEFAULT_INTERFACE),
+            "--output-directory", str(output.parent), "--output-label", "fixture"], cwd=self.root,
+            capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        products = json.loads(process.stdout)
+        for key, path in (("summary_record", output), ("figure_record", output.with_suffix(".png"))):
+            self.assertEqual(products[key], file_record(path))
         report = json.loads(output.read_text(encoding="utf-8"), parse_constant=lambda value: self.fail(value))
         with Image.open(output.with_suffix(".png")) as image:
             self.assertEqual(image.format, "PNG")
@@ -198,7 +277,7 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             self.assertEqual(meta["inputs"][role]["bytes"], path.stat().st_size)
         # Independent old arithmetic over the same valid samples and unchanged grid.
         z = np.arange(self.planes["first_common_plane"], self.planes["detector_front"]+1e-9, .2)
-        left, right = phase.load_tracks(self.comsol), phase.load_tracks(self.simion)
+        left, right = read_tracks(file_record(self.comsol)), read_tracks(file_record(self.simion))
         dt = np.array([np.interp(z, left[pid]["z"], left[pid]["time"])-np.interp(z, right[pid]["z"], right[pid]["time"]) for pid in (7, 31)])
         distance = np.array([np.hypot(np.interp(z, left[pid]["z"], left[pid]["x"])-np.interp(z, right[pid]["z"], right[pid]["x"]),
                                      np.interp(z, left[pid]["z"], left[pid]["y"])-np.interp(z, right[pid]["z"], right[pid]["y"])) for pid in (7, 31)])
@@ -210,27 +289,41 @@ class TransportPhaseDiagnosticsTests(unittest.TestCase):
             self.assertEqual(report["plane_metrics"][name], dict(axial_z_mm=plane, mean_delta_time_us=float(np.mean(dt[:, index])),
                 mean_wrapped_phase_deg=float(np.mean(wrapped[:, index])), mean_transverse_distance_mm=float(np.mean(distance[:, index]))))
         documents = {
-            "component-regression": dict(schema_version=2, role="rf_quadrupole_no_collision_cross_solver_result", workflow="transport_no_collision", execution_status="success", status="PASS", gates={"fixture": True}),
-            "interface-comparison": dict(schema_version=2, role="rf_quadrupole_interface_readiness_cross_solver_result", workflow="transport_interface_readiness", execution_status="success", status="PASS", gates={"fixture": True}, particles=2,
+            "component-regression": dict(schema_version=3, role="rf_quadrupole_no_collision_cross_solver_result", mode="transport_no_collision", execution_status="success", status="PASS", gates={"fixture": True}),
+            "interface-comparison": dict(schema_version=3, role="rf_quadrupole_interface_readiness_cross_solver_result", mode="transport_interface_readiness", execution_status="success", status="PASS", gates={"fixture": True}, particles=2,
                 comparison={key: 0. for key in ("transmission_absolute_difference", "mean_tof_relative_difference", "rms_radius_relative_difference", "rms_divergence_relative_difference", "mean_energy_relative_difference")}),
             "field-convergence": dict(status="PASS", **{solver: {region: dict(vector_relative_rms=.01) for region in ("entrance_fringe", "rod_region", "exit_fringe_and_detector")} for solver in ("SIMION_0p2_to_0p1", "COMSOL_mesh1_to_hmax0p5")}),
             "internal-release": {**report, "plane_metrics": {**report["plane_metrics"], "internal_window_end": report["plane_metrics"]["rod_entry"]}},
-            "mode": dict(candidate_acceptance_targets={key: .1 for key in ("cross_solver_transmission_absolute_difference", "cross_solver_relative_mean_tof_difference", "cross_solver_relative_rms_output_radius_difference", "cross_solver_relative_rms_divergence_difference", "cross_solver_relative_mean_energy_difference")}),
+            "mode": dict(mode="transport_interface_readiness", candidate_acceptance_targets={key: .1 for key in ("cross_solver_transmission_absolute_difference", "cross_solver_relative_mean_tof_difference", "cross_solver_relative_rms_output_radius_difference", "cross_solver_relative_rms_divergence_difference", "cross_solver_relative_mean_energy_difference")}),
             "integration-contract": dict(status="frozen", coordinate_transform={"fixture": True}, timing_contract={"fixture": True}, acceptance_criteria={"fixture": True}),
         }
+        mode_path = self.root / "mode.json"
+        mode_path.write_text(json.dumps(documents["mode"], allow_nan=False), encoding="utf-8")
+        documents["interface-comparison"]["inputs"] = {"mode_contract_sha256": file_sha256(mode_path)}
         arguments = []
         for role, document in documents.items():
             path = self.root / f"{role}.json"
             path.write_text(json.dumps(document, allow_nan=False), encoding="utf-8")
             arguments.extend(["--"+role, str(path)])
         gate_output = self.root / "gate"
-        consumed = subprocess.run([sys.executable, "-B", "-m", "msplatform.workflows.rf_interface_readiness.assess_integration",
-            *arguments, "--phase-diagnostics", str(output), "--output-dir", str(gate_output)], cwd=self.REPO,
+        consumed = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-interface-assessment",
+            *arguments, "--phase-diagnostics", str(output), "--output-directory", str(gate_output)], cwd=self.root,
             capture_output=True, text=True, timeout=30, check=False)
-        self.assertEqual(consumed.returncode, 0, consumed.stderr)
+        self.assertEqual(consumed.returncode, 0, consumed.stdout + consumed.stderr)
         self.assertEqual(json.loads((gate_output/"oatof_integration_gate.json").read_text())["status"], "PASS")
         self.assertEqual(json.loads((gate_output/"edge_localization.json").read_text())["baseline_trajectory"]["rod_exit_mean_distance_mm"],
                          report["plane_metrics"]["rod_exit"]["mean_transverse_distance_mm"])
+        self.assertEqual(json.loads(consumed.stdout), {item.stem: file_record(item) for item in gate_output.glob('*.json')})
+        source = self.root / 'interface-comparison.json'
+        original = source.read_bytes()
+        mode_path.write_text(json.dumps(dict(documents['mode'], different=True)), encoding='utf-8')
+        denied = subprocess.run([sys.executable, "-B", "-m", "msplatform.cli", "rf-interface-assessment",
+            *arguments, "--phase-diagnostics", str(output), "--output-directory", str(self.root / "denied")], cwd=self.root,
+            capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(denied.returncode, 2, denied.stdout + denied.stderr)
+        self.assertIn("explicit frozen target mode", denied.stderr)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertFalse((self.root / 'denied').exists())
 
 
 if __name__ == "__main__":

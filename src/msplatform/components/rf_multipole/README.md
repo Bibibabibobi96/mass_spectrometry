@@ -90,7 +90,8 @@ remain necessary until those actual operations and fractional-field representati
 | 四极接口就绪 | [Store 入口](../../workflows/rf_native_transport.py) 的 `interface-comsol`、`interface-simion` |
 | 四极RF+DC质量过滤 | [Store 入口](../../workflows/rf_native_transport.py) 的 `mass-filter-comsol`、`mass-filter-simion`、`response-comparison` |
 | 同求解器数值研究 | [Store 入口](../../workflows/rf_native_transport.py) 的 `convergence-comparison` |
-| 已记录四极轨迹的RF相位与横向差异 | [轨迹诊断](../../workflows/rf_transport_phase_diagnostics.py)；从仓库根用下方唯一模块入口，证据边界见[项目状态](docs/PROJECT.md#已记录轨迹相位诊断) |
+| 已记录四极轨迹的 RF 相位与横向差异 | `msplatform rf-phase-diagnostics`；证据边界见[项目状态](docs/PROJECT.md#已记录轨迹相位诊断) |
+| RF 与 OA 接口证据的合并判定 | `msplatform rf-interface-assessment`；用已记录的两份比较、场收敛、相位诊断、内部释放和原验收模式 |
 | 跨组件装配、外部光学与整机状态 | [统一集成入口](../../../../docs/ASSEMBLY.md) |
 | 项目软件验证 | [RF验证器](../../workflows/resources/verify_project.ps1)；共享catalog切换到新测试根前，直接以该原验证器执行 |
 
@@ -99,7 +100,11 @@ remain necessary until those actual operations and fractional-field representati
 恢复、分析资源及保留边界见[SIMION活动入口](docs/SIMION.md#活动入口)。
 
 ```powershell
-python -m msplatform.workflows.rf_transport_phase_diagnostics --run-dir <run> --comsol-trajectory <comsol.csv> --simion-trajectory <simion.csv> --output-label <label>
+msplatform rf-phase-diagnostics --comsol-trajectory <comsol.csv> --simion-trajectory <simion.csv> `
+    --resolved-design <resolved.json> --interface <interface.json> --output-directory <report-directory> --output-label <label>
+msplatform rf-interface-assessment --component-regression <rf-comparison.json> --interface-comparison <interface-comparison.json> `
+    --field-convergence <convergence.json> --phase-diagnostics <phase.json> --internal-release <release.json> `
+    --mode <original-mode.json> --integration-contract <contract.json> --output-directory <assessment-directory>
 ```
 
 内部物理handoff不自动等于机械外出口；冻结旧几何运行不能继承为当前裸杆或新壳体的验证。

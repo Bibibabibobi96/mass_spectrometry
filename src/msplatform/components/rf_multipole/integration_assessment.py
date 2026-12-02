@@ -1,45 +1,11 @@
-"""Synthesize edge localization, interface uncertainty, and integration readiness.
-
-This tool consumes existing solver outputs.  It does not rerun either solver and
-does not treat local field convergence percentages as additive corrections to
-particle-space discrepancies.
-"""
-
+"""RF-to-OA integration assessment from explicit existing scientific evidence."""
 from __future__ import annotations
 
-import argparse
-import json
-from pathlib import Path
 from typing import Any
-
-
-def load(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def write(path: Path, payload: dict[str, Any]) -> None:
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def pct(value: float | None) -> float | None:
     return None if value is None else 100.0 * value
-
-
-def validate_comparison_result(
-    document: dict[str, Any],
-    role: str,
-    workflow: str,
-) -> None:
-    if (
-        document.get("schema_version") != 2
-        or document.get("role") != role
-        or document.get("workflow") != workflow
-        or document.get("execution_status") != "success"
-        or document.get("status") not in {"PASS", "FAIL", "NOT_EVALUATED"}
-        or not isinstance(document.get("gates"), dict)
-    ):
-        raise ValueError(f"{workflow} comparison result identity is invalid")
-
 
 def integration_contract_complete(contract: dict[str, Any] | None) -> bool:
     """Return true only for a frozen contract with all integration sections."""
@@ -47,7 +13,6 @@ def integration_contract_complete(contract: dict[str, Any] | None) -> bool:
         return False
     required = ("coordinate_transform", "timing_contract", "acceptance_criteria")
     return all(bool(contract.get(name)) for name in required)
-
 
 def decide_gate(
     regression_pass: bool,
@@ -81,38 +46,12 @@ def decide_gate(
     return "FAIL", blockers, "functional_acceptance_not_evaluated"
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--component-regression", required=True, type=Path)
-    parser.add_argument("--interface-comparison", required=True, type=Path)
-    parser.add_argument("--field-convergence", required=True, type=Path)
-    parser.add_argument("--phase-diagnostics", required=True, type=Path)
-    parser.add_argument("--internal-release", required=True, type=Path)
-    parser.add_argument("--mode", required=True, type=Path)
-    parser.add_argument("--integration-contract", type=Path)
-    parser.add_argument("--functional-result", type=Path)
-    parser.add_argument("--output-dir", required=True, type=Path)
-    args = parser.parse_args()
-
-    component = load(args.component_regression)
-    interface = load(args.interface_comparison)
-    validate_comparison_result(
-        component,
-        "rf_quadrupole_no_collision_cross_solver_result",
-        "transport_no_collision",
-    )
-    validate_comparison_result(
-        interface,
-        "rf_quadrupole_interface_readiness_cross_solver_result",
-        "transport_interface_readiness",
-    )
-    convergence = load(args.field_convergence)
-    phase = load(args.phase_diagnostics)
-    internal = load(args.internal_release)
-    mode = load(args.mode)
-    integration_contract = load(args.integration_contract) if args.integration_contract else None
-    functional_result = load(args.functional_result) if args.functional_result else None
-    targets = mode["candidate_acceptance_targets"]
+def synthesize_integration(component: dict, interface: dict, convergence: dict,
+                           phase: dict, internal: dict, targets: dict, *,
+                           integration_contract: dict | None = None,
+                           functional_result: dict | None = None,
+                           integration_contract_source: str | None = None,
+                           functional_result_source: str | None = None) -> dict:
     simion = convergence["SIMION_0p2_to_0p1"]
     comsol = convergence["COMSOL_mesh1_to_hmax0p5"]
     region_rows: list[dict[str, Any]] = []
@@ -210,7 +149,7 @@ def main() -> None:
             "status": functional_result.get("status", "NOT_EVALUATED") if functional_result else "NOT_EVALUATED",
             "required_test": "Propagate both exported handoff phase-space ensembles through the same frozen downstream oa-TOF acceptance model and compare downstream transmission and performance against predeclared tolerances.",
             "why_not_available": None if functional_result else "No functional-acceptance result was supplied.",
-            "source": str(args.functional_result.resolve()) if args.functional_result else None,
+            "source": functional_result_source,
         },
     }
 
@@ -234,7 +173,7 @@ def main() -> None:
         "regression_status": "PASS" if regression_pass else "FAIL",
         "strict_interface_status": "PASS" if strict_pass else "FAIL",
         "integration_contract_status": "COMPLETE" if contract_complete else "MISSING_OR_INCOMPLETE",
-        "integration_contract_source": str(args.integration_contract.resolve()) if args.integration_contract else None,
+        "integration_contract_source": integration_contract_source,
         "functional_alternative_status": functional_status,
         "blockers": blockers,
         "failure_class": failure_class,
@@ -248,14 +187,4 @@ def main() -> None:
         ],
     }
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    write(args.output_dir / "edge_localization.json", edge)
-    write(args.output_dir / "interface_error_budget.json", budget)
-    write(args.output_dir / "oatof_integration_gate.json", gate)
-    print(f"EDGE_LOCALIZATION={edge['status']}")
-    print(f"INTERFACE_ERROR_BUDGET={budget['status']}")
-    print(f"OATOF_INTEGRATION_GATE={gate['status']}")
-
-
-if __name__ == "__main__":
-    main()
+    return dict(edge_localization=edge, interface_error_budget=budget, oatof_integration_gate=gate)
