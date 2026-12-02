@@ -1,8 +1,15 @@
 # 架构迁移执行记录
 
-本页是架构迁移的唯一进度入口；最新接续见[当前批次 C 检查点](#当前批次-c-检查点)。批次 A/B 完成不等于全仓迁移。输入为用户提供的
-`ms_agent_execution_20261126` 执行包（start_agent、review_resolutions、implementation_plan、review_decisions）。
-原评阅 145 同意、20 修改、2 不同意、29 处具体意见保持原意；技术实施选择不回写为原表批准。
+本页是架构迁移的唯一进度入口；最新接续见[当前批次 D0/D1 检查点](#当前批次-d0d1-检查点)。批次 A/B/C 的既有通过不自动覆盖 D 新查缺口。D 输入为用户提供的
+`simulation_architecture_D-r4` 全包；C 的输入、评阅和证据保持原义，技术实施选择不回写为原表批准。
+
+## 当前批次 D0/D1 检查点
+
+D-r4 当前只授权 D0/D1，不把 D2–D6 或 M06–M08 冒充本轮范围。基线为 `d904f3a56fcc0191838a639eab54d9f9cfc80026`；主工作树原只有未跟踪 `.worktrees/`、`artifacts/`，新工作位于 `task/architecture-migration-20261202`，不直接推进 master。该 HEAD 的公开 CI 分别为 master run 46668738857 FAIL 与旧 C 分支 run 46659421242 PASS，二者不合并成同一结论。
+
+D0 唯一机器附件为 [architecture-migration-d0-inventory.json](architecture-migration-d0-inventory.json)，由 `tools/repository/build_architecture_inventory.py` 从当前受管及非忽略的新源码、AST 导入、执行 profile 和实际 setuptools package-data 展开生成。普通项使用经审查的领域/依赖规则分派，D0 种子另做调用链语义复核；每项含真实路径、职责、消费者、科学/运行/数据 owner、目标、处置、例外和验证。D0 不把文件枚举或静态导入检查冒充全部科学语义已验证。
+
+成本基线只转录 C 原始记录：Repository 4904.069 s、FullScope Changed 6307.230 s、双发行 638.474 s、RF→OA→TOF native 2422.579 s，均绑定原科学代码 `34a316d37`；本轮未重跑重型集合。D0 已登记 C-F01–04 到实际修改单元，其中常量与跨组件重释在 D1 关闭，composite 在 D2、OA 旧主干在 D3；D1 的实现和定向证据在完成前不标 PASS。
 
 ## 当前批次 C 检查点
 

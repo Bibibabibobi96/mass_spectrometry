@@ -499,6 +499,38 @@
       "owner": "machine_contracts"
     },
     {
+      "stage": "architecture_inventory",
+      "dependency_profile": "locked",
+      "repository_gate_group": "fast",
+      "matches": [
+        {
+          "regex": "^(?:src/msplatform|tools/repository|recipes)/",
+          "reason": "architecture_inventory_input_changed"
+        },
+        {
+          "exact": "docs/development/architecture-migration-d0-inventory.json",
+          "reason": "architecture_inventory_attachment_changed"
+        },
+        {
+          "exact": "tests/contracts/test_architecture_inventory.py",
+          "reason": "architecture_inventory_test_changed"
+        },
+        {
+          "exact": "pyproject.toml",
+          "reason": "architecture_package_data_changed"
+        }
+      ],
+      "command": {
+        "runner": "python",
+        "arguments": [
+          "-m",
+          "unittest",
+          "tests.contracts.test_architecture_inventory"
+        ]
+      },
+      "owner": "machine_contracts"
+    },
+    {
       "stage": "livelink_failure_classification",
       "dependency_profile": "stdlib",
       "repository_gate_group": "fast",
