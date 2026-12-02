@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import unittest
 
-from msplatform.backends.comsol.rf_transport_metrics import derive
+from msplatform.components.rf_multipole.transport_metrics import derive
 
 
 class AnalyzeComsolTransportMetricsTests(unittest.TestCase):
     def test_derives_case_metrics_from_canonical_state_and_event_rows(self) -> None:
         from msplatform.analysis.particle_census import partition_cohort
-        from msplatform.backends.comsol import rf_transport_metrics as rf_comsol_transport_metrics
+        from msplatform.components.rf_multipole import transport_metrics as rf_comsol_transport_metrics
 
         self.assertIs(rf_comsol_transport_metrics.partition_cohort, partition_cohort)
         self.assertEqual(partition_cohort.__module__, "msplatform.analysis.particle_census")

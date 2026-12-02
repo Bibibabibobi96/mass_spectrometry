@@ -1,25 +1,17 @@
-"""Derive finite-3D COMSOL transport metrics from canonical state/event exports."""
+"""RF case policy over canonical recorded state/event rows, independent of solver APIs.
 
+Legacy RF exports do not certify physical loss merely by reporting lost/electrode.
+Acceptance, original cohort closure and topology-specific comparisons keep that
+explicit bounded interpretation; shared scalar observations use analysis/particles.
+"""
 from __future__ import annotations
+
+import math
+from typing import Any
 
 from msplatform.analysis.particle_census import partition_cohort
 from msplatform.analysis.particles.transport import summarize_transport_observations
 from msplatform.components.rf_multipole.interface_geometry import transport_observations
-
-import argparse
-import csv
-import json
-import math
-from pathlib import Path
-from typing import Any
-
-
-def _rows(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    if not rows:
-        raise ValueError(f"CSV is empty: {path}")
-    return rows
 
 
 def _finite(row: dict[str, str], field: str) -> float:
@@ -196,29 +188,3 @@ def derive(events: list[dict[str, str]], primary_state: list[dict[str, str]], co
         },
         "claim_limit": "Python-derived canonical-state metrics only; no evidence claim.",
     }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--particle-source", type=Path, required=True)
-    parser.add_argument("--particle-source-metadata", type=Path, required=True)
-    parser.add_argument("--events", type=Path, required=True)
-    parser.add_argument("--primary-state", type=Path, required=True)
-    parser.add_argument("--control-state", type=Path, required=True)
-    parser.add_argument("--resolved-design", type=Path, required=True)
-    parser.add_argument("--numerics", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    result = derive(
-        _rows(args.events), _rows(args.primary_state), _rows(args.control_state),
-        json.loads(args.resolved_design.read_text(encoding="utf-8-sig")),
-        json.loads(args.numerics.read_text(encoding="utf-8-sig")),
-        particle_source=_rows(args.particle_source),
-        source_metadata=json.loads(args.particle_source_metadata.read_text(encoding="utf-8-sig")),
-    )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-
-
-if __name__ == "__main__":
-    main()

@@ -586,7 +586,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3118,7 +3118,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -3428,7 +3428,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -5537,7 +5537,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6114,7 +6114,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
@@ -6271,7 +6271,7 @@
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {
-          "regex": "^src/msplatform/(?:backends/comsol/rf_transport_metrics|analysis/particles/transport)\\.py$",
+          "regex": "^src/msplatform/(?:(?:backends/comsol|compute)/rf_transport_metrics|components/rf_multipole/transport_metrics|results/rf_transport|analysis/particles/transport)\\.py$",
           "reason": "installed_rf_configuration_or_analysis_changed"
         },
         {

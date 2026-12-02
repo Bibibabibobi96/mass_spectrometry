@@ -147,6 +147,8 @@ IP 主 diagnostics 的离散事件现只读规范表，保留顺序、reason、�
 
 RF 输运的有限过面计数、出口 RMS、能量均值/样本标准差和最大路径观测移至 `analysis/particles/transport.py`。RF 保留原专用 acceptance、未知终态、缺失损失记录及杆区解释。粒子纯统计 4 项、实际 RF 分析 7 项通过，三种完整结果与原实现逐值相同，无 native；RF 策略与 CLI 暂在原应用路径。
 
+RF case 政策随后归组件 `transport_metrics`，CSV 解码归 `results.rf_transport`，当前应用归 `compute.rf_transport_metrics`，旧 COMSOL backend 模块删除。原 PowerShell 现对版本化冻结源码调用同一应用。15 个定向测试通过，含 69.779 s 在冻结源码副本上的实际受管 Python 分析，native 实测 0，原母群、未知终态、父 manifest 字节保留。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

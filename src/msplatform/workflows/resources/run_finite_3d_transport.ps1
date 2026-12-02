@@ -239,7 +239,7 @@ function Invoke-FiniteComsolAnalysis {
   Push-Location $codeRoot
   try{
     $env:PYTHONPATH=(@(Get-RunPythonImportRoots -RepoRoot $codeRoot)-join[IO.Path]::PathSeparator)
-    $exit=& $invokePython 'metrics' @('-B','-m','msplatform.backends.comsol.rf_transport_metrics',
+    $exit=& $invokePython 'metrics' @('-B','-m','msplatform.compute.rf_transport_metrics',
       '--events',$events,'--primary-state',$primaryState,'--control-state',$controlState,'--particle-source',$ParticleSource,
       '--particle-source-metadata',$SourceMetadata,'--resolved-design',$resolved,'--numerics',$numerics,'--output',$metrics)
     if($exit-ne 0){throw 'Python COMSOL transport metrics analysis failed.'}

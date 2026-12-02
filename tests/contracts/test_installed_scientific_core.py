@@ -2790,6 +2790,10 @@ assert all(pair['right_minus_left']['instrument_time_us']==0. and
            pair['right_minus_left']['position_components_mm']==[0.,0.,0.] for pair in described['pairs'])
 assert described['scientific_qualification']=='not_granted' and 'velocity' in described['unavailable_quantities']
 print('INSTALLED_PUBLIC_COMPARISON=PASS')
+from msplatform.compute import rf_transport_metrics as installed_rf_metrics
+from msplatform.results import rf_transport as installed_rf_transport
+assert callable(installed_rf_metrics.main) and callable(installed_rf_transport.read_rf_transport_rows)
+assert importlib.util.find_spec('msplatform.backends.comsol.rf_transport_metrics') is None
 import msplatform.examples
 example_path = pathlib.Path(msplatform.examples.__file__).with_name('rf_split_oatof_native_small_v1.json')
 # RF_FINITE_EXTRACTION_INSTALLED_BEGIN

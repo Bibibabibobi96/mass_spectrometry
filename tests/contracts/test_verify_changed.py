@@ -325,8 +325,10 @@ class ChangedGateContractTests(unittest.TestCase):
                              for row in request["stages"]))
 
     def test_installed_rf_transport_metrics_selects_original_domain_owner(self):
-        self.assertIn("rf_multipole_domain_tests",
-                      self.routed_stages("src/msplatform/analysis/rf_transport_metrics.py"))
+        for path in ("src/msplatform/components/rf_multipole/transport_metrics.py",
+                     "src/msplatform/results/rf_transport.py", "src/msplatform/compute/rf_transport_metrics.py"):
+            with self.subTest(path=path):
+                self.assertIn("rf_multipole_domain_tests", self.routed_stages(path))
 
     def test_installed_connection_inputs_selects_existing_contract_owner(self):
         for path in ("src/msplatform/workflows/connection_inputs.py", "src/msplatform/io/file_identity.py"):
@@ -603,7 +605,7 @@ foreach($case in $cases){{
             "src/msplatform/analysis/rf_transport_metrics.py",
             "src/msplatform/backends/comsol/rf_finite_extraction.py",
             "src/msplatform/backends/comsol/rf_stationary_field.py",
-            "src/msplatform/backends/comsol/rf_transport_metrics.py",
+            "src/msplatform/compute/rf_transport_metrics.py",
             "src/msplatform/backends/simion/resources/rf_drive.lua",
             "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
             "src/msplatform/backends/simion/rf_observations.py",
