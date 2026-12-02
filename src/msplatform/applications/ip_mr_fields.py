@@ -1,4 +1,4 @@
-"""Source admission for one existing-owner sampled IP–MR field action."""
+"""Admit IP–MR sampled fields and publish through the existing Store action."""
 from __future__ import annotations
 
 import copy
@@ -9,45 +9,13 @@ from typing import Any, Mapping
 from msplatform.assembly.model import Assembly
 from msplatform.components.catalog import _from_provider
 from msplatform.io.manifest_records import record_path, verify_record
-from .field_closure import load_field_model, data_record
-from .ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
-from .scalar_sample_binding import _small_product, _read
-from .ip_mr_collision_lineage import plan_collision_conversions
+from msplatform.backends.simion.field_closure import load_field_model, data_record
+from msplatform.backends.simion.ip_mr_scalar_binding import resolve_ip_mr_scalar_basis
+from msplatform.backends.simion.scalar_sample_binding import _small_product, _read
+from msplatform.backends.simion.ip_mr_collision_lineage import plan_collision_conversions
 
 
-def _priority_projection(model: Any, binding: Mapping[str, Any],
-                         priority_evidence: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """Validate explicit background/slot geometry without materializing an output."""
-    from .model import model_geometry
-    from .native_plans import rigid_iob_placement
-    from .ip_mr_collision_priority import compile_ip_mr_priority
-    if not isinstance(priority_evidence,Mapping) or set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
-        raise ValueError('explicit numerical boxes and clearance/source evidence required')
-    grid=binding['grid'];origin=grid['origin_mm'];pitch=grid['pitch_mm'];dims=grid['dimensions']
-    if any(type(n) is not int or n<3 for n in dims):raise ValueError('background grid requires at least three nodes per axis')
-    compiled=model_geometry(model);geo=compiled.frontend_geometry
-    projects=geo['composition_plan']['components'];selected=geo['composition_plan']['scope']['instance_ids']
-    def component(project: str) -> str:
-        values=[name for name in selected if projects[name]['project_id']==project]
-        if len(values)!=1:raise ValueError('one explicitly selected '+project+' required')
-        return values[0]
-    rf=component('rf_multipole_ion_optics');ip=component('ion_processor')
-    mr=component('multi_reflection_tof');background_id='numerical_background'
-    roles=dict(background=background_id,rf=rf,ip=ip,analyzer=mr+'_analyzer',detector=mr+'_detector')
-    background_bounds=[[origin[i],origin[i]+(dims[i]-1)*pitch[i]] for i in range(3)]
-    instances=[dict(role=background_id,instance_index=1,priority_number=1,
-        grid={**dict(zip(('nx','ny','nz'),dims)),**dict(zip(('dx_mm','dy_mm','dz_mm'),pitch))},
-        rotation=[[1,0,0],[0,1,0],[0,0,1]],placement=dict(x_mm=origin[0],y_mm=origin[1],z_mm=origin[2],
-        az_deg=0,el_deg=0,rt_deg=0,scale=1))]
-    for index,name in enumerate((rf,ip,mr+'_analyzer',mr+'_detector'),2):
-        domain=geo['numerical_domains'][name];pose=geo['asset_poses'][name]
-        instances.append(dict(role=name,instance_index=index,priority_number=index,
-            grid={**domain['dimensions'],**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}},
-            rotation=pose['rotation'],placement=rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
-    verified=compile_ip_mr_priority(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,**dict(priority_evidence))
-    return dict(compiled=compiled,grid=copy.deepcopy(grid),roles=roles,instances=instances,
-                background_bounds_mm=background_bounds,verified_priority=verified)
-
+from msplatform.adapters.simion.ip_mr_field_transport import _priority_projection, execute_ip_mr_collision_preparation
 
 
 def prepare_ip_mr_field_inputs(model_reference: Mapping[str, Any], *, scalar_field_basis: Mapping[str, Any],
@@ -187,15 +155,8 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     arrays, and the electrode-free numerical background. This action does not fly.
     """
     from msplatform.execution.inputs import freeze_file
-    from msplatform.execution.resources import resource_path
-    from msplatform.execution.run_paths import project_run_path
     from msplatform.io.manifest_records import file_record
-    from .ip_mr_collision_lineage import collision_conversion_result
-    from .ip_mr_collision_priority import project_ip_mr_collision_iob
-    from .model import require_prepared_model
-    from msplatform.adapters.simion.native_io import apply_native_io_mode
-    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
-    from .source import lua_value
+    from msplatform.backends.simion.model import require_prepared_model
 
     if set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
         raise ValueError('explicit numerical boxes and clearance/source evidence required')
@@ -224,24 +185,17 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
         session.declare_file(path,role)
         return path
 
-    def project(path: str | Path) -> str:
-        return project_run_path(str(path),session.artifact_run_dir,session.run_dir)
-
-    priority=plan['priority_projection']
-    grid=priority['grid'];pitch=grid['pitch_mm'];dims=grid['dimensions']
-    compiled=priority['compiled'];roles=priority['roles'];instances=priority['instances']
-    background_id=roles['background'];background_bounds=priority['background_bounds_mm']
-
     frozen=session.input_dir/'native_sources'
-    native_names=('raw_collision_pa.lua','create_numerical_background.lua','reopen_numerical_background.lua',
-                  'build_geometry_iob.lua','iob_core.lua')
-    resources={name:native_resource_path(name) for name in native_names}
-    resources['native_run_path.lua']=resource_path('native_run_path.lua')
-    from . import (ip_mr_field_execution, ip_mr_collision_lineage, ip_mr_collision_priority,
-                   ip_mr_scalar_binding, scalar_sample_binding, field_closure)
+    from msplatform.applications import ip_mr_fields
+    from msplatform.adapters.simion import ip_mr_field_transport
+    import msplatform.backends.simion.field_closure as field_closure
+    import msplatform.backends.simion.ip_mr_collision_lineage as ip_mr_collision_lineage
+    import msplatform.backends.simion.ip_mr_collision_priority as ip_mr_collision_priority
+    import msplatform.backends.simion.ip_mr_scalar_binding as ip_mr_scalar_binding
+    import msplatform.backends.simion.scalar_sample_binding as scalar_sample_binding
     from msplatform.adapters.simion import native_surface_state
     code_guards=[]
-    for module in (ip_mr_field_execution, ip_mr_collision_lineage, ip_mr_collision_priority,
+    for module in (ip_mr_fields, ip_mr_field_transport, ip_mr_collision_lineage, ip_mr_collision_priority,
                    ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state):
         name=module.__name__.rsplit('.',1)[-1]
         path=Path(module.__file__).resolve(strict=True)
@@ -252,88 +206,16 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
             raise ValueError('frozen Python source differs: '+name)
         session.add_input('sampled_source_code_'+name,copied)
         code_guards.extend((original,copied))
-    resource_records={}
-    for name,path in resources.items():
-        target=owned(frozen/name,'required_evidence');target.parent.mkdir(parents=True,exist_ok=True)
-        source_record=file_record(path,'required_evidence');freeze_file(path,target)
-        record=file_record(session.canonical_path(target),'required_evidence')
-        if any(record[k]!=source_record[k] for k in ('bytes','sha256')):
-            raise ValueError('frozen native resource differs: '+name)
-        session.add_input('sampled_native_'+name,record);resource_records[name]=record
 
-    def run(operation: str, args: list[str], marker: str, guards: list[Mapping[str, Any]]) -> dict[str, Any]:
-        argv=apply_native_io_mode([str(session.context.tools['simion']),'--nogui','--noprompt',*args],
-                                 allow_asynchronous_io=allow_asynchronous_io)
-        unique_guards={}
-        closure=plan['immutable_input_records'] if operation in (ids[0],'collision_iob_verify') else ()
-        if operation=='collision_iob_verify':
-            for record in closure:verify_record('sampled field source before final native operation',dict(record))
-        for record in [*guards,*code_guards,*priority_evidence.values(),*closure]:
-            path=str(Path(record['path']).resolve());prior=unique_guards.get(path)
-            if prior is not None and any(prior[k]!=record[k] for k in ('bytes','sha256')):
-                raise ValueError('one native input path has conflicting identities')
-            unique_guards[path]=dict(record)
-        session.run_process(operation,executable=session.context.tools['simion'],arguments=argv[1:],
-                            role='SIMION',stage='prepare',limits=limits,
-                            immutable_input_records=list(unique_guards.values()))
-        ordinal=session.expected_operation_ids.index(operation)+1
-        log=session.canonical_path(session.log_dir/f'operation_{ordinal:04d}.stdout.log')
-        if marker.encode('ascii') not in log.read_bytes():
-            raise ValueError('sampled field native completion marker missing: '+operation)
-        return file_record(log,'required_evidence')
-
-    collision_records={};audits=[]
-    for task in tasks:
-        target=owned(Path(task['output_path']),'solver_native_binary')
-        surface=owned(target.with_suffix('.pa-surf'),'solver_native_binary')
-        target.parent.mkdir(parents=True,exist_ok=True)
-        guards=[*task['source_records'].values(),resource_records['raw_collision_pa.lua'],resource_records['native_run_path.lua']]
-        base=['lua',project(resource_records['raw_collision_pa.lua']['path'])]
-        tail=[project(task['raw_path']),project(target),project(resource_records['native_run_path.lua']['path'])]
-        state=task['source_records'].get('surface_state')
-        if state: tail.append(project(state['path']))
-        built=run(task['build_operation'],[*base,'build',*tail],'RAW_COLLISION_BUILD=PASS',guards)
-        out=file_record(session.canonical_path(target),'solver_native_binary')
-        surf=file_record(session.canonical_path(surface),'solver_native_binary') if surface.is_file() else None
-        verified=run(task['verify_operation'],[*base,'verify',*tail],'RAW_COLLISION_VERIFY=PASS',[*guards,out,*([surf] if surf else [])])
-        audit=collision_conversion_result(plan['geometry_plan'],task,output_record=out,surface_record=surf,
-            build_log_record=built,verify_log_record=verified,converter_record=resource_records['raw_collision_pa.lua'])
-        audits.append(audit)
-        collision_records[task['role']]=dict(pa=out,surface_witnesses=task['source_records']['surface_witnesses'])
-        if surf: collision_records[task['role']]['fractional_surface']=surf
-        if state: collision_records[task['role']]['surface_state']=state
-
-    background=owned(owned_root/'simion/collision/background.pa','solver_native_binary')
-    background.parent.mkdir(parents=True,exist_ok=True)
-    args=[project(background),*(str(x) for x in dims),*(format(x,'.17g') for x in pitch),project(resource_records['native_run_path.lua']['path'])]
-    run('background_build',['lua',project(resource_records['create_numerical_background.lua']['path']),*args],
-        'NUMERICAL_CARRIER_REOPEN=PASS',[resource_records['create_numerical_background.lua'],resource_records['native_run_path.lua']])
-    bg=file_record(session.canonical_path(background),'solver_native_binary')
-    run('background_verify',['lua',project(resource_records['reopen_numerical_background.lua']['path']),*args],
-        'NUMERICAL_CARRIER_COLD_REOPEN=PASS',[bg,resource_records['reopen_numerical_background.lua'],resource_records['native_run_path.lua']])
-
-    collision_records[background_id]={'pa':bg}
-    seed_source=structural_seed_path(5);seed=owned(session.input_dir/'collision_seed/5_instance_seed.iob','required_evidence')
-    seed.parent.mkdir(parents=True,exist_ok=True);freeze_file(seed_source,seed)
-    seed_record=file_record(session.canonical_path(seed),'required_evidence');session.add_input('collision_seed',seed_record)
-    control=owned(session.input_dir/'collision_empty.fly2','required_evidence');control.parent.mkdir(parents=True,exist_ok=True)
-    control.write_text('particles{coordinates=0,}\n',encoding='utf8');control_record=file_record(session.canonical_path(control),'required_evidence');session.add_input('collision_empty',control_record)
-    iob=owned(owned_root/'simion/collision/collision.iob','solver_native_binary')
-    owned(iob.with_suffix('.fly2'),'required_evidence')
-    for index in range(1,6):owned(seed.parent/f'iob_seed_placeholder_{index:02d}.pa0','solver_native_binary')
-    selected_spec=project_ip_mr_collision_iob(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,
-        **dict(priority_evidence),asset_records=collision_records,seed_record=seed_record,empty_control_record=control_record,output_iob=iob)
-    policy_path=owned(session.input_dir/'collision_priority.json','required_evidence')
-    policy_path.write_text(json.dumps(selected_spec['policy'],allow_nan=False,indent=2)+'\n',encoding='utf8')
-    policy_record=file_record(session.canonical_path(policy_path),'required_evidence');session.add_input('collision_priority',policy_record)
-    spec=owned(session.input_dir/'collision_iob.lua','required_evidence')
-    spec.write_text('return '+lua_value(selected_spec['spec'])+'\n',encoding='utf8')
-    spec_record=file_record(session.canonical_path(spec),'required_evidence');session.add_input('collision_iob_spec',spec_record)
-    guards=[spec_record,policy_record,*selected_spec['immutable_records'],resource_records['iob_core.lua'],resource_records['build_geometry_iob.lua'],resource_records['native_run_path.lua']]
-    wrapper=project(resource_records['build_geometry_iob.lua']['path']);spec_path=project(spec);path_resource=project(resource_records['native_run_path.lua']['path'])
-    run('collision_iob_build',['lua',wrapper,spec_path,'build_geometry',path_resource],'IP_MR_COLLISION_IOB=PASS',guards)
-    iob_record=file_record(session.canonical_path(iob),'solver_native_binary')
-    run('collision_iob_verify',['lua',wrapper,spec_path,'verify_geometry',path_resource],'IP_MR_COLLISION_IOB_REOPEN=PASS',[*guards,iob_record])
+    prepared = execute_ip_mr_collision_preparation(session, plan=plan,
+        priority_evidence=priority_evidence, limits=limits,
+        allow_asynchronous_io=allow_asynchronous_io, operation_ids=ids, declare_owned_path=owned,
+        code_guards=code_guards)
+    collision_records, audits = prepared['collision_records'], prepared['audits']
+    background, bg = prepared['background'], prepared['background_record']
+    iob, iob_record = prepared['iob'], prepared['iob_record']
+    policy_record, spec_record = prepared['policy_record'], prepared['spec_record']
+    background_id = prepared['background_id']
 
     for record in plan['immutable_input_records']:
         verify_record('sampled field source before publication',dict(record))
@@ -383,7 +265,7 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
 def prepare_reused_ip_mr_collisions(model_reference, *, scalar_field_basis, priority_evidence, reuse_reference, output_directory):
     """Admit a fresh basis while borrowing one verified collision producer."""
     from msplatform.results.artifacts import open_artifact
-    from .model import require_prepared_model
+    from msplatform.backends.simion.model import require_prepared_model
     normalized_evidence={name:dict(record,retention_role='required_evidence')
                          for name,record in priority_evidence.items()}
     plan = prepare_ip_mr_field_inputs(model_reference, scalar_field_basis=scalar_field_basis,

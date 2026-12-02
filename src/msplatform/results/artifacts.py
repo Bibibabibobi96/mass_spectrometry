@@ -2,7 +2,7 @@
 
 The existing run manifest owns product metadata and file records. This reader
 checks only the requested data closure; it never replays a journal or workflow.
-Backend consumers still validate the product's scientific applicability.
+Consumers validate the scientific applicability of a product to their inputs.
 """
 from __future__ import annotations
 
@@ -20,7 +20,9 @@ from msplatform.io.manifest_records import (
 
 ArtifactResolver = Callable[[Mapping[str, Any], Path | None], Path]
 ARTIFACT_KINDS = frozenset({
-    "historical_detector_export", "cad_geometry", "geometry_artifact", "prepared_model", "field_bundle", "field_solution", "scalar_field_samples", "axis_response_samples", "gas_field", "trajectory_result",
+    "historical_detector_export", "cad_geometry", "geometry_artifact", "prepared_model",
+    "field_bundle", "field_solution", "scalar_field_samples", "axis_response_samples", "gas_field", "trajectory_result",
+    "oa_two_zone_saved_model", "oa_two_zone_simion_evaluation", "solidworks_saved_model_cad",
 })
 
 
@@ -181,6 +183,15 @@ def open_artifact(reference: Mapping[str, Any] | OpenedArtifact, *, expected_kin
     if expected_kind == "field_solution":
         from .field_solution_product import validate_field_solution_metadata
         validate_field_solution_metadata(product["schema_version"], product["metadata"], require_solver=False)
+    if expected_kind == "oa_two_zone_saved_model":
+        from .oa_two_zone_products import validate_two_zone_saved_model
+        validate_two_zone_saved_model(product, manifest["status"])
+    if expected_kind == "oa_two_zone_simion_evaluation":
+        from .oa_two_zone_products import validate_two_zone_simion_evaluation
+        validate_two_zone_simion_evaluation(product, manifest["status"])
+    if expected_kind == "solidworks_saved_model_cad":
+        from .oa_two_zone_products import validate_saved_model_cad
+        validate_saved_model_cad(product, manifest["status"])
     if expected_kind == "historical_detector_export":
         metadata = product["metadata"]
         if (manifest.get("status") != "success"

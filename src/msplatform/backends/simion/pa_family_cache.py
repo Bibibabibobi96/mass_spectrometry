@@ -2499,5 +2499,32 @@ def main(arguments: Sequence[str] | None = None) -> int:
     return 0
 
 
+
+
+def _oa_candidate_store_root(artifact_root: Path) -> Path:
+    for path in (artifact_root, *artifact_root.parents):
+        if path.name == "artifacts":
+            return path.parent / "artifact_store" / "oa_candidate"
+    raise ValueError("OA candidate Store requires an explicit workspace artifact root")
+
+
+def select_pa_producer_transaction(transaction_path: Path, artifact_root: Path) -> tuple[str, dict]:
+    from msplatform.execution.resources.workspace_paths import resolve_platform_artifact_path
+    from msplatform.contracts.machine_contracts import load_json
+    document = load_json(transaction_path)
+    if "store_key" in document:
+        from msplatform.storage import ArtifactStore
+        key = document.get("cache_key")
+        selected, transaction = read_store_pa_family_transaction_by_key(ArtifactStore(_oa_candidate_store_root(artifact_root)), key)
+        if selected != transaction_path or transaction != document:
+            raise ValueError("Store PA handoff is not the exact current builder journal")
+        return key, transaction
+    cache = resolve_platform_artifact_path(artifact_root, "simion", "pa_family_cache")
+    key = transaction_path.parent.name
+    if transaction_path != cache / ".transactions" / key / "transaction.json":
+        raise ValueError("legacy PA handoff transaction path differs")
+    return key, load_pa_family_cache_transaction(cache, key)
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

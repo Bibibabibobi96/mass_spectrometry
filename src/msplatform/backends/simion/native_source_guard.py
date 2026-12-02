@@ -95,3 +95,18 @@ def _guard_simion_family(*, reference, product, expected_kind: str, expected_art
                     or row['observation']['process_started_at_utc_ticks'] <= 0 for row in receipts)):
             raise ValueError('RF original family lacks successful Refine receipts')
         yield borrowed
+
+
+def _protect_field_source(session, artifact, *, required_paths):
+    """Hold the actual Store product or verify its historical owner lease."""
+    from msplatform.adapters.simion.model_execution import _protected_source
+    from msplatform.execution.owner import current_managed_native_store
+    scope = current_managed_native_store()
+    if scope is None:
+        return _protected_source(session, artifact.reference['manifest'], required_paths=required_paths)
+    guarded = scope['lifetime'].enter_context(guard_simion_native_source(artifact.reference,
+        expected_kind=artifact.kind, expected_artifact_root=session.context.workspace / 'artifacts',
+        artifact_store=scope['store']))
+    bound = {Path(path).resolve() for path in guarded.data_locations.values()}
+    if any(Path(path).resolve() not in bound for path in required_paths):
+        raise ValueError('RF field source member is not bound by its protected product')

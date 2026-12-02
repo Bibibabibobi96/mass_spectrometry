@@ -14,7 +14,7 @@ from tests.contracts.test_support.legacy_plan5_geometry import load_legacy_oatof
 from msplatform.components.single_reflection_oa_tof.design_compilation import EnvelopeReviewRequired
 from msplatform.components.single_reflection_oa_tof.split_projection import project_split_component_requests
 from msplatform.contracts.machine_contracts import load_json, sha256
-from msplatform.workflows.oa_candidate.run_candidate import write_candidate as _write_candidate
+from msplatform.workflows.oa_tof_design.design_inputs import write_candidate as _write_candidate
 from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
 from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 

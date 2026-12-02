@@ -5,11 +5,10 @@
 
 ## 入口与资产
 
-- CAD导出：`../cad/ms_export_oatof_to_solidworks.m`
+- CAD 导出使用 `msplatform oa-two-zone export-cad` 或 `calculate(SavedOaModelCadRequest(...))`，显式选择保存模型的发布引用。
 - 动态实体清单：`../cad/oatof_cad_export_manifest.m`
 - STEP实现：`../cad/export_oatof_cad_step.m`
 - CAD测试：`../tests/cad/OaTofCadExportTest.m`
-- Candidate同步：`../workflows/design_candidate/run_candidate_cad_sync.m`
 - 历史资产只读证据：`msplatform.execution.owner.publish_historical_release_evidence`（ArtifactStore；不修改历史目录或授予新资格）
 - Formal资产身份：[`../config/formal_assets.json`](../config/formal_assets.json)
 
@@ -26,12 +25,7 @@
 
 ## 数据流与隔离
 
-CAD不直接解析候选JSON：
-
-`candidate contract → candidate MPH → dynamic CAD manifest → STEP → SLDPRT/SLDASM`
-
-候选MPH不存在或未通过同步门禁时，CAD必须阻塞。Candidate只写本次
-`runs/<run_id>/cad/`；历史 release CAD 始终只读，任何事务或环境变量都不能授权覆盖。
+CAD 从显式引用的保存 MPH 和动态实体清单生成 STEP、SLDPRT 和 SLDASM。缺失或未经同步的源拒绝导出。产物由本次受管 Store 写入并保留来源清单及零件身份，历史 release CAD 按原清单只读。独立重开记录用于确认已保存装配和零件的可读性。
 
 导出器从实际COMSOL几何动态发现实体，不能用固定数量白名单。加速器屏蔽若新增侧孔、法兰或连接件，
 必须先进入候选MPH，再由同一链导出；不能只在SolidWorks手工修改形成第二几何真值。

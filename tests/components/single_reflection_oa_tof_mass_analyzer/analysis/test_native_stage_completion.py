@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
+from msplatform.execution.completion import append_native_stage_completion
 
 
 class NativeStageCompletionTests(unittest.TestCase):

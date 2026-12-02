@@ -7,19 +7,14 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import copy
-from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from msplatform.compute.api import calculate
 from msplatform.compute.oa_simion_detector import SimionDetectorAnalysisRequest
 from msplatform.contracts.machine_contracts import load_json
-from msplatform.io.manifest_records import file_record
-from msplatform.workflows.oa_candidate.candidate_simion_stage import (
-    analyze_n100_transport, execute_n100_flight,
-)
-from msplatform.workflows.oa_candidate.candidate_source_closure import freeze_candidate_source_closure
+from msplatform.adapters.simion.oa_two_zone_evaluation import TwoZoneNativeInputs, fly_n100
+from msplatform.applications.oa_two_zone_simion import _freeze_implementation
 
 REPO = Path(__file__).resolve().parents[4]
 
@@ -70,130 +65,92 @@ class CandidateN100TransportTests(unittest.TestCase):
             diagnostics = calculate(SimionDetectorAnalysisRequest(log, ion, output, "test", "fixed", 40, True))
             self.assertEqual(diagnostics["UnobservedParticleIds"], [2])
 
-    def test_candidate_uses_exact_existing_guarded_flight_request_and_no_postprocess_on_rejection(self):
+    def _native_inputs(self,root,ion):
+        runtime=root/'simion';runtime.mkdir(exist_ok=True)
+        (runtime/'oatof_ideal_grounded.iob').write_text('inert')
+        (runtime/'oatof_comsol_524amu_gaussian_N100.ion').write_bytes(ion.read_bytes())
+        receipt=runtime/'runtime.json';receipt.write_text('{"schema_version":1,"role":"unverified"}')
+        inputs=TwoZoneNativeInputs(root,'fixture','a'*64,root/'contract.json',root/'baseline.json',
+            root/'text',root/'template.iob',ion,7,root/'plan.json',root/'session.json',
+            root/'inputs/code',Path(sys.executable),Path(sys.executable))
+        return inputs,receipt
+
+    def test_current_adapter_uses_exact_guarded_n100_q8_request_and_rejection_stops(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            ion, log = source(root)
-            log.unlink()
-            iob = root / "simion/model.iob"
-            iob.parent.mkdir()
-            iob.write_text("inert")
-            closure = {"code_root": str(root / "inputs/code"), "runtime": {"python_executable": sys.executable}}
-            plan = dict(run_root=str(root), run_id="fixture", context_sha256="a" * 64,
-                        store_capacity_session_path=str(root / "session.json"))
-            managed = mock.Mock(side_effect=RuntimeError("guard rejected runtime"))
-            with mock.patch("msplatform.workflows.oa_candidate.candidate_simion_stage.frozen_source_path",
-                            return_value="frozen/run_candidate_flight.ps1"):
-                with self.assertRaisesRegex(RuntimeError, "guard rejected"):
-                    execute_n100_flight(plan, closure, simion_exe=sys.executable, iob=iob, ion=ion,
-                        runtime_receipt=root / "runtime.json", runtime=SimpleNamespace(_run_managed_stage_command=managed))
-            args = managed.call_args.args
-            self.assertEqual(args[4], "oatof_candidate_flight_process_result")
-            command = args[0]
-            self.assertIn("-StoreCapacitySessionPath", command)
-            self.assertEqual(command[command.index("-RepositoryRoot") + 1], closure["code_root"])
-            request = load_json(root / "logs/candidate_n100_flight_request.json")
-            self.assertEqual(request["argv"], ["--default-num-particles", "100", "--nogui", "fly",
-                "--trajectory-quality", "8", "--retain-trajectories", "0", "--particles", str(ion.resolve()),
-                "--adjustable", "trajectory_quality=8", "--adjustable", "trajectory_log_enable=1", str(iob.resolve())])
-            self.assertEqual(request["context_sha256"], plan["context_sha256"])
-            self.assertEqual(request["run_id"], plan["run_id"])
-            self.assertEqual(request["cwd"], str(iob.parent.resolve()))
-            self.assertFalse((root / "results/simion_particles.csv").exists())
+            root=Path(directory);ion,log=source(root);log.unlink()
+            inputs,receipt=self._native_inputs(root,ion)
+            managed=mock.Mock(side_effect=RuntimeError('guard rejected runtime'))
+            with self.assertRaisesRegex(RuntimeError,'guard rejected'):
+                fly_n100(inputs,receipt,managed)
+            action,script,arguments,completion,role=managed.call_args.args
+            self.assertEqual(action,'simion_flight')
+            self.assertEqual(role,'oatof_candidate_flight_process_result')
+            self.assertEqual(script,inputs.source_root/'src/msplatform/adapters/simion/resources/run_candidate_flight.ps1')
+            self.assertEqual(arguments[arguments.index('-RepositoryRoot')+1],str(inputs.source_root))
+            request=load_json(root/'logs/candidate_n100_flight_request.json')
+            runtime_ion=root/'simion/oatof_comsol_524amu_gaussian_N100.ion'
+            iob=root/'simion/oatof_ideal_grounded.iob'
+            self.assertEqual(request['argv'],['--default-num-particles','100','--nogui','fly',
+                '--trajectory-quality','8','--retain-trajectories','0','--particles',str(runtime_ion.resolve()),
+                '--adjustable','trajectory_quality=8','--adjustable','trajectory_log_enable=1',str(iob.resolve())])
+            self.assertEqual(request['context_sha256'],inputs.context_sha256)
+            self.assertEqual(request['run_id'],inputs.run_id)
+            self.assertFalse((root/'results/simion_particles.csv').exists())
 
     def test_native_request_uses_public_execution_projection_without_resolving_alias(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            ion, log = source(root)
-            log.unlink()
-            iob = root / "model.iob"
-            iob.write_text("inert")
-            alias = root.parent / (root.name + "-execution")
-            plan = dict(run_root=str(root), run_id="fixture", context_sha256="a" * 64,
-                        store_capacity_session_path=str(root / "session.json"))
-            closure = {"code_root": str(root / "inputs/code"), "runtime": {"python_executable": sys.executable}}
-            with mock.patch.dict(os.environ, MASS_SPECTROMETRY_RUN_DIRECTORY=str(root),
-                                 MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(alias)):
-                with mock.patch("msplatform.workflows.oa_candidate.candidate_simion_stage.frozen_source_path",
-                                return_value="frozen/run_candidate_flight.ps1"):
-                    with self.assertRaisesRegex(RuntimeError, "stop"):
-                        execute_n100_flight(plan, closure, simion_exe=sys.executable, iob=iob, ion=ion,
-                            runtime_receipt=root / "runtime.json", runtime=SimpleNamespace(
-                                _run_managed_stage_command=mock.Mock(side_effect=RuntimeError("stop"))))
-            request = load_json(root / "logs/candidate_n100_flight_request.json")
-            self.assertEqual(request["cwd"], str(alias))
-            self.assertEqual(request["argv"][-1], str(alias / "model.iob"))
-            self.assertEqual(request["stdout"], str(alias / "logs/simion_n100.log"))
+            root=Path(directory);ion,log=source(root);log.unlink()
+            inputs,receipt=self._native_inputs(root,ion)
+            alias=root.parent/(root.name+'-execution')
+            with mock.patch.dict(os.environ,MASS_SPECTROMETRY_RUN_DIRECTORY=str(root),
+                    MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY=str(alias)):
+                with self.assertRaisesRegex(RuntimeError,'stop'):
+                    fly_n100(inputs,receipt,mock.Mock(side_effect=RuntimeError('stop')))
+            request=load_json(root/'logs/candidate_n100_flight_request.json')
+            self.assertEqual(request['cwd'],str(alias/'simion'))
+            self.assertEqual(request['argv'][-1],str(alias/'simion/oatof_ideal_grounded.iob'))
+            self.assertEqual(request['stdout'],str(alias/'logs/simion_n100.log'))
 
-    def test_real_frozen_calculation_preserves_source_and_binds_transport_hashes(self):
+    def test_real_current_frozen_analysis_and_actual_runtime_refusal_preserve_inputs(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            ion, log = source(root)
-            original = (ion.read_bytes(), log.read_bytes())
-            iob, contract = root / "model.iob", root / "geometry.json"
-            iob.write_text("inert")
-            contract.write_text("{}")
-            closure = freeze_candidate_source_closure(root / "inputs/code", root / "artifacts",
-                Path(sys.executable), science_root=REPO)
-            def run(command, path, environment):
-                result = subprocess.run(command, cwd=root, env=dict(os.environ, **environment),
-                    capture_output=True, text=True, timeout=45)
-                path.write_text(result.stdout + result.stderr)
-                if result.returncode:
-                    raise RuntimeError(result.stdout + result.stderr)
-            kwargs = dict(iob=iob, ion=ion, contract=contract, particle_csv=root / "results/particles.csv",
-                diagnostics=root / "results/diagnostics.json", summary=root / "results/summary.json",
-                detector_radius_mm=40, runtime=SimpleNamespace(_run_command=run))
-            (root / "results").mkdir()
-            analyze_n100_transport({"run_root": str(root)}, closure, **kwargs)
-            report = load_json(kwargs["summary"])
-            self.assertEqual([report[key] for key in ("emitted", "crossed", "hit")], [100, 100, 100])
-            self.assertEqual(report["trajectory_quality"], 8)
-            self.assertEqual((ion.read_bytes(), log.read_bytes()), original)
-            self.assertFalse(list((root / "inputs/code").rglob("*.pyc")))
-            # The surviving, actually frozen technical action rejects an
-            # unverified private runtime before it can acquire a flight lease.
-            flight_root = root / "flight"
-            flight_root.mkdir()
-            flight_ion, flight_log = source(flight_root)
-            flight_log.unlink()
-            flight_iob = flight_root / "model.iob"
-            flight_iob.write_text("inert")
-            runtime_receipt = flight_root / "runtime.json"
-            runtime_receipt.write_text('{"schema_version":1,"role":"unverified"}')
-            def reject_unverified(command, log_path, *unused):
-                result = subprocess.run(command, cwd=root,
-                    env=dict(os.environ, MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root / "host.sqlite3")),
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-                log_path.write_text(result.stdout + result.stderr)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Flight request does not bind a verified private runtime", result.stderr)
-                raise RuntimeError("actual frozen flight rejected unverified runtime")
-            with self.assertRaisesRegex(RuntimeError, "actual frozen flight rejected"):
-                execute_n100_flight(dict(run_root=str(flight_root), run_id="fixture",
-                    context_sha256="a" * 64, store_capacity_session_path=str(root / "session.json")),
-                    closure, simion_exe=sys.executable, iob=flight_iob, ion=flight_ion,
-                    runtime_receipt=runtime_receipt,
-                    runtime=SimpleNamespace(_run_managed_stage_command=reject_unverified))
-            self.assertFalse((flight_root / "logs/simion_flight_completion.json").exists())
-            missing = copy.deepcopy(closure)
-            missing["sources"] = [row for row in missing["sources"]
-                                  if row["source_id"] != "src/msplatform/compute/oa_simion_detector.py"]
-            with self.assertRaisesRegex(ValueError, "missing or extra"):
-                analyze_n100_transport({"run_root": str(root)}, missing, **kwargs)
-            duplicate = copy.deepcopy(closure)
-            duplicate["sources"].append(duplicate["sources"][0])
-            with self.assertRaisesRegex(ValueError, "duplicate frozen"):
-                analyze_n100_transport({"run_root": str(root)}, duplicate, **kwargs)
-            mixed = copy.deepcopy(closure)
-            old_id = "src/msplatform/adapters/simion/resources/run_n100_transport.ps1"
-            old = root / "inputs/code" / old_id
-            old.write_text("# inert historical source identity, never executed\n")
-            mixed["sources"].append(dict(file_record(old, "required_evidence"), source_id=old_id))
-            with self.assertRaisesRegex(ValueError, "both historical and current"):
-                analyze_n100_transport({"run_root": str(root)}, mixed, **kwargs)
-            old.unlink()
-            current = root / "inputs/code/src/msplatform/compute/oa_simion_detector.py"
-            current.write_text(current.read_text() + "\n# changed\n")
-            with self.assertRaisesRegex(ValueError, "frozen candidate source changed"):
-                analyze_n100_transport({"run_root": str(root)}, closure, **kwargs)
+            root=Path(directory);ion,log=source(root)
+            original=ion.read_bytes(),log.read_bytes()
+            (root/'inputs').mkdir()
+            class SourceSession:
+                input_dir=root/'inputs'
+                def canonical_path(self,path): return Path(path).resolve()
+                def declare_file(self,path,role): return Path(path).resolve()
+                def add_inputs(self,records): self.records=list(records)
+            session=SourceSession()
+            code,_=_freeze_implementation(session)
+            contract=root/'geometry.json';contract.write_text('{"simion_detector_marker":{"active_radius_mm":40}}')
+            iob=root/'model.iob';iob.write_text('inert')
+            results=root/'results';results.mkdir()
+            particles,diagnostics,summary=(results/name for name in ('particles.csv','diagnostics.json','summary.json'))
+            bootstrap="import sys;from pathlib import Path;root=Path(sys.argv[1]).resolve();sys.path[:0]=[str(root/'src'),str(root)];from msplatform.applications.oa_two_zone_simion import analyze_transport;analyze_transport(*(Path(p) for p in sys.argv[2:]))"
+            result=subprocess.run([sys.executable,'-I','-B','-c',bootstrap,str(code),str(log),str(ion),str(contract),
+                str(particles),str(diagnostics),str(summary),str(iob)],cwd=root,capture_output=True,text=True,timeout=45)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            report=load_json(summary)
+            self.assertEqual([report[key] for key in ('emitted','crossed','hit')],[100,100,100])
+            self.assertEqual(report['trajectory_quality'],8)
+            self.assertEqual((ion.read_bytes(),log.read_bytes()),original)
+            self.assertFalse(list(code.rglob('*.pyc')))
+            flight=root/'flight';flight.mkdir()
+            flight_ion,flight_log=source(flight);flight_log.unlink()
+            inputs,receipt=self._native_inputs(flight,flight_ion)
+            from dataclasses import replace
+            inputs=replace(inputs,source_root=code)
+            def reject(action,script,arguments,completion,role):
+                response=subprocess.run(['pwsh','-NoProfile','-File',str(script),*arguments],cwd=root,
+                    env=dict(os.environ,MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root/'PRIVATE_HOST.sqlite3'),
+                        MASS_SPECTROMETRY_HOST_CONTEXT_JSON=json.dumps(dict(workspace=str(root),python_executable=sys.executable,
+                            host_state_path=str(root/'PRIVATE_HOST.sqlite3'),
+                            policy_path=str(code/'src/msplatform/execution/resources/host_resource_policy.json')))),
+                    capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=30)
+                self.assertNotEqual(response.returncode,0)
+                self.assertIn('Flight request does not bind a verified private runtime',response.stderr)
+                raise RuntimeError('actual frozen flight rejected unverified runtime')
+            with self.assertRaisesRegex(RuntimeError,'actual frozen flight rejected'):
+                fly_n100(inputs,receipt,reject)
+            self.assertFalse((flight/'logs/simion_flight_completion.json').exists())

@@ -90,6 +90,20 @@ if strlength(options.OutputModelPath) > 0
         canonicalRoot = string(resolve_path_identity(root));
         allowed = allowed || startsWith(lower(outputPath), lower(canonicalRoot + filesep));
     end
+    if scope == "managed_two_zone_cpt"
+        % The existing RunSession is the write authority for Store-native runs.
+        % Both spellings must identify the same directory; an arbitrary Store
+        % prefix or an unrelated execution alias is never sufficient.
+        ownerRoot=string(getenv('MASS_SPECTROMETRY_RUN_DIRECTORY'));
+        executionRoot=string(getenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'));
+        assert(strlength(ownerRoot)>0 && strlength(executionRoot)>0, ...
+            'oatof:ManagedRunOwner','Managed CPT requires the public RunSession directories.');
+        canonicalOwner=string(resolve_path_identity(ownerRoot));
+        canonicalExecution=string(resolve_path_identity(executionRoot));
+        assert(strcmpi(canonicalOwner,canonicalExecution), ...
+            'oatof:ManagedRunOwner','Execution view differs from the public run owner.');
+        allowed=startsWith(lower(outputPath),lower(canonicalOwner+filesep));
+    end
     assert(allowed, 'oatof:OutputModelPath', ...
         'Normal COMSOL runs may write only under runs or scratch; Formal requires promotion.');
     [~,~,extension] = fileparts(outputPath);

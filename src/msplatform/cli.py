@@ -242,6 +242,68 @@ def _run_paired_static_field(args) -> int:
     return _report_native_stage_result(result)
 
 
+def _add_oa_two_zone_parser(commands):
+    parser = commands.add_parser("oa-two-zone", help="calculate or export the independent two-zone OA model")
+    actions = parser.add_subparsers(dest="oa_action", required=True)
+    comsol = actions.add_parser("solve-comsol", help="solve and save the COMSOL model with the explicit particle source")
+    for name in ("resolved-contract", "analysis-contract", "source-ion", "source-validation"):
+        comsol.add_argument("--" + name, type=Path, required=True)
+    simion = actions.add_parser("evaluate-simion", help="evaluate the original two-zone N100 transport")
+    for name in ("resolved-contract", "baseline", "source-ion", "source-validation",
+                 "template-iob", "template-con", "template-registration"):
+        simion.add_argument("--" + name, type=Path, required=True)
+    for action in (comsol, simion):
+        action.add_argument("--particle-seed", type=int, required=True)
+    simion.add_argument("--pa-producer", type=Path, nargs=2, action="append", default=(),
+                        metavar=("PUBLISHED_MANIFEST", "PRODUCER_RECEIPT"))
+    simion.add_argument("--handoff-artifact-root", type=Path)
+    cad = actions.add_parser("export-cad", help="export a previously published saved COMSOL model")
+    cad.add_argument("--saved-model-reference", type=Path, required=True)
+    for action in (comsol, simion, cad):
+        action.add_argument("--execution-environment", type=Path, required=True)
+        action.add_argument("--environment-profile", required=True)
+        action.add_argument("--workspace", type=Path, required=True)
+        action.add_argument("--artifact-root", type=Path, required=True)
+
+
+def _run_oa_two_zone(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
+    from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+    from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+    from msplatform.execution.context import load_environment
+    from msplatform.io.manifest_records import file_record
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    def evidence(path):
+        return file_record(path.resolve(strict=True), "required_evidence")
+
+    if args.oa_action == "solve-comsol":
+        request = OaTwoZoneComsolRequest(
+            resolved_contract=load_json_object(args.resolved_contract),
+            analysis_contract=load_json_object(args.analysis_contract),
+            particle_source_record=evidence(args.source_ion),
+            particle_source_validation_record=evidence(args.source_validation),
+            particle_source_seed=args.particle_seed,
+        )
+    elif args.oa_action == "evaluate-simion":
+        request = OaTwoZoneSimionEvaluationRequest(
+            resolved_contract=evidence(args.resolved_contract), baseline=evidence(args.baseline),
+            source_ion=evidence(args.source_ion), source_validation=evidence(args.source_validation),
+            template_iob=evidence(args.template_iob), template_con=evidence(args.template_con),
+            template_registration=evidence(args.template_registration), particle_seed=args.particle_seed,
+            pa_producer_handoffs=tuple(tuple(path.resolve(strict=True) for path in pair) for pair in args.pa_producer),
+            handoff_artifact_root=args.handoff_artifact_root,
+        )
+    else:
+        request = SavedOaModelCadRequest(load_json_object(args.saved_model_reference))
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    product = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(product.reference, ensure_ascii=False, allow_nan=False, indent=2))
+    return int(product.producer["status"] != "success")
+
+
 def _run_ion_processor_native(args) -> int:
     """Compose standalone IP science, deployment and Store recovery."""
     from msplatform.execution.context import load_environment
@@ -357,6 +419,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gc.add_argument("--target-bytes", type=int, default=0)
     _add_rf_stationary_parser(commands)
     _add_rf_mass_filter_parser(commands)
+    _add_oa_two_zone_parser(commands)
     return parser
 
 
@@ -375,6 +438,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_rf_stationary(args)
         if args.command == "rf-mass-filter-l1":
             return _run_rf_mass_filter_l1(args)
+        if args.command == "oa-two-zone":
+            return _run_oa_two_zone(args)
         context = None
         if args.command in {"validate", "run"}:
             selected = (args.execution_environment, args.profile, args.workspace)

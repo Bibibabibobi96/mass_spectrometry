@@ -33,7 +33,7 @@
 | 分析定义 | [`config/analysis_contract.json`](config/analysis_contract.json) |
 | 已冻结Formal验证记录 | [`config/formal_validation.json`](config/formal_validation.json) |
 | SIMION资产身份 | [`config/simion_stable_entry.json`](config/simion_stable_entry.json) |
-| 可执行workflow | [`config/execution_profiles.json`](config/execution_profiles.json) |
+| 理想源比较与历史发布诊断的编译入口 | [`config/execution_profiles.json`](config/execution_profiles.json) |
 | 已完成的声明式Candidate campaign | [`config/experiment_campaign.json`](config/experiment_campaign.json)（retired；历史结果见history） |
 
 参数不在文档复制：可调性、类型与约束只查[`config/design_variables.json`](config/design_variables.json)，
@@ -46,18 +46,17 @@
 |---|---|---|
 | 理想场残差、仿射斜率与束宽设计比较 | [统一分析入口](docs/ANALYSIS.md#自动理想场比较) | 同一 workflow 按科学配置选择比较；配置角色、运行方法及声明边界在分析说明维护 |
 | COMSOL 几何及场准备 | [`run_oatof_model.m`](../../adapters/comsol/matlab/run_oatof_model.m) | 显式 resolved 合同及 `GeometryOnly` 或 `FieldDesignOnly` |
-| COMSOL 受管二区粒子求解 | [`run_candidate_contract_build.m`](../../adapters/comsol/matlab/run_candidate_contract_build.m) | 当前原生阶段绑定已冻结合同和 N=100 释放表，软件验证见迁移记录 |
-| SIMION运行时构建 | [`build_oatof_simion_runtime.ps1`](../../adapters/simion/resources/build_oatof_simion_runtime.ps1) | 仅写受管Candidate run；历史release只读 |
-| 单个结构Candidate | [`workflows/design_candidate/run_candidate.py`](../../workflows/oa_candidate/run_candidate.py) | 获批request、显式seed、执行的 `--host-context`、完整COMSOL/SIMION/CAD链 |
+| 二区 COMSOL 保存模型 | `msplatform oa-two-zone solve-comsol`／[`OaTwoZoneComsolRequest`](../../compute/oa_two_zone_comsol.py) | 冻结原 N=100 释放表及分析合同，独立发布保存模型和已完成阶段证据 |
+| 二区 SIMION 传输评估 | `msplatform oa-two-zone evaluate-simion`／[`OaTwoZoneSimionEvaluationRequest`](../../compute/oa_two_zone_simion.py) | 可读取与 COMSOL 相同的出生输入；已登记模板、N=100 和 Q8 为本评估的合同 |
+| 已保存 MPH 的 CAD 导出 | `msplatform oa-two-zone export-cad`／[`SavedOaModelCadRequest`](../../compute/oa_saved_model_cad.py) | 明确引用已发布的保存模型，导出可独立执行，产物分别记录工程导出与冷重开证据 |
 | 已封存 COMSOL detector 数据分析 | `msplatform.workflows.historical_comsol_detector` | 显式历史清单与 Store；失败来源保留原失败状态，未确认探测不推断为物理丢失 |
-| 预注册Candidate campaign | [`workflows/experiment_campaign/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 默认合同已完成并retired；新campaign须使用新的合同与run ID，执行时显式选择实验或`--all` |
+| 预注册设计与传输比较 | [`oa_tof_design/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 新表用 v2 及独立 `--selection-id`，显式选择实验或 `--all`；原 v1 表按历史合同读取 |
 | 历史资产证据 | `msplatform.execution.owner.publish_historical_release_evidence` | 显式选择历史资产记录并发布至 ArtifactStore；不授予新科学资格 |
 | 历史质量谱重分析 | `msplatform.workflows.historical_mass_analysis.analyze_recorded_mass_spectrum` | 仅读取已成功封存的历史来源，通过 ArtifactStore 发布分析 |
 | 已记录release跨求解器诊断 | [`run_cross_solver_diagnostics.ps1`](../../workflows/resources/run_cross_solver_diagnostics.ps1) / `msplatform.workflows.oa_recorded_release_diagnostics` | 只读冻结场与轨迹，saved-asset 导出和比较经 ArtifactStore 发布 diagnostic 结果 |
 | 加速器横向场均匀性 | [`workflows/accelerator_transverse_field_uniformity/run_accelerator_transverse_field_uniformity.ps1`](../../workflows/resources/run_accelerator_transverse_field_uniformity.ps1) | 只读Formal COMSOL保存场，不重求粒子 |
 | oaTOF径向紧凑化 | [`radial_compaction.py`](../../workflows/oa_candidate/radial_compaction.py) | 默认[`campaign合同`](config/radial_compaction_campaign.json)，新建可显式`--campaign`；续跑用新run ID与`--resume-from`，范围见[项目状态](docs/PROJECT.md)；SIMION-only Candidate，不自动推广Formal |
 | 反射器电压场补偿 | `msplatform.workflows.reflectron_compensation.run_compensation_study` | 显式轴响应、固定端点和同母群三臂；经公共Recipe与ArtifactStore运行；真实原生全链尚待验证 |
-| CAD导出 | [`cad/ms_export_oatof_to_solidworks.m`](../../adapters/solidworks/resources/ms_export_oatof_to_solidworks.m) | 读取指定模型与合同 |
 | 项目软件验证 | [`tools/repository/verify.ps1`](../../../../tools/repository/verify.ps1) `-Scope Owner -Owner single_reflection_oa_tof_mass_analyzer` | 一次前置检查及完整测试的计权分片；不代表物理资格 |
 | 专项验证与历史发布复核 | [`verify_project.ps1`](../../workflows/resources/oatof_verify.ps1) 的 `-ParameterizedGeometrySmoke`、`-CandidateComsolSync`、`-CandidateCadReport`、`-RecordedReleaseVerification` | 各开关只执行具名能力；默认入口仅承担 Static Owner 软件验证 |
 
@@ -67,18 +66,16 @@
 指定原生stage的收尾恢复使用 `recover_compensation_stage`，不触发Fly。历史Result仅沿原记录只读核验；
 Store全局发布恢复须按现有管理合同执行。三臂完整SIMION验证仍未完成。
 
-所有workflow从本表导航；目录内不再复制合同和资格说明。命令行细节由入口的`--help`/参数块给出，
-SIMION运行边界见[`docs/SIMION.md`](docs/SIMION.md)，Formal与开放任务见[`docs/PROJECT.md`](docs/PROJECT.md)。
-新结构Candidate和径向紧凑化由独立ArtifactStore管理，返回`store_run_id`、外层run路径和native stage asset ID。
-收尾中断时通过原入口提供`--artifact-root`、`--host-context`、`--resume-finalization <store-run-id>`和
-`--stage-asset-id <asset>`，只重放已有Store stage及`recover_run_publication`，不重做科学stage或飞行。
-旧PA producer handoff记录仍可经身份验证只读消费；新run不再生成`--pa-handoff-output`或scratch owner Result。
-Candidate campaign从仓库根通过以下模块查看参数，再提供表中要求的显式输入。`--artifact-root`继续选择campaign父run与模板根；
-执行新campaign另需`--store-root`和`--host-context`，Candidate子run进入独立ArtifactStore；`--status`／`--receipt`只读调用不需要这两项。
+命令行细节由各入口的 `--help` 给出。二区计算与导出的离仓命令和产物关系见
+[二区独立计算](docs/PROJECT.md#二区独立计算)。旧 PA producer handoff 经身份验证仍可供现行 SIMION 请求使用。
+径向紧凑化保留自身研究续跑合同。campaign 的状态和封存回执可通过以下模块查看，
+实际授权与范围见 [`docs/PROJECT.md`](docs/PROJECT.md)。
 
 ```powershell
 python -m msplatform.workflows.oa_tof_design.run_campaign --help
 ```
+
+现行选择回执为 `selection_receipts/<selection-id>.json`，`--selection-receipt <文件>` 冷读该回执及明确记录的产品。计算各自保存实际 Store 清单。历史 `--receipt <run-id>` 保持只读取原封存运行。
 
 RF多极杆离子光学→单次反射oa-TOF的新装配与整机运行从
 [统一集成入口](../../../../docs/ASSEMBLY.md)进入；目录与职责遵循

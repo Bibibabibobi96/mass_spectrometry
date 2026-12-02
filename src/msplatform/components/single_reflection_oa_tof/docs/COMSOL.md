@@ -13,10 +13,10 @@
 ## 活动入口
 
 - 几何或场准备采用 [`run_oatof_model.m`](../../../adapters/comsol/matlab/run_oatof_model.m)，由调用方显式提供 `ContractPath` 和准备模式。
-- 二区 N=100 求解仅由当前受管任务 [`run_candidate_contract_build.m`](../../../adapters/comsol/matlab/run_candidate_contract_build.m) 调用，使用冻结释放表，经 MATLAB 私有函数完成求解和同一路径保存。保存与独立后处理证据分别记录。
+- 二区 N=100 求解使用 `msplatform oa-two-zone solve-comsol` 或 `calculate(OaTwoZoneComsolRequest(...))`。受管任务 [`trace_oatof_two_zone_model.m`](../../../adapters/comsol/matlab/trace_oatof_two_zone_model.m) 消费冻结释放表，经 MATLAB 私有函数求解并保存。清单分别记录 native 保存、探测导出、分析与同步的状态。
 - MATLAB单元：`../tests/comsol/test_support/run_oatof_matlab_unit_tests.m`
 - Formal写入合同：`../tests/comsol/test_support/run_oatof_formal_write_contract_tests.m`
-- 旧 N=100 candidate 和极端粒子数测试脚本已退役，其旧 composite retrace 不可执行；当前公共 Study 从 [tracing](../../../../../docs/TRACING.md) 进入。历史运行按原 manifest 只读。
+- 原扩展装配追踪通过 [tracing](../../../../../docs/TRACING.md) 的连续入口执行。历史运行按原清单只读。
 - 几何同步：`../workflows/formal_reference/verify_geometry_contract.ps1`
 
 版本与启动采用[仓库操作指南](../../../../../docs/OPERATIONS.md)，连接复用、重试和失败分类见

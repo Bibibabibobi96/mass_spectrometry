@@ -14,7 +14,7 @@ from unittest.mock import patch
 from msplatform.backends.simion.field_closure import downstream_identity, load_field_model
 from msplatform.backends import simion
 from msplatform.backends.simion import operations
-from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
+from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.backends.simion.model import model_geometry
 from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution import owner

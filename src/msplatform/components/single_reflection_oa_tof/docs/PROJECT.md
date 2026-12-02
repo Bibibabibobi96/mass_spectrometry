@@ -1542,25 +1542,32 @@ Candidate 编译器可显式接收 solver_numerics_contract（编译 CLI 为 --s
 
 Root 验证显式数值编译主题：正式 common/verify.ps1 对完整 test_candidate_design 模块及必要前置 PASS，25 项测试 4.269 秒；冻结外部字节、默认物理不变、真实编译 CLI、非法版本和网格／采样值拒绝均覆盖。该范围不代表完整 Owner／Repository 或原生求解验收；最新 1a428 CI 的五项 Candidate 失败仍独立处理。
 
-### Candidate 显式数值输入与运行根
+### 二区独立计算
 
-正常结构 Candidate 入口可用 `--solver-numerics-contract <只读JSON>` 显式选择既有数值合同；不提供时保持原默认。实际选择一次冻结为 `candidate_solver_numerics.json`，由同一个 resolved 编译器和后续 COMSOL 真实消费。它不是新的 profile，也不扩大现有 ValidatedStructural 的 midgrid-only 物理支持域；仅改变数值输入不授予 Formal 或精度资格。差异报告绑定实际数值来源，显式非基准数值不能称零变化 Formal reference reproduction。
+已批准的设计请求、相邻提案和显式数值合同可经 `oa_tof_design.design_inputs` 编译成实际材料。计算端接收解析设计、单份 N=100 出生表、出生表验证记录和显式 seed。SIMION 另外核对基线和已登记的 IOB／CON 模板，保持 Q8。显式数值选择记入解析设计的来源，原有只允许提案更改中间反射栅电压的条件由授权输入边界检查。
 
-从仓库根可先执行正常入口纯准备（请求仍须满足原批准和相邻 `candidate_proposal.json` 绑定，所选运行根须具有现已登记的非Formal模板）：
+从已安装的环境运行以下命令。部署配置为三项原生操作分别声明真实工具、`solve_oa_two_zone`、`evaluate_oa_two_zone_simion`、`export_saved_oa_cad` 的预算和保留角色。两项粒子计算可提交同一份出生文件与验证记录。
 
 ```powershell
-.\.venv\Scripts\python.exe -m msplatform.workflows.oa_candidate.run_candidate `
-  --request '<approved-request.json>' --run-id '<new-valid-run-id>' --particle-source-seed 20260720 `
-  --solver-numerics-contract '<explicit-numerics.json>' --dry-run
+$oaDeployment = @('--execution-environment', '<deployment.json>', '--environment-profile', 'oa',
+  '--workspace', '<workspace>', '--artifact-root', '<store>')
+$oaSource = @('--resolved-contract', '<resolved.json>', '--source-ion', '<start.ion>',
+  '--source-validation', '<source-validation.json>', '--particle-seed', '20260720')
+$savedModel = msplatform oa-two-zone solve-comsol @oaDeployment @oaSource `
+  --analysis-contract '<analysis-contract.json>'
+$oaComsolExit = $LASTEXITCODE
+if ($savedModel) {
+  $savedModel | Set-Content -LiteralPath 'saved-model-reference.json' -Encoding utf8
+}
+msplatform oa-two-zone evaluate-simion @oaDeployment @oaSource --baseline '<baseline.json>' `
+  --template-iob '<registered.iob>' --template-con '<registered.con>' `
+  --template-registration '<template-registration.json>'
+if ($oaComsolExit -eq 0) {
+  msplatform oa-two-zone export-cad @oaDeployment --saved-model-reference 'saved-model-reference.json'
+}
 ```
 
-执行时去掉 `--dry-run`，提供 `--simion-exe`、`--host-context <execution-context.json>`和`--artifact-root <store>`；
-postprocess 也必须显式提供同一个宿主上下文。最终续跑只读Store stage身份，不接受替换该上下文。
-CLI、runtime 模板检查和纯 prepare 默认科学输入根统一消费 `common.paths.resolve_workspace_paths`，包括既有 `MASS_SPECTROMETRY_ARTIFACT_ROOT`；显式传入的项目根优先，已冻结run/Resume不按今日默认值改根。新run输出位于独立Store，不再回写prepare根；缺登记模板仍明确拒绝，不跨根搜索同名资产。`--resume-finalization`只接受Store run ID、stage asset ID、Store根和宿主上下文，拒绝新的数值或科学输入。
-
-正常入口的完整 `--dry-run` 预览可用同一 `--run-id` 去掉该开关后执行：入口只在本owner、同runstamp的准备目录中选择唯一完成计划，核对原request／proposal、seed、显式数值与campaign及原冻结记录／源码闭包，不重编或覆盖准备目录。执行消费已冻结默认定义，不重新选择今日baseline、numerics或runtime；原来明确选择的非默认数值须重复提供同一参数。来源变化、准备不完整／不唯一或目标run已存在均早拒，并提示新身份准备；不会自动清理旧计划或启动求解器来补齐。
-
-独立冻结软件回归经公共 GATE 2 CPU／2 GiB：正常 CLI 真实编译、非默认产物根、显式数值字节与 authority 对齐，以及两种分析／收尾选择冲突拒绝，共2项通过2.779秒；补实际 reproduction=false／来源绑定断言后仅受影响正常入口方法复验2.603秒。均未启动商业程序、求场、Fly 或发布正式资产，dry-run成功仅表示该准备范围完成。
+三项调用分别发布自己的 Store 清单。CAD 显式消费已完成同步的模型引用；失败的保存模型可保留原始完成证据供冷读。旧总控、预览计划和总体执行 profile 已退役，原封存运行、原始失败和独立径向研究按其合同保留。实际商业求解、重开与科学资格以[迁移验收记录](../../../../../docs/development/architecture-migration.md)中对应提交的证据为准。
 
 
 ### Candidate 原生保存与后处理实现边界

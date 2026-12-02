@@ -1,6 +1,10 @@
 """Exercise the production native-operation adapter with Python-only writers."""
 from __future__ import annotations
 
+from msplatform.results.pa_producer_handoffs import plan_pa_producer_handoffs
+from msplatform.execution.pa_producer_handoffs import freeze_pa_producer_handoffs
+from msplatform.backends.simion.pa_family_cache import select_pa_producer_transaction
+
 from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import json
@@ -17,6 +21,16 @@ from msplatform.io.file_identity import file_sha256
 
 REPO = Path(__file__).resolve().parents[4]
 BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1"
+
+
+def write_prepared_source(contract, destination):
+    from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+    from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+    source,target=contract['particle_source'],contract['validation_target']
+    write_particle_source(source_path=destination,particle_count=100,mass_amu=target['mass_amu'],charge=1,
+        energy_mean_ev=target['initial_energy_mean_ev'],energy_std_ev=target['initial_energy_sigma_ev'],
+        half_width_xyz_mm=tuple(source['size_'+axis+'_mm']/2 for axis in 'xyz'),
+        center_xyz_mm=tuple(source['center_'+axis+'_mm'] for axis in 'xyz'),seed=7,validator=validate_particle_source)
 
 
 def invoke_store_driver(*, root, store, run_id, mode, driver, driver_arguments, environment):
@@ -43,7 +57,7 @@ def invoke_store_driver(*, root, store, run_id, mode, driver, driver_arguments, 
         try:
             process = subprocess.run([shutil.which('pwsh'), '-NoProfile', '-File', str(driver),
                 *map(str, driver_arguments), '-PackagePath', str(package)], cwd=root,
-                env=environment, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                env={**environment, **session.environment}, capture_output=True, text=True, encoding='utf-8', errors='replace',
                 timeout=300, check=False)
             observed.update(returncode=process.returncode, stdout=process.stdout, stderr=process.stderr)
             if process.returncode != 0:
@@ -137,6 +151,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                         contract = json.loads((project / "config/resolved_geometry.json").read_text(encoding="utf-8"))
                         shutil.copyfile(project / "config/baseline.json", inputs / "baseline.json")
                     (inputs / "resolved.json").write_text(json.dumps(contract), encoding="utf-8")
+                    write_prepared_source(contract, inputs/"source_N100.ion")
                     for name, payload in {
                         "oatof_resolved.lua": render_resolved_lua(contract),
                         "oatof_ideal_grounded.lua": render_program(contract),
@@ -266,19 +281,21 @@ $artifactRoot=Split-Path (Split-Path $ArtifactProject -Parent) -Parent
 $plan=Get-Content (Join-Path $Inputs 'plan.json') -Raw|ConvertFrom-Json -Depth 80
 try{
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$builderArtifactRoot} -Depth 32
+ Write-RunJson -Path $sessionPath -Value $package.capacity_session -Depth 32
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
  $freeze=@'
 import json,sys
 from pathlib import Path
-from msplatform.workflows.oa_candidate.prepare_candidate_run import freeze_pa_producer_handoffs,plan_pa_producer_handoffs
+from msplatform.results.pa_producer_handoffs import plan_pa_producer_handoffs
+from msplatform.execution.pa_producer_handoffs import freeze_pa_producer_handoffs
+from msplatform.backends.simion.pa_family_cache import select_pa_producer_transaction
 from msplatform.execution.recorded_file_removal import write_json_atomic
 run,inputs,session,artifactRoot=map(Path,sys.argv[1:]);plan=json.loads((inputs/'plan.json').read_text())
 keys={c['cache_key'] for c in plan['components'] if c['cacheable']};capacity=json.loads(session.read_text(encoding='utf-8-sig'))
 sources=json.loads((inputs/'handoff_sources.json').read_text())
 handoff=plan_pa_producer_handoffs([(Path(s['transaction_path']),Path(s['owner_result_path'])) for s in sources],
- expected_cache_keys=keys,artifact_root=artifactRoot)
-bound=freeze_pa_producer_handoffs(run,handoff,expected_cache_keys=keys,store_capacity=capacity)
+ expected_cache_keys=keys,artifact_root=artifactRoot,select_transaction=select_pa_producer_transaction)
+bound=freeze_pa_producer_handoffs(run,handoff,expected_cache_keys=keys,store_capacity=capacity,select_transaction=select_pa_producer_transaction)
 config=json.loads((run/'run_config.json').read_text(encoding='utf-8-sig'))
 config['pa_producer_handoffs']={k:bound[k] for k in ('path','exists','bytes','sha256')}
 config['inputs'].update({f'pa_handoff_{i}':r['path'] for i,r in enumerate(bound['frozen_input_records'])})
@@ -297,11 +314,13 @@ write_json_atomic(run/'run_config.json',config)
  Set-Alias Update-HostResourceStage Update-FixtureHost
  Set-Alias Exit-HostResourceStage Exit-FixtureHost
  Set-Alias Invoke-OwnedSimionArguments Invoke-FixtureNative
+ $ownedSource=Join-Path $run 'inputs/source_N100.ion'
+ Copy-VerifiedRunInput -Source (Join-Path $Inputs 'source_N100.ion') -Destination $ownedSource|Out-Null
  $completion=Join-Path $run 'build_completion.json';$failure=$null
  try{
   & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $builderArtifactRoot -RunId $runId `
    -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
-   -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
+   -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 -SourceIonPath $ownedSource `
    -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') -CompletionPath $completion `
    -ProducerHandoffPath (Join-Path $run 'inputs/pa_producer_handoffs/handoffs.json') -ContextSha256 ('a'*64) -DeferRunFinalization
  }catch{$failure=$_.Exception.Message}
@@ -447,9 +466,6 @@ write_json_atomic(run/'run_config.json',config)
         from msplatform.results.pa_producer_handoffs import load_pa_producer_handoffs
         read_handoffs = partial(load_pa_producer_handoffs,
             record_validator=verify_record, run_id_validator=validate_run_id)
-        from msplatform.workflows.oa_candidate.prepare_candidate_run import (
-            freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
-        )
 
         fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
         predecessor = producer_run_config.parent
@@ -460,27 +476,27 @@ write_json_atomic(run/'run_config.json',config)
         session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
         pair = (first.transaction_directory / "transaction.json", owner_result)
         allowed = {first.cache_key, "B" * 64}
-        handoff_plan = plan_pa_producer_handoffs([pair, pair], expected_cache_keys=allowed, artifact_root=artifacts)
+        handoff_plan = plan_pa_producer_handoffs([pair, pair], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
         self.assertEqual(len(handoff_plan["sources"]), 1)
         self.assertEqual(len(handoff_plan["source_records"]), 3)
         self.assertIn(str(predecessor), handoff_plan["protected_paths"])
         other_result = fixture.root / "other_owner_result.json"
         other_result.write_bytes(owner_result.read_bytes())
         with self.assertRaisesRegex(ValueError, "conflicting inputs"):
-            plan_pa_producer_handoffs([pair, (pair[0], other_result)], expected_cache_keys=allowed, artifact_root=artifacts)
+            plan_pa_producer_handoffs([pair, (pair[0], other_result)], expected_cache_keys=allowed, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
         with self.assertRaisesRegex(ValueError, "absent from the compiled"):
-            plan_pa_producer_handoffs([pair], expected_cache_keys={"B" * 64}, artifact_root=artifacts)
+            plan_pa_producer_handoffs([pair], expected_cache_keys={"B" * 64}, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
         with self.assertRaisesRegex(ValueError, "allowed keys differ"):
             freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-                expected_cache_keys={first.cache_key}, store_capacity=session)
+                expected_cache_keys={first.cache_key}, store_capacity=session, select_transaction=select_pa_producer_transaction)
         original_result = owner_result.read_bytes()
         owner_result.write_bytes(original_result + b"\n")
         with self.assertRaisesRegex(AssertionError, "byte count changed"):
-            freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, store_capacity=session)
+            freeze_pa_producer_handoffs(successor.parent, handoff_plan, expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
         self.assertFalse((successor.parent / "inputs/pa_producer_handoffs").exists())
         owner_result.write_bytes(original_result)
         bound = freeze_pa_producer_handoffs(successor.parent, handoff_plan,
-            expected_cache_keys=allowed, store_capacity=session)
+            expected_cache_keys=allowed, store_capacity=session, select_transaction=select_pa_producer_transaction)
         index = Path(bound["path"])
         mapping = json.loads(index.read_text(encoding="utf-8"))
         entry = mapping["entries"][first.cache_key]
@@ -512,9 +528,6 @@ write_json_atomic(run/'run_config.json',config)
     def test_handoff_freeze_rejects_source_change_between_precheck_and_copy(self):
         from unittest import mock
         from msplatform.execution.inputs import freeze_file
-        from msplatform.workflows.oa_candidate.prepare_candidate_run import (
-            freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
-        )
         fixture, artifacts, first, successor, stopped, producer_run_config = self._store_handoff_fixture()
         predecessor = producer_run_config.parent
         owner_result = fixture.root / "owner_result.json"
@@ -522,7 +535,7 @@ write_json_atomic(run/'run_config.json',config)
             run_directory=str(predecessor), terminal_published=True, capacity_finalized=True, lease_released=True,
             stopped_payload_receipt=stopped)), encoding="utf-8")
         plan = plan_pa_producer_handoffs([(first.transaction_directory / "transaction.json", owner_result)],
-            expected_cache_keys={first.cache_key}, artifact_root=artifacts)
+            expected_cache_keys={first.cache_key}, artifact_root=artifacts, select_transaction=select_pa_producer_transaction)
         session = dict(role="store_native_stage_capacity", status="active", artifact_root=str(successor.parent))
         original = owner_result.read_bytes()
         def copy_after_source_changed(source, destination):
@@ -532,7 +545,7 @@ write_json_atomic(run/'run_config.json',config)
         with mock.patch("msplatform.execution.inputs.freeze_file", side_effect=copy_after_source_changed):
             with self.assertRaisesRegex(ValueError, "differs from its planned byte identity"):
                 freeze_pa_producer_handoffs(successor.parent, plan,
-                    expected_cache_keys={first.cache_key}, store_capacity=session)
+                    expected_cache_keys={first.cache_key}, store_capacity=session, select_transaction=select_pa_producer_transaction)
         self.assertFalse((successor.parent / "inputs/pa_producer_handoffs/handoffs.json").exists())
 
     def test_detached_builder_reaches_first_native_with_store_stage_and_cache(self):
@@ -563,6 +576,7 @@ write_json_atomic(run/'run_config.json',config)
             inputs.mkdir()
             contract = json.loads((project / "config/resolved_geometry.json").read_text(encoding="utf-8"))
             (inputs / "resolved.json").write_text(json.dumps(contract), encoding="utf-8")
+            write_prepared_source(contract, inputs/"source_N100.ion")
             shutil.copyfile(project / "config/baseline.json", inputs / "baseline.json")
             for name, payload in {
                 "oatof_resolved.lua": render_resolved_lua(contract),
@@ -588,7 +602,7 @@ $run=[string]$package.artifact_run_dir
 $builderArtifactRoot=Split-Path -Parent (Split-Path -Parent $run)
 try{
  $sessionPath=Join-Path $package.log_dir 'capacity_session.json'
- Write-RunJson -Path $sessionPath -Value @{role='store_native_stage_capacity';status='active';artifact_root=$builderArtifactRoot} -Depth 32
+ Write-RunJson -Path $sessionPath -Value $package.capacity_session -Depth 32
  # Aliases are scoped to this fixture process and survive the producer's
  # normal dot-sourcing without editing any frozen source file.
  function Enter-FixtureHost {param($Role,$Stage,$RunId)
@@ -600,13 +614,15 @@ try{
  Set-Alias Enter-HostExecutionLease Enter-FixtureHost
  Set-Alias Update-HostResourceStage Update-FixtureHost
  Set-Alias Exit-HostResourceStage Exit-FixtureHost
+ $ownedSource=Join-Path $run 'inputs/source_N100.ion'
+ Copy-VerifiedRunInput -Source (Join-Path $Inputs 'source_N100.ion') -Destination $ownedSource|Out-Null
  $completion=Join-Path $run 'builder_completion.json'
  $failure=$null
  $env:PYTHONPATH=(Join-Path $FrozenRepo 'src');$env:PYTHONDONTWRITEBYTECODE='1'
  try{
   & $Builder -SimionExe $Python -OutputDir (Join-Path $run 'simion') -ArtifactProjectRoot $builderArtifactRoot `
    -RunId $runId -ContractPath (Join-Path $Inputs 'resolved.json') -CandidateBaselinePath (Join-Path $Inputs 'baseline.json') `
-   -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 `
+   -CandidateTextDir $Inputs -TemplateIob (Join-Path $Inputs 'template.iob') -ParticleSeed 7 -ParticleCount 100 -SourceIonPath $ownedSource `
    -StoreCapacitySessionPath $sessionPath -ComponentPlanPath (Join-Path $Inputs 'plan.json') `
    -CompletionPath $completion -ContextSha256 ('a'*64) -DeferRunFinalization
  }catch{$failure=$_.Exception.Message}
@@ -805,7 +821,11 @@ foreach($path in @($global:MassSpectrometryImmutablePaSourceGuards.Keys)){Unprot
                 report = root / "report.json"
                 process = subprocess.run(["pwsh", "-NoProfile", "-File", str(driver), str(repo), sys.executable,
                     str(request_path), str(runtime_receipt), str(session), str(report)], cwd=repo,
-                    env={**os.environ, "PYTHONPATH": os.pathsep.join(python_import_roots(repo))},
+                    env={**os.environ, "PYTHONPATH": os.pathsep.join(python_import_roots(repo)),
+                         "MASS_SPECTROMETRY_RUN_DIRECTORY":str(run),"MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY":str(run),
+                         "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH":str(root/'host.sqlite3'),
+                         "MASS_SPECTROMETRY_HOST_CONTEXT_JSON":json.dumps(dict(workspace=str(root),python_executable=sys.executable,
+                             host_state_path=str(root/'host.sqlite3'),policy_path=str(repo/'src/msplatform/execution/resources/host_resource_policy.json')))},
                     capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=90)
                 self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
                 outcome = json.loads(report.read_text(encoding="utf-8-sig"))

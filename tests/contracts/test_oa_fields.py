@@ -10,7 +10,8 @@ from unittest.mock import patch
 from tests.contracts.test_simion_model_execution import (
     model_plan, _InertModelSession, _inert_small_materialization, _clock_authority_reference,
 )
-from msplatform.backends.simion import field_closure, rf_field_execution as family
+from msplatform.backends.simion import field_closure
+from msplatform.adapters.simion import rf_fields as family_plan
 from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.adapters.simion import model_execution
 from msplatform.io.manifest_records import file_record
@@ -112,7 +113,7 @@ class OaFieldTests(unittest.TestCase):
                     reference=publish_fields(first,result)
                     original=open_artifact(reference,expected_kind='field_bundle')
                     original_records=copy.deepcopy(original.data_records)
-                    expected='producer_owned_oa_fractional_family' if kind=='oa' else family.REPRESENTATION
+                    expected='producer_owned_oa_fractional_family' if kind=='oa' else family_plan.REPRESENTATION
                     self.assertEqual(original.metadata['field_representation'],expected)
                     self.assertEqual(original.metadata['refine_calls'],2)
                     self.assertEqual(original.metadata['fly_calls'],0)
@@ -157,7 +158,7 @@ class OaFieldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source=field_closure.load_field_model(produced_model(Path(directory)/'source'))
             kwargs=dict(numerics=dict(refine_policy='vendor_default'),tool_identity=dict(sha256='A'*64),auditor_identity='B'*64)
-            original=family.rf_spatial_identity(source,**kwargs)
+            original=family_plan.rf_spatial_identity(source,**kwargs)
             self.assertEqual(original['role'],'simion_oa_fractional_spatial_identity')
             document=source.model.document
             drive=copy.deepcopy(document['drive'])
@@ -165,11 +166,11 @@ class OaFieldTests(unittest.TestCase):
             for rows in drive['groups'].values(): rows['repeller']['on_voltage_v']+=123.
             compiled=model_api.model_geometry(source.model)
             changed=model_api.compile_prepared_model(compiled,document['components_resolved'],drive=drive,physics=model_api.RF_PHYSICS)
-            self.assertEqual(family.rf_spatial_identity(SimpleNamespace(model=changed,native_assets=source.native_assets),**kwargs),original)
+            self.assertEqual(family_plan.rf_spatial_identity(SimpleNamespace(model=changed,native_assets=source.native_assets),**kwargs),original)
             varied=dict(kwargs,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
-            self.assertNotEqual(family.rf_spatial_identity(source,**varied),original)
+            self.assertNotEqual(family_plan.rf_spatial_identity(source,**varied),original)
             assets=copy.deepcopy(source.native_assets);assets['two']['raw_record']['sha256']='C'*64
-            self.assertNotEqual(family.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**kwargs),original)
+            self.assertNotEqual(family_plan.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**kwargs),original)
             invalid=source.model.document
             invalid.pop('model_identity_sha256')
             invalid['physics']['field_model']='self_consistent_space_charge'

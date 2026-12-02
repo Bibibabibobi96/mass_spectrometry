@@ -14,7 +14,9 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_rf_prepared_model import rf_inputs, clock_reference, assets_at
 from tests.contracts.test_simion_model_execution import _InertModelSession, _inert_small_materialization
-from msplatform.backends.simion import model as model_api, rf_field_execution as rf, field_closure
+from msplatform.backends.simion import model as model_api, field_closure
+from msplatform.adapters.simion import rf_fields as rf_plan
+from msplatform.backends.simion import field_closure as rf_reader
 from msplatform.adapters.simion import assembly_fields as field_execution
 from msplatform.io.clock_authority import validate_clock_authority
 from msplatform.execution.terminal_publication import publish_terminal_state as _publish_terminal_state
@@ -114,7 +116,7 @@ class InertFieldSession(_InertModelSession):
 
 def session_for(root,source,numerics,reuse=None):
     root = root.parent/'artifacts'/root.name
-    graph=rf.plan_rf_fields(source.model,numerics=numerics,reuse_fields_reference=reuse)
+    graph=rf_plan.plan_rf_fields(source.model,numerics=numerics,reuse_fields_reference=reuse)
     session=InertFieldSession(root,source.artifact.data_path('compiled_model').parent,graph)
     session.context.workspace=root.parents[1]
     geometry=model_api.model_geometry(source.model).frontend_geometry
@@ -148,7 +150,7 @@ class RfFieldTests(unittest.TestCase):
         for values in [{},{'refine_policy':'auto'},{'refine_policy':'vendor_default','convergence_v':{}},
                 {'refine_policy':'explicit_convergence','convergence_v':{'first':1}},
                 *[{'refine_policy':'explicit_convergence','convergence_v':dict(first=value,second=1)} for value in [True,0,-1,float('nan'),float('inf')]]]:
-            with self.subTest(values=values),self.assertRaises(ValueError):rf.plan_rf_fields(model,numerics=values)
+            with self.subTest(values=values),self.assertRaises(ValueError):rf_plan.plan_rf_fields(model,numerics=values)
     def test_published_model_requires_original_fractional_witness_binding(self):
         with tempfile.TemporaryDirectory() as directory:
             source=model_source(Path(directory)/'source')
@@ -172,7 +174,7 @@ class RfFieldTests(unittest.TestCase):
                 self.assertEqual(product['metadata']['refine_calls'],2)
                 self.assertEqual(product['metadata']['sampled_particles'],0)
                 self.assertEqual(product['metadata']['fly_calls'],0)
-                self.assertEqual(product['metadata']['field_representation'],rf.REPRESENTATION)
+                self.assertEqual(product['metadata']['field_representation'],rf_plan.REPRESENTATION)
                 self.assertNotIn('family_producer_reference',product['metadata'])
                 for op,options in session.requests:
                     if op.startswith('refine_'):
@@ -236,16 +238,16 @@ class RfFieldTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source=model_source(Path(directory)/'source')
             args=dict(numerics=dict(refine_policy='vendor_default'),tool_identity=dict(sha256='A'*64),auditor_identity='B'*64)
-            identity=rf.rf_spatial_identity(source,**args)
+            identity=rf_plan.rf_spatial_identity(source,**args)
             compiled,components,drive=rf_inputs()
             for row in drive['groups']['first'].values():
                 if row['kind']=='rf':row['phase_rad']+=.3
             changed=SimpleNamespace(model=model_api.compile_prepared_model(compiled,components,drive=drive,physics=model_api.RF_PHYSICS),native_assets=source.native_assets)
-            self.assertEqual(rf.rf_spatial_identity(changed,**args),identity)
+            self.assertEqual(rf_plan.rf_spatial_identity(changed,**args),identity)
             varied=copy.deepcopy(args);varied['numerics']=dict(refine_policy='explicit_convergence',convergence_v=dict(first=.001,second=.001))
-            self.assertNotEqual(rf.rf_spatial_identity(source,**varied),identity)
+            self.assertNotEqual(rf_plan.rf_spatial_identity(source,**varied),identity)
             assets=copy.deepcopy(source.native_assets);assets['first']['raw_record']['sha256']='C'*64
-            self.assertNotEqual(rf.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**args),identity)
+            self.assertNotEqual(rf_plan.rf_spatial_identity(SimpleNamespace(model=source.model,native_assets=assets),**args),identity)
 
     def test_capability_uses_same_field_plan_and_refuses_bad_policy(self):
         from msplatform.capabilities import capabilities
@@ -283,8 +285,8 @@ class RfFieldTests(unittest.TestCase):
                     object.__setattr__(damaged,'_paths',dict(original._paths,field_native_receipts=receipt))
                     object.__setattr__(damaged,'_records',dict(original._records,field_native_receipts=file_record(receipt,'required_evidence')))
                 object.__setattr__(damaged,'_metadata',metadata)
-                with self.subTest(mutation=mutation),patch.object(rf,'open_artifact',return_value=damaged),self.assertRaisesRegex(ValueError,reason):
-                    rf.require_rf_reuse(reference,identity=identity,geometry=geometry)
+                with self.subTest(mutation=mutation),patch.object(rf_reader,'open_artifact',return_value=damaged),self.assertRaisesRegex(ValueError,reason):
+                    rf_reader.require_rf_reuse(reference,identity=identity,geometry=geometry)
 
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_official_refine_command_keeps_default_and_explicit_convergence_distinct(self):
@@ -346,7 +348,7 @@ class RfFieldTests(unittest.TestCase):
             selected_file=root/'selected_manifest.json';selected_file.write_text('INERT_SELECTED_MANIFEST')
             producer_reference=dict(manifest=file_record(producer_file),product_id='fields')
             selected_reference=dict(manifest=file_record(selected_file),product_id='fields')
-            reused=SimpleNamespace(reference=selected_reference,metadata=dict(field_representation=rf.REPRESENTATION,
+            reused=SimpleNamespace(reference=selected_reference,metadata=dict(field_representation=rf_plan.REPRESENTATION,
                 family_producer_reference=producer_reference))
             sentinel=object()
             def managed_stage(*args,**kwargs):

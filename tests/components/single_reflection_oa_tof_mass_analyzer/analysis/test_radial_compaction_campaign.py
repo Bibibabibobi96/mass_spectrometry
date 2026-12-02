@@ -319,7 +319,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                     "protected_paths": [str(root / "prior"), str(root / "verification")], "declared_cache_keys": []}
             frozen_records = []
 
-            def freeze(run, actual_plan, *, expected_cache_keys, store_capacity):
+            def freeze(run, actual_plan, *, expected_cache_keys, store_capacity, select_transaction):
                 self.assertEqual(actual_plan, plan)
                 self.assertEqual(store_capacity["role"], "store_native_stage_capacity")
                 self.assertEqual(expected_cache_keys, set(control["owner_requests"][-1]["payload"]["protected_cache_keys"]))
@@ -460,7 +460,7 @@ class RadialCompactionCampaignTests(unittest.TestCase):
                              Path(radial.frozen_source_path(closure, radial.EXTRA_SOURCE_IDS[0])).resolve())
             self.assertEqual(observed["host_state"], str(shared_state))
             for name, source_id in (("generator", "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py"),
-                                    ("validator", "src/msplatform/workflows/oa_tof_design/particle_source.py")):
+                                    ("validator", "src/msplatform/components/single_reflection_oa_tof/particle_source.py")):
                 self.assertEqual(Path(observed[name]).resolve(), Path(radial.frozen_source_path(closure, source_id)).resolve())
             self.assertFalse(shared_state.exists())
             self.assertFalse(list(code_root.rglob("*.sqlite3")))

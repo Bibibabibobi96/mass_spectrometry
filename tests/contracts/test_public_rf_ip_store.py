@@ -69,7 +69,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                     else:(run/'results/model_drive_readback.txt').write_text('INERT_NOT_NATIVE')
                     out+='RF_IP_MODEL_'+('BUILD' if mode=='build_model' else 'READBACK')+'=PASS\n'
                 elif 'refine_rf_field_family.lua' in joined:
-                    from msplatform.backends.simion.rf_field_execution import _domain_labels
+                    from msplatform.adapters.simion.rf_fields import _domain_labels
                     model=json.loads((run/'inputs/compiled_model.json').read_text())
                     labels=_domain_labels(model['geometry']['frontend_geometry'],'parent')
                     raw=run/'simion/fields/parent/parent.pa#'

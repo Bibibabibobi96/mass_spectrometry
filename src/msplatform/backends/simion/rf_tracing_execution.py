@@ -11,7 +11,7 @@ from msplatform.adapters.simion.model_execution import _clock_reference
 from .native_plans import plan_geometry_build
 from msplatform.adapters.simion.resources import structural_seed_path,native_resource_path
 from .source import lua_value,render_restart_fly2
-from .rf_field_execution import require_rf_reuse
+from msplatform.backends.simion.field_closure import require_rf_reuse
 from msplatform.io.manifest_records import file_record
 
 
@@ -20,7 +20,8 @@ def execute_rf_tracing(session,*,source,model,document,**options):
     compiled=model_geometry(model)
     geometry=dict(compiled.frontend_geometry,native_frame_id=document['native_frame_id'])
     if geometry.get('role') == 'simion_neutral_world_collision_geometry':
-        from .rf_field_execution import require_static_world_reuse, static_world_voltage_vector
+        from msplatform.backends.simion.field_closure import require_static_world_reuse
+        from msplatform.adapters.simion.rf_fields import static_world_voltage_vector
         from msplatform.io.file_identity import canonical_json_sha256
         identity=source.metadata['spatial_identity']
         if (not isinstance(identity,Mapping) or set(identity)!={'schema_version','role','spatial_operator','voltages','identity_sha256'}
@@ -34,7 +35,7 @@ def execute_rf_tracing(session,*,source,model,document,**options):
     else:
         selected,producer,assets=require_rf_reuse(source.reference,identity=source.metadata['spatial_identity'],geometry=geometry)
         borrowed=[record for row in assets.values() for record in [*row['family_records'],row['witness_record'], *([row['state_record']] if 'state_record' in row else [])]]
-    from .rf_field_execution import _protect_field_source
+    from msplatform.backends.simion.native_source_guard import _protect_field_source
     for artifact in [selected,producer]:
         _protect_field_source(session,artifact,required_paths=[row['path'] for row in borrowed])
     clocks=dict(contract=_artifact_record(source,'clock_authority'),authority=_artifact_record(source,'instrument_epoch'))
@@ -202,7 +203,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
     root=Path(run_directory)
     joint=compiled.frontend_geometry.get('role')=='simion_rf_ip_geometry'
     static_world=compiled.frontend_geometry.get('role')=='simion_neutral_world_collision_geometry'
-    from .rf_field_execution import _mirror_oa
+    from msplatform.adapters.simion.rf_fields import _mirror_oa
     mirror_oa = _mirror_oa(compiled.frontend_geometry)
     names=['world'] if static_world else ['parent'] if joint else compiled.frontend_geometry['composition_plan']['scope']['instance_ids']
     if not native_source_rows or set(carriers)!=set(names):
@@ -222,7 +223,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
             if (not {'carrier_record','witness_record'} <= set(asset)
                     or set(asset)-{'carrier_record','surface_record','witness_record','state_record'}):
                 raise ValueError('static operating field requires exact operating and surface evidence records')
-            from .rf_field_execution import _static_surface_mode, _field_domains
+            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
             surface=asset.get('surface_record'); carrier=Path(asset['carrier_record']['path'])
             mode='present'
             if 'state_record' in asset:
@@ -243,7 +244,7 @@ def plan_rf_tracing_workbench(compiled,*,carriers,run_directory,program,native_s
                 raise ValueError('static operating voltage map differs from native electrodes')
             text+='spec.instances['+str(index)+'].operating_voltages='+lua_value(values)+'\n'
         elif mirror_oa:
-            from .rf_field_execution import _static_surface_mode, _field_domains
+            from msplatform.adapters.simion.rf_fields import _static_surface_mode, _field_domains
             domain = _field_domains(compiled.frontend_geometry)[name]
             grid = dict(domain['dimensions'], **{'d'+axis+'_mm':domain['cell_mm_xyz'][axis] for axis in 'xyz'})
             if _static_surface_mode(asset.get('state_record'), None, grid) != 'empty':

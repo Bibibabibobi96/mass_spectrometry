@@ -857,10 +857,11 @@ foreach($scope in @('Owner','Repository')){
     def test_sampled_ip_mr_field_changes_select_actual_consumers(self) -> None:
         paths = [
             "src/msplatform/backends/simion/" + name + ".py"
-            for name in ("ip_mr_field_execution", "ip_mr_collision_lineage",
+            for name in ("ip_mr_collision_lineage",
                          "ip_mr_collision_priority", "ip_mr_scalar_binding",
                          "field_closure", "operations")
-        ] + ["src/msplatform/adapters/simion/resources.py"] + [
+        ] + ["src/msplatform/adapters/simion/resources.py", "src/msplatform/adapters/simion/ip_mr_field_transport.py",
+             "src/msplatform/applications/ip_mr_fields.py"] + [
             "src/msplatform/adapters/simion/resources/" + name + ".lua"
             for name in ("raw_collision_pa", "create_numerical_background",
                          "reopen_numerical_background", "iob_core", "build_geometry_iob")
@@ -1695,12 +1696,12 @@ $results|ConvertTo-Json -Depth 8 -Compress
                         selected = {module for name, stage in stages.items()
                             if name.startswith("single_reflection_oa_tof_mass_analyzer_static")
                             for module in stage["command"].get("parameters", {}).get("SelectedTestModules", [])}
-                        expected = {project + "test_candidate_workflow",
-                                    project + "test_candidate_causal_workflow", project + "test_candidate_postprocess_workflow"}
-                        if path != "src/msplatform/execution/resources/frozen_python_package.ps1":
-                            expected.add(project + "test_peak_metrics")
+                        expected = {project + "test_two_zone_comsol_calculation"}
+                        if path == "src/msplatform/execution/resources/frozen_python_package.ps1":
+                            expected.add(project + "test_managed_candidate_pa")
                         if path == "src/msplatform/results/single_reflection_particle_table.py":
-                            expected.update({project + "test_analyze_comsol_detector_events",
+                            expected.update({project + "test_peak_metrics", project + "test_candidate_postprocess_workflow",
+                                             project + "test_analyze_comsol_detector_events",
                                              project + "test_solver_diagnostics"})
                         self.assertTrue(expected <= selected, (path, selected))
                     else:
@@ -1907,9 +1908,7 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
                 self.assertEqual(owners['instrument_assembly']['selected'], shared)
                 if shared:
                     self.assertCountEqual(owners['single_reflection_oa_tof_mass_analyzer_static']['modules'], [
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py',
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_causal_workflow.py',
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py',
+                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py',
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
                     self.assertEqual(owners['instrument_assembly']['modules'],
                                      ['tests/execution/test_dependencies.py'])
@@ -2063,7 +2062,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
             RF + "/analysis/test_comsol_owner_finalization.py",
             RF + "/analysis/test_owner_finalization_recovery.py",
             RF + "/analysis/test_simion_powershell_owner.py",
-            "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py",
+            "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_managed_candidate_pa.py",
             "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_compensation_powershell_adapter.py",
             ip + "test_owner_finalization_recovery.py",
         ]
@@ -2150,6 +2149,28 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
         for expected, selection in zip(modules.values(), self.selections(REPO_ROOT, cases), strict=True):
             self.assertIsNotNone(selection)
             self.assertCountEqual(selection["Modules"], expected + shared)
+
+    def test_independent_oa_and_downstream_field_select_actual_readers_and_workers(self) -> None:
+        oa_owner = "single_reflection_oa_tof_mass_analyzer_static"
+        oa_tests = "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/"
+        cases = (
+            ("machine_contracts", "src/msplatform/results/oa_two_zone_products.py",
+             {"tests/contracts/test_artifact_reader.py", "tests/contracts/test_installed_scientific_core.py"}),
+            (oa_owner, "src/msplatform/applications/oa_saved_model_cad.py",
+             {oa_tests + "test_saved_model_cad_calculation.py"}),
+            (oa_owner, "src/msplatform/workflows/oa_tof_design/experiment_campaign.py",
+             {oa_tests + "test_oa_direct_composition.py", oa_tests + "test_experiment_campaign.py"}),
+            ("machine_contracts", "src/msplatform/adapters/simion/downstream_fields_worker.py",
+             {"tests/contracts/test_simion_fields_execution.py", "tests/contracts/test_compensated_full_store.py"}),
+            ("machine_contracts", "src/msplatform/applications/rf_fields.py",
+             {"tests/contracts/test_simion_rf_fields.py"}),
+        )
+        requests = [dict(stage=stage, paths=[path]) for stage, path, _ in cases]
+        for (_, path, expected), selection in zip(cases, self.selections(REPO_ROOT, requests), strict=True):
+            with self.subTest(path=path):
+                self.assertIsNotNone(selection)
+                self.assertTrue(expected <= set(selection["Modules"]), selection)
+                self.assertEqual(len(selection["Modules"]), len(set(selection["Modules"])))
 
     def test_static_field_and_pa_codecs_select_real_readers_and_source_freezers(self) -> None:
         cases = [
@@ -2973,7 +2994,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         transport = 'tests/contracts/test_ip_mr_inert_transport.py'
         cases = [dict(stage='machine_contracts', paths=[path]) for path in (
             'tests/contracts/test_support/ip_mr_sampled_field_fixture.py',
-            'src/msplatform/backends/simion/ip_mr_field_execution.py',
+            'src/msplatform/applications/ip_mr_fields.py',
             'src/msplatform/adapters/simion/native_io.py', transport)]
         selected = self.selections(REPO_ROOT, cases)
         self.assertTrue({transport, 'tests/contracts/test_ip_mr_fixture_mask.py',
@@ -3035,7 +3056,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         self.assertNotIn("tests/contracts/test_joint_geometry_plan.py", selected[8]["Modules"])
         extra_cases = [
             dict(stage=common, paths=["src/msplatform/backends/simion/model.py"]),
-            dict(stage=common, paths=["src/msplatform/backends/simion/rf_field_execution.py"]),
+            dict(stage=common, paths=["src/msplatform/adapters/simion/rf_fields.py"]),
             dict(stage=common, paths=["src/msplatform/adapters/simion/resources/model_drive.lua"]),
             dict(stage=common, paths=["tests/assembly/rf_ip/test_ip_compiler.py"]),
             dict(stage=common, paths=["src/msplatform/components/orthogonal_accelerator/provider.py"]),

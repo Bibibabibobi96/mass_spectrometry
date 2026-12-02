@@ -4,7 +4,8 @@ import importlib.util
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion import assembly_geometry, model, generic_scalar_binding, rf_field_execution
+from msplatform.backends.simion import assembly_geometry, model, generic_scalar_binding
+from msplatform.adapters.simion import rf_fields as rf_field_execution_plan
 from msplatform.adapters.cadquery import geometry as cad_geometry
 
 
@@ -101,12 +102,12 @@ class ContactGeometryTests(unittest.TestCase):
     def test_independent_unit_family_and_reuse_refuse_contact(self):
         from types import SimpleNamespace
         geometry=dict(role='simion_neutral_world_collision_geometry',contact_obligations=[{'first':{},'second':{}}])
-        with patch.object(rf_field_execution,'model_geometry',return_value=SimpleNamespace(frontend_geometry=geometry)), \
-             patch.object(rf_field_execution,'_field_contract'), \
-             patch.object(rf_field_execution,'require_prepared_model',return_value={'physics':rf_field_execution.RF_PHYSICS}):
+        with patch.object(rf_field_execution_plan,'model_geometry',return_value=SimpleNamespace(frontend_geometry=geometry)), \
+             patch.object(rf_field_execution_plan,'_field_contract'), \
+             patch.object(rf_field_execution_plan,'require_prepared_model',return_value={'physics':rf_field_execution_plan.RF_PHYSICS}):
             for reuse in (None,{'manifest':'existing'}):
                 with self.subTest(reuse=reuse),self.assertRaisesRegex(ValueError,'independent electrode field family'):
-                    rf_field_execution.plan_rf_fields(object(),numerics={'refine_policy':'vendor_default'},reuse_fields_reference=reuse)
+                    rf_field_execution_plan.plan_rf_fields(object(),numerics={'refine_policy':'vendor_default'},reuse_fields_reference=reuse)
 
     def test_optional_cad_missing_is_explicit(self):
         real_import=__import__

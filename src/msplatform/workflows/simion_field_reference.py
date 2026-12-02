@@ -68,7 +68,8 @@ def admit_simion_field_reference(study: Mapping[str, Any], *, reference: Mapping
     if not isinstance(field_numerics, Mapping) or _json(field_numerics) != _json(study['numerics']['fields']):
         raise ValueError('field numerics argument differs from the frozen study')
     if geometry_role == 'simion_rf_ip_geometry':
-        from msplatform.backends.simion.rf_field_execution import plan_rf_fields, require_rf_reuse
+        from msplatform.adapters.simion.rf_fields import plan_rf_fields
+        from msplatform.backends.simion.field_closure import require_rf_reuse
         geometry = expected['geometry']['frontend_geometry']
         plan_rf_fields(expected_model, numerics=field_numerics)
         if meta.get('field_representation') != 'producer_owned_rf_ip_fractional_family':

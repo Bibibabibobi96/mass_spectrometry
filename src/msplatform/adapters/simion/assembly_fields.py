@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable, Mapping
 
-from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
+from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import plan_solve_fields
 
@@ -35,7 +35,7 @@ def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None,
             and any(row['kind'] != 'static' for row in document['native_drive_rows'])):
         raise ValueError('dynamic neutral-world fields require a separately admitted scalar basis')
     if model_geometry(model).frontend_geometry.get('role') in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry', 'simion_rf_ip_geometry', 'simion_neutral_world_collision_geometry'}:
-        from msplatform.backends.simion.rf_field_execution import plan_rf_fields
+        from msplatform.adapters.simion.rf_fields import plan_rf_fields
         return plan_rf_fields(model, numerics=numerics, reuse_fields_reference=reuse_fields_reference)
     if not isinstance(numerics, dict) or 'downstream_convergence_v' not in numerics:
         raise ValueError('field numerics require explicit downstream convergence')

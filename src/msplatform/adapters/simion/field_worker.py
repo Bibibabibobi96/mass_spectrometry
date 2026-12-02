@@ -449,5 +449,17 @@ def run_field_workbench_operations(session, *, plan, executable, frozen, resourc
             raise ValueError('field workbench actual completion marker is absent')
 
 
+def run_rf_field_lua(session, *, operation_id, script, arguments, stage, limits,
+                     allow_asynchronous_io, immutable_input_records=None):
+    """Invoke a declared RF/static field Lua operator under the existing session."""
+    executable = session.context.tools['simion']
+    argv = apply_native_io_mode([str(executable), '--nogui', '--noprompt', 'lua', str(script),
+                                *map(str, arguments)], allow_asynchronous_io=allow_asynchronous_io)
+    options = dict(role='SIMION', stage=stage, limits=limits)
+    if immutable_input_records is not None:
+        options['immutable_input_records'] = immutable_input_records
+    session.run_process(operation_id, executable=executable, arguments=argv[1:], **options)
+
+
 if __name__ == "__main__":
     main()

@@ -4,7 +4,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.simion import rf_field_execution as field
+from msplatform.applications import rf_fields as field_app
+from msplatform.adapters.simion import rf_fields as field_plan
+from msplatform.backends.simion import field_closure as field_reader
 
 
 class StaticOperatingIdentityTests(unittest.TestCase):
@@ -18,9 +20,9 @@ class StaticOperatingIdentityTests(unittest.TestCase):
         self.model = object()
 
     def vector(self, rows):
-        with patch.object(field, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=self.geometry)), \
-                patch.object(field, 'require_prepared_model', return_value={'native_drive_rows': rows}):
-            return field.static_world_voltage_vector(self.model)
+        with patch.object(field_plan, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=self.geometry)), \
+                patch.object(field_plan, 'require_prepared_model', return_value={'native_drive_rows': rows}):
+            return field_plan.static_world_voltage_vector(self.model)
 
     def test_exact_sorted_and_rejects_missing_duplicate_nonfinite(self):
         self.assertEqual(self.vector(self.rows), [{'electrode_id': 1, 'voltage_v': -2.0},
@@ -38,12 +40,12 @@ class StaticOperatingIdentityTests(unittest.TestCase):
         changed = copy.deepcopy(self.rows)
         changed[0]['voltage_v'] = 6
         second_vector = self.vector(changed)
-        with patch.object(field, 'rf_spatial_identity', return_value={'identity_sha256': 'operator'}), \
-                patch.object(field, 'static_world_voltage_vector') as vector:
+        with patch.object(field_plan, 'rf_spatial_identity', return_value={'identity_sha256': 'operator'}), \
+                patch.object(field_plan, 'static_world_voltage_vector') as vector:
             vector.return_value = first_vector
-            first = field.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
+            first = field_plan.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
             vector.return_value = second_vector
-            second = field.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
+            second = field_plan.static_world_operating_identity(source, numerics={}, tool_identity={}, auditor_identity={})
         self.assertNotEqual(first['identity_sha256'], second['identity_sha256'])
 
 
@@ -64,12 +66,12 @@ class StaticOperatingReuseTests(unittest.TestCase):
                        (('pa', 'world.pa'), ('surface', 'world.pa-surf'), ('witness', 'witness.csv'))}
             identity = dict(schema_version=1, role='simion_static_world_operating_identity',
                             spatial_operator={}, voltages=[] )
-            identity['identity_sha256'] = field.canonical_json_sha256(identity)
+            identity['identity_sha256'] = field_reader.canonical_json_sha256(identity)
             cold_audit = root/'audit.json'
             cold_audit.write_text(json.dumps({'role': 'simion_static_operating_field_audit', 'status': 'success', 'checked_domains': ['world']}), encoding='utf-8')
             class Artifact:
                 metadata = {'backend': 'simion', 'field_status': 'available',
-                            'field_representation': field.STATIC_WORLD_OPERATING_REPRESENTATION,
+                            'field_representation': field_reader.STATIC_WORLD_OPERATING_REPRESENTATION,
                             'spatial_identity': identity,
                             'native_assets': {'world': {'operating': 'pa', 'surface': 'surface',
                                                         'surface_witnesses': 'witness'}}}
@@ -82,32 +84,32 @@ class StaticOperatingReuseTests(unittest.TestCase):
                     raise AssertionError(key)
             artifact = Artifact()
             geometry = {'role': 'simion_neutral_world_collision_geometry'}
-            with patch.object(field, 'open_artifact', return_value=artifact), \
-                    patch.object(field, 'data_record', side_effect=lambda _a, key: records[key]):
-                _, producer, assets = field.require_static_world_reuse({}, identity=identity, geometry=geometry)
+            with patch.object(field_reader, 'open_artifact', return_value=artifact), \
+                    patch.object(field_reader, 'data_record', side_effect=lambda _a, key: records[key]):
+                _, producer, assets = field_reader.require_static_world_reuse({}, identity=identity, geometry=geometry)
                 self.assertIs(producer, artifact)
                 self.assertEqual(set(assets['world']), {'carrier_record', 'surface_record', 'witness_record'})
                 with self.assertRaisesRegex(ValueError, 'identity'):
-                    field.require_static_world_reuse({}, identity=dict(identity, identity_sha256='different'), geometry=geometry)
+                    field_reader.require_static_world_reuse({}, identity=dict(identity, identity_sha256='different'), geometry=geometry)
                 cold_audit.write_text(json.dumps({'role': 'simion_static_operating_field_audit',
                                                    'status': 'failed', 'checked_domains': ['world']}), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'cold audit'):
-                    field.require_static_world_reuse({}, identity=identity, geometry=geometry)
+                    field_reader.require_static_world_reuse({}, identity=identity, geometry=geometry)
                 cold_audit.write_text(json.dumps({'role': 'simion_static_operating_field_audit',
                                                    'status': 'success', 'checked_domains': ['world']}), encoding='utf-8')
                 records['surface']['path'] = str(root/'other.pa-surf')
                 with self.assertRaisesRegex(ValueError, 'surface path'):
-                    field.require_static_world_reuse({}, identity=identity, geometry=geometry)
+                    field_reader.require_static_world_reuse({}, identity=identity, geometry=geometry)
 
 
 class StaticOperatingGraphTests(unittest.TestCase):
     def test_fresh_and_reuse_graphs_are_distinct(self):
         geometry = {'role': 'simion_neutral_world_collision_geometry'}
-        with patch.object(field, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)), \
-                patch.object(field, 'require_prepared_model', return_value={'physics': field.RF_PHYSICS}), \
-                patch.object(field, 'static_world_voltage_vector', return_value=[{'electrode_id': 1, 'voltage_v': 5}]):
-            fresh = field.plan_rf_fields(object(), numerics={'refine_policy': 'vendor_default'})
-            reused = field.plan_rf_fields(object(), numerics={'refine_policy': 'vendor_default'},
+        with patch.object(field_plan, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=geometry)), \
+                patch.object(field_plan, 'require_prepared_model', return_value={'physics': field_plan.RF_PHYSICS}), \
+                patch.object(field_plan, 'static_world_voltage_vector', return_value=[{'electrode_id': 1, 'voltage_v': 5}]):
+            fresh = field_plan.plan_rf_fields(object(), numerics={'refine_policy': 'vendor_default'})
+            reused = field_plan.plan_rf_fields(object(), numerics={'refine_policy': 'vendor_default'},
                                           reuse_fields_reference={'manifest': 'existing'})
         self.assertEqual(fresh['expected_operation_ids'], ['materialize_geometry', 'refine_world', 'audit_family',
                                                           'export_operating', 'audit_fields'])
@@ -126,7 +128,7 @@ class StaticOperatingGraphTests(unittest.TestCase):
             root = Path(directory)
             identity = dict(schema_version=1, role='simion_static_world_operating_identity',
                             spatial_operator={}, voltages=[{'electrode_id': 1, 'voltage_v': 5}])
-            identity['identity_sha256'] = field.canonical_json_sha256(identity)
+            identity['identity_sha256'] = field_reader.canonical_json_sha256(identity)
             receipts = [{'operation_id': op, 'observation': {'exit_confirmed': True, 'returncode': 0,
                          'process_id': 10, 'process_started_at_utc_ticks': 20}}
                         for op in ('refine_world', 'audit_family', 'export_operating', 'audit_fields')]
@@ -141,7 +143,7 @@ class StaticOperatingGraphTests(unittest.TestCase):
                 path.write_bytes(content)
                 records[key] = file_record(path, 'required_evidence')
             metadata = {'backend': 'simion', 'field_status': 'available',
-                        'field_representation': field.STATIC_WORLD_OPERATING_REPRESENTATION,
+                        'field_representation': field_reader.STATIC_WORLD_OPERATING_REPRESENTATION,
                         'spatial_identity': identity,
                         'native_assets': {'world': {'operating': 'operating', 'surface': 'surface',
                                                     'surface_witnesses': 'witness'}}}
@@ -152,16 +154,16 @@ class StaticOperatingGraphTests(unittest.TestCase):
             publish_terminal_state(root, {'status': 'success'}, manifest)
             reference = {'manifest': file_record(root/'run_manifest.json'), 'product_id': 'fields'}
             geometry = {'role': 'simion_neutral_world_collision_geometry'}
-            _, _, assets = field.require_static_world_reuse(reference, identity=identity, geometry=geometry)
+            _, _, assets = field_reader.require_static_world_reuse(reference, identity=identity, geometry=geometry)
             self.assertEqual(assets['world']['carrier_record']['path'], str(root/'world.pa'))
             changed = dict(identity, voltages=[{'electrode_id': 1, 'voltage_v': 6}])
-            changed['identity_sha256'] = field.canonical_json_sha256(
+            changed['identity_sha256'] = field_reader.canonical_json_sha256(
                 {key: value for key, value in changed.items() if key != 'identity_sha256'})
             with self.assertRaisesRegex(ValueError, 'workpoint'):
-                field.require_static_world_reuse(reference, identity=changed, geometry=geometry)
+                field_reader.require_static_world_reuse(reference, identity=changed, geometry=geometry)
             (root/'world.pa-surf').write_bytes(b'tampered')
             with self.assertRaises(AssertionError):
-                field.require_static_world_reuse(reference, identity=identity, geometry=geometry)
+                field_reader.require_static_world_reuse(reference, identity=identity, geometry=geometry)
 
     def test_failure_retains_partial_outputs_and_primary_error(self):
         import tempfile
@@ -180,9 +182,9 @@ class StaticOperatingGraphTests(unittest.TestCase):
                 def declare_file(self, path, role):
                     declared.append((path, role))
             primary = RuntimeError('actual child failure')
-            with patch.object(field, '_execute_static_world_fields_inner', side_effect=primary):
+            with patch.object(field_app, '_execute_static_world_fields_inner', side_effect=primary):
                 with self.assertRaisesRegex(RuntimeError, 'actual child failure') as raised:
-                    field._execute_static_world_fields(Session())
+                    field_app._execute_static_world_fields(Session())
             self.assertIs(raised.exception, primary)
             self.assertEqual(set(primary.failure_output_paths), {str(result/'world_operating.pa'), str(family/'world.pa0')})
             self.assertEqual({role for _, role in declared}, {'solver_native_binary'})
@@ -190,7 +192,7 @@ class StaticOperatingGraphTests(unittest.TestCase):
     def test_export_guards_frozen_workpoint_not_fresh_mutable_family(self):
         import ast
         import inspect
-        source = inspect.getsource(field._execute_static_world_fields_inner)
+        source = inspect.getsource(field_app._execute_static_world_fields_inner)
         tree = ast.parse(source)
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
         exports = [call for call in calls if isinstance(call.func, ast.Name) and call.func.id == 'run'
@@ -216,7 +218,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
     def test_every_child_guards_its_frozen_inputs(self):
         import ast
         import inspect
-        tree = ast.parse(inspect.getsource(field._execute_static_world_fields_inner))
+        tree = ast.parse(inspect.getsource(field_app._execute_static_world_fields_inner))
         calls = {node.args[0].value: node for node in ast.walk(tree)
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                  and node.func.id == 'run' and node.args
@@ -232,7 +234,7 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
             with self.subTest(operation=operation):
                 self.assertEqual(ast.unparse(calls[operation].args[3]), guards)
         self.assertNotIn('family', ast.unparse(calls['export_operating'].args[3]))
-        native_calls=[node for node in ast.walk(tree) if isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute) and node.func.attr=='run_process']
+        native_calls=[node for node in ast.walk(tree) if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=='run_rf_field_lua']
         self.assertEqual(len(native_calls),1)
         self.assertEqual(ast.unparse(next(k.value for k in native_calls[0].keywords if k.arg=='immutable_input_records')), '[*guards, *validator_guards]')
 
@@ -281,24 +283,24 @@ class StaticOperatingGuardRegressionTests(unittest.TestCase):
                      'operation_dependencies': Session.operation_dependencies}
             def mutate_before_witness_copy(*args, **kwargs):
                 witness.write_bytes(b'mutated!')  # same length; exercises the recorded SHA
-            with patch.object(field, '_require_materializer'), \
-                 patch.object(field, 'plan_rf_fields', return_value=graph), \
-                 patch.object(field, '_protected_source'), \
-                 patch.object(field, 'require_prepared_model', return_value={}), \
-                 patch.object(field, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1))), \
-                 patch.object(field, 'static_world_voltage_vector', return_value=[]), \
-                 patch.object(field, 'native_resource_path', return_value=sample), \
-                 patch.object(field, '_clock_reference', return_value='epoch.json'), \
-                 patch.object(field, 'static_world_operating_identity', return_value={}), \
+            with patch.object(field_app, '_require_materializer'), \
+                 patch.object(field_app, 'plan_rf_fields', return_value=graph), \
+                 patch.object(field_app, '_protected_source'), \
+                 patch.object(field_app, 'require_prepared_model', return_value={}), \
+                 patch.object(field_app, 'model_geometry', return_value=SimpleNamespace(frontend_geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1))), \
+                 patch.object(field_app, 'static_world_voltage_vector', return_value=[]), \
+                 patch.object(field_app, 'native_resource_path', return_value=sample), \
+                 patch.object(field_app, '_clock_reference', return_value='epoch.json'), \
+                 patch.object(field_app, 'static_world_operating_identity', return_value={}), \
                  patch.object(field_execution, '_copy_records', side_effect=mutate_before_witness_copy):
                 validator=file_record(Path(native_surface_state.__file__))
                 with self.assertRaises(AssertionError):
-                    field._execute_static_world_fields_inner(Session(), source=source, numerics={},
+                    field_app._execute_static_world_fields_inner(Session(), source=source, numerics={},
                         limits={'reserved_run_payload_bytes': 1}, materialize_geometry=object(),
                         materializer_record={}, allow_asynchronous_io=False, reuse_fields_reference=None,
                         surface_validator_record=dict(validator,sha256='0'*64))
                 with self.assertRaisesRegex(ValueError, 'guarded file SHA-256 does not match the file record'):
-                    field._execute_static_world_fields_inner(Session(), source=source, numerics={},
+                    field_app._execute_static_world_fields_inner(Session(), source=source, numerics={},
                         limits={'reserved_run_payload_bytes': 1}, materialize_geometry=object(),
                         materializer_record={}, allow_asynchronous_io=False, reuse_fields_reference=None,
                         surface_validator_record=validator)
@@ -318,20 +320,20 @@ class StaticSurfaceStateTests(unittest.TestCase):
             def write(value):
                 state.write_text(json.dumps(value),encoding='utf8');return file_record(state)
             record=write(empty)
-            self.assertEqual(field._static_surface_mode(record,None,grid),'empty')
+            self.assertEqual(field_plan._static_surface_mode(record,None,grid),'empty')
             with self.assertRaisesRegex(ValueError,'surface state or fractional surface'):
-                field._static_surface_mode(None,None,grid)
+                field_plan._static_surface_mode(None,None,grid)
             for change in (dict(scanned_nodes=26),dict(offset_nodes=1),dict(grid=[3,3,4]),dict(pitch=[1,1,2])):
                 with self.subTest(change=change),self.assertRaises(ValueError):
-                    field._static_surface_mode(write(dict(empty,**change)),None,grid)
+                    field_plan._static_surface_mode(write(dict(empty,**change)),None,grid)
             record=write(empty);state.write_text('tampered',encoding='utf8')
-            with self.assertRaises(ValueError):field._static_surface_mode(record,None,grid)
+            with self.assertRaises(ValueError):field_plan._static_surface_mode(record,None,grid)
             surface.write_bytes(b'present');surface_record=file_record(surface)
-            self.assertEqual(field._static_surface_mode(None,surface_record,grid),'present')
+            self.assertEqual(field_plan._static_surface_mode(None,surface_record,grid),'present')
             present=dict(empty,mode='present',scanned_nodes=None,offset_nodes=None)
-            self.assertEqual(field._static_surface_mode(write(present),surface_record,grid),'present')
-            with self.assertRaises(ValueError):field._static_surface_mode(write(present),None,grid)
-            with self.assertRaises(ValueError):field._static_surface_mode(write(empty),surface_record,grid)
+            self.assertEqual(field_plan._static_surface_mode(write(present),surface_record,grid),'present')
+            with self.assertRaises(ValueError):field_plan._static_surface_mode(write(present),None,grid)
+            with self.assertRaises(ValueError):field_plan._static_surface_mode(write(empty),surface_record,grid)
 
     def test_real_published_empty_field_and_tampered_state_refuse(self):
         import json
@@ -350,19 +352,19 @@ class StaticSurfaceStateTests(unittest.TestCase):
             for name,(filename,value) in content.items():
                 path=root/filename;path.write_bytes(value);records[name]=file_record(path,'required_evidence')
             identity=dict(schema_version=1,role='simion_static_world_operating_identity',spatial_operator={},voltages=[])
-            identity['identity_sha256']=field.canonical_json_sha256(identity)
-            metadata=dict(backend='simion',field_status='available',field_representation=field.STATIC_WORLD_OPERATING_REPRESENTATION,
+            identity['identity_sha256']=field_reader.canonical_json_sha256(identity)
+            metadata=dict(backend='simion',field_status='available',field_representation=field_reader.STATIC_WORLD_OPERATING_REPRESENTATION,
                 spatial_identity=identity,native_assets={'world':dict(operating='operating',surface_state='surface_state',surface_witnesses='surface_witnesses')})
             manifest=dict(schema_version=2,role='simulation_run_manifest',run_id='inert-empty',project='software_fixture',mode='test',status='success',inputs={},
                 outputs=list(records.values()),products={'fields':dict(schema_version=1,kind='field_bundle',status='complete',metadata=metadata,data=records)})
             publish_terminal_state(root,{'status':'success'},manifest)
             reference=dict(manifest=file_record(root/'run_manifest.json'),product_id='fields')
             geometry=dict(role='simion_neutral_world_collision_geometry',dimensions=[3,3,3],pitch_mm=1,domain=dict(minimum_mm=[0,0,0]))
-            _,_,assets=field.require_static_world_reuse(reference,identity=identity,geometry=geometry)
+            _,_,assets=field_reader.require_static_world_reuse(reference,identity=identity,geometry=geometry)
             self.assertEqual(set(assets['world']),{'carrier_record','state_record','witness_record'})
             (root/'world.pa-surf').write_bytes(b'unexpected')
             with self.assertRaisesRegex(ValueError,'unexpectedly has a companion'):
-                field.require_static_world_reuse(reference,identity=identity,geometry=geometry)
+                field_reader.require_static_world_reuse(reference,identity=identity,geometry=geometry)
             (root/'world.pa-surf').unlink()
             (root/'state.json').write_text('tampered',encoding='utf8')
-            with self.assertRaises(AssertionError):field.require_static_world_reuse(reference,identity=identity,geometry=geometry)
+            with self.assertRaises(AssertionError):field_reader.require_static_world_reuse(reference,identity=identity,geometry=geometry)

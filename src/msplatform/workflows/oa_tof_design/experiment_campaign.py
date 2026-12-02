@@ -1,32 +1,42 @@
-"""Validate, materialize, and serially dispatch an oa-TOF Candidate campaign."""
+"""Select OA research rows and compose independent calculations serially."""
 
 from __future__ import annotations
+
+from dataclasses import replace
+from msplatform.compute.api import calculate
+from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
+from msplatform.compute.oa_acceptance import TransportAcceptanceRequest
+from msplatform.workflows.oa_tof_design.design_inputs import prepare_execution
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.native_source_guard import guard_native_source
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.execution.recorded_file_removal import write_json_atomic
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import verify_record, file_record
+from msplatform.storage import ArtifactStore
 
 import copy
 import hashlib
 import json
 import math
-import os
 import shutil
-import sys
 from importlib.resources import files
 
-from msplatform.adapters.simion.native_completion import retention_api
-from msplatform.execution.manifest_publication import publish_run_manifest
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from msplatform.execution.artifact_naming import validate_run_id, validate_task_id
 from msplatform.contracts.machine_contracts import load_json, sha256, validate_schema
-from msplatform.workflows.oa_candidate.run_candidate import (
+from msplatform.workflows.oa_tof_design.design_inputs import (
     compile_proposal,
 )
 
 
 PROJECT_ROOT = Path(str(files("msplatform.components.single_reflection_oa_tof"))).resolve()
 DEFAULT_CAMPAIGN = PROJECT_ROOT / "config" / "experiment_campaign.json"
-ENTRYPOINT = "src/msplatform/workflows/oa_candidate/run_candidate.py"
 PROJECT_ID = "single_reflection_oa_tof_mass_analyzer"
 
 
@@ -35,11 +45,7 @@ def _utc_now() -> str:
 
 
 def _write_json(path: Path, document: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(document, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    write_json_atomic(path, document, allow_nan=False)
 
 
 def _canonical_sha(document: Any) -> str:
@@ -61,31 +67,6 @@ def _project_file(record: dict[str, str], label: str) -> Path:
     return path
 
 
-def _profile(document: dict[str, Any]) -> dict[str, Any]:
-    path = _project_file(
-        document["execution_profile"]["authority"], "execution profile"
-    )
-    profiles = load_json(path)["profiles"]
-    matches = [
-        item
-        for item in profiles
-        if item.get("profile_id") == document["execution_profile"]["profile_id"]
-    ]
-    if len(matches) != 1:
-        raise ValueError("campaign execution profile must resolve exactly once")
-    profile = matches[0]
-    run_steps = [item for item in profile["steps"] if item.get("kind") == "run"]
-    if (
-        profile["profile_id"] != document["execution_profile"]["profile_id"]
-        or profile.get("capability_id")
-        != document["execution_profile"]["capability_id"]
-        or profile.get("mode") != "design_candidate"
-        or profile.get("required_bindings") != ["particle_source_seed"]
-        or len(run_steps) != 1
-        or run_steps[0].get("entrypoint") != ENTRYPOINT
-    ):
-        raise ValueError("campaign does not resolve the canonical structural Candidate entry")
-    return profile
 
 
 def _authority_documents(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -97,7 +78,6 @@ def _authority_documents(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def _axis_map(
     document: dict[str, Any],
-    profile: dict[str, Any],
     authorities: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
     axes = document["allowed_variation_axes"]
@@ -105,8 +85,8 @@ def _axis_map(
     variable_ids = [item["variable_id"] for item in axes]
     if len(axis_ids) != len(set(axis_ids)) or len(variable_ids) != len(set(variable_ids)):
         raise ValueError("campaign variation axes must have unique axis and variable IDs")
-    if set(variable_ids) - set(profile["supported_design_variables"]):
-        raise ValueError("campaign axis is absent from execution-profile runtime coverage")
+    if set(variable_ids) - {"reflectron_midgrid_voltage"}:
+        raise ValueError("original two-zone structural evaluation supports only reflectron_midgrid_voltage")
     catalog = {
         item["variable_id"]: item
         for item in authorities["design_variable_catalog"]["variables"]
@@ -232,9 +212,10 @@ def validate_campaign(
     path, source_bytes, document = (snapshot[key] for key in ("path", "source_bytes", "document"))
     if require_authorized and document["status"] == "retired":
         raise ValueError("campaign execution is not authorized: campaign status is retired")
-    profile = _profile(document)
+    if document["schema_version"] == 1:
+        raise ValueError("legacy v1 campaign is read-only; active author inputs require version 2")
     authorities = _authority_documents(document)
-    axes = _axis_map(document, profile, authorities)
+    axes = _axis_map(document, authorities)
     request_path, request = _request_contract(document, axes)
 
     experiments = document["experiments"]
@@ -283,7 +264,6 @@ def validate_campaign(
         "sha256": snapshot["sha256"],
         "source_bytes": source_bytes,
         "document": document,
-        "profile": profile,
         "authorities": authorities,
         "axes": axes,
         "request_path": request_path,
@@ -356,7 +336,7 @@ def campaign_status(
         # Status reads historical facts, not a request to requalify old inputs
         # against today's defaults. Planning/execution still use strict validate.
         records = {"base_request": document["base_request"],
-                   "execution_profile": document["execution_profile"]["authority"],
+                   **({"execution_profile": document["execution_profile"]["authority"]} if "execution_profile" in document else {}),
                    **document["authorities"]}
         for name, record in records.items():
             try:
@@ -384,12 +364,11 @@ def campaign_status(
         "automatic_retry_count": document["resource_budget"]["automatic_retry_count"],
         "mass_spectrum_internal_species_are_campaign_rows": False,
         "experiments": [
-            _experiment_status(
-                experiment,
-                document["campaign_id"],
-                resolved["sha256"],
-                artifact_root.resolve(),
-            )
+            (_experiment_status(experiment,document["campaign_id"],resolved["sha256"],artifact_root.resolve())
+             if document["schema_version"]==1 else
+             dict(sequence=experiment["sequence"],experiment_id=experiment["experiment_id"],
+                  request_label=experiment["authorized_run_id"],status="NOT_INSPECTED",
+                  ended=False,receipt_required=True))
             for experiment in document["experiments"]
         ],
     }
@@ -470,7 +449,7 @@ def _materialize_rows(
 
 def preflight_campaign(
     campaign_path: Path,
-    campaign_run_id: str,
+    selection_id: str,
     *,
     experiment_id: str | None = None,
     run_all: bool = False,
@@ -479,7 +458,7 @@ def preflight_campaign(
 ) -> dict[str, Any]:
     if (experiment_id is None) == (not run_all):
         raise ValueError("select exactly one experiment_id or run_all")
-    run_identity = validate_run_id(campaign_run_id)
+    run_identity = validate_run_id(selection_id)
     resolved = validate_campaign(campaign_path, require_authorized=True)
     document = resolved["document"]
     available = {item["experiment_id"] for item in document["experiments"]}
@@ -487,17 +466,9 @@ def preflight_campaign(
     if not selected_ids <= available:
         raise ValueError("selected experiment_id is absent from the campaign")
     artifact_root = artifact_root.resolve()
-    campaign_run_root = artifact_root / "runs" / campaign_run_id
-    if campaign_run_root.exists():
-        raise FileExistsError(f"campaign run already exists: {campaign_run_root}")
-    for experiment in document["experiments"]:
-        if (
-            experiment["experiment_id"] in selected_ids
-            and (artifact_root / "runs" / experiment["authorized_run_id"]).exists()
-        ):
-            raise FileExistsError(
-                f"candidate run already exists: {experiment['authorized_run_id']}"
-            )
+    receipt_path = artifact_root / "selection_receipts" / (selection_id + ".json")
+    if receipt_path.exists() or receipt_path.with_suffix(".inputs").exists():
+        raise FileExistsError(f"selection receipt already exists: {receipt_path}")
     task_id = (
         f"{run_identity['stamp']}__cross__campaign-preflight-"
         f"{resolved['sha256'][:8].lower()}"
@@ -520,216 +491,109 @@ def preflight_campaign(
         raise ValueError("campaign row materialization changed declared order")
     return {
         "resolved": resolved,
-        "campaign_run_id": campaign_run_id,
+        "selection_id": selection_id,
         "artifact_root": artifact_root,
-        "campaign_run_root": campaign_run_root,
+        "receipt_path": receipt_path,
         "scratch": scratch,
         "rows": rows,
     }
 
 
-def _record(path: Path, root: Path) -> dict[str, Any]:
-    return {
-        "path": str(path.relative_to(root)).replace("\\", "/"),
-        "bytes": path.stat().st_size,
-        "sha256": sha256(path),
-    }
-
-
-def _publish_campaign_manifest(
-    run_root: Path,
-    *,
-    status: str,
-    lifecycle_state: str,
-    outputs: list[Path],
-) -> None:
-    """Publish one campaign manifest through the repository lifecycle writer."""
-
-    manifest_path = run_root / "run_manifest.json"
-    pending = run_root / ".run_manifest.json.pending"
-    publish_run_manifest(
-        run_root / "run_config.json",
-        status,
-        destination=pending,
-        software=[f"Python {sys.version_info.major}.{sys.version_info.minor}"],
-        output_paths=outputs,
-        retention_api=retention_api,
-    )
-    manifest = load_json(pending)
-    manifest["lifecycle_state"] = lifecycle_state
-    _write_json(pending, manifest)
-    os.replace(pending, manifest_path)
-
-
-def execute_campaign(
-    campaign_path: Path,
-    campaign_run_id: str,
-    *,
-    experiment_id: str | None = None,
-    run_all: bool = False,
-    artifact_root: Path,
-    science_root: Path,
-    candidate_executor: Callable[..., tuple[Path, dict[str, Any]]],
-) -> tuple[Path, dict[str, Any]]:
-    """Preflight every selected row, then call the existing Candidate entry serially."""
-    prepared = preflight_campaign(
-        campaign_path,
-        campaign_run_id,
-        experiment_id=experiment_id,
-        run_all=run_all,
-        artifact_root=artifact_root,
-        science_root=science_root,
-    )
-    resolved = prepared["resolved"]
-    run_root = prepared["campaign_run_root"]
-    inputs = run_root / "inputs"
-    rows_root = inputs / "rows"
-    receipts_root = run_root / "experiment_receipts"
-    run_root.mkdir(parents=True, exist_ok=False)
-    inputs.mkdir()
-    receipts_root.mkdir()
-    frozen_table = inputs / "experiment_campaign.json"
+def execute_campaign(campaign_path: Path, selection_id: str, *, experiment_id: str | None = None,
+                     run_all: bool = False, artifact_root: Path, science_root: Path,
+                     candidate_executor: Callable[...,dict[str,Any]]) -> tuple[Path,dict[str,Any]]:
+    """Submit ordinary table rows serially; persist a small receipt, never an author Run."""
+    prepared=preflight_campaign(campaign_path,selection_id,experiment_id=experiment_id,run_all=run_all,
+                               artifact_root=artifact_root,science_root=science_root)
+    resolved=prepared["resolved"]
+    path=prepared["receipt_path"]
+    inputs=path.with_suffix(".inputs")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    inputs.mkdir(exist_ok=False)
+    frozen_table=inputs/"experiment_campaign.json"
     frozen_table.write_bytes(resolved["source_bytes"])
-    shutil.copytree(prepared["scratch"] / "rows", rows_root)
-    shutil.rmtree(prepared["scratch"])
-    campaign_id = resolved["document"]["campaign_id"]
-    campaign_selection = "all" if run_all else experiment_id
-    config = {
-        "schema_version": 2,
-        "role": "oatof_experiment_campaign_run_config",
-        "run_id": campaign_run_id,
-        "project": PROJECT_ID,
-        "mode": "experiment_campaign",
-        "project_root": str(run_root),
-        "inputs": {"campaign": "inputs/experiment_campaign.json"},
-        "parameters": {
-            "campaign_id": campaign_id,
-            "selection": campaign_selection,
-            "commercial_solver_parallelism": resolved["document"]["resource_budget"]["commercial_solver_parallelism"],
-            "automatic_retry_count": resolved["document"]["resource_budget"]["automatic_retry_count"],
-        },
-        "artifact_retention": {
-            "policy_version": 1,
-            "class": "compact",
-            "reason": None,
-        },
-        "campaign_sha256": sha256(frozen_table),
-        "started_at_utc": _utc_now(),
-    }
-    _write_json(run_root / "run_config.json", config)
-    summary: dict[str, Any] = {
-        "schema_version": 1,
-        "role": "oatof_experiment_campaign_summary",
-        "status": "interrupted",
-        "campaign_id": campaign_id,
-        "rows": [],
-        "recorded_at_utc": _utc_now(),
-    }
-    _write_json(run_root / "summary.json", summary)
-    _publish_campaign_manifest(
-        run_root,
-        status="interrupted",
-        lifecycle_state="provisional",
-        outputs=[run_root / "summary.json"],
-    )
-
-    failure = False
-    for index, prepared_row in enumerate(prepared["rows"]):
-        experiment = prepared_row["experiment"]
-        if failure:
-            summary["rows"].append(
-                {
-                    "experiment_id": experiment["experiment_id"],
-                    "status": "not_started_due_to_prior_failure",
-                }
-            )
+    rows_root=inputs/"rows"
+    shutil.copytree(prepared["scratch"]/"rows",rows_root)
+    scratch=prepared["scratch"].resolve()
+    if scratch.parent!=(prepared["artifact_root"]/"scratch").resolve():
+        raise ValueError("selection preparation escapes its owned scratch root")
+    shutil.rmtree(scratch)
+    receipt=dict(schema_version=2,role="oatof_parameter_selection_receipt",selection_id=selection_id,
+        campaign_id=resolved["document"]["campaign_id"],source_campaign=file_record(frozen_table,"required_evidence"),
+        status="running",rows=[],recorded_at_utc=_utc_now())
+    _write_json(path,receipt)
+    stopped=False
+    for index,prepared_row in enumerate(prepared["rows"]):
+        experiment=prepared_row["experiment"]
+        row=dict(experiment_id=experiment["experiment_id"],request_label=experiment["authorized_run_id"],
+                 status="not_started_due_to_prior_failure" if stopped else "running")
+        receipt["rows"].append(row)
+        if stopped:
             continue
-        row_root = rows_root / experiment["experiment_id"]
-        request_path = row_root / "design_request.json"
-        selection = {
-            "schema_version": 1,
-            "role": "oatof_campaign_selection",
-            "campaign_id": campaign_id,
-            "campaign_sha256": sha256(frozen_table),
-            "campaign_run_id": campaign_run_id,
-            "row_sha256": _canonical_sha(experiment),
-            "sequence": experiment["sequence"],
-            "experiment_id": experiment["experiment_id"],
-            "candidate_run_id": experiment["authorized_run_id"],
-            "particle_source_seed": resolved["document"]["fixed_runtime_bindings"][
-                "particle_source_seed"
-            ],
-            "allowed_variation_axes": resolved["document"]["allowed_variation_axes"],
-            "request": {"path": str(request_path), "sha256": sha256(request_path)},
-            "proposal": {
-                "path": str(row_root / "candidate_proposal.json"),
-                "sha256": sha256(row_root / "candidate_proposal.json"),
-            },
-            "resource_budget": resolved["document"]["resource_budget"],
-        }
-        selection_path = row_root / "campaign_selection.json"
-        _write_json(selection_path, selection)
+        row_root=rows_root/experiment["experiment_id"]
+        request_path=row_root/"design_request.json"
+        selection=dict(schema_version=1,role="oatof_campaign_selection",campaign_id=receipt["campaign_id"],
+            campaign_sha256=sha256(frozen_table),selection_id=selection_id,row_sha256=_canonical_sha(experiment),
+            sequence=experiment["sequence"],experiment_id=experiment["experiment_id"],
+            candidate_run_id=experiment["authorized_run_id"],
+            particle_source_seed=resolved["document"]["fixed_runtime_bindings"]["particle_source_seed"],
+            allowed_variation_axes=resolved["document"]["allowed_variation_axes"],
+            request=dict(path=str(request_path),sha256=sha256(request_path)),
+            proposal=dict(path=str(row_root/"candidate_proposal.json"),sha256=sha256(row_root/"candidate_proposal.json")),
+            resource_budget=resolved["document"]["resource_budget"])
+        selection_path=row_root/"campaign_selection.json"
+        _write_json(selection_path,selection)
+        row["selection"]=file_record(selection_path,"required_evidence")
+        _write_json(path,receipt)
         try:
-            child_root, child_summary = candidate_executor(
-                request_path,
-                experiment["authorized_run_id"],
-                particle_source_seed=selection["particle_source_seed"],
-                artifact_project_root=prepared["artifact_root"],
-                campaign_table=frozen_table,
-                campaign_selection=selection_path,
-            )
-            child_manifest = child_root / "run_manifest.json"
-            if (
-                child_summary.get("status") != "success"
-                or not child_manifest.is_file()
-                or load_json(child_manifest).get("status") != "success"
-            ):
-                raise RuntimeError("candidate child did not produce successful bound evidence")
-            receipt = {
-                "schema_version": 1,
-                "role": "oatof_campaign_experiment_receipt",
-                "campaign_id": campaign_id,
-                "experiment_id": experiment["experiment_id"],
-                "status": "success",
-                "selection_sha256": sha256(selection_path),
-                "child_run_id": experiment["authorized_run_id"],
-                "child_summary": _record(child_root / "summary.json", prepared["artifact_root"]),
-                "child_manifest": _record(child_manifest, prepared["artifact_root"]),
-                "recorded_at_utc": _utc_now(),
-            }
-        except Exception as exc:
-            failure = True
-            receipt = {
-                "schema_version": 1,
-                "role": "oatof_campaign_experiment_receipt",
-                "campaign_id": campaign_id,
-                "experiment_id": experiment["experiment_id"],
-                "status": "failed",
-                "selection_sha256": sha256(selection_path),
-                "child_run_id": experiment["authorized_run_id"],
-                "error": str(exc),
-                "recorded_at_utc": _utc_now(),
-            }
-        receipt_path = receipts_root / f"{experiment['experiment_id']}.json"
-        _write_json(receipt_path, receipt)
-        summary["rows"].append(
-            {
-                "experiment_id": experiment["experiment_id"],
-                "status": receipt["status"],
-                "receipt": _record(receipt_path, run_root),
-            }
-        )
+            result=candidate_executor(request_path,experiment["authorized_run_id"],
+                particle_source_seed=selection["particle_source_seed"],science_root=science_root,artifact_project_root=prepared["artifact_root"],
+                campaign_table=frozen_table,campaign_selection=selection_path)
+            row.update(status=result["status"],products=result.get("products",{}),functional_assessment=result)
+            if result["status"]!="success":
+                stopped=True
+        except BaseException as error:
+            row.update(status="cancelled" if isinstance(error,(KeyboardInterrupt,SystemExit)) else "failed",
+                error=dict(type=type(error).__name__,module=type(error).__module__,message=str(error),
+                           notes=list(getattr(error,"__notes__",[]))),
+                products=getattr(error,"published_products",{}))
+            receipt.update(status=row["status"],recorded_at_utc=_utc_now())
+            stopped=True
+            if isinstance(error,(KeyboardInterrupt,SystemExit)):
+                receipt['rows'].extend(dict(experiment_id=item['experiment']['experiment_id'],
+                    request_label=item['experiment']['authorized_run_id'],status='not_started_due_to_cancellation')
+                    for item in prepared['rows'][index+1:])
+            _write_json(path,receipt)
+            if isinstance(error,(KeyboardInterrupt,SystemExit)):
+                raise
+        _write_json(path,receipt)
+    receipt.update(status="failed" if stopped else "success",recorded_at_utc=_utc_now())
+    _write_json(path,receipt)
+    return path,receipt
 
-    summary["status"] = "failed" if failure else "success"
-    summary["recorded_at_utc"] = _utc_now()
-    _write_json(run_root / "summary.json", summary)
-    _publish_campaign_manifest(
-        run_root,
-        status=summary["status"],
-        lifecycle_state="terminal",
-        outputs=[*sorted(receipts_root.glob("*.json")), run_root / "summary.json"],
-    )
-    return run_root, summary
+
+def read_selection_receipt(path: Path) -> dict[str,Any]:
+    """Cold-read this exact ordinary receipt and its published product references."""
+    from msplatform.results.artifacts import open_artifact
+    receipt=load_json(path.resolve(strict=True))
+    if (receipt.get("schema_version")!=2 or receipt.get("role")!="oatof_parameter_selection_receipt"
+            or receipt.get("status") not in {"running","success","failed","cancelled"}):
+        raise ValueError("unsupported OA parameter selection receipt")
+    verify_record("selection source campaign",receipt["source_campaign"])
+    kinds=dict(comsol_solution="oa_two_zone_saved_model",simion_transport="oa_two_zone_simion_evaluation",
+               cad_delivery="solidworks_saved_model_cad")
+    for row in receipt["rows"]:
+        if "selection" in row:
+            verify_record("selection row",row["selection"])
+        for name,reference in row.get("products",{}).items():
+            if name not in kinds:
+                raise ValueError("selection receipt contains an unknown product role")
+            product=open_artifact(reference,expected_kind=kinds[name])
+            if row["status"]=="success" and product.producer["status"]!="success":
+                raise ValueError("successful selection refers to a failed producer")
+        if row["status"]=="success" and set(row.get("products",{}))!=set(kinds):
+            raise ValueError("successful selection lacks its complete independent products")
+    return receipt
 
 
 def read_campaign_receipt(
@@ -748,3 +612,74 @@ def read_campaign_receipt(
     ):
         raise ValueError("run is not an oa-TOF experiment campaign receipt")
     return {"run_root": str(root), "summary": summary, "manifest": manifest}
+
+
+def execute_request(request_path: Path, run_id: str, *, simion_executable: Path,
+                    particle_source_seed: int, science_root: Path,
+                    artifact_project_root: Path | None = None,
+                    campaign_table: Path | None = None, campaign_selection: Path | None = None,
+                    pa_producer_handoffs: list[tuple[Path,Path]] | None = None,
+                    solver_numerics_contract: Path | None = None,
+                    artifact_store: ArtifactStore, context: ExecutionContext) -> dict[str,Any]:
+    """Ordinary A/P/B composition; every native action has its own existing owner/product."""
+    materials = prepare_execution(request_path,run_id,particle_source_seed=particle_source_seed,
+        science_root=science_root,artifact_project_root=artifact_project_root,
+        campaign_table=campaign_table,campaign_selection=campaign_selection,
+        solver_numerics_contract=solver_numerics_contract)
+    executable = simion_executable.resolve(strict=True)
+    configured = context.tools.get("simion")
+    if configured is not None and configured.resolve() != executable:
+        raise ValueError("explicit SIMION executable differs from the execution context")
+    context = replace(context,tools={**context.tools,"simion":executable})
+    for name,record in materials.items():
+        verify_record("OA input "+name,record)
+    products = {}
+    cap=(load_json(Path(materials['campaign_selection']['path']))['resource_budget']['stage_wall_clock_seconds']
+         if 'campaign_selection' in materials else None)
+    if cap is not None:
+        for action in ('solve_oa_two_zone','evaluate_oa_two_zone_simion','export_saved_oa_cad'):
+            policy,_=read_stage_policy(context,action)
+            if policy['limits']['wall_clock_seconds']>cap:
+                raise ValueError('deployed '+action+' wall clock exceeds the campaign cap')
+    def submit(request, action):
+        if cap is None:
+            return calculate(request,context=context,artifact_store=artifact_store)
+        policy,authority=read_stage_policy(context,action)
+        if policy['limits']['wall_clock_seconds']>cap:
+            raise ValueError('deployed '+action+' wall clock exceeds the campaign cap')
+        with guarded_file_identity(authority['path'],expected_bytes=authority['bytes'],expected_sha256=authority['sha256']):
+            return calculate(request,context=context,artifact_store=artifact_store)
+    try:
+        current_operation="comsol"
+        comsol = submit(OaTwoZoneComsolRequest(load_json(Path(materials["resolved_contract"]["path"])),
+            load_json(Path(materials["analysis_contract"]["path"])),materials["source_ion"],
+            materials["source_validation"],particle_source_seed),'solve_oa_two_zone')
+        products["comsol_solution"] = comsol.reference
+        if comsol.producer["status"] != "success":
+            return dict(status="failed",failure_operation="comsol",products=products,
+                        candidate_decision="no_candidate_decision",performance_claim_allowed=False)
+        with guard_native_source(comsol.reference,expected_kind="oa_two_zone_saved_model",
+                expected_artifact_root=artifact_store.root,artifact_store=artifact_store):
+            current_operation="simion"
+            simion = submit(OaTwoZoneSimionEvaluationRequest(
+                **{name:materials[name] for name in ("resolved_contract","baseline","source_ion","source_validation",
+                    "template_iob","template_con","template_registration")},particle_seed=particle_source_seed,
+                pa_producer_handoffs=tuple(pa_producer_handoffs or ()),
+                handoff_artifact_root=artifact_store.root if pa_producer_handoffs else None),
+                'evaluate_oa_two_zone_simion')
+            products["simion_transport"] = simion.reference
+            with guard_native_source(simion.reference,expected_kind="oa_two_zone_simion_evaluation",
+                    expected_artifact_root=artifact_store.root,artifact_store=artifact_store):
+                current_operation="cad"
+                cad = submit(SavedOaModelCadRequest(comsol),'export_saved_oa_cad')
+                products["cad_delivery"] = cad.reference
+                current_operation="functional_acceptance"
+                functional = calculate(TransportAcceptanceRequest(simion.data_path("transport_summary"),
+                    simion.data_path("source"),simion.data_path("particles"),100,8,comsol.data_path("source")))
+    except BaseException as error:
+        error.published_products=dict(products)
+        error.add_note("OA failure operation: "+current_operation)
+        raise
+    return dict(candidate_decision="candidate_accepted_not_promoted",
+        acceptance_scope="structural_build_and_contract",performance_claim_allowed=False,
+        recorded_release_modified=False,products=products,**functional)

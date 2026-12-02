@@ -9,7 +9,7 @@ import unittest
 from functools import partial
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
-from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
+from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.io.manifest_records import file_record
@@ -120,7 +120,7 @@ class SampledTracingProducerTests(unittest.TestCase):
             output.unlink();surface.unlink()
             def launch(run_id):
                 with standalone_native_store(selected['artifact_store'],task_key='ip-mr-tracing-producer:'+run_id,budget=16777216):
-                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
+                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'solve_fields','model':selected['model_reference']},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.applications.ip_mr_fields',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
             with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
             fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')

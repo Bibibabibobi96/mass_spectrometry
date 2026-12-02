@@ -6,7 +6,8 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from msplatform.backends.simion.rf_field_execution import _domain_labels, plan_rf_fields, require_rf_reuse, rf_spatial_identity
+from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields, rf_spatial_identity
+from msplatform.backends.simion.field_closure import require_rf_reuse
 from msplatform.io.manifest_records import file_record
 from msplatform.recipes import load_recipe
 from msplatform.workflows.native_tracing import compile_simion_model

@@ -78,7 +78,6 @@ STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.rf_native_transport",
     "msplatform.workflows.ion_processor.gui_replay",
     "msplatform.workflows.oa_candidate.prepare_candidate_run",
-    "msplatform.workflows.oa_candidate.run_candidate",
     "msplatform.workflows.oa_candidate.radial_compaction",
     "msplatform.workflows.paired_accelerator_pulse.store_workflow",
     "msplatform.workflows.rf_mass_filter.research",
@@ -95,10 +94,10 @@ STORE_WORKFLOW_COORDINATORS = {
 # readers explicit until those readers leave the backend package.
 SIMION_FIELD_APPLICATION_EDGES = {
     "adapters.simion.assembly_fields": {"__file__", "FIELD_RESOURCES", "_copy_records", "plan_fields_execution"},
+    "adapters.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "adapters.simion.field_worker": {"__file__", "_run_rebias_operations", "run_field_workbench_operations", "run_member"},
     "adapters.simion.model_execution": {"_clock_reference"},
     "backends.simion.artifacts": {"CompiledPreparedModel"},
-    "backends.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES", "run_downstream"},
     "backends.simion.field_bank": {"field_bank"},
     "backends.simion.field_closure": {"data_record", "downstream_identity", "load_field_model",
                                      "load_reflectron_response_records", "require_downstream_reuse"},
@@ -106,22 +105,107 @@ SIMION_FIELD_APPLICATION_EDGES = {
     "backends.simion.native_plans": {"_plan_downstream_solve_with_assets", "plan_field_workbench"},
     "backends.simion.native_source_guard": {"guard_simion_native_source"},
     "backends.simion.reflectron_response_binding": {"plan_compensated_reflectron"},
-    "backends.simion.rf_field_execution": {"execute_rf_fields"},
 }
 SIMION_FIELD_PLANNER_EDGES = {
-    "backends.simion.downstream_fields_worker": {"DOWNSTREAM_RESOURCES"},
     "backends.simion.field_validation": {"interface_field_probes", "native_priority_occupancy_probes"},
     "backends.simion.frontend": {"native_frontend_instances"},
     "backends.simion.model": {"model_geometry", "require_prepared_model"},
     "backends.simion.native_plans": {"plan_solve_fields"},
-    "backends.simion.rf_field_execution": {"plan_rf_fields"},
+}
+SIMION_DOWNSTREAM_WORKER_EDGES = {
+    "backends.simion.artifacts": {"CompiledPreparedModel"},
+    "backends.simion.field_closure": {"downstream_identity"},
+    "backends.simion.model": {"require_prepared_model"},
+    "backends.simion.native_plans": {"_plan_downstream_solve_with_assets"},
+    "execution.context": {"ExecutionContext"},
+    "execution.processes": {"inherited_host_token"},
+    "execution.recorded_file_removal": {"write_json_atomic"},
+}
+SIMION_RF_APPLICATION_EDGES = {
+    "adapters.simion.assembly_fields": {"_copy_records"},
+    "adapters.simion.field_worker": {"__file__", "run_rf_field_lua"},
+    "adapters.simion.model_execution": {"_clock_reference", "_require_materializer"},
+    "adapters.simion.native_surface_state": {"__file__"},
+    "adapters.simion.rf_fields": {"__file__", "_domain_labels", "_field_contract", "_field_domains", "_mirror_oa",
+                                  "_static_surface_mode", "plan_rf_fields", "rf_spatial_identity",
+                                  "static_world_operating_identity", "static_world_voltage_vector",
+                                  "STATIC_WORLD_OPERATING_REPRESENTATION"},
+    "backends.simion.field_closure": {"__file__", "data_record", "require_rf_reuse", "require_static_world_reuse"},
+    "backends.simion.model": {"model_geometry", "require_prepared_model"},
+    "backends.simion.native_source_guard": {"_protect_field_source"},
+    "backends.simion.source": {"lua_value"},
+}
+SIMION_RF_PLANNER_EDGES = {
+    "backends.simion.artifacts": {"CompiledPreparedModel"},
+    "backends.simion.field_closure": {"FieldModelSource"},
+    "backends.simion.model": {"model_geometry", "require_prepared_model", "RF_IP_PHYSICS", "RF_PHYSICS"},
+}
+IP_MR_FIELD_APPLICATION_EDGES = {
+    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "__file__"},
+    "adapters.simion.model_execution": {"_protected_source"},
+    "adapters.simion.native_surface_state": {"__file__"},
+    "backends.simion.field_closure": {"data_record", "load_field_model", "__file__"},
+    "backends.simion.ip_mr_collision_lineage": {"plan_collision_conversions", "__file__"},
+    "backends.simion.ip_mr_collision_priority": {"__file__"},
+    "backends.simion.ip_mr_scalar_binding": {"resolve_ip_mr_scalar_basis", "__file__"},
+    "backends.simion.model": {"require_prepared_model"},
+    "backends.simion.scalar_sample_binding": {"_read", "_small_product", "__file__"},
+    "components.catalog": {"_from_provider"},
+}
+IP_MR_FIELD_TRANSPORT_EDGES = {
+    "backends.simion.ip_mr_collision_lineage": {"collision_conversion_result"},
+    "backends.simion.ip_mr_collision_priority": {"compile_ip_mr_priority", "project_ip_mr_collision_iob"},
+    "backends.simion.model": {"model_geometry"},
+    "backends.simion.native_plans": {"rigid_iob_placement"},
+    "backends.simion.source": {"lua_value"},
+    "execution.inputs": {"freeze_file"},
+    "execution.resources": {"resource_path"},
+    "execution.run_paths": {"project_run_path"},
+}
+OA_CALCULATION_EDGES = {
+    "compute.oa_two_zone_comsol": {
+        "applications.oa_two_zone_comsol": {"solve_two_zone_model"},
+    },
+    "compute.oa_two_zone_simion": {
+        "applications.oa_two_zone_simion": {"evaluate_two_zone_simion"},
+    },
+    "compute.oa_saved_model_cad": {
+        "applications.oa_saved_model_cad": {"export_saved_oa_model"},
+    },
+    "applications.oa_two_zone_comsol": {
+        "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
+    },
+    "applications.oa_two_zone_simion": {
+        "adapters.simion.oa_two_zone_evaluation": {"TwoZoneNativeInputs", "build_runtime", "fly_n100"},
+        "adapters.simion.detector_census": {"analyze_simion_log"},
+        "backends.simion.pa_family_cache": {"select_pa_producer_transaction"},
+        "backends.simion.simion_component_pa_plan": {"compile_component_pa_plan"},
+        "components.single_reflection_oa_tof.functional_acceptance": {"assess_functional_transport"},
+        "components.single_reflection_oa_tof.particle_source": {"validate_particle_source"},
+    },
+    "adapters.simion.oa_two_zone_evaluation": {
+        "execution.recorded_file_removal": {"write_json_atomic"},
+        "execution.run_paths": {"project_native_run_path"},
+    },
+    "workflows.oa_tof_design.design_inputs": {
+        "compute.api": {"calculate"},
+        "compute.oa_design": {"OaDesignRequest"},
+    },
+    "workflows.oa_tof_design.experiment_campaign": {
+        "compute.api": {"calculate"},
+        "compute.oa_acceptance": {"TransportAcceptanceRequest"},
+        "compute.oa_saved_model_cad": {"SavedOaModelCadRequest"},
+        "compute.oa_two_zone_comsol": {"OaTwoZoneComsolRequest"},
+        "compute.oa_two_zone_simion": {"OaTwoZoneSimionEvaluationRequest"},
+        "storage": {"ArtifactStore"},
+    },
 }
 
 
-def _named_field_edge(target: str, edges: dict[str, set[str]]) -> bool:
-    parts = target.removeprefix("msplatform.").split(".")
-    return (len(parts) == 3 and ".".join(parts) in edges
-            or len(parts) == 4 and parts[-1] in edges.get(".".join(parts[:3]), set()))
+def _named_import_edge(target: str, edges: dict[str, set[str]]) -> bool:
+    relative = target.removeprefix("msplatform.")
+    module, _, member = relative.rpartition(".")
+    return relative in edges or member in edges.get(module, ())
 
 
 def _qualified_name(node: ast.AST, aliases: dict[str, str]) -> str:
@@ -148,7 +232,8 @@ def _namespace_error(module: str) -> str | None:
     if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
-            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields"}:
+            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields", "rf_fields",
+            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -159,12 +244,30 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if error := _namespace_error(target):
             return error
         if (source_module == "msplatform.applications.assembly_fields"
-                and _named_field_edge(target, SIMION_FIELD_APPLICATION_EDGES)
+                and _named_import_edge(target, SIMION_FIELD_APPLICATION_EDGES)
                 or source_module == "msplatform.adapters.simion.assembly_fields"
-                and _named_field_edge(target, SIMION_FIELD_PLANNER_EDGES)):
+                and _named_import_edge(target, SIMION_FIELD_PLANNER_EDGES)
+                or source_module == "msplatform.adapters.simion.downstream_fields_worker"
+                and _named_import_edge(target, SIMION_DOWNSTREAM_WORKER_EDGES)
+                or source_module == "msplatform.applications.rf_fields"
+                and _named_import_edge(target, SIMION_RF_APPLICATION_EDGES)
+                or source_module == "msplatform.adapters.simion.rf_fields"
+                and _named_import_edge(target, SIMION_RF_PLANNER_EDGES)
+                or source_module == "msplatform.applications.ip_mr_fields"
+                and _named_import_edge(target, IP_MR_FIELD_APPLICATION_EDGES)
+                or source_module == "msplatform.adapters.simion.ip_mr_field_transport"
+                and _named_import_edge(target, IP_MR_FIELD_TRANSPORT_EDGES)
+                or _named_import_edge(target, OA_CALCULATION_EDGES.get(source_module.removeprefix("msplatform."), {}))):
+            return None
+        if source_module == "msplatform.workflows.simion_field_reference" and target in {
+                "msplatform.adapters.simion.rf_fields", "msplatform.adapters.simion.rf_fields.plan_rf_fields"}:
             return None
         if source_module == "msplatform.backends.simion.operations" and target in {
-                "msplatform.applications.assembly_fields", "msplatform.applications.assembly_fields.execute_fields"}:
+                "msplatform.applications.assembly_fields", "msplatform.applications.assembly_fields.execute_fields",
+                "msplatform.applications.ip_mr_fields", "msplatform.applications.ip_mr_fields.prepare_ip_mr_field_inputs",
+                "msplatform.applications.ip_mr_fields.execute_ip_mr_sampled_fields",
+                "msplatform.applications.ip_mr_fields.prepare_reused_ip_mr_collisions",
+                "msplatform.applications.ip_mr_fields.execute_reused_ip_mr_collisions"}:
             return None
         if source_module in {"msplatform.capabilities", "msplatform.workflows.native_tracing"} and target in {
                 "msplatform.adapters.simion.assembly_fields", "msplatform.adapters.simion.assembly_fields.plan_fields_execution"}:
@@ -220,11 +323,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
         if source_module == "msplatform.workflows.paired_accelerator_static_field.store_workflow" and target in {
                 "msplatform.adapters.simion.paired_static_sample_facts",
                 "msplatform.adapters.simion.paired_static_sample_facts.read_sample_facts"}:
-            return None
-        if source_module == "msplatform.workflows.oa_candidate.candidate_stage_execution" and target in {
-                "msplatform.adapters.solidworks.saved_comsol_model",
-                "msplatform.adapters.solidworks.saved_comsol_model.SavedModelCadExportRequest",
-                "msplatform.adapters.solidworks.saved_comsol_model.export_saved_model"}:
             return None
         if source_module == "msplatform.adapters.solidworks.saved_comsol_model" and target in {
                 "msplatform.execution.run_paths", "msplatform.execution.run_paths.project_native_run_path"}:
@@ -306,9 +404,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "msplatform.backends.simion.ip_model",
                     "msplatform.backends.simion.model",
                 },
-                "historical_detector_extraction": {
-                    "msplatform.backends.simion.native_stage_completion",
-                },
             }
             if parts[1:2] == ["backends"] and (
                     len(parts) == 3 and source_module.endswith(".assembly_field_export")
@@ -375,10 +470,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.compute.api", "msplatform.compute.api.ReferenceTraceRequest",
                 "msplatform.compute.api.calculate"}:
             return None
-        if source_module in {"msplatform.workflows.oa_candidate.radial_compaction",
-                             "msplatform.workflows.oa_candidate.run_candidate",
-                             "msplatform.workflows.oa_candidate.candidate_simion_stage",
-                             "msplatform.workflows.oa_candidate.run_candidate_workflow"}:
+        if source_module == "msplatform.workflows.oa_candidate.radial_compaction":
             allowed = allowed | {"compute"}
         # The query delegates to the same pure reference preflight as execution.
         if source_module == "msplatform.capabilities" and target in {

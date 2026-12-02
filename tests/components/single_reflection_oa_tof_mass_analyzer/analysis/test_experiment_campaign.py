@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest import mock
 
@@ -54,6 +54,9 @@ def authorized_campaign_fixture():
         science_path.write_text(json.dumps(science), encoding="utf-8")
 
         campaign = load_json(DEFAULT_CAMPAIGN)
+        campaign["schema_version"] = 2
+        campaign.pop("execution_profile")
+        campaign["authorities"].pop("candidate_workflow")
         campaign["campaign_id"] = "authorized_midgrid_fixture"
         campaign["status"] = "authorized"
         campaign["execution_authorized"] = True
@@ -66,8 +69,6 @@ def authorized_campaign_fixture():
             "path": science_path.relative_to(PROJECT_ROOT).as_posix(),
             "sha256": sha256(science_path),
         }
-        campaign["execution_profile"]["authority"]["sha256"] = sha256(
-            PROJECT_ROOT/campaign["execution_profile"]["authority"]["path"])
         campaign["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
         # This newly authorized test campaign binds today's small authorities.
         # The retired versioned campaign and its historical bindings stay intact.
@@ -115,11 +116,12 @@ class ExperimentCampaignTests(unittest.TestCase):
             root = Path(directory)
             owner = root/"owner"
             document = load_json(DEFAULT_CAMPAIGN)
-            document.update(campaign_id="external_request_fixture", status="authorized",
+            document.update(schema_version=2,campaign_id="external_request_fixture", status="authorized",
                             execution_authorized=True, preregistered_before_run=True)
+            document.pop("execution_profile")
+            document["authorities"].pop("candidate_workflow")
             document["authorities"]["solver_numerics"]["path"] = "config/solver_numerics.json"
-            records = [document["base_request"], document["execution_profile"]["authority"],
-                       *document["authorities"].values()]
+            records = [document["base_request"], *document["authorities"].values()]
             for record in records:
                 destination = owner/record["path"]
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +144,7 @@ class ExperimentCampaignTests(unittest.TestCase):
                 path.write_bytes(payload)
             with mock.patch.object(campaign_module, "PROJECT_ROOT", owner):
                 first, second = [validate_campaign(path, require_authorized=True) for path in paths]
-                for key in ("document", "profile", "authorities", "axes", "request", "sha256"):
+                for key in ("document", "authorities", "axes", "request", "sha256"):
                     self.assertEqual(first[key], second[key])
                 plans = [preflight_campaign(path, "20261030_234500__test__cross__external-campaign",
                             run_all=True, artifact_root=root/("artifact"+str(index)), science_root=REPO_ROOT)
@@ -163,11 +165,11 @@ class ExperimentCampaignTests(unittest.TestCase):
                     observed.append(kwargs["campaign_table"].read_bytes())
                     raise RuntimeError("software fixture stops before native")
                 with mock.patch.object(campaign_module, "preflight_campaign", return_value=plans[0]):
-                    run, summary = execute_campaign(paths[0], plans[0]["campaign_run_id"], run_all=True,
+                    run, summary = execute_campaign(paths[0], plans[0]["selection_id"], run_all=True,
                         artifact_root=plans[0]["artifact_root"], science_root=REPO_ROOT,
                         candidate_executor=no_native_executor)
                 self.assertEqual(observed, [payload])
-                self.assertEqual((run/"inputs/experiment_campaign.json").read_bytes(), payload)
+                self.assertEqual(Path(summary["source_campaign"]["path"]).read_bytes(), payload)
                 self.assertEqual(summary["status"], "failed")
                 self.assertEqual(paths[0].read_text(encoding="utf-8"), "{}")
                 document["preregistered_before_run"] = False
@@ -254,7 +256,7 @@ class ExperimentCampaignTests(unittest.TestCase):
                 "host_state_path": str(root / "host.sqlite3"),
                 "policy_path": str(resource_path("host_resource_policy.json"))}), encoding="utf-8")
             argv = ["run_campaign", "--campaign", str(campaign_path), "--all",
-                "--campaign-run-id", "20261129_120000__test__cross__campaign-store-entry",
+                "--selection-id", "20261129_120000__test__cross__campaign-store-entry",
                 "--artifact-root", str(root / "component-artifacts"), "--science-root", str(REPO_ROOT),
                 "--simion-exe", sys.executable, "--store-root", str(root / "store"),
                 "--host-context", str(host)]
@@ -311,17 +313,24 @@ class ExperimentCampaignTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid value"):
                 validate_campaign(campaign_path, require_authorized=True)
 
-    def test_profile_identity_is_resolved_from_its_frozen_authority(self):
+    def test_current_author_rejects_retired_profile_and_legacy_execution_before_lookup(self):
         with authorized_campaign_fixture() as (campaign_path, campaign):
-            campaign["execution_profile"]["profile_id"] = "missing_profile"
-            campaign_path.write_text(json.dumps(campaign), encoding="utf-8")
-            with self.assertRaisesRegex(
-                ValueError, "execution profile must resolve exactly once"
-            ):
-                validate_campaign(campaign_path, require_authorized=True)
+            campaign["execution_profile"]=load_json(DEFAULT_CAMPAIGN)["execution_profile"]
+            campaign_path.write_text(json.dumps(campaign),encoding="utf-8")
+            with mock.patch.object(campaign_module,"_project_file") as lookup:
+                with self.assertRaises(ValueError):
+                    validate_campaign(campaign_path,require_authorized=True)
+            lookup.assert_not_called()
+            legacy=load_json(DEFAULT_CAMPAIGN)
+            legacy.update(status="authorized",execution_authorized=True)
+            campaign_path.write_text(json.dumps(legacy),encoding="utf-8")
+            with mock.patch.object(campaign_module,"_project_file") as lookup:
+                with self.assertRaisesRegex(ValueError,"legacy v1 campaign is read-only"):
+                    validate_campaign(campaign_path,require_authorized=True)
+            lookup.assert_not_called()
 
     def test_status_requires_complete_bound_terminal_child_evidence(self):
-        with authorized_campaign_fixture() as (campaign_path, campaign):
+        with nullcontext((DEFAULT_CAMPAIGN,load_json(DEFAULT_CAMPAIGN))) as (campaign_path,campaign):
             with tempfile.TemporaryDirectory() as root:
                 artifact_root = Path(root)
                 experiment = campaign["experiments"][0]
@@ -424,44 +433,109 @@ class ExperimentCampaignTests(unittest.TestCase):
                     )
             executor.assert_not_called()
 
-    def test_all_is_serial_and_stops_after_first_failure_without_retry(self):
-        with authorized_campaign_fixture() as (campaign_path, campaign):
-            calls: list[str] = []
-
-            def failing_executor(_request, run_id, **kwargs):
-                calls.append(run_id)
-                raise RuntimeError("fixture failure")
-
-            with tempfile.TemporaryDirectory() as root:
-                run_root, summary = execute_campaign(
-                    campaign_path,
-                    "20260731_231300__test__cross__campaign-serial",
-                    run_all=True,
-                    artifact_root=Path(root),
-                    science_root=REPO_ROOT,
-                    candidate_executor=failing_executor,
-                )
-                self.assertEqual(calls, [campaign["experiments"][0]["authorized_run_id"]])
-                self.assertEqual(summary["status"], "failed")
-                self.assertFalse(
-                    any((Path(root) / "scratch").glob("*campaign-preflight*"))
-                )
-                self.assertEqual(
-                    [item["status"] for item in summary["rows"]],
-                    ["failed", "not_started_due_to_prior_failure"],
-                )
-                config = load_json(run_root / "run_config.json")
-                manifest = load_json(run_root / "run_manifest.json")
-                self.assertEqual(config["schema_version"], 2)
-                self.assertEqual(manifest["schema_version"], 2)
-                self.assertEqual(manifest["artifact_retention"]["class"], "compact")
-                self.assertEqual(manifest["lifecycle_state"], "terminal")
-                self.assertEqual(
-                    config["parameters"]["commercial_solver_parallelism"], 1
-                )
-                self.assertEqual(config["parameters"]["automatic_retry_count"], 0)
-                self.assertNotIn("formal_gate_passed", config)
-                self.assertNotIn("promotion_authorized", manifest)
+    def test_selected_failed_and_cancelled_composition_writes_only_explicit_receipt(self):
+        from functools import partial
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.execution.resources import resource_path
+        from msplatform.compute.oa_acceptance import TransportAcceptanceRequest,assess_transport_files
+        from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+        from msplatform.compute.oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
+        from msplatform.compute.oa_saved_model_cad import SavedOaModelCadRequest
+        from msplatform.io.manifest_records import file_record
+        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.candidate_fixtures import CandidateFixtures
+        import shutil
+        from types import SimpleNamespace
+        for arm in ("selected","failed","cancelled"):
+            with self.subTest(arm=arm),authorized_campaign_fixture() as (campaign_path,document),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory);project=root/"component"
+                runtime=load_json(PROJECT_ROOT/"config/candidate_runtime.json")
+                template=CandidateFixtures().registered_template_run(project,runtime["simion_template_run_id"])
+                original=campaign_path.read_bytes()
+                source_files={PROJECT_ROOT/item["path"] for item in document["authorities"].values()}
+                source_files.add(PROJECT_ROOT/document["base_request"]["path"])
+                source_bytes={path:path.read_bytes() for path in source_files}
+                limits=dict(wall_clock_seconds=60,transient_run_directory_bytes=1000000,
+                    process_tree_working_set_bytes=1000000,minimum_system_available_memory_bytes=1,
+                    compact_final_retained_bytes=1000000,automatic_retry_count=0)
+                policy=root/"policy.json"
+                policy.write_text(json.dumps(dict(schema_version=1,role="execution_stage_policy",stages={
+                    action:dict(limits=limits,artifact_retention={"policy_version":1,"class":"solver_review","reason":"controlled selection test"})
+                    for action in ("solve_oa_two_zone","evaluate_oa_two_zone_simion","export_saved_oa_cad")})),encoding="utf-8")
+                context=ExecutionContext(workspace=root,python_executable=Path(sys.executable),
+                    powershell_executable=Path(shutil.which("pwsh")),tools={},
+                    host_state_path=root/"NO_HOST_WRITES.sqlite3",policy_path=resource_path("host_resource_policy.json"),
+                    stage_policy_path=policy)
+                calls=[];products={}
+                class Product:
+                    producer={"status":"success"}
+                    def __init__(self,name,paths):
+                        self.reference={"controlled_product":name};self.paths=paths
+                    def data_path(self,name): return self.paths[name]
+                def calculate(request,**kwargs):
+                    if isinstance(request,OaTwoZoneComsolRequest):
+                        calls.append("comsol")
+                        products["comsol"]=Product("comsol",{"source":Path(request.particle_source_record["path"])})
+                        return products["comsol"]
+                    if isinstance(request,OaTwoZoneSimionEvaluationRequest):
+                        calls.append("simion")
+                        if arm=="failed": raise RuntimeError("CONTROLLED_SIMION_FAILURE")
+                        if arm=="cancelled": raise KeyboardInterrupt("CONTROLLED_CANCELLATION")
+                        source=Path(request.source_ion["path"]);particles=root/"particles.csv"
+                        particles.write_text("Ion\\n"+"\\n".join(map(str,range(1,101))),encoding="utf-8")
+                        summary=root/"transport.json"
+                        summary.write_text(json.dumps(dict(status="success",expected_particle_count=100,trajectory_quality=8,
+                            emitted=100,crossed=100,hit=100,ion={"sha256":file_record(source)["sha256"]},
+                            particle_csv={"sha256":file_record(particles)["sha256"]})),encoding="utf-8")
+                        products["simion"]=Product("simion",dict(source=source,particles=particles,transport_summary=summary))
+                        return products["simion"]
+                    if isinstance(request,SavedOaModelCadRequest):
+                        calls.append("cad");return Product("cad",{})
+                    self.assertIsInstance(request,TransportAcceptanceRequest)
+                    calls.append("acceptance");return assess_transport_files(request)
+                selected=document["experiments"][0]["experiment_id"]
+                execute=partial(campaign_module.execute_request,simion_executable=Path(sys.executable),
+                    artifact_store=SimpleNamespace(root=root/"store"),context=context)
+                label="20261202_120000__test__cross__selection-"+arm
+                kwargs=dict(run_all=arm!="selected",experiment_id=selected if arm=="selected" else None,
+                    artifact_root=project,science_root=REPO_ROOT,candidate_executor=execute)
+                with mock.patch.object(campaign_module,"calculate",side_effect=calculate),\
+                        mock.patch.object(campaign_module,"guard_native_source",side_effect=lambda *a,**k:nullcontext()):
+                    if arm=="cancelled":
+                        with self.assertRaisesRegex(KeyboardInterrupt,"CONTROLLED_CANCELLATION"):
+                            execute_campaign(campaign_path,label,**kwargs)
+                        path=project/"selection_receipts"/(label+".json")
+                        receipt=load_json(path)
+                    else:
+                        path,receipt=execute_campaign(campaign_path,label,**kwargs)
+                self.assertEqual(receipt["status"],{"selected":"success","failed":"failed","cancelled":"cancelled"}[arm])
+                self.assertEqual(campaign_path.read_bytes(),original)
+                self.assertEqual({path:path.read_bytes() for path in source_files},source_bytes)
+                self.assertEqual(set((project/"runs").iterdir()),{template})
+                self.assertFalse((project/"NO_HOST_WRITES.sqlite3").exists())
+                self.assertFalse(list(path.parent.rglob("run_config.json")))
+                self.assertFalse(list(path.parent.rglob("run_manifest.json")))
+                self.assertFalse(list(path.parent.rglob("*.sqlite3")))
+                self.assertEqual(calls,["comsol","simion","cad","acceptance"] if arm=="selected" else ["comsol","simion"])
+                if arm!="selected":
+                    self.assertEqual(receipt["rows"][0]["products"],{"comsol_solution":products["comsol"].reference})
+                    self.assertEqual(receipt["rows"][1]["status"],"not_started_due_to_cancellation" if arm=="cancelled" else "not_started_due_to_prior_failure")
+                with mock.patch("msplatform.results.artifacts.open_artifact",return_value=SimpleNamespace(producer={"status":"success"})),\
+                        mock.patch.object(campaign_module,"calculate",side_effect=AssertionError("cold receipt read must not execute")):
+                    read=campaign_module.read_selection_receipt(path)
+                self.assertEqual(read,receipt)
+                status=campaign_status(campaign_path,artifact_root=project)
+                self.assertTrue(all(row["status"]=="NOT_INSPECTED" and row["receipt_required"]
+                                    for row in status["experiments"]))
+                if arm=="selected":
+                    for record in (receipt["source_campaign"],receipt["rows"][0]["selection"]):
+                        bound=Path(record["path"])
+                        before=bound.read_bytes()
+                        bound.write_bytes(before+b" ")
+                        with mock.patch.object(campaign_module,"calculate",side_effect=AssertionError("cold read must not execute")),\
+                                self.assertRaisesRegex(AssertionError,"byte count changed"):
+                            campaign_module.read_selection_receipt(path)
+                        bound.write_bytes(before)
+                self.assertFalse(list((project/"scratch").glob("*campaign-preflight*")))
 
     def test_parameter_roles_and_named_profiles_cannot_drift_by_row(self):
         with authorized_campaign_fixture() as (campaign_path, campaign):

@@ -6,21 +6,21 @@
   "consumers": {
     "comsol": {
       "input": "candidate_resolved_geometry.json + frozen N=100 candidate_particle_table",
-      "entrypoint": "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m",
-      "binding": "managed_two_zone_cpt with explicit ContractPath and frozen run_config.json",
-      "output": "candidate COMSOL MPH"
+      "entrypoint": "msplatform.compute.oa_two_zone_comsol.run_two_zone_comsol",
+      "binding": "OaTwoZoneComsolRequest: original resolved two-zone contract, analysis contract, exact validated N100 source and seed",
+      "output": "oa_two_zone_saved_model; completed or explicitly failed postprocess state"
     },
     "simion": {
       "input": "candidate_resolved_geometry.json",
-      "entrypoint": "msplatform.compute.oa_simion_inputs.prepare_simion_inputs",
-      "binding": "generated self-contained Lua and Fly2; a future IOB layout template is an explicit non-Formal run input",
-      "output": "candidate SIMION text package; IOB build remains blocked without a non-Formal template"
+      "entrypoint": "msplatform.compute.oa_two_zone_simion.evaluate_two_zone_simion",
+      "binding": "OaTwoZoneSimionEvaluationRequest: exact contract, baseline, source, validated non-release template registration and seed",
+      "output": "oa_two_zone_simion_evaluation; actual N100/Q8 protected runtime and finite census"
     },
     "cad": {
       "input": "candidate COMSOL MPH",
-      "entrypoint": "msplatform.adapters.solidworks.saved_comsol_model.export_saved_model",
-      "binding": "model_record (path, bytes, sha256)",
-      "output": "candidate STEP and SolidWorks assembly"
+      "entrypoint": "msplatform.compute.oa_saved_model_cad.run_saved_model_cad",
+      "binding": "SavedOaModelCadRequest: sealed oa_two_zone_saved_model reference",
+      "output": "solidworks_saved_model_cad; native STEP, SLDPRT and SLDASM save evidence; semantic reopen not inferred"
     }
   },
   "limitations": [

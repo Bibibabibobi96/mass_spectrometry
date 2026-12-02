@@ -2306,6 +2306,46 @@ paired_refusal = subprocess.run([sys.executable, '-I', '-m', 'msplatform', 'pair
 assert paired_refusal.returncode == 2 and 'selected reuse requires one' in paired_refusal.stderr, paired_refusal.stderr
 assert not (root/'absent-paired-store').exists()
 
+with section_timing('independent_oa_two_zone_entrypoints', sys.argv[2]):
+    from msplatform.compute import oa_two_zone_comsol, oa_two_zone_simion, oa_saved_model_cad
+    from msplatform.results import oa_two_zone_products
+    for installed_module in (oa_two_zone_comsol, oa_two_zone_simion, oa_saved_model_cad, oa_two_zone_products):
+        assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
+    assert files('msplatform.adapters.comsol').joinpath('matlab', 'trace_oatof_two_zone_model.m').is_file()
+    assert not files('msplatform.adapters.comsol').joinpath('matlab', 'run_candidate_contract_build.m').is_file()
+    for retired_oa in ('run_candidate', 'run_candidate_workflow', 'candidate_stage_execution',
+                       'candidate_comsol_stage', 'candidate_simion_stage'):
+        assert installed_missing_module('msplatform.workflows.oa_candidate.' + retired_oa)
+    assert installed_missing_module('msplatform.workflows.oa_tof_design.execution_binding')
+    assert installed_missing_module('msplatform.backends.simion.native_stage_completion')
+    retired_oa_cli = subprocess.run([sys.executable, '-I', '-B', '-m',
+        'msplatform.workflows.oa_candidate.run_candidate', '--help'], cwd=root, capture_output=True,
+        text=True, encoding='utf-8', timeout=30, check=False)
+    assert retired_oa_cli.returncode != 0 and 'No module named' in retired_oa_cli.stderr, retired_oa_cli.stderr
+    current_oa_cli = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'oa-two-zone', '--help'],
+        cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=30, check=False)
+    assert current_oa_cli.returncode == 0, current_oa_cli.stderr
+    assert all(action in current_oa_cli.stdout for action in ('solve-comsol', 'evaluate-simion', 'export-cad'))
+    oa_missing = root/('absent-oa-two-zone-' + sys.argv[2])
+    oa_refusal = subprocess.run([sys.executable, '-I', '-B', '-m', 'msplatform', 'oa-two-zone', 'export-cad',
+        '--saved-model-reference', str(oa_missing/'reference.json'), '--execution-environment',
+        str(oa_missing/'deployment.json'), '--workspace', str(oa_missing), '--environment-profile', 'oa-stage',
+        '--artifact-root', str(oa_missing/'store')], cwd=root, capture_output=True, text=True, encoding='utf-8',
+        timeout=30, check=False)
+    assert oa_refusal.returncode == 2 and 'reference.json' in oa_refusal.stderr, oa_refusal.stderr
+    assert not oa_missing.exists()
+
+with section_timing('independent_assembly_field_entries', sys.argv[2]):
+    from msplatform.adapters.simion import downstream_fields_worker, rf_fields as simion_rf_fields
+    from msplatform.adapters.simion import ip_mr_field_transport
+    from msplatform.applications import rf_fields as managed_rf_fields
+    from msplatform.applications import ip_mr_fields
+    for installed_module in (downstream_fields_worker, simion_rf_fields, managed_rf_fields, ip_mr_field_transport, ip_mr_fields):
+        assert pathlib.Path(installed_module.__file__).resolve().is_relative_to(installed_purelib)
+    assert installed_missing_module('msplatform.backends.simion.downstream_fields_worker')
+    assert installed_missing_module('msplatform.backends.simion.rf_field_execution')
+    assert installed_missing_module('msplatform.backends.simion.ip_mr_field_execution')
+
 spec = fixture['source']
 states = generate_release_states(spec)
 assert states == fixture['expected_states']
@@ -8453,7 +8493,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             from functools import partial
             from unittest.mock import patch
             from tests.contracts.test_support import ip_mr_sampled_field_fixture as ip_mr_fixture
-            from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
+            from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
             from msplatform.execution.owner import run_managed_stage, standalone_native_store
             from msplatform.execution.completion import no_particle_batch_completion_api
             from msplatform.io.manifest_records import file_record

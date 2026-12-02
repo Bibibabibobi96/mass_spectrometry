@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from msplatform.results.pa_producer_handoffs import plan_pa_producer_handoffs
+from msplatform.execution.pa_producer_handoffs import freeze_pa_producer_handoffs
+from msplatform.backends.simion.pa_family_cache import select_pa_producer_transaction
+
 import argparse
 import copy
 import hashlib
@@ -59,10 +63,8 @@ from msplatform.workflows.oa_tof_design import radial_analysis as analysis
 from msplatform.compute.oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
 from msplatform.components.single_reflection_oa_tof.consumer_routing import verify_routing_coverage
 from msplatform.particle_release import dotnet_gaussian_box_ion11 as particle_generator
-from msplatform.workflows.oa_tof_design.particle_source import validate_particle_source
-from msplatform.workflows.oa_candidate.prepare_candidate_run import (
-    _registered_candidate_template, freeze_pa_producer_handoffs, plan_pa_producer_handoffs,
-)
+from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+from msplatform.results.oa_simion_template import read_registered_oa_template
 from msplatform.execution.context import execution_context_from_record
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import recover_store_stage
@@ -197,7 +199,7 @@ def _source_inputs(parent: Path | None, campaign_path: Path | None = None) -> tu
             raise ValueError("candidate runtime config has an unsupported role")
         template_id = str(runtime.get("simion_template_run_id", ""))
         validate_run_id(template_id)
-        registration = _registered_candidate_template(ARTIFACT_ROOT / "runs" / template_id, ARTIFACT_ROOT)
+        registration = read_registered_oa_template(ARTIFACT_ROOT / "runs" / template_id, ARTIFACT_ROOT)
         template = registration["registration_run"]
         source_paths.update({
             "candidate_runtime": CANDIDATE_RUNTIME_PATH,
@@ -262,7 +264,7 @@ def _prepare_execution_request(
     cache_keys = {component["cache_key"] for plan in plans.values()
                   for component in plan["components"] if component["cacheable"]}
     handoff_plan = (plan_pa_producer_handoffs(pa_producer_handoffs, expected_cache_keys=cache_keys,
-                                            artifact_root=ARTIFACT_ROOT.parents[1])
+                                            artifact_root=ARTIFACT_ROOT.parents[1], select_transaction=select_pa_producer_transaction)
                     if pa_producer_handoffs else None)
     dependencies = {parent.resolve()} if parent else set()
     if handoff_plan:
@@ -355,7 +357,7 @@ def _freeze_run(
             run_root, execution_request["pa_producer_handoffs"],
             expected_cache_keys=set(execution_request["protected_cache_keys"]),
             store_capacity=load_json(run_root / "logs/capacity_session.json"),
-        )
+         select_transaction=select_pa_producer_transaction)
         declared["pa_producer_handoffs"] = handoff["path"]
         for index, record in enumerate(handoff["frozen_input_records"]):
             if record["path"] != handoff["path"]:
@@ -944,7 +946,7 @@ def _bind_frozen_execution_context(
             closure, "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py")).resolve():
         raise ValueError("radial particle generator differs from its frozen implementation")
     if Path(validate_particle_source.__code__.co_filename).resolve() != Path(frozen_source_path(
-            closure, "src/msplatform/workflows/oa_tof_design/particle_source.py")).resolve():
+            closure, "src/msplatform/components/single_reflection_oa_tof/particle_source.py")).resolve():
         raise ValueError("radial particle validator differs from its frozen implementation")
     if (request.get("role") != "run_artifact_workflow_request" or request.get("schema_version") != 1
             or payload.get("project") != PROJECT_ID or payload.get("run_id") != run_root.name

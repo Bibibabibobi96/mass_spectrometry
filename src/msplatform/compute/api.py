@@ -17,8 +17,11 @@ if TYPE_CHECKING:
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
     from .oa_detector_analysis import DetectorAnalysisRequest
+    from .oa_saved_model_cad import SavedOaModelCadRequest
     from .oa_simion_detector import SimionDetectorAnalysisRequest
     from .oa_simion_inputs import SimionInputsRequest
+    from .oa_two_zone_comsol import OaTwoZoneComsolRequest
+    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest
     from .paired_static_field import PairedStaticFieldRequest
     from .trajectory_analysis import TrajectoryAnalysisRequest, TrajectoryComparisonRequest
     from .wehnelt_model import WehneltBuildRequest
@@ -28,7 +31,8 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
                        | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
-                       | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest,
+                       | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
+                       | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -61,6 +65,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     from .paired_static_field import PairedStaticFieldRequest, calculate_paired_static_field
     if isinstance(request, PairedStaticFieldRequest):
         return calculate_paired_static_field(request, **execution_options)
+    from .oa_two_zone_comsol import OaTwoZoneComsolRequest, run_two_zone_comsol
+    if isinstance(request, OaTwoZoneComsolRequest):
+        return run_two_zone_comsol(request, **execution_options)
+    from .oa_two_zone_simion import OaTwoZoneSimionEvaluationRequest, evaluate_two_zone_simion
+    if isinstance(request, OaTwoZoneSimionEvaluationRequest):
+        return evaluate_two_zone_simion(request, **execution_options)
+    from .oa_saved_model_cad import SavedOaModelCadRequest, run_saved_model_cad
+    if isinstance(request, SavedOaModelCadRequest):
+        return run_saved_model_cad(request, **execution_options)
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)

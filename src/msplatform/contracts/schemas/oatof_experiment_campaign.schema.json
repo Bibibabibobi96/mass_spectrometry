@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mass-spectrometry.local/schemas/oatof_experiment_campaign.schema.json",
-  "title": "Declarative oa-TOF structural Candidate experiment campaign",
+  "title": "Declarative OA–TOF design and transport experiment table",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,6 @@
     "status",
     "execution_authorized",
     "preregistered_before_run",
-    "execution_profile",
     "base_request",
     "authorities",
     "allowed_variation_axes",
@@ -22,7 +21,7 @@
     "experiments"
   ],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"enum": [1, 2]},
     "role": {"const": "oatof_structural_candidate_experiment_campaign"},
     "project_id": {"const": "single_reflection_oa_tof_mass_analyzer"},
     "campaign_id": {"$ref": "#/$defs/identifier"},
@@ -49,7 +48,6 @@
         "solver_numerics",
         "design_variable_catalog",
         "optimization_envelope",
-        "candidate_workflow",
         "candidate_runtime"
       ],
       "properties": {
@@ -96,6 +94,17 @@
       "type": "array",
       "minItems": 1,
       "items": {"$ref": "#/$defs/experiment"}
+    }
+  },
+  "if": {"properties": {"schema_version": {"const": 1}}},
+  "then": {
+    "required": ["execution_profile"],
+    "properties": {"authorities": {"required": ["candidate_workflow"]}}
+  },
+  "else": {
+    "properties": {
+      "execution_profile": false,
+      "authorities": {"properties": {"candidate_workflow": false}}
     }
   },
   "$defs": {

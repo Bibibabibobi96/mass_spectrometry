@@ -57,10 +57,6 @@ class CandidateSciencePaths:
         return self.config("candidate_runtime.json")
 
     @property
-    def workflow(self) -> Path:
-        return self.config("candidate_workflow.json")
-
-    @property
     def analysis(self) -> Path:
         return self.config("analysis_contract.json")
 

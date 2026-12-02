@@ -69,6 +69,31 @@ $nativeOperations=[Collections.Generic.List[object]]::new()
 $producerComponents=[Collections.Generic.List[object]]::new()
 $hostExecutionLease=$null;$hostRelease=$null;$buildFailure=$null
 $expectedRunRoot=[IO.Path]::GetFullPath((Join-Path $artifactRoot ('runs/'+$RunId)))
+# Resolve only the declared managed run's disposable spelling through the
+# shared path owner. All ownership checks and persistent receipts stay canonical.
+if($env:MASS_SPECTROMETRY_RUN_DIRECTORY-or$env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY){
+  if(-not$env:MASS_SPECTROMETRY_RUN_DIRECTORY-or-not$env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY){
+    throw 'Build run context requires canonical and execution directories.'
+  }
+  $canonicalRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_DIRECTORY)
+  $executionRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY)
+  if(-not$canonicalRun.Equals($expectedRunRoot,[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Build run context differs from its declared artifact owner.'
+  }
+  if(-not$executionRun.Equals($canonicalRun,[StringComparison]::OrdinalIgnoreCase)){
+    $runAlias=Get-Item -LiteralPath $executionRun -Force
+    if($runAlias.LinkType-ne'Junction'-or
+       -not[IO.Path]::GetFullPath([string]@($runAlias.Target)[0]).Equals($canonicalRun,[StringComparison]::OrdinalIgnoreCase)){
+      throw 'Build execution alias differs from the declared canonical run.'
+    }
+  }
+  $pathNames=@('CompletionPath','OutputDir','TemplateIob','ContractPath','CandidateBaselinePath',
+    'CandidateTextDir','SourceIonPath','StoreCapacitySessionPath','ComponentPlanPath','ProducerHandoffPath')|
+    Where-Object{-not[string]::IsNullOrWhiteSpace([string](Get-Variable -Name $_ -ValueOnly))}
+  $paths=@($pathNames|ForEach-Object{[string](Get-Variable -Name $_ -ValueOnly)})
+  $persistent=Project-RunPath -Paths $paths -ArtifactRunDir $executionRun -RunDir $canonicalRun -Python $python
+  for($index=0;$index-lt$pathNames.Count;$index++){Set-Variable -Name $pathNames[$index] -Value $persistent[$index]}
+}
 $CompletionPath=[IO.Path]::GetFullPath($CompletionPath)
 if(-not$CompletionPath.StartsWith(($expectedRunRoot+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
   throw 'Build completion must be a record inside the managed run.'
@@ -101,8 +126,11 @@ foreach ($name in @('oatof_resolved.lua','oatof_ideal_grounded.lua','oatof_ideal
 }
 
 $executionResources = Join-Path $repoRoot 'src/msplatform/execution/resources'
-$hostState = if ($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH) { $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH } else { Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath @('host_resources.sqlite3') -Python $python }
-$hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
+if(-not$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON){throw 'Managed build requires its explicit host context.'}
+$hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable -Depth 20
+if(-not[IO.Path]::GetFullPath([string]$hostContext.python_executable).Equals($python,[StringComparison]::OrdinalIgnoreCase)){
+  throw 'Build Python differs from the managed host context.'
+}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\native_fast_adjust_runtime_support.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
@@ -112,7 +140,7 @@ if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'
   -not ([IO.Path]::GetFullPath($runRoot).StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase))){
   throw 'PA construction requires the active Store stage protecting this exact run.'
 }
-$storeRoot=Join-Path $workspaceRoot 'artifact_store\oa_candidate'
+$storeRoot=[IO.Path]::GetFullPath([string]$storeSession.artifact_root)
 $planCode=@'
 import json,sys
 from pathlib import Path

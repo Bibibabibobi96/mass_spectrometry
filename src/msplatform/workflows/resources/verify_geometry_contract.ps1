@@ -46,7 +46,7 @@ $comsolSources = @(
   (Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\run_oatof_model.m')
   (Join-Path $comsolSourceDir 'private/oatof_execute_model.m')
   (Join-Path $comsolSourceDir 'private/oatof_build_saved_particle_solution.m')
-  (Join-Path $comsolSourceDir 'run_candidate_contract_build.m')
+  (Join-Path $comsolSourceDir 'trace_oatof_two_zone_model.m')
 ) + @(Get-ChildItem -LiteralPath $comsolSourceDir -Filter 'oatof_*.m' -File |
   Select-Object -ExpandProperty FullName)
 $acceleratorComsolSource = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\build_sectioned_geometry.m'
@@ -281,7 +281,7 @@ Assert-Contains $comsol 'options.ContractPath (1,1) string = ""' 'COMSOL candida
 Assert-Contains $comsol "assert(strlength(contractPath) > 0, 'oatof:MissingResolvedContract', ..." 'COMSOL explicit resolved contract requirement'
 Assert-NotContains $comsol "contractPath = string(fullfile(projectRoot, 'config', 'resolved_geometry.json'));" 'COMSOL implicit project contract fallback'
 Assert-Contains $comsol 'contract = load_oatof_contract(contractPath);' 'COMSOL candidate contract binding'
-Assert-Contains $comsol 'oatof_execute_model("managed_two_zone_cpt", ...' 'COMSOL managed two-zone trace admission'
+Assert-Contains $comsol 'result=oatof_execute_model("managed_two_zone_cpt",Label="ContractCandidate", ...' 'COMSOL managed two-zone trace admission'
 Assert-Contains $comsol 'oatof_execute_model("prepare_only", varargin{:})' 'COMSOL build-only named entry'
 Assert-Contains $comsol 'char(options.OutputModelPath), char(contractPath)' 'COMSOL authoritative contract forwarding'
 Assert-Contains $comsol "p.set('detector_radius', sprintf('%.12g[mm]', geometryMm.detector_radius)" 'COMSOL detector radius parameter'

@@ -191,7 +191,7 @@ def _priority_records(root, assembly, compiled):
 @contextmanager
 def build_sampled_field_fixture(root):
     """Publish synthetic genuine artifacts; caller owns root and stage-policy changes."""
-    from msplatform.backends.simion.ip_mr_field_execution import prepare_ip_mr_field_inputs
+    from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
     root=pathlib.Path(root).resolve();root.mkdir(parents=True,exist_ok=True)
     assembly,compiled,model=_fixture_geometry();context,budget,retention=owner_fixture.make_context(root)
     evidence=_priority_records(root,assembly,compiled)

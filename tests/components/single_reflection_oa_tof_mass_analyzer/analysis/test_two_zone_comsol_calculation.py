@@ -1,0 +1,234 @@
+"""Controlled native leaf; real freezing, source admission and isolated analysis."""
+from __future__ import annotations
+
+import copy
+import csv
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from msplatform.applications import oa_two_zone_comsol as model
+from msplatform.compute.oa_two_zone_comsol import OaTwoZoneComsolRequest
+from msplatform.components.single_reflection_oa_tof.particle_source import validate_particle_source
+from msplatform.io.manifest_records import file_record
+from msplatform.particle_release.dotnet_gaussian_box_ion11 import write_particle_source
+from msplatform.execution.context import ExecutionContext
+from msplatform.execution.resources import resource_path
+from msplatform.execution.run_session import RunSession
+from msplatform.results.artifacts import open_artifact
+from msplatform.storage import ArtifactStore
+from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.ideal_source_workflow import (
+    owned_workflow_environment, retained_workspace)
+
+ROOT=Path(__file__).resolve().parents[4]
+CONFIG=ROOT/'src/msplatform/components/single_reflection_oa_tof/config'
+
+
+def request_at(root):
+    contract=json.loads((CONFIG/'resolved_geometry.json').read_text(encoding='utf-8'))
+    analysis=json.loads((CONFIG/'analysis_contract.json').read_text(encoding='utf-8'))
+    source,target=contract['particle_source'],contract['validation_target']
+    ion=root/'original.ion'
+    report=write_particle_source(source_path=ion,particle_count=100,mass_amu=target['mass_amu'],charge=1,
+        energy_mean_ev=target['initial_energy_mean_ev'],energy_std_ev=target['initial_energy_sigma_ev'],
+        half_width_xyz_mm=tuple(source[f'size_{axis}_mm']/2 for axis in 'xyz'),
+        center_xyz_mm=tuple(source[f'center_{axis}_mm'] for axis in 'xyz'),seed=20260713,
+        validator=validate_particle_source)
+    validation=root/'original.validation.json'
+    validation.write_text(json.dumps(report),encoding='utf-8')
+    return OaTwoZoneComsolRequest(contract,analysis,file_record(ion),file_record(validation),20260713)
+
+
+class ControlledSession:
+    """Only the commercial solve/sync leaf is synthetic; it is never native evidence."""
+    expected_operation_ids=('solve_model','analyze_detector','verify_model')
+    writers_stopped=True
+
+    def __init__(self,root,arm='success'):
+        self.run_dir=self.artifact_run_dir=root/'runs/inert-oa'
+        self.input_dir=self.run_dir/'inputs'
+        self.result_dir=self.run_dir/'results'
+        self.log_dir=self.run_dir/'logs'
+        for path in (self.input_dir,self.result_dir,self.log_dir):
+            path.mkdir(parents=True)
+        self.artifact_root=root/'store'
+        self.run_id='20261202_120000__test__comsol__inert-oa'
+        self.context=SimpleNamespace(workspace=root,python_executable=Path(sys.executable),
+            host_state_path=root/'host.sqlite3',policy_path=root/'policy.json',powershell_executable=Path(sys.executable),
+            tools=dict(comsol_launcher=Path(sys.executable),matlab_root=root))
+        self.operations=[]
+        self.inputs={}
+        self.arm=arm
+        self.calls=[]
+
+    def declare_file(self,path,role):
+        return Path(path).resolve()
+
+    def canonical_path(self,path):
+        return Path(path).resolve()
+
+    def add_input(self,name,record):
+        self.inputs[name]=record
+
+    def run_process(self,operation,**kwargs):
+        self.calls.append(operation)
+        if operation=='analyze_detector':
+            completed=subprocess.run([str(kwargs['executable']),*kwargs['arguments']],cwd=self.run_dir,
+                capture_output=True,text=True,encoding='utf-8',timeout=60)
+            if completed.returncode:
+                raise AssertionError(completed.stdout+completed.stderr)
+            return
+        task=Path(kwargs['arguments'][kwargs['arguments'].index('-TaskScript')+1])
+        text=task.read_text(encoding='utf-8')
+        sources={Path(row['path']).name for row in kwargs['immutable_input_records']}
+        assert {'trace_oatof_two_zone_model.m','oatof_build_saved_particle_solution.m','oa_two_zone_model.py'}<=sources
+        report=Path(kwargs['arguments'][kwargs['arguments'].index('-ReportPath')+1])
+        completion=Path(kwargs['arguments'][kwargs['arguments'].index('-CompletionPath')+1])
+        code=next(self.input_dir.glob('code/msplatform/components/single_reflection_oa_tof/config/resolved_geometry.json'))
+        native=self.run_dir/'comsol/oa_two_zone.mph'
+        if operation=='solve_model':
+            assert 'trace_oatof_two_zone_model(' in text and 'run_candidate' not in text
+            native.write_bytes(b'INERT MODEL FIXTURE; NOT A COMSOL MODEL')
+            saved=dict(schema_version=1,role='oatof_saved_particle_solution',solution_tag='sol2',dataset_tag='pdset1',
+                native_particle_solve_count=1,particle_count=100,
+                model_save_state='raw_complete' if self.arm=='export_failed' else 'gui_update_complete',
+                saved_model_bytes=native.stat().st_size,contract_path=str(code),source_path=str(self.input_dir/'source.ion'),
+                solution_times_s=[0,0.0002])
+            if self.arm=='unknown_save':
+                saved['model_save_state']='gui_update_started'
+            Path(str(native)+'.postprocess.json').write_text(json.dumps(saved),encoding='utf-8')
+            events=self.result_dir/'events.csv'
+            with events.open('w',newline='',encoding='utf-8') as stream:
+                writer=csv.writer(stream)
+                writer.writerow(('Ion','TofUs','XMm','YMm','Hit','Status','Event','DetectorRadiusMm','X0Mm','Y0Mm','Z0Mm'))
+                writer.writerows((i,200+(i%10-4.5)*0.003,0,0,True,'detector_hit','detector_hit',40,-48.8,0,-18.4)
+                                 for i in range(1,101))
+            request=self.result_dir/'request.json'
+            request.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',
+                solver='COMSOL',label='ContractCandidate',nominal_mass_Da=524,raw_events_csv=str(events),
+                analysis_output_dir=str(self.result_dir/'analysis'),event_extraction='solver_native_detector_crossing_or_freeze',
+                aggregate_metrics_owner='python_reference_analysis')),encoding='utf-8')
+            report.write_text('PYTHON_ANALYSIS_REQUEST='+str(request)+'\nSTATUS=PASS\n',encoding='utf-8')
+        else:
+            assert 'verify_oatof_comsol_sync' in text
+            assert any(row['path']==str(native.resolve()) for row in kwargs['immutable_input_records'])
+            report.write_text('STATUS=PASS\n',encoding='utf-8')
+        completion.write_text(json.dumps(dict(schema_version=1,role='comsol_launcher_completion',run_id=self.run_id,
+            operations=[dict(operation_id='inert_native_fixture',observation=dict(exit_confirmed=True,
+                returncode=1 if self.arm=='export_failed' else 0,process_id=123,process_started_at_utc_ticks=456))],
+            host_release=dict(inherited=True,token='inert-fixture',result=None,error=None))),encoding='utf-8')
+        self.operations.append(dict(operation_id=operation,observation=dict(exit_confirmed=True,returncode=0)))
+        if self.arm=='export_failed':
+            raise RuntimeError('CONTROLLED_EXPORT_FAILURE')
+
+
+class TwoZoneComsolCalculationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('pwsh'),'real managed Store requires PowerShell')
+    def test_public_calculate_and_cold_product_use_real_owner_with_controlled_native_leaf(self):
+        from msplatform.compute.api import calculate
+        with retained_workspace() as root:
+            request=request_at(root)
+            limits=dict(wall_clock_seconds=120,transient_run_directory_bytes=268435456,
+                process_tree_working_set_bytes=2147483648,minimum_system_available_memory_bytes=1,
+                compact_final_retained_bytes=67108864,automatic_retry_count=0)
+            policy=root/'stages.json'
+            policy.write_text(json.dumps(dict(schema_version=1,role='execution_stage_policy',stages={
+                'solve_oa_two_zone':dict(limits=limits,artifact_retention=dict(policy_version=1,
+                    **{'class':'solver_review'},reason='controlled software test; no commercial execution'))})),encoding='utf-8')
+            capacity=root/'capacity.json'
+            base=json.loads(resource_path('artifact_capacity_policy.json').read_text(encoding='utf-8'))
+            capacity.write_text(json.dumps(dict(base,target_gib=1,minimum_free_gib=0)),encoding='utf-8')
+            context=ExecutionContext(workspace=root,python_executable=Path(sys.executable),
+                powershell_executable=Path(shutil.which('pwsh')),tools=dict(comsol_launcher=Path(sys.executable),matlab_root=root),
+                host_state_path=root/'PRIVATE_TEST_HOST.sqlite3',policy_path=resource_path('host_resource_policy.json'),
+                execution_root=root/'aliases',capacity_policy_path=capacity,stage_policy_path=policy)
+            actual_process=RunSession.run_process
+            native_calls=[]
+            def controlled(session,operation,**kwargs):
+                if operation=='analyze_detector':
+                    return actual_process(session,operation,**kwargs)
+                native_calls.append(operation)
+                # The actual process owner observes a real, explicitly inert Python
+                # child. Only native file contents below are controlled fixtures.
+                observed=actual_process(session,operation,executable=Path(sys.executable),
+                    arguments=['-c',"print('INERT_NATIVE_LEAF; NO COMMERCIAL TOOL')"],
+                    role='GATE',stage='theory_compute',limits=limits,
+                    immutable_input_records=kwargs['immutable_input_records'])
+                view=SimpleNamespace(**{name:getattr(session,name) for name in (
+                    'run_dir','artifact_run_dir','input_dir','result_dir','log_dir','artifact_root','run_id','context')},
+                    operations=[],calls=[],arm='success')
+                ControlledSession.run_process(view,operation,**kwargs)
+                return observed
+            store=ArtifactStore(root/'store')
+            with owned_workflow_environment(),patch.dict(os.environ,{
+                    'MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH':str(context.host_state_path)},clear=False),\
+                    patch.object(RunSession,'run_process',controlled):
+                product=calculate(request,context=context,artifact_store=store)
+            self.assertEqual(native_calls,['solve_model','verify_model'])
+            self.assertEqual(product.producer['status'],'success')
+            with patch.object(RunSession,'run_process',side_effect=AssertionError('cold admission must not execute')):
+                cold=open_artifact(product.reference,expected_kind='oa_two_zone_saved_model')
+            self.assertEqual(cold.data_path('source').read_bytes(),Path(request.particle_source_record['path']).read_bytes())
+            self.assertEqual(cold.metadata['particle_count'],100)
+            self.assertEqual(cold.metadata['sync_status'],'complete')
+
+    def test_exact_input_admission_and_changed_source_seed_topology_fail_before_native(self):
+        with tempfile.TemporaryDirectory() as directory:
+            request=request_at(Path(directory))
+            model.validate_request(request)
+            for arm in ('seed','topology'):
+                changed=copy.deepcopy(request)
+                if arm=='seed':
+                    object.__setattr__(changed,'particle_source_seed',20260714)
+                else:
+                    changed.resolved_contract['accelerator_topology']='three_zone'
+                with self.assertRaises(ValueError):
+                    model.validate_request(changed)
+            Path(request.particle_source_record['path']).write_bytes(b'changed source')
+            with self.assertRaises(AssertionError):
+                model.validate_request(request)
+
+    def test_original_solver_task_frozen_analysis_and_read_only_sync(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            request=request_at(root)
+            contract,analysis=model.validate_request(request)
+            session=ControlledSession(root)
+            result=model.execute_two_zone_model(session,contract=contract,analysis=analysis,
+                source_record=request.particle_source_record,validation_record=request.particle_source_validation_record,limits={})
+            self.assertEqual(session.calls,list(session.expected_operation_ids))
+            self.assertEqual(result['status'],'success')
+            product=result['manifest_extra_fields']['products']['saved_model']
+            self.assertEqual(product['metadata']['field_solver'],'comsol')
+            self.assertEqual(product['metadata']['particle_tracer'],'comsol')
+            self.assertEqual(product['metadata']['sync_status'],'complete')
+            self.assertEqual(Path(product['data']['source']['path']).read_bytes(),Path(request.particle_source_record['path']).read_bytes())
+            self.assertTrue(Path(product['data']['analysis_receipt']['path']).is_file())
+
+    def test_stopped_raw_save_survives_export_failure_unknown_update_does_not(self):
+        for arm in ('export_failed','unknown_save'):
+            with self.subTest(arm=arm),tempfile.TemporaryDirectory() as directory:
+                root=Path(directory)
+                request=request_at(root)
+                session=ControlledSession(root,arm)
+                kwargs=dict(contract=dict(request.resolved_contract),analysis=dict(request.analysis_contract),
+                    source_record=request.particle_source_record,validation_record=request.particle_source_validation_record,limits={})
+                if arm=='unknown_save':
+                    with self.assertRaisesRegex(ValueError,'exact complete N100 solution'):
+                        model.execute_two_zone_model(session,**kwargs)
+                else:
+                    result=model.execute_two_zone_model(session,**kwargs)
+                    product=result['manifest_extra_fields']['products']['saved_model']
+                    self.assertEqual(result['status'],'failed')
+                    self.assertEqual(product['status'],'complete')
+                    self.assertEqual(product['metadata']['model_save_state'],'raw_complete')
+                    self.assertEqual(product['metadata']['export_status'],'failed')
+                    self.assertEqual(product['metadata']['analysis_status'],'not_run')
+                    self.assertEqual(session.calls,['solve_model'])

@@ -68,7 +68,7 @@ class StaticWorldModelTests(unittest.TestCase):
         identity['identity_sha256']=canonical_json_sha256(identity)
         source=SimpleNamespace(reference={'fixture':'reference'},metadata={'spatial_identity':identity})
         class ReachedReuse(Exception):pass
-        with patch('msplatform.backends.simion.rf_field_execution.static_world_voltage_vector',return_value=vector,create=True), patch('msplatform.backends.simion.rf_field_execution.require_static_world_reuse',side_effect=ReachedReuse,create=True) as loader:
+        with patch('msplatform.adapters.simion.rf_fields.static_world_voltage_vector',return_value=vector,create=True), patch('msplatform.backends.simion.field_closure.require_static_world_reuse',side_effect=ReachedReuse,create=True) as loader:
             wrong=copy.deepcopy(identity);wrong['voltages'][0]['voltage_v']+=1;wrong['identity_sha256']=canonical_json_sha256({key:value for key,value in wrong.items() if key!='identity_sha256'})
             source.metadata['spatial_identity']=wrong
             with self.assertRaisesRegex(ValueError,'workpoint identity'):execute_rf_tracing(None,source=source,model=model,document=model.document)

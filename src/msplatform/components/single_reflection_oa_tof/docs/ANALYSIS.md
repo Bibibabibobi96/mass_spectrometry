@@ -39,7 +39,7 @@ run ID、seed、冻结路径和候选override只属于run instance，不能写�
 | finite-interval整机设计原子编译 | `finite_interval_design_compiler.py` | 复用上述三层理论，原子发布几何/电压/反射器耦合/rebuild plan |
 | Arm 8轴上全理论解析闭合 | `verify_axial_ideal_closure.py` | 复用上述耦合理论与统一`msplatform.analysis.peak_metrics` |
 | 显式设计计算 | `msplatform.compute.oa_design.compile_oa_design` | 显式 baseline、catalog、overrides、mode与numerics；不要求研究/候选对象 |
-| 已授权候选提案消费 | `msplatform.workflows.oa_candidate.run_candidate.write_candidate` | 既有design request与优化包络检查，调用同一设计计算能力 |
+| 已授权提案的显式计算输入 | `msplatform.workflows.oa_tof_design.design_inputs.write_candidate` | 校验设计请求与优化包络，调用同一设计计算能力 |
 
 候选只允许修改变量目录登记的连续量或整数离散量。理论派生量由编译器重算，拓扑变量使用专用编译
 路径；范围只代表编译安全边界，不代表可行或最优。编译器输出candidate baseline、resolved、diff和

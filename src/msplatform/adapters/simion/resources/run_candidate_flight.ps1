@@ -9,8 +9,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $executionResources = Join-Path $RepositoryRoot 'src/msplatform/execution/resources'
 . (Join-Path $executionResources 'workspace_paths.ps1')
-$hostState = if ($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH) { $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH } else { Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path (Split-Path -Parent $RepositoryRoot) 'artifacts') -RelativePath @('host_resources.sqlite3') -Python $PythonExe }
-$hostContext = @{workspace=(Split-Path -Parent $RepositoryRoot);python_executable=$PythonExe;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
+if(-not$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON){throw 'Managed flight requires its explicit host context.'}
+$hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashtable -Depth 20
+if(-not[IO.Path]::GetFullPath([string]$hostContext.python_executable).Equals([IO.Path]::GetFullPath($PythonExe),[StringComparison]::OrdinalIgnoreCase)){
+  throw 'Flight Python differs from the managed host context.'
+}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
@@ -24,21 +27,41 @@ if($request.schema_version-ne1-or$request.role-ne'oatof_candidate_flight_request
   throw 'Flight request does not bind a verified private runtime.'
 }
 $runtimeDirectory=[IO.Path]::GetFullPath([string]$runtime.output_directory)
-if([IO.Path]::GetFullPath([string]$request.cwd)-ne$runtimeDirectory-or
+$runRoot=[IO.Path]::GetFullPath((Split-Path -Parent -Path $runtimeDirectory))
+if(-not$env:MASS_SPECTROMETRY_RUN_DIRECTORY-or-not$env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY){
+  throw 'Flight requires its declared canonical and execution run context.'
+}
+$canonicalRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_DIRECTORY)
+$executionRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY)
+if(-not$canonicalRun.Equals($runRoot,[StringComparison]::OrdinalIgnoreCase)){
+  throw 'Flight run context differs from its private runtime owner.'
+}
+if(-not$executionRun.Equals($canonicalRun,[StringComparison]::OrdinalIgnoreCase)){
+  $runAlias=Get-Item -LiteralPath $executionRun -Force
+  if($runAlias.LinkType-ne'Junction'-or
+     -not[IO.Path]::GetFullPath([string]@($runAlias.Target)[0]).Equals($canonicalRun,[StringComparison]::OrdinalIgnoreCase)){
+    throw 'Flight execution alias differs from the declared canonical run.'
+  }
+}
+$absoluteArguments=@($request.argv|Where-Object{[IO.Path]::IsPathFullyQualified([string]$_)})
+$paths=@([string]$request.cwd,[string]$runtime.iob.path,[string]$request.stdout,
+  [string]$request.stderr,[string]$request.result_receipt)+$absoluteArguments
+$persistent=Project-RunPath -Paths $paths -ArtifactRunDir $executionRun -RunDir $canonicalRun -Python $PythonExe
+if([IO.Path]::GetFullPath($persistent[0])-ne$runtimeDirectory-or
   -not(@($request.argv)-contains'fly')-or
-  @($request.argv|Where-Object{[string]$_-eq[string]$runtime.iob.path}).Count-ne1){
+  @($persistent|Select-Object -Skip 5|Where-Object{[string]$_-eq[string]$persistent[1]}).Count-ne1){
   throw 'Flight command must consume its exact verified workbench in its own directory.'
 }
 $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
-$runRoot=[IO.Path]::GetFullPath((Split-Path -Parent -Path ([string]$runtime.output_directory)))
 if($storeSession.role-ne'store_native_stage_capacity'-or$storeSession.status-ne'active'-or
   -not $runRoot.StartsWith(([IO.Path]::GetFullPath([string]$storeSession.artifact_root)+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){
   throw 'Flight requires the active Store stage protecting its exact run.'
 }
-foreach($name in @('stdout','stderr','result_receipt')){
-  $path=[IO.Path]::GetFullPath([string]$request.$name)
+$names=@('stdout','stderr','result_receipt')
+for($index=0;$index-lt$names.Count;$index++){
+  $path=[IO.Path]::GetFullPath($persistent[$index+2])
   if(-not$path.StartsWith(($runRoot+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)-or
-    (Test-Path -LiteralPath $path)){throw "Flight output is not a fresh run-owned path: $name"}
+    (Test-Path -LiteralPath $path)){throw "Flight output is not a fresh run-owned path: $($names[$index])"}
 }
 if(-not[string]::Equals((Get-FileHash -LiteralPath ([string]$request.executable) -Algorithm SHA256).Hash,
   [string]$runtime.simion_executable_sha256,[StringComparison]::OrdinalIgnoreCase)){

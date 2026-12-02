@@ -22,7 +22,7 @@ from msplatform.io.manifest_records import file_record
 from msplatform.backends.simion.field_bank import field_bank
 from msplatform.backends.simion.field_closure import (load_field_model, data_record, downstream_identity,
     require_downstream_reuse, load_reflectron_response_records)
-from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
+from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.backends.simion.model import model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets, plan_field_workbench
 
@@ -94,7 +94,7 @@ def _execute_fields(session, *, model_reference: Mapping, numerics: dict, limits
         raise ValueError('field payload materializer source differs from its bound record')
     source = load_field_model(model_reference)
     if model_geometry(source.model).frontend_geometry.get('role') in {'simion_independent_rf_geometry', 'simion_independent_oa_geometry', 'simion_rf_ip_geometry', 'simion_neutral_world_collision_geometry'}:
-        from msplatform.backends.simion.rf_field_execution import execute_rf_fields
+        from msplatform.applications.rf_fields import execute_rf_fields
         return execute_rf_fields(session, source=source, numerics=numerics, limits=limits,
             materialize_geometry=materialize_geometry, materializer_record=materializer_record,
             allow_asynchronous_io=allow_asynchronous_io, reuse_fields_reference=reuse_fields_reference,

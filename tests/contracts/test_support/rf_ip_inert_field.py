@@ -15,10 +15,7 @@ def prepare_inert_field(root, model, compiled):
     )
     from tests.contracts.test_simion_rf_fields import InertFieldSession, execute
     from msplatform.backends.simion import field_closure
-    from msplatform.backends.simion.rf_field_execution import (
-        _domain_labels,
-        plan_rf_fields,
-    )
+    from msplatform.adapters.simion.rf_fields import _domain_labels, plan_rf_fields
     from msplatform.execution import owner, capacity_policy
     from msplatform.storage.store import ArtifactStore
     from msplatform.execution.context import ExecutionContext

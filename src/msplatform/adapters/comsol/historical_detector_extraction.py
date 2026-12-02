@@ -84,7 +84,7 @@ def extract_historical_detector(manifest_record, *, model_output, context_output
 
 def validate_historical_save_completion(source, *, require_final_pass=True):
     """Verify original public and native stop evidence when the old sidecar lacks a save state."""
-    from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
+    from msplatform.execution.completion import append_native_stage_completion
     from msplatform.execution.owner import validate_writer_completion
     from msplatform.io.manifest_records import record_path
     native = source.output("logs/comsol_build_completion.json")

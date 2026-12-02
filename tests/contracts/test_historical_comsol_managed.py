@@ -57,7 +57,7 @@ class HistoricalComsolManagedTests(unittest.TestCase):
                 package=dict(project="single_reflection_oa_tof_mass_analyzer", run_id=source.name, mode="design_candidate"))), encoding="utf-8")
             config["inputs"]["execution_request"] = str(execution_request)
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
+            from msplatform.execution.completion import append_native_stage_completion
             (source / "logs").mkdir(exist_ok=True)
             native = source / "logs/comsol_build_completion.json"
             native.write_text(json.dumps(dict(schema_version=1, role="comsol_launcher_completion", run_id=source.name,

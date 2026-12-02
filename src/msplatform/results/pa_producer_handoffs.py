@@ -143,3 +143,48 @@ def load_pa_producer_handoffs(path: Path, run_root: Path, *, expected_cache_keys
                 has_sealed_inventory=bool(evidence["transaction_record"]["files"]),
                 response_build_completion=original_completion if build_complete else None)
     return result
+
+
+def plan_pa_producer_handoffs(pairs: list[tuple[Path, Path]], *, expected_cache_keys: set[str], artifact_root: Path, select_transaction) -> dict:
+    """Read explicit small owner inputs before admission; never inspect a PA."""
+    from msplatform.io.manifest_records import file_record
+
+    artifact_root = artifact_root.resolve(strict=True)
+    sources, records, protected = {}, {}, set()
+    for transaction_path, result_path in pairs:
+        transaction_path, result_path = transaction_path.resolve(strict=True), result_path.resolve(strict=True)
+        key, transaction = select_transaction(transaction_path, artifact_root)
+        if key not in expected_cache_keys:
+            raise ValueError("PA producer handoff key is absent from the compiled component plans")
+        source = dict(transaction_path=str(transaction_path), owner_result_path=str(result_path))
+        if key in sources:
+            if sources[key] != source:
+                raise ValueError("PA producer handoff has conflicting inputs for the same cache key")
+            continue
+        result = load_json(result_path)
+        predecessor = (Path(transaction["producer"]["run_config_path"]).resolve().parent if "store_key" not in transaction
+                       else Path(result.get("run_directory", "")).resolve())
+        if (transaction["status"] not in {"building", "prepared"}
+                or result.get("schema_version") != 1 or result.get("role") != "run_artifact_workflow_result"
+                or result.get("stage") != "complete" or not isinstance(result.get("stopped_payload_receipt"), dict)
+                or Path(result.get("run_directory", "")).resolve() != predecessor
+                or any(result.get(flag) is not True for flag in ("terminal_published", "capacity_finalized", "lease_released"))):
+            raise ValueError("PA producer handoff requires its completed public owner result and stopped payload receipt")
+        protected.add(predecessor)
+        for value in (transaction.get("verification") or {}).values():
+            if not isinstance(value, str):
+                continue
+            try:
+                parts = Path(value).resolve().relative_to(artifact_root).parts
+            except (ValueError, OSError):
+                continue
+            if len(parts) >= 4 and parts[0] in {"components", "projects"} and parts[2] == "runs":
+                protected.add(artifact_root.joinpath(*parts[:4]))
+        for path in (transaction_path, result_path, predecessor / "run_manifest.json"):
+            records[str(path)] = file_record(path)
+            if records[str(path)]["exists"] is not True:
+                raise ValueError("PA producer handoff requires its predecessor manifest")
+        sources[key] = source
+    return dict(sources=list(sources.values()), source_records=list(records.values()),
+                protected_paths=[str(path) for path in sorted(protected)], declared_cache_keys=sorted(expected_cache_keys),
+                artifact_root=str(artifact_root))

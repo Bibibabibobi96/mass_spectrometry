@@ -1592,9 +1592,7 @@ $result|ConvertTo-Json -Compress
                 if shared:
                     oa_modules = [contract_test_path(value) for row in oa for value in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
                     self.assertCountEqual(oa_modules, [
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_workflow.py',
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_causal_workflow.py',
-                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_candidate_postprocess_workflow.py',
+                        'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_two_zone_comsol_calculation.py',
                         'tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_field_adapters.py'])
                     integration_modules = [contract_test_path(value) for row in integration for value in row['command'].get('parameters', {}).get('SelectedTestModules', [])]
                     self.assertEqual(integration_modules, ['tests/execution/test_dependencies.py'])
@@ -2135,8 +2133,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "instrument_assembly": ["tests.workflows.single_reflection.test_single_reflection_owner_recovery"],
             "rf_multipole_quadrupole_static": [rf + name for name in (
                 "test_comsol_owner_finalization", "test_owner_finalization_recovery", "test_simion_powershell_owner")],
-            "single_reflection_oa_tof_mass_analyzer_static": [single + name for name in (
-                "test_candidate_workflow", "test_candidate_causal_workflow", "test_candidate_postprocess_workflow")],
+            "single_reflection_oa_tof_mass_analyzer_static": [single + "test_managed_candidate_pa"],
         }
 
         def selected_modules(request, owner):

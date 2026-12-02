@@ -12,7 +12,7 @@ from copy import deepcopy
 import json
 import math
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from msplatform.io.file_identity import file_sha256
 from msplatform.execution.recorded_file_removal import write_json_atomic
@@ -60,10 +60,12 @@ def _shape(value: Any) -> Any:
 
 def compile_component_pa_plan(
     contract: dict[str, Any], *, repository_root: Path, simion_exe: Path,
+    source_path: Callable[[str], Path] | None = None,
 ) -> dict[str, Any]:
     """Return the frozen component requests without writing or opening a PA."""
     physical = resolve_physical_geometry(contract)
     repo = repository_root.resolve(strict=True)
+    source = (lambda relative: repo / relative) if source_path is None else source_path
     executable = simion_exe.resolve(strict=True)
     mesh = contract["simion_geometry_build"]
     # The existing instrument's instance projection describes this closed,
@@ -122,14 +124,14 @@ def compile_component_pa_plan(
             source_ids += ["src/msplatform/adapters/simion/resources/export_standalone_pa.lua", "src/msplatform/adapters/simion/standalone_pa_response_set.py"]
         identity = {
             "geometry": {"role": role, "physical_geometry": geometry},
-            "gem": {"path": gem, "sha256": file_sha256(repo / gem)},
+            "gem": {"path": gem, "sha256": file_sha256(source(gem))},
             "basis_namespace": {"electrode_ids": list(range(1, count + 1))},
             "mesh": {"dimensions": dimensions, "cell_mm": cells, "symmetry_type": symmetry},
             "grid_phase": {"z_mm": mesh[role].get("grid_phase_z_mm", 0)},
             "surface": "none" if cacheable else "fractional",
             "simion_identity": executable_identity,
             "refine_policy": {"builder_default": True, "reflectron_independent_responses": role == "reflectron"},
-            "builder_identity": {name: file_sha256(repo / name) for name in source_ids},
+            "builder_identity": {name: file_sha256(source(name)) for name in source_ids},
         }
         member_bytes = math.prod(dimensions) * 8 + 4096
         # Include native staging, standalone publication plus XOR, private

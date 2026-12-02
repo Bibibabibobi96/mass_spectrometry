@@ -10,7 +10,7 @@ import unittest
 from functools import partial
 from unittest.mock import patch
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
-from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
+from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.processes import ProcessExecutionError
@@ -50,7 +50,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
             output.unlink();surface.unlink()
             def launch(run_id):
                 with standalone_native_store(store,task_key='ip-mr-sampled:'+run_id,budget=16777216):
-                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'inert_sampled_fields'},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.backends.simion.ip_mr_field_execution',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
+                    return run_managed_stage(selected['context'],descriptor=dict(project='instrument_assembly',mode='sim',software=[]),run_id=run_id,payload={'action':'inert_sampled_fields'},committed_new_bytes=16777216,commitment_inputs=[selected['budget']],retention=selected['retention'],expected_operation_ids=ids,operation_dependencies={name:[ids[i-1]] for i,name in enumerate(ids) if i},action=partial(execute_ip_mr_sampled_fields,model_reference=selected['model_reference'],scalar_field_basis=selected['scalar_field_basis'],priority_evidence=selected['priority_evidence'],limits=limits),action_record=file_record(Path(__import__('msplatform.applications.ip_mr_fields',fromlist=['']).__file__),'required_evidence'),source_references=prepared['source_references'],completion_api=no_particle_batch_completion_api)
             with fixture.inert_native_leaf(observed): result=launch('20261114_000102__test__python__collision-fields')
             fields=open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
             self.assertEqual(fields.metadata['field_representation'],'assembly_sampled_basis_with_collision_geometry')
@@ -90,7 +90,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 verify_record('publication identity after guard release',sample_record)
             sample_path.write_bytes(original)
             outside=Path(tmp)/'unprotected.bin';outside.write_bytes(b'INERT');outside_record=file_record(outside,'required_evidence')
-            from msplatform.backends.simion import ip_mr_field_execution as subject
+            from msplatform.applications import ip_mr_fields as subject
             original_prepare=subject.prepare_ip_mr_field_inputs
             def inject(*args,**kwargs):
                 value=original_prepare(*args,**kwargs);value['immutable_input_records'].append(outside_record);return value
@@ -101,7 +101,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
 
             # Reuse the same already-published 17 samples for the derived carrier.
             from msplatform.adapters.comsol.assembly_field_export import derive_world_scalar_support
-            from msplatform.backends.simion.ip_mr_field_execution import prepare_ip_mr_field_inputs
+            from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs
             from msplatform.backends.simion.ip_mr_tracing_admission import admit_ip_mr_tracing_fields, protect_ip_mr_tracing_fields
             from msplatform.execution.capacity_protection import load_capacity_protection_leases
             context=selected['context'];policy=context.stage_policy_path
@@ -135,7 +135,7 @@ class SampledFieldExecutionTests(unittest.TestCase):
                 derived_fields=operations.solve_fields(selected['model_reference'],numerics={},context=context,
                     scalar_field_basis=dict(selection,collision_priority_evidence=selected['priority_evidence']),artifact_store=store)
             self.assertEqual(derived_observed,list(derived_ids))
-            from msplatform.backends.simion.ip_mr_field_execution import prepare_reused_ip_mr_collisions
+            from msplatform.applications.ip_mr_fields import prepare_reused_ip_mr_collisions
             reuse_plan=prepare_reused_ip_mr_collisions(selected['model_reference'],scalar_field_basis=selection,
                 priority_evidence=selected['priority_evidence'],reuse_reference=derived_fields.reference,
                 output_directory=Path(tmp)/'reuse-preflight')

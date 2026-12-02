@@ -225,7 +225,7 @@ class ColdActionTests(unittest.TestCase):
                     return paths["inputs/request.json"]
             def append(writer, *args, **kwargs):
                 writer["operations"].append({"operation_id": "x", "observation": {"returncode": 0, "exit_confirmed": True}})
-            with (patch("msplatform.backends.simion.native_stage_completion.append_native_stage_completion", side_effect=append),
+            with (patch("msplatform.execution.completion.append_native_stage_completion", side_effect=append),
                   patch("msplatform.execution.owner.validate_writer_completion")):
                 validate_historical_save_completion(Source())
                 completion["execution_request"] = dict(completion["execution_request"], sha256="0" * 64)

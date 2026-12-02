@@ -67,6 +67,18 @@ class ExecutionCompilerTests(unittest.TestCase):
         request = self.approved_rf_request()
         return request
 
+    def oa_ideal_source_request(self):
+        request = load_json(HERE / "fixtures" / "oa_tof_500da_r30000.example.json")
+        request["status"] = "approved"
+        request["approval"] = {"approved_by": "owner", "approved_on": "2026-07-20"}
+        request["target"]["mode"] = "ideal_source_comparison"
+        request["operating_points"] = [{"mass": {"value": 100, "unit": "Da"}, "charge_state": 1}]
+        request["objectives"] = [request["objectives"][0]]
+        request["constraints"] = []
+        request["design_variables"] = []
+        request["required_outputs"] = ["simulation_results", "validation_report"]
+        return request
+
     def store_bindings(self):
         root = Path(self.binding_directory.name)
         (root / "workspace").mkdir(exist_ok=True)
@@ -773,19 +785,14 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
                     original.write_text('{"value":2}')  # release is observable after every branch
 
     def test_canonical_src_profile_compiles_to_installed_module_without_changing_project_mapping(self):
-        request = load_json(HERE / "fixtures" / "oa_tof_500da_r30000.example.json")
-        request["status"] = "approved"
-        request["approval"] = {"approved_by": "owner", "approved_on": "2026-07-20"}
-        request["target"]["mode"] = "design_candidate"
-        request["operating_points"] = [{"mass": {"value": 524, "unit": "Da"}, "charge_state": 1}]
-        request["objectives"] = [dict(metric="transmission_fraction", operator="maximize", value=None,
-                                      unit="1", tolerance=None)]
-        request["constraints"] = []
-        request["design_variables"] = []
-        original = self.compile_request(request, {"particle_source_seed": "20260720"}, proposal=True)
+        request = self.oa_ideal_source_request()
+        bindings = self.store_bindings()
+        del bindings["artifact_root"]
+        bindings["particle_source_seed"] = "20260720"
+        original = self.compile_request(request, bindings)
         self.assertEqual(original["status"], "EXECUTION_READY")
         self.assertEqual(original["commands"][0]["argv"][1:3],
-                         ["-m", "msplatform.workflows.oa_candidate.run_candidate"])
+                         ["-m", "msplatform.workflows.oa_tof_design.source_comparison"])
         installed = REPO_ROOT / "src/msplatform/analysis/tof_error_budget.py"
         self.assertTrue(installed.is_file())
         execution = resolve_project_root("single_reflection_oa_tof_mass_analyzer") / "config/execution_profiles.json"
@@ -795,23 +802,17 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
             if Path(path) == execution:
                 document = copy.deepcopy(document)
                 profile = next(item for item in document["profiles"]
-                               if item["profile_id"] == "validated_structural_candidate")
+                               if item["profile_id"] == "ideal_source_comparison")
                 profile["steps"][0]["entrypoint"] = "src/msplatform/analysis/tof_error_budget.py"
             return document
 
         with patch("tools.repository.compile_execution_plan.load_json", side_effect=selected_load):
-            selected = self.compile_request(request, {"particle_source_seed": "20260720"}, proposal=True)
+            selected = self.compile_request(request, bindings)
         self.assertEqual(selected["status"], "EXECUTION_READY")
         self.assertEqual(selected["commands"][0]["argv"][1:3], ["-m", "msplatform.analysis.tof_error_budget"])
         self.assertEqual(Path(selected["commands"][0]["entrypoint"]), installed.resolve())
-        original_arguments = original["commands"][0]["arguments"]
-        selected_arguments = selected["commands"][0]["arguments"].copy()
-        self.assertEqual(original_arguments[original_arguments.index("--request") + 1],
-                         original["planning_sources"][2]["path"])
-        self.assertEqual(selected_arguments[selected_arguments.index("--request") + 1],
-                         selected["planning_sources"][2]["path"])
-        selected_arguments[selected_arguments.index("--request") + 1] = original_arguments[original_arguments.index("--request") + 1]
-        self.assertEqual(selected_arguments, original_arguments)
+        self.assertEqual(selected["commands"][0]["arguments"], original["commands"][0]["arguments"])
+        self.assertIn(self.run_id, selected["commands"][0]["arguments"])
 
     def test_ordinary_profiles_compile_only_declared_scientific_steps_and_empty_ei_is_unavailable(self):
         from msplatform.contracts.machine_contracts import sha256, validate_schema
@@ -1209,7 +1210,7 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         self.assertFalse(result["safe_to_execute"])
         self.assertEqual(result["commands"], [])
 
-    def test_oa_validated_structural_candidate_requires_explicit_seed(self):
+    def test_retired_oa_aggregate_profile_cannot_compile_even_with_approved_proposal(self):
         request = load_json(HERE / "fixtures" / "oa_tof_500da_r30000.example.json")
         request["status"] = "approved"
         request["approval"] = {"approved_by": "owner", "approved_on": "2026-07-20"}
@@ -1221,57 +1222,17 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
         ]
         request["constraints"] = []
         request["design_variables"] = []
-        result = self.compile_request(request)
-        self.assertEqual(result["status"], "NEEDS_RUNTIME_INPUTS")
-        missing_proposal = self.compile_request(request, {"particle_source_seed": "20260720"})
-        self.assertEqual(missing_proposal["status"], "NEEDS_RUNTIME_INPUTS")
-        self.assertIn("candidate_proposal.json", " ".join(missing_proposal["blockers"]))
-        ready = self.compile_request(request, {"particle_source_seed": "20260720"}, proposal=True)
-        self.assertEqual(ready["status"], "EXECUTION_READY")
-        self.assertEqual(ready["profile_id"], "validated_structural_candidate")
-        self.assertEqual(
-            ready["commands"][0]["argv"][1:3],
-            ["-m", "msplatform.workflows.oa_candidate.run_candidate"],
-        )
-        argv = ready["commands"][0]["argv"]
-        self.assertIn("--request", argv)
-        self.assertIn("--run-id", argv)
-        self.assertIn(self.run_id, argv)
-        self.assertIn("--particle-source-seed", argv)
-        self.assertIn("20260720", argv)
-
-        request["design_variables"] = ["reflectron_midgrid_voltage"]
-        variable_ready = self.compile_request(
-            request, {"particle_source_seed": "20260720"}, proposal=True
-        )
-        self.assertEqual(variable_ready["status"], "EXECUTION_READY")
-        self.assertEqual(variable_ready["profile_id"], "validated_structural_candidate")
-
-        request["design_variables"] = ["flight_length"]
-        unsupported = self.compile_request(
-            request, {"particle_source_seed": "20260720"}, proposal=True
-        )
-        self.assertEqual(unsupported["status"], "NEEDS_IMPLEMENTATION")
+        for variables in ([], ["reflectron_midgrid_voltage"]):
+            with self.subTest(variables=variables):
+                request["design_variables"] = variables
+                result = self.compile_request(request, {"particle_source_seed": "20260720"}, proposal=True)
+                self.assertEqual(result["status"], "NEEDS_IMPLEMENTATION")
+                self.assertFalse(result["safe_to_execute"])
+                self.assertEqual(result["commands"], [])
+                self.assertEqual(result["blockers"], ["No execution profile for single_reflection_mass_analysis/design_candidate"])
 
     def test_runtime_bindings_reject_unknown_and_plan_owned_context(self):
-        request = load_json(HERE / "fixtures" / "oa_tof_500da_r30000.example.json")
-        request["status"] = "approved"
-        request["approval"] = {"approved_by": "owner", "approved_on": "2026-07-20"}
-        request["target"]["mode"] = "design_candidate"
-        request["operating_points"] = [
-            {"mass": {"value": 524, "unit": "Da"}, "charge_state": 1}
-        ]
-        request["objectives"] = [
-            {
-                "metric": "transmission_fraction",
-                "operator": "maximize",
-                "value": None,
-                "unit": "1",
-                "tolerance": None,
-            }
-        ]
-        request["constraints"] = []
-        request["design_variables"] = []
+        request = self.oa_ideal_source_request()
         with self.assertRaisesRegex(ValueError, "Unexpected runtime bindings"):
             self.compile_request(
                 request,

@@ -468,6 +468,20 @@ RF/IP `5f712e21cdc8ab2e8b5bd0a7d8ac788ec4d74a4e` 已普通推送，本地、trac
 
 OA 专用冷读校验归 `results.oa_two_zone_products`。通用 `open_artifact` 继续认证清单、终态、声明成员与实际哈希，再调用对应产物的版本约束。N=100/Q8、`sol2/pdset1` 及 SolidWorks revision 30 分别属于现有 OA 运算或适配器身份。真实终态发布的小型夹具验证失败保存模型可读、数据篡改和错误阶段状态均拒绝，另验证 SIMION/CAD 专用约束，连同三项 CLI 到真实 typed 请求的单一出生表映射共 3/3 PASS（1.403 s）。原 4 个 stage 回执函数 AST 保持，迁到 `execution.completion`，共 11 个原回执与历史冷读方法通过（0.483 s）。以上是软件合同。三条独立计算的固定快照原生受控接线、现行已发布模型 CAD 消费和离仓发行仍分别对账。
 
+独立 OA 与装配下游 worker 的受控复验冻结在 `2f8f6c2b736a4d637963ac0b6b371fa4a4f117ba`，tree `0c82ee945ee3c8676795d6e464864d24338037ae`。外部 `2f8f6c2b-targeted-oa-and-downstream/deployment.json` 保存确切解释器和三个串行方法。2 PASS、1 ERROR、0 skip（395.773 s，外层 399.608 s）。独立 COMSOL action 经现行 Store 实际发布、重开，受控原生叶不调用商用求解。新 `adapters.simion.downstream_fields_worker` 子进程实际认证 raw surface 闭包及单一外层释放。独立 SIMION 的首次受控发布到冷读时，由 `component_pa_plan` 产品记录未与发布清单绑定而失败；保留原错误，按 canonical 记录纠正，待只复验原失败方法。
+
+独立 SIMION writer 对全部 18 个已声明产品成员写入实际 canonical 位置和一致的保留角色。强制短路径 junction 的真实清单／终态发布定向通过；删除执行别名后冷读仍以原文件哈希成功。再次冻结于 `6d3d778e140c0b99ed12194b01595cd4edcd26d9`（tree `f85dd0118c93630f956e93cd5a9260a2a1c84610`），只复验前组失败的 SIMION 方法，并串行运行 RF 字段真实 owner 与二次复用方法。两个方法 2/2 PASS、0 skip（184.949 s，外层 188.542 s），外部目录 `6d3d778e-targeted-oa-simion-and-rf-reuse`。两法均运行真实 Store／受管过程和隔离读取，原生求解叶受控。
+
+同一冻结代码另串行复验原 OA 四个理想场／接受度方法及宿主策略身份方法。5/5 PASS、0 skip（225.995 s，外层 228.277 s），外部 `6d3d778e-targeted-red-oa-ideal`。复验包括长路径下实际冻结 Python worker、不同工程策略保持数值身份、外部标量回执及完整母群。该组无需商用求解。新 OA 路由、真实 Changed 计划、历史报告与退役 CLI 缺席均已定向通过；最终固定提交之后运行普通双发行和必要全仓范围。
+
+装配 RF 和静态 operating-world 的求场、发布与失败归 `applications.rf_fields`，数值构造、工作点身份、原生表面核对及命令归 `adapters.simion.rf_fields` 与现有 `field_worker`。原场产品读者转入实际 `field_closure`，真实 claim 归现有 `native_source_guard`，追踪与求场共用。旧 `backends/simion/rf_field_execution.py` 与 `downstream_fields_worker.py` 模块退出。原动态身份、静态 operating 身份、可用产品及历史 manifest 按原值校验；已登记的运行原源码维持字节。43 个纯软件／plain Lua／惰性定向通过，另上段两个固定代码证据。外部 `simion-rf-fields-body-proof.json` 与 `simion-downstream-worker-proof.json` 保存操作、计划、读者及精确 AST 对照。静态场的其他混合编译、数据读取保持实际具名关系，商业计算仍按最终选定范围验证。
+
+已删除 OA 总控、三个旧阶段及相关执行 profile 与旧 MATLAB 启动器的活动源。当前授权材料由 `workflows.oa_tof_design.design_inputs` 解析，三项独立计算由 `calculate` 提交；历史失败提取继续走实际只读 guard 和报告 API。原历史 v1 campaign 字节 SHA-256 `34E14B4C5C18D9CCFB5DD729FF7325087D1CD42CD50B9B68CB9BE680A6B68ABE`。v2 普通作者表拒绝原 profile 和 stage graph 键。现行 `--selection-id` 只写普通原子回执与冻结输入，逐计算由实际 Store owner 发布。原 `--receipt` 保持历史只读，当前用 `--selection-receipt` 核对真实记录，缺失、失败、取消和篡改保留真实状态。25 个定向方法通过（35.293 s），另 1 个同组方法增补状态和篡改断言复验通过（2.797 s），共同覆盖现行三产物直接接线、先前产物保护与一次失败后停止剩余行。项目注册表 `--check` 通过。发行探针将实测旧命令不可启动。
+
+CAD 公开请求须有已成功同步且实际 GUI 保存完成的上游模型。失败的 raw 模型仍可由只读产品接口打开，CAD 在调用其执行 owner 前拒绝。CAD writer 将报告和部件清单声明为证据，将原生模型和零件按实际角色绑定单一 canonical 记录。固定 `632b4652cfe38c19ec55eff8746f6304f6902845`（tree `c746de0cbd797ae6993e20da699a2608b0bb392e`）通过公开 `calculate`、已发布 Store 源、实际短路径受管 writer 及离开执行上下文后的严格冷读，1/1 PASS（78.136 s，外层 80.591 s）。前一私有快照 `a87c1fe8` 漏纳入 COMSOL 测试夹具而在加载阶段报错，原日志保留；补入已验证夹具后两次的生产文件一致。本次原生导出叶用明确的惰性文件，实际 SolidWorks 重开待最终证据。
+
+IP–MR sampled 装配场的五项来源／Store／复用／发布职责归 `applications.ip_mr_fields`，真实碰撞、背景、IOB 物化和共享 priority 投影归 `adapters.simion.ip_mr_field_transport`。追踪与场生产调用同一 projection，旧 `backends/simion/ip_mr_field_execution.py` 删除。原 native preparation 操作和规范发布尾部 AST 比对等价，冻结记录保存两项现行真正源码。三个 fail-closed 小方法、隔离导入、实际选测和 AST 对账通过。已经验证的 3 个长 IP–MR 方法由最终同版发行／整仓覆盖迁移入口，不单独重复。外部 `simion-ip-mr-fields-proof.json` 保存具体条目。责任清单生成 1477 条。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。
@@ -478,8 +492,9 @@ OA 专用冷读校验归 `results.oa_two_zone_products`。通用 `open_artifact`
 | 原生 trace 公开请求/技术角色 | `compute.native_trace.NativeTraceRequest`、原执行 owner、`results.trajectory_product` | 旧 workflow 类型导出、三个当前轨迹 writer 的 `backend` 字段 | 旧 v1 冷读原 `backend`；field bundle、solver、wire 分角色，有些尚需迁移 |
 | 跨组件末态变新源 | 原出生 `particle_release`、连续装配、合法完整粒子批和冻结历史观察读取 | 通用 `HandoffResult`/writer、旧 source 参数、独立 IP 注入、IP–MR 匹配 writer 及现行 `state_handoff` | 历史母群、时钟、导出只读；同一批重放及有真实身份的模型前驱继续支持 |
 | OA/TOF 复合 provider 与整机编译 | 当前独立 OA、TOF 实例及 Assembly，几何/理想科学/STEP 同一成员来源 | 旧 composite 注册、作者和关联编译分支，旧 `compile_frontend_geometry` | 封存 plan3/5 输入用于精确旧验证；活动分体 scalar-world 支持另有边界 |
-| OA 候选独立编译、探测、N100、CAD 包装及接受 | 共享 OA 设计、冻结粒子准备、探测器统计、受保护 SIMION 动作及 `TransportAcceptanceRequest`；saved-MPH 由 SolidWorks 技术 owner | 两个原 standalone 计算脚本、`static_inputs`、`structural_acceptance`、N100 PS、旧 CAD Python/MATLAB 专用包装及重复 MATLAB 资源 | 原二区科学及原生编排还由 OA aggregate 和三段既有 stage 承担；SW SLDASM 与 Assembly STEP 分属真实合同 |
+| OA 候选独立编译、探测、N100、CAD 与接受 | 共享 OA 设计与原出生输入，三个独立 `calculate` 请求发布实际产品；现行作者选择回执引用产品 | 旧 aggregate、三段专用生产、外层 campaign Run 和总体 profile；前面列出的独立旧脚本及重复资源 | 独立径向研究、封存 detector、旧 v1 作者表和回执只按各自合同读用；SW SLDASM 与 Assembly STEP 分属真实产物 |
 | 外部几何、求解资源及 PA | `adapters/cadquery`、`adapters/solidworks`、`adapters/comsol`、`adapters/simion` 的真实操作和冻结来源 | 整个 `exporters` 根，多批已列明的旧 COMSOL、SIMION 技术模块与资源 | 剩余 `backends/simion` 和 COMSOL binding 中仍混有装配/调度/lineage，需继续拆分 |
+| 装配求场与已发布场复用 | `applications.assembly_fields`、`rf_fields`、`ip_mr_fields` 负责真实 Store 发布；SIMION 计划与 native worker 分离 | 旧 `field_execution`、`downstream_fields_worker`、`rf_field_execution`、`ip_mr_field_execution` 四个 backend 模块 | 实际模型、场来源认证、PA 计划与部分追踪仍调用账内旧组件；保留的历史记录不重新发布 |
 | 双锥气场及 paired 静电 | `GasFlowRequest` 与 `PairedStaticFieldRequest`，现行共享入口和同一 Store owner | 双锥 adapter CLI、旧配对 COMSOL 准备入口与配对直接 wrapper | 已完成样本、保存/失败 prepared 原生文件使用其独立精确冷读与恢复，不继承未验证资格 |
 | 工程粒子与分析表 | IP 规范粒子表、谱网格/混合谱/配对观察 Parquet，显式选中观察导出 | 默认粒子 CSV/整表 JSON 镜像中的已列明写手与当前消费 | 原生 Lua/COMSOL 输入和必要的可恢复 wire、轨迹采样、完整归档及独立图因真实用途保留 |
 
@@ -497,7 +512,7 @@ OA 专用冷读校验归 `results.oa_two_zone_products`。通用 `open_artifact`
 | DA06 | COMSOL/SIMION/CAD 资源和多条真执行路径归技术适配器，旧 `exporters` 根删除，公开探测器角色 v2 独立于历史 v1。 | `backends` 中真正混合的 SIMION 编译/执行和 COMSOL `static_field_binding` 尚在；其余自有 `backend` 字段按字段语义迁移。 |
 | DA07 | 公共 `calculate` 可真实提交参考/原生追踪、解析场、CAD、OA 设计与探测器、双锥气场、Wehnelt 等，两项普通作者研究共用参考内核。 | 仍活动的专用请求/父容器逐链退出，已有能力继续验证。 |
 | DA08 | 联合 OA/反射器模型、MR 科学策略、静态场适用性、数据解码/分析及现行 AST 具名边已有证据。 | 所有剩余混合 owner 的实际依赖及调用审计，尤其 OA aggregate、RF–IP 与静态场 lineage。 |
-| DA09 | 旧 composite 生产、独立 Candidate 编译/输入/分析/传输脚本、其它列明写手与别名已实际删除。 | OA 总控及剩余原生专用生产仍活动，不能以当前软件通过认定整条退役。 |
+| DA09 | 旧 composite、OA 总控及外层 campaign Run、四个装配求场旧模块及列明的生成器、旧阶段和入口已实际删除。 | 以最终发行实测旧入口不可启动，并对照仍留用的独立研究、其他生产路径及历史冷读。 |
 | DA10 | 通用重释 writer、公开旧参数、IP 注入和 MR 旧匹配退出，当前作者拒绝旧边；合法分批/历史冷读保留。 | 最终安装负例和同版连续 native 抽查。 |
 | DA11 | `particle_release`、公共追踪动词、MATLAB RF 自有字段、配对 `field_sampler`、静电 `field_solver` 及探测器归档角色已有定向证据。 | 剩余活动名称以具体域角色为单位核对，真实第三方 ABI 与封存字节保留。 |
 | DA12 | 公共粒子产品冷读、规范谱及配对观察单份 Parquet、IP 生命周期规范表和诊断消费。 | 完整 native wire、结果源和局部工程观测的格式逐项账；未移除仍参与恢复的真实文件。 |
@@ -542,7 +557,7 @@ OA 专用冷读校验归 `results.oa_two_zone_products`。通用 `open_artifact`
 
 | 原发现 | 本轮接续 |
 |---|---|
-| C-F01 | 旧 OA 编译、N100 及 saved-MPH CAD 专用包装等实际退出；整个 OA 旧总控仍需核查。 |
+| C-F01 | OA 旧总控、三段执行、外层 campaign Run 及原专用执行入口已退出。三个独立公开请求和历史回执已定向，最终商业接线与离仓待验。 |
 | C-F02 | D1 代码及定向闭合，最终检查普通发行拒绝和连续追踪。 |
 | C-F03 | 当前 composite 注册和生产删除，原历史父数据只读。 |
 | C-F04 | 单一常量权威和可复核的数值变更已验证。 |

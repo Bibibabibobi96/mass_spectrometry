@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from tests.contracts.test_simion_model_execution import model_plan
 from tests.contracts.test_simion_prepared_model import model_inputs
-from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
+from msplatform.adapters.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES, run_downstream
 from msplatform.backends.simion.field_closure import downstream_identity
 from msplatform.adapters.simion.assembly_fields import plan_fields_execution
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
@@ -258,7 +258,7 @@ class FieldExecutionPlanningTests(unittest.TestCase):
 INERT_DOWNSTREAM = r'''
 """TEST ONLY: real Python processes producing inert protocol bytes, never PA data."""
 import json
-from msplatform.backends.simion import downstream_fields_worker as worker
+from msplatform.adapters.simion import downstream_fields_worker as worker
 original=worker._native_operation
 def inert(context,op,**kwargs):
     audit=op['operation_id']=='audit_downstream'
@@ -364,7 +364,7 @@ class DownstreamWorkerTests(unittest.TestCase):
                         operations=session.operations, releases=session.resource_releases), ensure_ascii=True), flush=True)
 
     def test_large_executable_evidence_role_preserves_bytes_sha_and_avoids_pa_reader(self):
-        from msplatform.backends.simion import downstream_fields_worker as worker
+        from msplatform.adapters.simion import downstream_fields_worker as worker
         from msplatform.io import manifest_records
         if not os.environ.get('MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN'):
             self.skipTest('public GATE lease required for no-launch downstream preflight')
@@ -413,7 +413,7 @@ class DownstreamWorkerTests(unittest.TestCase):
             actual = RunSession.run_process
             def inert_transport(session, operation_id, **kwargs):
                 if operation_id == 'downstream_fields':
-                    self.assertEqual(kwargs['arguments'][4:6], ['-m','msplatform.backends.simion.downstream_fields_worker'])
+                    self.assertEqual(kwargs['arguments'][4:6], ['-m','msplatform.adapters.simion.downstream_fields_worker'])
                     kwargs['arguments'] = ['-I','-B','-X','utf8',str(script),kwargs['arguments'][-1]]
                 try:
                     return actual(session, operation_id, **kwargs)

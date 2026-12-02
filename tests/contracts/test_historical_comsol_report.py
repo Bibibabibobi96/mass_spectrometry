@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import sys
 from unittest.mock import patch
@@ -42,11 +43,13 @@ class HistoricalComsolReportTests(unittest.TestCase):
         return source
 
     def test_retired_candidate_postprocess_cli_is_not_available(self):
-        from msplatform.workflows.oa_candidate.run_candidate import main
-        with patch.object(sys, "argv", ["run_candidate", "--postprocess-from", "old", "--run-id", "new"]):
-            with self.assertRaises(SystemExit) as raised:
-                main()
-        self.assertEqual(raised.exception.code, 2)
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, "-I", "-B", "-m",
+                "msplatform.workflows.oa_candidate.run_candidate", "--postprocess-from", "old", "--run-id", "new"],
+                cwd=directory, capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("No module named msplatform.workflows.oa_candidate.run_candidate", result.stderr)
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_published_report_and_source_tamper(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -128,7 +131,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
                 self.assertFalse((path / "results/peak_overview.png").exists())
 
     def test_failed_original_csv_is_available_without_inventing_mother_count(self):
-        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_workflow import postprocess_source_fixture
+        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.oa_historical_comsol import postprocess_source_fixture
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _, source, config_path, outputs = postprocess_source_fixture(root)
@@ -137,7 +140,7 @@ class HistoricalComsolReportTests(unittest.TestCase):
             config = json.loads(config_path.read_text(encoding="utf-8"))
             config["inputs"]["analysis_contract"] = str(contract)
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
+            from msplatform.execution.completion import append_native_stage_completion
             native = source / "logs/comsol_build_completion.json"
             native_document = json.loads(native.read_text(encoding="utf-8"))
             native_document["operations"][0]["observation"].update(process_id=111, process_started_at_utc_ticks=222)
@@ -166,8 +169,8 @@ class HistoricalComsolReportTests(unittest.TestCase):
             self.assertEqual(path, store.inspect_run(run))
 
     def test_failed_csv_child_without_model_context_does_not_invent_mother_count(self):
-        from msplatform.backends.simion.native_stage_completion import append_native_stage_completion
-        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_candidate_workflow import cold_export_failed_child_fixture
+        from msplatform.execution.completion import append_native_stage_completion
+        from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.oa_historical_comsol import cold_export_failed_child_fixture
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             _, producer, child, events = cold_export_failed_child_fixture(root)

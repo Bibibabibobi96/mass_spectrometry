@@ -200,6 +200,85 @@ assert not any(name == 'msplatform.execution' or name.startswith('msplatform.exe
         with self.assertRaisesRegex(ValueError, "no declared data member"):
             result.data_path("unrecorded")
 
+    def oa_product_fixture(self, kind, product_id, status, metadata, members):
+        root = self.root / kind
+        root.mkdir()
+        records = {}
+        for name in members:
+            path = root / name
+            path.write_text("software evidence\n", encoding="utf-8", newline="\n")
+            records[name] = file_record(path, recorded_path=Path(name))
+        manifest = dict(schema_version=2, role="simulation_run_manifest", run_id=root.name,
+                        project="single_reflection_oa_tof_mass_analyzer", mode=kind, status=status,
+                        inputs={}, outputs=list(records.values()), products={product_id: dict(
+                            schema_version=1, kind=kind, status="complete", metadata=metadata, data=records)})
+        publish_terminal_state(root, {"status": status}, manifest)
+        path = root / "run_manifest.json"
+        return {"manifest": file_record(path), "product_id": product_id}, manifest
+
+    def test_oa_saved_model_retains_failed_phase_evidence_and_checks_its_identity(self):
+        kind = "oa_two_zone_saved_model"
+        metadata = dict(field_solver="comsol", particle_tracer="comsol", accelerator_variant="two_zone",
+                        particle_count=100, solution_tag="sol2", dataset_tag="pdset1", native_particle_solve_count=1,
+                        scientific_qualification="not_granted", model_save_state="raw_complete",
+                        export_status="complete", analysis_status="failed", sync_status="not_run")
+        members = ("model", "saved_context", "resolved_contract", "source", "source_validation", "analysis_contract",
+                   "build_report", "build_completion", "raw_events", "analysis_request")
+        reference, manifest = self.oa_product_fixture(kind, "saved_model", "failed", metadata, members)
+        result = open_artifact(reference, expected_kind=kind)
+        self.assertEqual(result.producer["status"], "failed")
+        self.assertEqual(result.metadata["analysis_status"], "failed")
+        self.assertEqual(set(result.data_records), set(members))
+        path = result.data_path("model")
+        actual = path.read_bytes()
+        path.write_bytes(b"!" + actual[1:])
+        with self.assertRaisesRegex(AssertionError, "SHA-256 changed"):
+            open_artifact(reference, expected_kind=kind)
+        path.write_bytes(actual)
+
+        manifest_path = result.manifest_location
+        for error in ("stage outcomes", "model metadata", "model evidence"):
+            with self.subTest(error=error):
+                altered = copy.deepcopy(manifest)
+                product = altered["products"]["saved_model"]
+                if error == "stage outcomes":
+                    altered["status"] = "success"
+                elif error == "model metadata":
+                    product["metadata"]["solution_tag"] = "sol1"
+                else:
+                    del product["data"]["raw_events"]
+                manifest_path.write_text(json.dumps(altered), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    open_artifact(dict(reference, manifest=file_record(manifest_path)), expected_kind=kind)
+
+    def test_oa_transport_and_cad_cold_read_enforce_their_own_scope(self):
+        cases = (
+            ("oa_two_zone_simion_evaluation", "evaluation", dict(particle_tracer="simion",
+                accelerator_variant="two_zone", particle_count=100, trajectory_quality=8,
+                scientific_qualification="not_granted", execution_scope="functional_transport"),
+             ("source", "source_validation", "resolved_contract", "baseline", "template_iob", "template_con",
+              "template_registration", "component_pa_plan", "implementation", "native_iob", "native_runtime_receipt",
+              "runtime_structure_report", "build_summary", "build_completion", "flight_completion", "particles",
+              "diagnostics", "transport_summary"), "trajectory_quality", 7, "completed functional evidence"),
+            ("solidworks_saved_model_cad", "cad", dict(cad_system="SolidWorks", cad_major_revision=30,
+                native_field_solve_count=0, native_particle_solve_count=0, native_reopen_status="not_verified",
+                scientific_qualification="not_granted", component_count=1,
+                source_model_reference={"manifest": self.reference["manifest"], "product_id": "saved_model"}),
+             ("source_model", "source_context", "report", "cad_report", "assembly", "step", "component_manifest",
+              "part_0001", "part_step_0001"), "component_count", True, "component count differs"),
+        )
+        for kind, product_id, metadata, members, key, wrong_value, error in cases:
+            with self.subTest(kind=kind):
+                reference, manifest = self.oa_product_fixture(kind, product_id, "success", metadata, members)
+                result = open_artifact(reference, expected_kind=kind)
+                self.assertEqual(result.producer["status"], "success")
+                self.assertEqual(set(result.data_records), set(members))
+                manifest["products"][product_id]["metadata"][key] = wrong_value
+                manifest_path = result.manifest_location
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    open_artifact(dict(reference, manifest=file_record(manifest_path)), expected_kind=kind)
+
     def test_explicit_native_record_uses_the_shared_unbuffered_tier_without_policy_lookup(self):
         # Reduce the byte threshold for this dispatch oracle; no native PA or
         # real large-file I/O qualification is claimed by the small fixture.

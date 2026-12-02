@@ -480,7 +480,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
                     action=partial(execute_neutral_sampled_fields,model_reference=planned['prepared_source'],selection=selection,limits=limits,allow_asynchronous_io=runtime.get('simion_allow_asynchronous_io')),
                     action_record=file_record(Path(execute_neutral_sampled_fields.__code__.co_filename).resolve(),'required_evidence'),source_references=planned['source_references'],expected_relative_paths=relative,use_short_execution_path=True,completion_api=lambda:native_completion,artifact_store=store)
             return artifact_reader.open_artifact({'manifest':result['manifest'],'product_id':'fields'},expected_kind='field_bundle')
-        from msplatform.backends.simion.ip_mr_field_execution import prepare_ip_mr_field_inputs, execute_ip_mr_sampled_fields
+        from msplatform.applications.ip_mr_fields import prepare_ip_mr_field_inputs, execute_ip_mr_sampled_fields
         if reuse_fields is not None:
             raise ContractError('sampled scalar fields cannot be combined with field reuse')
         if numerics:
@@ -514,7 +514,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
                 for window in windows]
         selected_model=reference(model)
         if reuse_collision_geometry is not None:
-            from msplatform.backends.simion.ip_mr_field_execution import prepare_reused_ip_mr_collisions, execute_reused_ip_mr_collisions
+            from msplatform.applications.ip_mr_fields import prepare_reused_ip_mr_collisions, execute_reused_ip_mr_collisions
             reuse_reference=reference(reuse_collision_geometry)
             prepared=prepare_reused_ip_mr_collisions(selected_model,scalar_field_basis=selection,
                 priority_evidence=evidence,reuse_reference=reuse_reference,

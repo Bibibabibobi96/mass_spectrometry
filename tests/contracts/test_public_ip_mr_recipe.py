@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.ip_mr_field_execution import execute_ip_mr_sampled_fields
+from msplatform.applications.ip_mr_fields import execute_ip_mr_sampled_fields
 from msplatform.contracts.gas_species import NITROGEN
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage

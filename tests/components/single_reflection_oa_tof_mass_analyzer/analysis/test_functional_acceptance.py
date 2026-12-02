@@ -44,17 +44,6 @@ class FunctionalAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "particle tables differ"):
             assess_functional_transport(self.summary, **{**self.arguments, "reference_source_sha256": "D" * 64})
 
-    def test_acceptance_owner_is_an_actual_simion_reuse_dependency_only(self):
-        from msplatform.workflows.oa_candidate.run_candidate_workflow import _stage_source_paths
-        source_ids = ["src/msplatform/components/single_reflection_oa_tof/functional_acceptance.py",
-                      "src/msplatform/compute/oa_acceptance.py",
-                      "src/msplatform/backends/comsol/example.py", "src/msplatform/adapters/solidworks/example.py"]
-        closure = {"code_root": "frozen", "sources": [{"source_id": name} for name in source_ids]}
-        simion = _stage_source_paths(closure, "simion_candidate")
-        for source_id in source_ids[:2]:
-            self.assertIn(Path("frozen") / source_id, simion)
-            self.assertNotIn(Path("frozen") / source_id, _stage_source_paths(closure, "comsol_candidate"))
-            self.assertNotIn(Path("frozen") / source_id, _stage_source_paths(closure, "cad_candidate"))
 
     def test_direct_existing_product_consumption_detects_tamper_without_mutation_or_solver(self):
         with tempfile.TemporaryDirectory() as directory:
