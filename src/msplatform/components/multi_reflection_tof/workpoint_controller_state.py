@@ -423,6 +423,63 @@ def complete_recovery_model(state: Mapping[str, Any], model: Mapping[str, Any],
     return dict(state=result, model=updated, publish_model=publish_model, model_projection=projection)
 
 
+def assess_staged_model_prediction(
+    decision: Mapping[str, Any], actual: Mapping[str, Any],
+    names: Sequence[str], tolerances: Sequence[float],
+    observed_voltages: Sequence[float], profile: Mapping[str, Any],
+    policy: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Judge an admitted P/S child using the step it actually executed.
+
+    Event/branch, immutable decision, policy and compiled-bound admission stay
+    with the application. This owner evaluates the existing P, joint P/S or
+    local S model and prediction-quality rule without changing research bounds,
+    debiting a flight, consuming pending state or accepting a physical workpoint.
+    """
+    import numpy as np
+    from .workpoint_math import _finite as _scientific_finite, _vector, resolve_active_stripe_axes
+
+    predicted = decision.get("predicted_physical_acceptance_residuals")
+    if policy is None or not isinstance(predicted, Mapping):
+        return dict(status="unmeasured", reason="no_quality_authority_or_prediction")
+    if set(predicted) != set(names):
+        return dict(status="unmeasured", reason="incomplete_prediction_rows")
+    observed_v = _vector(observed_voltages, 4, "executed voltages")
+    base_values = decision.get("physical_acceptance_residuals")
+    if decision.get("next_action") == "run_P_candidate" and "physical_jacobian_rows" in decision:
+        axes, model = (2, 3), decision["physical_jacobian_rows"]
+    elif "joint_physical_jacobian_columns" in decision:
+        axes, model = tuple(decision["joint_active_axes"]), decision["joint_physical_jacobian_columns"]
+        base_values = decision["observation_record"]["physical_acceptance_residuals"]
+    elif "local_s_physical_jacobian_columns" in decision:
+        axes, model = resolve_active_stripe_axes(profile), decision["local_s_physical_jacobian_columns"]
+        base_values = decision["observation_record"]["physical_acceptance_residuals"]
+    else:
+        axes, model = (), None
+    if model is not None:
+        matrix = np.asarray(model, dtype=float)
+        if matrix.shape != (len(names), len(axes)) or not np.all(np.isfinite(matrix)):
+            raise CandidateContractError("staged prediction model rows or columns differ")
+        executed = observed_v - _vector(decision["voltages_v"], 4, "prediction anchor voltages")
+        computed = np.asarray([_scientific_finite(base_values[name], name) for name in names]) + matrix @ executed[list(axes)]
+        predicted = dict(zip(names, computed.tolist(), strict=True))
+    elif decision.get("next_voltages_v") != observed_v.tolist():
+        return dict(status="unmeasured", reason="executed_step_differs_without_a_model")
+    errors = {name: (_scientific_finite(actual[name], name)-_scientific_finite(predicted[name], name)) /
+              _scientific_finite(tolerance, name+" tolerance") for name, tolerance in zip(names, tolerances, strict=True)}
+    maximum = max(abs(value) for value in errors.values())
+    threshold = _scientific_finite(policy["prediction_error_fraction_of_acceptance_tolerance"], "prediction quality fraction")
+    wrong_direction = False
+    if isinstance(base_values, Mapping) and all(name in base_values for name in names):
+        predicted_change = np.asarray([(predicted[name]-base_values[name])/tol for name, tol in zip(names, tolerances, strict=True)])
+        actual_change = np.asarray([(actual[name]-base_values[name])/tol for name, tol in zip(names, tolerances, strict=True)])
+        wrong_direction = float(predicted_change @ actual_change) < 0
+    return dict(status="trusted" if maximum <= threshold and not wrong_direction else "poor", normalized_errors=errors,
+                prediction_direction_wrong=wrong_direction, predicted_executed_residuals=dict(predicted),
+                maximum_normalized_error=maximum, threshold_fraction=threshold,
+                threshold_authority=policy.get("path"), scope="measured_prediction_quality_only")
+
+
 def assess_candidate_prediction(
     *, coordinate_group: str, current_active_norm: float,
     anchor_active_norm: float | None, predicted_active_norm: float | None,

@@ -44,7 +44,7 @@ from msplatform.components.multi_reflection_tof.prism_workpoint_math import (
 
 
 from msplatform.components.multi_reflection_tof.workpoint_controller_state import (
-    relative_voltage_step, assess_candidate_prediction,
+    relative_voltage_step, assess_candidate_prediction, assess_staged_model_prediction,
 )
 
 
@@ -283,42 +283,8 @@ def assess_staged_prediction(
             names, tolerances = record.get("residual_names", RESIDUAL_NAMES), _record_tolerances(record)
     except (KeyError, CandidateContractError):
         return dict(status="unmeasured", reason="missing_valid_stage_events")
-    if set(predicted) != set(names):
-        return dict(status="unmeasured", reason="incomplete_prediction_rows")
-    observed_v = _vector(current["voltages_v"], 4, "executed voltages")
-    base_values = decision.get("physical_acceptance_residuals")
-    if decision.get("next_action") == "run_P_candidate" and "physical_jacobian_rows" in decision:
-        axes, model = (2, 3), decision["physical_jacobian_rows"]
-    elif "joint_physical_jacobian_columns" in decision:
-        axes, model = tuple(decision["joint_active_axes"]), decision["joint_physical_jacobian_columns"]
-        base_values = decision["observation_record"]["physical_acceptance_residuals"]
-    elif "local_s_physical_jacobian_columns" in decision:
-        axes, model = resolve_active_stripe_axes(profile), decision["local_s_physical_jacobian_columns"]
-        base_values = decision["observation_record"]["physical_acceptance_residuals"]
-    else:
-        axes, model = (), None
-    if model is not None:
-        matrix = np.asarray(model, dtype=float)
-        if matrix.shape != (len(names), len(axes)) or not np.all(np.isfinite(matrix)):
-            raise CandidateContractError("staged prediction model rows or columns differ")
-        executed = observed_v - _vector(decision["voltages_v"], 4, "prediction anchor voltages")
-        computed = np.asarray([_finite(base_values[name], name) for name in names]) + matrix @ executed[list(axes)]
-        predicted = dict(zip(names, computed.tolist(), strict=True))
-    elif decision.get("next_voltages_v") != observed_v.tolist():
-        return dict(status="unmeasured", reason="executed_step_differs_without_a_model")
-    errors = {name: (_finite(actual[name], name)-_finite(predicted[name], name)) /
-              _finite(tolerance, name+" tolerance") for name, tolerance in zip(names, tolerances, strict=True)}
-    maximum = max(abs(value) for value in errors.values())
-    threshold = _finite(policy["prediction_error_fraction_of_acceptance_tolerance"], "prediction quality fraction")
-    wrong_direction = False
-    if isinstance(base_values, Mapping) and all(name in base_values for name in names):
-        predicted_change = np.asarray([(predicted[name]-base_values[name])/tol for name, tol in zip(names, tolerances, strict=True)])
-        actual_change = np.asarray([(actual[name]-base_values[name])/tol for name, tol in zip(names, tolerances, strict=True)])
-        wrong_direction = float(predicted_change @ actual_change) < 0
-    return dict(status="trusted" if maximum <= threshold and not wrong_direction else "poor", normalized_errors=errors,
-                prediction_direction_wrong=wrong_direction, predicted_executed_residuals=dict(predicted),
-                maximum_normalized_error=maximum, threshold_fraction=threshold,
-                threshold_authority=policy.get("path"), scope="measured_prediction_quality_only")
+    return assess_staged_model_prediction(decision, actual, names, tolerances,
+        current["voltages_v"], profile, policy)
 
 
 def _field_binding_reference(field_binding: Mapping[str, Any]) -> dict[str, Any]:

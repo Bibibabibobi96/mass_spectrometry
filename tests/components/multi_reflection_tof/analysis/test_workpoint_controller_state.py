@@ -17,7 +17,7 @@ from msplatform.components.multi_reflection_tof.workpoint_controller_state impor
     plan_bootstrap_stencil,
     prepare_imported_stencil_column,
     plan_recovery_probe, complete_recovery_model,
-    restored_stage_columns, main_iteration_budget, assess_candidate_prediction,
+    restored_stage_columns, main_iteration_budget, assess_candidate_prediction, assess_staged_model_prediction,
 )
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
@@ -103,6 +103,78 @@ class ControllerStateTests(unittest.TestCase):
                 self.assertFalse(self.prediction(**request)["trusted_recovery_prediction"])
         no_reduction = self.prediction(previous_decision=previous, predicted_active_norm=100.)
         self.assertIsNone(no_reduction["prediction_assessment"]["realized_over_predicted_reduction"])
+
+    def staged_prediction_fixture(self):
+        names = ("position_mm", "angle_degrees")
+        decision = dict(next_action="run_P_candidate", voltages_v=[1200., 0., 5000., -4000.],
+            next_voltages_v=[1200., 0., 5010., -3995.],
+            physical_acceptance_residuals=dict.fromkeys(names, 0.),
+            predicted_physical_acceptance_residuals=dict.fromkeys(names, 2.),
+            physical_jacobian_rows=[[.2, 0.], [0., .4]])
+        policy = dict(prediction_error_fraction_of_acceptance_tolerance=.25, path="sealed-quality-policy.json")
+        return decision, names, policy
+
+    def test_staged_prediction_uses_executed_half_step_without_inventing_research_bounds(self):
+        decision, names, policy = self.staged_prediction_fixture()
+        original = copy.deepcopy((decision, policy))
+        result = assess_staged_model_prediction(decision, dict.fromkeys(names, 1.), names,
+            [.1, .1], [1200., 0., 5005., -3997.5], {}, policy)
+        self.assertEqual(result["status"], "trusted")
+        self.assertEqual(result["predicted_executed_residuals"], dict.fromkeys(names, 1.))
+        self.assertEqual(result["normalized_errors"], dict.fromkeys(names, 0.))
+        self.assertEqual(result["threshold_authority"], policy["path"])
+        self.assertEqual((decision, policy), original)
+        # P-only data needs no unrelated S-axis setting or duplicated voltage bounds.
+        self.assertEqual(result["scope"], "measured_prediction_quality_only")
+        no_model = {key: value for key, value in decision.items() if key != "physical_jacobian_rows"}
+        unmeasured = assess_staged_model_prediction(no_model, dict.fromkeys(names, 1.), names,
+            [.1, .1], [1200., 0., 5005., -3997.5], {}, policy)
+        self.assertEqual(unmeasured["reason"], "executed_step_differs_without_a_model")
+        malformed = {**decision, "physical_jacobian_rows": [[1.]]}
+        with self.assertRaisesRegex(CandidateContractError, "model rows or columns"):
+            assess_staged_model_prediction(malformed, dict.fromkeys(names, 1.), names,
+                [.1, .1], decision["next_voltages_v"], {}, policy)
+
+    def test_opposite_staged_prediction_damps_next_step_without_redebiting_pending_child(self):
+        decision, names, policy = self.staged_prediction_fixture()
+        quality = assess_staged_model_prediction(decision, dict.fromkeys(names, -1.), names,
+            [100., 100.], [1200., 0., 5005., -3997.5], {}, policy)
+        self.assertLess(quality["maximum_normalized_error"], quality["threshold_fraction"])
+        self.assertTrue(quality["prediction_direction_wrong"])
+        self.assertEqual(quality["status"], "poor")
+        state, dispatched = self.staged()
+        dispatched.update(status="proposed", next_action="run_S_candidate", backtrack_multiplier=.5)
+        pending = dict(decision=dispatched, child_manifest="verified-completed-child")
+        state["pending_trial"] = pending
+        before = copy.deepcopy((state, pending))
+        checked = dict(status="proposed", next_action="stripe_preclosure", full_workpoint_qualified=False,
+                       maximum_scaled_abs_residual=10.)
+        outcome = complete_staged_trial(state, pending, checked, quality, dict(minimum_relative_improvement=.01))
+        self.assertEqual(outcome["state"]["anchor_manifest"], "verified-completed-child")
+        self.assertEqual(outcome["state"]["step_factor"], .25)
+        self.assertEqual(outcome["state"]["flight_count"], state["flight_count"])
+        self.assertEqual(outcome["state"]["candidate_count"], state["candidate_count"])
+        self.assertNotIn("pending_trial", outcome["state"])
+        self.assertEqual((state, pending), before)
+
+    def test_joint_and_single_s_prediction_keep_their_declared_model_axes(self):
+        names = ("p_y", "p_energy", "s_turn", "s_phase")
+        policy = dict(prediction_error_fraction_of_acceptance_tolerance=.25)
+        base = dict.fromkeys(names, 0.)
+        joint = dict(next_action="run_S_candidate", voltages_v=[-27., 0., 190., -190.],
+            next_voltages_v=[-26., 0., 191., -189.], predicted_physical_acceptance_residuals=base,
+            observation_record=dict(physical_acceptance_residuals=base), joint_active_axes=[0, 2, 3],
+            joint_physical_jacobian_columns=[[0., 1., 0.], [0., 0., 1.], [1., 0., 0.], [2., 0., 0.]])
+        expected = dict(zip(names, [.5, .5, .5, 1.], strict=True))
+        result = assess_staged_model_prediction(joint, expected, names, [1.] * 4,
+            [-26.5, 0., 190.5, -189.5], {}, policy)
+        self.assertEqual(result["status"], "trusted")
+        self.assertEqual(result["predicted_executed_residuals"], expected)
+        single = {key: value for key, value in joint.items() if not key.startswith("joint_")}
+        single["local_s_physical_jacobian_columns"] = [[0.], [0.], [1.], [2.]]
+        result = assess_staged_model_prediction(single, dict(zip(names, [0., 0., .5, 1.], strict=True)),
+            names, [1.] * 4, [-26.5, 0., 190., -190.], dict(active_stripe_axes=["stripe_1_voltage_v"]), policy)
+        self.assertEqual(result["status"], "trusted")
 
     def test_transport_candidates_match_original_powershell_vectors(self):
         # Captured from the production PS function before this migration. Each
