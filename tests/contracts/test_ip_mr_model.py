@@ -137,8 +137,23 @@ class RfIpMrModelTests(unittest.TestCase):
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
             drive=self.drive,physics=RF_IP_PHYSICS)
         with self.assertRaisesRegex(ValueError,'IP–MR tracing requires a published common-field binding'):
-            plan_tracing_execution(model,particles=None,clock_records=None,propagation=None,
+            plan_tracing_execution(model,particles=None,clock_records=None,
+                propagation={'scope':'continuous_assembly'},
                 observations=None,numerics=None)
+
+    def test_retired_relaunch_is_refused_before_missing_field(self):
+        from msplatform.assembly.handoff import HandoffResult
+        from msplatform.backends.simion.tracing_execution import plan_tracing_execution
+        model=compile_prepared_model(self.compiled,self.compiled.components_resolved,
+            drive=self.drive,physics=RF_IP_PHYSICS)
+        for particles,propagation in (
+            (None,{'scope':'state_relaunch'}),
+            (object.__new__(HandoffResult),{'scope':'continuous_assembly'}),
+        ):
+            with self.subTest(propagation=propagation,source_type=type(particles).__name__):
+                with self.assertRaisesRegex(ValueError,'cross-component state relaunch is retired'):
+                    plan_tracing_execution(model,particles=particles,clock_records=None,
+                        propagation=propagation,observations=None,numerics=None)
 
     def test_saved_models_recompile_with_identical_rows_and_identity(self):
         for fixture in (IpMrModelTests, RfIpMrModelTests):

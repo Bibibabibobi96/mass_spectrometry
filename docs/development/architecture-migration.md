@@ -1,11 +1,21 @@
 # 架构迁移执行记录
 
-本页是架构迁移的唯一进度入口；最新接续见[当前批次 D0/D1 检查点](#当前批次-d0d1-检查点)。批次 A/B/C 的既有通过不自动覆盖 D 新查缺口。D 输入为用户提供的
+本页是架构迁移的唯一进度入口，最新接续见[当前批次 D 检查点](#当前批次-d-检查点)。批次 A/B/C 的既有通过不自动覆盖 D 新查缺口。D 输入为用户提供的
 `simulation_architecture_D-r4` 全包；C 的输入、评阅和证据保持原义，技术实施选择不回写为原表批准。
 
-## 当前批次 D0/D1 检查点
+## 当前批次 D 检查点
 
-D-r4 当前只授权 D0/D1，不把 D2–D6 或 M06–M08 冒充本轮范围。基线为 `d904f3a56fcc0191838a639eab54d9f9cfc80026`；主工作树原只有未跟踪 `.worktrees/`、`artifacts/`，新工作位于 `task/architecture-migration-20261202`，不直接推进 master。该 HEAD 的公开 CI 分别为 master run 46668738857 FAIL 与旧 C 分支 run 46659421242 PASS，二者不合并成同一结论。
+2026-12-02 用户授权 Codex 接手完整 D0–D6，按 DA01–DA24 逐项验收。Kimi 当时的 D0/D1 范围仅适用于原交接。完整 M06–M08 留待后续。D0 基线为 `d904f3a56fcc0191838a639eab54d9f9cfc80026`。接手时本地 HEAD、本地跟踪引用和 `git ls-remote origin refs/heads/task/architecture-migration-20261202` 均为 `9a61e17dfbdd7c35e419331fa7b2fca4fa2259b1`，工作区只有原有未跟踪 `.worktrees/` 与 `artifacts/`。该基线的公开 CI 分别为 master run 46668738857 FAIL 与旧 C 分支 run 46659421242 PASS。
+
+仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
+
+### D0/D1 接手后的定向复验
+
+- `tests.contracts.test_scientific_core_boundaries` 的原失败已复现。问题来自两个可审计的纯依赖：能力查询复用既有参考预检，OA 二段理想模型构造中性的 `FieldRegion` 与 `PiecewiseUniformField`。边界测试只允许这两条具名依赖，并验证反向及无关依赖仍拒绝。生产导入与科学参数未改。
+- `tests.contracts.test_ip_mr_model` 通过 8 项（11.802 s）。公共场绑定负例已提供合法 `continuous_assembly`，因此到达所需的缺场检查。另验证旧 `state_relaunch` 和 `HandoffResult` 均在缺场之前被拒绝。
+- 主 Agent 使用 `.venv/Scripts/python.exe -m unittest -v` 联跑边界组和 `tests.contracts.test_generic_dynamic_model` 时，边界 16 项、动态场 2 项通过（合并 13.539 s），另 1 项因命令误写能力测试类名产生 loader 错误。更正后 `tests.contracts.test_platform_capabilities.ComponentCapabilityViewTests.test_reference_field_tracer_particle_combination_uses_real_preflight` 通过（0.219 s）。动态场用本机 `SIMION_LUA_EXE=C:/Program Files/SIMION-2020/lua.exe`，仅验证 plain Lua 与软件合同。
+
+OA 科学辅助配置与门禁选测仍按交接失败逐项核对。其余五个先前缺 Lua 的通用追踪方法已用独立 host SQLite 串行重跑，结果待收。C-F03 composite、C-F01 OA 旧主干、C-F06 IP functional、C-F07 分体 STEP 等仍需按 D2–D4 的实际消费者闭合。
 
 D0 唯一机器附件为 [architecture-migration-d0-inventory.json](architecture-migration-d0-inventory.json)，由 `tools/repository/build_architecture_inventory.py` 从当前受管及非忽略的新源码、AST 导入、执行 profile 和实际 setuptools package-data 展开生成。普通项使用经审查的领域/依赖规则分派，D0 种子另做调用链语义复核；每项含真实路径、职责、消费者、科学/运行/数据 owner、目标、处置、例外和验证。D0 不把文件枚举或静态导入检查冒充全部科学语义已验证。
 

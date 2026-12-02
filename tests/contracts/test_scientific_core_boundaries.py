@@ -139,6 +139,15 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        # The query delegates to the same pure reference preflight as execution.
+        if source_module == "msplatform.capabilities" and target in {
+                "msplatform.tracing", "msplatform.tracing.preflight"}:
+            return None
+        # The named OA model builds neutral SI field regions, without a tracer.
+        if source_module == "msplatform.components.orthogonal_accelerator.ideal_field" and target in {
+                "msplatform.fields", "msplatform.fields.FieldRegion",
+                "msplatform.fields.PiecewiseUniformField"}:
+            return None
         if source_module in STORE_WORKFLOW_COORDINATORS:
             allowed = allowed | {"storage"}
         # This public study author/result coordinator consumes the recipe and
@@ -339,6 +348,9 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
             ("msplatform.physics.reference", "from msplatform.contracts.particle_physics import AMU_KG"),
             ("msplatform.recipes.reference", "from msplatform.physics import CONSTANTS"),
             ("msplatform.tracing", "from msplatform.fields import FieldProvider"),
+            ("msplatform.capabilities", "from msplatform.tracing import preflight"),
+            ("msplatform.components.orthogonal_accelerator.ideal_field",
+             "from msplatform.fields import FieldRegion, PiecewiseUniformField"),
             ("msplatform.tracing", "from msplatform.physics import GasEnvironment"),
             ("msplatform.results.particle_data", "from msplatform.analysis.particle_census import partition_cohort"),
             ("msplatform.workflows.reference_tracing", "from msplatform.storage import ArtifactStore"),
@@ -351,6 +363,9 @@ class ScientificCoreBoundaryTests(unittest.TestCase):
         rejected = (
             ("msplatform.physics.reference", "from msplatform.storage import ArtifactStore"),
             ("msplatform.fields", "from msplatform.tracing import ParticleTracer"),
+            ("msplatform.fields", "from msplatform.components.orthogonal_accelerator import ideal_field"),
+            ("msplatform.capabilities", "from msplatform.tracing import ScipyParticleTracer"),
+            ("msplatform.components.orthogonal_accelerator.ideal_field", "from msplatform.tracing import preflight"),
             ("msplatform.recipes.reference", "from msplatform.workflows import reference_tracing"),
             ("msplatform.results.particle_data", "from msplatform.storage import ArtifactStore"),
             ("msplatform.workflows.unrelated", "from msplatform.storage import ArtifactStore"),
