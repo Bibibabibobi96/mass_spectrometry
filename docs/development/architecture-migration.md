@@ -9,6 +9,15 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 MR 历史报告输入写保护
+
+`msplatform mr-recorded-event-report` 的合法临时夹具复现了输出覆盖日志；同一应用 API 也可覆盖声明的事件 CSV。
+当前历史读者交给报告应用 manifest、实际绑定合同和所选 FLY2 路径。应用在发布前一处核对解析路径及文件身份，
+覆盖原生日志、三份来源及可选 CSV，拒绝同文件并用现有原子 JSON 写入发布独立报告。
+离仓 CLI 验证独立输出、四个直接同路径、`..`、硬链接、Windows 大小写别名及原文件字节；API 验证合法 CSV 及拒绝覆盖。
+保留原始复现 `current-mr-recorded-input-alias-reproduction.log`，三个定向方法通过（4.096 s），含缺 completion 的原失败报告和旧入口拒绝，
+见 `current-mr-recorded-input-alias.log`。普通安装两臂留待固定候选，原生求解器未启动。
+
 ### D0/D1 接手后的定向复验
 
 - `tests.contracts.test_scientific_core_boundaries` 的原失败已复现。问题来自两个可审计的纯依赖：能力查询复用既有参考预检，OA 二段理想模型构造中性的 `FieldRegion` 与 `PiecewiseUniformField`。边界测试只允许这两条具名依赖，并验证反向及无关依赖仍拒绝。生产导入与科学参数未改。

@@ -1175,6 +1175,57 @@ scientific_events:close()
             self.assertIn("No module named msplatform.backends.simion.mr_event_analysis", retired.stderr)
             self.assertEqual(output.read_bytes(), original)
 
+    def test_recorded_report_cli_rejects_input_aliases_and_preserves_original_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = fixture_manifest(root)
+            log = root / "stdout.log"
+            log.write_text(
+                "MRTOF_EVENT terminal ion=1 splat=-1 t_us=100 turns=2 x_mm=0 y_mm=0 z_mm=0 "
+                "vx_mm_us=0 vy_mm_us=0 vz_mm_us=0 central_crossings=2\n"
+                "status,Fly completed. 1 splats, 1 seconds\n", encoding="utf-8",
+            )
+            sources = (log, manifest, root / "simion_prototype_contract.json", root / "center_fly2.fly2")
+            originals = {path: path.read_bytes() for path in sources}
+            hard_link = root / "log-link.json"
+            hard_link.hardlink_to(log)
+            aliases = (*sources, root / ".." / root.name / log.name, hard_link)
+            if sys.platform == "win32":
+                aliases = (*aliases, root / log.name.upper())
+            command = [sys.executable, "-m", "msplatform.cli", "mr-recorded-event-report", "--log", str(log),
+                       "--recorded-input-manifest", str(manifest), "--recorded-source-key", "center_fly2"]
+            for output in (root / "report.json", *aliases):
+                with self.subTest(output=output):
+                    result = subprocess.run([*command, "--output", str(output)], cwd=root, capture_output=True,
+                                            text=True, timeout=30, check=False)
+                    if output == root / "report.json":
+                        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                        self.assertTrue(json.loads(output.read_text(encoding="utf-8"))["event_integrity_passed"])
+                    else:
+                        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+                        self.assertIn("report output aliases a recorded input", result.stdout)
+                    self.assertEqual({path: path.read_bytes() for path in sources}, originals)
+                    self.assertTrue(hard_link.samefile(log))
+
+    def test_recorded_report_cannot_overwrite_explicit_event_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = fixture_manifest(root)
+            log, events = root / "stdout.log", root / "events.csv"
+            log.write_text("status,Fly completed. 1 splats, 1 seconds\n", encoding="utf-8")
+            events.write_text(
+                "kind,ion,splat,t_us,turns,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us,central_crossings\n"
+                "terminal,1,-1,100,2,0,0,0,0,0,0,2\n", encoding="utf-8",
+            )
+            original = events.read_bytes()
+            source = {"input_manifest": manifest, "source_key": "center_fly2",
+                      "scientific_event_output": {"events_path": str(events)}}
+            summary = write_recorded_event_report(log, root / "report.json", **source)
+            self.assertTrue(summary["event_integrity_passed"])
+            with self.assertRaisesRegex(ValueError, "report output aliases a recorded input"):
+                write_recorded_event_report(log, events, **source)
+            self.assertEqual(events.read_bytes(), original)
+
     def test_terminal_instance_and_voltage_are_optional_backward_compatible_fields(self):
         legacy = ("MRTOF_EVENT terminal ion=1 splat=-1 t_us=100 x_mm=0 y_mm=0 z_mm=0 "
                   "vx_mm_us=0 vy_mm_us=0 vz_mm_us=0 turns=2 central_crossings=2")

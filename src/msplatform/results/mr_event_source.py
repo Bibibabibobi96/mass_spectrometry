@@ -110,6 +110,7 @@ def load_particle_source(input_manifest: Path, source_key: str) -> dict[str, Any
             axial_kinetic_energy_ev = float(energy)
     return {"expected_particle_ids": tuple(particle_ids), "target_k": target_k, "species": species,
             "axial_kinetic_energy_ev": axial_kinetic_energy_ev,
+            "input_paths": (input_manifest, contract_path, source_path),
             "provenance": {"input_manifest_sha256": hashlib.sha256(input_manifest.read_bytes()).hexdigest(),
                            "source_key": source_key, "fly2_filename": source_path.name,
                            "fly2_sha256": record["sha256"],
