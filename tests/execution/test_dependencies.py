@@ -368,7 +368,9 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
     def test_paired_static_store_owns_its_real_resource_closure(self) -> None:
         from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource
         from msplatform.adapters.simion.resources import native_resource_path as simion_resource
-        from msplatform.workflows.paired_accelerator_static_field.store_workflow import _MATLAB, _SIMION
+        from msplatform.workflows.paired_accelerator_static_field.store_workflow import (
+            _MATLAB, _SIMION, sample_fact_decoder_sources,
+        )
         contract = load(INVENTORY)
         self.assertNotIn('paired_accelerator_static_field', contract['consumer_ids'])
         for provider in contract['providers']:
@@ -380,6 +382,11 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
             self.assertTrue(comsol_resource(name).is_file(), name)
         for name in _SIMION.values():
             self.assertTrue(simion_resource(name).is_file(), name)
+        sources = sample_fact_decoder_sources()
+        self.assertEqual(set(sources), {'comsol', 'simion'})
+        for technology, record in sources.items():
+            self.assertEqual(Path(record['path']),
+                             REPO_ROOT / f'src/msplatform/adapters/{technology}/paired_static_sample_facts.py')
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell 7 is unavailable")
     def test_oa_mr_loads_shared_mr_continuation_guard_from_snapshot(self) -> None:

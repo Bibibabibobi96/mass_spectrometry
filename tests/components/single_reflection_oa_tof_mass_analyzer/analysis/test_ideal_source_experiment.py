@@ -238,6 +238,11 @@ class IdealExperimentTests(unittest.TestCase):
                 failed_result = runner.execute(config_path, input_root=input_root, context=context, seed=9,
                     run_id="20260827_010000__test__python__ideal-source-failure", artifact_store=store)
                 failed = Path(failed_result["run_directory"])
+                initializer = Path("components/multi_reflection_tof/__init__.py")
+                frozen_initializer = failed / "inputs/analysis_code/msplatform" / initializer
+                self.assertEqual(frozen_initializer.read_bytes(), (provider / initializer).read_bytes())
+                package = load_json(failed / "inputs/analysis_package.json")
+                self.assertIn(frozen_initializer.resolve(), {Path(row["path"]).resolve() for row in package["files"]})
                 self.assertIsNone(failed_result["store_run_path"])
                 self.assertEqual(store.run_status(failed_result["store_run_id"])["execution_status"], "failed")
                 self.assertEqual(load_json(failed / "summary.json")["completed_cases"], 1)

@@ -269,6 +269,8 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.adapters.simion.model_execution': ('execute_model',),
         'msplatform.adapters.simion.collision_pa': ('collision_pa_header',),
         'msplatform.adapters.simion.scalar_pa_payload': ('finalize_scalar_pair',),
+        'msplatform.adapters.simion.paired_static_sample_facts': ('read_sample_facts',),
+        'msplatform.adapters.comsol.paired_static_sample_facts': ('read_sample_facts',),
         'msplatform.adapters.simion.standalone_pa_family_cli': ('main',),
         'msplatform.adapters.comsol.static_field_source': ('scalar_binding_problem',),
         'msplatform.adapters.solidworks.saved_comsol_model': ('SavedModelCadExportRequest', 'export_saved_model'),
@@ -1887,7 +1889,7 @@ for owner_name in (
     'assembly_native_scope', 'assembly_electrostatic_model', 'assembly_field_solution',
     'assembly_field_export', 'assembly_particle_tracing', 'particle_data',
     'detector_facts', 'ip_prism', 'gas_flow',
-    'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source',
+    'historical_detector_extraction', 'paired_static_model', 'paired_static_model_source', 'paired_static_sample_facts',
     'prepulse_replay', 'rf_stationary_field', 'corridor_field',
 ):
     assert importlib.util.find_spec('msplatform.backends.comsol.' + owner_name) is None

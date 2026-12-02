@@ -28,7 +28,7 @@ with (out/'comsol_field_samples.csv').open('w',newline='',encoding='utf8') as f:
 saved=sys.argv[2] if len(sys.argv)>2 else ''
 model=Path(saved) if saved else out/'paired_accelerator_static.mph'
 if not saved:model.write_text('INERT NOT COMSOL',encoding='utf8')
-(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(backend='COMSOL',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
+(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
 if not saved:(out/'comsol_field_solution.json').write_text(json.dumps(dict(role='oatof_paired_accelerator_static_field_solution',schema_version=1,solution_tag='sol1',study_tag='std1',plan_path=str(run/'inputs/bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),status='solved_saved',solution_present=True,mesh_complete=True,tetrahedra=1)),encoding='utf8')
 (run/'logs/paired_comsol.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
 '''
@@ -169,7 +169,7 @@ with (out/'comsol_field_samples.csv').open('w',newline='',encoding='utf8') as f:
  w=csv.DictWriter(f,fieldnames=fields);w.writeheader()
  for row in points:w.writerow(dict(row,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))
 model=out/'paired_accelerator_static.mph';model.write_bytes(b'INERT SOLVED NOT COMSOL')
-(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(backend='COMSOL',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(plan),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
+(out/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,point_count=len(points),plan_path=str(plan),model_path=str(model),sample_path=str(out/'comsol_field_samples.csv'))),encoding='utf8')
 (out/'comsol_field_solution.json').write_text(json.dumps(dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',status='solved_saved',solution_present=True,solution_tag='sol1',study_tag='std1',mesh_complete=True,tetrahedra=1,plan_path=str(plan),model_path=str(model))),encoding='utf8')
 (run/'logs/paired_comsol.bootstrap.log').write_text('STATUS=PASS',encoding='utf8')
 '''

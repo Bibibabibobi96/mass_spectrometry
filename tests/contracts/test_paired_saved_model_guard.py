@@ -89,7 +89,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 completion.write_text(json.dumps(dict(run_id='source',package={'execution_alias':None})),encoding='utf8')
                 samples=run/'comsol/comsol_field_samples.csv';samples.write_text('INERT',encoding='utf8')
                 facts=run/'comsol/comsol_field_native_facts.json'
-                facts.write_text(json.dumps(dict(backend='COMSOL',coordinate_unit='mm',field_unit=['V/m']*3,
+                facts.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,
                     point_count=2,plan_path=str(plan),sample_path=str(samples),model_path=str(model))),encoding='utf8')
                 manifest=run/'run_manifest.json'
                 manifest.write_text(json.dumps(dict(role='simulation_run_manifest',status='success',project='instrument_assembly',

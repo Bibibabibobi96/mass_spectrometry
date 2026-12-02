@@ -296,7 +296,7 @@ class CrossSolverLifecycleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fake_repo = root / "repo"
-            for package in ('msplatform','msplatform/execution','msplatform/backends','msplatform/backends/simion'):
+            for package in ('msplatform','msplatform/execution','msplatform/adapters','msplatform/adapters/simion'):
                 directory = fake_repo/'src'/package
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory/'__init__.py').write_text('',encoding='utf-8')

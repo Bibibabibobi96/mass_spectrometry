@@ -34,12 +34,12 @@ from msplatform.execution import native_source_guard, owner as store_owner, rete
 from msplatform.execution.context import execution_context_from_record
 from msplatform.workflows.oa_candidate import radial_compaction as radial
 from msplatform.workflows.oa_tof_design import single_reflection_analysis as reference
-from msplatform.workflows.oa_tof_design import comsol_detector_events as detector_events
+from msplatform.compute import oa_detector_analysis as detector_events, oa_peak_analysis as peak_analysis
 from msplatform.workflows import reflectron_compensation as compensation
 from msplatform.workflows.oa_tof_design import sync_geometry_contract as sync
 from msplatform.results import historical_comsol_source, historical_joint_source
 
-modules = (native_source_guard, store_owner, store_retention, radial, reference, detector_events, sync, compensation,
+modules = (native_source_guard, store_owner, store_retention, radial, reference, detector_events, peak_analysis, sync, compensation,
            historical_comsol_source, historical_joint_source)
 for module in modules:
     assert Path(module.__file__).resolve().is_relative_to(install_root)
@@ -59,6 +59,7 @@ for retired in (
     "msplatform.workflows.oa_candidate.solver_diagnostics",
     "msplatform.workflows.oa_candidate.reference_analysis_core",
     "msplatform.workflows.oa_candidate.analyze_comsol_detector_events",
+    "msplatform.workflows.oa_tof_design.comsol_detector_events",
     "msplatform.analysis.radial_compaction",
     "msplatform.analysis.single_reflection_analysis",
     "msplatform.analysis.comsol_detector_events",
@@ -70,7 +71,8 @@ for retired in (
     else:
         raise AssertionError(f"retired Candidate support module remains importable: {retired}")
 assert sync.load_contract()["role"] == "oa_tof_resolved_contract_do_not_edit"
-assert reference.load_contract()[0]["schema_version"] == 3
+assert peak_analysis.load_contract()[0]["schema_version"] == 3
+assert callable(detector_events.analyze_detector_events)
 assert callable(execution_context_from_record)
 assert callable(store_owner.recover_store_stage)
 assert callable(native_source_guard.guard_store_manifests)
@@ -132,7 +134,7 @@ print(json.dumps({"modules": len(modules), "installed_root": str(install_root)})
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(json.loads(completed.stdout)["modules"], 10)
+            self.assertEqual(json.loads(completed.stdout)["modules"], 11)
 
 
 if __name__ == "__main__":

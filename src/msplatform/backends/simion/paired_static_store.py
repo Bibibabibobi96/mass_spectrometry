@@ -9,6 +9,7 @@ import shutil
 import sys
 
 from msplatform.analysis.paired_static_samples import validate_samples
+from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
 from msplatform.backends.simion.paired_static_identity import paired_static_pa_identity
 from msplatform.backends.simion.paired_static_projection import render_simion_sample_task
@@ -36,9 +37,9 @@ def _run_native(context, *, name, arguments, directory, run_directory, limits, r
     write_json_atomic(directory/(name+'.process.json'), receipt)
 
 
-def _validate_native_facts(path: Path, count: int) -> None:
-    headers = dict(line.split('=',1) for line in path.read_text(encoding='utf-8-sig').splitlines() if '=' in line)
-    if (headers.get('backend') != 'SIMION' or headers.get('api') != 'pa:field_vc'
+def _validate_native_facts(path: Path, count: int, *, allow_legacy: bool = False) -> None:
+    headers = read_sample_facts(path, allow_legacy=allow_legacy)
+    if (headers.get('api') != 'pa:field_vc'
             or headers.get('native_field_unit') != 'V/gu' or headers.get('export_field_unit') != 'V/m'
             or headers.get('field_sign') != 'negative_potential_gradient'
             or int(headers.get('point_count',-1)) != count):
@@ -64,7 +65,7 @@ def _valid_cache_evidence(directory: Path) -> bool:
             if sum(1 for _ in csv.DictReader(stream)) != proof['point_count']:
                 return False
         validate_samples({'sample_points':{'path':str(directory/'verification_points.csv')}}, directory/'verification_samples.csv')
-        _validate_native_facts(directory/'verification_facts.txt', proof['point_count'])
+        _validate_native_facts(directory/'verification_facts.txt', proof['point_count'], allow_legacy=True)
         return True
     except (OSError, ValueError, KeyError, TypeError):
         return False

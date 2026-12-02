@@ -363,6 +363,8 @@ COMSOL 阶段源投影一次认证闭包并同时选择实际 dispatch 和峰谱
 
 6 个唯一软件方法通过（0.533、0.016、19.029、24.781、20.975、34.691 s），覆盖真实源读回、原粒子源一致、接受 JSON 原字节、失败留证、CAD 准备文件归属和已完成预览。主 Agent 将来源与阶段声明校验放在接受文件生成之前，原接受方法在独立环境补验 1 项通过（0.707 s），两个当前源码的方向检查及 Ruff 通过。campaign 的全 Store 变体仍随必要 Repository 对账。未启动商用工具。
 
+该 OA 提交 `d707ef72741e205047dca14db402e5dd6a9cb42c` 已进行普通推送，本地、tracking 和 `ls-remote` 一致。独立 checkout tree `0b567b841a7877e303a425328fe3e8e449c4f5d1`，3,458 个跟踪路径、干净。`verify_documentation.ps1 -StructureOnly` 通过（323 个当前文件、0 错误）。同一 CLOC 2.10 分类器与基线执行 `report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current d707ef72741e205047dca14db402e5dd6a9cb42c` 通过。全口径总行 593,598→687,503（+93,905），生产 291,674→331,950（+40,276），测试 301,924→355,553（+53,629），未分类 0。JSON +93,506 行，运行编排 −1,647，科学分析 −306，求解模型 −393。逐语言和 files/blank/comment/code 全表在 `cloc-d707ef727.log`，此为阶段提交测量。
+
 同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
 
 | CLOC 口径 | Files | Blank | Comment | Code |
@@ -373,6 +375,18 @@ COMSOL 阶段源投影一次认证闭包并同时选择实际 dispatch 和峰谱
 | Unclassified | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
 
 全口径含生成盘点与原始回归快照，JSON 共增加 93,163 行。功能口径按原分类器得到 runtime/orchestration −1,539、scientific analysis −215、solver models −393、contracts/configuration +40,329 行。完整日志同时记录分类器、语言定义和两端文件输入 SHA，未将行数变化当作性能结果。
+
+### 配对场采样身份与 OA 冻结来源
+
+当前 MATLAB COMSOL、SIMION Lua 配对采样回执采用 `schema_version=2`、`role=paired_accelerator_field_sample_facts`、`field_sampler=comsol|simion`。两读手位于各自 adapter，具名执行操作从已验证来源读回之前保护其确切源码，写入承诺身份和 action `inputs/sample_fact_decoders/`。`compute.paired_static_field` 保留类型、预算准入和单一执行接线。旧无版本回执由已验证冷读和缓存路径读取。新执行拒绝旧形状、重复字段及混合角色。原样本行、求解回执、PA 物理缓存键均保持原义。17 项定向软件方法通过（10.104 s），覆盖新旧准入、PA 复用及来源字节。首次夹具预期仍为六条，修正为八条并校验新增实际文件；全源码集成检查随后两次指出计算入口与技术读手的反向依赖，最终由既有执行层统一保护和接线。原说明、失败与取舍保留。
+
+`.venv/Scripts/python.exe -m unittest -v` 全源码依赖方向、配对动作原方法及实际解码来源闭包共 7 项通过（20.319 s）；脉冲准备与闭包共 12 项通过（17.287 s）。两解码路径的显式 Changed `-PlanOnly -PlanPath` 选择锁定合同、OA adapter 和实际 instrument consumer，后两者按模块选择而未触发完整 owner 分片。首次 shell 参数和随后读取错误输出路径的 PlanOnly 调用失败，纠正后选测 JSON 留在 `paired-sample-decoder-changed-plan.json`。两个发行的安装探针已同步。尚需执行同版双发行、Store 全变体及商业采样。
+
+OA 三份分析来源从各自实际实现冻结到 run `inputs/code` 并写入 manifest 哈希。该变更修复独立 D 盘代码与 C 盘产物发生的 `os.path.relpath` 失败。跨卷四方法通过（2.360 s），两个原模块 14 项通过（8.813 s）。原父来源、分析结果和故障语义保持。
+
+OA source-comparison 的独立冻结分析包补入真实 `components/multi_reflection_tof/__init__.py`。启动时 `assembly.accelerator_interface` 的资源路径实际需要该包入口。原失败/恢复/篡改整方法在与当前源码绑定的 Python 中通过（98.772 s），同时核对冻结入口原字节及 manifest 承诺。此前使用当前尚未绑定源树的独立 Python 运行，托管启动握手失败（42.846 s）；该次 Store `590e582b016c47b892ec43eb54ea0279` 与证据保留。另一个世界标量合同的篡改夹具选用了旧文件名，现从冻结输入精确识别并篡改真实唯一源码；原生产、失败、真实篡改和导出验证方法 68.230 s 通过。这些均为软件检查，商用执行仍在 D6 排程。
+
+RF `CrossSolverLifecycleTests.test_source_pair_discards_manifest_verifier_stdout` 的原夹具在写入当前 `adapters/simion` stub 前建了旧包目录。用当前源码独立复现 0.012 s，改为实际目录后同方法 1.823 s 通过，保留双来源、丢弃 stdout 与 verifier exit 7 的断言。OA `test_oa_installed_paths` 的复制包隔离探针改用当前两计算 owner，既保留旧模块缺席检查，又确认 11 个模块均从指定包导入。同测试发现过期 `reference.load_contract` 后改到 `compute.oa_peak_analysis`，原方法 6.327 s 通过。该复制包检查与真正双发行验收分别记录。
 
 ### 已切换链的四列索引
 
@@ -405,7 +419,7 @@ COMSOL 阶段源投影一次认证闭包并同时选择实际 dispatch 和峰谱
 | DA08 | 联合 OA/反射器模型、MR 科学策略、静态场适用性、数据解码/分析及现行 AST 具名边已有证据。 | 所有剩余混合 owner 的实际依赖及调用审计，尤其 OA aggregate、RF–IP 与静态场 lineage。 |
 | DA09 | 旧 composite 生产、独立 Candidate 编译/输入/分析/传输脚本、其它列明写手与别名已实际删除。 | OA 总控及剩余原生专用生产仍活动，不能以当前软件通过认定整条退役。 |
 | DA10 | 通用重释 writer、公开旧参数、IP 注入和 MR 旧匹配退出，当前作者拒绝旧边；合法分批/历史冷读保留。 | 最终安装负例和同版连续 native 抽查。 |
-| DA11 | `particle_release`、公共追踪动词、MATLAB RF 自有字段及探测器归档角色已有定向证据。 | 剩余活动名称以具体域角色为单位核对，真实第三方 ABI 与封存字节保留。 |
+| DA11 | `particle_release`、公共追踪动词、MATLAB RF 自有字段、配对 `field_sampler`、静电 `field_solver` 及探测器归档角色已有定向证据。 | 剩余活动名称以具体域角色为单位核对，真实第三方 ABI 与封存字节保留。 |
 | DA12 | 公共粒子产品冷读、规范谱及配对观察单份 Parquet、IP 生命周期规范表和诊断消费。 | 完整 native wire、结果源和局部工程观测的格式逐项账；未移除仍参与恢复的真实文件。 |
 | DA13 | 共享峰宽/校准，谱、RF 输运、配对统计、粒子解码与图拆分已有实际调用及对照。 | 剩余具体研究分析 owner、产物选择及缺失观测范围。 |
 | DA14 | 单 Store，真实 worker 保护与回收、缺件局部重建，合法剩余预算和失败保留已有软件证据。 | 最终集成范围验证。 |

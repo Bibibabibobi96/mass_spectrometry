@@ -124,6 +124,12 @@ def publish_c3_j3_candidates(
     staging: Path | None = None
     try:
         staging = Path(tempfile.mkdtemp(prefix=f".{run_dir.name}.pending-", dir=canonical_runs))
+        code_root = staging / "inputs" / "code"
+        code_root.mkdir(parents=True)
+        for name, source in code_sources.items():
+            frozen = code_root / source.name
+            freeze_file(source, frozen)
+            code_sources[name] = frozen
         schema_source = SCHEMA_DIR / "oatof_three_zone_simion_candidate_resolved.schema.json"
         schema_input = staging / "inputs" / "schemas" / schema_source.name
         schema_input.parent.mkdir(parents=True)

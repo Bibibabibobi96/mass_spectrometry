@@ -86,6 +86,15 @@ class Paper1C3J3MappingTests(unittest.TestCase):
                 base_candidate_path=candidate, run_dir=run, workspace_root=workspace)
         config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
         manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
+        for label, source in (("publisher_source", Path(publisher.__file__)),
+                              ("mapping_source", Path(publisher.paper1_c3_j3_mapping.__file__))):
+            with self.subTest(source=label):
+                source_relative = f"inputs/code/{source.name}"
+                self.assertEqual(config["inputs"][label], source_relative)
+                record = manifest["inputs"][label]
+                self.assertEqual(record["path"], source_relative)
+                self.assertEqual((run / source_relative).read_bytes(), source.read_bytes())
+                self.assertEqual(record["sha256"], file_sha256(source))
         schema_relative = f"inputs/schemas/{schema_source.name}"
         self.assertEqual(config["inputs"]["candidate_schema"], schema_relative)
         schema_record = manifest["inputs"]["candidate_schema"]

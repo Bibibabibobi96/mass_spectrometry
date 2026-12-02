@@ -513,7 +513,10 @@ def _freeze_worker_package(session: Any, frozen: dict[str, dict], *, seed: int,
     selected = enumerate_python_sources(provider.parent, package_roots=[
         "msplatform/analysis", "msplatform/contracts", "msplatform/execution", "msplatform/io",
         *component_roots, "msplatform/workflows/oa_tof_design",
-    ], module_paths=["msplatform/components/catalog.py", "msplatform/components/model.py", "msplatform/components/registry.py"],
+    ], module_paths=["msplatform/components/catalog.py", "msplatform/components/model.py", "msplatform/components/registry.py",
+                     # assembly.__init__ imports accelerator_interface, whose
+                     # importlib.resources lookup requires the actual MR package.
+                     "msplatform/components/multi_reflection_tof/__init__.py"],
         provider_root=provider.name, resource_suffixes=(".json", ".ps1", ".lua", ".m", ".gem", ".iob"),
         require_python_source=True)
     code_root = session.artifact_run_dir / "inputs/analysis_code"

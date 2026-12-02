@@ -173,6 +173,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.adapters.simion.collision_hs1",
                 "msplatform.adapters.simion.collision_hs1.adapt_hs1_for_repeat_fly"}:
             return None
+        if source_module == "msplatform.workflows.paired_accelerator_static_field.store_workflow" and target in {
+                "msplatform.adapters.simion.paired_static_sample_facts",
+                "msplatform.adapters.simion.paired_static_sample_facts.read_sample_facts"}:
+            return None
         if source_module == "msplatform.workflows.oa_candidate.candidate_stage_execution" and target in {
                 "msplatform.adapters.solidworks.saved_comsol_model",
                 "msplatform.adapters.solidworks.saved_comsol_model.SavedModelCadExportRequest",
@@ -286,15 +290,8 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.context", "msplatform.execution.context.python_runtime_version"}:
             return None
         if source_module == "msplatform.compute.paired_static_field" and target in {
-                "msplatform.adapters.comsol.paired_static_model_source",
-                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_saved_model",
-                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_failed_prepared_model",
-                "msplatform.adapters.comsol.paired_static_model_source.guard_paired_saved_samples",
-                "msplatform.execution.completion", "msplatform.execution.completion.no_particle_batch_completion_api",
-                "msplatform.execution.owner", "msplatform.execution.owner.run_managed_stage",
-                "msplatform.execution.stage_policy", "msplatform.execution.stage_policy.read_stage_policy",
                 "msplatform.workflows.paired_accelerator_static_field.store_workflow",
-                "msplatform.workflows.paired_accelerator_static_field.store_workflow._action"}:
+                "msplatform.workflows.paired_accelerator_static_field.store_workflow.execute_paired_static_field"}:
             return None
         if source_module in {"msplatform.workflows.oa_tof_design.single_reflection_analysis",
                              "msplatform.workflows.oa_tof_design.truncation_diagnostics"} and (

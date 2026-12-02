@@ -2866,12 +2866,16 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/simion/resources/export_paired_accelerator_field.lua",
-                "reason": "current_paired_static_export_consumer_changed"
+                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts\\.py|adapters/comsol/(?:paired_static_model_source\\.py|matlab/build_and_export_paired_accelerator_field\\.m)|adapters/simion/resources/export_paired_accelerator_field\\.lua|backends/simion/paired_static_store\\.py)$",
+                "reason": "paired_static_sample_facts_changed"
               }
             ],
             "modules": [
-              "tests/contracts/test_paired_static_public_store.py"
+              "tests/contracts/test_paired_sample_facts.py",
+              "tests/contracts/test_paired_saved_model_guard.py",
+              "tests/contracts/test_paired_static_public_store.py",
+              "tests/contracts/test_paired_static_store.py",
+              "tests/contracts/test_installed_scientific_core.py"
             ],
             "dependency_profile": "locked"
           },
@@ -4315,11 +4319,25 @@
               {
                 "exact": "src/msplatform/assembly/models/oa_tof/paired_static_field.py",
                 "reason": "paired_source_preparation_fixture_changed"
+              },
+              {
+                "regex": "^src/msplatform/adapters/comsol/paired_static_(?:sample_facts|model_source)\\.py$",
+                "reason": "paired_saved_sample_consumed_by_pulse_preparation"
               }
             ],
             "modules": [
               "tests/workflows/paired_accelerator/test_paired_accelerator_pulse_preparation.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:adapters/(?:comsol|simion)/paired_static_sample_facts|compute/paired_static_field|backends/simion/paired_static_store)\\.py$",
+                "reason": "paired_static_decoder_closure_changed"
+              }
+            ],
+            "modules": ["tests/execution/test_dependencies.py"],
             "dependency_profile": "locked"
           }
         ]
@@ -5649,8 +5667,8 @@
           "reason": "installed_reflectron_voltage_fit_changed"
         },
         {
-          "exact": "src/msplatform/adapters/simion/resources/export_paired_accelerator_field.lua",
-          "reason": "current_paired_static_export_consumer_changed"
+          "regex": "^src/msplatform/adapters/(?:comsol|simion)/paired_static_sample_facts\\.py$|^src/msplatform/adapters/simion/resources/export_paired_accelerator_field\\.lua$",
+          "reason": "paired_static_sample_facts_changed"
         },
         {
           "exact": "src/msplatform/workflows/paired_accelerator_static_field/preparation.py",
@@ -5870,8 +5888,8 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/adapters/simion/resources/export_paired_accelerator_field.lua",
-                "reason": "current_paired_static_export_consumer_changed"
+                "regex": "^src/msplatform/adapters/(?:comsol|simion)/paired_static_sample_facts\\.py$|^src/msplatform/adapters/simion/resources/export_paired_accelerator_field\\.lua$",
+                "reason": "paired_static_sample_facts_changed"
               }
             ],
             "modules": [

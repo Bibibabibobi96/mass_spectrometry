@@ -10,6 +10,9 @@ from msplatform.compute.paired_static_field import PairedStaticFieldRequest
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation
 
 
+_OPERATION = 'msplatform.workflows.paired_accelerator_static_field.store_workflow.'
+
+
 class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
     def test_successful_frozen_inputs_enter_store_owner_and_tamper_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -22,11 +25,15 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             stage = {'artifact_retention': {}, 'limits': {}}
             def owner(context, **kwargs):
                 self.assertEqual(kwargs['artifact_store'], 'store')
-                self.assertEqual(len(kwargs['commitment_inputs']), 6)
+                self.assertEqual(len(kwargs['commitment_inputs']), 8)
+                decoders = kwargs['action'].keywords['sample_fact_decoders']
+                self.assertEqual(set(decoders), {'comsol', 'simion'})
+                for record in decoders.values():
+                    self.assertIn(record, kwargs['commitment_inputs'])
                 self.assertEqual(kwargs['expected_operation_ids'], ['paired_simion', 'paired_comsol', 'paired_analysis'])
                 return {'status': 'owner_fixture'}
-            with patch('msplatform.compute.paired_static_field.read_stage_policy', return_value=(stage, {'path': str(policy)})), \
-                 patch('msplatform.compute.paired_static_field.run_managed_stage', side_effect=owner):
+            with patch(_OPERATION + 'read_stage_policy', return_value=(stage, {'path': str(policy)})), \
+                 patch(_OPERATION + 'run_managed_stage', side_effect=owner):
                 result = calculate(PairedStaticFieldRequest(path), context=None, artifact_store='store', run_id='paired-fixture', committed_new_bytes=1024)
                 self.assertEqual(result['status'], 'owner_fixture')
                 Path(request['source_records']['frontend_geometry']['path']).write_text('{}', encoding='utf8')
@@ -46,8 +53,8 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             from msplatform.io.manifest_records import file_record
             request['source_records']['parent_manifest'] = file_record(parent, 'required_evidence')
             path.write_text(json.dumps(request), encoding='utf8')
-            with patch('msplatform.compute.paired_static_field.read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
-                 patch('msplatform.compute.paired_static_field.run_managed_stage') as owner:
+            with patch(_OPERATION + 'read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
+                 patch(_OPERATION + 'run_managed_stage') as owner:
                 with self.assertRaisesRegex(ValueError, 'successfully published'):
                     calculate(PairedStaticFieldRequest(path), context=None, artifact_store='store', run_id='paired-failed', committed_new_bytes=1024)
                 owner.assert_not_called()
@@ -81,9 +88,9 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                                 ('saved_model', 'guard_paired_saved_model'),
                                 ('failed_prepared', 'guard_paired_failed_prepared_model')):
                 with self.subTest(mode=mode), \
-                     patch('msplatform.compute.paired_static_field.read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
-                     patch('msplatform.compute.paired_static_field.' + guard, side_effect=ValueError('selected source invalid')) as admitted, \
-                     patch('msplatform.compute.paired_static_field.run_managed_stage') as owner:
+                     patch(_OPERATION + 'read_stage_policy', return_value=({'artifact_retention': {}, 'limits': {}}, {})), \
+                     patch(_OPERATION + guard, side_effect=ValueError('selected source invalid')) as admitted, \
+                     patch(_OPERATION + 'run_managed_stage') as owner:
                     with self.assertRaisesRegex(ValueError, 'selected source invalid'):
                         calculate(PairedStaticFieldRequest(path, mode, root / 'missing-manifest.json'),
                                   context=None, artifact_store='store', run_id='no-fallback', committed_new_bytes=1024)
@@ -100,6 +107,10 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
         from msplatform.workflows.paired_accelerator_static_field import store_workflow as workflow
         from msplatform.compute import paired_static_field
 
+        from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts as comsol_facts
+        from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as simion_facts
+        decoders = {name: file_record(Path(reader.__code__.co_filename), 'required_evidence')
+                    for name, reader in (('comsol', comsol_facts), ('simion', simion_facts))}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             author = root / 'author'; author.mkdir()
@@ -141,7 +152,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
                         writer = csv.DictWriter(stream, fieldnames=fields); writer.writeheader()
                         for row in points: writer.writerow(dict(row, Ex_V_per_m=1, Ey_V_per_m=2, Ez_V_per_m=3))
                     model = output/'paired_accelerator_static.mph'; model.write_text('INERT MODEL', encoding='utf8')
-                    (output/'comsol_field_native_facts.json').write_text(json.dumps(dict(backend='COMSOL',coordinate_unit='mm',
+                    (output/'comsol_field_native_facts.json').write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',
                         field_unit=['V/m']*3,point_count=len(points),plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),sample_path=str(output/'comsol_field_samples.csv'))), encoding='utf8')
                     (output/'comsol_field_solution.json').write_text(json.dumps(dict(role='oatof_paired_accelerator_static_field_solution',
                         schema_version=1,solution_tag='sol1',study_tag='std1',plan_path=str(self.input_dir/'bvp/paired_accelerator_static_field_plan.json'),model_path=str(model),status='solved_saved',solution_present=True,mesh_complete=True,tetrahedra=1)), encoding='utf8')
@@ -164,10 +175,12 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion), \
                  patch.object(workflow,'require_launcher_completion'):
                 result = workflow._action(session,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    source_records=records,source_base=author,limits={})
+                    source_records=records,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual(result['status'],'success')
             self.assertEqual(result['summary']['qualification'],'descriptive_only_no_equivalence_tolerance')
             self.assertEqual(session.assert_comsol,'paired_comsol')
+            for name, record in decoders.items():
+                self.assertEqual((run/'inputs/sample_fact_decoders'/(name+'.py')).read_bytes(), Path(record['path']).read_bytes())
             metrics = json.loads((run/'results/comparison/accelerator_vector_field_metrics.json').read_text(encoding='utf8'))
             self.assertEqual(metrics['sample_points'],2)
             # The saved model is passed in place to the COMSOL launch, not copied.
@@ -192,7 +205,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaises(StopAtNative):
                     workflow._action(other,caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        source_records=records,source_base=author,limits={},saved_model=saved)
+                        source_records=records,source_base=author,limits={},sample_fact_decoders=decoders,saved_model=saved)
             self.assertIn(str(prior_model),(second/'inputs/paired_comsol_task.m').read_text(encoding='utf8'))
             self.assertIn(saved['model'],other.native[1]['immutable_input_records'])
             self.assertFalse((second/'comsol/paired_accelerator_static.mph').exists())
@@ -212,7 +225,7 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             prior_model.unlink()
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 reused=workflow._action(SamplesSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                    source_records=records,source_base=author,limits={},saved_samples=prior_samples)
+                    source_records=records,source_base=author,limits={},sample_fact_decoders=decoders,saved_samples=prior_samples)
             self.assertEqual(reused['summary']['comsol_native_count'],0)
             self.assertEqual(reused['summary']['comsol_source'],'completed_samples')
             fourth=root/'run_failure';fourth.mkdir()
@@ -228,6 +241,6 @@ class PairedStaticWorkflowAdmissionTests(unittest.TestCase):
             with patch.object(workflow,'run_paired_static_simion',side_effect=simion):
                 with self.assertRaisesRegex(RuntimeError,'simulated native failure') as failure:
                     workflow._action(FailureSession(),caller_record=caller,request_record=file_record(request_path,'required_evidence'),
-                        source_records=records,source_base=author,limits={})
+                        source_records=records,source_base=author,limits={},sample_fact_decoders=decoders)
             self.assertEqual({path.name for path in failure.exception.failure_output_paths},
                              {'paired_accelerator_static.mph','comsol_field_solution.json'})

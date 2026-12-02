@@ -35,7 +35,7 @@ def inert(context,*,name,arguments,directory,run_directory,limits,records,marker
             "fields=['point_id','x_mm','y_mm','z_mm','Ex_V_per_m','Ey_V_per_m','Ez_V_per_m']\n"
             "f=open(p['samples_path'],'w',encoding='utf8',newline='');w=csv.DictWriter(f,fieldnames=fields);w.writeheader()\n"
             "for r in rows: w.writerow(dict(r,Ex_V_per_m=1,Ey_V_per_m=2,Ez_V_per_m=3))\n"
-            "f.close();Path(p['facts_path']).write_text('backend=SIMION\\napi=pa:field_vc\\nnative_field_unit=V/gu\\nexport_field_unit=V/m\\nfield_sign=negative_potential_gradient\\npoint_count='+str(len(rows))+'\\n',encoding='utf8')\n")
+            "f.close();Path(p['facts_path']).write_text('schema_version=2\\nrole=paired_accelerator_field_sample_facts\\nfield_sampler=simion\\napi=pa:field_vc\\nnative_field_unit=V/gu\\nexport_field_unit=V/m\\nfield_sign=negative_potential_gradient\\npoint_count='+str(len(rows))+'\\n',encoding='utf8')\n")
     else:
         code="from pathlib import Path;outputs="+repr(outputs)+"\nfor p in outputs: Path(p).write_bytes(b'INERT_NOT_PA')\n"
     code += "print("+repr(marker or 'GEM2PA_INERT_PASS')+")"
@@ -48,7 +48,7 @@ w.main()
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class PairedStaticStoreTests(unittest.TestCase):
     def test_cached_verification_binds_all_consumed_bytes(self):
-        from msplatform.backends.simion.paired_static_store import _valid_cache_evidence
+        from msplatform.backends.simion.paired_static_store import _valid_cache_evidence, _validate_native_facts
         from msplatform.io.file_identity import file_sha256
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
@@ -62,6 +62,9 @@ class PairedStaticStoreTests(unittest.TestCase):
                 samples_sha256=file_sha256(root/'verification_samples.csv'),facts_sha256=file_sha256(root/'verification_facts.txt'),
                 task_sha256=file_sha256(root/'verification_task.lua'),sampler_sha256='A'*64,point_count=1)
             (root/'verification.json').write_text(json.dumps(proof),encoding='utf8')
+            # Historical cache facts remain admissible, but cannot complete a fresh sampler.
+            with self.assertRaises(ValueError):
+                _validate_native_facts(root/'verification_facts.txt', 1)
             self.assertTrue(_valid_cache_evidence(root))
             (root/'verification_samples.csv').write_text('tampered',encoding='utf8')
             self.assertFalse(_valid_cache_evidence(root))

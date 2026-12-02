@@ -534,6 +534,10 @@ def publish_ideal_acceptance_300mm_candidate(
     staging: Path | None = None
     try:
         staging = Path(tempfile.mkdtemp(prefix=f".{run_dir.name}.pending-", dir=canonical_runs))
+        code_input = staging / "inputs" / "code" / code_inputs["candidate_compiler_source"].name
+        code_input.parent.mkdir(parents=True)
+        freeze_file(code_inputs["candidate_compiler_source"], code_input)
+        code_inputs["candidate_compiler_source"] = code_input
         schema_input = staging / "inputs" / "schemas" / OUTPUT_SCHEMA
         schema_input.parent.mkdir(parents=True)
         freeze_file(SCHEMA_DIR / OUTPUT_SCHEMA, schema_input)

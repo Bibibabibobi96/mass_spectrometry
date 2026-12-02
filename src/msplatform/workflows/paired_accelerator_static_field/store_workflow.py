@@ -2,25 +2,92 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from functools import partial
 import json
 from pathlib import Path
 
 from msplatform.analysis.paired_static_samples import validate_samples
+from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts
+from msplatform.adapters.comsol.paired_static_model_source import (
+    guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples,
+)
 from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
 from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
 from msplatform.backends.simion.paired_static_store import run_paired_static_simion
+from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts as read_simion_sample_facts
 from msplatform.adapters.simion.resources import native_resource_path
+from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file
-from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage
+from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage, run_managed_stage
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
-from msplatform.io.manifest_records import file_record
+from msplatform.execution.stage_policy import read_stage_policy
+from msplatform.io.file_identity import guarded_file_identity
+from msplatform.io.manifest_records import file_record, record_path, require_completed_terminal_publication, verify_record
 
 _MATLAB = ('comsolstartup.m','build_and_export_paired_accelerator_field.m','oatof_build_accelerator_geometry.m',
            'build_sectioned_geometry.m','build_accelerator_grids.m','add_comsol_size_feature.m',
            'read_comsol_mesh_size_controls.m')
 _SIMION = {'builder':'build_dirichlet_patch_operating_pa.lua','exporter':'export_detached_standalone_pa.lua',
            'sampler':'export_paired_accelerator_field.lua'}
+
+
+def sample_fact_decoder_sources() -> dict:
+    """Project the exact technical readers into managed source records."""
+    return {name: file_record(Path(reader.__code__.co_filename).resolve(), 'required_evidence')
+            for name, reader in (('comsol', read_sample_facts), ('simion', read_simion_sample_facts))}
+
+
+def execute_paired_static_field(bvp_request_path, source_kind, source_manifest, *, caller_record,
+                                context, artifact_store, run_id, committed_new_bytes) -> dict:
+    """Guard the chosen input and submit one managed sampling and comparison stage."""
+    request_path = bvp_request_path.resolve(strict=True)
+    request_record = file_record(request_path, 'required_evidence')
+    decoders = sample_fact_decoder_sources()
+    stage, policy = read_stage_policy(context, 'paired_accelerator_static_field')
+    with ExitStack() as guards:
+        for record in (*decoders.values(), caller_record, request_record):
+            guards.enter_context(guarded_file_identity(Path(record['path']),
+                expected_bytes=record['bytes'], expected_sha256=record['sha256']))
+        request = json.loads(request_path.read_text(encoding='utf-8-sig'))
+        verify_record('paired static request', request_record)
+        if set(request.get('source_records', {})) != {'parent_manifest', 'frontend_geometry', 'oatof_resolved'}:
+            raise ValueError('paired static request source records differ')
+        sources = {}
+        for name, value in request['source_records'].items():
+            path = record_path(value, base_dir=request_path.parent).resolve(strict=True)
+            record = dict(value, path=str(path), exists=True, retention_role='required_evidence')
+            verify_record('paired static ' + name, record)
+            guards.enter_context(guarded_file_identity(path, expected_bytes=record['bytes'], expected_sha256=record['sha256']))
+            sources[name] = record
+        parent_path = Path(sources['parent_manifest']['path'])
+        require_completed_terminal_publication(parent_path)
+        parent = json.loads(parent_path.read_text(encoding='utf-8-sig'))
+        if parent.get('role') != 'simulation_run_manifest' or parent.get('status') != 'success':
+            raise ValueError('paired static parent must be successfully published')
+        saved_model = None
+        saved_samples = None
+        commitments = [caller_record, request_record, *decoders.values(), *sources.values(), policy]
+        if source_kind in {'saved_model', 'failed_prepared'}:
+            guard = guard_paired_saved_model if source_kind == 'saved_model' else guard_paired_failed_prepared_model
+            saved_model = guards.enter_context(guard(artifact_store, source_manifest))
+            commitments.extend(saved_model[name] for name in ('manifest', 'plan', 'solution', 'model'))
+            commitments.extend(saved_model.get('source_chain', []))
+        elif source_kind == 'saved_samples':
+            saved_samples = guards.enter_context(guard_paired_saved_samples(artifact_store, source_manifest))
+            commitments.extend(saved_samples[name] for name in ('manifest', 'plan', 'samples', 'facts'))
+        native_operations = ['paired_simion'] if saved_samples else ['paired_simion', 'paired_comsol']
+        return run_managed_stage(context, descriptor=dict(project='instrument_assembly', mode='paired_accelerator_static_field',
+                software=['SIMION 2020', 'COMSOL 6.4', 'MATLAB R2025b']), run_id=run_id,
+            payload=dict(qualification='descriptive_only_no_equivalence_tolerance', comsol_source=source_kind),
+            committed_new_bytes=committed_new_bytes, commitment_inputs=commitments, retention=stage['artifact_retention'],
+            expected_operation_ids=[*native_operations, 'paired_analysis'],
+            operation_dependencies={'paired_analysis': native_operations},
+            action=partial(_action, caller_record=caller_record, request_record=request_record, source_records=sources,
+                source_base=request_path.parent, limits=stage['limits'], sample_fact_decoders=decoders,
+                saved_model=saved_model, saved_samples=saved_samples),
+            action_record=file_record(Path(__file__).resolve(), 'required_evidence'), artifact_store=artifact_store,
+            completion_api=no_particle_batch_completion_api, use_short_execution_path=True)
 
 
 def _freeze(session, source, name):
@@ -34,7 +101,11 @@ def _freeze(session, source, name):
     return target, frozen
 
 
-def _action(session, *, caller_record, request_record, source_records, source_base, limits, saved_model=None, saved_samples=None):
+def _action(session, *, caller_record, request_record, source_records, source_base, limits, sample_fact_decoders, saved_model=None, saved_samples=None):
+    if set(sample_fact_decoders) != {'comsol', 'simion'}:
+        raise ValueError('paired sampling requires both exact decoder sources')
+    for name, record in sample_fact_decoders.items():
+        _freeze(session, record, 'sample_fact_decoders/' + name + '.py')
     _freeze(session,caller_record,'paired_calculation.py')
     request_path,_ = _freeze(session,request_record,'request.json')
     for name, record in source_records.items():
@@ -121,9 +192,9 @@ def _action(session, *, caller_record, request_record, source_records, source_ba
         require_launcher_completion(completion,session.run_id)
         if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
             raise ValueError('paired COMSOL bootstrap did not pass')
-        data=json.loads(native_facts.read_text(encoding='utf-8-sig'))
+        data=read_sample_facts(native_facts)
         solved=json.loads(solution.read_text(encoding='utf-8-sig'))
-        if (data.get('backend')!='COMSOL' or data.get('coordinate_unit')!='mm' or data.get('field_unit') != ['V/m']*3
+        if (data.get('coordinate_unit')!='mm' or data.get('field_unit') != ['V/m']*3
                 or data.get('point_count') != plan['sample_points']['count']
                 or Path(data.get('plan_path','')).resolve()!=plan_path.resolve()
                 or Path(data.get('model_path','')).resolve()!=model.resolve()

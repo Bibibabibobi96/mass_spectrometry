@@ -47,7 +47,7 @@ return function(pa_path, plan, output_csv, facts_path)
     end
     output:close()
     local facts=assert(io.open(facts_path,'w'))
-    facts:write('backend=SIMION\napi=pa:field_vc\nnative_field_unit=V/gu\nexport_field_unit=V/m\n')
+    facts:write('schema_version=2\nrole=paired_accelerator_field_sample_facts\nfield_sampler=simion\napi=pa:field_vc\nnative_field_unit=V/gu\nexport_field_unit=V/m\n')
     facts:write('field_sign=negative_potential_gradient\nclaim=field_samples_only_no_equivalence_tolerance\n')
     facts:write(string.format('pa=%s\nnx=%d\nny=%d\nnz=%d\ndx_mm=%.17g\ndy_mm=%.17g\ndz_mm=%.17g\n',
       pa_path,pa.nx,pa.ny,pa.nz,pa.dx_mm,pa.dy_mm,pa.dz_mm))

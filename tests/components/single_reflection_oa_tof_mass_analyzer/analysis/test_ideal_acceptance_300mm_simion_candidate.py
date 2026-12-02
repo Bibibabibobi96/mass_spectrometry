@@ -211,6 +211,14 @@ class IdealAcceptanceCandidateTests(unittest.TestCase):
             )
         manifest = json.loads((run / "run_manifest.json").read_text(encoding="utf-8"))
         config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
+        source = Path(compiler.__file__)
+        source_relative = f"inputs/code/{source.name}"
+        self.assertEqual(config["inputs"]["candidate_compiler_source"], source_relative)
+        source_record = manifest["inputs"]["candidate_compiler_source"]
+        self.assertEqual(source_record["path"], source_relative)
+        self.assertEqual((run / source_relative).read_bytes(), source.read_bytes())
+        self.assertEqual(source_record["sha256"], file_record(source)["sha256"])
+        verify_record("published compiler source", source_record, base_dir=run)
         schema_relative = f"inputs/schemas/{compiler.OUTPUT_SCHEMA}"
         self.assertEqual(config["inputs"]["candidate_output_schema"], schema_relative)
         schema_record = manifest["inputs"]["candidate_output_schema"]

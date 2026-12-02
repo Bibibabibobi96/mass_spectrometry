@@ -64,9 +64,9 @@
     ]
   },
   "scope": {
-    "tracked_files_considered": 2616,
-    "inventory_items": 1468,
-    "python_modules": 808,
+    "tracked_files_considered": 2619,
+    "inventory_items": 1470,
+    "python_modules": 810,
     "powershell_lua_matlab": 332,
     "json_schema_profile_config": 273,
     "production_test_or_support": 2,
@@ -4222,7 +4222,33 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Guard explicit successful paired static model sources without copying MPH.",
       "consumers": [
-        "src/msplatform/compute/paired_static_field.py"
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "COMSOL LiveLink adapter through existing execution",
+      "data_owner": "native source closure and explicit field or model products",
+      "target": "adapters/comsol",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/comsol/paired_static_sample_facts.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Versioned COMSOL paired field-sampling facts, including sealed legacy reads.",
+      "consumers": [
+        "src/msplatform/adapters/comsol/paired_static_model_source.py",
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "COMSOL LiveLink adapter through existing execution",
@@ -4881,6 +4907,32 @@
         "src/msplatform/backends/simion/pa_family_cache.py",
         "src/msplatform/backends/simion/paired_static_store.py",
         "src/msplatform/backends/simion/simion_component_pa_plan.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
+      "path": "src/msplatform/adapters/simion/paired_static_sample_facts.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Versioned SIMION paired native sampling headers; native point rows stay intact.",
+      "consumers": [
+        "src/msplatform/backends/simion/paired_static_store.py",
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py"
       ],
       "scientific_owner": "Component and Assembly scientific inputs",
       "execution_owner": "SIMION technical adapter through existing execution",
@@ -29101,7 +29153,6 @@
         "src/msplatform/backends/simion/pa_family_cache.py",
         "src/msplatform/backends/simion/reflectron_response_binding.py",
         "src/msplatform/compute/cad.py",
-        "src/msplatform/compute/paired_static_field.py",
         "src/msplatform/workflows/field_idealization_sweep.py",
         "src/msplatform/workflows/historical_joint_analysis.py",
         "src/msplatform/workflows/ideal_field_diagnostic.py",
@@ -29114,6 +29165,7 @@
         "src/msplatform/workflows/oa_focus_controller.py",
         "src/msplatform/workflows/oa_recorded_release_diagnostics.py",
         "src/msplatform/workflows/oa_tof_design/source_comparison.py",
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py",
         "src/msplatform/workflows/parameterized_geometry_smoke.py",
         "src/msplatform/workflows/rf_field_checkpoint_smoke.py",
         "src/msplatform/workflows/rf_mass_filter/finite_length.py",
@@ -29772,7 +29824,6 @@
         "src/msplatform/backends/simion/split_scalar_workbench.py",
         "src/msplatform/backends/simion/tracing_execution.py",
         "src/msplatform/compute/cad.py",
-        "src/msplatform/compute/paired_static_field.py",
         "src/msplatform/execution/native_artifact_controls.py",
         "src/msplatform/execution/native_source_guard.py",
         "src/msplatform/execution/solver_review_retirement.py",
@@ -31216,7 +31267,6 @@
         "src/msplatform/backends/simion/reflectron_response_binding.py",
         "src/msplatform/backends/simion/split_scalar_workbench.py",
         "src/msplatform/compute/cad.py",
-        "src/msplatform/compute/paired_static_field.py",
         "src/msplatform/execution/context.py",
         "src/msplatform/workflows/dual_cone_transport.py",
         "src/msplatform/workflows/field_idealization_sweep.py",
@@ -31228,6 +31278,7 @@
         "src/msplatform/workflows/oa_focus_controller.py",
         "src/msplatform/workflows/oa_recorded_release_diagnostics.py",
         "src/msplatform/workflows/oa_tof_design/source_comparison.py",
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py",
         "src/msplatform/workflows/parameterized_geometry_smoke.py",
         "src/msplatform/workflows/rf_field_checkpoint_smoke.py",
         "src/msplatform/workflows/rf_mass_filter/finite_length.py",
@@ -31637,7 +31688,6 @@
         "src/msplatform/compute/oa_acceptance.py",
         "src/msplatform/compute/oa_detector_analysis.py",
         "src/msplatform/compute/oa_peak_analysis.py",
-        "src/msplatform/compute/paired_static_field.py",
         "src/msplatform/compute/reference_trace.py",
         "src/msplatform/contracts/gas_field.py",
         "src/msplatform/contracts/machine_contracts.py",
@@ -31746,6 +31796,7 @@
         "src/msplatform/workflows/oa_tof_design/verify_axial_ideal_closure.py",
         "src/msplatform/workflows/paired_accelerator_pulse/runtime.py",
         "src/msplatform/workflows/paired_accelerator_pulse/store_workflow.py",
+        "src/msplatform/workflows/paired_accelerator_static_field/store_workflow.py",
         "src/msplatform/workflows/parameterized_geometry_smoke.py",
         "src/msplatform/workflows/reflectron_compensation.py",
         "src/msplatform/workflows/resources/dual_stripe_operating_seed_action.ps1",
@@ -32023,6 +32074,7 @@
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Small, fail-closed primitives for machine-contract JSON readers.",
       "consumers": [
+        "src/msplatform/adapters/comsol/paired_static_sample_facts.py",
         "src/msplatform/backends/simion/rf_continuation.py",
         "src/msplatform/backends/simion/rf_field_checkpoint.py",
         "src/msplatform/cli.py",

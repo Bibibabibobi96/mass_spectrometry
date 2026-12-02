@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 import json
 from pathlib import Path
 
+from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.run_paths import project_run_path
@@ -174,13 +175,13 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             plan=source.input(names[0]);samples=source.output('comsol/comsol_field_samples.csv')
             facts=source.output('comsol/comsol_field_native_facts.json');alias=None
             rows=[*source.manifest['inputs'].values(),*source.manifest['outputs']]
-        data=json.loads(Path(facts['path']).read_text(encoding='utf8'))
+        data=read_sample_facts(Path(facts['path']), allow_legacy=True)
         plan_data=json.loads(Path(plan['path']).read_text(encoding='utf8'))
         def persistent(value):
             if not isinstance(value,str) or not value:
                 raise ValueError('paired sample fact path is missing')
             return Path(project_run_path(value,alias,root) if alias else value).resolve()
-        if (data.get('backend')!='COMSOL' or data.get('coordinate_unit')!='mm' or data.get('field_unit')!=['V/m']*3
+        if (data.get('coordinate_unit')!='mm' or data.get('field_unit')!=['V/m']*3
                 or data.get('point_count')!=plan_data.get('sample_points',{}).get('count')
                 or persistent(data.get('plan_path'))!=Path(plan['path'])
                 or persistent(data.get('sample_path'))!=Path(samples['path'])

@@ -61,6 +61,8 @@ assert(result==2)
             self.assertEqual([int(row['point_id']) for row in rows],[8,7])
             self.assertEqual([float(rows[0][key]) for key in ('x_mm','y_mm','z_mm')],[10.5,22.,31.])
             self.assertEqual([float(rows[0][key]) for key in ('Ex_V_per_m','Ey_V_per_m','Ez_V_per_m')],[-4000.,3000.,-16000.])
+            from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts
+            self.assertEqual(read_sample_facts(facts)['field_sampler'], 'simion')
             text=facts.read_text()
             self.assertIn('native_field_unit=V/gu',text)
             self.assertIn('field_sign=negative_potential_gradient',text)
@@ -121,6 +123,9 @@ assert(result==2)
         self.assertIn('sol.attach(\'std1\')',text)
         self.assertIn('%.0f,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g',text)
         self.assertNotIn('writetable(',text)
+        self.assertIn("'schema_version',2,'role','paired_accelerator_field_sample_facts'", text)
+        self.assertIn("'field_sampler','comsol'", text)
+        self.assertNotIn("facts=struct('backend'", text)
 
     def test_local_mesh_uses_actual_boundary_union_and_checks_native_configuration(self):
         text = COMSOL.read_text(encoding='utf-8')
