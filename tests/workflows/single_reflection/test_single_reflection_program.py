@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.execution.resources import resource_path
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.tracing_program import (
     build_successor_program, _upstream_rod_drive, validate_native_flight,
     STANDALONE_DYNAMIC_FIELD_BANK_ROLE, STANDALONE_DYNAMIC_FIELD_RUNTIME_REPRESENTATION,
@@ -535,8 +535,8 @@ assert(not pcall(pulse.new,cfg),'unknown hook input accepted')
 assert(not pcall(hook.cap_timestep_at,0,-1),'negative native step accepted')
 print('INJECTED_PUBLIC_EDGE_CAP=PASS')
 """, encoding='utf-8', newline='\n')
-        result = subprocess.run([str(LUA),str(script),str(ROOT/'src/msplatform/backends/simion/resources/voltage_waveforms.lua'),
-            str(ROOT/'src/msplatform/backends/simion/resources/pulse_timing_hook.lua')], cwd=self.root,
+        result = subprocess.run([str(LUA),str(script),str(ROOT/'src/msplatform/adapters/simion/resources/voltage_waveforms.lua'),
+            str(ROOT/'src/msplatform/adapters/simion/resources/pulse_timing_hook.lua')], cwd=self.root,
             capture_output=True, text=True, timeout=20, check=False)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn('INJECTED_PUBLIC_EDGE_CAP=PASS',result.stdout)

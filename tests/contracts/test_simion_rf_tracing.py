@@ -153,7 +153,7 @@ local function callback(name) current=name;segment[name]();current='load' end
             self.assertFalse(collection['census']['unknown_is_loss'])
     @unittest.skipUnless(LUA.is_file(),'plain Lua interpreter unavailable')
     def test_rf_cold_verifier_uses_rf_guarantees_without_tof_priority_probes(self):
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         with tempfile.TemporaryDirectory()as directory:
             root=Path(directory);iob=root/'instrument.iob';pa=root/'original.pa0'
             iob.write_bytes(b'INERT_IOB');pa.write_bytes(b'INERT_PA')

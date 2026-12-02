@@ -86,14 +86,15 @@ def prepare(run: Path, predecessor: Path, cases: list[str], retention: str, mech
         "src/msplatform/backends/simion/source.py", "src/msplatform/contracts/particle_physics.py",
     }
     source_aliases = {
+        "src/msplatform/backends/simion/resources/simion_transport.lua": "src/msplatform/adapters/simion/resources/simion_transport.lua",
         "projects/rf_multipole_ion_optics/runtime/simion_particle_source.py": "src/msplatform/backends/simion/rf_particle_source.py",
         "projects/rf_multipole_ion_optics/core/interface_geometry.py": "src/msplatform/components/rf_multipole/interface_geometry.py",
-        "projects/rf_multipole_ion_optics/simion/simion_transport.lua": "src/msplatform/backends/simion/resources/simion_transport.lua",
+        "projects/rf_multipole_ion_optics/simion/simion_transport.lua": "src/msplatform/adapters/simion/resources/simion_transport.lua",
     }
     def simion_code(inventory: dict) -> dict[str, str]:
         selected = ((source_aliases.get(row["path"], row["path"]), row["sha256"]) for row in inventory["files"])
         return {path: digest for path, digest in selected
-                if path in source_code or path == "src/msplatform/backends/simion/resources/simion_transport.lua"}
+                if path in source_code or path == "src/msplatform/adapters/simion/resources/simion_transport.lua"}
     old_code, new_code = simion_code(old_inventory), simion_code(new_inventory)
     if input_names is None and (not source_code <= old_code.keys() or not source_code <= new_code.keys() or old_code != new_code):
         raise ValueError("RF predecessor SIMION physics or batch source code differs")

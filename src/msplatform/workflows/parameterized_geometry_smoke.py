@@ -55,7 +55,7 @@ def _declare_tree(session, root: Path) -> list[Path]:
 
 
 def _resource(name: str) -> Path:
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     return native_resource_path(name)
 
 

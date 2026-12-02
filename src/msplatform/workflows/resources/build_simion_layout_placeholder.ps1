@@ -80,7 +80,7 @@ if (-not (Test-Path -LiteralPath $placeholder -PathType Leaf)) {
   legacy_basename_semantics = 'compatibility_role_name_not_quadrupole_physics'
   source_gem_identity = [ordered]@{
     role = 'shared_multipole_layout_placeholder_source'
-    repo_path = 'src/msplatform/backends/simion/resources/multipole_layout_placeholder.gem'
+    repo_path = 'src/msplatform/adapters/simion/resources/multipole_layout_placeholder.gem'
     sha256 = (Get-FileHash -LiteralPath $frozenGem -Algorithm SHA256).Hash
   }
   source_gem_sha256 = (Get-FileHash -LiteralPath $frozenGem -Algorithm SHA256).Hash

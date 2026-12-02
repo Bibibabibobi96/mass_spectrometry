@@ -11,7 +11,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from msplatform.backends.simion.oa_focus_controller_store import run_focus_controller
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

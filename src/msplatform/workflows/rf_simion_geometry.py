@@ -10,7 +10,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.backends.simion.rf_finite_geometry import (
     render_grouped_rod_array_gem,
 )
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1] / "components" / "rf_multipole"

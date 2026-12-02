@@ -124,7 +124,7 @@ class ParameterizedGeometrySmokeStoreTests(unittest.TestCase):
             self.assertTrue((run / "simion/accelerator_builder.log").is_file())
             self.assertTrue((run / "simion/native_ideal_grid_stage_timing_receipt.json").is_file())
             self.assertEqual(before, {path: path.read_bytes() for path in before})
-            self.assertFalse((ROOT / "src/msplatform/backends/simion/resources/run_parameterized_geometry_smoke.ps1").exists())
+            self.assertFalse((ROOT / "src/msplatform/adapters/simion/resources/run_parameterized_geometry_smoke.ps1").exists())
             verifier = (ROOT / "src/msplatform/workflows/resources/oatof_verify.ps1").read_text(encoding="utf-8")
             self.assertIn("msplatform.workflows.parameterized_geometry_smoke", verifier)
             self.assertNotIn("run_parameterized_geometry_smoke.ps1", verifier)

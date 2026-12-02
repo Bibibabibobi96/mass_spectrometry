@@ -174,7 +174,7 @@ if(-not$caught){throw 'Actual selector error was swallowed'}
                 script = r"""
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 function Invoke-ArtifactCapacityGate {return @{satisfied=$true;fixture_admission=$true}}
 function Invoke-ResourceBudgetedProcess {throw 'NATIVE_MUST_NOT_START'}
@@ -300,7 +300,7 @@ exit 0
                     script = r"""
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $PWD 'src/msplatform/workflows/resources/rf_store_worker.ps1')
 $child=$env:RF_TEST_CHILD;$parent=$env:RF_TEST_PARENT
 $config=Get-Content (Join-Path $child 'run_config.json') -Raw|ConvertFrom-Json -AsHashtable
@@ -370,7 +370,7 @@ try{
                     "src/msplatform/components/rf_multipole/interface_geometry.py",
                     "src/msplatform/backends/simion/source.py", "src/msplatform/contracts/particle_physics.py"]
                 inventory.write_text(json.dumps({"files": [
-                    {"path": "src/msplatform/backends/simion/resources/simion_transport.lua", "sha256": "ABC"},
+                    {"path": "src/msplatform/adapters/simion/resources/simion_transport.lua", "sha256": "ABC"},
                     {"path": "src/msplatform/analysis/fixture.py", "sha256": run.name},
                 ] + [{"path": name, "sha256": "same"} for name in source_code]}), encoding="utf-8")
                 inputs["code_inventory"] = str(inventory)

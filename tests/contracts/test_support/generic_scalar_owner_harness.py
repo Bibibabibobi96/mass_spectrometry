@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 
 

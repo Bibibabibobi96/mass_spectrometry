@@ -11,7 +11,7 @@ from tests.contracts import test_ip_mr_model as fixture_models
 from tests.contracts.test_simion_rf_prepared_model import assets_at
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model, render_model_configuration, require_prepared_model
 from msplatform.backends.simion.native_plans import plan_model_preparation
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.io.manifest_records import file_record
 

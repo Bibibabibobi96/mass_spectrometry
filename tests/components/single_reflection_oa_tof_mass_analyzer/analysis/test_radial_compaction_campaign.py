@@ -1217,7 +1217,7 @@ def run(case_root, run_id, context, managed):
             for count in (100, fixed["particle_count"]):
                 path = root / f"N{count}.ion"
                 result = subprocess.run(["pwsh", "-NoProfile", "-File",
-                    str(PROJECT_ROOT.parents[1] / "backends/simion/resources" / "generate_comsol_consistent_particles.ps1"),
+                    str(PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "generate_comsol_consistent_particles.ps1"),
                     "-PythonExe", sys.executable, "-N", str(count), "-Output", str(path),
                     *[value for key, value in options.items() for value in (f"-{key}", str(value))]],
                     cwd=radial.REPO_ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120,
@@ -1375,7 +1375,7 @@ def run(case_root, run_id, context, managed):
             simion.mkdir(parents=True)
             for name in ("reflectron.pa#", "reflectron.pa0", "reflectron.pa1"):
                 (simion / name).write_text("incomplete native fixture", encoding="utf-8")
-            source_id = "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1"
+            source_id = "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1"
             closure = root / "inputs" / "closure.json"
             radial._write_json(closure, {"schema_version": 2,
                 "role": "oa_tof_candidate_execution_source_closure", "code_root": str(root / "frozen"),

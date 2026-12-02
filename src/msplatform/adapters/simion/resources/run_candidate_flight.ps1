@@ -14,7 +14,7 @@ $hostContext = @{workspace=(Split-Path -Parent $RepositoryRoot);python_executabl
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
-. (Join-Path $RepositoryRoot 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $RepositoryRoot 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 $request=Get-Content -LiteralPath $ExecutionRequestPath -Raw|ConvertFrom-Json -Depth 50
 $runtime=Get-Content -LiteralPath $RuntimeReceiptPath -Raw|ConvertFrom-Json -Depth 80
 if($request.schema_version-ne1-or$request.role-ne'oatof_candidate_flight_request'-or

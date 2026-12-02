@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 
-PROGRAM = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/ip_prism_local.lua"
+PROGRAM = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/ip_prism_local.lua"
 LUA = shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
 
 

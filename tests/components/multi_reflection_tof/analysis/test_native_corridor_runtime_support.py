@@ -12,7 +12,7 @@ import unittest
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
 REPO = PROJECT.parents[3]
-SUPPORT = REPO / "src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1"
+SUPPORT = REPO / "src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1"
 
 
 class NativeCorridorRuntimeSupportTest(unittest.TestCase):
@@ -76,8 +76,8 @@ $lease=Enter-HostExecutionLease -Role SIMION -Stage prepare
 $guard=$null
 try{
   $fixture=Join-Path $Repo 'tests/components/multi_reflection_tof/simion/test_workbench_load_fixture.lua'
-  $seed=Join-Path $Repo 'src/msplatform/backends/simion/resources/1_instance_seed.iob'
-  $launcher=Join-Path $Repo 'src/msplatform/backends/simion/resources/run_iob_flight.lua'
+  $seed=Join-Path $Repo 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
+  $launcher=Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_iob_flight.lua'
   & $Simion --nogui --noprompt lua $fixture $Root prepare $seed $launcher
   if($LASTEXITCODE-ne0){throw 'Tiny loader fixture preparation failed'}
   $pa=Join-Path $Root 'collision.pa'
@@ -109,10 +109,10 @@ try{
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(r'C:\Program Files\SIMION-2020\lua.exe')))
         if not lua.is_file():
             self.skipTest('standalone Lua unavailable')
-        builder = (PROJECT.parents[3]/'src/msplatform/backends/simion/resources/build_native_corridor_iob.lua').read_text()
+        builder = (PROJECT.parents[3]/'src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua').read_text()
         copies = builder[builder.index('local function copy(source, target)'):]
         native_path = builder[builder.index('local native_path='):builder.index('local seed =')]
-        waveform = PROJECT.parents[3]/'src/msplatform/backends/simion/resources/voltage_waveforms.lua'
+        waveform = PROJECT.parents[3]/'src/msplatform/adapters/simion/resources/voltage_waveforms.lua'
         with TemporaryDirectory() as directory:
             root = Path(directory)
             original = root/'original'
@@ -141,7 +141,7 @@ try{
                 self.assertEqual((target/'retained.lua').read_bytes(), (original/'program.lua').read_bytes())
 
     def test_support_loads_its_short_pa_copy_dependency(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("short_pa_path_support.ps1", source)
         self.assertNotIn("Invoke-RunCapacityLifecycleAdapter", source)
         self.assertNotIn("Update-ArtifactWorkflowCapacitySession", source)
@@ -228,7 +228,7 @@ try{
             self.assertNotIn("CONTINUATION_PROTECTION=PASS", result.stdout)
 
     def test_accelerator_reuses_provider_owned_checkpoint_without_materialization(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1').read_text(encoding='utf-8-sig')
         function = source.split('function Get-NativeAcceleratorRuntimeFamily {', 1)[1].split(
             'function Assert-NativeCorridorRuntimeSessionDirectory {', 1,
         )[0]
@@ -243,7 +243,7 @@ try{
 param($Repo,$Root,$Python)
 $ErrorActionPreference='Stop'
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1')
 $owner=Join-Path $Root 'runs/owner'
 New-Item -ItemType Directory -Path (Join-Path $owner 'results') -Force|Out-Null
 [IO.File]::WriteAllText((Join-Path $owner 'run_config.json'),'{}')
@@ -346,15 +346,15 @@ try{
     (Get-Item -LiteralPath $path).IsReadOnly=$true
     $guards+=,[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   }
-  & $Simion --nogui --noprompt lua (Join-Path $Repo 'src/msplatform/backends/simion/resources/verify_native_corridor_family.lua') (Join-Path $Root 'fixture.pa0')
+  & $Simion --nogui --noprompt lua (Join-Path $Repo 'src/msplatform/adapters/simion/resources/verify_native_corridor_family.lua') (Join-Path $Root 'fixture.pa0')
   if($LASTEXITCODE-ne0){throw 'Guarded Fast Adjust failed'}
   foreach($name in @('global.pa','accelerator.pa','detector.pa')){
     $path=Join-Path $Root $name
     (Get-Item -LiteralPath $path).IsReadOnly=$true
     $guards+=,[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   }
-  $build=@('--nogui','--noprompt','lua',(Join-Path $Repo 'src/msplatform/backends/simion/resources/build_native_corridor_iob.lua'),'--',
-    (Join-Path $Repo 'src/msplatform/backends/simion/resources/4_instance_seed.iob'),
+  $build=@('--nogui','--noprompt','lua',(Join-Path $Repo 'src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua'),'--',
+    (Join-Path $Repo 'src/msplatform/adapters/simion/resources/4_instance_seed.iob'),
     (Join-Path $Root 'global.pa'),(Join-Path $Root 'fixture.pa0'),(Join-Path $Root 'accelerator.pa'),(Join-Path $Root 'detector.pa'),
     (Join-Path $Root 'fixture.iob'),(Join-Path $Root 'program.lua'),(Join-Path $Root 'source.fly2'),
     (Join-Path $Root 'operating.lua'),(Join-Path $Root 'voltage_map.lua'),(Join-Path $Root 'priority.lua'),
@@ -376,8 +376,8 @@ try{
   try{
   & $python -B $helper prepare --repo $Repo --root $Root
   if($LASTEXITCODE-ne0){throw 'Complete current program fixture preparation failed'}
-  $currentBuild=@('--nogui','--noprompt','lua',(Join-Path $Repo 'src/msplatform/backends/simion/resources/build_native_corridor_iob.lua'),'--',
-    (Join-Path $Repo 'src/msplatform/backends/simion/resources/4_instance_seed.iob'),
+  $currentBuild=@('--nogui','--noprompt','lua',(Join-Path $Repo 'src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua'),'--',
+    (Join-Path $Repo 'src/msplatform/adapters/simion/resources/4_instance_seed.iob'),
     (Join-Path $Root 'global.pa'),(Join-Path $Root 'fixture.pa0'),(Join-Path $accelerator 'fixture.pa0'),(Join-Path $Root 'detector.pa'),
     (Join-Path $Root 'current.iob'),(Join-Path $Root 'program_current.lua'),(Join-Path $Root 'source_current.fly2'),
     (Join-Path $Root 'operating_current.lua'),(Join-Path $Root 'voltage_map_current.lua'),(Join-Path $Root 'priority.lua'),
@@ -391,7 +391,7 @@ try{
       $env:MRTOF_FIXTURE_EVENTS=Join-Path $Root ($phase+'.events.csv')
       $env:MRTOF_FIXTURE_TRAJECTORY=Join-Path $Root ($phase+'.trajectory.csv')
       # Each call is a new native process; cold starts from the same persisted IOB.
-      & $Simion --nogui --noprompt lua (Join-Path $Repo 'src/msplatform/backends/simion/resources/run_iob_flight.lua') (Join-Path $Root 'current.iob') 1>(Join-Path $Root ($phase+'.stdout.log')) 2>(Join-Path $Root ($phase+'.stderr.log'))
+      & $Simion --nogui --noprompt lua (Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_iob_flight.lua') (Join-Path $Root 'current.iob') 1>(Join-Path $Root ($phase+'.stdout.log')) 2>(Join-Path $Root ($phase+'.stderr.log'))
       if($LASTEXITCODE-ne0){throw ('Current complete program '+$phase+' Fly failed')}
     }
   }finally{foreach($name in $names){[Environment]::SetEnvironmentVariable($name,$saved[$name])}}
@@ -431,7 +431,7 @@ try{
             root=Path(temporary)
             (root/'priority.lua').write_text('return {}',encoding='utf-8')
             helper.prepare(PROJECT.parents[3],root)
-            self.assertEqual((root/'program_current.lua').read_bytes(),(PROJECT.parents[3]/'src/msplatform/backends/simion/resources/mrtof_candidate.lua').read_bytes())
+            self.assertEqual((root/'program_current.lua').read_bytes(),(PROJECT.parents[3]/'src/msplatform/adapters/simion/resources/mrtof_candidate.lua').read_bytes())
             records=json.loads((root/'current_source_records.json').read_text(encoding='utf-8'))
             self.assertEqual(len(records),6)
             self.assertIn('scientific_event_reconciliation.lua',records)
@@ -489,7 +489,7 @@ Write-Output 'STREAM_FIXTURE=PASS'
             path.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-NonInteractive', '-File', str(path),
-                 '-Support', str(PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1'),
+                 '-Support', str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1'),
                  '-Root', str(root), '-Bank', json.dumps(bank)],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
             )

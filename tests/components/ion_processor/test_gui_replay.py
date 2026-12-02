@@ -16,7 +16,7 @@ from msplatform.workflows.ion_processor import gui_replay
 
 
 PROJECT = Path(__file__).resolve().parents[3] / "src/msplatform/components/ion_processor"
-RESOURCES = PROJECT.parents[1] / "backends/simion/resources"
+RESOURCES = PROJECT.parents[1] / "adapters/simion/resources"
 
 
 class GuiReplayEntrypointTests(unittest.TestCase):

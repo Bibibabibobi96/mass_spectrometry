@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from msplatform.backends.simion.source import lua_value
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_dual_cone_iob import HARNESS
 
 class CollisionIobTests(unittest.TestCase):

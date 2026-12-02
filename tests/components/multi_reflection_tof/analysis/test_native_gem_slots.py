@@ -135,7 +135,7 @@ class NativeGemSlotTest(unittest.TestCase):
             gem.write_text("pa_define(7,7,5,planar,none,electrostatic,,1,1,1,surface=none)\n"
                            "e(25) { box3D(1,1,2,5,5,2) }\n", encoding="utf-8")
             result = subprocess.run(
-                [str(self.executable), "--nogui", "lua", str(PROJECT.parents[3] / "src/msplatform/backends/simion/resources/build_component_pa.lua"),
+                [str(self.executable), "--nogui", "lua", str(PROJECT.parents[3] / "src/msplatform/adapters/simion/resources/build_component_pa.lua"),
                  str(gem), str(raw), "1", "1", "1", "25", "0"],
                 cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=300, check=False,

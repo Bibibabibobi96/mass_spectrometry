@@ -24,7 +24,7 @@ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'};$pac
 $entryPackageRoot=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 if(-not[string]::Equals($packageRoot,[IO.Path]::GetFullPath($entryPackageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $repoRoot=Split-Path -Parent $packageRoot
-$executionResources=Join-Path $packageRoot 'execution/resources';$simionResources=Join-Path $packageRoot 'backends/simion/resources'
+$executionResources=Join-Path $packageRoot 'execution/resources';$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 . (Join-Path $executionResources 'workspace_paths.ps1');$componentArtifactRoot=Resolve-RunArtifactRoot -ArtifactRoot $artifactRoot -OwnerKind component -OwnerId orthogonal_accelerator -Python $python
 . (Join-Path $executionResources 'require_powershell7.ps1')
 . (Join-Path $executionResources 'run_artifact_support.ps1')

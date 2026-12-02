@@ -14,7 +14,7 @@ from msplatform.backends.simion.field_identity import working_point_member_id
 from msplatform.backends.simion.native_plans import (
     operating_member_identity, plan_legacy_solve_fields, plan_operating_member,
 )
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from tests.workflows.single_reflection.test_single_reflection_geometry import (
     candidate_300mm_fixture, multipole_source, scientific_inputs,
 )

@@ -1977,7 +1977,7 @@ def materialize_trial(*, accelerator_geometry_authority, contract_path: Path, ac
             f"accelerator_voltages_v = {_lua_vector([0.0, *endpoint_voltages, *ring_voltages])} }}, "
         )
     scientific_directory = sidecar_path.parent.resolve()
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     writer_source = native_resource_path("scientific_event_csv.lua")
     writer_path = scientific_directory / "scientific_event_csv.lua"
     reconciliation_source = native_resource_path("scientific_event_reconciliation.lua")

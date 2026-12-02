@@ -383,8 +383,8 @@ def prepare_replay_package(run: Path, contract_path: Path) -> dict:
                              producer_status=read_json(owner/"run_manifest.json")["status"],
                              payload_source=str(field.parent), payload_inventory=inventory))
         pending.append((case, resolved, directory, field, inventory, states))
-    seed = installed_resource("src/msplatform/backends/simion/resources/1_instance_seed.iob")
-    for original, target in ((seed, inputs/"workbench_seed.iob"), (installed_resource("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"), inputs/"iob_seed_placeholder_01.pa0")):
+    seed = installed_resource("src/msplatform/adapters/simion/resources/1_instance_seed.iob")
+    for original, target in ((seed, inputs/"workbench_seed.iob"), (installed_resource("src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"), inputs/"iob_seed_placeholder_01.pa0")):
         shutil.copyfile(original, target)
     cases = []
     for index, (case, resolved, directory, field, inventory, states) in enumerate(pending, 1):
@@ -393,7 +393,7 @@ def prepare_replay_package(run: Path, contract_path: Path) -> dict:
         for name in ("geometry.json", "source_states.json", "local.fly2"):
             shutil.copyfile(directory/name, folder/name)
         for original, target in (("ip_prism_local.lua", "local.lua"), ("run_ip_prism_local_case.lua", "run_case.lua"), ("ip_prism_lens_contact.lua", "lens_contact.lua")):
-            shutil.copyfile(installed_resource("src/msplatform/backends/simion/resources")/original, folder/target)
+            shutil.copyfile(installed_resource("src/msplatform/adapters/simion/resources")/original, folder/target)
         private_field = folder/"field"/field.name
         geometry = read_json(folder/"geometry.json")
         config = dict(resolved["numerics"], pitch_mm=case["pitch_mm"], maximum_step_us=case["maximum_step_us"],

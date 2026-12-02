@@ -179,7 +179,7 @@ try{
             script = Path(temporary)/"check.ps1"
             script.write_text(code, encoding="utf-8", newline="\n")
             result = subprocess.run(["pwsh", "-NoProfile", "-File", str(script),
-                str(CONSUMER_ROOT/"src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1"),
+                str(CONSUMER_ROOT/"src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1"),
                 temporary, sys.executable], cwd=REPO, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 

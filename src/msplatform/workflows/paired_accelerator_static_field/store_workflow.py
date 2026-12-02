@@ -12,7 +12,7 @@ from msplatform.backends.comsol.paired_static_field import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
 from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples
 from msplatform.backends.simion.paired_static_store import run_paired_static_simion
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import current_managed_native_store, recover_managed_native_store_stage, run_managed_stage

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 class StaticOperatingAuditLuaTests(unittest.TestCase):

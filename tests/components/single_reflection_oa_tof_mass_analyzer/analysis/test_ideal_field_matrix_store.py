@@ -119,7 +119,7 @@ class IdealFieldMatrixStoreTests(unittest.TestCase):
             native.assert_not_called()
 
     def test_public_wrapper_contains_no_private_owner_or_direct_native_process(self):
-        source = (ROOT / "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1").read_text()
+        source = (ROOT / "src/msplatform/adapters/simion/resources/run_ideal_field_diagnostic.ps1").read_text()
         for retired in ("New-RunPackage", "Start-Process", "Enter-HostExecutionLease",
                         "Write-TerminalRunRecord", "Enter-RunTerminalConsumptionGuard"):
             self.assertNotIn(retired, source)

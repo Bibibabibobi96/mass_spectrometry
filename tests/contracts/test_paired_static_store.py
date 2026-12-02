@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.backends.simion.paired_static_store import run_paired_static_simion
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

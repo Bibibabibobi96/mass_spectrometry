@@ -24,7 +24,7 @@ from msplatform.execution.run_session import RunSession
 from .model import require_prepared_model
 from .native_io import apply_native_io_mode
 from .native_plans import plan_model_preparation
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 MODEL_RESOURCES = ('build_model_iob.lua', 'iob_core.lua', 'model_drive.lua', 'rf_drive.lua',

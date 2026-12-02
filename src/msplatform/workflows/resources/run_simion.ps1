@@ -50,10 +50,10 @@ $artifactRoot=[string]$package.path_context.artifact_root
 $ResultPath=[string]$storeRequest.result_path
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 $entryScriptHash=Get-RunFileSha256 -Path $PSCommandPath
-. (Join-Path $packageRoot 'backends/simion/resources/simion_layout_template_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/simion_layout_template_support.ps1')
 . (Join-Path $packageRoot 'workflows/resources/simion_run_config.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/simion_execution.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/simion_field_checkpoint_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/frozen_python_package.ps1')
 . (Join-Path $packageRoot 'workflows/resources/rf_publication.ps1')
 $frozenPythonRelativePaths = Get-FrozenPythonPackageRelativePaths -SourceRoot $repoRoot -Python $python `
@@ -226,17 +226,17 @@ $frozenParticleGenerator = Get-FrozenPythonPackageFile `
 $frozenBundleMechanism = Get-FrozenPythonPackageFile `
     -Package $frozenPythonPackage -RelativePath `
     'src/msplatform/components/rf_multipole/paired_particle_source_bundle.py'
-Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/quad_include.gem') `
+Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/quad_include.gem') `
     -Destination (Join-Path $candidateDir 'quad_include.gem') | Out-Null
-Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/quad_monolithic.gem') `
+Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/quad_monolithic.gem') `
     -Destination (Join-Path $candidateDir 'quad_monolithic.gem') | Out-Null
 $programSource = Copy-VerifiedRunInput `
-    -Source (Join-Path $packageRoot 'backends/simion/resources/simion_transport.lua') `
+    -Source (Join-Path $packageRoot 'adapters/simion/resources/simion_transport.lua') `
     -Destination (Join-Path $candidateDir 'multipole_runtime_program.lua')
-$rfDriveKernel=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/rf_drive.lua') `
+$rfDriveKernel=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/rf_drive.lua') `
     -Destination (Join-Path $inputDir 'multipole_rf_drive_kernel.lua')
 $iobBuilder = Copy-VerifiedRunInput `
-    -Source (Join-Path $packageRoot 'backends/simion/resources/build_simion_runtime_iob.lua') `
+    -Source (Join-Path $packageRoot 'adapters/simion/resources/build_simion_runtime_iob.lua') `
     -Destination (Join-Path $candidateDir 'build_simion_runtime_iob.lua')
 $flyPath = Join-Path $candidateDir 'quad_monolithic.fly2'
 $sourceStatesLua = Join-Path $inputDir 'source_states.lua'
@@ -518,12 +518,12 @@ $luaConfig = ConvertTo-RfSimionLuaConfig -CoreConfig $coreConfig `
 # parser treats that BOM as source text.  This generated table is ASCII-only.
 $luaConfig | Set-Content -LiteralPath $runConfigLua -Encoding ASCII
 
-$inspectScript = Join-Path $packageRoot 'backends/simion/resources/inspect_builtin_quad_reference.lua'
+$inspectScript = Join-Path $packageRoot 'adapters/simion/resources/inspect_builtin_quad_reference.lua'
 
 $workerSource=Copy-VerifiedRunInput -Source $PSCommandPath -Destination (Join-Path $package.artifact_run_dir 'inputs/powershell_worker.ps1')
 if((Get-RunFileSha256 -Path $workerSource)-cne$entryScriptHash){throw 'Frozen PowerShell worker differs from launched source.'}
 $runConfig.inputs.powershell_worker=$workerSource
-$runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'backends/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
+$runConfig.inputs.simion_execution_worker=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'adapters/simion/resources/simion_execution.ps1') -Destination (Join-Path $inputDir 'simion_execution_worker.ps1')
 Write-RunJson -Path $runConfigPath -Value $runConfig -Depth 20
 if($null-eq$continuation-or-not$continuation.all_reused){$hostExecutionLease = Enter-HostExecutionLease -Role SIMION -Stage prepare -RunId $RunId}
 else{$hostExecutionLease=Enter-HostExecutionLease -Role GATE -Stage postprocess -RunId $RunId}

@@ -18,7 +18,7 @@ from msplatform.backends.simion.field_closure import downstream_identity
 from msplatform.backends.simion.field_execution import plan_fields_execution
 from msplatform.backends.simion.model import compile_prepared_model, PHYSICS
 from msplatform.backends.simion.native_plans import _plan_downstream_solve_with_assets
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.context import ExecutionContext

@@ -176,7 +176,7 @@ foreach ($required in $expectedRoles.GetEnumerator()) {
   }
 }
 
-$runtimeVerifier = Join-Path $packageRoot 'backends/simion/resources/verify_iob_runtime_contract.ps1'
+$runtimeVerifier = Join-Path $packageRoot 'adapters/simion/resources/verify_iob_runtime_contract.ps1'
 if (-not $SkipRuntime) {
   $runtimeTaskId = (Get-Date -Format 'yyyyMMdd_HHmmss') + '__simion__stable-entry-runtime'
   $runtimeRoot = Join-Path $artifactRoot "scratch\$runtimeTaskId"

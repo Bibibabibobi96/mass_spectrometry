@@ -14,7 +14,7 @@ from msplatform.execution.run_session import RunSession
 from .compiler import CompiledSimionGeometry
 from .native_plans import plan_geometry_build
 from .native_io import apply_native_io_mode
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 GEOMETRY_RESOURCES = (

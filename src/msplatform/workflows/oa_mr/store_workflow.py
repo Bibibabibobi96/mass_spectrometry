@@ -140,11 +140,11 @@ def _native_peak(request: Mapping[str, Any], contract: Mapping[str, Any]) -> int
     names.extend(str(package / relative) for relative in (
         "components/multi_reflection_tof/fixed_mirror_stripe_operating_point.py",
         "workflows/oa_mr/prism_trial.py", "backends/simion/mrtof_batch_flight.py",
-        "backends/simion/resources/mrtof_candidate.lua",
-        "backends/simion/resources/voltage_waveforms.lua",
-        "backends/simion/resources/mirror_cycle_counter.lua",
-        "backends/simion/resources/candidate_voltage_map.lua",
-        "backends/simion/resources/run_iob_flight.lua",
+        "adapters/simion/resources/mrtof_candidate.lua",
+        "adapters/simion/resources/voltage_waveforms.lua",
+        "adapters/simion/resources/mirror_cycle_counter.lua",
+        "adapters/simion/resources/candidate_voltage_map.lua",
+        "adapters/simion/resources/run_iob_flight.lua",
     ))
     for name in ("mirror_voltage_variation_path", "bunch_source_receipt_path"):
         if request.get(name):

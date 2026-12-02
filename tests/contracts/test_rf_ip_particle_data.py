@@ -39,8 +39,8 @@ ion_time_of_flight=1.5;ion_px_mm=1.5;segment.other_actions()
 ion_time_of_flight=2;ion_px_mm=2;segment.terminate()
 print('status,Fly completed. 1 splats')
 '''
-        runtime = Path('src/msplatform/backends/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
-        recorder = Path('src/msplatform/backends/simion/resources/native_terminal_recording.lua').read_text(encoding='utf-8')
+        runtime = Path('src/msplatform/adapters/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
+        recorder = Path('src/msplatform/adapters/simion/resources/native_terminal_recording.lua').read_text(encoding='utf-8')
         program = append_terminal_recorder(prefix+runtime, recorder_source=recorder, native_run='fixture-unit')+suffix
         source = dict(particle_id=7,species_id='ion',parent_particle_id=None,generation=0,particle_weight=1.,
             instrument_time_us=0.,particle_birth_time_us=0.,mass_amu=100.,charge_state=1,

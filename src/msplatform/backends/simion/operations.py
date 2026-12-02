@@ -128,7 +128,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
     from uuid import uuid4
     from msplatform.backends.simion.geometry_execution import execute_geometry
     from msplatform.backends.simion.native_plans import plan_geometry_build
-    from msplatform.backends.simion.resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.backends.simion import native_completion
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage
@@ -208,7 +208,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     from msplatform.backends.simion.compiler import CompiledSimionGeometry
     from msplatform.backends.simion.model import project_resolved_drive, compile_prepared_model
     from msplatform.backends.simion.model_execution import execute_model
-    from msplatform.backends.simion.resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.backends.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.clock_authority import validate_clock_authority

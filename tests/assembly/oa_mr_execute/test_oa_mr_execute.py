@@ -148,7 +148,7 @@ foreach($cpu in @(8,80)){{
 $ErrorActionPreference='Stop';$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
-$runtime=Join-Path $Repo 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1'
+$runtime=Join-Path $Repo 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($runtime,[ref]$null,[ref]$errors)
 foreach($name in @('Get-MrtofContinuationProtectionProjection','Protect-MrtofContinuationEvidence')){
  $node=$ast.Find({param($a)$a-is[Management.Automation.Language.FunctionDefinitionAst]-and$a.Name-eq$name},$true)
@@ -1712,7 +1712,7 @@ $rows|ConvertTo-Json -Compress
     def test_runtime_provider_forwards_existing_owned_native_callback(self):
         script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1')
 $records=[Collections.Generic.List[object]]::new();$callback={throw 'must remain a callback'}
 function New-NativeFastAdjustRuntimeFamily {
  param($GenerationDirectory,$ExpectedResponseIds,$NativeOperationObservations,$InvokeNativeOperation)

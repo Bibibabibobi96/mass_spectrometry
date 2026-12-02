@@ -21,7 +21,7 @@ def prepare_simion_inputs(request: SimionInputsRequest, *, program_template: str
     """Emit the same three native text inputs; do not build PA/IOB or fly particles."""
     if type(request.particle_source_seed) is not int:
         raise ValueError("SIMION input preparation requires an explicit particle source seed")
-    template = (files("msplatform.backends.simion") / "resources/oatof_ideal_grounded.lua").read_text(
+    template = (files("msplatform.adapters.simion") / "resources/oatof_ideal_grounded.lua").read_text(
         encoding="utf-8") if program_template is None else program_template
     contents = render_static_input_package(request.resolved_contract,
         particle_source_seed=request.particle_source_seed, program_template=template)

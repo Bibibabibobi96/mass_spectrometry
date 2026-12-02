@@ -90,7 +90,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         self.assertIn('domain_01',spec);self.assertIn('domain_02',spec)
         from pathlib import Path
         from msplatform.backends.simion.native_plans import plan_model_preparation
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         root=Path.cwd()/'multi-model-plan'; seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         def record(name):return dict(path=str(root/name),bytes=1,sha256='a'*64)
         assets={name:dict(raw_record=record(name+'.pa#'),surface_records=[],witness_record=record(name+'.csv'),state_record=record(name+'.json')) for name in geo['domain_order']}
@@ -102,7 +102,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from pathlib import Path
         from msplatform.backends.simion.generic_geometry import seal_multi_domain_geometry_for_publication, validate_published_multi_domain_geometry, multi_domain_source_paths
         from msplatform.backends.simion.native_plans import plan_geometry_build
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         sealed=seal_multi_domain_geometry_for_publication(compiled); validate_published_multi_domain_geometry(sealed)
         paths=multi_domain_source_paths(sealed)
         self.assertIn('msplatform.components.cad_geometry',paths)
@@ -180,7 +180,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from pathlib import Path
         from msplatform.backends.simion.generic_geometry import seal_multi_domain_geometry_for_publication, validate_published_multi_domain_geometry
         from msplatform.backends.simion.native_plans import plan_geometry_build
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS, structural_seed_path
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS, structural_seed_path
         sealed=seal_multi_domain_geometry_for_publication(compiled);validate_published_multi_domain_geometry(sealed)
         root=Path.cwd()/'split-plan';seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[2][0],sha256=STRUCTURAL_SEEDS[2][1])
         plan=plan_geometry_build(sealed,run_directory=root,seed_record=seed,native_path_resource=root/'native.lua')
@@ -225,7 +225,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from tests.contracts.test_simion_rf_tracing import plan_case
         from msplatform.backends.simion.model import compile_prepared_model, RF_PHYSICS
         from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         source=product();compiled=compile_geometry(source,numerics=declaration(source));geo=compiled.frontend_geometry
         drive=dict(groups={name:{group:dict(kind='static',voltage_v=0.) for group in geo['domains'][name]['electrode_groups']} for name in geo['domain_order']},clock=dict(clock_epoch_id='test',authority_sha256='0'*64,phase_reference_instrument_time_us=0))
         model=compile_prepared_model(compiled,source.components_resolved,drive=drive,physics=RF_PHYSICS)
@@ -250,7 +250,7 @@ class NeutralMultiDomainCompilerTests(unittest.TestCase):
         from msplatform.backends.simion.generic_geometry import multi_domain_source_paths
         from msplatform.backends.simion.native_plans import plan_geometry_build
         from msplatform.backends.simion.operations import build_geometry
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
         from msplatform.storage import ArtifactStore

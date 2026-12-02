@@ -9,7 +9,7 @@ from .artifacts import NativeStagePlan, CompiledPreparedModel
 from .model import model_geometry, resolve_ip_schedule_authorities
 from .model_execution import _clock_reference
 from .native_plans import plan_geometry_build
-from .resources import structural_seed_path,native_resource_path
+from msplatform.adapters.simion.resources import structural_seed_path,native_resource_path
 from .source import lua_value,render_restart_fly2
 from .rf_field_execution import require_rf_reuse
 from msplatform.io.manifest_records import file_record

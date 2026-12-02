@@ -25,7 +25,7 @@ from msplatform.io.manifest_records import require_completed_terminal_publicatio
 from msplatform.particle_release._history import read_legacy_event_release_states
 from msplatform.particle_release.release import generate_release_states
 
-SCHEMA = Path(str(files("msplatform.backends.simion").joinpath("resources/ip_injected_source.schema.json")))
+SCHEMA = Path(str(files("msplatform.adapters.simion").joinpath("resources/ip_injected_source.schema.json")))
 FATE_COLUMNS = ["particle_id", "particle_birth_time_us", "mass_amu", "charge_state",
                 "terminal_instrument_time_us", "terminal_reason", "particle_weight"]
 

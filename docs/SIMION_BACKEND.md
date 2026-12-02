@@ -19,7 +19,7 @@ Repository 与相关 Changed 选择保留相同六项，普通软件组不重复
 `oatof_fixture_diagnostics/dirichlet-*`，供同轮失败工件保全。原生产 builder 不增加诊断分支。
 超时仍只处理本次直接子进程，清理和保存次错不能覆盖主异常；退出未知时保留现场和 owner 等待。
 此修复不更改 Refine 公式、默认精度或把历史偶发超时宣称为已证明根因。
-2026-11-30：测试的 GEM2PA 入口改绑现存安装资源 `msplatform/backends/simion/resources/run_gem2pa.ps1`，
+2026-11-30：测试的 GEM2PA 入口改绑现存安装资源 `msplatform/adapters/simion/resources/run_gem2pa.ps1`，
 PowerShell／SIMION 子进程文本统一显式 UTF-8 解码并保留替换诊断；donor 电压、mirror edges、显式停止和
 无效输入断言均未删除。本次仅做源码／路径迁移检查，没有启动商业 SIMION，六项原生行为不据此宣称复验通过。
 本机经上述公共重型许可执行原六项后，两项成功、四项在原120秒截止超时：
@@ -186,7 +186,7 @@ and sealed both 32-member domains with every provider/core origin in its target
 site directory. These scoped checks do not establish field solve, Fly, full
 wheel/sdist acceptance or overlapping-domain qualification.
 
-所有新建SIMION Workbench必须从[`resources/iob_instance_seeds/`](../src/msplatform/backends/simion/resources/iob_instance_seeds/README.md)
+所有新建SIMION Workbench必须从[`resources/iob_instance_seeds/`](../src/msplatform/adapters/simion/resources/iob_instance_seeds/README.md)
 中与实际PA实例数一致的干净GUI种子派生。该公共目录提供1--10槽连续容器和唯一占位PA；派生器必须替换每一个槽，
 不得创建空槽或保留占位实例。种子只用于生成运行目录或正式交付目录中的派生IOB，绝不原地修改。
 
@@ -201,7 +201,7 @@ IP沿现有冻结机制携带此公共模块；冷却前端消费者已撤销。
 
 ## 电压边沿
 
-[`voltage_waveforms.lua`](../src/msplatform/backends/simion/resources/voltage_waveforms.lua)提供三项纯数学操作，时间输入均为微秒：
+[`voltage_waveforms.lua`](../src/msplatform/adapters/simion/resources/voltage_waveforms.lua)提供三项纯数学操作，时间输入均为微秒：
 
 - `cap_before_edge(time_us, current_dt_us, edge_us)`仅在边沿严格位于未来时缩短步长；到达或越过边沿后保持传入步长。
 - `rectangular_gate(time_us, on_us, off_us)`返回`active, next_edge_us`，理想脉冲在`[on_us, off_us)`为ON；
@@ -220,7 +220,7 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 ## RF驱动
 
-[`rf_drive.lua`](../src/msplatform/backends/simion/resources/rf_drive.lua)是共享的纯RF/DC数学kernel，不拥有Workbench、segment callback、PA实例或时钟。
+[`rf_drive.lua`](../src/msplatform/adapters/simion/resources/rf_drive.lua)是共享的纯RF/DC数学kernel，不拥有Workbench、segment callback、PA实例或时钟。
 调用方显式传入唯一instrument time，kernel验证并计算sine/cosine、相位、RF幅值与scale、两组DC、
 逐电极common-mode与scale，并从每周期步数给出timestep cap。`new_differential`用于已包含静态场的载体，
 `new`用于完整逐电极驱动；几何、电极含义、源时钟和数值选择仍归消费者。
@@ -296,14 +296,14 @@ PA transaction advance/accounting、capacity lease请求和无transport CLI已�
 [`standalone_pa_composition.py`](../src/msplatform/backends/simion/standalone_pa_composition.py)提供；
 它只接受调用方已保护的独立PA，不读取原生family、不执行Refine或Fly，source与发布仍归工作流owner。
 
-[`export_fast_adjusted_standalone_pa.lua`](../src/msplatform/backends/simion/resources/export_fast_adjusted_standalone_pa.lua)只在可写、一次性的 build staging
+[`export_fast_adjusted_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/export_fast_adjusted_standalone_pa.lua)只在可写、一次性的 build staging
 中使用。输入必须是原生 family controller `.pa0`、全量 `ID=V` 工作点表和一个尚不存在的 `.pa` 输出路径。
 工具用 controller 的 `electrode_numbers` 拒绝漏项和未知 ID，调用原生 `pa:fast_adjust`，再把内存中的完整工作点
 复制到全新 PA 对象。它不把 controller 另存为 `.pa0`，不 Refine，并把输出固定为 `refined=true`、
 `refinable=false`。任何 `.pa-surf` 伴随文件、已有输出或覆盖输入都会在打开 family 前失败关闭。发布后的不可变
 cache family 及其副本不得作为该工具输入。
 
-[`compose_standalone_pa.lua`](../src/msplatform/backends/simion/resources/compose_standalone_pa.lua)实现
+[`compose_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/compose_standalone_pa.lua)实现
 `OUTPUT = BASE + sum(COEFFICIENT * RESPONSE)`。输入只接受 `surface=none` 的 standalone `.pa`；每项响应采用
 `PATH.pa,COEFFICIENT`，路径可含逗号，因为最后一个逗号才是分隔符。工具先用官方 `pa:copy` 复制 base，随后验证
 每个响应的尺寸、网格、对称性和 potential type。SIMION 2020 没有已记录的“另一 PA 数组整体相加”API，因此
@@ -336,7 +336,7 @@ surface 拒绝与不可变缓存边界均是本仓库实现，不应表述为 SI
 
 ### 调用与回归
 
-[short_pa_path_support.ps1](../src/msplatform/backends/simion/resources/short_pa_path_support.ps1) 提供：
+[short_pa_path_support.ps1](../src/msplatform/adapters/simion/resources/short_pa_path_support.ps1) 提供：
 
 | API | 输入与职责 |
 |---|---|
@@ -363,7 +363,7 @@ selector的`verify_payload=False`仅供随后有guard的物化选择；小respon
 短副本恢复为可写，但“改名”不能证明来源于 family 的响应已经失去 `.paN` 语义。已发布 cache 中的
 family 成员即使完整物化到私有目录也不得再次交给供应商进程；`r66` 证明复制后的成员仍可能导致原 cache
 兄弟文件延迟变化。原生 family 只在一次性 build staging 中构建，并由
-[`export_standalone_pa.lua`](../src/msplatform/backends/simion/resources/export_standalone_pa.lua)复制到全新 PA 对象、保存为受同一 manifest 覆盖的
+[`export_standalone_pa.lua`](../src/msplatform/adapters/simion/resources/export_standalone_pa.lua)复制到全新 PA 对象、保存为受同一 manifest 覆盖的
 standalone 响应。运行时只为这些真正 standalone 的响应建立短副本，在 SIMION 退出后核对源并清理。
 无活动调用者的旧 hard-link 命名转发接口已删除；已冻结运行继续使用自己的源码快照。
 
@@ -441,7 +441,7 @@ payload 权威；不得再复制完整 family 或重复扫描来“确认”同�
 精确名称/大小和只读状态，不重读整个大型 family；发现异常时才走完整审计或恢复。已发布源绝不以 ReadWrite
 打开、flush 或原位“修复”。
 
-Windows上的独立大PA投影由[`short_pa_path_support.ps1`](../src/msplatform/backends/simion/resources/short_pa_path_support.ps1)在`8 MiB`及以上使用
+Windows上的独立大PA投影由[`short_pa_path_support.ps1`](../src/msplatform/adapters/simion/resources/short_pa_path_support.ps1)在`8 MiB`及以上使用
 `robocopy /J`非缓冲复制，再核对目标SHA-256；较小文件仍使用受写穿透保护的流式复制。本机已复现普通
 缓存式复制在同长度约3 GB PA中产生单字节差异，而同一来源经`/J`得到冻结SHA，因此不得把重复普通复制
 或增加哈希次数当作恢复办法。临时staging只在目标目录内创建，成功后同卷重命名，异常路径删除该具名前缀目录。
@@ -544,7 +544,7 @@ RF finite每个case按实际缺批重新检查覆盖，仍在运行的观测work
 分类或项目结果布局变成第二套通用合同。
 
 PA family 的可恢复发布／复用由[`pa_family_cache.py`](../src/msplatform/backends/simion/pa_family_cache.py)的事务和 generation API 承担；
-运行期 Fast Adjust 私有 family 由[`native_fast_adjust_runtime_support.ps1`](../src/msplatform/backends/simion/resources/native_fast_adjust_runtime_support.ps1)
+运行期 Fast Adjust 私有 family 由[`native_fast_adjust_runtime_support.ps1`](../src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1)
 从已发布 generation 重建。两者均不保存或恢复供应商进程的内存状态。当前公共层尚未提供把任意
 项目 runner 自动接入 continuation 的 CLI：各项目保留上述窄 adapter，避免公共层猜测日志语法或完成语义。
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.native_corridor_geometry import (
     build_native_corridor_gem,
 )

@@ -63,7 +63,7 @@ def tracing_applicability(plan):
     Clock record locations are transportation; their full remaining identities
     are retained. Every other selected source/policy field is included exactly.
     """
-    from .resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     from . import tracing_program
     from msplatform.execution.resources import resource_path
     names = ('build_tracing_iob.lua','iob_core.lua','oatof_analyzer_component.lua',

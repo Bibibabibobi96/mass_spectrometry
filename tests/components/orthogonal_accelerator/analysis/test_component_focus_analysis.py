@@ -282,10 +282,10 @@ class ComponentFocusAnalysisTests(unittest.TestCase):
             return "'" + str(path).replace("'", "''") + "'"
         script = """$ErrorActionPreference='Stop'
 $repoRoot=REPO
-$simionResources=Join-Path $repoRoot 'src/msplatform/backends/simion/resources'
+$simionResources=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
 $solver=DESTINATION
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$source=Join-Path $repoRoot 'src/msplatform/backends/simion/resources/component_focus_flight_action.ps1'
+$source=Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
 $tokens=$null;$errors=$null
 $tree=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'Runner parse failed'}
@@ -297,7 +297,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
                                    cwd=self.root, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertEqual((self.root / 'component_focus.scientific_event_csv.lua').read_bytes(),
-                         (repo / 'src/msplatform/backends/simion/resources/scientific_event_csv.lua').read_bytes())
+                         (repo / 'src/msplatform/adapters/simion/resources/scientific_event_csv.lua').read_bytes())
 
     def test_public_stream_reader_retains_header_contract_and_rejects_bad_rows(self) -> None:
         from msplatform.io.scientific_csv import iter_csv_rows
@@ -336,7 +336,7 @@ Invoke-Expression $copies[0].Extent.Text | Out-Null
         harness = self.root / "summary_and_analysis.ps1"
         harness.write_text(r"""param($Repo,$Root,$Python,$Events,$Receipt,$Campaign)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-$source=Join-Path $Repo 'src/msplatform/backends/simion/resources/component_focus_flight_action.ps1'
+$source=Join-Path $Repo 'src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$null,[ref]$null)
 $tables=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.HashtableAst]-and
  @($n.KeyValuePairs|Where-Object{$_.Item1-is[Management.Automation.Language.StringConstantExpressionAst]-and$_.Item1.Value-eq'pa_build_run_manifest_sha256'}).Count},$true))
@@ -392,7 +392,7 @@ finally {$guard.Dispose()}
         self.assertEqual(json.loads((self.root / "analysis.json").read_text())["focus_particle_count"], 3)
 
     def test_iob_builder_has_single_value_argument_helper_and_lua_regression(self) -> None:
-        builder = (REPO / "src/msplatform/backends/simion/resources" / "build_component_focus_iob.lua").read_text(encoding="utf-8")
+        builder = (REPO / "src/msplatform/adapters/simion/resources" / "build_component_focus_iob.lua").read_text(encoding="utf-8")
         regression = REPO / "tests/components/orthogonal_accelerator/simion" / "test_component_focus_iob_arguments.lua"
         self.assertIn("local function a(i,label)local v=assert(arg[i+o],label);return v end", builder)
         self.assertTrue(regression.is_file())

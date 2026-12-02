@@ -27,7 +27,7 @@ from msplatform.execution.simion_dispatch import plan_simion_dispatch
 
 ROOT=Path(__file__).resolve().parents[3]
 LUA=Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
-ADAPTER=ROOT/"src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua"
+ADAPTER=ROOT/"src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua"
 
 
 def fixture(root: Path) -> tuple[Path, Path, Path]:
@@ -61,7 +61,7 @@ def fixture(root: Path) -> tuple[Path, Path, Path]:
         observation_times_us=[10.,11.,12.,13.],numerics=dict(maximum_step_us=.1,simion_trajectory_quality=19,relative_tolerance=1e-5,absolute_tolerance=1e-6),
         original_mother_particle_ids=[7,41],original_birth_times_us={"7":.007,"41":.041},clock_epoch_id="fixture_epoch",instrument_epoch_us=0.,
         input_records=dict(pre_pulse_collection=record(collection),simion_field_publication=record(publication))))
-    return plan,root/"published/paired_static_on.pa",ROOT/"src/msplatform/backends/simion/resources/1_instance_seed.iob"
+    return plan,root/"published/paired_static_on.pa",ROOT/"src/msplatform/adapters/simion/resources/1_instance_seed.iob"
 
 
 class PairedPulseRuntimeTests(unittest.TestCase):
@@ -187,7 +187,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
     @unittest.skipUnless(LUA.is_file(),"standalone Lua unavailable")
     def test_real_lua_adapter_callbacks_keep_edges_clock_identity_and_raw_terminals(self):
         result=subprocess.run([str(LUA),str(ROOT/"tests/components/single_reflection_oa_tof_mass_analyzer/simion/test_paired_accelerator_pulse.lua"),
-            str(ADAPTER),str(ROOT/"src/msplatform/backends/simion/resources/voltage_waveforms.lua"),str(ROOT/"src/msplatform/backends/simion/resources/pulse_timing_hook.lua")],
+            str(ADAPTER),str(ROOT/"src/msplatform/adapters/simion/resources/voltage_waveforms.lua"),str(ROOT/"src/msplatform/adapters/simion/resources/pulse_timing_hook.lua")],
             cwd=ROOT,capture_output=True,text=True,check=False,timeout=20)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertIn("PAIRED_ACCELERATOR_PULSE_CALLBACK_FIXTURE=PASS",result.stdout)

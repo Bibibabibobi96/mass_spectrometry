@@ -20,7 +20,7 @@ from msplatform.workflows.oa_tof_design.resolve_geometry import PROJECT_ROOT, re
 from msplatform.backends.simion.oatof_inputs import lua_value, render_resolved_lua
 from msplatform.backends.simion.tof_geometry import resolve_physical_geometry
 
-from msplatform.backends.simion.resources import gem_template_path, gem_template_text, native_resource_path
+from msplatform.adapters.simion.resources import gem_template_path, gem_template_text, native_resource_path
 
 LUA = Path(shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')
 

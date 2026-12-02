@@ -19,7 +19,7 @@ from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, pea
 from msplatform.analysis.mr_event_analysis import SOURCE_COUNT_KEYS, _mirrored_branch_turn_diagnostics, analyze_log, load_particle_source, summarize_events
 from msplatform.backends.simion.mr_observations import read_scientific_events
 from msplatform.analysis.mr_observations import collision_diagnostics, parse_events
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
@@ -331,9 +331,9 @@ class SimionEventAnalysisTest(unittest.TestCase):
             events = root / "events.csv"
             script = root / "events.lua"
             declaration = "{csv_writer_path=" + json.dumps(
-                (REPOSITORY_ROOT / "src/msplatform/backends/simion/resources/scientific_event_csv.lua").as_posix()
+                (REPOSITORY_ROOT / "src/msplatform/adapters/simion/resources/scientific_event_csv.lua").as_posix()
             ) + ",reconciliation_path=" + json.dumps(
-                (REPOSITORY_ROOT / "src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua").as_posix()
+                (REPOSITORY_ROOT / "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua").as_posix()
             ) + ",events_path=" + json.dumps(events.as_posix()) + "}"
             setup = "local operating_point={scientific_event_output=" + declaration + "}\n"
             setup += r"""

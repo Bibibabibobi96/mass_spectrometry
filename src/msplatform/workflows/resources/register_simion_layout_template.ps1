@@ -86,7 +86,7 @@ $inspector = Join-Path $codeDir 'inspect_simion_layout_template.lua'
 Copy-Item -LiteralPath $sourceIob -Destination $templateIob
 Copy-Item -LiteralPath $sourceCon -Destination $templateCon
 Copy-Item -LiteralPath $sourcePa -Destination $templatePa
-Copy-Item -LiteralPath (Join-Path $packageRoot 'backends/simion/resources/inspect_simion_layout_template.lua') -Destination $inspector
+Copy-Item -LiteralPath (Join-Path $packageRoot 'adapters/simion/resources/inspect_simion_layout_template.lua') -Destination $inspector
 
 $runConfigPath = Join-Path $runRoot 'run_config.json'
 $summaryPath = Join-Path $runRoot 'summary.json'

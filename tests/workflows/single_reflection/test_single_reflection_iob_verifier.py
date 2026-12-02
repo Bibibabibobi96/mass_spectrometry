@@ -16,7 +16,7 @@ from tests.workflows.single_reflection.test_support.legacy_transport import load
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
-BUILDER = ROOT / "src/msplatform/backends/simion/resources/build_iob.lua"
+BUILDER = ROOT / "src/msplatform/adapters/simion/resources/build_iob.lua"
 
 
 class NativePriorityOccupancyProbeTests(unittest.TestCase):

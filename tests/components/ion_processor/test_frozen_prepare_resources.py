@@ -80,7 +80,7 @@ class FrozenPrepareResourceTests(unittest.TestCase):
         project = author / PROJECT_RELATIVE
         resources = [
             *[
-                (Path("src/msplatform/backends/simion/resources") / ("ip_" + name))
+                (Path("src/msplatform/adapters/simion/resources") / ("ip_" + name))
                 for name in (
                     "runtime.lua",
                     "build_workbench.lua",
@@ -88,14 +88,14 @@ class FrozenPrepareResourceTests(unittest.TestCase):
                     "extraction_force_audit.lua",
                 )
             ],
-            Path("src/msplatform/backends/simion/resources/rf_drive.lua"),
-            Path("src/msplatform/backends/simion/resources/voltage_waveforms.lua"),
-            Path("src/msplatform/backends/simion/resources/native_drive.lua"),
-            Path("src/msplatform/backends/simion/resources/scientific_event_csv.lua"),
-            Path("src/msplatform/backends/simion/resources/collision_hs1_gas.lua"),
+            Path("src/msplatform/adapters/simion/resources/rf_drive.lua"),
+            Path("src/msplatform/adapters/simion/resources/voltage_waveforms.lua"),
+            Path("src/msplatform/adapters/simion/resources/native_drive.lua"),
+            Path("src/msplatform/adapters/simion/resources/scientific_event_csv.lua"),
+            Path("src/msplatform/adapters/simion/resources/collision_hs1_gas.lua"),
             Path("src/msplatform/execution/resources/native_run_path.lua"),
-            Path("src/msplatform/backends/simion/resources/1_instance_seed.iob"),
-            Path("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"),
+            Path("src/msplatform/adapters/simion/resources/1_instance_seed.iob"),
+            Path("src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"),
             Path("src/msplatform/execution/resources/artifact_retention.json"),
             Path("src/msplatform/contracts/particle_count_policy.json"),
             Path("src/msplatform/execution/resources/host_resource_policy.json"),
@@ -209,8 +209,8 @@ class FrozenPrepareResourceTests(unittest.TestCase):
                 manifest = json.loads((run / "run_config.json").read_text())
                 for relative in (
                     "src/msplatform/execution/resources/native_run_path.lua",
-                    "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
-                    "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
+                    "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
+                    "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
                     "src/msplatform/components/ion_processor/config/source.json",
                     "src/msplatform/components/ion_processor/config/gas_environment.json",
                 ):
@@ -220,10 +220,10 @@ class FrozenPrepareResourceTests(unittest.TestCase):
 
     def test_missing_dynamic_resource_fails_before_materialization(self):
         for relative in (
-            Path("src/msplatform/backends/simion/resources/ip_runtime.lua"),
-            Path("src/msplatform/backends/simion/resources/collision_hs1_gas.lua"),
+            Path("src/msplatform/adapters/simion/resources/ip_runtime.lua"),
+            Path("src/msplatform/adapters/simion/resources/collision_hs1_gas.lua"),
             Path("src/msplatform/execution/resources/native_run_path.lua"),
-            Path("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"),
+            Path("src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"),
         ):
             with (
                 self.subTest(resource=str(relative)),

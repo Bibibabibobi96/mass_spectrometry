@@ -14,7 +14,7 @@ from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.backends.simion.native_plans import (
     plan_geometry_build, plan_solve_fields, operating_member_identity, plan_operating_member, plan_downstream_solve,
 )
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value, render_restart_fly2
 from msplatform.backends.simion.tof_geometry import resolve_split_physical_geometry
 from msplatform.execution.resources import resource_path
@@ -34,7 +34,7 @@ class NativePlanTests(unittest.TestCase):
         import hashlib
         import re
         from unittest.mock import patch
-        from msplatform.backends.simion import resources
+        from msplatform.adapters.simion import resources
 
         actual = {count: structural_seed_path(count).read_bytes() for count in range(1, 11)}
         for count, content in actual.items():

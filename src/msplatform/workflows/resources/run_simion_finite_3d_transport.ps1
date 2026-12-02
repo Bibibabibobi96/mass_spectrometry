@@ -103,8 +103,8 @@ $executionResources=Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 $hostState=[string]$workspacePaths.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
-. (Join-Path $PSScriptRoot '../../backends/simion/resources/simion_execution.ps1')
-. (Join-Path $PSScriptRoot '../../backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $PSScriptRoot '../../adapters/simion/resources/simion_execution.ps1')
+. (Join-Path $PSScriptRoot '../../adapters/simion/resources/simion_field_checkpoint_support.ps1')
 . (Join-Path $PSScriptRoot 'finite_3d_transport_preflight.ps1')
 $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
 $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
@@ -320,9 +320,9 @@ try{
   $executionCapacityPaths=@($inventory|ForEach-Object{'inputs/code/'+$_.path})
   $workflowRequestPath=$workerPackage.request_path
   $manifestRepoRoot=$codeRoot
-  . (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\simion_layout_template_support.ps1')
-  . (Join-Path $codeRoot 'src/msplatform/backends/simion/resources/simion_execution.ps1')
-  . (Join-Path $codeRoot 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+  . (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_layout_template_support.ps1')
+  . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
+  . (Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 
   $templateDir=Join-Path $inputDir 'simion_layout_template'
   $templateRegistryFrozen=Join-Path $codeRoot 'src\msplatform\components\rf_multipole\config\simion_layout_template.json'
@@ -707,11 +707,11 @@ try{
     throw "SIMION PA grid point budget exceeded: $($gridAuditDocument.grid_points) > $maximumPaGridPoints"
   }
   Copy-VerifiedRunInput `
-    -Source (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\simion_transport.lua') `
+    -Source (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\simion_transport.lua') `
     -Destination (Join-Path $solverDir 'multipole_runtime_program.lua')|Out-Null
   $rfDriveKernelLua=Join-Path $inputDir 'multipole_rf_drive_kernel.lua'
   Copy-VerifiedRunInput `
-    -Source (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\rf_drive.lua') `
+    -Source (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\rf_drive.lua') `
     -Destination $rfDriveKernelLua|Out-Null
 
   $exitPreparationCode=@'
@@ -1034,7 +1034,7 @@ print(json.dumps(prepare_exit_observation_inputs(run,json.loads(resolved.read_te
   Copy-Item -LiteralPath $templateIob -Destination (Join-Path $solverDir 'quad_monolithic.iob')
   Copy-Item -LiteralPath $templateCon -Destination (Join-Path $solverDir 'quad_monolithic.con')
   Copy-VerifiedRunInput `
-    -Source (Join-Path $codeRoot 'src\msplatform\backends\simion\resources\build_simion_runtime_iob.lua') `
+    -Source (Join-Path $codeRoot 'src\msplatform\adapters\simion\resources\build_simion_runtime_iob.lua') `
     -Destination (Join-Path $solverDir 'build_simion_runtime_iob.lua')|Out-Null
   $controller=if($null-ne$fieldPlan){[string]$fieldPlan.controller_path}else{Join-Path $physicalRunDir 'simion/quad_monolithic.pa0'}
   $flightIobPath=Join-Path $physicalRunDir 'simion/quad_monolithic.iob'
@@ -1129,7 +1129,7 @@ config.expected_pa_nx=$($gridAuditDocument.nx);config.expected_pa_ny=$($gridAudi
 config.expected_pa_cell_mm_x=$resolvedCellMmX;config.expected_pa_cell_mm_y=$resolvedCellMmY;config.expected_pa_cell_mm_z=$resolvedCellMmZ
 return config
 "@|Set-Content -LiteralPath $inspectionConfig -Encoding ASCII
-      $inspector=Join-Path $codeRoot 'src/msplatform/backends/simion/resources/inspect_builtin_quad_reference.lua'
+      $inspector=Join-Path $codeRoot 'src/msplatform/adapters/simion/resources/inspect_builtin_quad_reference.lua'
       Invoke-SimionStep 'inspect_runtime_iob' @('--nogui','--noprompt','lua',$inspector) @{
         MULTIPOLE_SIMION_RUN_CONFIG_LUA=$inspectionConfig;MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$rfDriveKernelLua;
         RFQUAD_SIMION_REFERENCE_IOB=$flightIobPath;RFQUAD_SIMION_REFERENCE_REPORT=(Join-Path $resultDir 'simion_iob_inspection.txt')}

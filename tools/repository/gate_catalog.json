@@ -654,11 +654,11 @@
           "reason": "installed_rf_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
@@ -708,7 +708,7 @@
           "reason": "joint_geometry_fixture_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+          "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
           "reason": "workbench_seed_consumer_changed"
         },
         {
@@ -960,11 +960,11 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_frontend_geometry.lua",
+          "exact": "src/msplatform/adapters/simion/resources/build_frontend_geometry.lua",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua",
+          "exact": "src/msplatform/adapters/simion/resources/dual_cone_gas_assisted_transport.lua",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
@@ -1078,7 +1078,7 @@
                 "reason": "current_reflectron_pipeline_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/export_axis_basis.lua",
+                "exact": "src/msplatform/adapters/simion/resources/export_axis_basis.lua",
                 "reason": "axis_sample_export_changed"
               }
             ],
@@ -1267,7 +1267,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+                "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
                 "reason": "workbench_seed_consumer_changed"
               }
             ],
@@ -1371,7 +1371,7 @@
                 "reason": "ip_gas_preparation_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
+                "exact": "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
                 "reason": "hs1_gas_binding_changed"
               },
               {
@@ -2027,7 +2027,7 @@
                 "reason": "dual_cone_gas_projection_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/collision_sds_binding.lua",
+                "exact": "src/msplatform/adapters/simion/resources/collision_sds_binding.lua",
                 "reason": "dual_cone_sds_binding_changed"
               },
               {
@@ -2063,27 +2063,27 @@
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/build_frontend_geometry.lua",
+                "exact": "src/msplatform/adapters/simion/resources/build_frontend_geometry.lua",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua",
+                "exact": "src/msplatform/adapters/simion/resources/dual_cone_gas_assisted_transport.lua",
                 "reason": "dual_cone_transport_operation_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/refine_rf_field_family.lua",
+                "exact": "src/msplatform/adapters/simion/resources/refine_rf_field_family.lua",
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/audit_rf_field_family.lua",
+                "exact": "src/msplatform/adapters/simion/resources/audit_rf_field_family.lua",
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/iob_core.lua",
+                "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/build_tracing_iob.lua",
+                "exact": "src/msplatform/adapters/simion/resources/build_tracing_iob.lua",
                 "reason": "dual_cone_native_operation_dependency_changed"
               },
               {
@@ -2099,7 +2099,7 @@
                 "reason": "dual_cone_independent_stage_projection_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/build_model_iob.lua",
+                "exact": "src/msplatform/adapters/simion/resources/build_model_iob.lua",
                 "reason": "dual_cone_source_free_model_consumer_changed"
               }
             ],
@@ -2161,7 +2161,7 @@
                 "reason": "independent_oa_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracing_iob|model_drive|pulse_timing_hook|voltage_waveforms|rf_tracing)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:iob_core|build_tracing_iob|model_drive|pulse_timing_hook|voltage_waveforms|rf_tracing)\\.lua$",
                 "reason": "independent_oa_tracing_resources_changed"
               },
               {
@@ -2251,11 +2251,11 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:operations|resources|rf_tracing_(?:execution|program|collection)|tracing_(?:execution|collection|units))\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/resources|backends/simion/(?:operations|rf_tracing_(?:execution|program|collection)|tracing_(?:execution|collection|units)))\\.py$",
                 "reason": "continuous_rf_ip_hs1_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:iob_core|build_tracing_iob|model_drive|native_drive|rf_tracing|collision_hs1_gas|rf_ip_gas_selection|rf_ip_tracing_hs1|voltage_waveforms)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:iob_core|build_tracing_iob|model_drive|native_drive|rf_tracing|collision_hs1_gas|rf_ip_gas_selection|rf_ip_tracing_hs1|voltage_waveforms)\\.lua$",
                 "reason": "continuous_rf_ip_hs1_resources_changed"
               },
               {
@@ -2279,7 +2279,7 @@
                 "reason": "carrier_rf_pulse_scalar_actual_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:carrier_rf_pulse_scalar_field|scalar_field_adapter)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:carrier_rf_pulse_scalar_field|scalar_field_adapter)\\.lua$",
                 "reason": "carrier_rf_pulse_scalar_runtime_changed"
               },
               {
@@ -2316,7 +2316,7 @@
                 "reason": "neutral_ip_geometry_schedule_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:build_model_iob|native_drive|voltage_waveforms|rf_ip_tracing_hs1|rf_ip_gas_selection|collision_hs1_gas|model_drive|rf_tracing)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:build_model_iob|native_drive|voltage_waveforms|rf_ip_tracing_hs1|rf_ip_gas_selection|collision_hs1_gas|model_drive|rf_tracing)\\.lua$",
                 "reason": "neutral_ip_schedule_runtime_changed"
               },
               {
@@ -2404,7 +2404,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|resources|native_plans|ip_mr_collision_lineage|scalar_sample_binding|native_surface_state|collision_overlay|source|standalone_pa_composition)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/resources|backends/simion/(?:generic_geometry|assembly_geometry|model|field_execution|field_closure|generic_scalar_binding|neutral_sampled_field|operations|rf_tracing_execution|rf_tracing_program|rf_tracing_collection|tracing_execution|tracing_collection|tracing_units|native_plans|ip_mr_collision_lineage|scalar_sample_binding|native_surface_state|collision_overlay|source|standalone_pa_composition))\\.py$",
                 "reason": "generic_sampled_simion_consumer_changed"
               },
               {
@@ -2412,7 +2412,7 @@
                 "reason": "generic_sampled_source_resolution_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracing|pulse_timing_hook|voltage_waveforms|iob_core|build_tracing_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:generic_scalar_field|scalar_field_adapter|model_drive|rf_drive|rf_tracing|pulse_timing_hook|voltage_waveforms|iob_core|build_tracing_iob|build_geometry_iob|raw_collision_pa|create_numerical_background|reopen_numerical_background)\\.lua$",
                 "reason": "generic_sampled_runtime_changed"
               },
               {
@@ -2458,7 +2458,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/simion/(?:ip_mr_(?:field_execution|collision_lineage|collision_priority|scalar_binding|tracing_admission)|rf_tracing_execution|field_closure|operations|resources)\\.py$",
+                "regex": "^src/msplatform/(?:adapters/simion/resources|backends/simion/(?:ip_mr_(?:field_execution|collision_lineage|collision_priority|scalar_binding|tracing_admission)|rf_tracing_execution|field_closure|operations))\\.py$",
                 "reason": "sampled_ip_mr_field_consumer_changed"
               },
               {
@@ -2466,7 +2466,7 @@
                 "reason": "sampled_ip_mr_surface_tracing_changed"
               },
               {
-                "regex": "^src/msplatform/backends/simion/resources/(?:raw_collision_pa|create_numerical_background|reopen_numerical_background|iob_core|build_geometry_iob)\\.lua$",
+                "regex": "^src/msplatform/adapters/simion/resources/(?:raw_collision_pa|create_numerical_background|reopen_numerical_background|iob_core|build_geometry_iob)\\.lua$",
                 "reason": "sampled_ip_mr_collision_resources_changed"
               }
             ],
@@ -2830,7 +2830,7 @@
           "reason": "simion_initial_observation_protocol_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources.py",
+          "exact": "src/msplatform/adapters/simion/resources.py",
           "reason": "workbench_seed_resource_resolver_changed"
         },
         {
@@ -2838,7 +2838,7 @@
           "reason": "workbench_seed_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+          "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
           "reason": "workbench_seed_consumer_changed"
         },
         {
@@ -2874,11 +2874,11 @@
           "reason": "canonical_simion_compilation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_changed"
         },
         {
@@ -2894,7 +2894,7 @@
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/compose_standalone_pa.lua",
+          "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
@@ -2926,7 +2926,7 @@
                 "reason": "workbench_seed_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+                "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
                 "reason": "workbench_seed_consumer_changed"
               }
             ],
@@ -3020,7 +3020,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/resources/compose_standalone_pa.lua",
+                "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
                 "reason": "installed_standalone_pa_authority_changed"
               }
             ],
@@ -3054,7 +3054,7 @@
           "reason": "dirichlet_native_contract_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_dirichlet_patch_basis.lua",
+          "exact": "src/msplatform/adapters/simion/resources/build_dirichlet_patch_basis.lua",
           "reason": "dirichlet_native_contract_changed"
         },
         {
@@ -3186,11 +3186,11 @@
           "reason": "installed_rf_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_dependency_changed"
         },
         {
@@ -3699,7 +3699,7 @@
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/iob_core.lua",
+                "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
                 "reason": "rf_oa_geometry_actual_consumer_changed"
               },
               {
@@ -3890,7 +3890,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/resources/compose_standalone_pa.lua",
+                "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
                 "reason": "installed_standalone_pa_authority_changed"
               }
             ],
@@ -4197,11 +4197,11 @@
           "reason": "installed_mr_physical_interface_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/scalar_field_adapter.lua",
+          "exact": "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua",
           "reason": "installed_mr_scalar_adapter_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources.py",
+          "exact": "src/msplatform/adapters/simion/resources.py",
           "reason": "installed_mr_scalar_resource_lookup_changed"
         },
         {
@@ -4225,7 +4225,7 @@
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/compose_standalone_pa.lua",
+          "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
@@ -4623,11 +4623,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/resources/scalar_field_adapter.lua",
+                "exact": "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua",
                 "reason": "installed_mr_scalar_adapter_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources.py",
+                "exact": "src/msplatform/adapters/simion/resources.py",
                 "reason": "installed_mr_scalar_resource_lookup_changed"
               }
             ],
@@ -4654,7 +4654,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1",
+                "exact": "src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1",
                 "reason": "native_scalar_provider_freezer_changed"
               }
             ],
@@ -4948,7 +4948,7 @@
                 "reason": "installed_standalone_pa_authority_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/compose_standalone_pa.lua",
+                "exact": "src/msplatform/adapters/simion/resources/compose_standalone_pa.lua",
                 "reason": "installed_standalone_pa_authority_changed"
               }
             ],
@@ -5090,7 +5090,7 @@
           "reason": "migrated_actual_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/export_axis_basis.lua",
+          "exact": "src/msplatform/adapters/simion/resources/export_axis_basis.lua",
           "reason": "rf_event_or_axis_actual_consumer_changed"
         },
         {
@@ -5374,7 +5374,7 @@
                 "reason": "installed_reflectron_voltage_fit_changed"
               },
               {
-                "exact": "src/msplatform/backends/simion/resources/reflectron_voltage_fit_authoring.json",
+                "exact": "src/msplatform/adapters/simion/resources/reflectron_voltage_fit_authoring.json",
                 "reason": "installed_reflectron_voltage_fit_changed"
               }
             ],
@@ -5685,11 +5685,11 @@
           "reason": "installed_rf_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
@@ -6206,11 +6206,11 @@
           "reason": "installed_rf_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
@@ -6363,11 +6363,11 @@
           "reason": "installed_rf_backend_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "exact": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "reason": "simion_backend_direct_dependency_changed"
         },
         {
@@ -6433,7 +6433,7 @@
           "reason": "ip_joint_geometry_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources.py",
+          "exact": "src/msplatform/adapters/simion/resources.py",
           "reason": "workbench_seed_resource_resolver_changed"
         },
         {
@@ -6441,7 +6441,7 @@
           "reason": "workbench_seed_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+          "exact": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
           "reason": "workbench_seed_consumer_changed"
         },
         {
@@ -6465,7 +6465,7 @@
           "reason": "ip_gas_regions_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
+          "exact": "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
           "reason": "hs1_gas_binding_changed"
         },
         {
@@ -6481,7 +6481,7 @@
           "reason": "official_hs1_adapter_changed"
         },
         {
-          "regex": "^src/msplatform/backends/simion/resources/ip_(?:runtime|build_workbench|probe_native_field|extraction_force_audit)\\.lua$",
+          "regex": "^src/msplatform/adapters/simion/resources/ip_(?:runtime|build_workbench|probe_native_field|extraction_force_audit)\\.lua$",
           "reason": "ion_processor_native_resources_changed"
         },
         {
@@ -6497,7 +6497,7 @@
           "reason": "shared_simion_source_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "shared_rf_drive_changed"
         },
         {
@@ -6545,7 +6545,7 @@
           "reason": "shared_lifecycle_test_fixture_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "shared_rf_drive_changed"
         },
         {
@@ -6581,7 +6581,7 @@
           "reason": "dual_cone_gas_projection_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/collision_sds_binding.lua",
+          "exact": "src/msplatform/adapters/simion/resources/collision_sds_binding.lua",
           "reason": "dual_cone_sds_binding_changed"
         },
         {
@@ -6609,7 +6609,7 @@
           "reason": "installed_dual_cone_preparation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua",
+          "exact": "src/msplatform/adapters/simion/resources/dual_cone_gas_assisted_transport.lua",
           "reason": "installed_dual_cone_program_changed"
         },
         {
@@ -6633,7 +6633,7 @@
           "reason": "shared_simion_rod_renderer_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "shared_simion_rf_drive_dependency_changed"
         },
         {
@@ -6649,7 +6649,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/rf_drive.lua",
+          "exact": "src/msplatform/adapters/simion/resources/rf_drive.lua",
           "reason": "shared_simion_rf_drive_dependency_changed"
         },
         {
@@ -6669,23 +6669,23 @@
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_frontend_geometry.lua",
+          "exact": "src/msplatform/adapters/simion/resources/build_frontend_geometry.lua",
           "reason": "dual_cone_transport_operation_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/refine_rf_field_family.lua",
+          "exact": "src/msplatform/adapters/simion/resources/refine_rf_field_family.lua",
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/audit_rf_field_family.lua",
+          "exact": "src/msplatform/adapters/simion/resources/audit_rf_field_family.lua",
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/iob_core.lua",
+          "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_tracing_iob.lua",
+          "exact": "src/msplatform/adapters/simion/resources/build_tracing_iob.lua",
           "reason": "dual_cone_native_operation_dependency_changed"
         },
         {
@@ -6693,7 +6693,7 @@
           "reason": "dual_cone_independent_stage_projection_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/resources/build_model_iob.lua",
+          "exact": "src/msplatform/adapters/simion/resources/build_model_iob.lua",
           "reason": "dual_cone_source_free_model_consumer_changed"
         }
       ],

@@ -68,7 +68,7 @@ def _resolve_neutral_sampled_inputs(model_reference: Mapping[str, Any], *, selec
         components[name]=_from_provider(descriptor.provider_id,snapshot['components_resolved'][name],interface,source_design=snapshot['components_source'][name])
     assembly=Assembly(layout,components)
     if multi:
-        from .resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         if len(plan['tasks'])+1 not in STRUCTURAL_SEEDS:
             raise ValueError('no registered sampled-field structural seed for domain count plus background')
     binding=admit_linear_samples(model_reference=model_reference,assembly=assembly,geometry_artifact=selection['geometry_artifact'],operator=selection['operator'],samples=selection['samples'],refinement_windows=selection.get('refinement_windows'))
@@ -180,7 +180,7 @@ def execute_neutral_sampled_fields(session: RunSession, *, model_reference: Mapp
     from .ip_mr_collision_lineage import collision_conversion_result
     from .model import require_prepared_model, model_geometry
     from .native_io import apply_native_io_mode
-    from .resources import native_resource_path, structural_seed_path
+    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from .source import lua_value
     plan=prepare_neutral_sampled_inputs(model_reference,selection=selection,output_directory=session.artifact_run_dir/'simion/collision')
     ids=plan['expected_operation_ids']
@@ -286,7 +286,7 @@ def _execute_neutral_multi(session, *, plan, owned, project, run, frozen):
     """Publish each verified collision PA and a scalar-grid background under one owner."""
     import json
     from .source import lua_value
-    from .resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     from .ip_mr_collision_lineage import collision_conversion_result
     from .model import require_prepared_model
     from msplatform.execution.inputs import freeze_file

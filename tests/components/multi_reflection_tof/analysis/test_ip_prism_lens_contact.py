@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 
-KERNEL = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/ip_prism_lens_contact.lua"
+KERNEL = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/ip_prism_lens_contact.lua"
 LUA = shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
 HARNESS = r'''
 local kernel=assert(dofile(arg[1]))

@@ -51,7 +51,7 @@ def tracing_action_fixture(self, root):
     # Two inert, owner-bound products exercise provenance authentication only.
     # Their bytes are deliberately not SIMION PA files and prove no native result.
     from msplatform.execution.terminal_publication import publish_terminal_state
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     assets={}
     for role in ('flight_tube','reflectron','detector'):
         family=[]
@@ -401,7 +401,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 carriers=carriers,response_fields=responses,field_workbench_record=fields,run_directory=root/'run',
                 program='-- inert transport-only Program fixture\n',native_source_rows=source,native_path_resource=NATIVE_PATH)
             self.assertEqual((compiled,design,carriers,responses),before)
-            from msplatform.backends.simion.resources import structural_seed_path
+            from msplatform.adapters.simion.resources import structural_seed_path
             self.assertEqual(len(plan.input_copies),1)
             seed=plan.input_copies[0]
             self.assertEqual(Path(seed['source_record']['path']), structural_seed_path(4))
@@ -442,7 +442,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.field_bank import field_bank
         from msplatform.backends.simion.field_identity import working_point_member_id
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls
         numerical=copy.deepcopy(self.case.field_numerics)
@@ -597,7 +597,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                     observations=self.observations,numerics=self.numerics,limits={})
             self.assertEqual(protection.call_count,1)
             self.assertEqual([row['id'] for row in session.calls],list(session.expected_operation_ids))
-            from msplatform.backends.simion.resources import structural_seed_path
+            from msplatform.adapters.simion.resources import structural_seed_path
             seed_path = structural_seed_path(4)
             for call in session.calls:
                 guarded = {Path(row['path']).name for row in call['inputs']}
@@ -611,7 +611,7 @@ class TracingExecutionPlanTests(unittest.TestCase):
                 if fault == 'tampered':
                     fake.write_bytes(bytes([original_seed[0] ^ 1]) + original_seed[1:])
                 failed = Session(root/('bad_'+fault))
-                with patch('msplatform.backends.simion.resources.structural_seed_path', return_value=fake),\
+                with patch('msplatform.adapters.simion.resources.structural_seed_path', return_value=fake),\
                         patch('msplatform.backends.simion.model_execution._protected_source'),\
                         self.subTest(fault=fault), self.assertRaises((AssertionError, FileNotFoundError, ValueError)):
                     execute_tracing(failed, fields_reference=artifact, particles=self.packet, propagation=self.policy,
@@ -744,7 +744,7 @@ class PublicObservationTests(unittest.TestCase):
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.field_bank import field_bank
         from msplatform.backends.simion.field_identity import working_point_member_id
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path
         numerical = copy.deepcopy(self.case.case.field_numerics)
@@ -787,7 +787,7 @@ class PublicObservationTests(unittest.TestCase):
         from msplatform.backends.simion.native_plans import plan_solve_fields
         from msplatform.backends.simion.field_bank import field_bank
         from msplatform.backends.simion.field_identity import working_point_member_id
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.tracing_units import slice_tracing_plan
         from msplatform.execution.resources import resource_path
         numerical = copy.deepcopy(self.case.case.field_numerics)

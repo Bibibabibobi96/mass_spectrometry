@@ -267,7 +267,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
     from msplatform.adapters.comsol.resources import native_resource_path as installed_comsol_resource
-    from msplatform.backends.simion.resources import native_resource_path as installed_simion_resource
+    from msplatform.adapters.simion.resources import native_resource_path as installed_simion_resource
     focus_observer_resource = installed_simion_resource('oa_focus_observer.lua')
     assert focus_observer_resource.is_file() and focus_observer_resource.resolve().is_relative_to(installed_purelib)
     for resource_name in ('reextract_oatof_saved_solution.m', 'oatof_postprocess_saved_solution.m',
@@ -543,7 +543,7 @@ with section_timing('rf_event_protocol', sys.argv[2]):
     from msplatform.components.rf_multipole import event_table as rfe_events
     from msplatform.backends.simion import rf_ion11_source as rfe_ion11
     from msplatform.contracts import particle_physics as rfe_physics
-    from msplatform.backends.simion.resources import native_resource_path as rfe_resource
+    from msplatform.adapters.simion.resources import native_resource_path as rfe_resource
     rfe_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     rfe_names = ('msplatform.components.rf_multipole.event_table', 'msplatform.backends.simion.rf_ion11_source',
                  'msplatform.workflows.rf_event_table_validation')
@@ -674,7 +674,7 @@ else: importlib.import_module(name)
         finally: held.rename(path)
         assert path.read_bytes() == original
     rfe_export = pathlib.Path(rfe_resource('export_axis_basis.lua')).resolve()
-    assert rfe_export == rfe_purelib/'msplatform/backends/simion/resources/export_axis_basis.lua'
+    assert rfe_export == rfe_purelib/'msplatform/adapters/simion/resources/export_axis_basis.lua'
     rfe_export_bytes = rfe_export.read_bytes()
     assert hashlib.sha256(rfe_export_bytes).hexdigest() == '6c4fa7de876a847fb2bd5b9a7f3a9d30559dcd6772765fed54a9fa0c738e4df4'
     rfe_resource_child = r"""import importlib.abc,json,os,pathlib,sys
@@ -688,7 +688,7 @@ class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
 sys.meta_path.insert(0,Deny())
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 native_resource_path('export_axis_basis.lua')
 """
     rfe_held=rfe_export.with_suffix('.lua.rf-export-held');assert not rfe_held.exists();rfe_export.rename(rfe_held)
@@ -1229,7 +1229,8 @@ for retired_module in (
 from msplatform.backends.simion import tracing_program as installed_tracing_program
 assert not hasattr(installed_tracing_program, "build_local_frontend_program")
 assert callable(installed_tracing_program._resolve_standalone_dynamic_field_bank)
-from msplatform.backends.simion.resources import NATIVE_RESOURCES as installed_native_resources
+from msplatform.adapters.simion.resources import NATIVE_RESOURCES as installed_native_resources
+assert importlib.util.find_spec('msplatform.backends.simion.resources') is None
 assert not {"cooled_frontend.lua", "sample_cooled_field.lua"} & installed_native_resources
 from importlib.resources import files as installed_resource_files
 for retired_resource in ("cooled_frontend.lua", "sample_cooled_field.lua"):
@@ -1962,7 +1963,7 @@ except ValueError as error: assert str(error) == 'selected IP physical design di
 else: raise AssertionError('tampered IP physical selection was accepted')
 print('INSTALLED_IP_SELECTED_PHYSICAL_DESIGN=PASS')
 print('INSTALLED_IP_INPUTS=' + json.dumps(dict(hs1_input_kind=ip['hs1_input_kind'], hs1_sha256=ip['hs1_input_sha256'], particles=len(compiled_ip['states']), vendor_execution_count=0)))
-from msplatform.backends.simion.resources import native_resource_path as ip_resource
+from msplatform.adapters.simion.resources import native_resource_path as ip_resource
 for resource_name in ('runtime.lua', 'build_workbench.lua', 'probe_native_field.lua', 'extraction_force_audit.lua'):
     assert (ip_output/'simion'/resource_name).read_bytes() == ip_resource('ip_' + resource_name).read_bytes()
 missing_ip_resource = ip_resource('ip_runtime.lua')
@@ -2035,7 +2036,7 @@ try:
 finally: hidden_reference_module.rename(reference_module_path)
 from msplatform.components.ion_processor.timing import derive_native_timing
 from importlib.resources import files
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 timing = derive_native_timing(ip['baseline'])
 assert math.isclose(timing['primary_quench_us'], 7500.)
 assert math.isclose(timing['pulse_start_us'], 7500.135135135135)
@@ -2338,7 +2339,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert rf_query['contract_status'] == 'accepted' and rf_query['native_qualification'] == 'not_granted'
     assert rf_query['validator'] == 'msplatform.backends.simion.model.compile_prepared_model'
     from msplatform.backends.simion.native_plans import plan_model_preparation
-    from msplatform.backends.simion.resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.execution.resources import resource_path
     from msplatform.io.manifest_records import file_record
     try:
@@ -2360,7 +2361,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert rf_field_query['validator'] == 'msplatform.backends.simion.field_execution.plan_fields_execution'
     assert plan_fields_execution(rf_model, numerics=dict(refine_policy='explicit_convergence',
         convergence_v={'multipole':.001}), reuse_fields_reference={})['expected_operation_ids'] == ['audit_fields']
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     import msplatform
     for name in ['refine_rf_field_family.lua','audit_rf_field_family.lua']:
         assert native_resource_path(name).is_file() and native_resource_path(name).is_relative_to(pathlib.Path(msplatform.__file__).parent)
@@ -2392,7 +2393,7 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     assert 'RF_DYNAMICS_V1' in render_rf_controls(rf_model,rf_tracing_plan,assets={},native_sources={})['program']
     installed_rf_tracing_resource=native_resource_path('rf_tracing.lua').resolve()
     assert installed_rf_tracing_resource.is_file()
-    assert installed_rf_tracing_resource==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/backends/simion/resources/rf_tracing.lua'
+    assert installed_rf_tracing_resource==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/adapters/simion/resources/rf_tracing.lua'
     assert not (installed_rf_tracing_resource.parent/'rf_tracking.lua').exists()
     oa_packet=copy.deepcopy(rf_packet)
     oa_packet['clock']={key:oa_drive['clock'][key] for key in ('clock_epoch_id','authority_sha256')}
@@ -2560,7 +2561,7 @@ except ValueError as error:
 else:
     raise AssertionError('installed RF wire accepted retired unavailable terminal scalar')
 wire_path.write_text(rf_wire_text(wire_terminal),encoding='utf-8')
-from msplatform.backends.simion.resources import gem_template_path, native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import gem_template_path, native_resource_path, structural_seed_path
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.terminal_publication import publish_terminal_state
@@ -5221,19 +5222,19 @@ print('INSTALLED_MR_L0_DOMAIN_WORKFLOW=PASS')
 # SCALAR_ADAPTER_INSTALLED_BEGIN
 # Software-only PA API fixture; production compiler/resource own serialization/routing.
 import msplatform.backends.comsol.static_field_binding as scalar_compiler
-import msplatform.backends.simion.resources as scalar_resources
+import msplatform.adapters.simion.resources as scalar_resources
 scalar_fixture=fixture['scalar_adapter']
 scalar_purelib=pathlib.Path(sysconfig.get_paths()['purelib']).resolve()
 scalar_module_path=pathlib.Path(scalar_compiler.__file__).resolve()
 scalar_resources_module_path=pathlib.Path(scalar_resources.__file__).resolve()
 scalar_resource_path=scalar_resources.native_resource_path('scalar_field_adapter.lua').resolve()
 assert scalar_module_path==scalar_purelib/'msplatform/backends/comsol/static_field_binding.py'
-assert scalar_resources_module_path==scalar_purelib/'msplatform/backends/simion/resources.py'
-assert scalar_resource_path==scalar_purelib/'msplatform/backends/simion/resources/scalar_field_adapter.lua'
+assert scalar_resources_module_path==scalar_purelib/'msplatform/adapters/simion/resources.py'
+assert scalar_resource_path==scalar_purelib/'msplatform/adapters/simion/resources/scalar_field_adapter.lua'
 assert not (scalar_purelib/'msplatform/components/multi_reflection_tof/resources/scalar_field_adapter.lua').exists()
 for scalar_relative,scalar_path in (('backends/comsol/static_field_binding.py',scalar_module_path),
-                                    ('backends/simion/resources.py',scalar_resources_module_path),
-                                    ('backends/simion/resources/scalar_field_adapter.lua',scalar_resource_path)):
+                                    ('adapters/simion/resources.py',scalar_resources_module_path),
+                                    ('adapters/simion/resources/scalar_field_adapter.lua',scalar_resource_path)):
     scalar_content=scalar_path.read_bytes()
     assert len(scalar_content)==scalar_fixture['sources'][scalar_relative]['bytes']
     assert hashlib.sha256(scalar_content).hexdigest()==scalar_fixture['sources'][scalar_relative]['sha256']
@@ -5558,7 +5559,7 @@ def main():
     sys.meta_path.insert(0,PAInstalledOnly())
     pa_fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     pa_api=importlib.import_module('msplatform.backends.simion.operating_pa_cache')
-    pa_resources=importlib.import_module('msplatform.backends.simion.resources')
+    pa_resources=importlib.import_module('msplatform.adapters.simion.resources')
     pa_purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve()
     pa_module=pathlib.Path(pa_api.__file__).resolve()
     assert pa_module==pa_purelib/'msplatform/backends/simion/operating_pa_cache.py'
@@ -5594,7 +5595,7 @@ def main():
         print(json.dumps(dict(status='MISSING_REJECTED',explicit_path_works=True,module_origin=str(pa_module))))
         return
     pa_resource=pa_resources.native_resource_path('compose_standalone_pa.lua').resolve()
-    assert pa_resource==pa_purelib/'msplatform/backends/simion/resources/compose_standalone_pa.lua'
+    assert pa_resource==pa_purelib/'msplatform/adapters/simion/resources/compose_standalone_pa.lua'
     pa_body=pa_resource.read_bytes()
     assert pa_body==bytes.fromhex(pa_fixture['composer_hex'])
     assert len(pa_body)==pa_fixture['composer_bytes']
@@ -6287,7 +6288,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
         pa_oracle=json.loads('{"expected_identity":{"schema_version":2,"role":"simion_standalone_operating_pa_group","members":[{"output_name":"field_v.pa","base_pa":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"responses":[{"coordinate":"whole_point_A_correction_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":-2.5},{"coordinate":"whole_point_B_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":0.5},{"coordinate":"whole_point_C_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":2.0}],"target_voltage_vector_v":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-26.95,-26.95,54.2,54.2,0.0,190.0,-190.0,0.0,0.0,0.0]},{"output_name":"window-001_v.pa","base_pa":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"responses":[{"coordinate":"whole_point_A_correction_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":-2.5},{"coordinate":"whole_point_B_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":0.5},{"coordinate":"whole_point_C_scale","content":{"bytes":8,"sha256":"93BFCC184130DE6DCC8480D17A473BCFE3042546D5BE50B0B8EEB71A3F94DBA7"},"basis_normalization_v":1.0,"applied_voltage_delta_v":2.0}],"target_voltage_vector_v":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,-26.95,-26.95,54.2,54.2,0.0,190.0,-190.0,0.0,0.0,0.0]}],"synthesis":{"algorithm_id":"standalone_linear_response_composition","algorithm_format_version":2,"implementation_sha256":"7EB04DF1A3A0F24023AAB9392D59C1F6BDC5B897D6FD73F3AE1D42E478300D00","pa_format_version":2020}},"expected_cache_key":"C0038832AB032E3A27C580CFD10FFFDC125CC1B8A09A336853D93BB870F6B792","payload_hex":"7363616c61722d56","composer_bytes":5579,"composer_sha256":"7eb04df1a3a0f24023aab9392d59c1f6bdc5b897d6fd73f3ae1d42e478300d00"}')
         pa_module=REPO_ROOT/'src/msplatform/backends/simion/operating_pa_cache.py'
         pa_module_bytes=pa_module.read_bytes()
-        pa_composer=REPO_ROOT/'src/msplatform/backends/simion/resources/compose_standalone_pa.lua'
+        pa_composer=REPO_ROOT/'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua'
         pa_composer_bytes=pa_composer.read_bytes()
         assert len(pa_composer_bytes)==pa_oracle['composer_bytes']
         assert hashlib.sha256(pa_composer_bytes).hexdigest()==pa_oracle['composer_sha256']
@@ -6390,8 +6391,8 @@ class InstalledScientificCoreTests(unittest.TestCase):
                                       bytes=len(scalar_provider_bytes),
                                       sha256=hashlib.sha256(scalar_provider_bytes).hexdigest())
         scalar_source_records = {}
-        for scalar_relative in ('backends/comsol/static_field_binding.py', 'backends/simion/resources.py',
-                                'backends/simion/resources/scalar_field_adapter.lua'):
+        for scalar_relative in ('backends/comsol/static_field_binding.py', 'adapters/simion/resources.py',
+                                'adapters/simion/resources/scalar_field_adapter.lua'):
             scalar_source_bytes = (REPO_ROOT/'src/msplatform'/scalar_relative).read_bytes()
             scalar_source_records[scalar_relative] = dict(bytes=len(scalar_source_bytes),
                 sha256=hashlib.sha256(scalar_source_bytes).hexdigest())
@@ -7608,9 +7609,9 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
         self.assertNotRegex(name, r'(^|/)(tests?|test_support|__pycache__|history|runs)(/|_)')
         # Only the reviewed structural IOB templates and their required empty PA0
         # placeholders migrate into the wheel. Generated/native payloads remain forbidden.
-        templates = [f'msplatform/backends/simion/resources/{count}_instance_seed.iob' for count in range(1, 11)]
-        templates.append('msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0')
-        templates.extend(f'msplatform/backends/simion/resources/iob_instance_seeds/iob_seed_placeholder_{count:02d}.pa0'
+        templates = [f'msplatform/adapters/simion/resources/{count}_instance_seed.iob' for count in range(1, 11)]
+        templates.append('msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0')
+        templates.extend(f'msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_{count:02d}.pa0'
                          for count in range(1, 11))
         template = any(name == path or name.endswith('/' + path) for path in templates)
         if not template:
@@ -7655,7 +7656,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
                     actual_resources.add(name)
                     self.assertEqual(archive.read(name), (REPO_ROOT / 'src' / name).read_bytes(), name)
                     if name.endswith('_instance_seed.iob'):
-                        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+                        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
                         payload = archive.read(name)
                         count = int(Path(name).name.split('_', 1)[0])
                         self.assertEqual((len(payload), hashlib.sha256(payload).hexdigest()), STRUCTURAL_SEEDS[count])
@@ -8033,7 +8034,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ip['field_reference_parent'] = str(field_parent)
             ip['field_reference_model'] = field_model
             ip['gem_sha256'] = hashlib.sha256(render_ip_gem(native_projection(ip['baseline'], ip['numerics'])).encode()).hexdigest()
-            ip['native_drive'] = (REPO_ROOT/'src/msplatform/backends/simion/resources/native_drive.lua').read_text(encoding='utf-8')
+            ip['native_drive'] = (REPO_ROOT/'src/msplatform/adapters/simion/resources/native_drive.lua').read_text(encoding='utf-8')
             from msplatform.components.ion_processor.gas_regions import project_ip_baseline
             ip['model'] = dict(baseline=project_ip_baseline(ip['gas_environment'], ip['baseline']),
                                numerics=ip['numerics'], source=ip['source'],

@@ -512,7 +512,7 @@ def prepare_transport(
         for axis, local, offset in zip("xyz", (0., 0., -1.), offsets, strict=True):
             if not 0 <= local + offset <= (grid["n"+axis] - 1) * grid["d"+axis+"_mm"]:
                 raise ValueError("C0 source lies outside the explicit PA grid")
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
 
     program = native_resource_path("dual_cone_gas_assisted_transport.lua")
     rf_kernel = native_resource_path("rf_drive.lua")

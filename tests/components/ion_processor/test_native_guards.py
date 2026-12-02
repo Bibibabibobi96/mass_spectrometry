@@ -14,7 +14,7 @@ REPO = PROJECT.parents[3]
 HARNESS = r'''param($Repo,$Runner,$Directory,$Mode)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
@@ -100,7 +100,7 @@ class NativeGuardTests(unittest.TestCase):
             script = Path(directory)/"prepare_observation.ps1"
             script.write_text(r'''param($Repo,$Runner,$Root,$Python)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/workspace_paths.ps1')
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
@@ -180,7 +180,7 @@ foreach($kind in @('prepare','template')){foreach($script:mode in @('success','n
             script = Path(directory)/"combined_field_owner.ps1"
             script.write_text(r'''param($Repo,$Runner,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
@@ -622,7 +622,7 @@ if($usage.execution_wave.process_count-ne0-or$usage.execution_wave.reused_batch_
             script = Path(directory)/"prior_field.ps1"
             script.write_text(r'''param($Repo,$Runner,$Root)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $errors=$null;$ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}

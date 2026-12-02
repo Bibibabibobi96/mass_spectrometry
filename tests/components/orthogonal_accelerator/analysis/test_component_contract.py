@@ -140,7 +140,7 @@ class ComponentContractTest(unittest.TestCase):
                     target.parent.mkdir(parents=True,exist_ok=True)
                     shutil.copyfile(source,target)
                 (root / renderer).unlink()
-                retired = root / "src/msplatform/backends/simion/resources/sectioned_accelerator.py"
+                retired = root / "src/msplatform/adapters/simion/resources/sectioned_accelerator.py"
                 retired.parent.mkdir(parents=True,exist_ok=True)
                 retired.write_text("# Old alternate location must not satisfy the canonical declaration.\n")
                 with self.assertRaisesRegex(ValueError,"source is missing: src/msplatform/backends/simion/accelerator_renderer.py"):

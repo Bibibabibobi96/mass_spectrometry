@@ -132,7 +132,7 @@ class OaFieldTests(unittest.TestCase):
 
     def test_oa_field_plan_query_and_legacy_utility_resources_remain_source_free(self):
         from msplatform.capabilities import capabilities
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         with tempfile.TemporaryDirectory() as directory:
             source=field_closure.load_field_model(produced_model(Path(directory)/'source'))
             valid=dict(model=source.model,numerics=dict(refine_policy='explicit_convergence',convergence_v=dict(two=.001,three=.002)))
@@ -202,7 +202,7 @@ class OaFieldTests(unittest.TestCase):
     def test_unchanged_shared_lua_auditor_checks_actual_oa_scope_and_fractional_values(self):
         import subprocess
         from tests.contracts.test_simion_prepared_model import LUA
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         if not LUA.is_file():self.skipTest('plain Lua unavailable')
         with tempfile.TemporaryDirectory() as directory:

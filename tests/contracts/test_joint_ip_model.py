@@ -64,7 +64,7 @@ class JointIpModelTests(unittest.TestCase):
     def test_existing_model_owner_plan_binds_actual_native_drive(self):
         from tests.contracts.test_simion_rf_prepared_model import assets_at
         from msplatform.backends.simion.native_plans import plan_model_preparation
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record
         model=compile_prepared_model(self.compiled,self.compiled.components_resolved,drive=self.drive,physics=RF_IP_PHYSICS)
         with tempfile.TemporaryDirectory() as directory:
@@ -85,7 +85,7 @@ class JointIpModelTests(unittest.TestCase):
 
     def test_actual_lua_ip_schedule_preserves_independent_voltage_oracle(self):
         from msplatform.backends.simion.model import render_model_configuration
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')
@@ -178,7 +178,7 @@ class JointIpModelTests(unittest.TestCase):
     def test_actual_model_iob_wrapper_uses_frozen_ip_law_with_inert_workbench(self):
         from tests.contracts.test_dual_cone_iob import HARNESS
         from msplatform.backends.simion.model import render_model_configuration
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         selected=os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')

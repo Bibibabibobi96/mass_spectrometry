@@ -45,7 +45,7 @@ class SimionRunnerContractTests(unittest.TestCase):
             self.assertNotIn(removed, source)
         script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 function Exit-HostResourceStage {param($Lease,[switch]$PassThru);$script:exits++;if($Lease.inherited){return $null};return @{status=$(if($scenario-eq'mismatch'){'retained'}else{'released'});token=$Lease.token}}
 function Invoke-HostResourceTransaction {param($StatePath,$Request);$script:inherits++;if($Request.operation-ne'inherit'-or$Request.token-cne'actual-token'){throw 'Actual inheritance identity changed'};return @{status=$(if($scenario-eq'inherited_unknown'){'unknown'}else{'acquired'});token=$Request.token}}
 foreach($scenario in @('owned','inherited','mismatch','inherited_unknown')){
@@ -958,7 +958,7 @@ if($scenario-eq'inherited_light'){
         self.assertFalse(policy["profiles"][policy["stages"]["SIMION/postprocess"]]["heavy_stage"])
 
     def test_segmented_voltage_binding_uses_resolved_dynamic_electrodes(self) -> None:
-        lua = (REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
+        lua = (REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
         runner = RUNNER.read_text(encoding="utf-8")
         self.assertIn("adj_elect[electrode_id] = voltage", lua)
         self.assertIn("electrode_id <= 1000", lua)
@@ -1146,12 +1146,12 @@ exit 0
     def test_tool_paths_are_numerical_runtime_parameters(self) -> None:
         source = RUNNER.read_text(encoding="utf-8").replace("\\", "/")
         template_support = (
-            REPO_ROOT / "src/msplatform/backends/simion/resources/simion_layout_template_support.ps1"
+            REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("[string]$SimionExe", source)
         self.assertNotIn("[string]$TemplateIob", source)
         self.assertIn(
-            "src/msplatform/backends/simion/resources/simion_layout_template_support.ps1", source
+            "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1", source
         )
         self.assertIn("Resolve-MultipoleSimionLayoutTemplate", source)
         self.assertIn("msplatform.backends.simion.rf_layout_template", template_support)
@@ -1317,7 +1317,7 @@ exit 0
             self.assertIsNone(unconfigured["maximum_pa_grid_points"])
 
     def test_rejected_handoff_writes_a_unique_terminal_event(self) -> None:
-        program = (REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua").read_text(
+        program = (REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua").read_text(
             encoding="utf-8"
         )
         self.assertIn(
@@ -1347,7 +1347,7 @@ exit 0
 
     def test_waveform_and_all_drive_scalars_come_from_resolved_design(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
-        lua = (REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
+        lua = (REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
         for field in (
             "waveform",
             "rf_amplitude_V_zero_to_peak_per_group",
@@ -1359,7 +1359,7 @@ exit 0
             self.assertIn(field, source)
         self.assertIn("transport_waveform == 'sine'", lua)
         self.assertIn("transport_waveform == 'cosine'", lua)
-        kernel = (REPO_ROOT / "src/msplatform/backends/simion/resources/rf_drive.lua").read_text(encoding="utf-8")
+        kernel = (REPO_ROOT / "src/msplatform/adapters/simion/resources/rf_drive.lua").read_text(encoding="utf-8")
         self.assertIn("RF drive waveform must be sine or cosine", kernel)
         self.assertIn("config.waveform == 'sine' and math.sin or math.cos", kernel)
 

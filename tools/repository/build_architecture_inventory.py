@@ -226,6 +226,8 @@ def owners(path: str) -> tuple[str, str, str, str]:
         return "Component CAD semantics and delivered geometry contracts", "SolidWorks adapter through existing execution", "verified native CAD products, resource and source identities", "adapters/solidworks"
     if path.startswith("src/msplatform/adapters/comsol/"):
         return "Component and Assembly scientific inputs", "COMSOL LiveLink adapter through existing execution", "native source closure and explicit field or model products", "adapters/comsol"
+    if path.startswith("src/msplatform/adapters/simion/"):
+        return "Component and Assembly scientific inputs", "SIMION technical adapter through existing execution", "frozen native resources and explicit source identities", "adapters/simion"
     if path.startswith(("src/msplatform/backends/", "src/msplatform/exporters/")):
         technology = (PurePosixPath(path).parts[3] if path.startswith("src/msplatform/backends/")
                       else "solidworks" if "/solidworks" in path else "cadquery")
@@ -358,7 +360,7 @@ def seed_override(path: str) -> dict[str, Any] | None:
             "disposition": "delete current exported-state to local-source/native-Fly production arms in D1; retain recorded analysis and replay assembly",
             "exception": "historical contour versions and recorded products are read-only; replay never creates a new physical flight",
         },
-        "src/msplatform/backends/simion/resources/mrtof_candidate.lua": {
+        "src/msplatform/adapters/simion/resources/mrtof_candidate.lua": {
             "disposition": "delete measured-source override/relaunch callbacks in D1; preserve original-birth OA–MR flight",
         },
         "src/msplatform/backends/simion/mr_field_audit.py": {

@@ -8,7 +8,7 @@ from unittest.mock import patch
 import json
 
 from msplatform.backends.simion.mr_prepared_field import audit_field_coverage
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.retention import file_record
 from msplatform.io.file_identity import file_sha256
 
@@ -47,7 +47,7 @@ class JointPreparationTests(unittest.TestCase):
             result = project_provider_voltages(source, request, inputs, Path(lua))
             self.assertEqual(result['values_v15'][4:8], [3100,4900,3100,4900])
             self.assertEqual(Path(result['source_voltage_waveforms']['path']).read_bytes(),
-                (REPO / 'src/msplatform/backends/simion/resources/voltage_waveforms.lua').read_bytes())
+                (REPO / 'src/msplatform/adapters/simion/resources/voltage_waveforms.lua').read_bytes())
             self.assertEqual(json.loads((inputs / 'provider_voltage_projection.json').read_text()), result)
 
     def test_accelerator_interface_has_no_private_powershell_run_id_owner(self):
@@ -179,7 +179,7 @@ print('OA_BUILDER_MOCK=PASS')
                 (root / 'operating.lua').write_text('return ' + _lua(scenario), encoding='utf-8')
                 result = subprocess.run(
                     [lua, str(root / 'fixture.lua'), str(root), str(native_resource_path("build_native_corridor_iob.lua")),
-                     str(PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/candidate_voltage_map.lua'), str(root / 'priority.lua'),
+                     str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/candidate_voltage_map.lua'), str(root / 'priority.lua'),
                      invalid],
                     cwd=root, capture_output=True, text=True, timeout=30, check=False)
                 if invalid in ('none', 'static'):

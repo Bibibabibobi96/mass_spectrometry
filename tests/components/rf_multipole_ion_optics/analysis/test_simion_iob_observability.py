@@ -9,8 +9,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO_ROOT = PROJECT_ROOT.parents[3]
-EXECUTION_SUPPORT = REPO_ROOT / "src/msplatform/backends/simion/resources/simion_execution.ps1"
-INSPECT_SCRIPT = REPO_ROOT / "src/msplatform/backends/simion/resources/inspect_builtin_quad_reference.lua"
+EXECUTION_SUPPORT = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
+INSPECT_SCRIPT = REPO_ROOT / "src/msplatform/adapters/simion/resources/inspect_builtin_quad_reference.lua"
 INTERFACE_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"
 MASS_FILTER_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_simion.ps1"
 
@@ -41,7 +41,7 @@ class SimionIobObservabilityTests(unittest.TestCase):
         script = r"""
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 function Invoke-ResourceBudgetedProcess {
  param($ArgumentList,$Environment,$RedirectStandardOutput,$RedirectStandardError)
  if($Environment.MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA-cne'kernel.lua'){throw 'Kernel input was not explicit'}

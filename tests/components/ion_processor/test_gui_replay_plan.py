@@ -1,6 +1,6 @@
 """Synthetic replay planning/identity tests; no PA solve or physical evidence."""
 from __future__ import annotations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 import json
 import os
@@ -108,13 +108,13 @@ class GuiReplayPlanTests(unittest.TestCase):
         # Real public pair freezing, but its source PA is explicit inert test
         # data. No checkout-local 16 MB seed or scientific PA is required.
         from msplatform.backends.simion.workbench_seed import freeze_workbench_seed as freeze_pair
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.backends.simion import ip_gui_replay as gui_replay
         self.seed_repository = root / "explicit_seed_source"
-        public_seed = self.seed_repository / "src/msplatform/backends/simion/resources/1_instance_seed.iob"
+        public_seed = self.seed_repository / "src/msplatform/adapters/simion/resources/1_instance_seed.iob"
         public_seed.parent.mkdir(parents=True)
         shutil.copyfile(structural_seed_path(1), public_seed)
-        public_placeholder = self.seed_repository / "src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"
+        public_placeholder = self.seed_repository / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"
         public_placeholder.parent.mkdir(parents=True, exist_ok=True)
         public_placeholder.write_bytes(b"INERT_STRUCTURE_ONLY_NOT_A_SCIENTIFIC_PA")
         def selected_pair(run, *, seed_path, placeholder_path):

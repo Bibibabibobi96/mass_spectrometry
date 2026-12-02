@@ -143,7 +143,7 @@ def sample_response_axis(
     from msplatform.io.file_identity import canonical_json_sha256
     from msplatform.execution.stage_policy import read_stage_policy
     from msplatform.io.manifest_records import file_record
-    from .resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
 
     if not isinstance(field, OpenedArtifact):
         raise ValueError("a concrete field product is required")
@@ -197,7 +197,7 @@ def _sample_axis_action(session: Any, *, field_reference: Mapping[str, Any], exp
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record
     from .native_io import apply_native_io_mode
-    from .resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
 
     field = open_artifact(field_reference, expected_kind="field_bundle")
     exporter_alias = session.input_dir / "export_axis_basis.lua"

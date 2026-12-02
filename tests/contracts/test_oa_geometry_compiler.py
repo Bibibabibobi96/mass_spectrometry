@@ -15,7 +15,7 @@ from msplatform import assembly, components, examples
 from msplatform.backends import simion
 from msplatform.backends.simion.native_plans import plan_geometry_build
 from msplatform.backends.simion.oa_compiler import _extent, _inside, _samples
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.orthogonal_accelerator.geometry_members import iter_geometry_members
 from msplatform.io.manifest_records import file_record
 from msplatform.execution.inputs import enumerate_python_sources

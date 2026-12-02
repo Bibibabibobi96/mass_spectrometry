@@ -7,7 +7,7 @@ from pathlib import Path
 from tests.contracts.test_simion_prepared_model import LUA
 
 ROOT = Path(__file__).resolve().parents[2]
-RESOURCES = ROOT / 'src/msplatform/backends/simion/resources'
+RESOURCES = ROOT / 'src/msplatform/adapters/simion/resources'
 
 
 @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')

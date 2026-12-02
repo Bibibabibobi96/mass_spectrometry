@@ -7,13 +7,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
 REPO = ROOT.parents[3]
-GEM = REPO / "src/msplatform/backends/simion/resources/multipole_layout_placeholder.gem"
+GEM = REPO / "src/msplatform/adapters/simion/resources/multipole_layout_placeholder.gem"
 BUILDER = REPO / "src/msplatform/workflows/resources/build_simion_layout_placeholder.ps1"
 REGISTER = REPO / "src/msplatform/workflows/resources/register_simion_layout_template.ps1"
-INSPECTOR = REPO / "src/msplatform/backends/simion/resources/inspect_simion_layout_template.lua"
+INSPECTOR = REPO / "src/msplatform/adapters/simion/resources/inspect_simion_layout_template.lua"
 RUNNER = REPO / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
-RUNTIME_BUILDER = REPO / "src/msplatform/backends/simion/resources/build_simion_runtime_iob.lua"
-TEMPLATE_SUPPORT = REPO / "src/msplatform/backends/simion/resources/simion_layout_template_support.ps1"
+RUNTIME_BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_simion_runtime_iob.lua"
+TEMPLATE_SUPPORT = REPO / "src/msplatform/adapters/simion/resources/simion_layout_template_support.ps1"
 
 
 class SimionLayoutTemplateContractTests(unittest.TestCase):

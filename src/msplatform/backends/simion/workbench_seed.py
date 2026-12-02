@@ -7,7 +7,7 @@ from msplatform.execution.retention import classify_file
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 
 
 def freeze_workbench_seed(run: Path, *, placeholder_path: Path, seed_path: Path | None = None) -> dict:

@@ -13,7 +13,7 @@ from msplatform.backends.simion.model import compile_prepared_model, RF_IP_PHYSI
 from msplatform.backends.simion.rf_tracing_program import render_rf_controls
 
 ROOT=Path(__file__).resolve().parents[2]
-RES=ROOT/'src/msplatform/backends/simion/resources'
+RES=ROOT/'src/msplatform/adapters/simion/resources'
 
 
 @unittest.skipUnless(LUA.is_file(),'plain Lua unavailable')

@@ -55,7 +55,7 @@ class BatchingTests(unittest.TestCase):
         self.config["native_field"]=dict(directory=str(self.field),source_manifest=str(self.manifest))
         for name in ("processor.lua","collision_hs1.lua","gas_field.lua","collision_hs1_gas.lua","native_drive.lua","simion_rf_drive.lua","voltage_waveforms.lua","extraction_force_audit.lua","processor.iob"):
             (self.run/"simion"/name).write_bytes(b"inert frozen control "+name.encode())
-        shutil.copyfile(PROJECT.parents[3]/"src/msplatform/backends/simion/resources/scientific_event_csv.lua",self.run/"simion/scientific_event_csv.lua")
+        shutil.copyfile(PROJECT.parents[3]/"src/msplatform/adapters/simion/resources/scientific_event_csv.lua",self.run/"simion/scientific_event_csv.lua")
         self.save_config()
         functional.write_json(self.run/"inputs/runtime_profiles.json",functional.read_json(PROJECT/"config/runtime_profiles.json"))
         functional.write_json(self.run/"run_config.json",dict(inputs={}))
@@ -395,7 +395,7 @@ class BatchingTests(unittest.TestCase):
         script = self.run/"guard_projection.ps1"
         script.write_text(r"""param($Repo,$Runner,$Run,$Python)
 Set-StrictMode -Version Latest;$ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 $ast=[Management.Automation.Language.Parser]::ParseFile($Runner,[ref]$null,[ref]$null)
 foreach($name in @('Enter-IonProcessorNativeFlightGuards','Complete-IonProcessorNativeFlightGuards')){
  $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq$name},$true)

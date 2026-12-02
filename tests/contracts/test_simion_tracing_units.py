@@ -120,7 +120,7 @@ class TracingUnitPlanTests(unittest.TestCase):
     def test_sampled_recovery_fingerprints_selected_generic_composer(self):
         import hashlib
         from msplatform.backends.simion import tracing_units
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
 
         case=base_fixture.TracingExecutionPlanTests();case.setUp()
         plan=case.plan(unit_size=27)
@@ -134,7 +134,7 @@ class TracingUnitPlanTests(unittest.TestCase):
             def selected_resource(name):
                 names.append(name)
                 return generic if name=='generic_scalar_field.lua' else native_resource_path(name)
-            with patch('msplatform.backends.simion.resources.native_resource_path',side_effect=selected_resource):
+            with patch('msplatform.adapters.simion.resources.native_resource_path',side_effect=selected_resource):
                 applicability=tracing_units.tracing_applicability(plan)
                 self.assertIn('generic_scalar_field.lua',names)
                 self.assertNotIn('ip_mr_scalar_field.lua',names)

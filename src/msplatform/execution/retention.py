@@ -25,6 +25,7 @@ def classify_file(
     suffix = path.suffix.lower()
     # Frozen IOB slots are executable inputs, not solved field payloads.
     if path.parent.as_posix().endswith((
+        "runtime_snapshot/src/msplatform/adapters/simion/resources/iob_instance_seeds",
         "runtime_snapshot/src/msplatform/backends/simion/resources/iob_instance_seeds",
         "runtime_snapshot/common/simion/assets/iob_instance_seeds",
     )) and fnmatch.fnmatch(name, "iob_seed_placeholder_[0-9][0-9].pa0"):

@@ -109,8 +109,8 @@ PA_PLAN_SOURCE_IDS = tuple(sorted({
     for component in COMPONENTS.values()
     for source_id in component[3:]
 } | {
-    "src/msplatform/backends/simion/resources/refine_single_pa.lua",
-    "src/msplatform/backends/simion/resources/export_standalone_pa.lua",
+    "src/msplatform/adapters/simion/resources/refine_single_pa.lua",
+    "src/msplatform/adapters/simion/resources/export_standalone_pa.lua",
     "src/msplatform/backends/simion/standalone_pa_response_set.py",
 }))
 
@@ -680,7 +680,7 @@ def _build_case(
     run_config = load_json(case["case_root"].parents[1] / "run_config.json")
     builder = Path(frozen_source_path(
         load_json(Path(run_config["inputs"]["execution_source_closure"])),
-        "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1",
+        "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1",
     ))
     logs = case["case_root"] / "logs"
     command = [
@@ -734,7 +734,7 @@ def _run_guarded_flight(
     config = load_json(run_root / "run_config.json")
     closure = load_json(Path(config["inputs"]["execution_source_closure"]))
     wrapper = frozen_source_path(closure,
-        "src/msplatform/backends/simion/resources/run_candidate_flight.ps1")
+        "src/msplatform/adapters/simion/resources/run_candidate_flight.ps1")
     request_path = case["case_root"] / "results" / f"{mode}_flight_request.json"
     process_receipt = case["case_root"] / "results" / f"{mode}_process_result.json"
     observation_path = case["case_root"] / "results" / f"{mode}_native_operation.json"

@@ -145,7 +145,7 @@ class CanonicalNeutralScheduleManagedTests(unittest.TestCase):
      self.assertEqual([r['particle_id'] for r in hs1_collection['native_terminals']],[7,91])
      self.assertEqual(len(hs1_collection['original_mother']['mother_records']),2)
      from msplatform.io.manifest_records import record_path
-     from msplatform.backends.simion.resources import native_resource_path
+     from msplatform.adapters.simion.resources import native_resource_path
      manifest_path=Path(hs1_trajectory.reference['manifest']['path'])
      hs1_manifest=json.loads(manifest_path.read_text(encoding='utf8'))
      inputs=hs1_manifest['inputs']

@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/multi_reflection_tof"
-RUNNER = PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "run_native_corridor_qualification.ps1"
-CONTROLLER = PROJECT.parents[3] / "src/msplatform/backends/simion/resources/assemble_native_fast_adjust_family.lua"
-REMOVED_STREAM = PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "run_native_corridor_family_stream.ps1"
+RUNNER = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_qualification.ps1"
+CONTROLLER = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua"
+REMOVED_STREAM = PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_family_stream.ps1"
 
 
 class NativeCorridorQualificationRunnerTest(unittest.TestCase):
@@ -399,7 +399,7 @@ class CoarseRawStoreVerticalTests(unittest.TestCase):
                 host_state_path=root / "host.sqlite3",
                 policy_path=repository / "src/msplatform/execution/resources/host_resource_policy.json",
                 execution_root=root / "aliases",
-                script=repository / "src/msplatform/backends/simion/resources/run_native_analyzer_coarse_raw.ps1",
+                script=repository / "src/msplatform/adapters/simion/resources/run_native_analyzer_coarse_raw.ps1",
                 accelerator_contract=accelerator, accelerator_profile_id="fixture", simion=simion,
                 store_root=root / "store", artifact_root=root / "payload", contract=contract,
             )
@@ -473,7 +473,7 @@ class NativeStartupBoundaryTests(unittest.TestCase):
                 environment["MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH"] = str(host_state)
                 result = subprocess.run(
                     [shutil.which("pwsh") or "pwsh", "-NoProfile", "-NonInteractive", "-File",
-                     str(self.package / "backends/simion/resources" / name),
+                     str(self.package / "adapters/simion/resources" / name),
                      "-WorkspaceRoot", str(self.workspace), "-ArtifactRoot", str(self.root / f"{name}-payload"),
                      "-StoreRoot", str(self.root / f"{name}-store"),
                      "-PythonExe", str(self.python), "-SimionExe", str(missing_simion), *arguments],

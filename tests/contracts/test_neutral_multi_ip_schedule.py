@@ -83,9 +83,9 @@ class MultiIpScheduleTests(unittest.TestCase):
   # Generated Program executes both distinct schedules through the shared Lua drive.
   import ast,os,shutil,subprocess,tempfile
   from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-  from msplatform.backends.simion.resources import native_resource_path
+  from msplatform.adapters.simion.resources import native_resource_path
   from msplatform.backends.simion.source import lua_value
-  private=Path(__file__).resolve().parents[2]/'src/msplatform/backends/simion/resources/model_drive.lua'
+  private=Path(__file__).resolve().parents[2]/'src/msplatform/adapters/simion/resources/model_drive.lua'
   names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
   resources={name:(private if name=='model_drive.lua' else native_resource_path(name)).read_text(encoding='utf8') for name in names}
   bases={name:dict(grid=dict(frame_id='world',origin_mm=[0,0,0],pitch_mm=[1,1,1],dimensions=[3,3,3]),records={'field_v':{'path':'basis_'+name},'field_valid':{'path':'basis_'+name+'_field_valid'}},ideal_sheet_projection=[]) for name in samples}

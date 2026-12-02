@@ -15,7 +15,7 @@ from typing import Any, Callable
 from msplatform.io.file_identity import file_sha256
 from msplatform.backends.simion.workbench_seed import freeze_workbench_seed
 from msplatform.backends.simion.lua_serialization import lua_literal
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
 from msplatform.execution.retention import file_record

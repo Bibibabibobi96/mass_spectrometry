@@ -17,7 +17,7 @@ from msplatform.backends.simion.rf_tracing_execution import prepare_rf_ip_hs1
 from msplatform.backends.simion.rf_tracing_program import render_rf_controls
 from msplatform.backends.simion.tracing_execution import plan_tracing_execution
 from msplatform.backends.simion.tracing_units import tracing_applicability
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.contracts.gas import BoxDomain
 from tests.contracts.test_support.ip_hs1_author import environment_record
@@ -297,8 +297,8 @@ print('ACTUAL_PROGRAM_PLACED_GAS=PASS')
             # Keep the actual resolver but select a private resource package whose
             # one missing file cannot affect concurrent installed consumers.
             import shutil
-            from msplatform.backends.simion import resources as simion_resources
-            original_package = Path(simion_resources.files('msplatform.backends.simion'))
+            from msplatform.adapters.simion import resources as simion_resources
+            original_package = Path(simion_resources.files('msplatform.adapters.simion'))
             isolated_package = root/'missing-resource-package'
             shutil.copytree(original_package/'resources', isolated_package/'resources',
                             ignore=shutil.ignore_patterns('rf_ip_gas_selection.lua'))

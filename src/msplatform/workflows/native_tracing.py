@@ -34,6 +34,20 @@ def _executable_records(paths):
                    if key in {"bytes", "sha256"}} for name, path in paths.items()}
 
 
+def _native_backend_sources(module) -> str:
+    """Bind backend orchestration and its actual installed vendor adapter bytes."""
+    backend = Path(module.__file__).parent
+    package = Path(__file__).parents[1]
+    adapter = package / 'adapters' / backend.name
+    if not adapter.is_dir():
+        raise FileNotFoundError(f'native adapter source directory is missing: {adapter}')
+    roots = (backend, adapter)
+    return canonical_json_sha256({path.relative_to(package).as_posix(): file_sha256(path)
+        for root in roots for path in sorted(root.rglob('*'))
+        if path.is_file() and path.suffix in {
+            '.py', '.m', '.lua', '.gem', '.json', '.ps1', '.iob', '.pa0', '.fly2'}})
+
+
 def _assembly(recipe: dict):
     study = recipe["study"]["document"]
     resolved = {name: components.resolve_component(request) for name, request in study["component_requests"].items()}
@@ -792,14 +806,11 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
     instrument = _assembly(recipe)
     account(work)
     package = Path(__file__).parents[1]
-    backend = Path(simion.__file__).parent
     implementation = {"workflow": file_sha256(__file__),
         "shared_sources": canonical_json_sha256({path.relative_to(package).as_posix(): file_sha256(path)
             for directory in ("assembly", "components", "contracts", "physics", "results", "particle_release", "fields", "io")
             for path in sorted((package / directory).rglob("*.py")) if path.is_file()}),
-        "backend_sources": canonical_json_sha256({path.relative_to(backend).as_posix(): file_sha256(path)
-            for path in sorted(backend.rglob("*")) if path.is_file() and path.suffix in
-                {".py", ".m", ".lua", ".gem", ".json", ".ps1", ".iob", ".pa0", ".fly2"}}),
+        "backend_sources": _native_backend_sources(simion),
         "native_executable": _executable_records({"simion": context.tools["simion"]})}
     claims, calls = [], []
     with ExitStack() as stack:
@@ -883,12 +894,9 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         for directory in ("assembly", "components", "contracts", "physics", "results", "particle_release", "fields", "io")
         for path in sorted((package / directory).rglob("*.py")) if path.is_file()})
     def identity(module, paths):
-        backend = Path(module.__file__).parent
         return {
         "shared_sources": shared_sources,
-        "backend_sources": canonical_json_sha256({path.relative_to(backend).as_posix(): file_sha256(path)
-            for path in sorted(backend.rglob("*")) if path.is_file() and path.suffix in {
-                ".py", ".m", ".lua", ".gem", ".json", ".ps1", ".iob", ".pa0", ".fly2"}}),
+        "backend_sources": _native_backend_sources(module),
         "native_executable": _executable_records(paths)}
     backend_identity = identity(backend_module, tool_paths)
     implementation = {"workflow": file_sha256(__file__), **backend_identity}
@@ -1007,7 +1015,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
         if (not comsol and compiled.frontend_geometry.get('role') not in {'simion_ip_mr_complete_geometry', 'simion_neutral_world_collision_geometry', 'simion_rf_ip_geometry', 'simion_independent_oa_geometry'}
                 and field.metadata.get('ground_representation') != 'analytic_zero_on_native_geometry'):
             from msplatform.backends.simion import grounded_runtime, native_plans
-            from msplatform.backends.simion.resources import native_resource_path
+            from msplatform.adapters.simion.resources import native_resource_path
             source_field = field
             runtime_key = canonical_json_sha256({
                 'stage': 'standalone_ground_carriers', 'field': field_key,

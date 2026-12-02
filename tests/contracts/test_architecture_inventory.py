@@ -74,7 +74,7 @@ class ArchitectureInventoryTests(unittest.TestCase):
     def test_binary_package_members_and_historical_costs_are_explicit(self) -> None:
         document = build_inventory()
         items = {item["path"]: item for item in document["items"]}
-        binary = items["src/msplatform/backends/simion/resources/1_instance_seed.iob"]
+        binary = items["src/msplatform/adapters/simion/resources/1_instance_seed.iob"]
         self.assertIn("binary native resource", binary["responsibility"])
         direct = items["src/msplatform/components/rf_multipole/config/design_profiles.json"]
         nested = items["src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1.json"]

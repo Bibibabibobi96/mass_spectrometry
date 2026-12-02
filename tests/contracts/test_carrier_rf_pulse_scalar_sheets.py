@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from tests.contracts.test_simion_prepared_model import LUA
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import _ideal_sheet_projection
 from msplatform.backends.simion.tracing_program import _instrument_common_scalar, _lua_value
 

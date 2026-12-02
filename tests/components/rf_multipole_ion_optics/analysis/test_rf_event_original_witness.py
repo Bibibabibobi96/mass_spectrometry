@@ -194,7 +194,7 @@ Write-Output 'RF_CROSS_FROZEN_CONTRACT=PASS'
         retired = (
             ("common.contracts.particle_state", "common/contracts/particle_state.py"),
             ("msplatform.analysis.rf_event_table_validation", "src/msplatform/analysis/rf_event_table_validation.py"),
-            ("projects.rf_multipole_ion_optics.simion.ion11_source_adapter", "src/msplatform/backends/simion/resources/ion11_source_adapter.py"),
+            ("projects.rf_multipole_ion_optics.simion.ion11_source_adapter", "src/msplatform/adapters/simion/resources/ion11_source_adapter.py"),
         )
         for module, relative in retired:
             with self.subTest(module=module):

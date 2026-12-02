@@ -6,7 +6,7 @@ particle simulations or evidence for the device's physical performance.
 
 from __future__ import annotations
 from msplatform.components.ion_processor.native_geometry import native_projection
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.workflows.ion_processor import analysis as ip_analysis
 from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
 from msplatform.workflows.ion_processor import preparation
@@ -438,18 +438,18 @@ print('IP_ZERO_HS1_SOFTWARE_WITNESS=PASS')
         functional.write_json(project / "config/source_exploration.json",
                               functional.read_json(PROJECT / "config/source_exploration.json"))
         for name in ("runtime.lua", "build_workbench.lua", "probe_native_field.lua", "extraction_force_audit.lua"):
-            target = repo / "src/msplatform/backends/simion/resources" / ("ip_" + name)
+            target = repo / "src/msplatform/adapters/simion/resources" / ("ip_" + name)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(native_resource_path("ip_" + name), target)
         vendor = Path(self.temporary.name) / "vendor_copy_fixture"
-        fixture_paths = [repo / "src/msplatform/backends/simion/resources/rf_drive.lua",
-                         repo / "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
-                         repo / "src/msplatform/backends/simion/resources/native_drive.lua",
-                         repo / "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
-                         repo / "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
+        fixture_paths = [repo / "src/msplatform/adapters/simion/resources/rf_drive.lua",
+                         repo / "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
+                         repo / "src/msplatform/adapters/simion/resources/native_drive.lua",
+                         repo / "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
+                         repo / "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
                          repo / "src/msplatform/execution/resources/native_run_path.lua",
-                         repo / "src/msplatform/backends/simion/resources/1_instance_seed.iob",
-                         repo / "src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0",
+                         repo / "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
+                         repo / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0",
                          vendor / "examples/collision_hs1/collision_hs1.lua"]
         for path in fixture_paths:
             path.parent.mkdir(parents=True, exist_ok=True)

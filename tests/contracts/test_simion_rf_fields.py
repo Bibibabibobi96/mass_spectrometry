@@ -20,7 +20,7 @@ from msplatform.execution.terminal_publication import publish_terminal_state as 
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import open_artifact
 from msplatform.backends.simion.source import lua_value
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_simion_prepared_model import LUA
 
 

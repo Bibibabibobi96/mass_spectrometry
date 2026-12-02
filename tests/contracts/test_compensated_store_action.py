@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.backends.simion.field_execution import _run_rebias_operations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file

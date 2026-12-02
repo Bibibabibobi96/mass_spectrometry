@@ -20,7 +20,7 @@ from .model import model_geometry, require_prepared_model
 from .model_execution import _clock_reference
 from .native_io import apply_native_io_mode
 from .native_plans import plan_solve_fields, _plan_downstream_solve_with_assets, plan_field_workbench
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 def plan_fields_execution(model, *, numerics: dict, reuse_fields_reference=None, compensated_basis=None) -> dict:

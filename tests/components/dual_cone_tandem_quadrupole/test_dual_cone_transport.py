@@ -58,7 +58,7 @@ class OriginalParticleIdentityTests(unittest.TestCase):
         from tests.contracts.test_support.dual_cone_transport import LUA, native_request
         from msplatform.backends.simion.dual_cone_transport_execution import DUAL_CONE_TERMINAL_CALLBACKS
         from msplatform.backends.simion.dual_cone_transport import _render_run_config
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.terminal_evidence import append_terminal_recorder, collect_terminal_evidence
 
         if not LUA.is_file():
@@ -178,7 +178,7 @@ print('OFFICIAL_SDS_INIT_BINDINGS=PASS')
 
 class OfficialSdsInitializationTests(unittest.TestCase):
     def test_actual_official_module_receives_declared_parameters_before_initialization(self):
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
 
         lua = Path("C:/Program Files/SIMION-2020/lua.exe")
         vendor = lua.parent / "examples/collision_sds"
@@ -427,7 +427,7 @@ class ExplicitUniformStudyTests(unittest.TestCase):
     def test_named_control_and_explicit_pressure_reach_actual_preparation_and_program(self):
         from msplatform.backends.simion.dual_cone_transport import prepare_transport, SDS_FILES
         from msplatform.backends.simion.gas_runtime import materialize_gas_runtime
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.components.dual_cone_tandem_quadrupole.gas_field import prepare_uniform_rear_gas_field
         from msplatform.io.manifest_records import file_record
         from tests.contracts.test_simion_prepared_model import LUA

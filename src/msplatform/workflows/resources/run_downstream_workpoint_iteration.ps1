@@ -64,7 +64,7 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$packageRootTex
 $packageRoot = (Resolve-Path -LiteralPath ([string]$packageRootText).Trim()).Path
 $executionResources = Join-Path $packageRoot 'execution/resources'
 . (Join-Path $executionResources 'run_artifact_support.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/native_corridor_runtime_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/native_corridor_runtime_support.ps1')
 $project = 'multi_reflection_tof'
 $projectRoot = Join-Path $packageRoot 'components/multi_reflection_tof'
 $pathContext = Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -Python $python

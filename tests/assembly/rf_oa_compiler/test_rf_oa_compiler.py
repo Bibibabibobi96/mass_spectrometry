@@ -19,6 +19,9 @@ def check_variant(variant):
     rf = resolve_component(example["component_requests"]["multipole"])
     oa = resolve_component(exoa["component_requests"][variant])
     recipe = copy.deepcopy(example["recipe"])
+    recipe["schema_version"] = 1
+    recipe.pop("containments", None)
+    recipe["instances"] = recipe["instances"][:2]
     r, o = recipe["instances"]
     r["transform"]["translation_mm"] = [-rf.assembly_interface["ports"]["mechanical_exit"]["center_mm"][2], 0, 0]
     o.update(instance_id="oa", project_id="orthogonal_accelerator")
@@ -142,7 +145,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         from unittest.mock import patch
         from msplatform.backends.simion import operations
         from msplatform.backends.simion.native_plans import plan_geometry_build
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         from msplatform.storage import ArtifactStore
 
         compiled = check_variant("three")
@@ -188,7 +191,7 @@ class RfOaOwnerPlanTests(unittest.TestCase):
         from types import SimpleNamespace
         from msplatform.backends.simion.geometry_execution import execute_geometry
         from msplatform.backends.simion.native_plans import plan_geometry_build
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
 
         compiled = check_variant("two")

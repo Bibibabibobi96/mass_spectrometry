@@ -23,7 +23,7 @@ from msplatform.backends.simion import tracing_field_observation as observation_
 from msplatform.backends.simion.native_plans import plan_solve_fields
 from msplatform.backends.simion.field_bank import field_bank
 from msplatform.backends.simion.field_identity import working_point_member_id
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.resources import resource_path
 from msplatform.io.manifest_records import file_record
 from msplatform.results.artifacts import OpenedArtifact

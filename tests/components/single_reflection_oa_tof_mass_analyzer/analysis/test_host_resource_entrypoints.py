@@ -20,7 +20,7 @@ def _entry_relative(relative: str) -> str:
     if relative.startswith("workflows/"):
         return "src/msplatform/workflows/resources/" + relative.rsplit("/", 1)[-1]
     if relative.startswith("simion/workbench/"):
-        return "src/msplatform/backends/simion/resources/" + relative.rsplit("/", 1)[-1]
+        return "src/msplatform/adapters/simion/resources/" + relative.rsplit("/", 1)[-1]
     if relative.startswith("tests/"):
         return "tests/components/single_reflection_oa_tof_mass_analyzer/" + relative[len("tests/"):]
     return relative
@@ -49,10 +49,10 @@ class HostResourceEntrypointTests(unittest.TestCase):
     def test_fixed_n100_forwards_actual_inputs_to_guarded_flight_boundary(self) -> None:
         with tempfile.TemporaryDirectory(prefix="n100-guard-route-") as directory:
             root = Path(directory)
-            workbench = root / "src/msplatform/backends/simion/resources"
+            workbench = root / "src/msplatform/adapters/simion/resources"
             workbench.mkdir(parents=True)
             transport = workbench / "run_n100_transport.ps1"
-            transport.write_bytes((PROJECT.parents[1] / "backends/simion/resources" / "run_n100_transport.ps1").read_bytes())
+            transport.write_bytes((PROJECT.parents[1] / "adapters/simion/resources" / "run_n100_transport.ps1").read_bytes())
             support = root / "src/msplatform/execution/resources/run_artifact_support.ps1"
             support.parent.mkdir(parents=True)
             support.write_text("function Write-RunJson {param($Path,$Value) $Value|ConvertTo-Json -Depth 32|Set-Content -LiteralPath $Path -Encoding utf8}\n", encoding="utf-8")
@@ -139,7 +139,7 @@ foreach($name in @('Save-RunEnvironment','Restore-RunEnvironment')){
                 MASS_SPECTROMETRY_ARTIFACT_ROOT=str(root/"artifacts"),
                 MASS_SPECTROMETRY_EXECUTION_ROOT=str(root/"execution"),
                 MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH=str(root/"host.sqlite3"))
-            if installed == "src/msplatform/backends/simion/resources/run_ideal_field_diagnostic.ps1":
+            if installed == "src/msplatform/adapters/simion/resources/run_ideal_field_diagnostic.ps1":
                 arguments = ["-WorkspaceRoot", str(root), "-ArtifactRootPath", str(root / "artifacts"), *arguments]
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(target), *arguments],
@@ -236,7 +236,7 @@ if(-not$rejected-or$null-ne$script:codeExecutionAlias){throw 'External code was 
 """
         with tempfile.TemporaryDirectory(prefix="oa-lua-path-") as directory:
             environment = dict(os.environ, TEMP=directory, OA_TEST_REPO=str(PROJECT.parents[3]),
-                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1"))
+                               OA_TEST_BUILDER=str(PROJECT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1"))
             environment.pop("MASS_SPECTROMETRY_HOST_CONTEXT_JSON", None)
             result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                     cwd=PROJECT, env=environment, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
@@ -289,7 +289,7 @@ foreach($fail in @($false,$true)) {
 """
         for name, function in (("build_oatof_simion_runtime.ps1", "Invoke-SimionLua"),):
             with self.subTest(builder=name), tempfile.TemporaryDirectory() as directory:
-                environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "backends/simion/resources" / name),
+                environment = dict(os.environ, OA_TEST_BUILDER=str(PROJECT.parents[1] / "adapters/simion/resources" / name),
                                    OA_TEST_FUNCTION=function, TEMP=directory)
                 result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script],
                                         cwd=PROJECT, env=environment, capture_output=True, text=True,
@@ -342,17 +342,17 @@ foreach($nested in @($false,$true)) {
         self.assertIn('role="SIMION", stage="flight"', smoke)
         self.assertLess(smoke.index('"single_particle_fly"'), smoke.index('role="SIMION", stage="flight"'))
         self.assertNotIn("Start-Process", smoke)
-        builder = (PROJECT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         for name in ("build_two_zone_pa.lua", "build_reflectron_variant.lua",
                      "build_flight_tube_variant.lua", "build_detector_variant.lua"):
             line = next(line for line in builder.splitlines() if "Invoke-SimionLua -Refines" in line and name in line)
             self.assertIn("-Refines", line)
         iob_line = next(line for line in builder.splitlines() if "Invoke-SimionLua" in line and "build_oatof_iob.lua" in line)
         self.assertNotIn("-Refines", iob_line)
-        transport = (PROJECT.parents[1] / "backends/simion/resources" / "run_n100_transport.ps1").read_text(encoding="utf-8")
+        transport = (PROJECT.parents[1] / "adapters/simion/resources" / "run_n100_transport.ps1").read_text(encoding="utf-8")
         self.assertNotIn("Start-Process", transport)
         self.assertIn("'run_candidate_flight.ps1'", transport)
-        flight = (PROJECT.parents[1] / "backends/simion/resources" / "run_candidate_flight.ps1").read_text(encoding="utf-8")
+        flight = (PROJECT.parents[1] / "adapters/simion/resources" / "run_candidate_flight.ps1").read_text(encoding="utf-8")
         self.assertLess(flight.index("Enter-HostExecutionLease -Role SIMION -Stage flight"),
                         flight.index("Invoke-RepositoryManagedPythonProcess"))
         for name in ("RuntimeReceiptPath", "StoreCapacitySessionPath", "PythonExe", "RepositoryRoot"):
@@ -399,7 +399,7 @@ try {
   $child=Enter-HostExecutionLease -Role SIMION -Stage flight
   if(-not $child.inherited -or $child.token -ne $lease.token){throw 'Nested grant duplicated'}
   Exit-HostExecutionLease -Lease $child
-  $transport='./src/msplatform/backends/simion/resources/run_n100_transport.ps1'
+  $transport='./src/msplatform/adapters/simion/resources/run_n100_transport.ps1'
   $arguments=@{SimionExe='absent';IobPath='absent';IonPath='absent';LogPath='absent';ErrorPath='absent';
     DiagnosticsPath='absent';ParticleCsv='absent';SummaryPath='absent';AnalyzerScript='absent';
     ResolvedContractPath='absent';ExpectedParticleCount=99;RuntimeReceiptPath='absent';StoreCapacitySessionPath='absent';

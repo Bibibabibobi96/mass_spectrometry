@@ -10,7 +10,7 @@ import unittest
 
 from tests.contracts import test_ip_mr_model as models
 from msplatform.backends.simion.model import RF_IP_PHYSICS, compile_prepared_model
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 from msplatform.backends.simion import rf_tracing_program as renderer
 LUA = Path(os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')

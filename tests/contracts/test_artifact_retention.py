@@ -147,7 +147,7 @@ class ArtifactRetentionTests(unittest.TestCase):
 
     def test_frozen_iob_template_survives_compact_but_solved_pa_does_not(self) -> None:
         self.write_config("compact", None)
-        seeds = [self.run / f"inputs/runtime_snapshot/src/msplatform/backends/simion/resources/iob_instance_seeds/iob_seed_placeholder_{slot:02d}.pa0"
+        seeds = [self.run / f"inputs/runtime_snapshot/src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_{slot:02d}.pa0"
                  for slot in range(1, 6)]
         solved = self.run / "simion/processor.pa0"
         lookalike = self.run / "simion/iob_seed_placeholder_02.pa0"

@@ -16,7 +16,7 @@ from .dual_cone_transport_execution import (
     _write_spec,
 )
 from .model_execution import _protected_source, _clock_reference
-from .resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 
 
 def _protect_product(session, product, *, required_paths=()):

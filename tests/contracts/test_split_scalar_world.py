@@ -10,7 +10,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         """Build tiny sealed test-only producers; no bytes are native solver evidence."""
         import json
         from msplatform.backends.simion.field_bank import field_bank
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.terminal_publication import publish_terminal_state
         from msplatform.io.manifest_records import file_record
         base = self.helper.root
@@ -108,7 +108,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
                                               background_path=self.helper.root / "background.pa")
         result = project(binding)
         from msplatform.backends.simion.native_plans import plan_split_scalar_world_build
-        from msplatform.backends.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
         from msplatform.execution.resources import resource_path
         run = self.helper.root / "world"
         planned = project_split_scalar_world(self.model, binding, carriers=carriers,
@@ -412,7 +412,7 @@ class SplitScalarWorldTests(SplitScalarBindingTests):
         root = self.helper.root
         control = root / "empty.fly2"
         control.write_text("particles{coordinates=0,}", encoding="ascii")
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         roles = ["flight_tube", "background", "reflectron", "accelerator", "detector"]
         spec = {"schema_version": 1, "role": "split_scalar_world_iob_build",

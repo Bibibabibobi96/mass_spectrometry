@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from .model import require_prepared_model,model_geometry,render_model_configuration
 from .source import lua_value,canonical_clock_lua
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from .tracing_program import _instrument_plane_observations,validate_program_trajectory_quality,_stage_rf_plane_observations
 
 

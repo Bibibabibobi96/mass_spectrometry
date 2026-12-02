@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from tests.contracts.test_dual_cone_iob import HARNESS, LUA
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.source import lua_value
 
 

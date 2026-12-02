@@ -384,7 +384,7 @@ def _prepare_execution_inputs(session, *, request, selected_plan=None, model_pro
     from msplatform.results.gas_field import read_gas_field
     from .dual_cone_transport import prepare_transport
     from .dual_cone_stage_execution import _protect_product
-    from .resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
 
     request = dict(request)
     request.pop("canonical_result", None)
@@ -644,7 +644,7 @@ def build_transport_tracing_model(
     from pathlib import Path
     from msplatform.execution.inputs import freeze_file
     from msplatform.io.manifest_records import file_record
-    from .resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
 
     seed = session.declare_file(solver / "seed/one_instance.iob", "required_evidence")
     seed.parent.mkdir(parents=True, exist_ok=True)

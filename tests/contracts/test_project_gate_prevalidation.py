@@ -205,19 +205,19 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
         resources = [
             *(f"tests/components/{MR}/simion/{name}" for name in (
                 "test_candidate_plane_events.lua", "test_candidate_voltage_map.lua", "test_mirror_cycle_counter.lua")),
-            "src/msplatform/backends/simion/resources/mrtof_candidate.lua",
-            "src/msplatform/backends/simion/resources/candidate_voltage_map.lua",
-            "src/msplatform/backends/simion/resources/mirror_cycle_counter.lua",
-            "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
-            "src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua",
-            "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+            "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
+            "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
+            "src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua",
+            "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
+            "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua",
+            "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
             f"tests/components/{OA}/simion/test_required_parameters.lua",
             f"tests/components/{OA}/simion/test_component_focus_iob_arguments.lua",
             f"tests/components/{OA}/simion/test_component_focus_callbacks.lua",
-            "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
-            "src/msplatform/backends/simion/resources/two_zone_accelerator.gem",
-            "src/msplatform/backends/simion/resources/component_focus.lua",
-            "src/msplatform/backends/simion/resources/build_component_focus_iob.lua",
+            "src/msplatform/adapters/simion/resources/build_two_zone_pa.lua",
+            "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
+            "src/msplatform/adapters/simion/resources/component_focus.lua",
+            "src/msplatform/adapters/simion/resources/build_component_focus_iob.lua",
             "src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1",
         ]
         for relative in resources:
@@ -251,8 +251,8 @@ class ProjectGatePrevalidationTests(unittest.TestCase):
                 self.assertNotEqual(missing.returncode, 0)
                 self.assertIn("Explicit Lua executable is missing", missing.stderr)
                 self.assertNotIn("PROJECT_GATE=PASS", missing.stdout)
-            dependency = self.root / ("src/msplatform/backends/simion/resources/candidate_voltage_map.lua" if project == MR
-                                      else "src/msplatform/backends/simion/resources/two_zone_accelerator.gem")
+            dependency = self.root / ("src/msplatform/adapters/simion/resources/candidate_voltage_map.lua" if project == MR
+                                      else "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem")
             payload = dependency.read_bytes()
             dependency.unlink()
             try:

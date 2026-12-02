@@ -12,7 +12,7 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 ENTRIES = {
-    "candidate": "backends/simion/resources/register_candidate_layout_template.ps1",
+    "candidate": "adapters/simion/resources/register_candidate_layout_template.ps1",
     "multipole_template": "workflows/resources/register_simion_layout_template.ps1",
     "cross_solver": "workflows/resources/compare_cross_solver.ps1",
     "responses": "workflows/resources/compare_responses.ps1",
@@ -152,7 +152,7 @@ class InstalledResourceEntrypointTests(unittest.TestCase):
         )
 
     def test_candidate_registration_reaches_installed_structure_verifier(self) -> None:
-        verifier = self.package / "backends/simion/resources/verify_iob_runtime_contract.ps1"
+        verifier = self.package / "adapters/simion/resources/verify_iob_runtime_contract.ps1"
         verifier.write_text("throw 'INSTALLED_CANDIDATE_VERIFIER'\n", encoding="utf-8")
         source = self.root / "candidate-source"
         source.mkdir()

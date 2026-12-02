@@ -23,7 +23,7 @@ def _open_simion_model(model: OpenedArtifact | Mapping[str, Any], context: Execu
     from msplatform.backends.simion.field_closure import load_field_model
     from msplatform.backends.simion.model import model_geometry
     from msplatform.backends.simion.model_view_preparation import prepare_view
-    from msplatform.backends.simion.resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.payload_inputs import materialize_payloads

@@ -41,7 +41,7 @@ class DetectorBuilderBudgetTests(unittest.TestCase):
     def test_real_builder_budget_and_phase_aligned_body(self):
         import subprocess
         from msplatform.backends.simion.source import lua_value
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         lua = LUA
         marker = dict(cell_xy_mm=.5, cell_z_mm=.01, active_radius_mm=40.,
                       absorber_thickness_mm=.1, front_margin_z_mm=.2, back_margin_z_mm=.05)
@@ -135,7 +135,7 @@ class DetectorCoarseBuilderTests(unittest.TestCase):
     def test_builder_accepts_coarse_grid_without_resizing_body_or_marker(self):
         import subprocess
         from msplatform.backends.simion.source import lua_value
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         marker = dict(cell_xy_mm=.5, cell_z_mm=.025, active_radius_mm=40.,
                       absorber_thickness_mm=.1, front_margin_z_mm=.25,
                       back_margin_z_mm=.125, capture_depth_mm=.02)
@@ -165,13 +165,13 @@ class DetectorCoarseBuilderTests(unittest.TestCase):
 
 class DetectorResourceTests(unittest.TestCase):
     def test_frozen_resource_missing_and_same_length_tamper_refuse(self):
-        from msplatform.backends.simion.resources import gem_template_path
+        from msplatform.adapters.simion.resources import gem_template_path
         from msplatform.io.manifest_records import file_record, verify_record
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with self.assertRaisesRegex(FileNotFoundError, 'frozen SIMION GEM resource is missing'):
                 gem_template_path('detector', source_root=root)
-            frozen = root / 'src/msplatform/backends/simion/resources/oatof_detector_ground.gem'
+            frozen = root / 'src/msplatform/adapters/simion/resources/oatof_detector_ground.gem'
             frozen.parent.mkdir(parents=True)
             frozen.write_bytes(gem_template_path('detector').read_bytes())
             record = file_record(frozen)

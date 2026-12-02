@@ -387,8 +387,8 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
 
 
     def test_legacy_placeholder_layout_source_is_nonphysical_and_has_fixed_slot_order(self):
-        gem = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "candidate_layout_placeholder.gem").read_text(encoding="utf-8")
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_candidate_layout_placeholders.ps1").read_text(encoding="utf-8")
+        gem = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "candidate_layout_placeholder.gem").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_candidate_layout_placeholders.ps1").read_text(encoding="utf-8")
         self.assertIn("Non-physical PA", gem)
         self.assertNotIn("2240", gem)
         self.assertNotIn("524", gem)

@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 COMPONENT = native_resource_path("oatof_analyzer_component.lua")
 LUA_TEST = Path(__file__).with_suffix(".lua")

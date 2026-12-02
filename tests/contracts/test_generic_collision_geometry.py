@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from msplatform.backends.simion import generic_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 class GenericCollisionGeometryTests(unittest.TestCase):
     def setUp(self):

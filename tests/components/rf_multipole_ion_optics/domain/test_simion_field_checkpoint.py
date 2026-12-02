@@ -34,7 +34,7 @@ class FieldCheckpointTests(unittest.TestCase):
             (root / "quad_include.gem").write_text('; Generated from first; do not edit.\ne(1){fill{within{box(1,1,1,2,2,2)}}}\n')
             self.run_powershell(r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 $root=$env:RF_TEST_ROOT;$gem=Join-Path $root 'root.gem';$include=Join-Path $root 'quad_include.gem'
 $a=@{GemPath=$gem;SimionExe=$gem;Grid=@(5,5,5);CellMm=@(1,1,1);ResponseIds=@(1);GemIncludePaths=@($include);Gem2PaArguments=@('gem2pa','root.gem');RefineArguments=@('refine','root.pa#')}
 $first=New-RfSimionFieldIdentity @a
@@ -106,7 +106,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
         self.assertIn("RFQUAD_SIMION_REFERENCE_IOB=$flightIobPath", inspect)
         self.assertIn("MULTIPOLE_SIMION_RF_DRIVE_KERNEL_LUA=$rfDriveKernelLua", inspect)
         self.assertLess(inspect.index("Invoke-SimionStep 'inspect_runtime_iob'"), inspect.index("Write-RfSimionFieldCheckpoint"))
-        lua = (REPO / "src/msplatform/backends/simion/resources/inspect_builtin_quad_reference.lua").read_text()
+        lua = (REPO / "src/msplatform/adapters/simion/resources/inspect_builtin_quad_reference.lua").read_text()
         self.assertIn("if cell_x ~= nil or cell_y ~= nil or cell_z ~= nil then", lua)
         self.assertIn("type(cell_x) == 'number' and type(cell_y) == 'number' and type(cell_z) == 'number'", lua)
         self.assertIn("cell_y, cell_z = cell_x, cell_x", lua)
@@ -120,7 +120,7 @@ if($config.inputs.simion_field_producer_manifest-cne'producer-manifest'){throw '
             run, _, _ = self.fixture(root)
             self.run_powershell(r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 $run=Join-Path $env:RF_TEST_ROOT '20261030_000000__sim__simion__field-producer'
 $native=[Collections.Generic.List[object]]::new()
 $native.Add(@{operation_id='refine';observation=@{exit_confirmed=$true;returncode=0;process_id=11;process_started_at_utc_ticks=123456}})
@@ -263,7 +263,7 @@ foreach($path in $second.output_paths|Where-Object{$_-ne$second.checkpoint_path}
             plan_path = root / "plan.json"; plan_path.write_text(json.dumps(plan), encoding="utf-8")
             script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 $plan=Get-Content $env:RF_TEST_PLAN -Raw|ConvertFrom-Json
 $original=(Get-Command Get-ImmutablePaSourceVerificationSha256).ScriptBlock;$script:reads=0
 function Get-ImmutablePaSourceVerificationSha256 {param($Stream,$Length) $script:reads++;&$original -Stream $Stream -Length $Length}

@@ -19,7 +19,7 @@ class SimionInputPreparationTests(unittest.TestCase):
     def setUp(self):
         self.contract = json.loads((files("msplatform.components.single_reflection_oa_tof") /
                                     "config/resolved_geometry.json").read_text(encoding="utf-8"))
-        self.template = (files("msplatform.backends.simion") / "resources/oatof_ideal_grounded.lua").read_text(encoding="utf-8")
+        self.template = (files("msplatform.adapters.simion") / "resources/oatof_ideal_grounded.lua").read_text(encoding="utf-8")
 
     def test_two_direct_designs_preserve_exact_existing_rendered_bytes_without_native(self):
         for width in (self.contract["geometry_mm"]["accelerator_ring_width"], 6.):

@@ -6,7 +6,7 @@ from tests.contracts.test_support.registered_component import ensure_registered
 from msplatform import assembly, components
 from msplatform.backends.simion.operations import compile_geometry
 from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 class RegisteredCollisionGeometryTests(unittest.TestCase):
     @classmethod
@@ -38,7 +38,7 @@ class RegisteredCollisionGeometryTests(unittest.TestCase):
         from unittest.mock import patch
         from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import make_context
         from msplatform.backends.simion.operations import build_geometry
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.execution.run_session import RunSession
         from msplatform.io.manifest_records import file_record, verify_record
         ensure_registered()

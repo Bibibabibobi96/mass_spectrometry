@@ -26,7 +26,7 @@ from msplatform.particle_release.paired_mass_scan import build_paired_particle_r
 
 REPO_ROOT = Path(__file__).parents[4]
 SIMION_RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1"
-SIMION_PROGRAM = REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua"
+SIMION_PROGRAM = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
 PROJECTS = tuple(
     ("rf_multipole_ion_optics", "workflows/no_collision_transport", f"{variant}_{profile}")
     for variant, profile in (
@@ -67,7 +67,7 @@ class MultipoleFamilyContractTests(unittest.TestCase):
         runner = SIMION_RUNNER.read_text(encoding="utf-8-sig")
         program = SIMION_PROGRAM.read_text(encoding="utf-8")
 
-        self.assertIn("src\\msplatform\\backends\\simion\\resources\\rf_drive.lua", runner)
+        self.assertIn("src\\msplatform\\adapters\\simion\\resources\\rf_drive.lua", runner)
         self.assertIn("Copy-VerifiedRunInput", runner)
         self.assertIn("multipole_rf_drive_kernel.lua", runner)
         self.assertIn("simion_rf_drive_kernel=$rfDriveKernelLua", runner)

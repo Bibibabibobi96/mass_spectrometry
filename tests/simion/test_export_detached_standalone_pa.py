@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 ROOT = Path(__file__).resolve().parent

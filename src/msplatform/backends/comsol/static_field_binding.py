@@ -14,7 +14,7 @@ from typing import Any, Callable, Mapping
 
 from msplatform.io.manifest_records import verify_record
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
-from msplatform.backends.simion.resources import native_resource_path as simion_native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path as simion_native_resource_path
 
 
 _record_indexes: ContextVar[dict | None] = ContextVar("static_field_record_indexes", default=None)

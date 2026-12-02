@@ -13,7 +13,7 @@ from unittest.mock import patch
 from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.backends.simion.field_worker import run_member
 from msplatform.backends.simion.native_plans import plan_solve_fields
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

@@ -18,7 +18,7 @@ from msplatform.workflows.oa_focus_analysis import analyze
 from msplatform.execution.manifest_publication import build_run_manifest
 
 REPO = Path(__file__).resolve().parents[4]
-ENTRY = REPO / "src/msplatform/backends/simion/resources/component_focus_flight_action.ps1"
+ENTRY = REPO / "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1"
 
 SCRIPT = r'''param($Repo,$Entry,$Root,$Python,$Data,$Mode)
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
@@ -179,9 +179,9 @@ class FocusFrozenPythonTests(unittest.TestCase):
             self.assertNotIn("capacity_ledger_lifecycle", config)
             code = (run / "inputs/code").resolve()
             copied = list(code.rglob("*.py")) + list(code.rglob("*.json"))
-            helper = code / "src/msplatform/backends/simion/resources/focus_python.ps1"
+            helper = code / "src/msplatform/adapters/simion/resources/focus_python.ps1"
             copied.append(helper)
-            self.assertEqual(helper.read_bytes(), (REPO / "src/msplatform/backends/simion/resources/focus_python.ps1").read_bytes())
+            self.assertEqual(helper.read_bytes(), (REPO / "src/msplatform/adapters/simion/resources/focus_python.ps1").read_bytes())
             recorded = {Path(value) for key, value in config["inputs"].items() if key.startswith("python_code__")}
             self.assertEqual(set(copied), recorded)
             manifest = build_run_manifest(run / "run_config.json", "success",

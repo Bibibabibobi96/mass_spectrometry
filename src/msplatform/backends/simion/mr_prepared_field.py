@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.backends.comsol.static_field_binding import load_binding, native_response_operator
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, PS_GROUPS
 
 # Existing binding protocol provider identifier (see prepare_accelerator_interface).

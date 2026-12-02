@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.backends.simion.source import lua_value
 
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")

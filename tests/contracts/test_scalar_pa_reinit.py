@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import unittest
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 class ScalarPaReinitializationTests(unittest.TestCase):

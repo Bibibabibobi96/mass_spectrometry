@@ -46,7 +46,7 @@ class SplitScalarTracingTests(unittest.TestCase):
 
     @unittest.skipUnless(Path('C:/Program Files/SIMION-2020/lua.exe').is_file(), 'standalone Lua unavailable')
     def test_off_on_gate_retains_complete_fields(self):
-        source = Path('src/msplatform/backends/simion/resources/split_scalar_field.lua').resolve().as_posix()
+        source = Path('src/msplatform/adapters/simion/resources/split_scalar_field.lua').resolve().as_posix()
         script = """local module=dofile(SOURCE)
 local reads={off=0,on=0}
 local function adapter(b) return function(instance,x,y,z,support)

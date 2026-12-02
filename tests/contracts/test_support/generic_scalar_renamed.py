@@ -207,7 +207,7 @@ class GenericScalarTests(unittest.TestCase):
     def test_actual_lua_model_and_scalar_adapter(self):
         import os, shutil, subprocess
         from msplatform.backends.simion.model import render_model_configuration
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
 
         if getattr(self, "connected_case", False):
@@ -251,7 +251,7 @@ class GenericScalarTests(unittest.TestCase):
         resources = native_resource_path("model_drive.lua").parent
         composer = (
             Path(__file__).resolve().parents[3]
-            / "src/msplatform/backends/simion/resources/generic_scalar_field.lua"
+            / "src/msplatform/adapters/simion/resources/generic_scalar_field.lua"
         )
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

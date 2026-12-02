@@ -61,7 +61,7 @@ class MassFilterSimionContractTests(unittest.TestCase):
         self.assertNotIn("[3]", states)
 
     def test_project_lua_binds_shared_dc_and_rf_drive(self) -> None:
-        transport = (REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
+        transport = (REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua").read_text(encoding="utf-8")
         self.assertIn("group_dc_v={[1]=transport_dc_amplitude_v, [2]=-transport_dc_amplitude_v}", transport)
         self.assertIn("rf_drive.apply_at(ion_time_of_flight, set_electrode_voltage)", transport)
 
@@ -180,7 +180,7 @@ class MassFilterSimionContractTests(unittest.TestCase):
             baseline["geometry_mm"]["simion_cell_mm"], numerics["simion_cell_mm"]
         )
         gem = (
-            REPO_ROOT / "src/msplatform/backends/simion/resources/quad_monolithic.gem"
+            REPO_ROOT / "src/msplatform/adapters/simion/resources/quad_monolithic.gem"
         ).read_text(encoding="utf-8")
         mmgu = float(re.search(r"local mmgu = ([0-9.]+)", gem).group(1))
         self.assertEqual(mmgu, numerics["simion_cell_mm"])

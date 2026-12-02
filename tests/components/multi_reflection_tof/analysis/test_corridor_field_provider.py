@@ -316,8 +316,8 @@ class SealedSourceCompileTest(unittest.TestCase):
     def mirror_request(self) -> dict:
         from msplatform.backends.comsol.candidate_authority import named_record as _named_record
         manifest = self.reference / "run_manifest.json"
-        variation = self.reference / "src/msplatform/backends/simion/resources/terminal_time_mirror_voltage_variation.json"
-        contract = self.reference / "src/msplatform/backends/simion/resources/trajectory_contract.json"
+        variation = self.reference / "src/msplatform/adapters/simion/resources/terminal_time_mirror_voltage_variation.json"
+        contract = self.reference / "src/msplatform/adapters/simion/resources/trajectory_contract.json"
         required = [manifest, variation, contract, self.external_authority_path]
         if any(not path.is_file() for path in required):
             self.skipTest("External sealed mirror metadata is not installed; tiny source compile/publication tests remain active")

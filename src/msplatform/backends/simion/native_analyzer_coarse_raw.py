@@ -38,7 +38,7 @@ def derive(contract_path: Path, simion_executable: Path, simion_release: str, *,
         "refine_policy": {"operation": "gem2pa_raw_geometry_only", "refine_performed": False},
         "builder_identity": {
             "geometry_generator_sha256": file_sha256(Path(__file__).with_name("native_system_geometry.py")).upper(),
-            "gem2pa_runner_sha256": file_sha256(Path(str(files("msplatform") / "backends/simion/resources/run_gem2pa.ps1"))).upper(),
+            "gem2pa_runner_sha256": file_sha256(Path(str(files("msplatform") / "adapters/simion/resources/run_gem2pa.ps1"))).upper(),
         },
     }
     if math.prod(shape) <= 0:

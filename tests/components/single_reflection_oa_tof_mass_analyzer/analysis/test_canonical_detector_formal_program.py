@@ -104,8 +104,8 @@ original_print('FORMAL_RETURN_OBSERVATION=PASS')
     def test_native_verifier_probes_canonical_body_midpoint(self):
         import json
         from msplatform.workflows.oa_tof_design.sync_geometry_contract import PROJECT_ROOT
-        resolved = PROJECT_ROOT.parents[1] / 'backends/simion/resources/oatof_resolved.lua'
-        verifier = PROJECT_ROOT.parents[1] / 'backends/simion/resources/verify_oatof_runtime.lua'
+        resolved = PROJECT_ROOT.parents[1] / 'adapters/simion/resources/oatof_resolved.lua'
+        verifier = PROJECT_ROOT.parents[1] / 'adapters/simion/resources/verify_oatof_runtime.lua'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for physical_depth, success in ((1.0, True), (.1, False)):

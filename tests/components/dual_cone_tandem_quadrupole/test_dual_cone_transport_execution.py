@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from msplatform.io.manifest_records import file_record
 
 from msplatform.backends.simion.dual_cone_transport_execution import plan_transport_operations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 from tests.contracts.test_support.dual_cone_transport import CONFIG, LUA, request, terminal_log
 

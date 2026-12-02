@@ -56,7 +56,7 @@ def derive_identity(
         },
         "refine_policy": {"mode": "native_refine_one_physical_solution_per_member"},
         "builder_identity": {
-            "path": "src/msplatform/backends/simion/resources/build_component_basis.lua",
+            "path": "src/msplatform/adapters/simion/resources/build_component_basis.lua",
             "sha256": file_sha256(builder_path).upper(),
         },
     }

@@ -10,7 +10,7 @@ from unittest.mock import patch
 def run(fixture):
     from msplatform.backends.simion import operations, tracing_execution, rf_tracing_execution
     from msplatform.backends.simion import ip_mr_tracing_admission, rf_tracing_collection
-    from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from msplatform.execution.context import ExecutionContext
     from msplatform.execution.resources import resource_path
     from msplatform.contracts.gas import BoxDomain

@@ -10,7 +10,7 @@ from pathlib import Path
 from tests.assembly.rf_ip import test_ip_compiler as ip_fixture
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
 
 
 class JointGeometryPlanTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class JointGeometryPlanTests(unittest.TestCase):
 
     def test_actual_geometry_owner_materializes_declared_assets_with_inert_process(self):
         from msplatform.backends.simion.geometry_execution import execute_geometry
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         from msplatform.io.manifest_records import file_record, verify_record
 
         with tempfile.TemporaryDirectory() as directory:

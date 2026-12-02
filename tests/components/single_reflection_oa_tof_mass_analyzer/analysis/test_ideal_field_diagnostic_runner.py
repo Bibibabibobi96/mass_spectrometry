@@ -83,7 +83,7 @@ class PreparedGeometryContractTests(unittest.TestCase):
             write(verifier, (PROJECT.parents[1]/'workflows/resources/verify_geometry_contract.ps1').read_text(encoding='utf-8'))
             write(root/'repo/src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1',
                   "function Assert-OaTofFormalAssetsReadable {param($ProjectRoot) throw 'FORMAL_QUALIFICATION_REQUIRED'}\n")
-            write(root/'repo/src/msplatform/backends/simion/resources/verify_iob_runtime_contract.ps1', r'''
+            write(root/'repo/src/msplatform/adapters/simion/resources/verify_iob_runtime_contract.ps1', r'''
 param($IobPath,$ExpectedTrajectoryQuality,$ExpectedInstances,$SimionExe)
 if(-not(Test-Path $IobPath)-or$ExpectedTrajectoryQuality-ne8-or$ExpectedInstances-ne4){throw 'wrong actual runtime'}
 Add-Content $env:DIAGNOSTIC_TRACE 'verify_saved_iob';$global:LASTEXITCODE=0

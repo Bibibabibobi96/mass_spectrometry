@@ -1,7 +1,7 @@
 """Portable proof that raw-geometry empty surface requires exhaustive native reads."""
 import json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 class EmptySurfaceProducerTests(unittest.TestCase):
     def test_present_empty_and_bad_missing(self):

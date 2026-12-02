@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from msplatform.backends.simion import CompiledSimionGeometry
 from msplatform.backends.simion.compiler import compile_geometry
-from msplatform.backends.simion.resources import gem_template_path
+from msplatform.adapters.simion.resources import gem_template_path
 
 
 def compiler_inputs(root):

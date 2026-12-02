@@ -14,8 +14,8 @@ from msplatform.contracts.gas import BoxDomain, GasFieldSpec, GasSource, GasSpec
 from msplatform.gas.field import prepare_gas_field
 
 ROOT = Path(__file__).resolve().parents[2]
-SELECTOR = ROOT / 'src/msplatform/backends/simion/resources/rf_ip_gas_selection.lua'
-BINDING = ROOT / 'src/msplatform/backends/simion/resources/collision_hs1_gas.lua'
+SELECTOR = ROOT / 'src/msplatform/adapters/simion/resources/rf_ip_gas_selection.lua'
+BINDING = ROOT / 'src/msplatform/adapters/simion/resources/collision_hs1_gas.lua'
 
 
 @unittest.skipUnless(LUA.is_file(), 'plain Lua unavailable')
@@ -83,7 +83,7 @@ print('RF_IP_GAS_SELECTOR=PASS')
 class ContinuousIpHs1CompositionTests(unittest.TestCase):
     def test_inert_hs1_single_particle_activation_and_no_reentry_seed(self):
         import re
-        source = (ROOT/'src/msplatform/backends/simion/resources/rf_ip_tracing_hs1.lua').read_text(encoding='utf-8')
+        source = (ROOT/'src/msplatform/adapters/simion/resources/rf_ip_tracing_hs1.lua').read_text(encoding='utf-8')
         source, count = re.subn(r'(?m)^(\s*)adjustable ', r'\1', source)
         self.assertEqual(count, 9)
         with tempfile.TemporaryDirectory() as directory:
@@ -125,7 +125,7 @@ assert(base.run==1 and base.actions==2 and base.terminal==2)
 print('RF_IP_HS1_LIFECYCLE=PASS')
 """,encoding='utf-8')
             result=subprocess.run([str(LUA),str(script),str(root/'composition.lua'),str(BINDING),
-                str(ROOT/'src/msplatform/backends/simion/resources/voltage_waveforms.lua')],cwd=root,
+                str(ROOT/'src/msplatform/adapters/simion/resources/voltage_waveforms.lua')],cwd=root,
                 capture_output=True,text=True,encoding='utf-8',timeout=30)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('RF_IP_HS1_LIFECYCLE=PASS',result.stdout)

@@ -13,7 +13,7 @@ import unittest
 import uuid
 
 
-HELPER = Path(__file__).resolve().parents[2] / "src/msplatform/backends/simion/resources/short_pa_path_support.ps1"
+HELPER = Path(__file__).resolve().parents[2] / "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1"
 TEST_ENV = {**os.environ, "SIMULATION_PYTHON_EXE": sys.executable}
 
 # Count successful complete identity reads while delegating to the real readers.
@@ -291,7 +291,7 @@ try {
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             frozen = root / "snapshot"
-            frozen_helper = frozen / "src/msplatform/backends/simion/resources/short_pa_path_support.ps1"
+            frozen_helper = frozen / "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1"
             frozen_helper.parent.mkdir(parents=True)
             shutil.copyfile(HELPER, frozen_helper)
             payload_resource = frozen / "src/msplatform/execution/resources/payload_file_support.ps1"

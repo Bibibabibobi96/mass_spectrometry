@@ -8,14 +8,14 @@ import shutil
 def prepare(repo: Path, root: Path) -> None:
     """Use the existing four-slot/native-response fixture, not another field model."""
     project = repo / "src/msplatform/components/multi_reflection_tof"
-    native = repo / "src/msplatform/backends/simion/resources"
+    native = repo / "src/msplatform/adapters/simion/resources"
     copies = {
         "program_current.lua": native / "mrtof_candidate.lua",
         "program_current.voltage_waveforms.lua": native / "voltage_waveforms.lua",
         "program_current.mirror_cycle_counter.lua": native / "mirror_cycle_counter.lua",
-        "voltage_map_current.lua": project.parents[3] / "src/msplatform/backends/simion/resources/candidate_voltage_map.lua",
-        "scientific_event_csv.lua": repo / "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
-        "scientific_event_reconciliation.lua": repo / "src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua",
+        "voltage_map_current.lua": project.parents[3] / "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
+        "scientific_event_csv.lua": repo / "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
+        "scientific_event_reconciliation.lua": repo / "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua",
     }
     from msplatform.execution.retention import file_record
     records = {}

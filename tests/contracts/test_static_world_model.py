@@ -83,7 +83,7 @@ class StaticWorldModelTests(unittest.TestCase):
     def test_public_model_plan_binds_world_assets(self):
         from pathlib import Path
         from msplatform.backends.simion.native_plans import plan_model_preparation
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         base=Path.cwd()/'world-plan-only'
         seed=dict(path=str(base/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])
@@ -98,7 +98,7 @@ class StaticWorldModelTests(unittest.TestCase):
     def test_neutral_geometry_and_model_plan_propagate_surface_state(self):
         from pathlib import Path
         from msplatform.backends.simion.native_plans import plan_geometry_build, plan_model_preparation
-        from msplatform.backends.simion.resources import STRUCTURAL_SEEDS
+        from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
         model=compile_prepared_model(self.compiled,self.assembly.components_resolved,drive=self.drive,physics=RF_PHYSICS)
         root=Path.cwd()/'neutral-state-plan'
         seed=dict(path=str(root/'seed.iob'),bytes=STRUCTURAL_SEEDS[1][0],sha256=STRUCTURAL_SEEDS[1][1])

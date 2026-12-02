@@ -41,7 +41,7 @@ class CarrierRfPulseScalarTracingTests(unittest.TestCase):
                     native_source_rows=[],source_provenance={'clock_records':{'clock_authority':{},'instrument_epoch':{}}},
                     absolute_deadlines_us_by_particle_id={},flight={},propagation={},observations={},numerics={},units=[],
                     scalar_field_basis=basis)
-        with patch('msplatform.backends.simion.resources.native_resource_path',
+        with patch('msplatform.adapters.simion.resources.native_resource_path',
                    side_effect=lambda name: Path(tracing_program.__file__).parent/'resources'/name):
             first = tracing_units.tracing_applicability(plan)
             changed = copy.deepcopy(plan)

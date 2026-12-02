@@ -23,7 +23,7 @@ class NativeStageBehaviorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="ip_native_stage_") as directory:
             root = Path(directory)
             driver = root / "run_case.lua"
-            shutil.copyfile(RUNNER.parents[2] / "backends/simion/resources/run_ip_prism_local_case.lua", driver)
+            shutil.copyfile(RUNNER.parents[2] / "adapters/simion/resources/run_ip_prism_local_case.lua", driver)
             (root/"local.lua").write_text("-- complete program fixture\n", encoding="utf-8")
             (root/"local.fly2").write_text("particles { standard_beam {n=1} }\n", encoding="utf-8")
             (root / "case_config.lua").write_text(

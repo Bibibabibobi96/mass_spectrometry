@@ -116,7 +116,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
         "export_axis_field_profiles.m", "export_selected_particle_trajectories.m",
         "export_accelerator_vector_field_samples.m")}
     simion_scripts = {}
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     for name in ("export_axis_field_profiles.lua", "export_accelerator_vector_field_samples.lua"):
         target = session.declare_file(session.input_dir / name, "required_evidence")
         shutil.copyfile(native_resource_path(name), target)

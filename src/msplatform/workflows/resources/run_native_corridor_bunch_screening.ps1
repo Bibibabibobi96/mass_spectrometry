@@ -65,7 +65,7 @@ if([string]::IsNullOrWhiteSpace($RunId)){$RunId=(Get-Date -Format 'yyyyMMdd_HHmm
 
 . (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/workspace_paths.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/native_corridor_runtime_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/native_corridor_runtime_support.ps1')
 $pathContext=Resolve-WorkspacePaths -SourceRoot $workspaceRoot -ArtifactRoot $artifactWorkspaceRoot -Python $python
 $hostPolicyPath=Join-Path $packageRoot 'execution/resources/host_resource_policy.json'
 

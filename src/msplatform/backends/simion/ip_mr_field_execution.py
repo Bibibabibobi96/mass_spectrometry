@@ -194,7 +194,7 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     from .ip_mr_collision_priority import project_ip_mr_collision_iob
     from .model import require_prepared_model
     from .native_io import apply_native_io_mode
-    from .resources import native_resource_path, structural_seed_path
+    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
     from .source import lua_value
 
     if set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:

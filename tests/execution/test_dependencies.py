@@ -296,7 +296,7 @@ print('FROZEN_SRC_CORE=PASS')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             snapshot = inputs / "runtime_snapshot"
             required_companions = {
-                "src/msplatform/backends/simion/resources/short_pa_path_support.ps1",
+                "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
                 "src/msplatform/execution/resources/simion_dispatch_support.ps1",
             }
             self.assertTrue(all((snapshot / relative).is_file() for relative in required_companions))
@@ -367,7 +367,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
 
     def test_paired_static_store_owns_its_real_resource_closure(self) -> None:
         from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource
-        from msplatform.backends.simion.resources import native_resource_path as simion_resource
+        from msplatform.adapters.simion.resources import native_resource_path as simion_resource
         from msplatform.workflows.paired_accelerator_static_field.store_workflow import _MATLAB, _SIMION
         contract = load(INVENTORY)
         self.assertNotIn('paired_accelerator_static_field', contract['consumer_ids'])
@@ -390,7 +390,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
                                     capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=120)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
             snapshot = inputs/"runtime_snapshot"
-            runtime = snapshot/"src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1"
+            runtime = snapshot/"src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1"
             load_runtime = f". '{runtime}'; if(-not (Get-Command Protect-MrtofContinuationEvidence -ErrorAction SilentlyContinue)){{throw 'missing frozen guard'}}"
             result = subprocess.run([shutil.which("pwsh"),"-NoProfile","-Command",load_runtime],cwd=snapshot,
                                     capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=30)

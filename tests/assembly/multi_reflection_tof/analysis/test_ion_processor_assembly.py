@@ -105,7 +105,7 @@ class AssemblyTests(unittest.TestCase):
             analyzer_electrode_voltages_v=[0] * 20,
             provider_voltage_projection={
                 "source_native_drive": file_record(
-                    ROOT / "src/msplatform/backends/simion/resources/native_drive.lua"
+                    ROOT / "src/msplatform/adapters/simion/resources/native_drive.lua"
                 ),
                 "basis": "post_extraction_pulse_held_rf_zero",
                 "evaluation_time_us": 7501,

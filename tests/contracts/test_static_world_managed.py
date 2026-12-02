@@ -16,7 +16,7 @@ from tests.contracts.test_support.carrier_rf_pulse_scalar_owner_fixture import m
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS
 from msplatform.backends.simion.native_plans import plan_geometry_build
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution.processes import ProcessExecutionError
 from msplatform.execution.run_session import RunSession
 from msplatform.io.manifest_records import file_record

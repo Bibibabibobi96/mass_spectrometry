@@ -6,7 +6,7 @@ import json
 import math
 from pathlib import Path
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.execution.inputs import freeze_file
 from msplatform.io.manifest_records import file_record
@@ -21,11 +21,11 @@ def project_provider_voltages(source: dict, request: dict, inputs: Path, lua_exe
     point["lift_v"] = derive_lift_seed(source, request)
     baseline["electric"]["lift_v"] = point["lift_v"]
     dependency = json.loads((inputs / "accelerator_dependency.json").read_text(encoding="utf-8-sig"))
-    if dependency["provider_voltage_schedule"] != "src/msplatform/backends/simion/resources/native_drive.lua":
+    if dependency["provider_voltage_schedule"] != "src/msplatform/adapters/simion/resources/native_drive.lua":
         raise ValueError("provider voltage schedule must belong to the selected IP component")
     schedule = freeze_file(native_resource_path("native_drive.lua"),
                            inputs / "provider_native_drive.lua")
-    if dependency["provider_voltage_waveforms"] != "src/msplatform/backends/simion/resources/voltage_waveforms.lua":
+    if dependency["provider_voltage_waveforms"] != "src/msplatform/adapters/simion/resources/voltage_waveforms.lua":
         raise ValueError("provider voltage waveforms must be the declared common module")
     waveforms = freeze_file(native_resource_path("voltage_waveforms.lua"), inputs / "provider_voltage_waveforms.lua")
     when = max(baseline["schedule"]["lift_end_us"], source["native_timing"]["pulse_start_us"])

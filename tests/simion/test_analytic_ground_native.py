@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution.run_paths import create_execution_alias, remove_execution_alias
 from msplatform.io.file_identity import guarded_file_identity
 from msplatform.backends.simion.source import lua_value, render_restart_fly2

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 RESOURCE=native_resource_path('raw_collision_pa.lua')
 HARNESS=r"""

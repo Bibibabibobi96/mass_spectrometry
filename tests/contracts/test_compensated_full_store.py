@@ -16,7 +16,7 @@ from msplatform.backends import simion
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.downstream_fields_worker import DOWNSTREAM_RESOURCES
 from msplatform.backends.simion.model import model_geometry
-from msplatform.backends.simion.resources import native_resource_path, structural_seed_path
+from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 from msplatform.execution import owner
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file

@@ -9,7 +9,7 @@ import unittest
 
 from tests.contracts.test_simion_prepared_model import LUA
 from msplatform.backends.simion.gas_runtime import compile_gas_runtime
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.components.ion_processor.gas_regions import resolve_ip_environment
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.contracts.gas import BoxDomain, GasState

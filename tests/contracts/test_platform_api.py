@@ -614,7 +614,7 @@ class PlatformApiTests(unittest.TestCase):
         from types import SimpleNamespace
         from tests.contracts.test_simion_prepared_model import oa_model_inputs
         from msplatform.backends.simion.model import RF_PHYSICS
-        from msplatform.backends.simion.resources import structural_seed_path
+        from msplatform.adapters.simion.resources import structural_seed_path
         _, _, compiled, drive = oa_model_inputs()
         drive['clock_authority'] = {'example_resource':'instrument_clock_authority_v1.json'}
         drive['clock'] = {'phase_reference_instrument_time_us':0.}

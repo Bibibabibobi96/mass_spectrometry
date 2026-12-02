@@ -12,7 +12,7 @@ def entry_source(relative: str) -> Path:
     if relative.startswith("workflows/"):
         return root / "src/msplatform/workflows/resources" / relative.rsplit("/", 1)[-1]
     if relative.startswith("simion/workbench/"):
-        return root / "src/msplatform/backends/simion/resources" / relative.rsplit("/", 1)[-1]
+        return root / "src/msplatform/adapters/simion/resources" / relative.rsplit("/", 1)[-1]
     if relative.startswith("tests/"):
         return root / "tests/components/single_reflection_oa_tof_mass_analyzer" / relative[len("tests/"):]
     return root / relative

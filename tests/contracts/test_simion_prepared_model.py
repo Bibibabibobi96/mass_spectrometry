@@ -16,7 +16,7 @@ from msplatform.backends.simion.model import (
     PHYSICS, compile_prepared_model, project_resolved_drive, render_model_configuration, require_prepared_model,
 )
 from msplatform.backends.simion.native_plans import plan_solve_fields, plan_downstream_solve
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 LUA = Path(shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')

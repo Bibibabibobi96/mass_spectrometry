@@ -145,7 +145,7 @@ def project_ip_mr_collision_iob(geometry: CompiledSimionGeometry, *, instances: 
     if set(asset_records)!=set(policy['roles'].values()):
         raise ValueError('collision records must cover exactly the five validated roles')
     records=[dict(seed_record),dict(empty_control_record),*copy.deepcopy(policy['evidence_records'])]
-    from .resources import STRUCTURAL_SEEDS
+    from msplatform.adapters.simion.resources import STRUCTURAL_SEEDS
     verify_record('collision seed',dict(seed_record));verify_record('zero particle control',dict(empty_control_record))
     if (seed_record['bytes'],str(seed_record['sha256']).lower())!=STRUCTURAL_SEEDS[5]:
         raise ValueError('authenticated five-slot structural seed required')

@@ -7,7 +7,7 @@ usage solely to reveal stale run state in the production callback wrapper.
 """
 
 from __future__ import annotations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 import json
 import os
@@ -465,13 +465,13 @@ class RuntimeReplayTests(unittest.TestCase):
                     (folder / name).write_text(text.replace("adjustable ", ""), encoding="utf-8")
                 else:
                     shutil.copyfile(native_resource_path("ip_" + name), folder / name)
-            shutil.copyfile(REPOSITORY / "src/msplatform/backends/simion/resources/native_drive.lua",
+            shutil.copyfile(REPOSITORY / "src/msplatform/adapters/simion/resources/native_drive.lua",
                             folder / "native_drive.lua")
-            shutil.copyfile(REPOSITORY / "src/msplatform/backends/simion/resources/rf_drive.lua",
+            shutil.copyfile(REPOSITORY / "src/msplatform/adapters/simion/resources/rf_drive.lua",
                             folder / "simion_rf_drive.lua")
-            shutil.copyfile(REPOSITORY / "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
+            shutil.copyfile(REPOSITORY / "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
                             folder / "scientific_event_csv.lua")
-            shutil.copyfile(REPOSITORY / "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+            shutil.copyfile(REPOSITORY / "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
                             folder / "voltage_waveforms.lua")
             (folder / "frozen_config.lua").write_text("return " + lua_literal(config), encoding="utf-8")
             sources = [{"particle_id": index, "t": 0, "x": 1, "y": index * 0.01,

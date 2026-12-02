@@ -186,7 +186,7 @@ def run(root, lua_provider):
     # Exercise the installed static scientific and tracing planners; no solver or Fly.
     from msplatform import examples, particle_release
     from msplatform.backends.simion import model, field_execution, tracing_execution, rf_tracing_program
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     from msplatform.io.manifest_records import file_record
     from importlib.resources import files
     for selected_module in (model,field_execution,tracing_execution,rf_tracing_program,examples,particle_release):

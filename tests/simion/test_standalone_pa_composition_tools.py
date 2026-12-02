@@ -7,11 +7,11 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-FAST_ADJUST_EXPORTER = ROOT / "src/msplatform/backends/simion/resources/export_fast_adjusted_standalone_pa.lua"
+FAST_ADJUST_EXPORTER = ROOT / "src/msplatform/adapters/simion/resources/export_fast_adjusted_standalone_pa.lua"
 COMPOSER = native_resource_path("compose_standalone_pa.lua")
 DIRICHLET_OPERATING_PATCH = native_resource_path("build_dirichlet_patch_operating_pa.lua")
 SIMION = Path(os.environ.get("SIMION_EXE", r"C:\Program Files\SIMION-2020\simion.exe"))

@@ -213,7 +213,7 @@ def prepare_gui_replay(*, context: ExecutionContext, artifact_store: Any,
         simion = context.tools.get("simion")
         if simion is None or not simion.is_file() or simion.name.lower() != "simion.exe":
             raise ValueError("IP GUI replay requires the explicit available SIMION 2020 executable")
-        launcher = Path(str(files("msplatform.backends.simion"))) / "resources/ip_gui_replay_native.ps1"
+        launcher = Path(str(files("msplatform.adapters.simion"))) / "resources/ip_gui_replay_native.ps1"
         launcher_record = file_record(launcher.resolve(strict=True))
         operations = [PREPARATION_OPERATION]
         scope = None

@@ -27,23 +27,23 @@ ROLE = "oatof_simion_component_pa_plan"
 COMPONENTS = {
     "accelerator": (
         "accelerator", "accelerator", True,
-        "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
-        "src/msplatform/backends/simion/resources/two_zone_accelerator.gem",
+        "src/msplatform/adapters/simion/resources/build_two_zone_pa.lua",
+        "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
     ),
     "reflectron": (
         "reflectron", "reflectron", True,
-        "src/msplatform/backends/simion/resources/build_reflectron_variant.lua",
-        "src/msplatform/backends/simion/resources/oatof_reflectron_ideal_10_5.gem",
+        "src/msplatform/adapters/simion/resources/build_reflectron_variant.lua",
+        "src/msplatform/adapters/simion/resources/oatof_reflectron_ideal_10_5.gem",
     ),
     "flight_tube": (
         "flight_tube_shield", "flight_tube_ground", False,
-        "src/msplatform/backends/simion/resources/build_flight_tube_variant.lua",
-        "src/msplatform/backends/simion/resources/oatof_flight_tube_ground.gem",
+        "src/msplatform/adapters/simion/resources/build_flight_tube_variant.lua",
+        "src/msplatform/adapters/simion/resources/oatof_flight_tube_ground.gem",
     ),
     "detector": (
         "detector", "detector_ground", False,
-        "src/msplatform/backends/simion/resources/build_detector_variant.lua",
-        "src/msplatform/backends/simion/resources/oatof_detector_ground.gem",
+        "src/msplatform/adapters/simion/resources/build_detector_variant.lua",
+        "src/msplatform/adapters/simion/resources/oatof_detector_ground.gem",
     ),
 }
 
@@ -117,9 +117,9 @@ def compile_component_pa_plan(
             raise ValueError(f"{role} has invalid electrode or mesh metadata")
         source_ids = [builder, gem]
         if role == "reflectron":
-            source_ids.append("src/msplatform/backends/simion/resources/refine_single_pa.lua")
+            source_ids.append("src/msplatform/adapters/simion/resources/refine_single_pa.lua")
         if cacheable:
-            source_ids += ["src/msplatform/backends/simion/resources/export_standalone_pa.lua", "src/msplatform/backends/simion/standalone_pa_response_set.py"]
+            source_ids += ["src/msplatform/adapters/simion/resources/export_standalone_pa.lua", "src/msplatform/backends/simion/standalone_pa_response_set.py"]
         identity = {
             "geometry": {"role": role, "physical_geometry": geometry},
             "gem": {"path": gem, "sha256": file_sha256(repo / gem)},

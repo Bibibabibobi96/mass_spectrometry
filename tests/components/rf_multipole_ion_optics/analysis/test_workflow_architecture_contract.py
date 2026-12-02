@@ -21,11 +21,11 @@ MASS_FILTER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/rf_mass_filter"
 SAME_SOLVER_WORKFLOW = REPO_ROOT / "src/msplatform/workflows/resources"
 SIMION_CONFIG_CORE = REPO_ROOT / "src/msplatform/workflows/resources/simion_run_config.ps1"
 SIMION_EXECUTION_SUPPORT = (
-    REPO_ROOT / "src/msplatform/backends/simion/resources/simion_execution.ps1"
+    REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_execution.ps1"
 )
 RUNTIME_ROOT = REPO_ROOT / "src/msplatform/workflows/resources"
 RUN_ARTIFACT_SUPPORT = REPO_ROOT / "src" / "msplatform" / "execution" / "resources" / "run_artifact_support.ps1"
-SHARED_SIMION_LUA = REPO_ROOT / "src/msplatform/backends/simion/resources/simion_transport.lua"
+SHARED_SIMION_LUA = REPO_ROOT / "src/msplatform/adapters/simion/resources/simion_transport.lua"
 EXECUTION_PROFILES = PROJECT_ROOT / "config" / "execution_profiles.json"
 OFFICIAL_RESOLVED = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_design_official.json"
 MASS_FILTER_RESOLVED = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "resolved_design_mass_filter.json"
@@ -35,7 +35,7 @@ INTERFACE_MODE = (
 MASS_FILTER_MODE = PROJECT_ROOT / "config" / "modes" / "quadrupole_mass_filter_reference.json"
 INTERFACE_CONTRACT = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "interface_contract.json"
 SIMION_SOLVER_NUMERICS = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "simion_solver_numerics.json"
-SIMION_GEM = REPO_ROOT / "src/msplatform/backends/simion/resources/quad_monolithic.gem"
+SIMION_GEM = REPO_ROOT / "src/msplatform/adapters/simion/resources/quad_monolithic.gem"
 PAIRED_BUNDLE_CORE = REPO_ROOT / "src/msplatform/components/rf_multipole/paired_particle_source_bundle.py"
 INTERFACE_SOURCE_POLICY = (
     REPO_ROOT

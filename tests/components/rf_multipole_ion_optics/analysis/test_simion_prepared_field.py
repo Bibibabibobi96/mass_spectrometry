@@ -20,7 +20,7 @@ class PreparedFieldConsumerTests(unittest.TestCase):
         script = r'''
 $ErrorActionPreference='Stop'
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 $seed=Join-Path $env:RF_TEST_TEMP 'registered.pa0';'inert registered companion'|Set-Content $seed
 $iob=Join-Path $env:RF_TEST_TEMP 'quad.iob'
 $companion=New-RfSimionLayoutSeedCompanion -IobPath $iob -SeedPaPath $seed
@@ -107,9 +107,9 @@ foreach($workflow in @('interface_readiness','mass_filter_reference')){
                 program.write_bytes(b"inert lua")
                 script = r'''
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $env:RF_TEST_REPO 'src/msplatform/workflows/resources/rf_store_worker.ps1')
-. (Join-Path $env:RF_TEST_REPO 'src/msplatform/backends/simion/resources/simion_field_checkpoint_support.ps1')
+. (Join-Path $env:RF_TEST_REPO 'src/msplatform/adapters/simion/resources/simion_field_checkpoint_support.ps1')
 function Initialize-RfSimionPaBasis {throw 'valid predecessor field must not be refined'}
 $script:layouts=0
 function Initialize-RfSimionPreparedBatch {param($SimionExe,$CandidateDir,$IobPath,$Fly2Path,$IobBuilderScript,$ProgramSourcePath,$RunConfigLua,$InspectScript,$IobReport,$LogDir,$RfDriveKernelPath,$NativeOperations,$ControllerPath)

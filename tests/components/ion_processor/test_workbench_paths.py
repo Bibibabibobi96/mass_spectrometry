@@ -5,7 +5,7 @@ electrode solve, workbench load, or particle flight is executed by these tests.
 """
 
 from __future__ import annotations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 import os
 from pathlib import Path
@@ -191,8 +191,8 @@ class WorkbenchPathTests(unittest.TestCase):
         self.assertIn("WORKBENCH_PATHS_PASS", result.stdout)
         self.assertEqual((seed.read_bytes(), placeholder.read_bytes()), frozen_pair)
         self.assertFalse(original.exists())
-        self.assertEqual((hidden / "src/msplatform/backends/simion/resources/1_instance_seed.iob").read_bytes(), frozen_pair[0])
-        self.assertEqual((hidden / "src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0").read_bytes(), frozen_pair[1])
+        self.assertEqual((hidden / "src/msplatform/adapters/simion/resources/1_instance_seed.iob").read_bytes(), frozen_pair[0])
+        self.assertEqual((hidden / "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0").read_bytes(), frozen_pair[1])
         (solver / "processor.iob").unlink()
         placeholder.unlink()
         refused = subprocess.run([executable, str(harness), str(builder)], cwd=case.run,

@@ -133,7 +133,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('e(20)', text)
 
     def test_candidate_consumes_role_sidecar_and_adjusts_native_corridor(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/mrtof_candidate.lua').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/mrtof_candidate.lua').read_text(encoding='utf-8-sig')
         self.assertIn("program_path:gsub('%.lua$', '.priority.lua')", source)
         self.assertIn("native_corridor_instances[expected_role] = index", source)
         self.assertIn('for index,role in ipairs(expected_roles) do', source)
@@ -152,10 +152,10 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertNotIn('local accelerator_instance = local_refinement.enabled and 7 or 2', source)
 
     def test_corridor_controller_and_verifier_require_exact_full_inventory(self) -> None:
-        creator = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/assemble_native_fast_adjust_family.lua').read_text(encoding='utf-8-sig')
+        creator = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua').read_text(encoding='utf-8-sig')
         self.assertIn("assert(not seen[identifier], 'controller adjustable inventory contains duplicates')", creator)
         self.assertIn("assert(seen[identifier], 'controller is missing adjustable electrode ' .. identifier)", creator)
-        verifier = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources' / 'verify_native_corridor_family.lua').read_text(encoding='utf-8-sig')
+        verifier = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources' / 'verify_native_corridor_family.lua').read_text(encoding='utf-8-sig')
         self.assertIn('local function complete_values()', verifier)
         self.assertIn('local native_reference_voltage = 10000', verifier)
         self.assertIn('response:potentials_minmax()', verifier)
@@ -167,7 +167,7 @@ class NativeCorridorPlanTest(unittest.TestCase):
         self.assertEqual(verifier.count(':fast_adjust(values)'), 2)
 
     def test_end_to_end_runner_produces_each_full_response_from_coarse_basis(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources' / 'run_native_corridor_qualification.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources' / 'run_native_corridor_qualification.ps1').read_text(encoding='utf-8-sig')
         self.assertIn("'-m','msplatform.backends.simion.pa_family_cache'", source)
         self.assertIn("--action','store-probe'", source)
         self.assertIn("'--action','store-advance'", source)

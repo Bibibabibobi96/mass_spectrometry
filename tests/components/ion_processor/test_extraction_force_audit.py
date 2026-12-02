@@ -1,6 +1,6 @@
 """Ordinary-Lua passive audit contracts and independent quadrature references."""
 from __future__ import annotations
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 import csv
 import os

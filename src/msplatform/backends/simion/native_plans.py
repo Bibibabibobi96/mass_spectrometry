@@ -11,7 +11,7 @@ from .artifacts import NativeStagePlan
 from .compiler import CompiledSimionGeometry
 from .fields import prepare_field_design
 from .field_identity import frontend_field_identity, working_point_member_id, _require_sha256, render_audit_spec
-from .resources import native_resource_path, STRUCTURAL_SEEDS
+from msplatform.adapters.simion.resources import native_resource_path, STRUCTURAL_SEEDS
 from .source import lua_value, render_restart_fly2
 
 
@@ -244,7 +244,7 @@ def plan_split_scalar_world_tracing(projection: Mapping[str, Any], *, world_iob_
     _require_sha256(world_iob_record.get("sha256"), "world workbench")
     if not isinstance(program, str) or not program or not isinstance(native_source_rows, list) or not native_source_rows:
         raise ValueError("world tracing requires an explicit program and original birth rows")
-    from .resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     seed_source = structural_seed_path(5)
     seed_size, seed_digest = STRUCTURAL_SEEDS[5]
     structural_seed = root / "inputs/world_tracing_seed/5_instance_seed.iob"

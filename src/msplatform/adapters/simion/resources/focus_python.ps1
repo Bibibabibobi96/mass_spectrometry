@@ -74,7 +74,7 @@ print(json.dumps(paths))
   if($LASTEXITCODE-ne0){throw 'Focus Python package enumeration failed'}
   $files=@($selection|ConvertFrom-Json|ForEach-Object{'src/'+[string]$_})
   $files+='src/msplatform/components/orthogonal_accelerator/component_contract.json'
-  $files+='src/msplatform/backends/simion/resources/focus_python.ps1'
+  $files+='src/msplatform/adapters/simion/resources/focus_python.ps1'
   foreach($relative in @($files|Sort-Object)){
     $destination=Join-Path $code $relative
     Copy-VerifiedRunInput (Join-Path $PackageRoot $relative.Substring('src/msplatform/'.Length)) $destination|Out-Null

@@ -165,7 +165,7 @@ def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactSto
                             script_name, mode = 'adapters/comsol/launcher/run_corridor_field_provider.ps1', 'same_mesh_ps_field_provider'
                         else:
                             from msplatform.backends.simion.native_static_field_provider import compile_request
-                            script_name, mode = 'backends/simion/resources/run_native_static_field_provider.ps1', 'native_static_field_provider'
+                            script_name, mode = 'adapters/simion/resources/run_native_static_field_provider.ps1', 'native_static_field_provider'
                         provider_plan = compile_request(_read_json(Path(child_arguments['RequestPath']).resolve(strict=True)))
                         child_options = dict(workpoint_options,
                             committed_new_bytes=int(provider_plan['committed_new_bytes' if child_kind == 'field_simion' else 'artifact_budget_bytes']),

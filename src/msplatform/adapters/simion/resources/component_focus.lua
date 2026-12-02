@@ -1,5 +1,5 @@
 -- Native runtime focus trace for one accelerator PA controller; it never saves PA state.
--- Lifecycle follows src/msplatform/backends/simion/resources/simion_transport.lua: persistent streams,
+-- Lifecycle follows src/msplatform/adapters/simion/resources/simion_transport.lua: persistent streams,
 -- per-ion first-action state, per-ion terminate finalization, run-end backstop.
 simion.workbench_program()
 local program_path=debug.getinfo(1,'S').source:sub(2)

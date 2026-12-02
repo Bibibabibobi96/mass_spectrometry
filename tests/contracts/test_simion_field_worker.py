@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from msplatform.backends.simion import field_worker
 from msplatform.backends.simion.field_worker import run_member
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import file_record
 

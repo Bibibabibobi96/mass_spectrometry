@@ -6,7 +6,7 @@ from msplatform.backends.simion.carrier_rf_pulse_scalar_binding import resolve_c
 from msplatform.backends.simion.standalone_pa_composition import PaHeader
 from msplatform.results.artifacts import open_artifact
 from tests.contracts.test_simion_prepared_model import LUA
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.tracing_program import _lua_value
 
 class RefinementBindingTests(unittest.TestCase):

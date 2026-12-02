@@ -8,7 +8,7 @@ from msplatform.assembly.factory import assemble
 from msplatform.backends.simion import operations
 from msplatform.backends.simion.model import RF_PHYSICS, compile_prepared_model, model_geometry, require_prepared_model
 from msplatform.backends.simion.native_plans import plan_model_preparation
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.components.catalog import resolve_component
 from msplatform.io.manifest_records import file_record
 from tests.components.multi_reflection_tof.analysis.test_mr_provider_trial_transport import _plans
@@ -119,7 +119,7 @@ class OaMrModelTests(unittest.TestCase):
         import subprocess
         from tests.contracts.test_dual_cone_iob import HARNESS
         from msplatform.backends.simion.model import render_model_configuration
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         selected = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua') or shutil.which('lua5.1')
         if not selected: self.skipTest('plain Lua unavailable')

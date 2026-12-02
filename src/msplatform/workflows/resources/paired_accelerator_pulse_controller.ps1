@@ -35,7 +35,7 @@ $hostContext=$env:MASS_SPECTROMETRY_HOST_CONTEXT_JSON|ConvertFrom-Json -AsHashta
 $pathContext=@{host_resource_state_path=[string]$hostContext.host_state_path;execution_root=$env:MASS_SPECTROMETRY_EXECUTION_ROOT}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/dependencies.ps1')
 . (Join-Path $packageRoot 'workflows/resources/frontend_flight_support.ps1')
 $project='instrument_assembly';$consumer='paired_accelerator_pulse'
@@ -243,7 +243,7 @@ try{
       Close-PairedHostStage
       $lease=Enter-HostResourceStage -StatePath $pathContext.host_resource_state_path -Role SIMION -Stage flight -Budget $budget.host_budgets.simion_flight -RunId $RunId
       if(-not$reusedBaseline){
-        $seed=Join-Path $frozen.execution_root 'src/msplatform/backends/simion/resources/1_instance_seed.iob'
+        $seed=Join-Path $frozen.execution_root 'src/msplatform/adapters/simion/resources/1_instance_seed.iob'
         $runtimeInputs=@('--plan',$planPath,'--code-root',$frozen.execution_root,'--field-pa',$fieldPa,'--seed-iob',$seed)
         $continuationArguments=@{}
         if($PredecessorManifest){

@@ -18,7 +18,7 @@ from .artifacts import CompiledPreparedModel
 from .field_closure import data_record, require_downstream_reuse
 from .model import require_prepared_model
 from .native_plans import plan_analytic_ground_carriers
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 BC = 'ground_dirichlet_zero_outer_homogeneous_neumann'
 # Reviewed frozen original builder identities: no boundary override, SIMION

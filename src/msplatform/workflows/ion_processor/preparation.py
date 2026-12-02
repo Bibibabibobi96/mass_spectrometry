@@ -28,7 +28,7 @@ from msplatform.backends.simion.source import project_direct_velocity, render_st
 from msplatform.backends.simion.ip_geometry import render_gem, _represent_selected_ip_design
 from msplatform.backends.simion.ip_handoff import release_states, freeze_injected_source
 from msplatform.backends.simion.collision_hs1 import adapt_hs1_for_repeat_fly
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.resources import resource_path
 from msplatform.execution.inputs import freeze_file
 from msplatform.io.clock_authority import validate_clock_authority

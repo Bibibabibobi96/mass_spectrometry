@@ -80,7 +80,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
 
     def test_rebias_composition_is_followed_by_fresh_native_audit(self):
         from msplatform.backends.simion.field_execution import _run_rebias_operations
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         root = self.root / "rebias"
         root.mkdir()
         base, one, two, output = (root / name for name in ("base.pa", "one.pa", "two.pa", "new.pa"))
@@ -331,7 +331,7 @@ class ReflectronResponseBindingTests(unittest.TestCase):
                 plan_response_axis_sampling(self.artifact(), maximum_x_mm=invalid, **kwargs)
 
     def test_axis_lua_samples_explicit_standalone_inputs(self):
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
         lua = Path("C:/Program Files/SIMION-2020/lua.exe")
         if not lua.is_file():

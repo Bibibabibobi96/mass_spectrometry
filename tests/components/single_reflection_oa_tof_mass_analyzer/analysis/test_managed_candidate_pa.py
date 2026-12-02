@@ -16,7 +16,7 @@ from msplatform.io.file_identity import file_sha256
 
 
 REPO = Path(__file__).resolve().parents[4]
-BUILDER = REPO / "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1"
+BUILDER = REPO / "src/msplatform/adapters/simion/resources/build_oatof_simion_runtime.ps1"
 
 
 def invoke_store_driver(*, root, store, run_id, mode, driver, driver_arguments, environment):
@@ -168,7 +168,7 @@ class ManagedCandidatePaTests(unittest.TestCase):
                     for component in plan["components"][:2]:
                         stem, key = component["stem"], component["cache_key"]
                         recipe = dict(schema_version=2, receipt_name=stem + ".standalone_responses.json",
-                            exporter_path=str(REPO / "src/msplatform/backends/simion/resources/export_standalone_pa.lua"), source_location="build_scratch",
+                            exporter_path=str(REPO / "src/msplatform/adapters/simion/resources/export_standalone_pa.lua"), source_location="build_scratch",
                             exports=[dict(response_id=i, source_name=f"{stem}.pa{i}", standalone_name=f"{stem}.response{i}.pa")
                                      for i in component["response_ids"]])
                         first = pa_family_cache.advance_store_pa_family_transaction(store, component["identity"], component["expected_files"],
@@ -348,7 +348,7 @@ write_json_atomic(run/'run_config.json',config)
                             self.assertEqual(origin["run_id"], producer_run_config.parent.name)
                             self.assertNotIn("response_build_completion", origin["components"][0])
                             retained = [p for p in predecessor.rglob("*") if p.is_file() and p.name not in {"run_manifest.json", "run_config.json"}]
-                            retained.append(Path(frozen_source_path(closure, "src/msplatform/backends/simion/resources/verify_component_pa.lua")))
+                            retained.append(Path(frozen_source_path(closure, "src/msplatform/adapters/simion/resources/verify_component_pa.lua")))
                             config_path = predecessor / "run_config.json"
                             retained_config = json.loads(config_path.read_text(encoding="utf-8-sig"))
                             retained_config.setdefault("inputs", {})["original_build_completion"] = component["response_build_completion"]["path"]
@@ -717,9 +717,9 @@ try{$null=Invoke-ComponentCache ($storeArguments+@('--action','not-an-action')) 
                 relatives = (
                     "src/msplatform/execution/resources/host_execution_lease.ps1", "src/msplatform/execution/host_resource_python.py",
                     "src/msplatform/execution/resources/run_artifact_support.ps1", "src/msplatform/execution/resources/require_powershell7.ps1",
-                    "src/msplatform/execution/resources/resource_process_support.ps1", "src/msplatform/backends/simion/resources/short_pa_path_support.ps1",
+                    "src/msplatform/execution/resources/resource_process_support.ps1", "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
                     "src/msplatform/execution/process_observation.py",
-                    "src/msplatform/backends/simion/resources/run_candidate_flight.ps1",
+                    "src/msplatform/adapters/simion/resources/run_candidate_flight.ps1",
                 )
                 for relative in relatives:
                     target = repo / relative
@@ -792,14 +792,14 @@ function Invoke-RunToolRootContext {param($RepoRoot,$Operation);Push-Location $R
                 driver.write_text(r'''
 param($Repo,$Python,$Request,$Runtime,$Session,$Report)
 $ErrorActionPreference='Stop';$failure=$null
-try{& (Join-Path $Repo 'src/msplatform/backends/simion/resources/run_candidate_flight.ps1') `
+try{& (Join-Path $Repo 'src/msplatform/adapters/simion/resources/run_candidate_flight.ps1') `
  -ExecutionRequestPath $Request -RuntimeReceiptPath $Runtime -StoreCapacitySessionPath $Session -PythonExe $Python -RepositoryRoot $Repo}
 catch{$failure=$_.Exception.Message}
 @{error=$failure;guard_count=$global:MassSpectrometryImmutablePaSourceGuards.Count}|
  ConvertTo-Json|Set-Content -LiteralPath $Report -Encoding utf8
 # Every process in this fixture is now naturally exited; retained guards in
 # the deliberately unknown arm are inspected before this test-owned cleanup.
-. (Join-Path $Repo 'src/msplatform/backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $Repo 'src/msplatform/adapters/simion/resources/short_pa_path_support.ps1')
 foreach($path in @($global:MassSpectrometryImmutablePaSourceGuards.Keys)){Unprotect-ImmutablePaSource -Source $path|Out-Null}
 ''', encoding="utf-8")
                 report = root / "report.json"

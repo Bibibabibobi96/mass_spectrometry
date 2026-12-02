@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from msplatform.backends.simion.oa_focus_controller_store import materialize_focus_runtime, run_focus_controller
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage

@@ -252,7 +252,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
     def test_installed_backend_resources_replace_project_stationary_duplicates(self):
         import msplatform.components.rf_multipole.stationary_field_sampling as component
         import msplatform.workflows.rf_stationary as workflow
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         root=Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
         repo=root.parents[3]
         self.assertTrue(Path(component.__file__).resolve().is_relative_to(repo/"src"))
@@ -275,7 +275,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         implementation=[repo/"src/msplatform/workflows/rf_stationary.py",
             repo/"src/msplatform/components/rf_multipole/stationary_field_sampling.py",
             repo/"src/msplatform/adapters/comsol/matlab/export_comsol_stationary_field_samples.m",
-            repo/"src/msplatform/backends/simion/resources/export_stationary_field_samples.lua"]
+            repo/"src/msplatform/adapters/simion/resources/export_stationary_field_samples.lua"]
         authorities={"runtime_profiles_sha256":project/"config/runtime_profiles.json",
             "engineering_budget_sha256":budget,"particle_source_profiles_sha256":project/"config/particle_source_profiles.json",
             "design_profiles_sha256":project/"config/design_profiles.json",
@@ -407,7 +407,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         import subprocess
         lua=shutil.which("lua") or shutil.which("lua5.1")
         if lua is None: self.skipTest("portable Lua unavailable")
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         resource=native_resource_path("export_stationary_field_samples.lua")
         points=self.root/"native-points.csv"
         points.write_text("sample_id,region,x_mm,y_mm,z_mm\np0,vacuum,0,0,0\np1,vacuum,1,2,3\n",encoding="utf-8")

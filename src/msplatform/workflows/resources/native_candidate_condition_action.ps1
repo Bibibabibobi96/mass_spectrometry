@@ -41,7 +41,7 @@ if($LASTEXITCODE-ne0){throw 'Installed msplatform package is unavailable.'};$pac
 $entryPackageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if(-not[string]::Equals($packageRoot,[IO.Path]::GetFullPath($entryPackageRoot),[StringComparison]::OrdinalIgnoreCase)){throw 'Selected Python msplatform package differs from the entry package.'}
 $repoRoot=Split-Path -Parent $packageRoot
-$workflowResources=Join-Path $packageRoot 'workflows/resources';$simionResources=Join-Path $packageRoot 'backends/simion/resources'
+$workflowResources=Join-Path $packageRoot 'workflows/resources';$simionResources=Join-Path $packageRoot 'adapters/simion/resources'
 $conditionSource=(Resolve-Path -LiteralPath $ConditionPath).Path
 $contextSource=(Resolve-Path -LiteralPath $ContextPath).Path
 $contextDirectory=Split-Path -Parent $contextSource

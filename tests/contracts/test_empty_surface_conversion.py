@@ -1,7 +1,7 @@
 """Explicit empty-surface converter tests using the existing inert PA double."""
 import json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from tests.contracts.test_raw_collision_pa import HARNESS
 
 class EmptySurfaceConversionTests(unittest.TestCase):

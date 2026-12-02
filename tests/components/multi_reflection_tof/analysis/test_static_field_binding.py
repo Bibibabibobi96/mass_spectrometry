@@ -39,12 +39,12 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         selected = resources.native_resource_path("scalar_field_adapter.lua")
         provider = Path(resources.__file__).resolve()
         supported_providers = {
-            (REPO_ROOT / "src/msplatform/backends/simion/resources.py").resolve(),
-            (Path(sysconfig.get_path("purelib")) / "msplatform/backends/simion/resources.py").resolve(),
+            (REPO_ROOT / "src/msplatform/adapters/simion/resources.py").resolve(),
+            (Path(sysconfig.get_path("purelib")) / "msplatform/adapters/simion/resources.py").resolve(),
         }
         self.assertIn(provider, supported_providers)
         self.assertEqual(selected.resolve(), provider.parent / "resources/scalar_field_adapter.lua")
-        authority = REPO_ROOT / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        authority = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         self.assertEqual(selected.read_bytes(), authority.read_bytes())
         # Header/cache successor; native synthetic probe a5063b8723e4.
         self.assertEqual(hashlib.sha256(selected.read_bytes()).hexdigest(), "ca02c184314494f5fd2890c3ed8da086da5c70e4fdc544b8a57338915166eb7d")
@@ -61,7 +61,7 @@ class ScalarAdapterResourceTest(unittest.TestCase):
         lua = Path(os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1") or "")
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r"""
 local pa={symmetry='3dplanar',nx=9,ny=9,nz=9,dx_mm=1,dy_mm=1,dz_mm=1}
 function pa:potential() return 1 end
@@ -998,7 +998,7 @@ class NativeStaticBindingTest(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local opens=0;local items={}
 local function make_pa(path)
@@ -1070,7 +1070,7 @@ print('NATIVE_EXISTING_PA_REUSE_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local opens={}
 simion={pas={},early_access=function()end,experimental={make_efield_adjust=function(f)return f end}}
@@ -1156,7 +1156,7 @@ print('NATIVE_SHADOWED_WINDOWS_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local opens=0;local support_reads=0;local unknown=false;local bad_field=false
 simion={pas={},wb={instances={}},early_access=function()end,
@@ -1229,7 +1229,7 @@ print('NATIVE_PARENT_REUSE_PASS')
     def test_native_lua_routes_mirrored_axis_and_never_falls_back_on_invalid_local_support(self):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file(): self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local unknown=false;local opens=0
 simion={pas={},early_access=function()end,experimental={make_efield_adjust=function(f)return f end}}
@@ -1537,7 +1537,7 @@ class StaticFieldSamplingTest(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local opened=0;local assets={}
 for name,value in pairs({a=2,b=4,mask=1}) do
@@ -1590,7 +1590,7 @@ print('ZERO_WEIGHT_QUERY_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = REPO_ROOT/"src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT/"src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local opens={};local reads={};local values={a=2,b=4,c=8,aw=20,bw=40,cw=80}
 local unknown=false;local nonfinite=nil;local mask_reads=0
@@ -1706,7 +1706,7 @@ print('DIMENSIONLESS_SERIALIZER_RECHECK_PASS')
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "dimensionless.lua"
             source.write_text(fixture, encoding="utf-8", newline="\n")
-            adapter = REPO_ROOT / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+            adapter = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
             result = subprocess.run([str(lua), str(source), str(adapter)], cwd=REPO_ROOT,
                                     capture_output=True, text=True, timeout=10, check=True)
             self.assertIn("DIMENSIONLESS_SERIALIZER_RECHECK_PASS", result.stdout)
@@ -1764,7 +1764,7 @@ print('DIMENSIONLESS_SERIALIZER_RECHECK_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        sampler = REPO_ROOT/"src/msplatform/backends/simion/resources/compare_static_fields_at_samples.lua"
+        sampler = REPO_ROOT/"src/msplatform/adapters/simion/resources/compare_static_fields_at_samples.lua"
         fixture = r'''
 local assets={};local unknown=arg[3]=='unknown'
 for name,value in pairs({direct=4.5,base=1,s1=2,s2=3,direct_window=9,
@@ -2016,7 +2016,7 @@ class RefinementWindowTest(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable; no commercial execution")
-        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local calls={base=0,first=0,second=0};local unknown=false;local assets={}
 for _,name in ipairs({'base','first','second'}) do
@@ -2084,7 +2084,7 @@ print('ORDERED_LOCAL_FIELD_FIXTURE_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable; no commercial execution")
-        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         base = {"sources": {"scalar_pa": "base V.pa", "valid_pa": "base mask.pa"},
                 "grid": {"origin_mm": [-4, -4, -4], "pitch_mm": [1, 1, 1]},
                 "ideal_sheet_projection": []}
@@ -2424,7 +2424,7 @@ local ex,ey,ez=field(.5,.375,.5);assert(ex==2 and ey==4 and ez==6)
 assert(opens==2,'only nonzero term scalar and mask open')
 print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
 '''
-        adapter = REPO_ROOT / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = REPO_ROOT / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "fixture.lua"
             source.write_text(fixture, encoding="utf-8")
@@ -2625,7 +2625,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         base = {"sources": {"scalar_pa": "base", "valid_pa": "mask"},
                 "grid": {"origin_mm": [0, 0, 0], "pitch_mm": [1, 1, 1]}, "ideal_sheet_projection": []}
         binding = copy.deepcopy(base)
@@ -2798,7 +2798,7 @@ class MaterializedResponseBindingTest(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files"))/"SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable")
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         composer = native_resource_path("compose_standalone_pa.lua")
         fixture = r'''
 local root,composer=arg[1],arg[2]
@@ -2931,7 +2931,7 @@ print('FOUR_TERM_PUBLIC_COMPOSER_PASS')
 
     def test_new_plan_records_actual_selected_generator_once_without_pa_hash(self):
         from msplatform.backends.simion import operating_pa_cache
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
 
         with tempfile.TemporaryDirectory() as directory:
             binding, source, run, _ = self.fixture(Path(directory))
@@ -3063,7 +3063,7 @@ class StaticFieldVoltageTest(unittest.TestCase):
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable; no commercial execution")
-        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local calls={};local unknown=false;local nonfinite=false;local faCalls=0;local opens=0
 local expectedY=.425
@@ -3202,7 +3202,7 @@ print('ANISOTROPIC_ADAPTER_FIXTURE_PASS')
         lua = Path(shutil.which("lua") or shutil.which("lua5.1") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "SIMION-2020/lua.exe"))
         if not lua.is_file():
             self.skipTest("standalone vendor Lua unavailable; no commercial execution")
-        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+        adapter = Path(__file__).resolve().parents[4] / "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         fixture = r'''
 local marks={};local potentialCalls=0
 local pa={symmetry='3dplanar',nx=3,ny=3,nz=3,dx_mm=1,dy_mm=1,dz_mm=1,debug_max_voltage=1000}

@@ -50,7 +50,7 @@ NATIVE_RESOURCES = frozenset({
 def native_resource_path(name: str) -> Path:
     if name not in NATIVE_RESOURCES:
         raise ValueError(f"unsupported SIMION native resource: {name}")
-    resource = files("msplatform.backends.simion").joinpath("resources", name)
+    resource = files("msplatform.adapters.simion").joinpath("resources", name)
     if not resource.is_file():
         raise FileNotFoundError(f"installed SIMION native resource is missing: {name}")
     return Path(str(resource))
@@ -67,13 +67,13 @@ def gem_template_path(role: str, *, source_root: Path | None = None) -> Path:
     except (KeyError, TypeError) as error:
         raise ValueError(f"unsupported downstream GEM role: {role}") from error
     if source_root is None:
-        resource = files("msplatform.backends.simion").joinpath("resources", name)
+        resource = files("msplatform.adapters.simion").joinpath("resources", name)
     else:
         root = Path(source_root).absolute()
         canonical_root = root.resolve(strict=True)
         if not canonical_root.is_dir():
             raise ValueError("frozen SIMION source root must be a directory")
-        resource = root / "src/msplatform/backends/simion/resources" / name
+        resource = root / "src/msplatform/adapters/simion/resources" / name
         if not resource.resolve().is_relative_to(canonical_root):
             raise ValueError("SIMION GEM resource escapes the frozen snapshot")
     if not resource.is_file():
@@ -94,7 +94,7 @@ def structural_seed_path(instance_count: int) -> Path:
     if type(instance_count) is not int or instance_count not in STRUCTURAL_SEEDS:
         raise ValueError(f"unsupported SIMION structural seed count: {instance_count}")
     name = f"{instance_count}_instance_seed.iob"
-    resource = files("msplatform.backends.simion").joinpath("resources", name)
+    resource = files("msplatform.adapters.simion").joinpath("resources", name)
     if not resource.is_file():
         raise FileNotFoundError(f"installed SIMION structural seed is missing: {name}")
     content = resource.read_bytes()

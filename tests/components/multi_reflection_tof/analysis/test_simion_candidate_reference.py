@@ -1126,9 +1126,9 @@ class SimionCandidateReferenceTest(unittest.TestCase):
         self.assertEqual(geometry_fingerprint(shifted_reference), geometry_fingerprint(resolved))
 
     def test_active_flight_program_and_launcher_contract(self) -> None:
-        program = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources/mrtof_candidate.lua").read_text(encoding="utf-8")
-        bunch = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "mrtof_candidate.fly2").read_text(encoding="utf-8")
-        launcher = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources/run_iob_flight.lua").read_text(encoding="utf-8")
+        program = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources/mrtof_candidate.lua").read_text(encoding="utf-8")
+        bunch = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "mrtof_candidate.fly2").read_text(encoding="utf-8")
+        launcher = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources/run_iob_flight.lua").read_text(encoding="utf-8")
         # Scientific CSV and central-plane coordinates are exercised by the actual
         # cycle emitter test; stopping/terminal callbacks live in test_scientific_event_io.
         self.assertNotIn("initial-exit-triggered accelerator pulse requires local-refinement", program)

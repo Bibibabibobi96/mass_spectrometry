@@ -20,7 +20,7 @@ from msplatform.backends.simion.dual_cone_geometry import (
 from msplatform.backends.simion.dual_cone_transport import (
     SDS_FILES, prepare_transport, validate_runtime_manifest,
 )
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.workflows.dual_cone_trajectory_projection import (
     axial_reach_profile,
     main as plot_trajectory_projection,
@@ -293,7 +293,7 @@ class GasPreparationTests(unittest.TestCase):
     def test_preparation_rejects_missing_selected_source_and_changed_copy(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with mock.patch("msplatform.backends.simion.resources.native_resource_path", return_value=root / "missing.lua"):
+            with mock.patch("msplatform.adapters.simion.resources.native_resource_path", return_value=root / "missing.lua"):
                 with self.assertRaises(FileNotFoundError):
                     prepare(root / "missing_source", mode="c0_gem_smoke")
             copy_file = shutil.copyfile
@@ -321,7 +321,7 @@ class GasPreparationTests(unittest.TestCase):
             from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(repo, snapshot)
-            kernel = Path("src/msplatform/backends/simion/resources/rf_drive.lua")
+            kernel = Path("src/msplatform/adapters/simion/resources/rf_drive.lua")
             (snapshot / kernel).parent.mkdir(parents=True, exist_ok=True)
             def freeze_selected(relative):
                 if not (snapshot / relative).exists():
@@ -329,12 +329,12 @@ class GasPreparationTests(unittest.TestCase):
                 self.assertEqual(file_sha256(snapshot / relative), file_sha256(repo / relative))
                 self.assertEqual((snapshot / relative).read_bytes(), (repo / relative).read_bytes())
 
-            kernel = Path("src/msplatform/backends/simion/resources/rf_drive.lua")
+            kernel = Path("src/msplatform/adapters/simion/resources/rf_drive.lua")
             (snapshot / kernel).parent.mkdir(parents=True, exist_ok=True)
             freeze_selected(kernel)
-            program = Path("src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua")
+            program = Path("src/msplatform/adapters/simion/resources/dual_cone_gas_assisted_transport.lua")
             freeze_selected(program)
-            binding = Path("src/msplatform/backends/simion/resources/collision_sds_binding.lua")
+            binding = Path("src/msplatform/adapters/simion/resources/collision_sds_binding.lua")
             freeze_selected(binding)
 
             code = r"""

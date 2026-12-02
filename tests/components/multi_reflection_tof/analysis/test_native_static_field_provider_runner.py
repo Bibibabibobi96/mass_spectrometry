@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-SIMION_ROOT = REPO_ROOT / 'src/msplatform/backends/simion/resources'
+SIMION_ROOT = REPO_ROOT / 'src/msplatform/adapters/simion/resources'
 RUNNER = SIMION_ROOT / 'run_native_static_field_provider.ps1'
 CROP = SIMION_ROOT / 'crop_native_static_field.lua'
 PWSH = shutil.which('pwsh') or 'C:/Program Files/PowerShell/7/pwsh.exe'

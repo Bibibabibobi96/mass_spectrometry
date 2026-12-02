@@ -179,7 +179,7 @@ class LightweightGateIntegrationTests(unittest.TestCase):
                                       capture_output=True, text=True, timeout=30)
             accepted = verify()
             self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
-            seed = checkout / "src/msplatform/backends/simion/resources/iob_instance_seeds/iob_seed_placeholder_02.pa0"
+            seed = checkout / "src/msplatform/adapters/simion/resources/iob_instance_seeds/iob_seed_placeholder_02.pa0"
             seed.parent.mkdir(parents=True)
             shutil.copyfile(self.repo_root / seed.relative_to(checkout), seed)
             subprocess.run(["git", "add", seed.relative_to(checkout).as_posix()], cwd=checkout,

@@ -101,7 +101,7 @@ $executionResources = Join-Path $repoRoot 'src/msplatform/execution/resources'
 $hostState = if ($env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH) { $env:MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH } else { Resolve-PlatformArtifactPath -ArtifactRoot (Join-Path $workspaceRoot 'artifacts') -RelativePath @('host_resources.sqlite3') -Python $python }
 $hostContext = @{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
-. (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\native_fast_adjust_runtime_support.ps1')
+. (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\native_fast_adjust_runtime_support.ps1')
 . (Join-Path $executionResources 'resource_process_support.ps1')
 $runRoot=Join-Path $artifactRoot ('runs/'+$RunId)
 $storeSession=Get-Content -LiteralPath $StoreCapacitySessionPath -Raw|ConvertFrom-Json -Depth 80
@@ -335,8 +335,8 @@ function Invoke-SegmentedReflectronRefine([string]$Directory,[int]$MaxElectrode)
 function Build-OwnedComponent([string]$Role,[string]$Directory) {
 if($Role-eq'accelerator'){
   $acceleratorStem=Join-Path $Directory 'accelerator.pa#'
-  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\build_two_zone_pa.lua') @(
-  (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\two_zone_accelerator.gem'), $acceleratorStem,
+  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\build_two_zone_pa.lua') @(
+  (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\two_zone_accelerator.gem'), $acceleratorStem,
   $build.accelerator.cell_xy_mm, $build.accelerator.cell_z_mm,
   $geometry.accelerator_bore_half, $geometry.accelerator_ring_width,
   $geometry.accelerator_insulation_gap, $geometry.accelerator_rear_clearance,
@@ -352,8 +352,8 @@ if($Role-eq'accelerator'){
 elseif($Role-eq'reflectron'){
 $reflectronStem = Join-Path $Directory 'reflectron.pa#'
 $maxReflectronElectrode = 4 + [int]$contract.rings.stage1_count + [int]$contract.rings.stage2_count
-  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/build_reflectron_variant.lua') @(
-  (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_reflectron_ideal_10_5.gem'), $reflectronStem,
+  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/build_reflectron_variant.lua') @(
+  (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_reflectron_ideal_10_5.gem'), $reflectronStem,
   (Join-Path $textDir 'oatof_resolved.lua'),
   'initialize-only'
   )
@@ -362,15 +362,15 @@ $maxReflectronElectrode = 4 + [int]$contract.rings.stage1_count + [int]$contract
 }
 elseif($Role-eq'flight_tube'){
   $flightTubeStem = Join-Path $Directory 'flight_tube_ground.pa#'
-  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/build_flight_tube_variant.lua') @(
-  (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_flight_tube_ground.gem'), $flightTubeStem,
+  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/build_flight_tube_variant.lua') @(
+  (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_flight_tube_ground.gem'), $flightTubeStem,
   (Join-Path $textDir 'oatof_resolved.lua')
   )
 }
 elseif($Role-eq'detector'){
   $detectorStem = Join-Path $Directory 'detector_ground.pa#'
-  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/build_detector_variant.lua') @(
-  (Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_detector_ground.gem'), $detectorStem,
+  Invoke-SimionLua -Refines (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/build_detector_variant.lua') @(
+  (Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_detector_ground.gem'), $detectorStem,
   (Join-Path $textDir 'oatof_resolved.lua')
   )
 }
@@ -443,7 +443,7 @@ foreach($component in $componentPlan.components){
     $receiptName=$stem+'.standalone_responses.json'
     Write-RunJson -Path $recipePath -Depth 12 -Value @{
       schema_version=2;receipt_name=$receiptName;
-      exporter_path=(Join-Path $repoRoot 'src/msplatform/backends/simion/resources/export_standalone_pa.lua');source_location='build_scratch';
+      exporter_path=(Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/export_standalone_pa.lua');source_location='build_scratch';
       exports=@($component.response_ids|ForEach-Object{@{response_id=[int]$_;source_name=($stem+'.pa'+$_);standalone_name=($stem+'.response'+$_+'.pa')}})
     }
     $transactionArgs=$cacheArgs+@('--action','store-advance','--pin-reason','OA-TOF candidate native component PA and detached responses')
@@ -501,7 +501,7 @@ foreach($component in $componentPlan.components){
           $responseOperationStart=$nativeOperations.Count
           Build-OwnedComponent $role $nativeScratch
           foreach($id in $component.response_ids){
-            Invoke-SimionLua (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/export_standalone_pa.lua') @(
+            Invoke-SimionLua (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/export_standalone_pa.lua') @(
               (Join-Path $nativeScratch ($stem+'.pa'+$id)),(Join-Path $nativeScratch ($stem+'.response'+$id+'.pa')))
           }
           $producerComponent.response_build_operation_ids=@($nativeOperations.ToArray()|Select-Object -Skip $responseOperationStart|ForEach-Object{$_.operation_id})
@@ -568,7 +568,7 @@ foreach($component in $componentPlan.components){
     $value=[double]$component.operating_voltages_v.([string]$_)
     ([string]$_+'='+$value.ToString('G17',[Globalization.CultureInfo]::InvariantCulture))
   })
-  Invoke-SimionLua (Join-Path $repoRoot 'src/msplatform/backends/simion/resources/voltageize_pa0.lua') (@($private.controller_path,$adjusted)+$assignments)
+  Invoke-SimionLua (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources/voltageize_pa0.lua') (@($private.controller_path,$adjusted)+$assignments)
   Move-Item -LiteralPath $adjusted -Destination $private.controller_path -Force
   $private.receipt.controller_path=Join-Path $outputFull ($stem+'.pa0')
   $componentReceipts+=@{role=$role;source='published_standalone_responses';cache_hit=$cacheHit;

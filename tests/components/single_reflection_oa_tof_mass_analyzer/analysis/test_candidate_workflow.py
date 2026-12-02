@@ -592,7 +592,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             before = candidate_comsol_source_phases(closure)
             analysis_ids = {row["source_id"] for row in before["analysis"]["sources"]}
             self.assertIn("src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py", analysis_ids)
-            self.assertIn("src/msplatform/workflows/oa_tof_design/comsol_detector_events.py", analysis_ids)
+            self.assertIn("src/msplatform/compute/oa_detector_analysis.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/reference_analysis_core.py", analysis_ids)
             self.assertNotIn("src/msplatform/workflows/oa_candidate/analyze_comsol_detector_events.py", analysis_ids)
             identifier = "src/msplatform/analysis/peak_metrics.py"
@@ -846,7 +846,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                 "config/project_registry.json",
                 "src/msplatform/components/single_reflection_oa_tof/config",
                 "src/msplatform/components/orthogonal_accelerator/component_contract.json",
-                "src/msplatform/backends/simion/resources/two_zone_accelerator.gem",
+                "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
             ):
                 source = REPO_ROOT / relative
                 target = science / relative
@@ -1046,12 +1046,12 @@ print('FROZEN_ION_CONSUMER_PASS')
                 "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
                 "src/msplatform/adapters/comsol/matlab/build_sectioned_geometry.m",
                 "src/msplatform/adapters/comsol/matlab/build_accelerator_grids.m",
-                "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
-                "src/msplatform/backends/simion/resources/two_zone_accelerator.gem",
+                "src/msplatform/adapters/simion/resources/build_two_zone_pa.lua",
+                "src/msplatform/adapters/simion/resources/two_zone_accelerator.gem",
             }.issubset(source_ids))
             self.assertIn("src/msplatform/execution/resources/require_powershell7.ps1", source_ids)
             self.assertIn("src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1", source_ids)
-            self.assertIn("src/msplatform/backends/simion/resources/build_oatof_iob.lua", source_ids)
+            self.assertIn("src/msplatform/adapters/simion/resources/build_oatof_iob.lua", source_ids)
             code_root = Path(closure["code_root"]).resolve()
             for stage in plan["stages"]:
                 for key in ("entrypoint", "task_script"):
@@ -1548,7 +1548,7 @@ print('FROZEN_ION_CONSUMER_PASS')
 
 
     def test_template_registration_is_structure_only_and_rejects_prohibited_sources(self):
-        script = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "register_candidate_layout_template.ps1").read_text(encoding="utf-8")
+        script = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "register_candidate_layout_template.ps1").read_text(encoding="utf-8")
         for token in (
             "SourceIobPath", "SourceConPath", "oa_tof_simion_candidate_layout_template_build",
             "-TemplateStructureOnly", "formal', 'archive', 'history", "particle_fly_executed = $false",
@@ -1886,8 +1886,8 @@ print('FROZEN_ION_CONSUMER_PASS')
         required = {
             "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
             "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
-            "src/msplatform/backends/simion/resources/run_n100_transport.ps1",
-            "src/msplatform/backends/simion/resources/analyze_ideal_field_log.ps1",
+            "src/msplatform/adapters/simion/resources/run_n100_transport.ps1",
+            "src/msplatform/adapters/simion/resources/analyze_ideal_field_log.ps1",
             "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
         }
         self.assertTrue(required.issubset(set(RELATIVE_PATHS)))
@@ -1939,14 +1939,14 @@ print('FROZEN_ION_CONSUMER_PASS')
         self.assertLess(preflight, first_asset, script.name)
 
     def test_shared_builder_requires_explicit_seed_and_candidate_template(self):
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         self.assertIn("ParticleSeed is required", builder)
         self.assertIn("Runtime build requires an explicit frozen non-release TemplateIob", builder)
         self.assertIn("Runtime TemplateIob must not reference a historical release path", builder)
 
 
     def test_frozen_candidate_builder_receives_runtime_artifact_root(self):
-        builder = (PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
+        builder = (PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1").read_text(encoding="utf-8")
         self.assertIn("[string]$ArtifactProjectRoot = ''", builder)
         self.assertIn(
             "$artifactRoot = if ([string]::IsNullOrWhiteSpace($ArtifactProjectRoot)) { '' } else { [IO.Path]::GetFullPath($ArtifactProjectRoot) }",
@@ -2005,7 +2005,7 @@ print('FROZEN_ION_CONSUMER_PASS')
 
 
     def test_shared_builder_negative_contracts_fail_before_output_creation(self):
-        builder = PROJECT_ROOT.parents[1] / "backends/simion/resources" / "build_oatof_simion_runtime.ps1"
+        builder = PROJECT_ROOT.parents[1] / "adapters/simion/resources" / "build_oatof_simion_runtime.ps1"
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
             contract = root_path / "candidate.json"
@@ -2768,7 +2768,7 @@ def postprocess_public_entry(root, artifact):
     copy_scientific_core(REPO_ROOT, author)
     # The no-native author fixture keeps every declared slot name, but does not
     # need ten physical copies of the same immutable placeholder bytes.
-    resources = author/"src/msplatform/backends/simion/resources"
+    resources = author/"src/msplatform/adapters/simion/resources"
     seeds = [resources/"iob_seed_placeholder_01.pa0"] + [
         resources/"iob_instance_seeds"/f"iob_seed_placeholder_{index:02d}.pa0" for index in range(2, 11)]
     if len({sha256(path) for path in seeds}) != 1:

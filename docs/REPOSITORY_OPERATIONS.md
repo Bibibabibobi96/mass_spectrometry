@@ -604,9 +604,9 @@ F5与continuous03的已发布inputs选择规范正文／资源，不证明其余
 |`projects/single_reflection_oa_tof_mass_analyzer/analysis/assembly_interface.py`|`msplatform.components.single_reflection_oa_tof.assembly_interface`<br>`msplatform.backends.simion.tof_assembly_interface`|`integrations/workflows/paired_accelerator_static_field/`：`prepare.py`|单反射TOF所有者；最迟P4|
 |`projects/single_reflection_oa_tof_mass_analyzer/analysis/electrode_topology.py`|`msplatform.components.single_reflection_oa_tof.electrode_topology`|未确认精确字面生产引用；须核动态／CLI／冻结入口，不据此判死代码|单反射TOF所有者；最迟P4|
 |`projects/single_reflection_oa_tof_mass_analyzer/analysis/finite_interval_design_compiler.py`|`msplatform.components.single_reflection_oa_tof.finite_interval_design_compiler`|未确认精确字面生产引用；须核动态／CLI／冻结入口，不据此判死代码|单反射TOF所有者；最迟P4|
-|三份单反射variant Lua旧转发器（已退役）|`msplatform/backends/simion/resources/build_{reflectron,detector,flight_tube}_variant.lua`|实际CLI、冻结依赖、集成与物理测试均已直接消费安装实现；旧项目路径无转发|已退出|
+|三份单反射variant Lua旧转发器（已退役）|`msplatform/adapters/simion/resources/build_{reflectron,detector,flight_tube}_variant.lua`|实际CLI、冻结依赖、集成与物理测试均已直接消费安装实现；旧项目路径无转发|已退出|
 
-|`projects/single_reflection_oa_tof_mass_analyzer/simion/workbench/candidates/oatof_analyzer_component.lua`|`msplatform/backends/simion/resources/oatof_analyzer_component.lua`|未确认精确字面生产引用；须核动态／CLI／冻结入口，不据此判死代码<br>跨语言／路径静态候选（未证实调用）：`integrations/config/`：`runtime_dependencies.json`<br>`integrations/workflows/single_reflection_flight/`：`runtime.py`|单反射TOF所有者；最迟P4|
+|`projects/single_reflection_oa_tof_mass_analyzer/simion/workbench/candidates/oatof_analyzer_component.lua`|`msplatform/adapters/simion/resources/oatof_analyzer_component.lua`|未确认精确字面生产引用；须核动态／CLI／冻结入口，不据此判死代码<br>跨语言／路径静态候选（未证实调用）：`integrations/config/`：`runtime_dependencies.json`<br>`integrations/workflows/single_reflection_flight/`：`runtime.py`|单反射TOF所有者；最迟P4|
 |`common/host_resource_scheduler.py`（已退役）|`msplatform.execution.host_resource_scheduler`<br>`msplatform.execution.resources`|scheduler 测试直接调用规范实现；OA/RF、integration 与 build-only 冻结声明已切换。规范 CLI 显式接收 policy 路径|生产包装器已退出|
 
 </details>
@@ -681,7 +681,7 @@ Ion-release and assembly compatibility aliases have retired. Active imports, CLI
 - `projects/rf_multipole_ion_optics/workflows/same_solver_convergence/run_comparison.ps1`：粒子物理来源探针。
 - `projects/rf_multipole_ion_optics/workflows/mass_filter_reference/compare_responses.ps1`、`run_comsol.ps1`、`run_simion.ps1`：峰形模块来源探针。
 - `projects/rf_multipole_ion_optics/runtime/run_simion_finite_3d_transport.ps1`：内嵌Python的schema校验。
-- `src/msplatform/backends/simion/resources/generate_comsol_consistent_particles.ps1`：用显式选择的 Python 调用 `msplatform.particle_release.dotnet_gaussian_box_ion11`。
+- `src/msplatform/adapters/simion/resources/generate_comsol_consistent_particles.ps1`：用显式选择的 Python 调用 `msplatform.particle_release.dotnet_gaussian_box_ion11`。
 
 上述入口随各自科学调用和来源探针一起迁移，最迟P4；公共兼容测试保留行为保证后再退出旧桥导入。
 IP与MR的有限桥冻结声明、单反射候选及重分析清单同时交付canonical源码和schema；

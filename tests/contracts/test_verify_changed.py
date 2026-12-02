@@ -282,7 +282,7 @@ class ChangedGateContractTests(unittest.TestCase):
                             name.startswith("instrument_assembly__tests_") for name in stages))
 
     def test_workbench_seed_paths_select_real_consumers(self):
-        for path in ('src/msplatform/backends/simion/workbench_seed.py', 'src/msplatform/backends/simion/resources/1_instance_seed.iob', 'src/msplatform/backends/simion/workbench_seed.py'):
+        for path in ('src/msplatform/backends/simion/workbench_seed.py', 'src/msplatform/adapters/simion/resources/1_instance_seed.iob', 'src/msplatform/backends/simion/workbench_seed.py'):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
                 rows = [row for row in request["stages"] if row["selected"]]
@@ -606,8 +606,8 @@ foreach($case in $cases){{
             "src/msplatform/components/rf_multipole/finite_extraction.py",
             "src/msplatform/adapters/comsol/rf_stationary_field.py",
             "src/msplatform/compute/rf_transport_metrics.py",
-            "src/msplatform/backends/simion/resources/rf_drive.lua",
-            "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+            "src/msplatform/adapters/simion/resources/rf_drive.lua",
+            "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
             "src/msplatform/backends/simion/rf_observations.py",
             "src/msplatform/backends/simion/source.py",
             "src/msplatform/execution/inputs.py",
@@ -733,7 +733,7 @@ ConvertTo-Json -Compress -InputObject $paths
             "dual_cone_transport_execution", "dual_cone_transport", "dual_cone_stages",
             "dual_cone_iob", "dual_cone_placement", "dual_cone_native_guards", "dual_cone_managed_stages")}
         paths = ("src/msplatform/components/dual_cone_tandem_quadrupole/gas_field.py",
-                 "src/msplatform/backends/simion/resources/collision_sds_binding.lua",
+                 "src/msplatform/adapters/simion/resources/collision_sds_binding.lua",
                  "src/msplatform/backends/simion/gas_runtime.py", "src/msplatform/contracts/gas.py",
                  "src/msplatform/gas/field.py")
         for path in paths:
@@ -870,7 +870,7 @@ ConvertTo-Json -Compress -InputObject $paths
 
     def test_ip_gas_dependencies_select_consumers_without_native_stages(self):
         for path in ("src/msplatform/components/ion_processor/gas_regions.py",
-                     "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
+                     "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
                      "src/msplatform/backends/simion/gas_runtime.py"):
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
@@ -1602,8 +1602,8 @@ $result|ConvertTo-Json -Compress
             "src/msplatform/adapters/comsol/matlab/oatof_read_cartesian_release.m",
             "src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m",
             "src/msplatform/adapters/comsol/matlab/run_paired_accelerator_pulse.m",
-            "src/msplatform/backends/simion/resources/export_paired_accelerator_field.lua",
-            "src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua",
+            "src/msplatform/adapters/simion/resources/export_paired_accelerator_field.lua",
+            "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -2183,7 +2183,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "ion_processor_static",
             "dual_cone_tandem_quadrupole_static",
         }
-        self.assertTrue(rf_consumers <= self.routed_stages("src/msplatform/backends/simion/resources/rf_drive.lua").keys())
+        self.assertTrue(rf_consumers <= self.routed_stages("src/msplatform/adapters/simion/resources/rf_drive.lua").keys())
         serialized = json.dumps(self.route_contract)
         self.assertNotIn("common/multipole", serialized)
         self.assertNotIn("common.multipole", serialized)
@@ -2552,7 +2552,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         cases = (
             ('src/msplatform/backends/simion/mr_model.py', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, False),
             ('src/msplatform/backends/simion/rf_oa_compiler.py', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
-            ('src/msplatform/backends/simion/resources/iob_core.lua', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
+            ('src/msplatform/adapters/simion/resources/iob_core.lua', {'test_oa_mr_model', 'test_rf_oa_geometry_iob'}, True),
             ('tests/contracts/test_oa_mr_model.py', {'test_oa_mr_model'}, False),
             ('tests/contracts/test_rf_oa_geometry_iob.py', {'test_rf_oa_geometry_iob'}, False),
         )
@@ -2575,7 +2575,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
         required = {'test_rf_ip_' + name for name in
                     ('composed', 'gas_selection', 'tracing_iob', 'tracing_plan', 'tracing_program')}
         for path in ('src/msplatform/backends/simion/operations.py',
-                     'src/msplatform/backends/simion/resources/rf_ip_tracing_hs1.lua',
+                     'src/msplatform/adapters/simion/resources/rf_ip_tracing_hs1.lua',
                      'src/msplatform/components/ion_processor/gas_regions.py'):
             with self.subTest(path=path):
                 request, _ = self.plan('-ChangedPath', path)
@@ -2639,7 +2639,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
 
     def test_installed_operating_pa_composer_public_plan_preserves_existing_owners(self):
         request, _ = self.plan('-ChangedPath',
-            'src/msplatform/backends/simion/resources/compose_standalone_pa.lua')
+            'src/msplatform/adapters/simion/resources/compose_standalone_pa.lua')
         rows = [row for row in request['stages']
                 if row['name'] == 'multi_reflection_tof_static']
         self.assertEqual(len(rows), 1)
@@ -2709,7 +2709,7 @@ if(-not(Test-Path -LiteralPath {quote(unrelated)})){{throw 'Unrelated folder del
 
     def test_scalar_adapter_selects_original_core_and_actual_consumers(self):
         request, _ = self.plan(
-            "-ChangedPath", "src/msplatform/backends/simion/resources/scalar_field_adapter.lua"
+            "-ChangedPath", "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua"
         )
         mr_rows = [row for row in request["stages"]
                    if row["name"] == "multi_reflection_tof_static"]

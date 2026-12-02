@@ -47,7 +47,7 @@ class ComponentFocusPAPlanTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[4] / "src/msplatform/components/orthogonal_accelerator"
         campaign = root / "config/two_zone_component_focus_campaign.json"
         plan = derive(campaign, geometry_profile=load_geometry_profile(json.loads(campaign.read_text(encoding="utf-8"))["geometry_profile_id"]), mesh_mm_per_gu=[0.25, 0.25, 0.1])
-        builder = root.parents[3] / "src/msplatform/backends/simion/resources/build_component_focus_pa.lua"
+        builder = root.parents[3] / "src/msplatform/adapters/simion/resources/build_component_focus_pa.lua"
         executable = Path(__file__)
         value = identity(plan, builder, executable)
         contract = Path(standalone_pa_response_set.__file__).resolve()
@@ -76,7 +76,7 @@ class ComponentFocusPAPlanTests(unittest.TestCase):
 
     def test_builder_preserves_adjustable_electrode_flags_and_uses_official_solution_pattern(self) -> None:
         root = Path(__file__).resolve().parents[4] / "src/msplatform/components/orthogonal_accelerator"
-        builder = (root.parents[3] / "src/msplatform/backends/simion/resources/build_component_focus_pa.lua").read_text(encoding="utf-8")
+        builder = (root.parents[3] / "src/msplatform/adapters/simion/resources/build_component_focus_pa.lua").read_text(encoding="utf-8")
         self.assertNotIn(":potential(", builder)
         self.assertIn("family:refine{solutions={0}}", builder)
         self.assertIn("family:load(output)", builder)

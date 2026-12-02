@@ -367,7 +367,7 @@ def _simion_request(path: Path) -> dict[str, Any]:
 
 def execute_simion_samples(session: Any, *, request: Mapping[str, Any], limits: Mapping[str, Any], source_id: str):
     """Sample two frozen voltage vectors in memory; never save PA or build IOB/Fly."""
-    from msplatform.backends.simion.resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     if session.expected_operation_ids != ("sample_differential", "sample_static"):
         raise ValueError("SIMION stationary operation graph differs")
     resolved = _owned_input(session, "resolved_design", Path(request["resolved_design"]), "resolved_geometry.json")

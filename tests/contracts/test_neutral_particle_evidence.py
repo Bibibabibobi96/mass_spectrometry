@@ -13,7 +13,7 @@ class NeutralEvidenceTests(unittest.TestCase):
     @unittest.skipUnless(Path('C:/Program Files/SIMION-2020/lua.exe').is_file(), 'standalone Lua unavailable')
     def test_actual_lua_committed_callbacks_emit_auditable_selected_sample(self):
         # Real shared callback source with API doubles; no FieldBundle or vendor Fly.
-        runtime = Path('src/msplatform/backends/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
+        runtime = Path('src/msplatform/adapters/simion/resources/rf_tracing.lua').read_text(encoding='utf-8')
         prefix = r"""
 segment={};local rf_committed_observations=true;local rf_static_operating=true
 local rf_trajectory_quality=8;local rf_grouped=0;local rf_step_cap_us=.1

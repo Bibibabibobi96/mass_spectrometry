@@ -22,7 +22,7 @@ from .artifacts import CompiledPreparedModel
 from .model import model_geometry, require_prepared_model, RF_PHYSICS, RF_IP_PHYSICS
 from .model_execution import _clock_reference, _protected_source, _require_materializer
 from .native_io import apply_native_io_mode
-from .resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from .source import lua_value
 
 

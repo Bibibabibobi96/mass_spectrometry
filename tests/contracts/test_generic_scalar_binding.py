@@ -311,7 +311,7 @@ class GenericScalarTests(unittest.TestCase):
     def test_actual_lua_model_and_scalar_adapter(self):
         import os, shutil, subprocess
         from msplatform.backends.simion.model import render_model_configuration
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.source import lua_value
 
         admitted = admit_linear_samples(
@@ -349,7 +349,7 @@ class GenericScalarTests(unittest.TestCase):
         resources = native_resource_path("model_drive.lua").parent
         composer = (
             Path(__file__).resolve().parents[2]
-            / "src/msplatform/backends/simion/resources/generic_scalar_field.lua"
+            / "src/msplatform/adapters/simion/resources/generic_scalar_field.lua"
         )
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -410,7 +410,7 @@ class GenericDescriptorTests(unittest.TestCase):
         lua = os.environ.get("SIMION_LUA_EXE") or shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe"
         if not lua:
             raise FileNotFoundError("required standalone Lua executable unavailable")
-        composer = Path(__file__).resolve().parents[2] / 'src/msplatform/backends/simion/resources/generic_scalar_field.lua'
+        composer = Path(__file__).resolve().parents[2] / 'src/msplatform/adapters/simion/resources/generic_scalar_field.lua'
         script = r'''
 local module=assert(loadfile(arg[1]))()
 local config={role='simion_model_drive',model_identity_sha256='model',clock={phase_reference_instrument_time_us=0},

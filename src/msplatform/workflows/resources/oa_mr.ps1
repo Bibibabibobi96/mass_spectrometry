@@ -405,7 +405,7 @@ if([string]::IsNullOrWhiteSpace($RunId)){$RunId=(Get-Date -Format 'yyyyMMdd_HHmm
 . (Join-Path $executionResources 'run_artifact_support.ps1')
 . (Join-Path $executionResources 'host_execution_lease.ps1') -HostContext $hostContext
 . (Join-Path $executionResources 'resource_process_support.ps1')
-. (Join-Path $packageRoot 'backends/simion/resources/short_pa_path_support.ps1')
+. (Join-Path $packageRoot 'adapters/simion/resources/short_pa_path_support.ps1')
 . (Join-Path $packageRoot 'execution/resources/dependencies.ps1')
 $artifactRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_DIRECTORY)
 $executionRun=[IO.Path]::GetFullPath($env:MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY)
@@ -455,7 +455,7 @@ try{
   if([string]::IsNullOrWhiteSpace($ContractPath)){
     $trajectoryContractInput=Join-Path $script:pythonRoot 'src/msplatform/components/multi_reflection_tof/simion_candidate_two_zone.json'
   }
-  $backendSimionRoot=Join-Path $script:pythonRoot 'src/msplatform/backends/simion/resources'
+  $backendSimionRoot=Join-Path $script:pythonRoot 'src/msplatform/adapters/simion/resources'
   . (Join-Path $backendSimionRoot 'native_corridor_runtime_support.ps1')
   $configuration=Get-Content -LiteralPath $runConfig -Raw|ConvertFrom-Json -AsHashtable
   if($configuration.project-ne$projectId-or$configuration.mode-ne'oa_mr'){throw 'OA-MR run owner or mode differs.'}
@@ -547,10 +547,10 @@ try{
   $staticFieldLocal=$null
   if($staticFieldRequested){
     $staticFieldLocal=Copy-RequiredInput $FieldBindingPath (Join-Path $solverDir 'static_field_binding.json') 'static COMSOL binding'
-    Copy-RequiredInput (Join-Path $script:pythonRoot 'src\msplatform\backends\simion\resources\scalar_field_adapter.lua') (Join-Path $solverDir 'mrtof_three_component_candidate.scalar_field_adapter.lua') 'scalar field adapter'|Out-Null
+    Copy-RequiredInput (Join-Path $script:pythonRoot 'src\msplatform\adapters\simion\resources\scalar_field_adapter.lua') (Join-Path $solverDir 'mrtof_three_component_candidate.scalar_field_adapter.lua') 'scalar field adapter'|Out-Null
   }
   Copy-RequiredInput -Source (Join-Path $backendSimionRoot 'build_native_corridor_iob.lua') -Destination (Join-Path $solverDir 'build_native_corridor_iob.lua') -Label 'native corridor IOB builder'|Out-Null
-  Copy-RequiredInput -Source (Join-Path $script:pythonRoot 'src\msplatform\backends\simion\resources\4_instance_seed.iob') -Destination (Join-Path $solverDir '4_instance_seed.iob') -Label 'native four-instance seed'|Out-Null
+  Copy-RequiredInput -Source (Join-Path $script:pythonRoot 'src\msplatform\adapters\simion\resources\4_instance_seed.iob') -Destination (Join-Path $solverDir '4_instance_seed.iob') -Label 'native four-instance seed'|Out-Null
   foreach($pair in @(@($programSource,'mrtof_three_component_candidate.lua'),@($waveformsSource,'mrtof_three_component_candidate.voltage_waveforms.lua'),@($counterSource,'mrtof_three_component_candidate.mirror_cycle_counter.lua'),@($mapSource,'mrtof_three_component_candidate.voltage_map.lua'),@($launcherSource,'run_iob_flight.lua'))){Copy-RequiredInput $pair[0] (Join-Path $solverDir $pair[1]) $pair[1]|Out-Null}
   $fly2Input=Join-Path $solverDir 'downstream_trial_source.input.fly2'
   $sidecar=Join-Path $solverDir 'mrtof_three_component_candidate.operating_point.lua'
@@ -790,7 +790,7 @@ try{
   $privateIobSeed=Join-Path $temporarySolverDir '4_instance_seed.iob'
   Copy-Item -LiteralPath (Join-Path $solverDir '4_instance_seed.iob') -Destination $privateIobSeed
   $privateSeedPlaceholder=Join-Path $temporarySolverDir 'iob_seed_placeholder_01.pa0'
-  Copy-Item -LiteralPath (Join-Path $script:pythonRoot 'src\msplatform\backends\simion\resources\iob_seed_placeholder_01.pa0') -Destination $privateSeedPlaceholder
+  Copy-Item -LiteralPath (Join-Path $script:pythonRoot 'src\msplatform\adapters\simion\resources\iob_seed_placeholder_01.pa0') -Destination $privateSeedPlaceholder
   foreach($seedIndex in 2..4){
     $seedAlias=Join-Path $temporarySolverDir ('iob_seed_placeholder_{0:D2}.pa0'-f$seedIndex)
     $null=New-Item -ItemType HardLink -Path $seedAlias -Target $privateSeedPlaceholder

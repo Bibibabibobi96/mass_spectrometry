@@ -60,7 +60,7 @@ class NativeTerminalRecordingTests(unittest.TestCase):
         lua = os.environ.get('SIMION_LUA_EXE') or shutil.which('lua5.1') or shutil.which('lua')
         if not lua:
             self.skipTest('Lua 5.1 provider unavailable')
-        resource = Path(__file__).resolve().parents[2] / 'src/msplatform/backends/simion/resources/native_terminal_recording.lua'
+        resource = Path(__file__).resolve().parents[2] / 'src/msplatform/adapters/simion/resources/native_terminal_recording.lua'
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'test.lua'
             script.write_text(LUA, encoding='utf-8')

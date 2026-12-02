@@ -77,7 +77,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
         # Actual neutral Program with real canonical schedule/model and inert Lua PA API.
         import ast,subprocess,tempfile
         from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         names=('scalar_field_adapter.lua','generic_scalar_field.lua','model_drive.lua','rf_drive.lua','rf_tracing.lua','pulse_timing_hook.lua','voltage_waveforms.lua','native_drive.lua')
         resources={n:native_resource_path(n).read_text(encoding='utf8') for n in names}
         items={};weights={}
@@ -123,7 +123,7 @@ class CanonicalNeutralScheduleTests(unittest.TestCase):
          with tempfile.TemporaryDirectory() as directory:
           changed=Path(directory)/'native_drive.lua';changed.write_bytes(native_resource_path('native_drive.lua').read_bytes())
           def resource_for_identity(name):return changed if name=='native_drive.lua' else native_resource_path(name)
-          with patch('msplatform.backends.simion.resources.native_resource_path',side_effect=resource_for_identity):
+          with patch('msplatform.adapters.simion.resources.native_resource_path',side_effect=resource_for_identity):
            first=tracing_units.tracing_applicability(actual_plan)
            changed.write_bytes(changed.read_bytes()+b'-- altered identity\n')
            self.assertNotEqual(first,tracing_units.tracing_applicability(actual_plan))

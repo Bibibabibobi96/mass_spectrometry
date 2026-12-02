@@ -279,7 +279,7 @@ class NativeCandidateConditionRunnerTests(unittest.TestCase):
         self.assertIn("[Parameter(Mandatory)][string]$ArtifactRoot", self.source)
         self.assertIn("import msplatform;print(Path(msplatform.__file__).resolve().parent)", self.source)
         self.assertIn("$workflowResources=Join-Path $packageRoot 'workflows/resources'", self.source)
-        self.assertIn("$simionResources=Join-Path $packageRoot 'backends/simion/resources'", self.source)
+        self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", self.source)
         self.assertIn("'--workspace-root',$workspaceRoot,'--store-root',$storeRoot", self.source)
         self.assertIn("'--python-exe',$python", self.source)
         self.assertIn("'--study','dual_stripe_operating_seed'", self.source)
@@ -470,7 +470,7 @@ function Complete-FailedRun {
             root = Path(folder)
             repo = root / "repo"
             resources = repo / "src/msplatform/workflows/resources"
-            provider_resources = repo / "src/msplatform/backends/simion/resources"
+            provider_resources = repo / "src/msplatform/adapters/simion/resources"
             resources.mkdir(parents=True)
             provider_resources.mkdir(parents=True)
             condition_runner = resources / RUNNER.name

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from pathlib import Path
 
 from tests.contracts.test_simion_prepared_model import LUA
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.backends.simion.source import lua_value
 from msplatform.components.ion_processor.timing import derive_native_timing
 
@@ -17,7 +17,7 @@ ROOT=Path(__file__).resolve().parents[2]
 class IpMrScalarRuntimeTests(unittest.TestCase):
     def test_resource_missing_refuses_without_fallback(self):
         self.assertTrue(native_resource_path('ip_mr_scalar_field.lua').is_file())
-        with tempfile.TemporaryDirectory() as directory, patch('msplatform.backends.simion.resources.files',return_value=Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch('msplatform.adapters.simion.resources.files',return_value=Path(directory)):
             with self.assertRaisesRegex(FileNotFoundError,'ip_mr_scalar_field.lua'):
                 native_resource_path('ip_mr_scalar_field.lua')
 

@@ -1,6 +1,6 @@
 """Run pure edge arithmetic with standalone Lua; no solver or workbench."""
 from pathlib import Path
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 import shutil
 import subprocess
 import tempfile

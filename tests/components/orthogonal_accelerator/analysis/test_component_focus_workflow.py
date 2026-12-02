@@ -83,7 +83,7 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
             changed["sampling"]["nominal_direction"] = [0.0, 1.0, 0.0]
             release.write_text(json.dumps(changed), encoding="utf-8")
             second = compile_workflow(request, release)
-        builder = self.project.parents[1] / "backends/simion/resources" / "build_component_focus_pa.lua"
+        builder = self.project.parents[1] / "adapters/simion/resources" / "build_component_focus_pa.lua"
         self.assertEqual(identity(first["pa_plan"], builder, Path(__file__)),
                          identity(second["pa_plan"], builder, Path(__file__)))
         self.assertNotEqual(first["release_spec_sha256"], second["release_spec_sha256"])
@@ -140,7 +140,7 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
         self.assertIn("materialize_focus_runtime", controller)
         for name in ("component_focus_flight_action.ps1", "component_focus_field_contrast_action.ps1",
                      "component_focus_fast_adjust_action.ps1"):
-            owner_directory = "backends/simion/resources" if name == "component_focus_flight_action.ps1" else "workflows/resources"
+            owner_directory = "adapters/simion/resources" if name == "component_focus_flight_action.ps1" else "workflows/resources"
             action = (resources / owner_directory / name).read_text(encoding="utf-8")
             self.assertNotIn("New-RunPackage", action)
             self.assertNotIn("Complete-FailedRun", action)
@@ -440,7 +440,7 @@ class ComponentFocusWorkflowTests(unittest.TestCase):
                             target.write_bytes(original)
             from msplatform.backends.simion.oa_focus_controller_store import _write_focus_manifest
             from msplatform.storage import ArtifactStore
-            builder = self.project.parents[1] / "backends/simion/resources/build_component_focus_pa.lua"
+            builder = self.project.parents[1] / "adapters/simion/resources/build_component_focus_pa.lua"
             store = ArtifactStore(root / "store")
             work = store.new_work()
             for name in names:

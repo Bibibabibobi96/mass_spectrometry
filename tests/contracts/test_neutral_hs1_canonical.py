@@ -77,7 +77,7 @@ class NeutralCanonicalHs1Tests(unittest.TestCase):
             self.assertEqual(result['identity']['common_world_domain']['minimum_mm'],tuple(domain['minimum_mm']))
             self.assertIn('pressure',result['bath_runtime'])
             from msplatform.backends.simion.rf_tracing_program import render_rf_controls
-            from msplatform.backends.simion.resources import native_resource_path
+            from msplatform.adapters.simion.resources import native_resource_path
             names=('scalar_field_adapter.lua','generic_scalar_field.lua','rf_ip_tracing_hs1.lua',
                    'collision_hs1_gas.lua','rf_ip_gas_selection.lua','model_drive.lua','rf_drive.lua',
                    'rf_tracing.lua','native_drive.lua','pulse_timing_hook.lua','voltage_waveforms.lua')

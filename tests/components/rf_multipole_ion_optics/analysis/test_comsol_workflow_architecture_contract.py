@@ -513,7 +513,7 @@ class ComsolSolverNumericsFailureTests(unittest.TestCase):
         command = r"""
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 . (Join-Path $PWD 'src/msplatform/execution/resources/run_artifact_support.ps1')
-. (Join-Path $PWD 'src/msplatform/backends/simion/resources/simion_execution.ps1')
+. (Join-Path $PWD 'src/msplatform/adapters/simion/resources/simion_execution.ps1')
 $root=$env:RF_CLOSURE_ROOT;$physicalRunDir=$root;$runDir=$root;$resultDir=$root;$logDir=$root;$solverDir=$root
 New-Item -ItemType Directory (Join-Path $root 'logs')|Out-Null
 $runConfig=Join-Path $root 'run_config.json';$workflowRequestPath=Join-Path $root 'request.json'

@@ -81,17 +81,17 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
                     ("baseline", "gas_environment", "numerics", "source", "acceptance", "native_operating_point", "diagnostics", "field_diagnostics")}
     config_files["source"] = "source_exploration.json" if source_profile == "exploration" else "source.json"
     # Dynamic language inputs belong to the same runnable frozen package as Python.
-    runtime_resources = [installed_resource("src/msplatform/backends/simion/resources/" + "ip_" + name) for name in
+    runtime_resources = [installed_resource("src/msplatform/adapters/simion/resources/" + "ip_" + name) for name in
         ("runtime.lua", "build_workbench.lua", "probe_native_field.lua", "extraction_force_audit.lua")]
     runtime_resources.extend(installed_resource(relative) for relative in (
         "src/msplatform/execution/resources/artifact_retention.json",
         "src/msplatform/contracts/particle_count_policy.json", "src/msplatform/execution/resources/host_resource_policy.json",
-        "src/msplatform/backends/simion/resources/rf_drive.lua", "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
-        "src/msplatform/backends/simion/resources/native_drive.lua",
-        "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
-        "src/msplatform/backends/simion/resources/collision_hs1_gas.lua",
-        "src/msplatform/backends/simion/resources/1_instance_seed.iob",
-        "src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"))
+        "src/msplatform/adapters/simion/resources/rf_drive.lua", "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
+        "src/msplatform/adapters/simion/resources/native_drive.lua",
+        "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
+        "src/msplatform/adapters/simion/resources/collision_hs1_gas.lua",
+        "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
+        "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"))
     runtime_resources.append(installed_resource("src/msplatform/execution/resources/native_run_path.lua"))
     source_selection = dict(package_roots=(provider.name,), provider_root=provider.name)
     core_sources = [resource_root / relative for relative in enumerate_python_sources(
@@ -131,8 +131,8 @@ def prepare(run: Path, project: Path, simion_dir: Path, native_field_run: Path |
         "git_sha": "unavailable", "worktree_porcelain": "unavailable",
         "worktree_dirty": None, "origin": "installed_or_frozen_provider",
     })
-    seed = freeze_workbench_seed(run, seed_path=installed_resource("src/msplatform/backends/simion/resources/1_instance_seed.iob"),
-        placeholder_path=installed_resource("src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0"))
+    seed = freeze_workbench_seed(run, seed_path=installed_resource("src/msplatform/adapters/simion/resources/1_instance_seed.iob"),
+        placeholder_path=installed_resource("src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0"))
     config["workbench_seed_path"] = seed["seed"]["frozen"]["path"]
     config["workbench_seed_records"] = seed
     config["native_field"]={"directory":str(solver),"source_manifest":None}

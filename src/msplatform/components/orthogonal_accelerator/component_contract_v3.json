@@ -87,8 +87,8 @@
     "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
     "src/msplatform/workflows/oa_focus_analysis.py",
     "src/msplatform/backends/simion/oa_focus_source.py",
-    "src/msplatform/backends/simion/resources/component_focus.lua",
-    "src/msplatform/backends/simion/resources/build_component_focus_iob.lua",
+    "src/msplatform/adapters/simion/resources/component_focus.lua",
+    "src/msplatform/adapters/simion/resources/build_component_focus_iob.lua",
     "src/msplatform/workflows/oa_focus_workflow.py",
     "src/msplatform/workflows/oa_focus_fast_adjust.py",
     "src/msplatform/workflows/oa_focus_field_contrast.py",
@@ -100,10 +100,10 @@
     "src/msplatform/workflows/oa_focus_controller.py",
     "src/msplatform/workflows/oa_focus_mr_runtime_receipt.py",
     "src/msplatform/backends/simion/oa_focus_controller_store.py",
-    "src/msplatform/backends/simion/resources/component_focus_flight_action.ps1",
+    "src/msplatform/adapters/simion/resources/component_focus_flight_action.ps1",
     "src/msplatform/workflows/resources/component_focus_field_contrast_action.ps1",
     "src/msplatform/workflows/resources/component_focus_fast_adjust_action.ps1",
     "src/msplatform/components/orthogonal_accelerator/config/component_focus_store_policy.json",
-    "src/msplatform/backends/simion/resources/focus_python.ps1"
+    "src/msplatform/adapters/simion/resources/focus_python.ps1"
   ]
 }

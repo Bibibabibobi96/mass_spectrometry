@@ -24,7 +24,7 @@ class DenyRepository(importlib.abc.MetaPathFinder):
             raise AssertionError('author import: ' + fullname)
 sys.meta_path.insert(0, DenyRepository())
 api = importlib.import_module('msplatform.backends.simion.workbench_seed')
-from msplatform.backends.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
+from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS
 pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
 assert pathlib.Path(api.__file__).resolve() == pure / 'msplatform/backends/simion/workbench_seed.py'
 base = pathlib.Path(sys.argv[2]).resolve()
@@ -34,7 +34,7 @@ if mode == 'resource':
     api.freeze_workbench_seed(base / 'resource-output', placeholder_path=placeholder)
     raise AssertionError('missing installed seed accepted')
 seed = structural_seed_path(1).resolve()
-assert seed == pure / 'msplatform/backends/simion/resources/1_instance_seed.iob'
+assert seed == pure / 'msplatform/adapters/simion/resources/1_instance_seed.iob'
 seed_bytes = seed.read_bytes()
 assert (len(seed_bytes), hashlib.sha256(seed_bytes).hexdigest()) == STRUCTURAL_SEEDS[1]
 explicit = base / 'explicit.iob'
@@ -82,7 +82,7 @@ def run(fixture, root, blocked_roots, case, timer):
                blocked, str(probe_root)]
     pure = Path(sysconfig.get_path("purelib")).resolve()
     module = pure / "msplatform/backends/simion/workbench_seed.py"
-    resource = pure / "msplatform/backends/simion/resources/1_instance_seed.iob"
+    resource = pure / "msplatform/adapters/simion/resources/1_instance_seed.iob"
     with timer("workbench_seed", str(case)):
         positive = subprocess.run(command + ["normal"], cwd=probe_root,
                                   capture_output=True, text=True, encoding="utf-8",

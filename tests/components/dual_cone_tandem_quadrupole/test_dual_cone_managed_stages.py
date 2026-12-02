@@ -483,7 +483,7 @@ class ManagedIndependentStagesTests(unittest.TestCase):
 
     def test_saved_model_program_consumes_selected_seven_group_drive(self):
         import math, subprocess
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.backends.simion.dual_cone_transport import _render_run_config
         from msplatform.backends.simion.dual_cone_stages import render_model_stage_configuration
         from tests.components.dual_cone_tandem_quadrupole.test_dual_cone_stages import model

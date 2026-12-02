@@ -184,7 +184,7 @@ class ComponentFocusFastAdjustTests(unittest.TestCase):
         self.assertIn("--powershell-exe", profile["steps"][0]["arguments"])
         for name in ("component_focus_fast_adjust_action.ps1", "component_focus_field_contrast_action.ps1"):
             source = (resources / name).read_text(encoding="utf-8")
-            self.assertIn("$simionResources=Join-Path $packageRoot 'backends/simion/resources'", source)
+            self.assertIn("$simionResources=Join-Path $packageRoot 'adapters/simion/resources'", source)
             self.assertIn("--workspace-root $workspaceRoot --store-root $artifactRoot", source)
             self.assertNotIn("New-RunPackage", source)
         controller = (resources / "component_focus_fast_adjust_action.ps1").read_text(encoding="utf-8")

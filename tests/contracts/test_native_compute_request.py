@@ -11,11 +11,36 @@ from msplatform.recipes import load_recipe
 from msplatform.storage import ArtifactStore
 from msplatform.io.file_identity import file_sha256
 from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace, _author_sha256
+from msplatform.workflows.native_tracing import _native_backend_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class NativeComputeRequestTests(unittest.TestCase):
+    def test_native_identity_binds_backend_and_relocated_adapter_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'msplatform'
+            backend = package / 'backends/simion'
+            resources = package / 'adapters/simion/resources'
+            backend.mkdir(parents=True)
+            resources.mkdir(parents=True)
+            (backend / '__init__.py').write_text('# backend', encoding='utf-8')
+            native = resources / 'native_drive.lua'
+            native.write_text('return 1', encoding='utf-8')
+            module = SimpleNamespace(__file__=str(backend / '__init__.py'))
+            with patch('msplatform.workflows.native_tracing.__file__', str(package / 'workflows/native_tracing.py')):
+                original = _native_backend_sources(module)
+                native.write_text('return 2', encoding='utf-8')
+                changed_native = _native_backend_sources(module)
+                self.assertNotEqual(original, changed_native)
+                (backend / '__init__.py').write_text('# backend changed', encoding='utf-8')
+                self.assertNotEqual(changed_native, _native_backend_sources(module))
+                native.unlink()
+                resources.rmdir()
+                resources.parent.rmdir()
+                with self.assertRaisesRegex(FileNotFoundError, 'adapter source directory is missing'):
+                    _native_backend_sources(module)
+
     def test_direct_frozen_inputs_and_author_adapter_use_same_execution(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

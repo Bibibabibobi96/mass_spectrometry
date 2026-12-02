@@ -124,7 +124,7 @@ class SplitTofTracingTests(unittest.TestCase):
         # Render the real compiled model with synthetic owned records; no Fly.
         from msplatform.backends.simion.field_bank import field_bank
         from msplatform.backends.simion.field_identity import working_point_member_id
-        from msplatform.backends.simion.resources import native_resource_path
+        from msplatform.adapters.simion.resources import native_resource_path
         from msplatform.execution.resources import resource_path
         from msplatform.backends.simion.tracing_execution import _render_tracing_controls
         from tests.contracts.test_split_scalar_tracing import basis

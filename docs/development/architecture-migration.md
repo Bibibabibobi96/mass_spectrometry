@@ -103,6 +103,12 @@ paired static-field 当前只编译已验证的局部 OA GEM，使用原开口�
 
 RF 科学提取投影归 `components/rf_multipole/finite_extraction.py`，与 `1e8a785b1` 源码字节相同。正常、保存解两条真实 PowerShell 调用和冻结的 projector 来源切换，native 数据集标签和源键未变。4 个纯合同通过，`test_comsol_analysis_recovery` 的唯一惰性冷读方法通过（21.613 s），真实冻结模块缺失拒绝从宿主补齐。该单元没有运行 COMSOL/SIMION 商业求解。
 
+### D2 SIMION 原生资源入口
+
+唯一资源解析器为 `adapters/simion/resources.py`。157 个已登记资源移入同一技术包，150 个与原文件字节相同，7 个文本因当前自引用路径更新而变化。setuptools 资源、20 个受控 IOB/PA 文件的忽略例外和卫生 SHA、冻结选择、当前 CLI/PowerShell 及真实消费者同步。原 resolver 和资源树无转发。RF 历史精确来源匹配识别旧 transport 路径；不重写既有 receipt。native 请求现在将应用代码及技术资源一并纳入实现身份，技术资源缺失在启动前拒绝。
+
+源测试以本机 Lua 运行 7 项（2.201 s），另 1 项选择器更正后单项通过（0.020 s），种子及 plan 2 项（1.345 s），OA 输入 3 项（0.067 s），实现身份的源变化和缺资源拒绝 1 项（0.018 s）。24 个 PowerShell 文件语法和 257 个 Python 文件 Ruff 通过。工作台、scalar adapter、detector 三项真实选测通过（27.369 s）。隔离暂存快照载入 93 个具名 native 资源、10 个 seed 描述。暂存入口首次漏选公共物性 JSON，并发现 Git 忽略了单实例 PA 占位文件；已补快照范围和精确 Git 例外。全域边界复核通过 16 项（9.164 s），包含禁止从 resolver 扩张访问可执行兄弟模块。资源字节与精确作用范围见仓库外 `simion-resource-phaseA-byte-result.json` 和 `simion-resource-phaseA-owned-paths.json`。此处是源码、资源及 Lua 合同；普通双发行和商业 Fly 另待同码验收。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

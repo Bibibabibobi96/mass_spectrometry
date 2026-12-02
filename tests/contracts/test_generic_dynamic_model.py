@@ -18,7 +18,7 @@ from msplatform.backends.simion.model import (
     render_model_configuration,
     RF_PHYSICS,
 )
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 
 
 class DynamicWorldTests(unittest.TestCase):

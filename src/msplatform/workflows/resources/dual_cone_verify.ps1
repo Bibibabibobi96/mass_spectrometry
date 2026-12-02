@@ -52,7 +52,7 @@ try {
       'src/msplatform/adapters/comsol/matlab/build_and_solve_axisymmetric_gas_flow.m',
       'src/msplatform/adapters/comsol/matlab/run_axisymmetric_gas_flow.m',
       'src/msplatform/backends/simion/dual_cone_transport.py',
-      'src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua',
+      'src/msplatform/adapters/simion/resources/dual_cone_gas_assisted_transport.lua',
       'src/msplatform/adapters/comsol/gas_flow.py',
       'src/msplatform/adapters/comsol/native_execution.py',
       'src/msplatform/results/gas_field.py',
@@ -61,7 +61,7 @@ try {
       'src\msplatform\components\dual_cone_tandem_quadrupole\gas_field_validation.py',
       'src\msplatform\components\dual_cone_tandem_quadrupole\gas_field.py',
       'src\msplatform\backends\simion\gas_runtime.py',
-      'src\msplatform\backends\simion\resources\collision_sds_binding.lua',
+      'src\msplatform\adapters\simion\resources\collision_sds_binding.lua',
       'src\msplatform\backends\simion\dual_cone_geometry.py'
     )
     foreach ($relativePath in $requiredCoreFiles) {

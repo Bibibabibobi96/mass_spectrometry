@@ -113,7 +113,7 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared component provider or infrastructure module: {module}"
     if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
         return f"undeclared installed backend: {module}"
-    if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol"}:
+    if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "exporters" and len(parts) > 2 and parts[2] not in {
             "execution", "operations", "mr_resolved_cad"}:
@@ -131,7 +131,7 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return error
         if source_domain == "applications" and parts[1:3] == ["backends", "simion"]:
             allowed_preparation = {
-                "field_closure", "model", "model_view_preparation", "resources",
+                "field_closure", "model", "model_view_preparation",
             }
             if source_module == "msplatform.applications.operations" and len(parts) > 3 and parts[3] in allowed_preparation:
                 return None
@@ -160,6 +160,13 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_domain == "applications" and parts[1:3] == ["adapters", "simion"]:
+            if len(parts) == 3 or parts[3] == "resources":
+                return None
+            return f"applications import exceeds named SIMION model preparation: {target}"
+        if source_domain in {"backends", "workflows"} and (
+                parts[:4] == ["msplatform", "adapters", "simion", "resources"]):
+            return None
         if source_domain in {"cli", "capabilities", "workflows"} and parts[1:3] == ["adapters", "comsol"]:
             return None
         if source_module.startswith("msplatform.adapters.comsol."):
@@ -351,7 +358,7 @@ def core_boundary_errors(source: str, module: str, *, is_package: bool = False,
                 aliases[node.targets[0].id] = name
         name = _qualified_name(node, aliases)
         if (source_domain == "applications" and isinstance(node, (ast.Name, ast.Attribute))
-                and name.split(".")[:3] == ["msplatform", "backends", "simion"]):
+                and name.startswith(("msplatform.backends.simion", "msplatform.adapters.simion"))):
             parent = parents.get(node)
             # A legal preparation member includes package-prefix attributes.
             # Check the full access, not those intermediate prefixes.
@@ -668,12 +675,16 @@ lib.import_module('.helper', __package__)
 
     def test_applications_child_import_does_not_authorize_simion_sibling_access(self):
         module = "msplatform.applications.operations"
-        for child in ("field_closure", "model", "model_view_preparation", "resources"):
+        for namespace, child in (
+                ("msplatform.backends.simion", "field_closure"),
+                ("msplatform.backends.simion", "model"),
+                ("msplatform.backends.simion", "model_view_preparation"),
+                ("msplatform.adapters.simion", "resources")):
             allowed = (
-                f"import msplatform.backends.simion.{child}; value = msplatform.backends.simion.{child}.member",
-                f"import msplatform.backends.simion.{child} as preparation; value = preparation.member",
-                f"from msplatform.backends.simion import {child} as preparation; value = preparation.member",
-                f"import msplatform.backends.simion.{child}; preparation = msplatform.backends.simion.{child}; value = preparation.member",
+                f"import {namespace}.{child}; value = {namespace}.{child}.member",
+                f"import {namespace}.{child} as preparation; value = preparation.member",
+                f"from {namespace} import {child} as preparation; value = preparation.member",
+                f"import {namespace}.{child}; preparation = {namespace}.{child}; value = preparation.member",
             )
             for source in allowed:
                 with self.subTest(source=source):
@@ -682,8 +693,9 @@ lib.import_module('.helper', __package__)
             "import msplatform.backends.simion.model; track = msplatform.backends.simion.trace_particles; solve_fields = msplatform.backends.simion.solve_fields",
             "import msplatform.backends.simion.model; msplatform.backends.simion.trace_particles()",
             "import msplatform.backends.simion.model; backend = msplatform.backends.simion; backend.solve_fields()",
-            "import msplatform.backends.simion.model as preparation; import msplatform.backends.simion.resources; operation = msplatform.backends.simion.solve_fields",
+            "import msplatform.backends.simion.model as preparation; import msplatform.adapters.simion.resources; operation = msplatform.backends.simion.solve_fields",
             "import msplatform.backends.simion.model; operation = msplatform.backends.simion.trace_particles; operation()",
+            "import msplatform.adapters.simion.resources; msplatform.adapters.simion.unrelated.solve_fields()",
         )
         for source in rejected:
             with self.subTest(source=source):

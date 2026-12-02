@@ -68,35 +68,35 @@
         },
         {
           "id": "msplatform_backends_simion_resources_build_native_corridor_iob_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/build_native_corridor_iob.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_resources_run_iob_flight_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/run_iob_flight.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/run_iob_flight.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_mirror_cycle_counter_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/mirror_cycle_counter.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_resources_mrtof_candidate_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/mrtof_candidate.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/mrtof_candidate.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_resources_candidate_voltage_map_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/candidate_voltage_map.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/candidate_voltage_map.lua",
           "consumers": [
             "oa_mr"
           ]
@@ -117,21 +117,21 @@
         },
         {
           "id": "msplatform_simion_paired_accelerator_pulse_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua",
           "consumers": [
             "paired_accelerator_pulse"
           ]
         },
         {
           "id": "msplatform_simion_scientific_event_csv_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/scientific_event_csv.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/scientific_event_csv.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_simion_scientific_event_reconciliation_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/scientific_event_reconciliation.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/scientific_event_reconciliation.lua",
           "consumers": [
             "oa_mr"
           ]
@@ -159,7 +159,7 @@
         },
         {
           "id": "msplatform_mr_scalar_field_adapter_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/scalar_field_adapter.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/scalar_field_adapter.lua",
           "consumers": [
             "oa_mr"
           ]
@@ -174,7 +174,7 @@
         },
         {
           "id": "msplatform_backends_simion_4_instance_seed_iob",
-          "source_repo_path": "src/msplatform/backends/simion/resources/4_instance_seed.iob",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/4_instance_seed.iob",
           "consumers": [
             "oa_mr"
           ]
@@ -245,7 +245,7 @@
         },
         {
           "id": "msplatform_voltage_waveforms",
-          "source_repo_path": "src/msplatform/backends/simion/resources/voltage_waveforms.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/voltage_waveforms.lua",
           "consumers": [
             "oa_mr",
             "paired_accelerator_pulse"
@@ -253,7 +253,7 @@
         },
         {
           "id": "msplatform_pulse_timing_hook",
-          "source_repo_path": "src/msplatform/backends/simion/resources/pulse_timing_hook.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/pulse_timing_hook.lua",
           "consumers": [
             "paired_accelerator_pulse"
           ]
@@ -276,7 +276,7 @@
         },
         {
           "id": "msplatform_simion_structural_seed_1_iob",
-          "source_repo_path": "src/msplatform/backends/simion/resources/1_instance_seed.iob",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/1_instance_seed.iob",
           "consumers": [
             "paired_accelerator_pulse"
           ]
@@ -349,7 +349,7 @@
         },
         {
           "id": "msplatform_backends_simion_assets_iob_instance_seeds_iob_seed_placeholder_01_pa0",
-          "source_repo_path": "src/msplatform/backends/simion/resources/iob_seed_placeholder_01.pa0",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/iob_seed_placeholder_01.pa0",
           "consumers": [
             "oa_mr",
             "paired_accelerator_pulse"
@@ -357,7 +357,7 @@
         },
         {
           "id": "msplatform_backends_simion_short_pa_path_support_ps1",
-          "source_repo_path": "src/msplatform/backends/simion/resources/short_pa_path_support.ps1",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/short_pa_path_support.ps1",
           "consumers": [
             "oa_mr",
             "paired_accelerator_pulse"
@@ -365,21 +365,21 @@
         },
         {
           "id": "msplatform_backends_simion_native_fast_adjust_runtime_support_ps1",
-          "source_repo_path": "src/msplatform/backends/simion/resources/native_fast_adjust_runtime_support.ps1",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/native_fast_adjust_runtime_support.ps1",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_assemble_native_fast_adjust_family_lua",
-          "source_repo_path": "src/msplatform/backends/simion/resources/assemble_native_fast_adjust_family.lua",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/assemble_native_fast_adjust_family.lua",
           "consumers": [
             "oa_mr"
           ]
         },
         {
           "id": "msplatform_backends_simion_native_corridor_runtime_support_ps1",
-          "source_repo_path": "src/msplatform/backends/simion/resources/native_corridor_runtime_support.ps1",
+          "source_repo_path": "src/msplatform/adapters/simion/resources/native_corridor_runtime_support.ps1",
           "consumers": [
             "oa_mr"
           ]

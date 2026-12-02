@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.contracts.test_simion_prepared_model import LUA
 
 ROOT = Path(__file__).resolve().parents[2]
-OBSERVER = ROOT / 'src/msplatform/backends/simion/resources/oa_focus_observer.lua'
+OBSERVER = ROOT / 'src/msplatform/adapters/simion/resources/oa_focus_observer.lua'
 TESTPLANE = Path(os.environ.get('SIMION_EXE', 'C:/Program Files/SIMION-2020/simion.exe')).parent / 'examples/test_plane/testplanelib.lua'
 
 
@@ -253,7 +253,7 @@ obs.initialize();obs.tstep_adjust();assert(ion_time_step>0 and ion_time_step<10)
         controls = render_rf_controls(model, plan, assets={}, native_sources={})
         rendered = controls['program']
         from msplatform.backends.simion.terminal_evidence import append_terminal_recorder
-        recorder = (ROOT/'src/msplatform/backends/simion/resources/native_terminal_recording.lua').read_text(encoding='utf8')
+        recorder = (ROOT/'src/msplatform/adapters/simion/resources/native_terminal_recording.lua').read_text(encoding='utf8')
         rendered = append_terminal_recorder(rendered, recorder_source=recorder, native_run='inert_focus')
         controls['build_metadata']['terminal_evidence'] = dict(schema_version=1,native_run='inert_focus')
         stub = "simion={workbench_program=function() segment={} end,import=function() return function(...) return {tstep_adjust=function() end,other_actions=function() end} end end};sim_grouped=1;adj_elect={};ion_instance=1;ion_number=1;ion_run=1;ion_time_of_birth=0;ion_time_step=.1;ion_splat=0;ion_time_of_flight=0;ion_mass="+repr(state['mass_amu'])+";ion_charge="+str(state['charge_state'])+";\n"

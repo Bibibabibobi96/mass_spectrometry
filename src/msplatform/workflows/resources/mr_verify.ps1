@@ -110,7 +110,7 @@ try {
   $runnerPaths = @(
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/workflows/resources') -Filter '*.ps1' -File |
       Where-Object { $_.Name -in $mrRunnerNames }
-    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/backends/simion/resources') -Filter 'run_native_*.ps1' -File |
+    Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/simion/resources') -Filter 'run_native_*.ps1' -File |
       Where-Object { $_.Name -in @('run_native_analyzer_coarse_raw.ps1', 'run_native_corridor_qualification.ps1', 'run_native_corridor_response_bank.ps1') }
     Get-Item -LiteralPath (Join-Path $repoRoot 'src/msplatform/adapters/comsol/launcher/run_corridor_field_provider.ps1')
   )

@@ -58,14 +58,14 @@ Write-Output 'CORRECTION_REQUEST=PASS'
             fixture.write_text(script, encoding='utf-8')
             result = subprocess.run(
                 ['pwsh', '-NoProfile', '-File', str(fixture),
-                 str(PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1'), temporary],
+                 str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1'), temporary],
                 cwd=PROJECT, capture_output=True, text=True, timeout=30,
             )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('CORRECTION_REQUEST=PASS', result.stdout)
 
     def test_frozen_transaction_continuation_rejects_builder_and_verified_changes(self) -> None:
-        source = (PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1').read_text(encoding='utf-8-sig')
+        source = (PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1').read_text(encoding='utf-8-sig')
         function = source.split('function Select-FrozenTransactionIdentity {', 1)[1].split('\nfunction ', 1)[0]
         current = {'builder_identity': {'response_set_contract_sha256': 'B' * 64, 'producer': 'same'}, 'mesh': [0.25]}
         frozen = json.loads(json.dumps(current))
@@ -126,7 +126,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
             fixture.write_text(script, encoding='utf-8-sig')
             output = root / 'recipe.json'
             result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(fixture),
-                str(PROJECT.parents[3] / 'src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1'), str(PROJECT.parents[3]), str(output)],
+                str(PROJECT.parents[3] / 'src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1'), str(PROJECT.parents[3]), str(output)],
                 cwd=PROJECT, capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             recipe = json.loads(output.read_text(encoding='utf-8-sig'))
@@ -236,7 +236,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         })
 
     def test_runner_exports_before_receipt_and_never_materializes_published_family(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("-InternalResponseId $ResponseId", source)
         self.assertIn("native_corridor_response_{0:D2}.log", source)
         self.assertIn("Tee-Object -FilePath $responseLog", source)
@@ -254,7 +254,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         self.assertNotIn("run_analyzer_local_pa_family", source)
 
     def test_runner_republishes_frozen_inputs_inside_its_pre_registered_run(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "run_native_corridor_response_bank.ps1").read_text(encoding="utf-8-sig")
         self.assertIn("function New-ManagedFrozenInputs", source)
         self.assertIn("--output-directory',$destination,'--run-config',[string]$Package.run_config", source)
         self.assertIn("$managedFrozen=New-ManagedFrozenInputs -Package $package", source)
@@ -272,7 +272,7 @@ function Write-RunJson {param($Path,$Depth,$Value) $Value|ConvertTo-Json -Depth 
         self.assertIn("native_corridor_coarse_basis_bank", source)
 
     def test_private_verifier_requires_eight_native_and_detached_pairs(self) -> None:
-        source = (PROJECT.parents[3] / "src/msplatform/backends/simion/resources" / "verify_native_corridor_response_bank.lua").read_text(encoding="utf-8-sig")
+        source = (PROJECT.parents[3] / "src/msplatform/adapters/simion/resources" / "verify_native_corridor_response_bank.lua").read_text(encoding="utf-8-sig")
         self.assertIn("eight native/detached response pairs are required", source)
         self.assertIn("detached response node differs", source)
         self.assertIn("detached_runtime_only=true", source)
@@ -326,7 +326,7 @@ elseif($scriptName-eq'verify_native_corridor_family.lua'){Write-Output 'MRTOF_NA
                 'cache_key':pa_family_cache.canonical_pa_family_cache_key(coarse_identity),
                 'inventory_sha256':pa_family_cache.canonical_json_sha256(records),'verification_output_path':str(coarse_log)}), encoding='utf-8')
             coarse = pa_family_cache.publish_store_pa_family_cache(store, coarse_identity, coarse_source, ['mrtof_analyzer.pa#'], coarse_evidence)
-            script = package / 'backends/simion/resources/run_native_corridor_response_bank.ps1'
+            script = package / 'adapters/simion/resources/run_native_corridor_response_bank.ps1'
             common = [str(script),'-CoarseRawGenerationManifest',str(coarse.generation_directory/'cache_manifest.json'),
                 '-AcceleratorComponentContractPath',str(accelerator),'-AcceleratorGeometryProfileId',accelerator_profile,
                 '-WorkspaceRoot',str(root),'-ArtifactRoot',str(root/'payload'),'-StoreRoot',str(root/'store'),

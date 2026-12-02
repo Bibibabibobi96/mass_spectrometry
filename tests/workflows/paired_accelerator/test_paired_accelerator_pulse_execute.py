@@ -138,8 +138,8 @@ exit 0
             self.assertFalse(any(run.rglob('*.mph')))
             self.assertFalse(any(run.rglob('*.pa')))
             frozen = run / 'inputs/runtime_snapshot'
-            installed_adapter = frozen / 'src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua'
-            self.assertEqual(installed_adapter.read_bytes(), (ROOT / 'src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua').read_bytes())
+            installed_adapter = frozen / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua'
+            self.assertEqual(installed_adapter.read_bytes(), (ROOT / 'src/msplatform/adapters/simion/resources/paired_accelerator_pulse.lua').read_bytes())
             controller = frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse_controller.ps1'
             self.assertEqual(controller.read_bytes(), OWNER.read_bytes())
             self.assertFalse((frozen / 'src/msplatform/workflows/resources/paired_accelerator_pulse.ps1').exists())

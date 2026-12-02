@@ -619,7 +619,7 @@ def plan_tracing_workbench(compiled, *, field_design, components_resolved, carri
             program=program,native_source_rows=native_source_rows,native_path_resource=native_path_resource,
             program_metadata=program_metadata)
     from .native_plans import plan_field_workbench
-    from .resources import structural_seed_path, STRUCTURAL_SEEDS, native_resource_path
+    from msplatform.adapters.simion.resources import structural_seed_path, STRUCTURAL_SEEDS, native_resource_path
     from .field_identity import _require_sha256
     if not native_source_rows:
         raise ValueError('empty birth cohort must not construct a native tracing workbench')
@@ -1168,7 +1168,7 @@ def _execute_tracing_bound_source(session,*,source,model,document,compiled,geome
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.resources import resource_path
     from .model_execution import _protected_source,_clock_reference
-    from .resources import native_resource_path
+    from msplatform.adapters.simion.resources import native_resource_path
     records = {}
 
     def small(name, target, *, value=None, source_path=None, text=None, content=None, retention_role='required_evidence'):

@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\..')).Path
 $componentDir = Join-Path $repoRoot 'src/msplatform/components/single_reflection_oa_tof'
-$simionDir = Join-Path $repoRoot 'src/msplatform/backends/simion/resources'
+$simionDir = Join-Path $repoRoot 'src/msplatform/adapters/simion/resources'
 # Local diagnostics validate the one runtime they will actually consume. Full
 # cross-solver/CAD/history qualification remains the default explicit entry.
 if ($PreparedRuntime) {
@@ -54,12 +54,12 @@ $simionLua = Join-Path $simionDir 'oatof_ideal_grounded.lua'
 $simionFly2 = Join-Path $simionDir 'oatof_ideal_grounded.fly2'
 $simionDeliveryBuilder = Join-Path $simionDir 'build_oatof_simion_runtime.ps1'
 $ionGeneratorPath = Join-Path $simionDir 'generate_comsol_consistent_particles.ps1'
-$detectorGem = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_detector_ground.gem'
+$detectorGem = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_detector_ground.gem'
 $acceleratorGemPath = Join-Path $simionDir 'two_zone_accelerator.gem'
-$flightTubeGemPath = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_flight_tube_ground.gem'
-$flightTubeBuilderPath = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\build_flight_tube_variant.lua'
-$reflectronGemPath = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\oatof_reflectron_ideal_10_5.gem'
-$reflectronBuilderPath = Join-Path $repoRoot 'src\msplatform\backends\simion\resources\build_reflectron_variant.lua'
+$flightTubeGemPath = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_flight_tube_ground.gem'
+$flightTubeBuilderPath = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\build_flight_tube_variant.lua'
+$reflectronGemPath = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\oatof_reflectron_ideal_10_5.gem'
+$reflectronBuilderPath = Join-Path $repoRoot 'src\msplatform\adapters\simion\resources\build_reflectron_variant.lua'
 . (Join-Path $repoRoot 'src/msplatform/execution/resources/workspace_paths.ps1')
 
 function Assert-Near([double]$Actual, [double]$Expected, [string]$Label, [double]$Tolerance = 1e-9) {

@@ -13,7 +13,7 @@ from tests.contracts.test_dual_cone_stages import CLOCK, geometry
 from msplatform.backends.simion import dual_cone_stages as stages
 from msplatform.backends.simion.dual_cone_transport import _materialize_gas_source, _render_run_config, source_placement
 from msplatform.backends.simion.model import RF_PHYSICS
-from msplatform.backends.simion.resources import native_resource_path
+from msplatform.adapters.simion.resources import native_resource_path
 from msplatform.contracts.rigid_transform import FramedPosition, FramedVector, RigidTransform
 
 

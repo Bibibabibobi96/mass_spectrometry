@@ -209,7 +209,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
     from msplatform.results.artifacts import OpenedArtifact, open_artifact
     from . import native_completion
     from .native_plans import plan_split_scalar_world_build
-    from .resources import structural_seed_path
+    from msplatform.adapters.simion.resources import structural_seed_path
     if context is None or "simion" not in context.tools or not context.tools["simion"].is_file():
         raise ValueError("split scalar world requires an explicit available SIMION executable")
     stage, policy = read_stage_policy(context, "prepare_split_scalar_world", required_roles=("solver_native_binary",))
@@ -303,7 +303,7 @@ def execute_split_scalar_world(session, *, fields_reference, scalar_field_basis,
     from .model_execution import _protected_source
     from .native_io import apply_native_io_mode
     from .native_plans import plan_split_scalar_world_build
-    from .resources import native_resource_path, structural_seed_path
+    from msplatform.adapters.simion.resources import native_resource_path, structural_seed_path
 
     source, model, binding, carriers = _admit_world(fields_reference, scalar_field_basis)
     references = [(source.reference, "field_bundle"),

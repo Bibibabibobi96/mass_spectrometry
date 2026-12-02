@@ -20,7 +20,7 @@ from tests.contracts.test_simion_fields_execution import inert_downstream_source
 from msplatform import examples as example_api
 from msplatform.backends.simion.field_execution import execute_fields, plan_fields_execution
 from msplatform.backends.simion.field_closure import load_field_model, load_reflectron_response_records
-from msplatform.backends.simion.resources import structural_seed_path
+from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.execution import owner
 from msplatform.results.artifacts import open_artifact
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
