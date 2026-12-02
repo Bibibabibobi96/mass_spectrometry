@@ -268,7 +268,7 @@ SIMION使用`cell_mm_xyz`，COMSOL显式声明电势单元阶次。普通收敛�
 最终参考或GUI复核可保留重型求解器资产。
 
 SIMION杆电压只消费[公共RF驱动kernel](../../../../../docs/SIMION_BACKEND.md#rf驱动)，生产run冻结
-[`rf_drive.lua`](../../../backends/simion/resources/rf_drive.lua)后加载，wrapper和integration不另存RF公式。
+[`rf_drive.lua`](../../../adapters/simion/resources/rf_drive.lua)后加载，wrapper和integration不另存RF公式。
 独立多极杆Program传`ion_time_of_flight`，连续single-flight Program传规范`birth + ion_time_of_flight`；
 每个Program只保留一个`fast_adjust`和`tstep_adjust`包装，在`initialize_run`编译一次驱动。
 纯数学回归使用SIMION官方`simion.exe --nogui --noprompt lua`入口执行
@@ -298,7 +298,7 @@ RMS、输出能量统计、成对差和指标JSON均由Python分析器从canonic
 - GUI登记：[`register_simion_layout_template.ps1`](../../../workflows/resources/register_simion_layout_template.ps1)
 - 当前登记：[`simion_layout_template.json`](../config/simion_layout_template.json)
 
-生产 run 通过 [`simion_layout_template_support.ps1`](../../../backends/simion/resources/simion_layout_template_support.ps1) 一次解析并冻结注册表、登记manifest、IOB和CON，再重绑run-local PA、更新实例尺寸并恢复Program/Fly2。登记要求显式`WorkspaceRoot`和Python选择，从安装包复制结构检查器；不refine、
+生产 run 通过 [`simion_layout_template_support.ps1`](../../../adapters/simion/resources/simion_layout_template_support.ps1) 一次解析并冻结注册表、登记manifest、IOB和CON，再重绑run-local PA、更新实例尺寸并恢复Program/Fly2。登记要求显式`WorkspaceRoot`和Python选择，从安装包复制结构检查器；不refine、
 不Fly，也不授予Candidate或Formal。SIMION 2026 `.wgem`在许可证和隔离复验完成前不是活动路线。
 
 ## 理论与项目状态

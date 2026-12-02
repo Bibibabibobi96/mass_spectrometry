@@ -217,6 +217,12 @@ RF 输运的有限过面计数、出口 RMS、能量均值/样本标准差和最
 
 RF case 政策随后归组件 `transport_metrics`，CSV 解码归 `results.rf_transport`，当前应用归 `compute.rf_transport_metrics`，旧 COMSOL backend 模块删除。原 PowerShell 现对版本化冻结源码调用同一应用。15 个定向测试通过，含 69.779 s 在冻结源码副本上的实际受管 Python 分析，native 实测 0，原母群、未知终态、父 manifest 字节保留。
 
+### D6 当前导航与开发标准
+
+README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开发标准明确 `research/`、预设、`compute/`、领域方法、独立产物依赖和科学耦合之间的职责。操作指南分开描述 Run/stage 记录与现有 Store 的实际目录，并使用 CAD 结果引用读取，不再使用旧研究目录作为输出位置。AGENTS 只同步开发标准的导航锚点。迁移执行及未闭合边界仍以本页为唯一进度。
+
+`pwsh -NoLogo -NoProfile -File tools/repository/verify_documentation.ps1 -StructureOnly` 首次检出 16 个旧路径或锚点。更新当前 SIMION 文档、组件入口和规范导航后通过，当前链接文件 323、错误 0。历史源记录保持原字节；结构验证不授予安装、物理或商业工具资格。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

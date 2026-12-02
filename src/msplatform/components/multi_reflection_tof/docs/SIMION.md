@@ -247,14 +247,14 @@ IP完整五层普通场、已物化场及纯响应的历史证明可以递归经
 这条路径不允许用已退役响应参与新的PA组合，也不适用于OA局部载荷退役。
 这只维持非活动算子祖先的可追溯性；引用已退役PA的历史IOB须重新物化，不能据此宣称仍可直接重放。
 
-探测器 GEM 使用 ID25 建立物质掩码；[build_component_pa.lua](../../../backends/simion/resources/build_component_pa.lua)
+探测器 GEM 使用 ID25 建立物质掩码；[build_component_pa.lua](../../../adapters/simion/resources/build_component_pa.lua)
 在 `INITIALIZE=0` 时置零电势并保留电极标志，不把 ID25 当成 25 V。
 该数值终止面不等同于已验证的物理探测器，原生终止与事件面须逐次核对。
 
 ### 局部数值域、碰撞与消费表示
 
 以下是MR原生场提供者的请求合同，入口为
-[run_native_static_field_provider.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_static_field_provider.ps1)；
+[run_native_static_field_provider.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_static_field_provider.ps1)；
 该入口须用`-PythonExe <Python 3.11路径>`或`SIMULATION_PYTHON_EXE`显式消费调用者解释器。
 未Approved调用只编译并核验请求，不创建run或PA；正式Approved运行必须消费父Store提供的`PackagePath`，
 运行目录、保留策略、容量账和终态manifest均由该父作用域所有。accelerator_interface联合构场传递本次已解析解释器；
@@ -376,9 +376,9 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 本入口不再创建旧run package、容量会话或第二缓存账本。corridor qualification与response-bank使用同一Store owner和
 可恢复schema 3资产；构建期payload、scratch、receipt及member-recovery证据留在publishing资产内，不由另一GC管理。
 
-[run_native_corridor_response_bank.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
+[run_native_corridor_response_bank.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_response_bank.ps1)组织 native bank
 生成，调用Store-native PA advance完成Refine、inventory、封存和发布。
-底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/backends/simion/resources/run_native_corridor_qualification.ps1)。
+底层 transaction 编排见 [run_native_corridor_qualification.ps1](../../../../../src/msplatform/adapters/simion/resources/run_native_corridor_qualification.ps1)。
 [native_corridor_identity.py](../../../backends/simion/native_corridor_identity.py)定义项目 family 身份；
 物理到局部 ID 映射和响应数量来自冻结 plan，不在本文固定某次 bank 的数量。
 
@@ -388,14 +388,14 @@ GUI 对等不能由 `efield_adjust` 回调推定，最终交付仍须满足实�
 项目不维护第二份PA生命周期。缓存命中不得再做GEM、Refine或大PA复制。
 
 原生响应固定点物化使用安装SIMION backend的
-[`standalone_pa_composition.py`](../../../../../src/msplatform/backends/simion/standalone_pa_composition.py)。
+[`standalone_pa_composition.py`](../../../../../src/msplatform/adapters/simion/standalone_pa_composition.py)。
 它按有界float64块组合普通`.pa`，保留电极标志，要求网格及fractional伴随数据一致；
 不Refine、不读取原生family、不修改输入。新PA及sidecar关闭前各执行一次`flush()`和`os.fsync()`；
 刷新失败由owner保留私有残留并失败收尾，不返回成功或重试。
 [Python 3.11官方说明](https://docs.python.org/3.11/library/os.html#os.fsync)要求先刷新Python流，
 Windows使用`_commit`（查阅2026-10-13）；这不保证硬件缓存持久化或场精度，发布仍由公共manifest负责。
 
-[build_native_corridor_iob.lua](../../../../../src/msplatform/backends/simion/resources/build_native_corridor_iob.lua)仅装配已封存四角色，
+[build_native_corridor_iob.lua](../../../../../src/msplatform/adapters/simion/resources/build_native_corridor_iob.lua)仅装配已封存四角色，
 检查位姿、网格、对称性及真实重叠优先级。先保存 IOB，再做 Fast Adjust，
 避免 Workbench 保存尝试回写脏 PA；日志中的保存错误即使进程 exit0 也判失败。
 原生电压更新一次提交完整通道表，不逐区合成或保存 published PA。
@@ -589,7 +589,7 @@ Workpoint 主入口不再创建 `New-RunPackage`、容量租约或终态 writer�
 Store 父作用域，运行中的 checkpoint manifest 继续绑定恢复证据，成功封存 manifest 的科学状态仍可为
 `summary.status=checkpoint`。显式输入、动态 field/flight 来源由终端消费锁和只读 OS guard 保护至 writer／host 释放。
 
-长 PA 输入复用[公共短路径支持](../../../../../src/msplatform/backends/simion/resources/short_pa_path_support.ps1)；
+长 PA 输入复用[公共短路径支持](../../../../../src/msplatform/adapters/simion/resources/short_pa_path_support.ps1)；
 先查[已关闭的长路径结论](../../../../../docs/tools/SIMION_REFERENCE.md#长pa输入路径)，
 不要另建项目私有实现。只读、Junction、硬链接或复制本身不保证 native family 写隔离。
 published PA 不是 runtime 写目标；私有 family、standalone PA 的具体装配与封存由公共机制负责。
@@ -597,7 +597,7 @@ published PA 不是 runtime 写目标；私有 family、standalone PA 的具体�
 
 ## 事件与分析
 
-[mrtof_candidate.lua](../../../../../src/msplatform/backends/simion/resources/mrtof_candidate.lua)及[mirror_cycle_counter.lua](../../../../../src/msplatform/backends/simion/resources/mirror_cycle_counter.lua)
+[mrtof_candidate.lua](../../../../../src/msplatform/adapters/simion/resources/mrtof_candidate.lua)及[mirror_cycle_counter.lua](../../../../../src/msplatform/adapters/simion/resources/mirror_cycle_counter.lua)
 以 P2 后正镜转折定义快相位原点，后续每次真实镜转折增加半周期。
 目标 K 与返回镜侧来自 `target_drift_period_ratio/fast_path_symmetry`，不在代码中固定数值。
 中央 `z=0` 或提前 `y=0` 穿越仅作诊断；目标镜转折才产生严格相位返回。
@@ -610,7 +610,7 @@ published PA 不是 runtime 写目标；私有 family、standalone PA 的具体�
 跨界本身不证明电场跳变，质心容差不作为整束接受度门槛。轮廓投影不冒充真实布尔截面。
 缺 target-K 或完整返回的观察不得补造有效 Jacobian；完整通过与阶段观察分开保留。
 `sim_segment_global=1` 用于捕获 PA 外终态，仍须逐粒子核对唯一结束和日志完整性。
-[run_iob_flight.lua](../../../../../src/msplatform/backends/simion/resources/run_iob_flight.lua)要求同名 Program/Fly2/operating-point/voltage-map/
+[run_iob_flight.lua](../../../../../src/msplatform/adapters/simion/resources/run_iob_flight.lua)要求同名 Program/Fly2/operating-point/voltage-map/
 mirror-cycle-counter 伴随文件，实际源必须匹配冻结字节；zero-exit 错误日志仍判失败。
 
 同一进程先构建／重载IOB再Fly时，launcher按`simion.pas[1..#simion.pas]`的完整`path`

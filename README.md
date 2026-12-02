@@ -2,7 +2,7 @@
 
 Mass Spectrometer Design and Simulation Platform
 
-本仓库持续积累可复用的质谱部件与仿真能力，支持部件独立研究和仪器组合模拟。离子轨道、
+本仓库持续积累可复用的质谱部件与仿真能力，支持部件独立研究和仪器组合模拟。带电粒子轨道、
 电磁场、气压、分子流及所需耦合物理按实际需求与证据逐步扩展。部件设计由项目维护，
 结构变体分别验证，实例与跨项目组装由配方表达，求解器承担各自适用的计算。
 这是[建设定位](docs/VISION.md)，不表示任意组合或物理域已经可用；当前能力与资格查相应状态页。
@@ -28,7 +28,7 @@ Mass Spectrometer Design and Simulation Platform
 |---|---|
 | RF多极杆离子光学 | [项目](src/msplatform/components/rf_multipole/README.md)；[四极杆](src/msplatform/components/rf_multipole/variants/quadrupole/README.md)、[六极杆](src/msplatform/components/rf_multipole/variants/hexapole/README.md)、[八极杆](src/msplatform/components/rf_multipole/variants/octupole/README.md) |
 | 正交脉冲加速器 | [二区／三区加速器](src/msplatform/components/orthogonal_accelerator/README.md) |
-| 单次反射正交加速飞行时间质量分析器 | [oa-TOF](src/msplatform/components/single_reflection_oa_tof/README.md)（已安装部件所有者；科学项目ID不变） |
+| 单次反射飞行时间质量分析器 | [单反射 TOF 部件](src/msplatform/components/single_reflection_tof/README.md)、[OA–TOF 联合科学与记录](src/msplatform/components/single_reflection_oa_tof/README.md) |
 | 开放路径平行镜双条带多次反射飞行时间质量分析器 | [MR-TOF](src/msplatform/components/multi_reflection_tof/README.md) |
 | 双压力区矩形射频离子处理器 | [Ion Processor](src/msplatform/components/ion_processor/README.md) |
 | 双锥串联四极杆离子传输接口 | [双锥接口](src/msplatform/components/dual_cone_tandem_quadrupole/README.md) |
@@ -37,8 +37,10 @@ Mass Spectrometer Design and Simulation Platform
 
 ## 按问题查阅
 
-安装后的新参考运行入口见[粒子 tracing](docs/TRACING.md)，批次 A 的事实、验证与 B/C 入口见
-[架构迁移记录](docs/development/architecture-migration.md)。旧原生链的下列入口尚待逐链迁移。
+安装后的参考运行见[粒子 tracing](docs/TRACING.md)。正离子、负离子及电子的公共参考物种合同、
+原生后端的支持范围和当前验收证据见[架构迁移记录](docs/development/architecture-migration.md)。
+两项普通研究使用同一个 `calculate_many` 与 `msplatform run-batch`，详见
+[电场响应](research/reference_field_response/README.md)和[注入速度与飞行时长](research/reference_injection_velocity/README.md)。
 
 模拟入口分为[分段接续模拟](docs/ASSEMBLY.md#分段接续模拟)和
 [联合连续模拟](docs/ASSEMBLY.md#联合连续模拟)。选择表、完整命令及实际场范围只在组装入口维护。

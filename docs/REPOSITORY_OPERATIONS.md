@@ -32,6 +32,17 @@ an ordinary preparation-submodule import must not authorize access to sibling fi
 operations through Python's implicitly bound parent package. Named preparation modules and members
 remain allowed; this is a dependency check, not a runtime reflection sandbox.
 
+## 直接请求和产物记录
+
+`calculate` 接受独立领域请求。参考追踪可从同一已发布场引用或明确的计算输入取得场；
+公开 `run-batch` 使用相同追踪与 Store。科研目录只保存作者输入和结论。
+重分析按显式适用产物读取，源或观测缺失时给出具体拒绝。气场、CAD 等操作的部署与物理输入分开传入。
+
+Run 表达实际提交或尝试。stage 表达执行与保护需要，独立产品通过已发布引用衔接。显式 Store 根有
+`work/`、`assets/`、`runs/`、`cache/`、`control/` 及索引 `catalog.sqlite`；当前新 Run 终态由
+`runs/YYYY/MM/<run_id>/` 承载。读取以结果引用和 `inspect_run` 给出的位置为准。
+既有受管 stage 可分别收尾和复用，具体资产位置由发布记录确定。
+
 ## 科学核心发行与旧入口
 
 `mass-spectrometry-analysis` 0.4开发版的实现位于 `src/msplatform/`，使用 Python 3.11 与标准

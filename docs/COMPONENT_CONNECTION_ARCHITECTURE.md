@@ -84,7 +84,7 @@ Legacy version-3/4 plans retain their earlier connection requirements.
 
 一个物理量只能在上述边界之一被人工定义；配方中的固定连接约束不能同时成为实验的另一份标量。
 可替换项必须验证接口和物理适用域，不穷举杆数、变体与工况的笛卡尔积，也不能按文件名猜测兼容。
-实验的变量和层次遵循[科学工作流与配置分层](DEVELOPMENT_STANDARDS.md#科学工作流与配置分层)；
+实验的变量和层次遵循[研究请求与配置分层](DEVELOPMENT_STANDARDS.md#研究请求与配置分层)；
 公开workflow描述科学输入、输出与声明，不能为每个配方复制一套runner，或用万能Mode分支混合不同问题。
 
 配方发现索引从实际配方生成，运行与资格索引从受管证据派生；不得人工维护第二份参数或结果表。

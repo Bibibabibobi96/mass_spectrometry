@@ -63,7 +63,7 @@
 ## 科学工作流隔离与机制复用
 
 科学workflow、共享core、科学/数值/run配置和execution profile的通用架构合同只由
-[`docs/DEVELOPMENT_STANDARDS.md`](docs/DEVELOPMENT_STANDARDS.md#科学工作流与配置分层)定义。
+[`docs/DEVELOPMENT_STANDARDS.md`](docs/DEVELOPMENT_STANDARDS.md#研究请求与配置分层)定义。
 Agent实现或审查workflow时必须应用该合同，并按项目README路由更新最近的PROJECT与静态门禁；
 不得在本文件复制或改写面向所有开发者的架构规则。
 

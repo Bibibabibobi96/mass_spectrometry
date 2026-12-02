@@ -205,13 +205,14 @@ simulation_repo/
 
 ### 部件、实例与组装
 
-“质谱仪设计与仿真平台”的使命见[愿景](VISION.md)，目录按组件、装配、工作流和公共机制划分职责：
+“质谱仪设计与仿真平台”的使命见[愿景](VISION.md)。目录按实际职责划分。
 
 | 对象 | 所有者与边界 |
 |---|---|
 | 部件设计及其独立能力 | `src/msplatform/components/<component>/`；维护参数、几何、物理模型、提供接口及自身验证 |
 | 部件实例 | 在组装配方中引用提供者并绑定实例配置与身份；不为每个实例复制组件 |
-| 跨组件组装与联合研究 | `src/msplatform/assembly/`负责中立解析与装配，`src/msplatform/workflows/`负责具名科学编排；当前联合证据归`docs/INTEGRATION.md` |
+| 跨组件组装 | `src/msplatform/assembly/`负责中立解析与装配，具名组合模型拥有共同匹配和联合物理 |
+| 研究问题 | `research/` 中的普通作者输入、比较和说明。现有参考电场与注入条件研究使用同一公共计算和 Store。联合运行证据见 `docs/INTEGRATION.md` |
 | 可复用机制 | 科学合同归 `contracts/`，执行归 `execution/`，技术实现归 `adapters/<technology>/`，独立计算接线归 `compute/`，科学产品归 `results/`。仓库门禁归 `tools/repository/` |
 
 项目可以拥有完整分析器的物理设计，也可以拥有一个独立部件；“组装厂”不要求将现有项目按电极或
@@ -219,8 +220,9 @@ simulation_repo/
 实例、端口、驱动、坐标、源和时钟的机器语义只由[连接架构](COMPONENT_CONNECTION_ARCHITECTURE.md)及其合同定义。
 可发现、可布局、可运行与已验证是不同状态，项目和集成状态页各自记录，不由目录存在或愿景文字推定。
 
-跨组件组装以声明式配方表达，中立解析归`src/msplatform/assembly/`，公开科学编排归
-`src/msplatform/workflows/`。目录与职责的唯一合同见[统一组装目标](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)，
+跨组件组装以声明式物理布局表达，中立解析归 `src/msplatform/assembly/`，公共计算接线归
+`src/msplatform/compute/`。仍活动的旧应用和迁移接续见[架构迁移执行记录](development/architecture-migration.md)。
+组装职责见[统一组装目标](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)，
 实施状态见[集成状态](INTEGRATION.md)。器件／仪器的物理设计与自身资格仍归组件提供者，跨组件联合证据归集成状态页。
 
 目录保持浅层，新增层级必须承载明确职责。项目、变体、workflow与文档专题可按实际边界分层，

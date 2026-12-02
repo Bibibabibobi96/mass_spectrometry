@@ -46,7 +46,7 @@
 |---|---|---|
 | 理想场残差、仿射斜率与束宽设计比较 | [统一分析入口](docs/ANALYSIS.md#自动理想场比较) | 同一 workflow 按科学配置选择比较；配置角色、运行方法及声明边界在分析说明维护 |
 | COMSOL生产 | [`run_oatof_model.m`](../../../../src/msplatform/adapters/comsol/matlab/run_oatof_model.m) | `config/baseline.json`与显式Candidate合同 |
-| SIMION运行时构建 | [`build_oatof_simion_runtime.ps1`](../../backends/simion/resources/build_oatof_simion_runtime.ps1) | 仅写受管Candidate run；历史release只读 |
+| SIMION运行时构建 | [`build_oatof_simion_runtime.ps1`](../../adapters/simion/resources/build_oatof_simion_runtime.ps1) | 仅写受管Candidate run；历史release只读 |
 | 单个结构Candidate | [`workflows/design_candidate/run_candidate.py`](../../workflows/oa_candidate/run_candidate.py) | 获批request、显式seed、执行的 `--host-context`、完整COMSOL/SIMION/CAD链 |
 | 已封存 COMSOL detector 数据分析 | `msplatform.workflows.historical_comsol_detector` | 显式历史清单与 Store；失败来源保留原失败状态，未确认探测不推断为物理丢失 |
 | 预注册Candidate campaign | [`workflows/experiment_campaign/run_campaign.py`](../../workflows/oa_tof_design/run_campaign.py) | 默认合同已完成并retired；新campaign须使用新的合同与run ID，执行时显式选择实验或`--all` |
