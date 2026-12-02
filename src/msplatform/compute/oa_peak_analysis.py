@@ -115,12 +115,15 @@ def analyze_single(
     declared_event: str | None = None,
     *,
     result_schema_version: int = 3,
+    export_detected_observations: bool = False,
 ) -> dict[str, Any]:
     """Write protocol 3 (legacy) or 4 (strict nominal-mass) results.
 
     Protocol 4 requires metadata 2 and the explicit nominal-mass resolution key;
     readers must select the protocol before consuming metrics.
     """
+    if type(export_detected_observations) is not bool:
+        raise ValueError("export_detected_observations must be an explicit boolean")
     if type(result_schema_version) is not int or result_schema_version not in (3, 4):
         raise ValueError("unsupported peak result schema_version")
     contract, settings = load_contract(contract_path)
@@ -154,8 +157,9 @@ def analyze_single(
         result["analysis_contract_schema_version"] = int(contract["schema_version"])
     result["spectrum_product"] = write_peak_spectrum(
         output_dir, spectra, analysis_metadata=metrics["analysis_metadata"])
+    result["detected_observation_export"] = (particle_table.export_detected_observations(
+        output_dir, frame, source_input=result["input"]) if export_detected_observations else None)
     write_json(output_dir / "metrics.json", result)
-    frame.to_csv(output_dir / "particles_normalized.csv", index=False)
     _plot_single(
         frame, metrics, spectra, result["label"], output_dir / "peak_overview.png",
         result_schema_version=result_schema_version,

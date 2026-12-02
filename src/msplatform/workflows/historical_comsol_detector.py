@@ -19,7 +19,7 @@ from msplatform.analysis.single_reflection_plotting import plot_single, plot_sou
 from msplatform.execution.context import python_runtime_version
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.io.manifest_records import record_path
-from msplatform.results.single_reflection_particle_table import read_particle_table
+from msplatform.results.single_reflection_particle_table import read_particle_table, export_detected_observations as _export_detected_observations
 from msplatform.results.peak_spectrum import write_peak_spectrum
 from msplatform.results.historical_comsol_request import load_request
 
@@ -28,7 +28,7 @@ PROJECT = "single_reflection_oa_tof_mass_analyzer"
 
 def publish_historical_comsol_report(manifest_record, *, mode, request_output, events_output,
                                      analysis_contract_input, geometry_input, store,
-                                     reserve_bytes: int):
+                                     reserve_bytes: int, export_detected_observations: bool = False):
     """Read protected sealed files, publish scientific results, then verify Store cold read.
 
     The caller supplies an existing ArtifactStore. The named inputs and outputs
@@ -42,11 +42,14 @@ def publish_historical_comsol_report(manifest_record, *, mode, request_output, e
     with guard_historical_run(manifest_record, expected_project=PROJECT, expected_mode=mode) as source:
         return _publish_source(source, manifest_record, request_output=request_output,
             events_output=events_output, analysis_contract_input=analysis_contract_input,
-            geometry_input=geometry_input, store=store, reserve_bytes=reserve_bytes)
+            geometry_input=geometry_input, store=store, reserve_bytes=reserve_bytes, export_detected_observations=export_detected_observations)
 
 
 def _publish_source(source, manifest_record, *, request_output, events_output, analysis_contract_input,
-                    geometry_input, store, reserve_bytes, extra_inputs=None, provenance=None):
+                    geometry_input, store, reserve_bytes, extra_inputs=None, provenance=None,
+                    export_detected_observations: bool = False):
+    if type(export_detected_observations) is not bool:
+        raise ValueError("export_detected_observations must be an explicit boolean")
     request_record = source.output(request_output)
     event_record = source.output(events_output)
     contract_record = source.input(analysis_contract_input)
@@ -129,9 +132,10 @@ def _publish_source(source, manifest_record, *, request_output, events_output, a
                 result["spectrum_product"] = (write_peak_spectrum(
                     output, spectra, analysis_metadata=metrics["analysis_metadata"])
                     if spectra is not None else None)
+                result["detected_observation_export"] = (_export_detected_observations(
+                    output, frame, source_input=result["input"]) if export_detected_observations else None)
                 (output / "metrics.json").write_text(json.dumps(result, ensure_ascii=False, indent=2,
                     sort_keys=True, default=convert) + "\n", encoding="utf-8")
-                frame.to_csv(output / "particles_normalized.csv", index=False)
                 if spectra is not None:
                     plot_single(frame, metrics, spectra, request["label"], output / "peak_overview.png", result_schema_version=4)
                 if source_arrays is not None:
@@ -153,7 +157,7 @@ def _publish_source(source, manifest_record, *, request_output, events_output, a
     return run_id, store.inspect_run(run_id)
 
 
-def publish_extracted_comsol_report(reference, *, store, reserve_bytes: int):
+def publish_extracted_comsol_report(reference, *, store, reserve_bytes: int, export_detected_observations: bool = False):
     """Publish a report from a guarded Store-native historical detector export."""
     from msplatform.execution.native_source_guard import guard_native_source
     if type(reserve_bytes) is not int or reserve_bytes <= 0:
@@ -186,7 +190,7 @@ def publish_extracted_comsol_report(reference, *, store, reserve_bytes: int):
                 return dict(artifact.data_records[name], path=str(artifact.data_path(name)))
         return _publish_source(Source(), reference["manifest"], request_output="request",
             events_output="events", analysis_contract_input="analysis_contract",
-            geometry_input="geometry", store=store, reserve_bytes=reserve_bytes,
+            geometry_input="geometry", store=store, reserve_bytes=reserve_bytes, export_detected_observations=export_detected_observations,
             extra_inputs={"native_validation_report.json": artifact.data_path("report"),
                           "original_saved_context.json": artifact.data_path("saved_context")},
             provenance={"reference": reference, "metadata": artifact.metadata,
@@ -194,7 +198,7 @@ def publish_extracted_comsol_report(reference, *, store, reserve_bytes: int):
                         "extraction_execution_status": "succeeded", "expected_mother_count": context["particle_count"]})
 
 
-def publish_failed_extracted_comsol_report(manifest_record, *, events_record, request_record, store, reserve_bytes: int):
+def publish_failed_extracted_comsol_report(manifest_record, *, events_record, request_record, store, reserve_bytes: int, export_detected_observations: bool = False):
     """Analyze a sealed stopped failed cold export without upgrading its producer status."""
     from msplatform.execution.native_source_guard import guard_stopped_store_evidence
     from msplatform.io.manifest_records import validate_file_record
@@ -259,7 +263,7 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
                 return inputs[name]
         return _publish_source(Source(), manifest_record, request_output="request", events_output="events",
             analysis_contract_input="analysis_contract", geometry_input="geometry", store=store,
-            reserve_bytes=reserve_bytes, extra_inputs={"failed_execution_completion.json": record_path(completions[0]),
+            reserve_bytes=reserve_bytes, export_detected_observations=export_detected_observations, extra_inputs={"failed_execution_completion.json": record_path(completions[0]),
                                                        "cold_launcher_completion.json": record_path(launchers[0])},
             provenance={"source_execution_status": "failed", "source_manifest": manifest_record,
                         "expected_mother_count": saved_context["particle_count"],
@@ -267,7 +271,7 @@ def publish_failed_extracted_comsol_report(manifest_record, *, events_record, re
 
 
 def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *, events_output, request_output,
-                                            analysis_contract_input, geometry_input, store, reserve_bytes: int):
+                                            analysis_contract_input, geometry_input, store, reserve_bytes: int, export_detected_observations: bool = False):
     """Analyze a stopped failed historical child and its exact original science owner."""
     from msplatform.execution.owner import validate_writer_completion
     from msplatform.results.historical_comsol_source import guard_oa_failed_historical_run
@@ -290,7 +294,7 @@ def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *
             completion = json.loads(Path(completion_record["path"]).read_text(encoding="utf-8-sig"))
             return _publish_source(child, child_manifest, request_output=request_output, events_output=events_output,
                 analysis_contract_input=analysis_contract_input, geometry_input=geometry_input,
-                store=store, reserve_bytes=reserve_bytes,
+                store=store, reserve_bytes=reserve_bytes, export_detected_observations=export_detected_observations,
                 extra_inputs={"failed_execution_completion.json": Path(completion_record["path"])},
                 provenance={"source_execution_status": "failed", "source_manifest": child_manifest,
                             "failure": completion.get("exception")})
@@ -348,7 +352,7 @@ def publish_failed_historical_comsol_report(child_manifest, producer_manifest, *
                     return producer.input(name)
             return _publish_source(Source(), child_manifest, request_output="request", events_output="events",
                 analysis_contract_input=analysis_contract_input, geometry_input=geometry_input,
-                store=store, reserve_bytes=reserve_bytes,
+                store=store, reserve_bytes=reserve_bytes, export_detected_observations=export_detected_observations,
                 extra_inputs={"postprocess_source_selection.json": Path(selection_record["path"]),
                               "original_producer_manifest.json": record_path(producer_manifest),
                               "failed_execution_completion.json": Path(completion_record["path"]),

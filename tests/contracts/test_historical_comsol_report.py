@@ -61,6 +61,9 @@ class HistoricalComsolReportTests(unittest.TestCase):
             self.assertEqual(published, store.inspect_run(run))
             metrics = json.loads((published / "results/metrics.json").read_text(encoding="utf-8"))
             self.assertEqual(metrics["metrics"]["particles"], 100)
+            self.assertIsNone(metrics["detected_observation_export"])
+            self.assertFalse((published / "results/particles_normalized.csv").exists())
+            self.assertFalse((published / "results/detected_observations.parquet").exists())
             self.assertTrue((published / "results/peak_overview.png").is_file())
             from msplatform.compute.oa_peak_analysis import analyze_single
             original = analyze_single(source / "results/events.csv", root / "baseline", 524,

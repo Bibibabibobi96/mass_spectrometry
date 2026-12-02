@@ -1742,6 +1742,15 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:results/single_reflection_particle_table|compute/oa_peak_analysis|workflows/historical_comsol_detector)\\.py$", "reason": "detected_observation_product_changed"}],
+            "modules": [
+              "tests/contracts/test_detected_observation_export.py",
+              "tests/contracts/test_historical_comsol_report.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [{"regex": "^src/msplatform/(?:results/paired_source_mapping|workflows/oa_tof_design/(?:single_reflection_analysis|compare_particle_trajectories)|workflows/oa_recorded_release_diagnostics)\\.py$", "reason": "paired_source_mapping_chain_changed"}],
             "modules": [
               "tests/contracts/test_paired_source_mapping.py",

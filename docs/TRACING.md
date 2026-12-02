@@ -195,6 +195,14 @@ attribution_status/method 显式不可用；原生码、实体ID和诊断不丢�
 `provenance.field.reused` 和 `provenance.batches[].reused` 报告实际命中，不能只看路径存在。
 缓存和存储限制见[ArtifactStore](ARTIFACT_STORE.md)，实际测试证据见[迁移记录](development/architecture-migration.md)。
 
+对已录制的 OA 探测器事件，峰分析默认输出统计、谱产品及图。确有逐粒子检查需要时，可显式导出
+`detected_observations.parquet`。该观察只覆盖选中的检测事件，包含原表来源、行数、ID 依据、所用列、
+检测器坐标归一化及实际偏移。冷读沿用表中的局部坐标与来源记录。完整母群仍应从对应原始证据取得。
+
+```powershell
+python -I -m msplatform.workflows.oa_tof_design.single_reflection_analysis single recorded-events.csv --mass 524 --output detector-analysis --export-detected-observations
+```
+
 ## 双锥 SDS 回调采样
 
 单双锥 Study 可显式选择 SIMION 原生场和 SDS 气体。气体请求冻结环境作者、已发布

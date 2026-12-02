@@ -244,6 +244,7 @@ def analyze_simion_recording(
     column_overrides: dict[str, str] | None = None,
     declared_event: str | None = None,
     program_state: str = "on",
+    export_detected_observations: bool = False,
 ) -> dict[str, Any]:
     result = oa_peak_analysis.analyze_single(
         input_path,
@@ -254,6 +255,7 @@ def analyze_simion_recording(
         detector_center_y_mm=detector_center_y_mm,
         column_overrides=column_overrides,
         declared_event=declared_event,
+        export_detected_observations=export_detected_observations,
     )
     frame, import_metadata = oa_peak_analysis.read_particle_table(
         input_path,
@@ -807,6 +809,8 @@ def build_parser() -> argparse.ArgumentParser:
     single.add_argument("--label")
     single.add_argument("--detector-center-x-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_X_MM)
     single.add_argument("--detector-center-y-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_Y_MM)
+    single.add_argument("--export-detected-observations", action="store_true",
+                        help="Explicitly export selected detector observations as self-describing Parquet")
     add_column_mapping_arguments(single)
 
     recording = subparsers.add_parser(
@@ -822,6 +826,7 @@ def build_parser() -> argparse.ArgumentParser:
     recording.add_argument("--detector-center-x-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_X_MM)
     recording.add_argument("--detector-center-y-mm", type=float, default=oa_peak_analysis.DEFAULT_DETECTOR_CENTER_Y_MM)
     recording.add_argument("--program-state", choices=("on", "off"), default="on")
+    recording.add_argument("--export-detected-observations", action="store_true")
     add_column_mapping_arguments(recording)
 
     compare = subparsers.add_parser("compare", help="Compare two solver particle tables")
@@ -864,6 +869,7 @@ def main(argv: list[str] | None = None) -> int:
                 arguments.detector_center_y_mm,
                 column_overrides=column_overrides,
                 declared_event=arguments.declared_event,
+                export_detected_observations=arguments.export_detected_observations,
             )
         elif arguments.command == "simion-recording":
             result = analyze_simion_recording(
@@ -878,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
                 arguments.detector_center_y_mm,
                 column_overrides=column_overrides,
                 declared_event=arguments.declared_event,
+                export_detected_observations=arguments.export_detected_observations,
                 program_state=arguments.program_state,
             )
         elif arguments.command == "compare":

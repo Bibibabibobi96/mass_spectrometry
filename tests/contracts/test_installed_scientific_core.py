@@ -1808,6 +1808,21 @@ detector_request.write_text(json.dumps(dict(schema_version=1, role='oatof_comsol
 detector_receipt = installed_calculate(DetectorAnalysisRequest(detector_request))
 detector_metrics = json.loads((detector_output / 'metrics.json').read_text(encoding='utf-8'))
 assert detector_receipt['status'] == 'PASS' and detector_metrics['metrics']['particles'] == 3
+assert detector_metrics['detected_observation_export'] is None
+assert not (detector_output / 'particles_normalized.csv').exists()
+assert not (detector_output / 'detected_observations.parquet').exists()
+from msplatform.compute.oa_peak_analysis import analyze_single as installed_analyze_peak
+from msplatform.results.single_reflection_particle_table import read_detected_observation_export, read_particle_table
+optional_detector_output = detector_input / 'explicit-observations'
+optional_detector = installed_analyze_peak(detector_events, optional_detector_output, 524.0,
+    detector_center_x_mm=1.5, detector_center_y_mm=-2.0, export_detected_observations=True)
+optional_ref = optional_detector['detected_observation_export']
+optional_rows, optional_metadata = read_detected_observation_export(optional_detector_output, optional_ref)
+assert optional_rows['particle_id'].tolist() == [1, 2, 3]
+assert optional_rows['detector_x_mm'].tolist() == [-1.5] * 3 and optional_rows['detector_y_mm'].tolist() == [2.0] * 3
+assert optional_metadata['normalization']['detector_coordinates']['applied_center_mm'] == {'x': 1.5, 'y': -2.0}
+optional_reread, _ = read_particle_table(optional_detector_output / optional_ref['path'], 90., 90.)
+assert optional_reread.equals(optional_rows)
 from msplatform.results.peak_spectrum import read_peak_spectrum
 from msplatform.results import paired_source_mapping as installed_paired_mapping
 from msplatform.workflows.oa_tof_design.single_reflection_analysis import analyze_comparison as installed_compare_sources

@@ -71,13 +71,14 @@ class AnalyzeComsolDetectorEventsTest(unittest.TestCase):
                 self.assertEqual(receipt[key]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest().upper())
             self.assertEqual(events.read_bytes(), original_events)
             self.assertEqual(request.read_bytes(), original_request)
-            self.assertEqual(len((output / "particles_normalized.csv").read_text().splitlines()), 4)
+            self.assertFalse((output / "particles_normalized.csv").exists())
+            self.assertFalse((output / "detected_observations.parquet").exists())
             self.assertGreater((output / "spectra.parquet").stat().st_size, 0)
             self.assertTrue((output / "peak_overview.png").read_bytes().startswith(b"\x89PNG"))
             # Reuse the same admitted input through the direct handler: no new
             # sampling, field, model or different metric representation appears.
             before = {name: (output / name).read_bytes() for name in (
-                "metrics.json", "particles_normalized.csv", "spectra.parquet", "analysis_receipt.json")}
+                "metrics.json", "spectra.parquet", "analysis_receipt.json")}
             replay = analyze_detector_events(DetectorAnalysisRequest(request))
             self.assertEqual(replay, receipt)
             self.assertEqual(before, {name: (output / name).read_bytes() for name in before})

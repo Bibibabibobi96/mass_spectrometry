@@ -965,8 +965,8 @@ class PeakResultProtocolTests(unittest.TestCase):
             pd.testing.assert_frame_equal(pd.read_parquet(root / "legacy/spectra.parquet"),
                                           pd.read_parquet(root / "strict/spectra.parquet"), check_exact=True)
             self.assertFalse((root / "strict/spectra.csv").exists())
-            for name in ("particles_normalized.csv",):
-                self.assertEqual((root / "legacy" / name).read_bytes(),
-                                 (root / "strict" / name).read_bytes())
+            for directory in (root / "legacy", root / "strict"):
+                self.assertFalse((directory / "particles_normalized.csv").exists())
+                self.assertFalse((directory / "detected_observations.parquet").exists())
             self.assertEqual(source.read_bytes(), original)
             self.assertTrue((root / "strict" / "peak_overview.png").read_bytes().startswith(b"\x89PNG"))
