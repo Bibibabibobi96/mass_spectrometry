@@ -312,7 +312,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             solidworks.mkdir(parents=True)
             for name in ("__init__.py", "import_step_to_solidworks.py", "installation.py"):
                 shutil.copy2(REPO_ROOT / "src/msplatform/adapters/solidworks" / name, solidworks / name)
-            for package in ("msplatform", "msplatform/exporters"):
+            for package in ("msplatform", "msplatform/adapters"):
                 target = code_root / "src" / package / "__init__.py"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text("", encoding="utf-8")

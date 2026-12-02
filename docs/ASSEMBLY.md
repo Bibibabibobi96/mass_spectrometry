@@ -6,6 +6,8 @@
 
 分体 OA 与下游单反射 TOF 使用同一 STEP 准入和实际导出投影。物理成员名称依据实例和
 成员身份生成。能力查询会校验形状、实体选择和名称碰撞，且不会启动 CAD 引擎。
+`calculate(CadExportRequest(...))` 发布装配的 STEP 引用；`calculate(CadInspectionRequest(...))`
+可用该引用独立重读实体和显式坐标探针。
 导出与冷读的实测范围见[当前迁移记录](development/architecture-migration.md#当前批次-d-检查点)。
 
 联合 OA–反射器理想匹配归 `assembly.models.oa_tof.accelerator_reflectron`，消费独立 OA

@@ -8,7 +8,7 @@ from typing import Mapping
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.adapters.cadquery.step import step_export_filename
 
-WORKER_CODE = "from msplatform.exporters.execution import export_worker;import sys;export_worker(sys.argv[1])"
+WORKER_CODE = "from msplatform.applications.cad_execution import export_worker;import sys;export_worker(sys.argv[1])"
 _REQUEST_FIELDS = {"schema_version", "role", "snapshot_record", "options_record", "representation",
                    "run_directory", "step_path", "report_path"}
 

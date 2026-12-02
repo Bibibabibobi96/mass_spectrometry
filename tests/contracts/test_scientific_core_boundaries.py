@@ -46,10 +46,9 @@ DOMAIN_IMPORTS = {
     "results": SCIENTIFIC_DOMAINS | {"results"},
     "workflows": SCIENTIFIC_DOMAINS | {"gas", "workflows", "components", "backends", "execution", "results"},
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
-    "exporters": SCIENTIFIC_DOMAINS | {"components", "exporters", "adapters", "execution", "results"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {"applications", "adapters", "execution", "results"},
-    "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "exporters", "applications"},
+    "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
     "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing", "visualization"},
     "visualization": {"visualization"},
 }
@@ -115,11 +114,8 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared installed backend: {module}"
     if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol", "simion"}:
         return f"undeclared installed adapter: {module}"
-    if parts[1] == "exporters" and len(parts) > 2 and parts[2] not in {
-            "execution", "operations", "mr_resolved_cad"}:
-        return f"undeclared installed exporter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
-            "model_execution", "simion", "simion_model_execution", "operations"}:
+            "model_execution", "simion", "simion_model_execution", "operations", "cad_execution"}:
         return f"undeclared installed application: {module}"
     return None
 
@@ -202,6 +198,14 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     len(parts) == 3 and source_module.endswith(".assembly_field_export")
                     or ".".join(parts[:4]) in temporary_backend_edges.get(source_module.rsplit(".", 1)[-1], set())):
                 return None
+        if source_module == "msplatform.compute.cad":
+            allowed = allowed | {"assembly", "execution", "applications", "adapters"}
+        if source_module == "msplatform.compute.mr_cad_delivery" and (
+                parts[:3] == ["msplatform", "adapters", "solidworks"]):
+            return None
+        if source_module == "msplatform.capabilities" and target in {
+                "msplatform.compute.cad", "msplatform.compute.cad.plan_step_export"}:
+            return None
         if source_module == "msplatform.compute.gas_flow" and target in {
                 "msplatform.adapters.comsol.gas_flow",
                 "msplatform.adapters.comsol.gas_flow.solve_axisymmetric_gas_flow"}:
@@ -735,7 +739,7 @@ lib.import_module('.helper', __package__)
             ("msplatform.components.single_reflection_oa_tof.design",
              "from msplatform.components.orthogonal_accelerator import sectioned_geometry"),
             ("msplatform.execution.process", "import subprocess; import os; os.environ.get('PATH')"),
-            ("msplatform.capabilities", "from msplatform.exporters.operations import plan_step_export"),
+            ("msplatform.capabilities", "from msplatform.compute.cad import plan_step_export"),
             ("msplatform.adapters.cadquery.step", "from msplatform.components.rf_multipole import geometry_members"),
             (SOLIDWORKS_VIEWER_WORKER, "from msplatform.execution.recorded_file_removal import write_json_atomic"),
             ("msplatform.adapters.cadquery.step", "import cadquery; from OCP.Precision import Precision"),
@@ -779,7 +783,7 @@ lib.import_module('.helper', __package__)
             ("msplatform.analysis.example", "from msplatform.exporters import step"),
             ("msplatform.components.rf_multipole.design", "import cadquery"),
             ("msplatform.components.cad_geometry", "import cadquery"),
-            ("msplatform.exporters.operations", "from OCP.Precision import Precision"),
+            ("msplatform.compute.cad", "from OCP.Precision import Precision"),
             ("msplatform.contracts.clock", "import pythoncom"),
             ("msplatform.exporters.step", "from msplatform import applications"),
             ("msplatform.exporters.unreviewed", "import math"),

@@ -6,7 +6,7 @@ from tests.assembly.rf_ip import test_ip_compiler as fixtures
 from tests.components.ion_processor import test_electrode_contours as contours
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.exporters import step
+from msplatform.adapters.cadquery import step
 
 
 def snapshot(assembly):
@@ -41,15 +41,26 @@ class IpStepProjectionTests(unittest.TestCase):
         self.assertEqual(data,before)
         return selected
 
-    def test_real_selected_ip_all_solids_tools_and_two_instance_pose(self):
-        a=self.assembly; recipe=copy.deepcopy(a.composition_plan['recipe'])
-        row=copy.deepcopy(next(r for r in recipe['instances'] if r['instance_id']=='ion_processor'))
-        row['instance_id']='ion_processor_2'; row['transform']['translation_mm'][0]+=500
-        recipe['instances'].append(row)
-        joined=assemble(recipe,dict(a.components,ion_processor_2=a.components['ion_processor']))
-        first=self.check_source(joined,'ion_processor'); second=self.check_source(joined,'ion_processor_2')
-        self.assertEqual([r['shape'] for r in first],[r['shape'] for r in second])
-        self.assertNotEqual(first[0]['transform'],second[0]['transform'])
+    def test_real_selected_ip_all_solids_tools_and_two_assembly_poses(self):
+        assembly = self.assembly
+        recipe = copy.deepcopy(assembly.composition_plan['recipe'])
+        extra = copy.deepcopy(next(instance for instance in recipe['instances']
+                                   if instance['instance_id'] == 'ion_processor'))
+        extra['instance_id'] = 'ion_processor_2'
+        extra['transform']['translation_mm'][0] += 500
+        disconnected = dict(recipe, instances=[*recipe['instances'], extra])
+        with self.assertRaisesRegex(ValueError, 'connected by real mating or containment'):
+            assemble(disconnected, dict(assembly.components, ion_processor_2=assembly.components['ion_processor']))
+
+        # Move the complete, physically connected instrument as a rigid whole.
+        for instance in recipe['instances']:
+            instance['transform']['translation_mm'][0] += 500
+        shifted = assemble(recipe, assembly.components)
+        first = self.check_source(assembly, 'ion_processor')
+        second = self.check_source(shifted, 'ion_processor')
+        self.assertEqual([row['shape'] for row in first], [row['shape'] for row in second])
+        self.assertEqual(second[0]['transform']['translation_mm'][0] -
+                         first[0]['transform']['translation_mm'][0], 500)
 
     def test_real_formed_contour_keeps_convex_vertices_and_cuts(self):
         fixture=contours.ElectrodeContourTests(); fixture.setUp()
@@ -73,14 +84,17 @@ class IpStepProjectionTests(unittest.TestCase):
     def test_public_export_cad_plans_selected_ip_before_owner(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from msplatform.exporters import operations
+        from msplatform.compute.api import calculate
+        from msplatform.compute.cad import CadExportRequest
         context=SimpleNamespace()
         stage=dict(runtime={},limits={'transient_run_directory_bytes':1},artifact_retention={})
         store=object()
         with patch('msplatform.execution.stage_policy.read_stage_policy',return_value=(stage,{})), \
              patch('msplatform.execution.owner.run_managed_stage',return_value={'manifest':{}}) as owner, \
              patch('msplatform.results.artifacts.open_artifact',return_value='OPENED'):
-            result=operations.export_cad(self.assembly,format='step',options=dict(representation='physical_solids',write_pcurves=True,precision_mode=0),context=context,artifact_store=store)
+            request = CadExportRequest(self.assembly, 'step',
+                dict(representation='physical_solids', write_pcurves=True, precision_mode=0))
+            result = calculate(request, context=context, artifact_store=store)
         self.assertEqual(result,'OPENED')
         call=owner.call_args.kwargs
         self.assertIs(call['artifact_store'],store)

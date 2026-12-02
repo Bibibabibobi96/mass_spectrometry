@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 from msplatform import applications as applications_api, assembly as assembly_api, components as component_api, examples as example_api
 from msplatform import execution as execution_api
-from msplatform import exporters as exporters_api
+from msplatform.compute.api import calculate
+from msplatform.compute.cad import CadExportRequest
 from msplatform import particle_release as particle_release_api
 from msplatform.backends import simion as simion_api
 from msplatform.contracts.machine_contracts import ContractError
@@ -660,7 +661,7 @@ class PlatformApiTests(unittest.TestCase):
                     refused.assert_not_called()
 
     def test_cad_export_dispatch_is_independent_of_fields_and_optional_engine_import(self):
-        from msplatform.exporters.execution import execute_cad_export
+        from msplatform.applications.cad_execution import execute_cad_export
         case, _, assembly, _ = compile_example()
         options = case.cad_export
         with tempfile.TemporaryDirectory() as directory:
@@ -678,12 +679,12 @@ class PlatformApiTests(unittest.TestCase):
             store = object()
             with patch("msplatform.execution.owner.run_managed_stage") as unowned:
                 with self.assertRaisesRegex(ContractError, "ArtifactStore"):
-                    exporters_api.export_cad(assembly, format="step", options=options, context=context)
+                    calculate(CadExportRequest(assembly, "step", options), context=context)
                 unowned.assert_not_called()
             with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value=sentinel) as reader,\
                  patch("subprocess.Popen", side_effect=AssertionError("hidden solver or GUI")):
-                self.assertIs(exporters_api.export_cad(assembly, format="step", options=options, context=context, artifact_store=store), sentinel)
+                self.assertIs(calculate(CadExportRequest(assembly, "step", options), context=context, artifact_store=store), sentinel)
             call = owner.call_args.kwargs
             self.assertIs(call["artifact_store"], store)
             self.assertEqual(call["expected_operation_ids"], ("export_step",))
@@ -694,19 +695,19 @@ class PlatformApiTests(unittest.TestCase):
             self.assertFalse(context.workspace.exists())
             with patch("msplatform.execution.owner.run_managed_stage", return_value={"manifest": {"fixture": True}}) as named_owner,\
                  patch("msplatform.results.artifacts.open_artifact", return_value=sentinel):
-                exporters_api.export_cad(assembly, format="step", options=dict(options,name="RF O'Brien"),context=context,artifact_store=store)
+                calculate(CadExportRequest(assembly, "step", dict(options,name="RF O'Brien")),context=context,artifact_store=store)
             named = named_owner.call_args.kwargs
             self.assertEqual(named['expected_relative_paths'][0], "results/RF O'Brien.step")
             self.assertEqual(named['action'].keywords['options'], {k:v for k,v in dict(options,name="RF O'Brien").items() if k!='representation'})
             for name in ('../escape', 'CON', 'bad*', '质谱'):
                 with self.subTest(name=name), patch("msplatform.execution.owner.run_managed_stage") as launch:
                     with self.assertRaises(ContractError):
-                        exporters_api.export_cad(assembly,format="step",options=dict(options,name=name),context=context,artifact_store=store)
+                        calculate(CadExportRequest(assembly, "step", dict(options,name=name)),context=context,artifact_store=store)
                     launch.assert_not_called()
             stage["artifact_retention"] = dict(policy_version=1, **{"class": "compact"}, reason=None)
             policy.write_text(json.dumps(dict(schema_version=1, role="execution_stage_policy", stages={"export_cad": stage})), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "cannot retain"), patch("msplatform.execution.owner.run_managed_stage") as launch:
-                exporters_api.export_cad(assembly, format="step", options=options, context=context, artifact_store=store)
+                calculate(CadExportRequest(assembly, "step", options), context=context, artifact_store=store)
             launch.assert_not_called()
 
     def test_field_action_binds_real_model_graph_budget_and_explicit_reuse(self):

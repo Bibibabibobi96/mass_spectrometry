@@ -212,7 +212,7 @@ simulation_repo/
 | 部件设计及其独立能力 | `src/msplatform/components/<component>/`；维护参数、几何、物理模型、提供接口及自身验证 |
 | 部件实例 | 在组装配方中引用提供者并绑定实例配置与身份；不为每个实例复制组件 |
 | 跨组件组装与联合研究 | `src/msplatform/assembly/`负责中立解析与装配，`src/msplatform/workflows/`负责具名科学编排；当前联合证据归`docs/INTEGRATION.md` |
-| 可复用机制 | 科学合同、执行、后端与导出分别归`src/msplatform/contracts/`、`execution/`、`backends/`、`exporters/`等职责域；仓库门禁归`tools/repository/` |
+| 可复用机制 | 科学合同归 `contracts/`，执行归 `execution/`，技术实现归 `adapters/<technology>/`，独立计算接线归 `compute/`，科学产品归 `results/`。仓库门禁归 `tools/repository/` |
 
 项目可以拥有完整分析器的物理设计，也可以拥有一个独立部件；“组装厂”不要求将现有项目按电极或
 教材章节重新拆分。新增部件先检查已有设计、变体和工况能否表达需求；新增物理能力先明确模型与验证责任。

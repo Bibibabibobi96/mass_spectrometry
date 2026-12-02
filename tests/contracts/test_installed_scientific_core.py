@@ -1581,7 +1581,7 @@ from msplatform import components as dual_components, assembly as dual_assembly
 from msplatform.components.geometry_members import assembly_geometry_members as dual_cad_members
 from msplatform.adapters.cadquery import geometry as dual_cad_geometry, step as dual_cad_step
 from msplatform.adapters.cadquery.step import step_member_names as dual_cad_names
-assert importlib.util.find_spec('msplatform.exporters.step') is None
+assert importlib.util.find_spec('msplatform.exporters') is None
 assert all(pathlib.Path(module.__file__).resolve().is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
            for module in (dual_cad_geometry, dual_cad_step))
 from msplatform.components.dual_cone_tandem_quadrupole import geometry_members as dual_member_owner, assembly_interface as dual_port_owner
@@ -2784,9 +2784,16 @@ from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_api
 mr_cad_fixture=fixture['mr_cad_parts']
 mr_cad_path=pathlib.Path(mr_cad_api.__file__).resolve()
 assert mr_cad_path==pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/components/multi_reflection_tof/cad_parts.py'
-for old_cad_module in ('msplatform.exporters.mr_cad_parts', 'msplatform.exporters.mr_cad_pose',
-                       'msplatform.exporters.solidworks', 'msplatform.applications.solidworks',
-                       'msplatform.applications.solidworks_worker'):
+from msplatform.compute import mr_cad_delivery as mr_cad_application
+from msplatform.results import mr_cad_delivery as mr_cad_product
+from msplatform.applications import cad_execution as cad_worker
+cad_pure = pathlib.Path(sysconfig.get_path('purelib')).resolve()
+assert pathlib.Path(mr_cad_application.__file__).resolve() == cad_pure/'msplatform/compute/mr_cad_delivery.py'
+assert pathlib.Path(mr_cad_product.__file__).resolve() == cad_pure/'msplatform/results/mr_cad_delivery.py'
+assert pathlib.Path(cad_worker.__file__).resolve() == cad_pure/'msplatform/applications/cad_execution.py'
+assert 'from msplatform.applications.cad_execution import export_worker' in cad_worker.WORKER_CODE
+assert importlib.util.find_spec('msplatform.exporters') is None
+for old_cad_module in ('msplatform.applications.solidworks', 'msplatform.applications.solidworks_worker'):
     assert importlib.util.find_spec(old_cad_module) is None, old_cad_module
 assert mr_cad_path.stat().st_size==mr_cad_fixture['module_bytes']
 assert hashlib.sha256(mr_cad_path.read_bytes()).hexdigest()==mr_cad_fixture['module_sha256']
@@ -6962,7 +6969,7 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
 
     def mr_cad_parts_probe_fixture(self) -> dict:
         """Original tiny CAD input fixture; expected coordinates remain independent."""
-        from msplatform.exporters import mr_cad_parts
+        from msplatform.components.multi_reflection_tof import cad_parts as mr_cad_parts
         from tests.components.multi_reflection_tof.analysis.test_resolved_cad_export import fixture as mr_cad_original_fixture
 
         mr_cad_geometry, mr_cad_authority = mr_cad_original_fixture()

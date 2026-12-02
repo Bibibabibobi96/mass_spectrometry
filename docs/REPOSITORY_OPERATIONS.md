@@ -284,7 +284,9 @@ Save these paths once in the machine deployment described below; daily studies s
 ```python
 import json
 from pathlib import Path
-from msplatform import assembly as assembly_api, components, examples, execution, exporters
+from msplatform import assembly as assembly_api, components, examples, execution
+from msplatform.compute.api import calculate
+from msplatform.compute.cad import CadExportRequest
 from msplatform.storage import ArtifactStore
 
 workspace = (Path.cwd() / "my_study").resolve()
@@ -309,7 +311,7 @@ context = execution.load_environment(
     Path("deployment/machine.json").absolute(), workspace=workspace, profile="standard",
 )
 store = ArtifactStore(workspace / "store")
-cad = exporters.export_cad(assembly, format="step", options=options, context=context, artifact_store=store)
+cad = calculate(CadExportRequest(assembly, "step", options), context=context, artifact_store=store)
 with (workspace / "cad-reference.json").open("x", encoding="utf-8") as stream:
     json.dump(cad.reference, stream, indent=2)
 print(cad.data_path("step"))
@@ -342,8 +344,9 @@ shared host ledger and tools are declared there; daily studies reuse that deploy
 
 上述预算沿本批实际导出使用的600秒／100MiB载荷与保留／4GiB进程树内存／1GiB可用内存，
 重试0；是显式工程申报，不是适用于所有装配的测得峰值。更改规模前按实际成本调整这份输入，
-不把科学尺寸放进context。owner在`my_study/artifacts/assemblies/instrument_assembly/runs/<新run_id>/`
-保存冻结装配、选项、STEP、报告、日志与manifest；不要移动单个STEP后仍使用原ref冒充完整闭包。
+科学尺寸仍由装配输入决定。`my_study/store` 持有本次冻结装配、选项、STEP、报告、日志与 manifest。
+以 `cad.reference` 保存发布身份，以 `cad.data_path("step")` 与 `cad.data_path("report")` 取得实际文件位置。
+冷读保留完整的发布与输入闭包。
 教程本身不改库内文件，也无需Agent或商业软件操作。重复实践使用新study目录，原输入和产物保留。
 
 The optional `options["name"]` is a printable ASCII filename stem; the exporter appends
@@ -379,9 +382,11 @@ print(cad.metadata)
 可在同一独立进程调用实际STEP冷读检查，无需重新导出、执行owner、点击或启动SolidWorks：
 
 ```python
-inspection = exporters.inspect_cad(cad, checks={
-    "schema_version": 1, "kind": "physical_solids_step_v1", "probes": [],
-})
+from msplatform.compute.api import calculate
+from msplatform.compute.cad import CadInspectionRequest
+
+checks = {"schema_version": 1, "kind": "physical_solids_step_v1", "probes": []}
+inspection = calculate(CadInspectionRequest(cad, checks))
 print(inspection["status"], inspection["failed_checks"])
 ```
 

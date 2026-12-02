@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from tests.contracts.test_geometry_members import real_snapshot, independent_oa_snapshot, independent_oa_objects
 from msplatform.adapters.cadquery.step import export_assembly_step
+from msplatform.compute.api import calculate
+from msplatform.compute.cad import CadInspectionRequest
 from msplatform.results.artifacts import open_artifact
 
 
@@ -27,10 +29,11 @@ def blocked(name, *args, **kwargs):
 builtins.__import__ = blocked
 from msplatform.components import cad_geometry
 from msplatform.adapters.cadquery import geometry, step
-from msplatform.exporters import operations
+from msplatform.compute import cad
+assert callable(cad.plan_step_export)
 assert not hasattr(cad_geometry, 'placed_physical_solid')
 assert not hasattr(cad_geometry, '_cad_precision_profile')
-assert importlib.util.find_spec('msplatform.exporters.step') is None
+assert importlib.util.find_spec('msplatform.exporters') is None
 assert not {'cadquery', 'OCP'} & set(sys.modules)
 assert step.export_assembly_step.__module__ == 'msplatform.adapters.cadquery.step'
 assert geometry.placed_physical_solid.__module__ == 'msplatform.adapters.cadquery.geometry'
@@ -44,7 +47,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
 
     def test_real_split_projection_has_semantic_names_without_engine_or_io(self):
         from tests.contracts.test_platform_capabilities import PlatformCapabilitiesTests
-        from msplatform.exporters.operations import plan_step_export
+        from msplatform.compute.cad import plan_step_export
         fixture = PlatformCapabilitiesTests()
         fixture.setUp()
         before = copy.deepcopy(fixture.assembly)
@@ -69,7 +72,7 @@ print('CAD_ADAPTER_IMPORT=PASS')
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
     def test_split_downstream_detector_step_cold_read(self):
         from tests.contracts.test_platform_capabilities import PlatformCapabilitiesTests
-        from msplatform.exporters.operations import plan_step_export
+        from msplatform.compute.cad import plan_step_export
         fixture = PlatformCapabilitiesTests()
         fixture.setUp()
         projection = plan_step_export(fixture.assembly, format='step', options=fixture.case.cad_export)
@@ -356,7 +359,6 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'),'optional CadQuery engine unavailable')
     def test_public_inspection_cold_step_probes_no_export_tools_or_writes(self):
-        from msplatform import exporters
         from msplatform.components.geometry_members import assembly_geometry_members
         from msplatform.contracts.rigid_transform import RigidTransform, FramedPosition
         snapshot = real_snapshot()
@@ -375,8 +377,8 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
                  patch.object(Path,'mkdir',side_effect=AssertionError('mkdir')), \
                  patch.object(Path,'write_text',side_effect=AssertionError('write')), \
                  patch('msplatform.adapters.cadquery.step.export_assembly_step',side_effect=AssertionError('export')):
-                result = exporters.inspect_cad(ref,checks=checks)
-                self.assertEqual(result,exporters.inspect_cad(open_artifact(ref,expected_kind="cad_geometry"),checks=checks))
+                result = calculate(CadInspectionRequest(ref,checks))
+                self.assertEqual(result,calculate(CadInspectionRequest(open_artifact(ref,expected_kind="cad_geometry"),checks)))
             self.assertEqual(result['status'],'consistent')
             self.assertEqual([r['actual_step_inside'] for r in result['probes']],[False,True])
             self.assertEqual(result['solid_count'],result['expected_solid_count'])
@@ -388,7 +390,6 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
     @unittest.skipUnless(importlib.util.find_spec('cadquery'),'optional CadQuery engine unavailable')
     def test_inspection_rejects_bound_report_mismatch_and_reports_wrong_step(self):
         import cadquery as cq
-        from msplatform import exporters
         checks = dict(schema_version=1,kind='physical_solids_step_v1',probes=[])
         mutations = [lambda r:r['step_record'].update(sha256='A'*64),
                      lambda r:r['projection'].update(length_unit='m'),
@@ -397,21 +398,20 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
         for change in mutations:
             with self.subTest(change=change),tempfile.TemporaryDirectory() as folder:
                 ref = self._publish_cad(Path(folder),real_snapshot(),report_change=change)
-                with self.assertRaises(ValueError): exporters.inspect_cad(ref,checks=checks)
+                with self.assertRaises(ValueError): calculate(CadInspectionRequest(ref,checks))
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder);wrong = root/'wrong.step'
             cq.exporters.export(cq.Workplane('XY').box(1,1,1),str(wrong))
             ref = self._publish_cad(root,real_snapshot(),step_source=wrong)
-            result = exporters.inspect_cad(ref,checks=checks)
+            result = calculate(CadInspectionRequest(ref,checks))
             self.assertEqual(result['status'],'mismatch')
             self.assertIn('solid_count_differs',result['failed_checks'])
             for bad in (dict(checks,schema_version=True),dict(checks,kind='all_holes'),dict(checks,extra=True),
                         dict(checks,probes=[dict(probe_id='bad',point_mm=[float('nan'),0,0])])):
-                with self.subTest(checks=bad),self.assertRaises(ValueError): exporters.inspect_cad(ref,checks=bad)
+                with self.subTest(checks=bad),self.assertRaises(ValueError): calculate(CadInspectionRequest(ref,bad))
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'),'optional CadQuery engine unavailable')
     def test_inspection_uses_resolver_locations_and_missing_engine_is_explicit(self):
-        from msplatform import exporters
         import shutil
         checks = dict(schema_version=1,kind='physical_solids_step_v1',probes=[])
         with tempfile.TemporaryDirectory() as folder:
@@ -422,7 +422,7 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
                 return (moved/'publication'/Path(record['path']).name if Path(record['path']).parent.name=='publication'
                         else moved/Path(record['path']).name)
             source = open_artifact(ref,expected_kind='cad_geometry',resolver=resolver)
-            result = exporters.inspect_cad(source,checks=checks)
+            result = calculate(CadInspectionRequest(source,checks))
             self.assertEqual(result['status'],'consistent')
             self.assertEqual(source.data_path('step'),moved/'assembly.step')
             original_import = __import__
@@ -430,10 +430,10 @@ print(json.dumps(dict(root=model.name,members=rows,volume_mm3=compound.Volume(),
                 if name=='cadquery': raise ImportError('controlled missing optional dependency')
                 return original_import(name,*args,**kwargs)
             with patch('builtins.__import__',side_effect=blocked),self.assertRaisesRegex(RuntimeError,'optional cad-step'):
-                exporters.inspect_cad(source,checks=checks)
+                calculate(CadInspectionRequest(source,checks))
             source.data_path('step').write_bytes(b'tampered STEP')
             with self.assertRaisesRegex(AssertionError,'changed'):
-                exporters.inspect_cad(source,checks=checks)
+                calculate(CadInspectionRequest(source,checks))
 
 
     @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')

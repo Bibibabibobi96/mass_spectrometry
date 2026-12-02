@@ -160,11 +160,11 @@ retained as distinct source-epoch results, not combined into whole-P4 acceptance
 
 ## Installed resolved-CAD owner
 
-`msplatform.exporters.mr_resolved_cad`, `mr_cad_pose` and `solidworks` now own the
-resolved CAD exporter, exact pose composition and SolidWorks 2022 support. The
-project launcher selects the actual installed exporter through its Python and
-freezes that source. The former analysis implementation is retired without a
-second production copy. Geometry, exact B-splines, electrode voltages, delivery
+`compute.mr_cad_delivery` composes the resolved CAD calculation and
+`results.mr_cad_delivery` validates and publishes the selected files. The MR
+component owns exact pose composition. SolidWorks 2022 support is installed in
+`adapters.solidworks`. The project launcher verifies the selected calculation,
+delivery and adapter sources. Geometry, exact B-splines, electrode voltages, delivery
 whitelist and cold-read criteria are unchanged. All 76 original CAD, installation
 and adjacent candidate tests pass; no SolidWorks GUI or native CAD acceptance was
 run for this ownership migration.

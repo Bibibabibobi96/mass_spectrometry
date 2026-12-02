@@ -160,7 +160,7 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
         result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
     elif operation == "export_cad":
-        from msplatform.exporters.operations import plan_step_export
+        from msplatform.compute.cad import plan_step_export
         validator, scope = plan_step_export, "complete_physical_STEP_member_projection_not_exported"
         result["execution_prerequisites"] = ["cad-step_optional_dependencies", "execution_owner_and_stage_policy", "actual_STEP_export_and_reopen"]
     elif operation == "build_geometry":

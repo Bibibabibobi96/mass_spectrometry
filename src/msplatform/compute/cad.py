@@ -1,8 +1,9 @@
-"""Public CAD export and independent inspection operations."""
+"""Calculate STEP geometry and inspect an existing published artifact."""
 from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,11 +16,29 @@ if TYPE_CHECKING:
     from msplatform.execution.context import ExecutionContext
 
 
-def inspect_cad(result: OpenedArtifact | Mapping[str, Any], *, checks: Mapping[str, Any]) -> dict[str, Any]:
+@dataclass(frozen=True)
+class CadExportRequest:
+    """Select existing resolved geometry and the explicit STEP options."""
+
+    assembly: Assembly
+    format: str
+    options: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class CadInspectionRequest:
+    """Select an existing geometry product and explicit cold-read probes."""
+
+    result: OpenedArtifact | Mapping[str, Any]
+    checks: Mapping[str, Any]
+
+
+def inspect_cad(request: CadInspectionRequest) -> dict[str, Any]:
     """Independently cold-read published STEP data; no export, owner or viewer."""
     import json
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.adapters.cadquery.step import inspect_assembly_step
+    result, checks = request.result, request.checks
     source = result if isinstance(result, OpenedArtifact) else artifact_reader.open_artifact(result, expected_kind="cad_geometry")
     if source.kind != "cad_geometry" or not isinstance(checks, Mapping) or set(checks) != {"schema_version", "kind", "probes"}:
         raise ContractError("STEP inspection requires explicit current checks and cad_geometry")
@@ -65,8 +84,8 @@ def plan_step_export(assembly: Assembly, *, format: str, options: Mapping[str, A
     return dict(snapshot=snapshot, **projection)
 
 
-def export_cad(assembly: Assembly, *, format: str, options: Mapping[str, Any],
-               context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
+def run_cad_export(request: CadExportRequest, *, context: ExecutionContext,
+                   artifact_store=None) -> OpenedArtifact:
     """Publish an independent STEP without solver, source, field or GUI actions.
 
     The selected context Python must have this distribution and cad-step extra
@@ -77,13 +96,16 @@ def export_cad(assembly: Assembly, *, format: str, options: Mapping[str, Any],
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.exporters.execution import execute_cad_export
+    from msplatform.applications.cad_execution import execute_cad_export
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
 
-    projection = plan_step_export(assembly, format=format, options=options)
+    options = request.options
+    if isinstance(options, Mapping):
+        options = copy.deepcopy(dict(options))
+    projection = plan_step_export(request.assembly, format=request.format, options=options)
     filename, snapshot = projection['filename'], projection['snapshot']
     stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
     if stage.get("runtime"):

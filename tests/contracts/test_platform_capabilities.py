@@ -236,7 +236,7 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         self.assertEqual(result["contract_status"], "accepted", result)
         self.assertIn("not_exported", result["software_scope"])
         self.assertIn("cad-step_optional_dependencies", result["execution_prerequisites"])
-        from msplatform.exporters.operations import _validate_step_export_options
+        from msplatform.compute.cad import _validate_step_export_options
         with self.assertRaises(ValueError):
             _validate_step_export_options(self.assembly,"step",dict(self.case.cad_export,precision_mode=True))
         rejected = self.query("export_cad", dict(assembly=self.assembly,format="step",options=dict(self.case.cad_export,precision_mode=True)))
@@ -261,7 +261,8 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         owner.assert_not_called()
 
     def test_step_naming_rejections_match_public_writer_before_admission(self):
-        from msplatform.exporters.operations import export_cad, plan_step_export
+        from msplatform.compute.api import calculate
+        from msplatform.compute.cad import CadExportRequest, plan_step_export
         from msplatform.components.geometry_members import assembly_geometry_members
         snapshot = dict(composition_plan=self.assembly.composition_plan,
                         components_resolved=self.assembly.components_resolved,
@@ -278,13 +279,13 @@ class PlatformCapabilitiesTests(unittest.TestCase):
                 result = self.query('export_cad', arguments)
                 self.assertEqual(result['contract_status'], 'rejected', result)
                 with self.assertRaisesRegex(ValueError, 'root name matches'):
-                    export_cad(**arguments, context=None)
+                    calculate(CadExportRequest(**arguments), context=None)
         with patch('msplatform.adapters.cadquery.step._assembly_geometry_members', return_value=(members[0], members[0])), \
              patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')):
             arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
             self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'rejected')
             with self.assertRaisesRegex(ValueError, 'duplicate'):
-                export_cad(**arguments, context=None)
+                calculate(CadExportRequest(**arguments), context=None)
 
     def test_explicit_environment_is_separate_and_no_discovery_or_writes(self):
         args = dict(assembly=self.assembly,numerics=self.geometry_numerics)

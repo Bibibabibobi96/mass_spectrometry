@@ -1886,7 +1886,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:exporters/|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
+                "regex": "^src/msplatform/(?:compute/cad\\.py$|applications/cad_execution\\.py$|adapters/cadquery/|components/(?:(?:[^/]+/)?geometry_members|cad_geometry)\\.py)",
                 "reason": "assembly_cad_projection_changed"
               },
               {
@@ -2390,7 +2390,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:components/cad_geometry|exporters/step|adapters/cadquery/(?:step|geometry)|backends/simion/(?:assembly_geometry|generic_geometry|generic_scalar_binding|model|rf_field_execution|neutral_sampled_field))\\.py$",
+                "regex": "^src/msplatform/(?:components/cad_geometry|adapters/cadquery/(?:step|geometry)|backends/simion/(?:assembly_geometry|generic_geometry|generic_scalar_binding|model|rf_field_execution|neutral_sampled_field))\\.py$",
                 "reason": "canonical_contact_geometry_or_workpoint_changed"
               }
             ],
@@ -4012,7 +4012,7 @@
       "repository_gate_group": "regression",
       "matches": [
         {
-          "regex": "^src/msplatform/(?:adapters|exporters)/solidworks/",
+          "regex": "^src/msplatform/adapters/solidworks/",
           "reason": "solidworks_backend_changed"
         },
         {
@@ -4161,7 +4161,7 @@
           "reason": "installed_mr_prepared_field_changed"
         },
         {
-          "regex": "^src/msplatform/(?:exporters/mr_cad_(?:parts|pose)|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
+          "regex": "^src/msplatform/(?:(?:compute|results)/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
           "reason": "installed_complete_mr_oa_cad_parts_changed"
         },
         {
@@ -4738,7 +4738,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/(?:exporters/mr_cad_(?:parts|pose)|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
+                "regex": "^src/msplatform/(?:(?:compute|results)/mr_cad_delivery|components/multi_reflection_tof/cad_(?:parts|pose|semantics)|adapters/solidworks/resolved_geometry)\\.py$",
                 "reason": "installed_complete_mr_oa_cad_parts_changed"
               }
             ],

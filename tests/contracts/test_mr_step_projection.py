@@ -4,7 +4,7 @@ import copy
 import unittest
 from msplatform.assembly.factory import assemble
 from msplatform.components.catalog import resolve_component
-from msplatform.exporters import step
+from msplatform.adapters.cadquery import step
 from tests.components.multi_reflection_tof.analysis import test_mr_provider_trial_transport as fixtures
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 

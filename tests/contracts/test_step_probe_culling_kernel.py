@@ -11,7 +11,7 @@ class StepProbeCullingKernelTests(unittest.TestCase):
     def test_real_solids_match_exhaustive_classification(self):
         import cadquery as cq
         import OCP
-        from msplatform.exporters import step
+        from msplatform.adapters.cadquery import step
 
         tolerance = step._cad_precision_profile()["occt_confusion"]
         box = cq.Workplane("XY").box(4, 6, 8).val()

@@ -12,6 +12,7 @@ from .reference_trace import (
 if TYPE_CHECKING:
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.workflows.native_tracing import NativeTraceRequest
+    from .cad import CadExportRequest, CadInspectionRequest
     from .gas_flow import GasFlowRequest
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
@@ -22,13 +23,21 @@ if TYPE_CHECKING:
 
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
-                       | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest,
+                       | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
+                       | CadExportRequest | CadInspectionRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
         return run_reference_trace(request, **execution_options)
     if isinstance(request, ReferenceFieldRequest):
         return prepare_reference_field(request, **execution_options)
+    from .cad import CadExportRequest, CadInspectionRequest, inspect_cad, run_cad_export
+    if isinstance(request, CadExportRequest):
+        return run_cad_export(request, **execution_options)
+    if isinstance(request, CadInspectionRequest):
+        if execution_options:
+            raise TypeError("independent CAD inspection takes no execution options")
+        return inspect_cad(request)
     from .gas_flow import GasFlowRequest, calculate_gas_flow
     if isinstance(request, GasFlowRequest):
         return calculate_gas_flow(request, **execution_options)

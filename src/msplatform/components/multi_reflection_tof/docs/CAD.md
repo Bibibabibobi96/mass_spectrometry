@@ -41,15 +41,25 @@ SolidWorks API使用米，项目使用毫米，转换只在边界施加一次；
 ## 唯一活动生成入口
 
 使用[`mr_study_store --study resolved_cad_export`](../../../workflows/mr_study_store.py)，其
-[生成器](../../../../../src/msplatform/exporters/mr_resolved_cad.py)调用共享SolidWorks桥接。
+[应用接线](../../../../../src/msplatform/compute/mr_cad_delivery.py)组合现有组件CAD语义与
+SolidWorks adapter；同一`python -m msplatform.compute.mr_cad_delivery`承担CheckOnly与实际动作。
+[交付产品校验与发布](../../../../../src/msplatform/results/mr_cad_delivery.py)只读取封存证据、验证原字节并发布，
+不导入组件生成器、SolidWorks adapter或商业SDK。旧exporters模块已删除，无转发。
 完整 MR＋OA／探测器／C0 的纯部件计划由
 [`msplatform.components.multi_reflection_tof.cad_parts`](../../../../../src/msplatform/components/multi_reflection_tof/cad_parts.py)唯一实现；
 它消费冻结几何与显式电压，不是 MR-only provider，不创建 CAD／求场／轨迹或运行 owner。
 启动器在同一显式 Python 环境中解析实际模块路径，通过现有 verified-copy 机制保存
 `inputs/mr_cad_parts.py`，将其列入 run config 输入并记录实际源路径、大小和 SHA；
-执行前后与该副本比较。当前仍以 live `-m` 执行，副本是源码审计证据，不是冻结执行。
+执行前后与该副本比较。应用模块继续冻结为`inputs/cad_exporter.py`，交付产品实现另冻结为
+`inputs/cad_delivery.py`，并记录所选模块、真实路径、bytes与SHA-256；交付产品与原adapter源码
+一起执行前／后检查，已有主要失败不被末尾来源漂移覆盖。当前仍以 live `-m` 执行，副本是源码审计证据，不是冻结执行。
 `CheckOnly`只运行同一物理输入／导出器预检，不创建Store run；实际`Approved`导出或发布由
 `standalone_native_store`与`run_managed_stage`管理进程、来源保护、solver-review保留和终态发布。
+本次职责拆分的五个函数体与原实现逐字相同，未改变几何、交换格式、容差、文档或发布验收。
+51项既有／扩展软件检查通过（137.473秒），包括封存STEP／Parasolid及英文Word包的逐成员字节保全、
+拒绝篡改与所选源码复制／执行前后漂移检查；纯产品和应用导入不要求商业SDK。
+Ruff、PowerShell解析与diff检查通过。此为软件与合成封存包验证，未执行新的SolidWorks、
+Parasolid／STEP商业导出或冷读，不增加CAD／场／轨迹资格。
 原始 native 曲线、商业 CAD 构建与冷读仍由原科学导出器承担。运行环境与工作副本规则见
 [操作指南](../../../../../docs/OPERATIONS.md)，几何同步验收见[仓库架构](../../../../../docs/REPOSITORY_ARCHITECTURE.md#gui-与-cad-门禁)。
 

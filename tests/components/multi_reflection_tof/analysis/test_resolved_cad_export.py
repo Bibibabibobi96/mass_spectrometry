@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from msplatform.components.multi_reflection_tof.cad_parts import compile_parts, rectangle
 from msplatform.adapters.solidworks.resolved_geometry import (member, bounds_mm, reopen_owned_part, close_owned_parts, open_reference_document, save_step_document, save_exchange_document, inspect_exchange_geometry, omit_mounting_holes, mass_property_volume_levels, save_trimmed_curve_samples)
 from msplatform.components.multi_reflection_tof.cad_semantics import (verify_assembly_leaves, PROJECT_TRANSFORM, original_stripe_instances, verify_preserved_bspline_edges, electrical_step_groups, compare_trimmed_curve_samples, individual_step_groups, connected_step_groups)
-from msplatform.exporters.mr_resolved_cad import (delivery_paths, publish_validated_delivery)
+from msplatform.results.mr_cad_delivery import (delivery_paths, publish_validated_delivery)
 
 
 def fixture():
@@ -560,12 +560,12 @@ class CadPlanTests(unittest.TestCase):
             self.assertEqual(launcher_text.count(begin), 1)
             self.assertEqual(launcher_text.count(end), 1)
             return launcher_text.split(begin, 1)[1].split(end, 1)[0]
-        preparation = selected_block('CAD_PARTS_SOURCE_AUDIT')
+        preparation = selected_block('CAD_DELIVERY_SOURCE_AUDIT') + selected_block('CAD_PARTS_SOURCE_AUDIT')
         execution = selected_block('CAD_PARTS_EXECUTION_AUDIT')
         pwsh = shutil.which('pwsh')
         self.assertIsNotNone(pwsh, 'PowerShell is required for the actual source-audit boundary')
         module_bytes = Path(mr_cad_parts.__file__).read_bytes()
-        for case in ('success', 'before', 'during', 'child_failure', 'during_failure', 'missing'):
+        for case in ('success', 'before', 'during', 'child_failure', 'during_failure', 'missing', 'before_delivery', 'during_delivery_failure', 'missing_delivery'):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 environment_root = root/'venv'
@@ -576,6 +576,13 @@ class CadPlanTests(unittest.TestCase):
                 for directory in (selected.parent, selected.parent.parent):
                     (directory/'__init__.py').write_text('', encoding='utf-8')
                 selected.write_bytes(module_bytes)
+                from msplatform.results import mr_cad_delivery
+                delivery_bytes = Path(mr_cad_delivery.__file__).read_bytes()
+                selected_delivery = environment_root/'Lib/site-packages/msplatform/results/mr_cad_delivery.py'
+                selected_delivery.parent.mkdir(parents=True, exist_ok=True)
+                (selected_delivery.parent/'__init__.py').write_text('')
+                if case != 'missing_delivery':
+                    selected_delivery.write_bytes(delivery_bytes)
                 competitor = root/'competitor/msplatform/exporters'
                 competitor.mkdir(parents=True)
                 for directory in (competitor, competitor.parent):
@@ -591,16 +598,20 @@ $ErrorActionPreference='Stop'
 . (Join-Path $PublicRoot 'src/msplatform/execution/resources/run_artifact_support.ps1')
 $repoRoot=$Provider
 $python=$Python
-$cadAdapterSources=@()
+$cadExecutionSources=@()
 $package=[pscustomobject]@{input_dir=(Join-Path $PackageRoot 'inputs');log_dir=(Join-Path $PackageRoot 'logs')}
 try{
 '''
                 child = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); print('inert stdout'); print('inert stderr',file=sys.stderr); "
                 if case in ('during', 'during_failure'):
                     child += "p.write_bytes(p.read_bytes()+b'\\n# changed in owned fixture\\n'); "
-                child += 'sys.exit('+('7' if case in ('child_failure', 'during_failure') else '0')+')'
+                if case == 'during_delivery_failure':
+                    child += "d=pathlib.Path(sys.argv[2]); d.write_bytes(d.read_bytes()+b'\\n# changed delivery\\n'); "
+                child += 'sys.exit('+('7' if case in ('child_failure', 'during_failure', 'during_delivery_failure') else '0')+')'
                 setup = "\nif($Case-eq'before'){[IO.File]::AppendAllText($cadPartsSelectedSource, \"`n# changed before use`n\")}\n"
-                setup += '$arguments=@(\'-B\',\'-c\','+"'"+child.replace("'", "''")+"',"+'$cadPartsSelectedSource)\n'
+                setup += "\nif($Case-eq'before_delivery'){[IO.File]::AppendAllText($cadDeliverySelectedSource, '`n# changed delivery before use`n')}\n"
+                setup += "$cadExecutionSources=@(@{name='mr_cad_delivery';path=$cadDeliverySelectedSource;snapshot=$cadDeliverySnapshot})\n"
+                setup += '$arguments=@(\'-B\',\'-c\','+"'"+child.replace("'", "''")+"',"+'$cadPartsSelectedSource,$cadDeliverySelectedSource)\n'
                 footer = r'''
  [pscustomobject]@{status='success';source=$cadPartsSourceIdentity;snapshot=$cadPartsSnapshot}|ConvertTo-Json -Compress
 }catch{
@@ -623,19 +634,26 @@ exit 0
                     self.assertEqual(observed['source']['bytes'], len(module_bytes))
                     self.assertEqual(observed['source']['sha256'].lower(), hashlib.sha256(module_bytes).hexdigest())
                     self.assertEqual(Path(observed['snapshot']).read_bytes(), module_bytes)
+                    self.assertEqual((package/'inputs/cad_delivery.py').read_bytes(), delivery_bytes)
+                elif case == 'missing_delivery':
+                    self.assertEqual(observed['status'], 'rejected')
+                    self.assertIn('Selected MR CAD delivery product source is unavailable', observed['message'])
+                elif case == 'before_delivery':
+                    self.assertEqual(observed['status'], 'rejected')
+                    self.assertIn('Selected CAD implementation source changed before execution: mr_cad_delivery', observed['message'])
                 elif case == 'missing':
                     self.assertEqual(observed['status'], 'rejected')
                     self.assertIn('Selected canonical CAD parts source is unavailable', observed['message'])
                     self.assertFalse((package/'inputs/mr_cad_parts.py').exists())
-                elif case in ('child_failure', 'during_failure'):
+                elif case in ('child_failure', 'during_failure', 'during_delivery_failure'):
                     self.assertEqual(observed['status'], 'rejected')
                     self.assertIn('CAD export/publication failed', observed['message'])
                     self.assertEqual(observed['native_exit'], 7)
-                    self.assertEqual(bool(observed['secondary']), case == 'during_failure')
+                    self.assertEqual(bool(observed['secondary']), case in ('during_failure', 'during_delivery_failure'))
                 else:
                     self.assertEqual(observed['status'], 'rejected')
                     self.assertIn('Selected CAD parts source changed', observed['message'])
-                if case not in ('before', 'missing'):
+                if case not in ('before', 'missing', 'before_delivery', 'missing_delivery'):
                     self.assertIn('inert stdout', (package/'logs/cad_stdout.log').read_text(encoding='utf-8-sig'))
                     self.assertIn('inert stderr', (package/'logs/cad_stderr.log').read_text(encoding='utf-8-sig'))
 
@@ -798,7 +816,7 @@ class ConnectedStepContactsTests(unittest.TestCase):
         target.Operations2.assert_not_called()
 
     def test_connected_repair_rejects_tilted_geometry(self):
-        from msplatform.exporters import mr_resolved_cad as export_resolved_cad
+        from msplatform.compute import mr_cad_delivery as export_resolved_cad
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);g,a=fixture()
             g['mirror_electrodes'][0]['polygon_yz_mm']=[[0,0],[1,1],[1,2],[0,1]]
@@ -914,7 +932,7 @@ class CompletedStepPublicationTests(unittest.TestCase):
         (root/'run_manifest.json').write_text(json.dumps(manifest))
 
     def test_completed_step_republication_preserves_bytes_and_source_failure(self):
-        from msplatform.exporters.mr_resolved_cad import (publish_validated_step_delivery)
+        from msplatform.results.mr_cad_delivery import (publish_validated_step_delivery)
         with tempfile.TemporaryDirectory() as directory:
             root,physical=self.make_source(directory);old_summary=(root/'summary.json').read_bytes()
             with patch('msplatform.adapters.solidworks.resolved_geometry.export_parts',side_effect=AssertionError('no CAD')):
@@ -924,7 +942,7 @@ class CompletedStepPublicationTests(unittest.TestCase):
             self.assertEqual((Path(directory)/'published/mrtof_step_delivery.zip').read_bytes(),(root/'mrtof_step_delivery.zip').read_bytes())
 
     def test_step_publication_rejects_tamper_wrong_inputs_and_true_cad_failure(self):
-        from msplatform.exporters.mr_resolved_cad import (publish_validated_step_delivery)
+        from msplatform.results.mr_cad_delivery import (publish_validated_step_delivery)
         for mutation in ('tamper','physical','failure','missing','voltage'):
             with self.subTest(mutation=mutation),tempfile.TemporaryDirectory() as directory:
                 root,physical=self.make_source(directory)

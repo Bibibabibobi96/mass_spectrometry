@@ -133,6 +133,12 @@ COMSOL 表面支持的唯一纯导体内点判据归 `assembly.scalar_interiors`
 
 `legacy_field_geometry.json` 现含 22 个共享历史场案例和 5 个封存 audit plan，760065 B，payload SHA `9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d37`。读取部分无生成逻辑。定向 geometry/fields/audit/pulse/zero-gap 48 项通过（17.348 s），增补当前 downstream 面单项通过（0.009 s）。IP/MR 两个原编译方法通过；RF–OA 旧 fixture 首次仍把分体三实例解包为两实例，改用当前两件 RF–OA 输入后原三方法通过（2.997 s）。两种历史检验 fixture 的真实 PlanOnly 均只各选 field 与 audit 方法所在模块一次，无商业资源调用。旧 25 个私有几何测试的已退役便利入口撤出门禁，当前计算、Lua 验证及前述 60 个 Program/IOB 回归保留。
 
+### D2 / D3 CAD 独立计算与原导出根退出
+
+`calculate(CadExportRequest(...), context=..., artifact_store=...)` 与 `calculate(CadInspectionRequest(...))` 分别发布 STEP 与独立冷读已有引用。能力查询、导出使用同一分体装配投影；导出 worker 归 `applications.cad_execution`，真实 CadQuery 读取与写入仍归其技术适配器。MR CAD 的实际 PowerShell 调用选择 `compute.mr_cad_delivery`，封存交付校验/发布归 `results.mr_cad_delivery`，冻结并保护两个执行源码及原 SolidWorks/物理来源。五个迁移函数体保持原文。整个已安装 `exporters` 根、旧 STEP 和 MR 别名删除。安装探针要求实际计算、worker 和交付模块来自发行路径，并拒绝旧根。
+
+定向 CAD/STEP 28 项首轮 27 通过、1 错误（40.892 s）。旧夹具曾把断开的第二个 IP 当作合法装配；改为真实连接装配的两次整体平移，并保留断开拒绝后，原科学检查通过（2.714 s）。实际软件回归包括单实体 CadQuery 冷读、开放/实体探针、冻结原输入和管理边界；无需启动 SolidWorks。两个旧根缺席及 SDK 阻断子进程通过（0.426 s）。MR 交付 51 项通过（137.473 s），含旧包逐字节保全、篡改拒绝和 9 个实际惰性 PowerShell 来源子情形。两份真实选测覆盖对应运行/发布与安装（8.044 s 外层）。隔离暂存树 `9a3700620931746211120c8d8fc2b9896d9e472c` 的边界 16 项通过（18.350 s）。普通双发行、商业 SolidWorks GUI 未验。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

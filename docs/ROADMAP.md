@@ -655,10 +655,10 @@ checks and the original publication/gate regressions pass. Focused ordinary whee
 and sdist-rebuilt consumers pass outside the checkout with project imports denied;
 complete Repository and final same-candidate acceptance remain OPEN.
 
-MR resolved CAD export, exact pose composition and SolidWorks 2022 support now
-have installed `msplatform.exporters` owners. The project launcher resolves the
-actual exporter through its selected Python and freezes that source instead of
-the retired analysis implementation. Component geometry, native B-splines,
+MR resolved CAD calculation and delivery have installed owners in
+`compute.mr_cad_delivery` and `results.mr_cad_delivery`. Pose composition stays
+with the MR component and SolidWorks 2022 support with the SolidWorks adapter.
+The project launcher resolves and verifies the selected application and product sources. Component geometry, native B-splines,
 voltages and publication criteria are unchanged. All 76 original CAD, installation
 and adjacent candidate tests pass without launching SolidWorks. Ordinary-install,
 complete Repository and native CAD acceptance remain separately OPEN. The OA
@@ -794,7 +794,7 @@ complete current-source joint gate remains required rather than inferring its ex
 及真实安装探针通过，冷求场／复用仍属软件owner证据，未启动真实SIMION求解。
 `track`的源／时钟／恢复规划和唯一owner编排已迁入SIMION backend，旧API入口删除；完整母群、原ID、
 共同钟、状态重发射、完整单元复用与零handoff无原生调用语义不变，定向测试通过但未新增真实Fly证据。
-STEP导出编排与独立冷读检查已迁入`msplatform.exporters`，旧`api.export_cad`／`api.inspect_cad`删除；
+STEP 导出和独立冷读检查由 `calculate` 接受 `CadExportRequest` 与 `CadInspectionRequest`。
 同源Assembly、身份复核、无默认GUI／求解及显式预算语义不变。
 显式SIMION／SolidWorks模型查看已迁入`msplatform.applications`，旧`api.open_model`删除；唯一owner、
 自有进程、原关闭与配置恢复保证不变，本切片仅做软件回归，不启动GUI。

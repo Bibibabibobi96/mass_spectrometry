@@ -30,10 +30,10 @@ simulation_repo/
 │  ├─ components/<component>/          # 器件／仪器物理设计、提供者、配置与自身资格
 │  ├─ contracts/                       # 公共组件、端口、状态与身份合同
 │  ├─ assembly/                        # 求解器中立的配方解析、组装及校验
-│  ├─ workflows/                       # 按科学问题隔离的公开工作流与资源
-│  ├─ backends/                        # 求解器投影及SIMION、COMSOL等适配
+│  ├─ compute/                         # 独立领域计算的公共接线
+│  ├─ adapters/<technology>/           # SIMION、COMSOL、SolidWorks、CadQuery 的实际技术操作
 │  ├─ execution/                       # 执行、冻结、发布与资源生命周期
-│  └─ exporters/                       # 独立CAD等显式导出
+│  └─ results/                         # 产品身份、规范表示与读取
 ├─ tools/repository/                   # 仓库门禁与维护入口
 ├─ tests/
 │  ├─ components/                      # 组件行为回归

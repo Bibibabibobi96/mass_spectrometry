@@ -127,7 +127,7 @@ if($ReuseCadRunPath){
  if(-not$nativeParts.Count){throw 'No saved native parts to revalidate.'}
  if($ExchangeFormat-eq'step'){foreach($part in $nativeParts){if(-not(Test-Path -LiteralPath (Join-Path $part.DirectoryName ($part.BaseName+'.step')))){throw 'Saved part STEP is missing.'}}}
 }
-$module='msplatform.exporters.mr_resolved_cad'
+$module='msplatform.compute.mr_cad_delivery'
 $preflight=@('-I','-B','-m',$module,'--geometry',$geometry,'--authority',$authority,'--materialization',$materialization,
  '--output',(Join-Path $package.artifact_run_dir 'cad'),'--exchange-format',$ExchangeFormat,'--check-only')
 if($Smoke){$preflight+='--smoke'}
@@ -149,11 +149,22 @@ if(-not$Approved){throw 'Actual CAD export or publication requires -Approved.'}
 $hostLease=$null
 try{
  $exporterSelectedSource=& {
-  $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.exporters import mr_resolved_cad;print(json.dumps(str(Path(mr_resolved_cad.__file__).resolve(strict=True))))'
+  $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.compute import mr_cad_delivery;print(json.dumps(str(Path(mr_cad_delivery.__file__).resolve(strict=True))))'
   if($LASTEXITCODE-ne0){throw 'Selected canonical CAD exporter is unavailable.'}
   $selected|ConvertFrom-Json
  }
  $source=Copy-VerifiedRunInput -Source $exporterSelectedSource -Destination (Join-Path $package.input_dir 'cad_exporter.py')
+ # CAD_DELIVERY_SOURCE_AUDIT_BEGIN
+ $cadDeliverySelectedSource=& {
+  $selected=& $python -I -B -c 'import json;from pathlib import Path;from msplatform.results import mr_cad_delivery;print(json.dumps(str(Path(mr_cad_delivery.__file__).resolve(strict=True))))'
+  if($LASTEXITCODE-ne0){throw 'Selected MR CAD delivery product source is unavailable.'}
+  $selected|ConvertFrom-Json
+ }
+ $cadDeliverySnapshotIdentity=$null
+ $cadDeliverySnapshot=Copy-VerifiedRunInput -Source $cadDeliverySelectedSource -Destination (Join-Path $package.input_dir 'cad_delivery.py') -VerifiedIdentity ([ref]$cadDeliverySnapshotIdentity)
+ $cadDeliverySourceIdentity=@{module='msplatform.results.mr_cad_delivery';path=[string]$cadDeliverySelectedSource;exists=$true;
+  bytes=$cadDeliverySnapshotIdentity.bytes;sha256=$cadDeliverySnapshotIdentity.sha256}
+ # CAD_DELIVERY_SOURCE_AUDIT_END
  $null=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'workflows/resources/resolved_cad_export_action.ps1') -Destination (Join-Path $package.input_dir 'launcher.ps1')
  # CAD_PARTS_SOURCE_AUDIT_BEGIN
  # Resolve the actual selected provider in the same Python/root context as CAD.
@@ -176,6 +187,8 @@ try{
   $snapshot=Copy-VerifiedRunInput -Source $entry.Value -Destination (Join-Path $package.input_dir ('cad_source_'+$entry.Name+'.py')) -VerifiedIdentity ([ref]$identity)
   $cadAdapterSources+=@{name=$entry.Name;path=[string]$entry.Value;snapshot=[string]$snapshot;bytes=$identity.bytes;sha256=$identity.sha256}
  }
+ $cadExecutionSources=@($cadAdapterSources)+@(@{name='mr_cad_delivery';path=[string]$cadDeliverySelectedSource;
+  snapshot=[string]$cadDeliverySnapshot;bytes=$cadDeliverySnapshotIdentity.bytes;sha256=$cadDeliverySnapshotIdentity.sha256})
  $geometry=Copy-VerifiedRunInput -Source $geometry -Destination (Join-Path $package.input_dir 'resolved_geometry.json')
  $authority=Copy-VerifiedRunInput -Source $authority -Destination (Join-Path $package.input_dir 'frozen_input.json')
  $materialization=Copy-VerifiedRunInput -Source $materialization -Destination (Join-Path $package.input_dir 'assembly_materialization.json')
@@ -222,7 +235,7 @@ try{
   }
  }
  $config=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
- $config.inputs=@{geometry=$geometry;authority=$authority;materialization=$materialization;exporter=$source;
+ $config.inputs=@{geometry=$geometry;authority=$authority;materialization=$materialization;exporter=$source;delivery=$cadDeliverySnapshot;
   field_manifest=$fieldManifest;assembly_manifest=$assemblyManifest;launcher=(Join-Path $package.input_dir 'launcher.ps1');
   reused_cad_manifest=$reusedManifest;cad_parts=$cadPartsSnapshot}
  if($publish){
@@ -257,6 +270,7 @@ try{
   step_exchange_tolerance_mm=$(if($electrical){0.005}else{$null});step_exchange_user_approved_date=$(if($electrical){'2026-10-13'}else{$null});step_volume_deviations_reported_separately=[bool]$electrical;
   original_stripe_run=$original;stripe_pose_run=$pose;exchange_format=$ExchangeFormat;curve_representation=$(if($publish-or$electrical){'published_original_native_bspline_and_features'}elseif($original){'original_native_bspline_and_features'}else{'frozen_resolved_polyline'})}
  $config.parameters.cad_parts_source=$cadPartsSourceIdentity
+ $config.parameters.cad_delivery_source=$cadDeliverySourceIdentity
  $config.parameters.solidworks_sources=$cadAdapterSources
  Write-RunJson -Path $package.run_config -Depth 100 -Value $config
  $cadStage=if($publish){'cad_delivery_publication'}else{'cad_export'}
@@ -280,8 +294,8 @@ if($ConnectedStepContacts){$arguments+='--connected-step-contacts'}
 if($FrozenMirrorPose){$arguments+='--frozen-mirror-pose'}
 if($electrical-and$overview){$arguments+=@('--english-overview',$overview,'--overview-manifest',$overviewManifest)}
  # CAD_PARTS_EXECUTION_AUDIT_BEGIN
- foreach($entry in $cadAdapterSources){
-  if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected SolidWorks source changed before execution: '+$entry.name)}
+ foreach($entry in $cadExecutionSources){
+  if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected CAD implementation source changed before execution: '+$entry.name)}
  }
  if(-not(Test-RunFilesIdentical -Left $cadPartsSelectedSource -Right $cadPartsSnapshot)){
   throw 'Selected CAD parts source changed before execution.'
@@ -298,8 +312,8 @@ if($electrical-and$overview){$arguments+=@('--english-overview',$overview,'--ove
   throw
  }finally{
   try{
-   foreach($entry in $cadAdapterSources){
-    if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected SolidWorks source changed during execution: '+$entry.name)}
+   foreach($entry in $cadExecutionSources){
+    if(-not(Test-RunFilesIdentical -Left $entry.path -Right $entry.snapshot)){throw ('Selected CAD implementation source changed during execution: '+$entry.name)}
    }
    if(-not(Test-RunFilesIdentical -Left $cadPartsSelectedSource -Right $cadPartsSnapshot)){
     throw 'Selected CAD parts source changed during execution.'
