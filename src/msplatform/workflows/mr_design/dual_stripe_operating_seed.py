@@ -71,7 +71,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     derive_mirror_l0_slope_tolerance_per_v,
     reduced_period,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     build_native_stripe_shape_selection,
 )
 from msplatform.components.multi_reflection_tof.resolved_geometry import (

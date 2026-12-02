@@ -3807,3 +3807,7 @@ FILTER=extensions=.py,.m,.ps1,.lua,.gem,.fly2,.json,.toml,.yml,.yaml,.c,.h,.cc,.
 ### D Store 显式恢复验已发布阶段
 
 公共恢复在读取 ready 阶段的归属和证据时持有 Store 的校验占用。直接指定阶段或只给父 Run ID 都核对密封载荷。篡改拒绝并保留原状态，无重复发布。独立检出原三项 Run 恢复通过（首次四项调用 1.605 s，新增夹具因父载荷为空报错，原日志保留）；补齐父载荷后原新增方法通过（0.361 s，阶段与父 Run 两种选择）。证据见 `stage-ready-recovery/`。未运行商业软件或 Repository 门禁。
+
+### D MR Stripe 形状数值归部件
+
+`components.multi_reflection_tof.stripe_shape_selection` 唯一持有 B 样条根求解和来源回执。既有 Exact-K、Stripe 及联合试验调用，四份 PowerShell 源冻结列表均直达该科学实现。原 419 行字节不变，同输入的回执 SHA-256 为 `456EB6F5B8FAE5FDEF1BDA3E22C1553859B10F4A8ABF96DDCF5DC516A9385AF0`。原六项通过（10.023 s），含禁止装载原技术树的冷进程和旧模块缺席。证据见 `stage-mr-stripe-shape/targeted.log` 及 `mr-stripe-shape-science/`。实际数值 worker 的旧调用正在后续职责迁移。未运行商业软件、完整门禁或双发行验收。

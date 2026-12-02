@@ -62,7 +62,7 @@ from msplatform.components.multi_reflection_tof.mirror_l1 import (
     refine_l0_gamma_intersection,
     screen_l1_fixed_geometry,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     build_native_stripe_shape_selection,
     load_native_stripe_shape_selection,
 )

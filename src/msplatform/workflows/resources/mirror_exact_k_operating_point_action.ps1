@@ -100,7 +100,7 @@ try {
     'src\msplatform\components\multi_reflection_tof\joint_mirror_stripe_l0.py',
     'src\msplatform\components\multi_reflection_tof\mirror_candidate_receipt.py',
     'src\msplatform\workflows\mr_design\mirror_exact_k_operating_point.py',
-    'src\msplatform\backends\simion\native_stripe_shape_adapter.py',
+    'src\msplatform\components\multi_reflection_tof\stripe_shape_selection.py',
     'src\msplatform\components\multi_reflection_tof\mirror_geometry_parameters.py',
     'src\msplatform\components\multi_reflection_tof\mirror_l0.py',
     'src\msplatform\components\multi_reflection_tof\mirror_l1.py',

@@ -66,7 +66,7 @@ from msplatform.workflows.mr_design.dual_stripe_operating_seed import (
 from msplatform.workflows.mr_design.mirror_exact_k_operating_point import (
     ManagedExactKOperatingPoint,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     build_native_stripe_shape_selection,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import (

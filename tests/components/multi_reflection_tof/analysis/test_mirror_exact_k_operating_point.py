@@ -24,7 +24,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     MirrorL0Design,
     reduced_period,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     NATIVE_SHAPE_BRANCH_STATUS,
     NATIVE_SHAPE_REFERENCE_AUTHORITY,
     build_native_stripe_shape_selection,
@@ -128,6 +128,29 @@ class MirrorExactKOperatingPointTest(unittest.TestCase):
         second = _td_over_t0(4200.0, 586.9, 1.489, 340.0, 5.0)
         self.assertTrue(math.isfinite(first))
         self.assertEqual(first, second)
+
+    def test_shape_science_import_denies_backend_and_workflow_dependencies(self) -> None:
+        import subprocess
+        import sys
+        import tempfile
+        code = """
+import importlib.abc, sys
+class ScienceOnly(importlib.abc.MetaPathFinder):
+    def find_spec(self,fullname,path=None,target=None):
+        if fullname.startswith(('msplatform.backends','msplatform.adapters','msplatform.workflows','msplatform.applications','msplatform.storage')):
+            raise AssertionError('shape science imported execution technology: '+fullname)
+sys.meta_path.insert(0,ScienceOnly())
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import build_native_stripe_shape_selection
+assert build_native_stripe_shape_selection.__module__=='msplatform.components.multi_reflection_tof.stripe_shape_selection'
+print('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS')
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run([sys.executable, '-B', '-c', code], cwd=directory, capture_output=True,
+                                    text=True, encoding='utf8', timeout=15, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('MR_STRIPE_SCIENCE_COLD_IMPORT=PASS', result.stdout)
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('msplatform.backends.simion.native_stripe_shape_adapter'))
 
     def test_native_shape_authority_comes_from_manufactured_geometry(self) -> None:
         root = self.shape.shape_root

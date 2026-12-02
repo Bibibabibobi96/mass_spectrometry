@@ -55,7 +55,7 @@ from msplatform.backends.simion.prototype_materialization import (
 from msplatform.backends.simion.mr_bunch_source import (
     resolve_bunch_source_interval,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
 )
 from msplatform.backends.simion.native_system_geometry import (

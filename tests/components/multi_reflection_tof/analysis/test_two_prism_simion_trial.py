@@ -64,7 +64,7 @@ from msplatform.workflows.oa_mr.prism_trial import (
     _termination_diagnostic,
     analyze_trial,
 )
-from msplatform.backends.simion.native_stripe_shape_adapter import (
+from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (
