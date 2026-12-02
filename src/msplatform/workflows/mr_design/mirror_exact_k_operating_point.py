@@ -57,7 +57,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_report,
     three_point_normalized_period_slopes_per_v,
 )
-from msplatform.workflows.mr_design.mirror_l1 import (
+from msplatform.components.multi_reflection_tof.mirror_l1 import (
     map_at_energy,
     refine_l0_gamma_intersection,
     screen_l1_fixed_geometry,

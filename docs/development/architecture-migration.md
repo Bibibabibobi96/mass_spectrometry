@@ -117,6 +117,8 @@ OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、
 
 原生 schema2 现可冻结为 `NativeTraceRequest` 直接经 `calculate` 进入同一 native 执行 owner。外部 TOML 适配仍只读取一次并保留原始 bytes。直接输入没有 author 文件，SHA 为 null；完整资源快照、来源校验和原失败发布保持。定向 4 项通过（3.044 s），覆盖删除外部作者/JSON后相同原生合同、惰性子步失败收尾和来源篡改；另验证 discovery/intervention/mass-scan 三项 planner（4.272 s）。正式 native 待验，`workflows/native_tracing.py` 中现有总编排与内层 schema2 字段仍待继续拆。
 
+MR 理想 L1 模型归 `components/multi_reflection_tof/mirror_l1.py`，算法 23536B 原样移动（SHA `4f7ac0e5f4a5cb30a41f241779ae814ba97a06fd7ea248b71b6b326d9fc794c3`）。旧工作流模块删除，exact-K、硬件候选、五个冻结源消费者改接同一科学模块。16 个数值、来源和 exact-K 合同（16.299 s），4 个 runner 接线（0.003 s）通过。此切面未改 pending、锚点、Jacobian 或预算；工作点迭代策略仍有待解耦。
+
 ### D4 历史谱重分析的当前产品
 
 `analysis.mass_spectrum` 写三种独立表，各一份 Parquet：粒子数据、物种统计和峰形比较。JSON schema 3 只保存摘要与表的路径、行数、字节和 SHA。现行 reader 支持列投影并验证表身份。整数 ID 保持 int64，科学值为 binary64，未知观测保持 null。冻结输入 CSV 与原 witness 留在历史证据，绘图和标定算法保持原义。

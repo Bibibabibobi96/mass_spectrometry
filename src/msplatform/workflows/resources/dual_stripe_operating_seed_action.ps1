@@ -123,7 +123,7 @@ try {
     'src\msplatform\backends\simion\native_stripe_shape_adapter.py',
     'src\msplatform\components\multi_reflection_tof\mirror_geometry_parameters.py',
     'src\msplatform\components\multi_reflection_tof\mirror_l0.py',
-    'src\msplatform\workflows\mr_design\mirror_l1.py',
+    'src\msplatform\components\multi_reflection_tof\mirror_l1.py',
     'src\msplatform\components\multi_reflection_tof\resolved_geometry.py',
     'src\msplatform\components\multi_reflection_tof\accelerator_requirements.py',
     'src\msplatform\components\orthogonal_accelerator\two_zone_geometry.py',

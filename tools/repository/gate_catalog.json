@@ -3823,6 +3823,7 @@
               }
             ],
             "modules": [
+              "tests/contracts/test_native_compute_request.py",
               "tests/execution/test_dependencies.py",
               "tests/execution/test_native_path_consumers.py",
               "tests/workflows/single_reflection/test_single_reflection_downstream_fields.py",
@@ -4671,6 +4672,20 @@
             ],
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_resolved_cad_export.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:components/multi_reflection_tof|workflows/mr_design)/mirror_l1\\.py$",
+                "reason": "mr_l1_scientific_owner_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_simion_candidate_reference.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py"
             ],
             "dependency_profile": "locked"
           },

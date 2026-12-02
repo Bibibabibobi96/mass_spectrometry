@@ -51,7 +51,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_report,
 )
 from msplatform.workflows.mr_design import parallel_global_l0_family_search
-from msplatform.workflows.mr_design.mirror_l1 import (
+from msplatform.components.multi_reflection_tof.mirror_l1 import (
     continue_fixed_e_l0_family_to_gamma,
     map_at_energy,
     screen_l1_fixed_geometry,
@@ -846,6 +846,22 @@ class SimionCandidateReferenceTest(unittest.TestCase):
             "l0_voltage_family_search_residual_above_tolerance",
         })
         self.assertLess(result["three_point"]["turning_points_mm"][1], 291.0)
+
+    def test_l1_scientific_model_has_one_component_owner_and_keeps_probe_guards(self):
+        import importlib.util
+        from msplatform.components.multi_reflection_tof import mirror_l1
+        from msplatform.workflows.mr_design import mirror_exact_k_operating_point as exact_k
+        from msplatform.workflows.mr_design import mirror_l0_l1_hardware_candidate as hardware
+        self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.mirror_l1"))
+        self.assertIs(exact_k.map_at_energy, mirror_l1.map_at_energy)
+        self.assertIs(exact_k.refine_l0_gamma_intersection, mirror_l1.refine_l0_gamma_intersection)
+        self.assertIs(hardware.continue_fixed_e_l0_family_to_gamma, mirror_l1.continue_fixed_e_l0_family_to_gamma)
+        design = MirrorL0Design(62.5, (0., 167., 229., 261., 291.),
+            (0., -822.195161609036, 5462.4465311482, 1264.21580522642, 6994.22600471638))
+        for position_probe, angle_probe in ((0., 1e-5), (1e-3, 0.), (float("nan"), 1e-5)):
+            with self.subTest(position_probe=position_probe, angle_probe=angle_probe), \
+                    self.assertRaisesRegex(CandidateContractError, "finite and positive"):
+                mirror_l1.phase_averaged_transverse_time_aberration(4000., design, position_probe, angle_probe)
 
     def test_l1_uses_same_direction_sections_and_does_not_fake_gamma_90(self) -> None:
         design = MirrorL0Design(

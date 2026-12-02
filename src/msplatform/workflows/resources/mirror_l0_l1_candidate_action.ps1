@@ -71,7 +71,7 @@ try {
     'src\msplatform\workflows\mr_design\mirror_l0_hardware_candidate.py',
     'src\msplatform\workflows\mr_design\mirror_l0_l1_hardware_candidate.py',
     'src\msplatform\workflows\mr_design\mirror_l0_l1_run_summary.py',
-    'src\msplatform\workflows\mr_design\mirror_l1.py',
+    'src\msplatform\components\multi_reflection_tof\mirror_l1.py',
     'src\msplatform\workflows\resources\mirror_l0_l1_candidate_action.ps1',
     'src\msplatform\components\multi_reflection_tof\candidate_contract.py'
   )
