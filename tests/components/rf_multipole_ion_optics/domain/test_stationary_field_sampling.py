@@ -259,7 +259,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         self.assertTrue(Path(workflow.__file__).resolve().is_relative_to(repo/"src"))
         self.assertEqual(native_resource_path("export_stationary_field_samples.lua").name,
                          "export_stationary_field_samples.lua")
-        self.assertTrue((repo/"src/msplatform/backends/comsol/matlab/export_comsol_stationary_field_samples.m").is_file())
+        self.assertTrue((repo/"src/msplatform/adapters/comsol/matlab/export_comsol_stationary_field_samples.m").is_file())
         self.assertFalse((root/"analysis/stationary_field_sampling.py").exists())
         self.assertFalse((root/"comsol/export_comsol_stationary_field_samples.m").exists())
         self.assertFalse((root/"simion/export_stationary_field_samples.lua").exists())
@@ -274,7 +274,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         digest=lambda path:hashlib.sha256(path.read_bytes()).hexdigest().upper()
         implementation=[repo/"src/msplatform/workflows/rf_stationary.py",
             repo/"src/msplatform/components/rf_multipole/stationary_field_sampling.py",
-            repo/"src/msplatform/backends/comsol/matlab/export_comsol_stationary_field_samples.m",
+            repo/"src/msplatform/adapters/comsol/matlab/export_comsol_stationary_field_samples.m",
             repo/"src/msplatform/backends/simion/resources/export_stationary_field_samples.lua"]
         authorities={"runtime_profiles_sha256":project/"config/runtime_profiles.json",
             "engineering_budget_sha256":budget,"particle_source_profiles_sha256":project/"config/particle_source_profiles.json",

@@ -105,7 +105,7 @@
       "repository_gate_group": "fast",
       "matches": [
         {
-          "exact": "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1",
+          "exact": "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1",
           "reason": "livelink_launcher_changed"
         },
         {
@@ -166,7 +166,7 @@
           "reason": "workspace_paths_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/common_artifact_paths.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/common_artifact_paths.m",
           "reason": "artifact_path_context_changed"
         },
         {
@@ -514,7 +514,7 @@
       "repository_gate_group": "fast",
       "matches": [
         {
-          "exact": "src/msplatform/backends/comsol/launcher/livelink_failure_classification.ps1",
+          "exact": "src/msplatform/adapters/comsol/launcher/livelink_failure_classification.ps1",
           "reason": "livelink_failure_classifier_changed"
         },
         {
@@ -534,7 +534,7 @@
       "repository_gate_group": "fast",
       "matches": [
         {
-          "exact": "src/msplatform/backends/comsol/launcher/livelink_environment.ps1",
+          "exact": "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1",
           "reason": "livelink_environment_helper_changed"
         },
         {
@@ -602,7 +602,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -688,19 +688,19 @@
           "reason": "reference_recipe_changed"
         },
         {
-          "regex": "^src/msplatform/backends/comsol/matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text|build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m$",
+          "regex": "^src/msplatform/adapters/comsol/matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text|build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m$",
           "reason": "installed_build_only_model_resource_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/solve_assembly_stationary.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/solve_assembly_stationary.m",
           "reason": "stationary_workpoint_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/assembly_mesh_identity.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/assembly_mesh_identity.m",
           "reason": "stationary_workpoint_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/sample_scalar_grid_blocks.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m",
           "reason": "assembly_scalar_sampler_changed"
         },
         {
@@ -972,15 +972,15 @@
           "reason": "dual_cone_independent_stage_projection_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
@@ -1020,7 +1020,7 @@
           "reason": "physical_resource_generator_changed"
         },
         {
-          "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
+          "regex": "^src/msplatform/adapters/comsol/matlab/.*\\.m$",
           "reason": "matlab_physical_constant_consumer_changed"
         },
         {
@@ -1736,11 +1736,11 @@
                 "reason": "assembly_scalar_export_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/sample_scalar_grid_blocks.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m",
                 "reason": "assembly_scalar_sampler_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/export_assembly_world_scalar_field.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m",
                 "reason": "assembly_scalar_exporter_changed"
               }
             ],
@@ -1759,7 +1759,7 @@
           {
             "matches": [
               {
-                "regex": "^src/msplatform/backends/comsol/(?:assembly_field_solution\\.py|resources\\.py|matlab/(?:solve_assembly_stationary|assembly_mesh_identity)\\.m)$",
+                "regex": "^(?:src/msplatform/backends/comsol/(?:assembly_field_solution\\.py)|src/msplatform/adapters/comsol/(?:resources\\.py|matlab/(?:solve_assembly_stationary|assembly_mesh_identity)\\.m))$",
                 "reason": "stationary_workpoint_consumer_changed"
               }
             ],
@@ -1895,7 +1895,7 @@
                 "reason": "shared_comsol_geometry_consumer_changed"
               },
               {
-                "regex": "^src/msplatform/backends/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py|matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m)$",
+                "regex": "^(?:src/msplatform/backends/comsol/(?:assembly_geometry\\.py|geometry_execution\\.py|ip_prism\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:assembly_geometry_stage|build_assembly_reference_geometry|validate_assembly_reference_selections|classify_assembly_reference_faces)\\.m))$",
                 "reason": "comsol_geometry_stage_changed"
               },
               {
@@ -2178,15 +2178,15 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               }
             ],
@@ -2202,7 +2202,7 @@
                 "reason": "installed_build_only_model_owner_changed"
               },
               {
-                "regex": "^src/msplatform/backends/comsol/matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text|build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m$",
+                "regex": "^src/msplatform/adapters/comsol/matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text|build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m$",
                 "reason": "installed_build_only_model_resource_changed"
               }
             ],
@@ -2220,7 +2220,7 @@
                 "reason": "installed_native_execution_freezing_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/resources.py",
+                "exact": "src/msplatform/adapters/comsol/resources.py",
                 "reason": "installed_comsol_resource_registration_changed"
               }
             ],
@@ -2562,7 +2562,7 @@
                 "reason": "physical_resource_generator_changed"
               },
               {
-                "regex": "^src/msplatform/backends/comsol/matlab/.*\\.m$",
+                "regex": "^src/msplatform/adapters/comsol/matlab/.*\\.m$",
                 "reason": "matlab_physical_constant_consumer_changed"
               },
               {
@@ -3166,7 +3166,7 @@
           "reason": "simion_backend_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_dependency_changed"
         },
         {
@@ -3584,15 +3584,15 @@
           "reason": "assembly_frozen_executor_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "retired_comsol_mesh_source_changed"
         },
         {
@@ -3901,11 +3901,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               }
             ],
@@ -5107,7 +5107,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -5139,7 +5139,7 @@
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "shared_comsol_size_actual_consumer_changed"
         },
         {
@@ -5179,11 +5179,11 @@
           "reason": "installed_axis_field_transport_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
@@ -5371,11 +5371,11 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               }
             ],
@@ -5586,7 +5586,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -5634,15 +5634,15 @@
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
           "reason": "shared_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "shared_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
           "reason": "shared_comsol_mesh_consumer_changed"
         },
         {
@@ -5706,15 +5706,15 @@
           "reason": "installed_rf_convergence_comparison_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         },
         {
-          "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+          "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
           "reason": "installed_comsol_mesh_consumer_changed"
         }
       ],
@@ -5850,15 +5850,15 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
                 "reason": "shared_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
                 "reason": "shared_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
                 "reason": "shared_comsol_mesh_consumer_changed"
               },
               {
@@ -6004,15 +6004,15 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               },
               {
-                "exact": "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+                "exact": "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
                 "reason": "installed_comsol_mesh_consumer_changed"
               }
             ],
@@ -6135,7 +6135,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -6292,7 +6292,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -6711,7 +6711,7 @@
           "reason": "wehnelt_contract_changed"
         },
         {
-          "regex": "^src/msplatform/backends/comsol/(?:wehnelt_model\\.py|model_execution\\.py|native_execution\\.py|matlab/(?:build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m)$",
+          "regex": "^(?:src/msplatform/backends/comsol/(?:wehnelt_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:build_wehnelt_model|phase1_geometry_coil_transverse|phase2_electrostatics_coil_transverse|phase4_thermal_emission_coil_transverse|load_wehnelt_contract|apply_wehnelt_contract_parameters|wehnelt_contract_parameter_bindings|verify_wehnelt_contract_parameters|verify_wehnelt_model)\\.m))$",
           "reason": "wehnelt_model_implementation_changed"
         },
         {
@@ -6719,7 +6719,7 @@
           "reason": "machine_contracts_direct_dependency_changed"
         },
         {
-          "regex": "(?:^src/msplatform/backends/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/backends/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
+          "regex": "(?:^src/msplatform/adapters/comsol/matlab/(?!(?:(?:configure_comsol_mesh|add_comsol_size_feature|read_comsol_mesh_size_controls)\\.m|tests/ComsolMeshSizeTest\\.m|tests/test_support/MeshSizeRecorder\\.m)$|README\\.md$|test_livelink_(?:(?:environment|failure_classification)\\.ps1|resource_stages\\.py)$)|^src/msplatform/adapters/comsol/(?:launcher/|matlab/(?:comsolstartup|build_multipole_enclosure|classify_finite_particle_terminal|compare_rf_gui_observations|configure_comsol_segment_hybrid_mesh|configure_comsol_stationary_solver|create_comsol_grounded_connector|create_multipole_round_rods|create_multipole_segmented_round_rods|export_finite_3d_particle_outputs|extract_rf_particle_records|plan_rf_exact_birth_releases|reextract_finite_3d_transport|solve_finite_3d_transport|validate_finite_extraction_context|validate_finite_source_start|visit_rf_particle_windows|prepare_interface_readiness_run|solve_deterministic_rf_quadrupole_particles|load_oatof_contract|oatof_paths|configure_oatof_segmented_output|oatof_extract_detector_arrivals|oatof_detector_arrival_reducer|run_fixed_particle_retrace|workspace_paths|resolve_path_identity)\\.m$|matlab/(?:interface_readiness/run_release_construction_gate|mass_filter_reference/run_scan)\\.m$))",
           "reason": "comsol_backend_direct_dependency_changed"
         },
         {
@@ -6760,7 +6760,7 @@
           "reason": "ei_source_contract_changed"
         },
         {
-          "regex": "^src/msplatform/backends/comsol/(?:ei_model\\.py|model_execution\\.py|native_execution\\.py|matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text)\\.m)$",
+          "regex": "^(?:src/msplatform/backends/comsol/(?:ei_model\\.py|model_execution\\.py|native_execution\\.py)|src/msplatform/adapters/comsol/(?:matlab/(?:ms_stage1_ei_source|load_ei_source_contract|verify_ei_source_model|verify_ei_source_parameter_bindings|ei_source_unit_text)\\.m))$",
           "reason": "ei_source_model_implementation_changed"
         },
         {

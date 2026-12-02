@@ -340,11 +340,11 @@ class ChangedGateContractTests(unittest.TestCase):
             'tests.contracts.test_platform_capabilities',
         }
         cases = (
-            ("src/msplatform/backends/comsol/matlab/ms_stage1_ei_source.m",
+            ("src/msplatform/adapters/comsol/matlab/ms_stage1_ei_source.m",
              {"apertured_tube_electron_impact_ion_source_static"}, behavior),
             ("src/msplatform/components/apertured_tube_electron_impact_ion_source/resolve_contract.py",
              {"apertured_tube_electron_impact_ion_source_static"}, set()),
-            ("src/msplatform/backends/comsol/matlab/build_wehnelt_model.m",
+            ("src/msplatform/adapters/comsol/matlab/build_wehnelt_model.m",
              {"transverse_helical_filament_wehnelt_electron_gun_static"}, behavior),
             ("src/msplatform/components/transverse_helical_filament_wehnelt_electron_gun/resolve_contract.py",
              {"transverse_helical_filament_wehnelt_electron_gun_static"}, set()),
@@ -371,7 +371,7 @@ class ChangedGateContractTests(unittest.TestCase):
                            for value in row['command']['arguments'][2:]]
                 self.assertTrue(expected_modules <= set(modules), (path, modules))
                 self.assertEqual(len(modules), len(set(modules)), path)
-        plan, _ = self.plan('-ChangedPath', 'src/msplatform/backends/comsol/resources.py')
+        plan, _ = self.plan('-ChangedPath', 'src/msplatform/adapters/comsol/resources.py')
         modules = [value.removesuffix('.py').replace('/', '.') for row in plan['stages'] if row['selected']
                    if row.get('command', {}).get('arguments', [])[:2] == ['-m', 'tools.repository.gate_unittest']
                    for value in row['command']['arguments'][2:]]
@@ -1207,7 +1207,7 @@ exit 0
         for path, expected in (
             ("src/msplatform/execution/host_resource_scheduler.py", {"host_resource_scheduler_tests", "host_resource_adapter_tests"}),
             ("src/msplatform/execution/resources/host_resource_policy.json", {"host_resource_scheduler_tests", "host_resource_adapter_tests"}),
-            ("src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1", {"livelink_resource_stages_tests"}),
+            ("src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1", {"livelink_resource_stages_tests"}),
         ):
             with self.subTest(path=path):
                 self.assertTrue(expected <= self.routed_stages(path).keys())
@@ -1550,7 +1550,7 @@ $result|ConvertTo-Json -Compress
                         self.assertIn("instrument_assembly", self.routed_stages(package["source_repo_path"] + "/" + suffix))
 
     def test_installed_mesh_resources_real_plan_selects_exact_owner_modules(self) -> None:
-        base = 'src/msplatform/backends/comsol/matlab/'
+        base = 'src/msplatform/adapters/comsol/matlab/'
         for name in ('configure_comsol_mesh.m','add_comsol_size_feature.m','read_comsol_mesh_size_controls.m'):
             with self.subTest(name=name):
                 request, _ = self.plan('-ChangedPath', base + name)
@@ -1591,15 +1591,15 @@ $result|ConvertTo-Json -Compress
     def test_runtime_dependency_paths_select_the_real_integration_plan(self) -> None:
         # These newly consumed geometry/export paths previously escaped L1 routing.
         paths = [
-            "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
+            "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
             "src/msplatform/analysis/vector_field_samples.py",
             "src/msplatform/analysis/field_comparison.py",
-            "src/msplatform/backends/comsol/matlab/build_and_export_paired_accelerator_field.m",
-            "src/msplatform/backends/comsol/matlab/oatof_build_accelerator_geometry.m",
-            "src/msplatform/backends/comsol/matlab/oatof_build_grid_geometry.m",
-            "src/msplatform/backends/comsol/matlab/oatof_read_cartesian_release.m",
-            "src/msplatform/backends/comsol/matlab/oatof_cpt_solver_policy.m",
-            "src/msplatform/backends/comsol/matlab/run_paired_accelerator_pulse.m",
+            "src/msplatform/adapters/comsol/matlab/build_and_export_paired_accelerator_field.m",
+            "src/msplatform/adapters/comsol/matlab/oatof_build_accelerator_geometry.m",
+            "src/msplatform/adapters/comsol/matlab/oatof_build_grid_geometry.m",
+            "src/msplatform/adapters/comsol/matlab/oatof_read_cartesian_release.m",
+            "src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m",
+            "src/msplatform/adapters/comsol/matlab/run_paired_accelerator_pulse.m",
             "src/msplatform/backends/simion/resources/export_paired_accelerator_field.lua",
             "src/msplatform/backends/simion/resources/paired_accelerator_pulse.lua",
         ]
@@ -2060,7 +2060,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
 
         for shared_path in (
             "src/msplatform/backends/simion/source.py",
-            "src/msplatform/backends/comsol/matlab/create_multipole_round_rods.m",
+            "src/msplatform/adapters/comsol/matlab/create_multipole_round_rods.m",
         ):
             routed = self.routed_stages(shared_path)
             self.assertIn("rf_multipole_domain_tests", routed)
@@ -2159,7 +2159,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "src/msplatform/components/rf_multipole/family_contract.py",
             "src/msplatform/workflows/rf_design_profiles.py",
             "src/msplatform/workflows/rf_campaign_analysis.py",
-            "src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m",
+            "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m",
             "src/msplatform/backends/simion/rf_finite_geometry.py",
             "src/msplatform/components/rf_multipole/family_contract.json",
             "src/msplatform/components/rf_multipole/config/sources/rf_multipole_family_mother_sample_v1.json",
@@ -2211,7 +2211,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             {"livelink_resource_stages_tests": "livelink_resource_tests_changed"},
         )
         for path in (
-            "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1",
+            "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1",
             "tests/comsol/test_unclassified_support.py",
         ):
             with self.subTest(path=path):
@@ -2247,7 +2247,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "pyproject.toml": {inventory},
             "src/msplatform/physics/data/reference.json": {inventory, *physics},
             "tools/repository/build_physics_resources.py": {inventory, *physics},
-            "src/msplatform/backends/comsol/matlab/repository_particle_physics.m": {inventory, *physics},
+            "src/msplatform/adapters/comsol/matlab/repository_particle_physics.m": {inventory, *physics},
             "tests/contracts/test_physics_resources.py": physics,
             "tests/contracts/test_particle_physics.py": physics,
         }
@@ -2288,7 +2288,7 @@ exit ([int]$env:CI_FIXTURE_EXIT)
             "rf_multipole_hexapole_static", "rf_multipole_octupole_static",
             "transverse_helical_filament_wehnelt_electron_gun_static",
         }
-        for path in ("src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1", "src/msplatform/backends/comsol/launcher/livelink_environment.ps1"):
+        for path in ("src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1", "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1"):
             self.assertTrue(consumers <= self.routed_stages(path).keys(), path)
         pwsh = shutil.which("pwsh")
         if pwsh is None:

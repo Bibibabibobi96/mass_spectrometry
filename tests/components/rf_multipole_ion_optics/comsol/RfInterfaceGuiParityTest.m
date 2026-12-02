@@ -11,7 +11,7 @@ classdef RfInterfaceGuiParityTest < matlab.unittest.TestCase
  methods (TestClassSetup)
   function actualGuiFunctions(testCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
    text=fileread(fullfile(matlabRoot,'interface_readiness','verify_nocollision_comsol.m'));
@@ -27,7 +27,7 @@ classdef RfInterfaceGuiParityTest < matlab.unittest.TestCase
  methods (Test)
   function frozenHeaderSelectsItsOwnExtractionAndClassifier(testCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
    frozenProject=fullfile(folder.Folder,'project');mkdir(fullfile(frozenProject,'comsol'));
    taskDirectory=fullfile(frozenProject,'workflows','interface_readiness','comsol');mkdir(taskDirectory);

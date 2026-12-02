@@ -30,23 +30,23 @@ MODE = PROJECT_ROOT / "config" / "modes" / "quadrupole_transport_interface_readi
 PROFILES = PROJECT_ROOT / "config" / "execution_profiles.json"
 RUNNER = REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
 TASK = (
-    REPO_ROOT / "src/msplatform/backends/comsol/matlab/interface_readiness/run_nocollision_candidate.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m"
 )
 GUI_VERIFY_TASK = (
-    REPO_ROOT / "src/msplatform/backends/comsol/matlab/interface_readiness/verify_nocollision_comsol.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m"
 )
 RELEASE_GATE_TASK = (
-    REPO_ROOT / "src/msplatform/backends/comsol/matlab/interface_readiness/run_release_construction_gate.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m"
 )
 DEDICATED_ENTRY = (
-    REPO_ROOT / "src/msplatform/backends/comsol/matlab/prepare_interface_readiness_run.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m"
 )
 SHARED_SOLVER = (
-    REPO_ROOT / "src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
+    REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
 )
 NUMERICS_SUPPORT = REPO_ROOT / "src/msplatform/workflows/resources/comsol_solver_numerics.ps1"
 RUN_ARTIFACT_SUPPORT = REPO_ROOT / "src" / "msplatform" / "execution" / "resources" / "run_artifact_support.ps1"
-SHARED_LIVELINK_LAUNCHER = REPO_ROOT / "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"
+SHARED_LIVELINK_LAUNCHER = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
 RUN_PYTHON = Path(sys.executable).resolve()
 OFFICIAL_ION11 = PROJECT_ROOT / "variants" / "quadrupole" / "config" / "particles" / "official_fixed_100.ion"
 
@@ -292,7 +292,7 @@ class ComsolWorkflowArchitectureContractTests(unittest.TestCase):
         self.assertIn("[switch]$ReleaseConstructionGate", runner)
         self.assertIn("if($ReleaseConstructionGate -and $expectedParticles-ne 100)", runner)
         self.assertIn("execution_stage='release_construction_gate'", runner)
-        self.assertIn("src/msplatform/backends/comsol/matlab/interface_readiness/run_release_construction_gate.m", runner.replace("\\", "/"))
+        self.assertIn("src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m", runner.replace("\\", "/"))
         self.assertIn("validate_release_construction_gate.py", runner)
         self.assertIn("threshold_result_eligible=$false", runner)
         self.assertIn("solve_deterministic_rf_quadrupole_particles(runConfig,control)", task)

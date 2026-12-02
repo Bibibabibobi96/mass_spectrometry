@@ -11,7 +11,7 @@ classdef RfParticleRecordReductionTest < matlab.unittest.TestCase
  methods (TestClassSetup)
   function projectHelper(testCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
   end
  end

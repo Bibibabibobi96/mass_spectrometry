@@ -24,7 +24,7 @@ MATLAB 源码中没有隐藏入口压力、出口压力、温度、分子直径�
 
 The production operation is installed as `msplatform.backends.comsol.solve_axisymmetric_gas_flow`.
 It accepts four explicit scientific paths and an `ExecutionContext` from `execution.load_environment`.
-The two MATLAB functions live only in `msplatform/backends/comsol/matlab`; neither reads a project root
+The two MATLAB functions live only in `msplatform/adapters/comsol/matlab`; neither reads a project root
 or `DUAL_CONE_*` environment variables. Physical equations, High Mach interface, paired continuation,
 terminal pressure/stabilization, lower-limit rejection and mass-balance checks retain their existing meaning.
 

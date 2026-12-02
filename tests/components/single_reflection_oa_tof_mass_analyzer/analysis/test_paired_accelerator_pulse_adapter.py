@@ -2,7 +2,7 @@
 import re
 import unittest
 
-from msplatform.backends.comsol.resources import native_resource_path
+from msplatform.adapters.comsol.resources import native_resource_path
 
 
 SOURCE = native_resource_path("run_paired_accelerator_pulse.m")

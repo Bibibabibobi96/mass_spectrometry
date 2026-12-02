@@ -33,7 +33,7 @@ $runDir=$package.run_dir;$inputDir=$package.input_dir;$resultDir=$package.result
 New-Item -ItemType Directory -Force -Path (Join-Path $runDir 'comsol'),(Join-Path $runDir 'runtime')|Out-Null
 $report=Join-Path $logDir 'comsol_mass_filter_scan.txt'
 $scanConfig=Join-Path $inputDir 'comsol_mass_scan_cases.json'
-$massScanTask=Join-Path $packageRoot 'backends/comsol/matlab/mass_filter_reference/run_scan.m'
+$massScanTask=Join-Path $packageRoot 'adapters/comsol/matlab/mass_filter_reference/run_scan.m'
 $nativeAttempted=$false
 $launcherCompletion=Join-Path $logDir 'comsol_launcher_completion.json'
 $pathContext=$package.path_context
@@ -100,17 +100,17 @@ try {
           'src/msplatform/workflows'
       )
   $frozenMatlabRelativePaths=@(
-      'src/msplatform/backends/comsol/matlab/create_multipole_round_rods.m',
-      'src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m',
-      'src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m',
-      'src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m',
-      'src/msplatform/backends/comsol/matlab/load_rf_quadrupole_contract.m',
-      'src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m',
-      'src/msplatform/backends/comsol/matlab/classify_finite_particle_terminal.m',
-      'src/msplatform/backends/comsol/matlab/visit_rf_particle_windows.m',
-      'src/msplatform/backends/comsol/matlab/extract_rf_particle_records.m',
-        'src/msplatform/backends/comsol/matlab/plan_rf_exact_birth_releases.m',
-      'src/msplatform/backends/comsol/matlab/mass_filter_reference/run_scan.m'
+      'src/msplatform/adapters/comsol/matlab/create_multipole_round_rods.m',
+      'src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m',
+      'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m',
+      'src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m',
+      'src/msplatform/adapters/comsol/matlab/load_rf_quadrupole_contract.m',
+      'src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m',
+      'src/msplatform/adapters/comsol/matlab/classify_finite_particle_terminal.m',
+      'src/msplatform/adapters/comsol/matlab/visit_rf_particle_windows.m',
+      'src/msplatform/adapters/comsol/matlab/extract_rf_particle_records.m',
+        'src/msplatform/adapters/comsol/matlab/plan_rf_exact_birth_releases.m',
+      'src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m'
   )
   $frozenAnalysisPackage = New-FrozenPythonPackage -Python $python `
       -SourceRoot $repoRoot -CodeRoot (Join-Path $inputDir 'analysis_runtime') `
@@ -131,8 +131,8 @@ try {
   $codeSources=[ordered]@{
     runner=$PSCommandPath
     matlab_task=$massScanTask
-    comsol_builder=(Join-Path $packageRoot 'backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m')
-    contract_loader=(Join-Path $packageRoot 'backends/comsol/matlab/load_rf_quadrupole_contract.m')
+    comsol_builder=(Join-Path $packageRoot 'adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m')
+    contract_loader=(Join-Path $packageRoot 'adapters/comsol/matlab/load_rf_quadrupole_contract.m')
     case_preparer=(Join-Path $packageRoot 'workflows/rf_mass_filter/prepare_comsol_scan.py')
     paired_mass_library=(Join-Path $packageRoot 'particle_release/paired_mass_scan.py')
   }
@@ -233,11 +233,11 @@ try {
   $environment=Save-RunEnvironment -Names @('RFQUAD_SCAN_CONFIG','COMSOL_BOOTSTRAP_REPORT')
   try {
     $env:RFQUAD_SCAN_CONFIG=$scanConfig;$env:COMSOL_BOOTSTRAP_REPORT=$report
-    $massScanTask=Join-Path $frozenAnalysisPackage.code_root 'src/msplatform/backends/comsol/matlab/mass_filter_reference/run_scan.m'
-    . (Join-Path (Split-Path -Parent ((Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+    $massScanTask=Join-Path $frozenAnalysisPackage.code_root 'src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m'
+    . (Join-Path (Split-Path -Parent ((Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
     $nativeAttempted=$true
-    & (Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters `
+    & (Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters `
       -TaskScript $massScanTask -ReportPath $report -RunId $RunId -RunDir $runDir -CompletionPath $launcherCompletion `
       -StartupAttempts 1 -StartupReportTimeoutSeconds 1200
     if($LASTEXITCODE-ne 0){throw 'COMSOL RF+DC mass-filter scan failed.'}

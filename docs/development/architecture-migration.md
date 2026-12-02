@@ -75,6 +75,12 @@ STEP 与 CAD 几何投影归 `adapters/cadquery/{step,geometry}.py`。`component
 
 SolidWorks 的 COM、原生保存、模型查看进程与 MATLAB/PowerShell 资源归 `adapters/solidworks`，旧 package、worker 与活动资源路径删除。MR 数学与几何语义归组件 `cad_parts`、`cad_pose`、`cad_semantics`，交付和发布留原公开动作。工具发现、包数据、冻结源码及原进程合同均切换。首次 94 项有一方法的五个子断言及另一 mock method 失败（162.394 s）；两处过期路径修正后的 7 个原相关测试通过（93.603 s）。真实源码保护验证 5 项文件、原字节复制校验和临时篡改拒绝；证据见外部 `solidworks-adapter-evidence.json`。零商业 GUI/COM 启动，普通安装及 MATLAB/COMSOL CAD 联跑待测。
 
+COMSOL LiveLink 资源和 launcher 已从旧 backend 路径迁至 `adapters/comsol`，包括 114 个 MATLAB 文件、5 个 PowerShell 文件及 resolver。实际启动器、执行冻结位置、打包和门禁一起切换。RF 封存读取先验证 inventory，再按其唯一声明的历史或当前路径定位，拒绝混装、篡改和缺件。原 artifact 布局与字节保留。
+
+定向 12 项（46.911 s）及 RF 读回 3 项（12.252 s，其中实际 reader 覆盖十种输入）通过。另 4 项 MATLAB 软件 PASS（2.952 s），验证迁移后的三类 RF 终态测试入口。外部 `comsol-resource-move-baseline.json` 记录原位置、SHA 和移动验证。历史读回/原生动作由惰性或 stub 验证，未运行 COMSOL 求解器。29 个其余 Python 模块及实际物理 owner 继续单独核对。
+
+四项实际 PlanOnly 选测通过。全域边界复核发现 RF stationary 的新 resolver 依赖未登记，补具名依赖后原扫描通过（9.946 s）。`verify_documentation.ps1 -StructureOnly` 首次检出一处旧联合理论文件链接，修正后 323 个当前链接文件、0 错误。
+
 编译器、prepared model、native plan、探测器、场工作台及 Store worker 定向八模块，合计 58 项通过（223.586 s）。carrier identity binder 接受 plan6 分体装配，绑定物理语义不变，原旧 plan5 拒绝。RF 分体 scalar-world 实际执行仍由公共预检拒绝。carrier/refinement 17 项（27.049 s）、身份边界 1 项（2.418 s）及追踪 5 项（8.657 s）通过。旧 plan5 比较使用两次捕获一致的只读 fixture，规范数据 SHA `9eb2ae1c3dc0d8f9a559f125b0a55aab3a662fe6fc037d30d63feaeb6a04ff77`，读取时不生产 plan5。
 
 已删除旧 composite 作者 JSON、provider、registration 和 installed compiler/prepared-model 的 plan5 生产分支。当前几何、装配、能力及追踪 fixture 切至独立组件，COMSOL 投影保留 77 个 member，新电极合同按 OA25、TOF18、RF8 各自归属。旧模型 hash `53243d68d7a5bb6f07564707903c063ca38b5e48d7bb5de57fc5a07403d947c1` 由只读 fixture 验证。原项目留有真实联合科学函数、配置和历史接口验证，另有旧 `geometry.compile_frontend_geometry` 供既有旧 workflow 测试，后者待单独处理。

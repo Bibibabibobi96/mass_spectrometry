@@ -266,7 +266,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         module = importlib.import_module(module_name)
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_purelib)
         assert all(callable(getattr(module, symbol)) for symbol in symbols)
-    from msplatform.backends.comsol.resources import native_resource_path as installed_comsol_resource
+    from msplatform.adapters.comsol.resources import native_resource_path as installed_comsol_resource
     from msplatform.backends.simion.resources import native_resource_path as installed_simion_resource
     focus_observer_resource = installed_simion_resource('oa_focus_observer.lua')
     assert focus_observer_resource.is_file() and focus_observer_resource.resolve().is_relative_to(installed_purelib)
@@ -1159,7 +1159,7 @@ with section_timing('tof_mass_study', sys.argv[2]):
     installed_root = pathlib.Path(sysconfig.get_path('purelib')).resolve()
     for module in (mass_study, mass_worker, mass_reader):
         assert pathlib.Path(module.__file__).resolve().is_relative_to(installed_root)
-    assert (installed_root/'msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1').is_file()
+    assert (installed_root/'msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1').is_file()
     study_root = root/('tof-mass-study-'+sys.argv[2]);study_root.mkdir()
     for retired in ('msplatform.workflows.single_reflection_mass_spectrum_study',
                     'msplatform.workflows.single_reflection_mass_spectrum_worker',
@@ -1681,13 +1681,17 @@ wehnelt_parser_args = ['wehnelt-build-only']
 for flag in ('compiled-inputs', 'execution-environment', 'environment-profile', 'workspace', 'artifact-root'):
     wehnelt_parser_args.extend(['--'+flag, 'explicit-fixture'])
 assert installed_cli._build_parser().parse_args(wehnelt_parser_args).command == 'wehnelt-build-only'
-from msplatform.backends.comsol.resources import native_resource_directory, native_resource_path, native_resource_text
+from msplatform.adapters.comsol.resources import native_resource_directory, native_resource_path, native_resource_text
 import msplatform.backends.comsol as comsol_backend
+import msplatform.adapters.comsol as comsol_adapter
 matlab_directory = native_resource_directory().resolve()
-assert matlab_directory == pathlib.Path(comsol_backend.__file__).resolve().parent / "matlab"
+assert matlab_directory == pathlib.Path(comsol_adapter.__file__).resolve().parent / "matlab"
 assert matlab_directory.is_relative_to(pathlib.Path(sysconfig.get_path("purelib")).resolve())
-from msplatform.backends.comsol.resources import LAUNCHER_RESOURCES, NATIVE_RESOURCES
-from msplatform.backends.comsol.resources import native_resource_path as comsol_resource_path
+assert importlib.util.find_spec('msplatform.backends.comsol.resources') is None
+assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "matlab").exists()
+assert not (pathlib.Path(comsol_backend.__file__).resolve().parent / "launcher").exists()
+from msplatform.adapters.comsol.resources import LAUNCHER_RESOURCES, NATIVE_RESOURCES
+from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource_path
 assert {'ms_stage1_ei_source.m', 'load_ei_source_contract.m', 'comsolstartup.m'} <= NATIVE_RESOURCES
 assert {'assembly_geometry_stage.m', 'build_assembly_reference_geometry.m',
         'validate_assembly_reference_selections.m', 'classify_assembly_reference_faces.m'} <= NATIVE_RESOURCES
@@ -1699,7 +1703,7 @@ assert LAUNCHER_RESOURCES == frozenset({'run_comsol_r2025b.ps1', 'resolve_comsol
 for name in NATIVE_RESOURCES | LAUNCHER_RESOURCES:
     resource = native_resource_path(name).resolve()
     directory = 'launcher' if name in LAUNCHER_RESOURCES else 'matlab'
-    assert resource == pathlib.Path(comsol_backend.__file__).resolve().parent / directory / name
+    assert resource == pathlib.Path(comsol_adapter.__file__).resolve().parent / directory / name
     assert resource.is_relative_to(pathlib.Path(sysconfig.get_path('purelib')).resolve())
     assert resource.read_bytes() == native_resource_text(name).encode('utf-8')
     assert resource.stat().st_size > 0
@@ -1723,9 +1727,9 @@ class Deny(importlib.abc.MetaPathFinder):
  def find_spec(self,fullname,path=None,target=None):
   if fullname.split('.')[0] in {'common','projects','integrations'}: raise AssertionError('author import: '+fullname)
 sys.meta_path.insert(0,Deny())
-import msplatform.backends.comsol.resources as resources
+import msplatform.adapters.comsol.resources as resources
 pure=pathlib.Path(sysconfig.get_path('purelib')).resolve()
-assert pathlib.Path(resources.__file__).resolve()==pure/'msplatform/backends/comsol/resources.py'
+assert pathlib.Path(resources.__file__).resolve()==pure/'msplatform/adapters/comsol/resources.py'
 resources.native_resource_path(sys.argv[2])
 """
 for cmesh_name,cmesh_size,cmesh_sha in cmesh_records:
@@ -1818,7 +1822,7 @@ assert asm_read_header(asm_v).max_voltage == 26.0
 asm_encoder_held = asm_encoder_path.with_suffix('.py.encoder-held')
 assert not asm_encoder_held.exists(); asm_encoder_path.rename(asm_encoder_held)
 try:
-    asm_encoder_child = cmesh_child[:cmesh_child.index('import msplatform.backends.comsol.resources')]
+    asm_encoder_child = cmesh_child[:cmesh_child.index('import msplatform.adapters.comsol.resources')]
     asm_encoder_child += "\nimport msplatform.backends.simion.scalar_pa_payload\n"
     asm_encoder_missing = subprocess.run([sys.executable,'-I','-B','-X','utf8','-c',asm_encoder_child,
         json.dumps([str(source) for source in blocked_source_roots])],

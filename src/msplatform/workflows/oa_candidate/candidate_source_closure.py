@@ -43,27 +43,27 @@ RELATIVE_PATHS = (
     "src/msplatform/backends/simion/resources/assemble_native_fast_adjust_family.lua",
     "src/msplatform/backends/simion/resources/export_standalone_pa.lua",
     "src/msplatform/backends/simion/resources/voltageize_pa0.lua",
-    "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
-    "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
-    "src/msplatform/backends/comsol/launcher/livelink_environment.ps1",
-    "src/msplatform/backends/comsol/launcher/livelink_failure_classification.ps1",
-    "src/msplatform/backends/comsol/matlab/comsolstartup.m",
-    "src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1",
-    "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1",
-    "src/msplatform/backends/comsol/matlab/workspace_paths.m",
-    "src/msplatform/backends/comsol/matlab/resolve_path_identity.m",
-    "src/msplatform/backends/comsol/matlab/build_sectioned_geometry.m",
-    "src/msplatform/backends/comsol/matlab/build_accelerator_grids.m",
-    "src/msplatform/backends/comsol/matlab/configure_oatof_segmented_output.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_accelerator_geometry.m",
-    "src/msplatform/backends/comsol/matlab/oatof_cpt_solver_policy.m",
-    "src/msplatform/backends/comsol/matlab/oatof_extract_detector_arrivals.m",
-    "src/msplatform/backends/comsol/matlab/oatof_detector_arrival_reducer.m",
-    "src/msplatform/backends/comsol/matlab/oatof_read_cartesian_release.m",
-    "src/msplatform/backends/comsol/matlab/run_oatof_model.m",
-    "src/msplatform/backends/comsol/matlab/load_oatof_contract.m",
-    "src/msplatform/backends/comsol/matlab/oatof_paths.m",
-    "src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m",
+    "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+    "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
+    "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1",
+    "src/msplatform/adapters/comsol/launcher/livelink_failure_classification.ps1",
+    "src/msplatform/adapters/comsol/matlab/comsolstartup.m",
+    "src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1",
+    "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1",
+    "src/msplatform/adapters/comsol/matlab/workspace_paths.m",
+    "src/msplatform/adapters/comsol/matlab/resolve_path_identity.m",
+    "src/msplatform/adapters/comsol/matlab/build_sectioned_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/build_accelerator_grids.m",
+    "src/msplatform/adapters/comsol/matlab/configure_oatof_segmented_output.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_accelerator_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_extract_detector_arrivals.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_detector_arrival_reducer.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_read_cartesian_release.m",
+    "src/msplatform/adapters/comsol/matlab/run_oatof_model.m",
+    "src/msplatform/adapters/comsol/matlab/load_oatof_contract.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_paths.m",
+    "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m",
     "src/msplatform/backends/simion/resources/build_reflectron_variant.lua",
     "src/msplatform/backends/simion/resources/oatof_reflectron_ideal_10_5.gem",
     "src/msplatform/backends/simion/resources/build_detector_variant.lua",
@@ -77,26 +77,26 @@ RELATIVE_PATHS = (
     "src/msplatform/adapters/solidworks/resources/import_step_to_solidworks.m",
     "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
     *SCIENCE_RELATIVE_PATHS,
-    "src/msplatform/backends/comsol/matlab/oatof_build_detector_geometry.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_drift_geometry.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_grid_geometry.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_mesh.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_model_core.m",
-    "src/msplatform/backends/comsol/matlab/oatof_validate_candidate_solution.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_saved_particle_solution.m",
-    "src/msplatform/backends/comsol/matlab/oatof_save_run_model.m",
-    "src/msplatform/backends/comsol/matlab/oatof_write_saved_particle_context.m",
-    "src/msplatform/backends/comsol/matlab/oatof_postprocess_saved_solution.m",
-    "src/msplatform/backends/comsol/matlab/oatof_report_model_timing.m",
-    "src/msplatform/backends/comsol/matlab/reextract_oatof_saved_solution.m",
-    "src/msplatform/backends/comsol/matlab/oatof_particle_plot_view.m",
-    "src/msplatform/backends/comsol/matlab/oatof_build_reflectron_geometry.m",
-    "src/msplatform/backends/comsol/matlab/oatof_configure_particle_model.m",
-    "src/msplatform/backends/comsol/matlab/oatof_create_result_nodes.m",
-    "src/msplatform/backends/comsol/matlab/oatof_export_detector_events.m",
-    "src/msplatform/backends/comsol/matlab/oatof_parse_field_idealization.m",
-    "src/msplatform/backends/comsol/matlab/verify_oatof_comsol_sync.m",
-    "src/msplatform/backends/comsol/matlab/oatof_assert_historical_output_protected.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_detector_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_drift_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_grid_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_mesh.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_model_core.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_validate_candidate_solution.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_saved_particle_solution.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_save_run_model.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_write_saved_particle_context.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_postprocess_saved_solution.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_report_model_timing.m",
+    "src/msplatform/adapters/comsol/matlab/reextract_oatof_saved_solution.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_particle_plot_view.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_build_reflectron_geometry.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_configure_particle_model.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_create_result_nodes.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_export_detector_events.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_parse_field_idealization.m",
+    "src/msplatform/adapters/comsol/matlab/verify_oatof_comsol_sync.m",
+    "src/msplatform/adapters/comsol/matlab/oatof_assert_historical_output_protected.m",
     "src/msplatform/backends/simion/resources/analyze_ideal_field_log.ps1",
     "src/msplatform/backends/simion/resources/build_oatof_simion_runtime.ps1",
     "src/msplatform/backends/simion/resources/build_oatof_iob.lua",
@@ -104,7 +104,7 @@ RELATIVE_PATHS = (
     "src/msplatform/backends/simion/resources/run_candidate_flight.ps1",
     "src/msplatform/backends/simion/resources/verify_iob_runtime_contract.lua",
     "src/msplatform/backends/simion/resources/verify_iob_runtime_contract.ps1",
-    "src/msplatform/backends/comsol/matlab/run_candidate_cad_sync.m",
+    "src/msplatform/adapters/comsol/matlab/run_candidate_cad_sync.m",
     "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
     "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
     "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
@@ -443,7 +443,7 @@ def derive_candidate_source_closure(
 def project_comsol_native_implementation(closure: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Reuse the actual freezer identities of the sole raw builder/save owners."""
     declared={item["source_id"]:item for item in closure["sources"]}
-    current = "src/msplatform/backends/comsol/matlab/"
+    current = "src/msplatform/adapters/comsol/matlab/"
     historical = "projects/single_reflection_oa_tof_mass_analyzer/comsol/"
     prefix = current if current + "oatof_build_saved_particle_solution.m" in declared else historical
     names={"native_builder":"oatof_build_saved_particle_solution.m",
@@ -466,7 +466,7 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     """
     prefix = "projects/single_reflection_oa_tof_mass_analyzer/"
     sources = {item["source_id"]: item for item in closure["sources"]}
-    matlab_prefix = "src/msplatform/backends/comsol/matlab/"
+    matlab_prefix = "src/msplatform/adapters/comsol/matlab/"
     workflow_prefix = "src/msplatform/workflows/oa_candidate/"
     component_prefix = "src/msplatform/components/single_reflection_oa_tof/"
     if matlab_prefix + "oatof_build_model_core.m" not in sources:
@@ -479,27 +479,27 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"COMSOL phase lacks declared frozen sources: {sorted(missing)}")
         return [{key: sources[name][key] for key in ("source_id", "bytes", "sha256")}
                 for name in sorted(names)]
-    native_names = ("src/msplatform/backends/comsol/matlab/load_oatof_contract.m",
-        "src/msplatform/backends/comsol/matlab/configure_oatof_segmented_output.m")
+    native_names = ("src/msplatform/adapters/comsol/matlab/load_oatof_contract.m",
+        "src/msplatform/adapters/comsol/matlab/configure_oatof_segmented_output.m")
     native_names += tuple(matlab_prefix+name for name in (
         "oatof_build_detector_geometry.m", "oatof_build_drift_geometry.m",
         "oatof_build_grid_geometry.m", "oatof_build_mesh.m",
         "oatof_build_reflectron_geometry.m", "oatof_configure_particle_model.m",
         "oatof_parse_field_idealization.m"))
     old_mesh = "common/comsol/add_comsol_size_feature.m"
-    new_mesh = ("src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
-                "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m")
+    new_mesh = ("src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+                "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m")
     if old_mesh in sources and any(name in sources for name in new_mesh):
         raise ValueError("COMSOL phase declares both historical and current mesh helpers")
     native_names += (old_mesh,) if old_mesh in sources else new_mesh
-    native_names += ("src/msplatform/backends/comsol/matlab/oatof_cpt_solver_policy.m",
-        "src/msplatform/backends/comsol/matlab/oatof_read_cartesian_release.m",
-        "src/msplatform/backends/comsol/matlab/oatof_build_accelerator_geometry.m",
-        "src/msplatform/backends/comsol/matlab/build_sectioned_geometry.m",
-        "src/msplatform/backends/comsol/matlab/build_accelerator_grids.m")
-    export_names = ("src/msplatform/backends/comsol/matlab/oatof_extract_detector_arrivals.m",
-        "src/msplatform/backends/comsol/matlab/oatof_detector_arrival_reducer.m")
-    export_names += ("src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m",)
+    native_names += ("src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m",
+        "src/msplatform/adapters/comsol/matlab/oatof_read_cartesian_release.m",
+        "src/msplatform/adapters/comsol/matlab/oatof_build_accelerator_geometry.m",
+        "src/msplatform/adapters/comsol/matlab/build_sectioned_geometry.m",
+        "src/msplatform/adapters/comsol/matlab/build_accelerator_grids.m")
+    export_names = ("src/msplatform/adapters/comsol/matlab/oatof_extract_detector_arrivals.m",
+        "src/msplatform/adapters/comsol/matlab/oatof_detector_arrival_reducer.m")
+    export_names += ("src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m",)
     export_names += tuple(matlab_prefix+name for name in (
         "oatof_build_model_core.m", "oatof_postprocess_saved_solution.m", "reextract_oatof_saved_solution.m",
         "oatof_write_saved_particle_context.m", "oatof_export_detector_events.m",
@@ -523,7 +523,7 @@ def candidate_comsol_source_phases(closure: dict[str, Any]) -> dict[str, Any]:
     analysis_names += tuple(name for name in sources if name == "common/contracts/file_identity.py")
     analysis_names += (component_prefix+"config/analysis_contract.json",)
     sync_names = (matlab_prefix+"verify_oatof_comsol_sync.m",
-                  "src/msplatform/backends/comsol/matlab/load_oatof_contract.m", "src/msplatform/backends/comsol/matlab/oatof_cpt_solver_policy.m")
+                  "src/msplatform/adapters/comsol/matlab/load_oatof_contract.m", "src/msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m")
     import ast
     identifier = "src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py"
     tree = ast.parse(candidate_frozen_source_text(closure, (identifier,))[identifier])
@@ -561,13 +561,13 @@ def _comsol_dispatch_from_tree(tree: Any, phase: str) -> str:
 
 def project_comsol_named_entry(closure: dict[str, Any]) -> str:
     """Bind the actual named native parameter entry, with no historical lowering."""
-    path=Path(closure["code_root"])/"src/msplatform/backends/comsol/matlab/run_oatof_model.m"
+    path=Path(closure["code_root"])/"src/msplatform/adapters/comsol/matlab/run_oatof_model.m"
     return path.read_bytes().decode("utf-8")
 
 
 def project_comsol_build_invocation(closure: dict[str, Any]) -> str:
     """Bind the actual local scientific input reader/build, not its report tail."""
-    path=Path(closure["code_root"])/"src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m"
+    path=Path(closure["code_root"])/"src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m"
     source=path.read_bytes().decode("utf-8")
     marker="function [result,contract,modelPath,contractPath]=build_candidate_model()\n"
     if source.count(marker)!=1:

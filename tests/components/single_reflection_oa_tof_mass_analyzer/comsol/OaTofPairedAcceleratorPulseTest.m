@@ -10,7 +10,7 @@ classdef OaTofPairedAcceleratorPulseTest < matlab.unittest.TestCase
             project=fileparts(fileparts(fileparts(mfilename('fullpath'))));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(project,'comsol')));
             repositoryRoot=fileparts(fileparts(project));
-            resourceRoot=fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab');
+            resourceRoot=fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab');
             addpath(resourceRoot); testCase.addTeardown(@() rmpath(resourceRoot));
             testCase.assertEqual(which('run_paired_accelerator_pulse'),fullfile(resourceRoot,'run_paired_accelerator_pulse.m'));
             fixture=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);

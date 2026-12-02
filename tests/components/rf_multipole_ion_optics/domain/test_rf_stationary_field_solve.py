@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msplatform.backends.comsol.resources import native_resource_path
+from msplatform.adapters.comsol.resources import native_resource_path
 from msplatform.backends.comsol.rf_stationary_field import run_field_operations
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.workflows.rf_stationary import _field_runtime, solve_comsol

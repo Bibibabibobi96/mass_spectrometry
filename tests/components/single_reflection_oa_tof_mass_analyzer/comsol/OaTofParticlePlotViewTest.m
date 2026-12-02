@@ -13,7 +13,7 @@ classdef OaTofParticlePlotViewTest < matlab.unittest.TestCase
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(root));
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(root,'comsol')));
    repositoryRoot = fileparts(fileparts(root));
-   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab')));
+   testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab')));
   end
  end
  methods (Test)

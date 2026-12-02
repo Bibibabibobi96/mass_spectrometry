@@ -59,9 +59,9 @@ class ComsolOwnerFinalizationTests(unittest.TestCase):
             copy_scientific_core(REPO, source)
             # The normal CLI freezes the installed launcher, including its
             # resolver; the inert process boundary must receive real argv.
-            launcher = source / "src/msplatform/backends/comsol/launcher"
+            launcher = source / "src/msplatform/adapters/comsol/launcher"
             launcher.mkdir(parents=True, exist_ok=True)
-            for original in (REPO / "src/msplatform/backends/comsol/launcher").glob("*.ps1"):
+            for original in (REPO / "src/msplatform/adapters/comsol/launcher").glob("*.ps1"):
                 shutil.copyfile(original, launcher / original.name)
             comsol_root = root / "TEST_ONLY_COMSOL"
             executable = comsol_root / "bin/win64/comsolmphserver.exe"

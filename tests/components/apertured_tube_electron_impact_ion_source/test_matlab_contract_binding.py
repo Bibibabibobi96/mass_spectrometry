@@ -7,7 +7,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT_ROOT = REPO_ROOT / "src/msplatform/components/apertured_tube_electron_impact_ion_source"
-BUILDER = REPO_ROOT / "src/msplatform/backends/comsol/matlab/ms_stage1_ei_source.m"
+BUILDER = REPO_ROOT / "src/msplatform/adapters/comsol/matlab/ms_stage1_ei_source.m"
 BUILD_TEST = Path(__file__).resolve().parent / "comsol" / "test_build_only.m"
 
 

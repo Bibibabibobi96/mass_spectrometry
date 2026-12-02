@@ -120,9 +120,9 @@ function Invoke-InterfaceComsolTask {
     if($State.calls.Count-eq0){$State.prepare_seconds=$State.timer.Elapsed.TotalSeconds}
     $State.calls.Add($call);$callTimer=[Diagnostics.Stopwatch]::StartNew()
     try{
-        . (Join-Path $packageRoot 'backends/comsol/launcher/resolve_comsol_64.ps1')
+        . (Join-Path $packageRoot 'adapters/comsol/launcher/resolve_comsol_64.ps1')
         $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-        & (Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $Task -ReportPath $Report `
+        & (Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $Task -ReportPath $Report `
           -StartupAttempts $StartupAttempts -Limits $Limits -ResourceBudgets $ResourceBudgets `
           -RunId $RunId -RunDir $package.artifact_run_dir -UsagePath $usage -CompletionPath $receipt
         $call.wrapper_returned=$true
@@ -525,21 +525,21 @@ try {
     $frozenDistribution = Copy-VerifiedRunInput -Source $liveDistribution `
         -Destination (Join-Path $inputDir 'particle_source_distribution.json')
     $frozenMatlabRelativePaths=@(
-        'src/msplatform/backends/comsol/matlab/create_multipole_round_rods.m',
-        'src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m',
-        'src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m',
-        'src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m',
-        'src/msplatform/backends/comsol/matlab/load_rf_quadrupole_contract.m',
-        'src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m',
-        'src/msplatform/backends/comsol/matlab/compare_rf_gui_observations.m',
-        'src/msplatform/backends/comsol/matlab/classify_finite_particle_terminal.m',
-        'src/msplatform/backends/comsol/matlab/visit_rf_particle_windows.m',
-        'src/msplatform/backends/comsol/matlab/extract_rf_particle_records.m',
-        'src/msplatform/backends/comsol/matlab/plan_rf_exact_birth_releases.m',
-        'src/msplatform/backends/comsol/matlab/prepare_interface_readiness_run.m',
-        'src/msplatform/backends/comsol/matlab/interface_readiness/run_nocollision_candidate.m',
-        'src/msplatform/backends/comsol/matlab/interface_readiness/verify_nocollision_comsol.m',
-        'src/msplatform/backends/comsol/matlab/interface_readiness/run_release_construction_gate.m'
+        'src/msplatform/adapters/comsol/matlab/create_multipole_round_rods.m',
+        'src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m',
+        'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m',
+        'src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m',
+        'src/msplatform/adapters/comsol/matlab/load_rf_quadrupole_contract.m',
+        'src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m',
+        'src/msplatform/adapters/comsol/matlab/compare_rf_gui_observations.m',
+        'src/msplatform/adapters/comsol/matlab/classify_finite_particle_terminal.m',
+        'src/msplatform/adapters/comsol/matlab/visit_rf_particle_windows.m',
+        'src/msplatform/adapters/comsol/matlab/extract_rf_particle_records.m',
+        'src/msplatform/adapters/comsol/matlab/plan_rf_exact_birth_releases.m',
+        'src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m',
+        'src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m',
+        'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m',
+        'src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m'
     )
     $frozenCodeRoot = Join-Path $inputDir 'code'
     $frozenPythonPackage = New-FrozenPythonPackage -Python $python `
@@ -795,9 +795,9 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $env:RFQUAD_RUN_CONFIG = $package.run_config
     $taskScript = if($ReleaseConstructionGate){
         Join-Path $frozenCodeRoot `
-            'src/msplatform/backends/comsol/matlab/interface_readiness/run_release_construction_gate.m'
+            'src/msplatform/adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m'
     }else{
-        Join-Path $frozenCodeRoot 'src/msplatform/backends/comsol/matlab/interface_readiness/run_nocollision_candidate.m'
+        Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/run_nocollision_candidate.m'
     }
     Invoke-InterfaceComsolTask -Task $taskScript -Report $bootstrapReport -Stage native -State $ownerState
     [Environment]::SetEnvironmentVariable('RFQUAD_RUN_CONFIG',$null)
@@ -943,7 +943,7 @@ $frozenCountPolicy = Get-FrozenPythonPackageFile -Package $frozenPythonPackage -
     $env:RFQUAD_EXPECTED_HITS = [string]$solverSummary.hits
     $env:RFQUAD_EXPECTED_RF_PEAK_V = [string]$resolved.drive.rf_amplitude_V_zero_to_peak_per_group
     $env:RFQUAD_EXPECTED_FREQUENCY_HZ = [string]$resolved.drive.frequency_Hz
-    Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/backends/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState
+    Invoke-InterfaceComsolTask -Task (Join-Path $frozenCodeRoot 'src/msplatform/adapters/comsol/matlab/interface_readiness/verify_nocollision_comsol.m') -Report $guiVerifyReport -Stage gui -State $ownerState
     $failureStage='comsol_gui_observed_parity_report'
     $guiParity=Read-InterfaceGuiParityReport -Path $guiVerifyReport -ExpectedParticleIds @($solverSummary.source_ids) -ObservationRoot (Join-Path $package.artifact_run_dir 'results') -ExpectedHits ([int]$solverSummary.hits)
     foreach ($name in $environmentNames | Where-Object {

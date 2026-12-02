@@ -35,7 +35,7 @@ $task = Join-Path $inputDir 'export_accelerator_transverse_field_uniformity.m'
 $analysis = Join-Path $inputDir 'analyze_accelerator_transverse_field_uniformity.py'
 $baseline = Join-Path $inputDir 'baseline.json'
 $runner = Join-Path $inputDir 'run_accelerator_transverse_field_uniformity.ps1.txt'
-Copy-Item -LiteralPath (Join-Path $packageRoot 'backends/comsol/matlab/export_accelerator_transverse_field_uniformity.m') -Destination $task
+Copy-Item -LiteralPath (Join-Path $packageRoot 'adapters/comsol/matlab/export_accelerator_transverse_field_uniformity.m') -Destination $task
 Copy-Item -LiteralPath (Join-Path $packageRoot 'workflows/oa_tof_design/analyze_accelerator_transverse_field_uniformity.py') -Destination $analysis
 Copy-Item -LiteralPath (Join-Path $projectRoot 'config\baseline.json') -Destination $baseline
 Copy-Item -LiteralPath $PSCommandPath -Destination $runner
@@ -70,9 +70,9 @@ try {
     $env:OATOF_PROJECT_ROOT = $projectRoot
     $env:OATOF_COMSOL_MODEL_PATH = $formalModel
     $env:OATOF_TRANSVERSE_FIELD_CSV = $fieldCsv
-    . (Join-Path (Split-Path -Parent ((Join-Path $packageRoot 'backends\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+    . (Join-Path (Split-Path -Parent ((Join-Path $packageRoot 'adapters\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-    & (Join-Path $packageRoot 'backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $task -ReportPath $report
+    & (Join-Path $packageRoot 'adapters\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $task -ReportPath $report
     if ($LASTEXITCODE -ne 0) { throw 'COMSOL field export failed.' }
   } finally {
     $env:OATOF_PROJECT_ROOT = $oldProject

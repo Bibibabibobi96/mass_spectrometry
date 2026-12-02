@@ -33,8 +33,8 @@ class RegistryProfileTests(unittest.TestCase):
         self.assertEqual(profile["supported_operating_points"][0]["mass"], {"value": ELECTRON_MASS_U, "unit": "Da"})
         self.assertIn("does not run either solver", " ".join(profile["limitations"]))
         self.assertFalse((REPO_ROOT / "src/msplatform/workflows/resources/wehnelt_build_only.ps1").exists())
-        self.assertFalse((REPO_ROOT / "src/msplatform/backends/comsol/matlab/build_wehnelt_build_only_task.m").exists())
-        self.assertFalse((REPO_ROOT / "src/msplatform/backends/comsol/matlab/write_wehnelt_build_only_report.m").exists())
+        self.assertFalse((REPO_ROOT / "src/msplatform/adapters/comsol/matlab/build_wehnelt_build_only_task.m").exists())
+        self.assertFalse((REPO_ROOT / "src/msplatform/adapters/comsol/matlab/write_wehnelt_build_only_report.m").exists())
 
     def test_registered_profile_compiles_to_public_store_entry(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

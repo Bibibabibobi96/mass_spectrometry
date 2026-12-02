@@ -404,7 +404,7 @@ class CandidateDesignTests(CandidateFixtures, unittest.TestCase):
             closure = freeze_candidate_source_closure(root / "code", root / "artifacts", science_root=REPO_ROOT)
             renderer_source = "src/msplatform/backends/simion/accelerator_renderer.py"
             self.assertEqual(Path(frozen_source_path(closure, renderer_source)).read_bytes(), (REPO_ROOT / renderer_source).read_bytes())
-            report_source = "src/msplatform/backends/comsol/matlab/oatof_report_model_timing.m"
+            report_source = "src/msplatform/adapters/comsol/matlab/oatof_report_model_timing.m"
             self.assertEqual(Path(frozen_source_path(closure, report_source)).read_bytes(), (REPO_ROOT / report_source).read_bytes())
             from msplatform.workflows.oa_candidate.candidate_comsol_stage import _FROZEN_PYTHON_BOOTSTRAP
             imports = (
@@ -618,8 +618,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 analysis_contract=PROJECT_ROOT / "config/analysis_contract.json")
             code = Path(closure["code_root"])
             old = "common/comsol/add_comsol_size_feature.m"
-            current = "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m"
-            reader = "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m"
+            current = "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m"
+            reader = "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m"
             new_projection = source.candidate_comsol_source_phases(closure)
             new_rows = {row["source_id"]: row for row in new_projection["native"]["sources"]}
             self.assertIn(current, new_rows)
@@ -747,7 +747,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                     verify_candidate_source_closure(closure)
             finally:
                 payload.write_bytes(saved_payload)
-            reducer = "src/msplatform/backends/comsol/matlab/oatof_detector_arrival_reducer.m"
+            reducer = "src/msplatform/adapters/comsol/matlab/oatof_detector_arrival_reducer.m"
             reducer_path = Path(frozen_source_path(closure, reducer))
             self.assertEqual(reducer_path.read_bytes(), (REPO_ROOT / reducer).read_bytes())
             self.assertEqual(records[reducer]["source_sha256"], sha256(REPO_ROOT / reducer))
@@ -1044,8 +1044,8 @@ print('FROZEN_ION_CONSUMER_PASS')
                 "src/msplatform/components/single_reflection_oa_tof/config/accelerator_dependency.json",
                 "src/msplatform/components/orthogonal_accelerator/three_zone_ideal_theory.py",
                 "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
-                "src/msplatform/backends/comsol/matlab/build_sectioned_geometry.m",
-                "src/msplatform/backends/comsol/matlab/build_accelerator_grids.m",
+                "src/msplatform/adapters/comsol/matlab/build_sectioned_geometry.m",
+                "src/msplatform/adapters/comsol/matlab/build_accelerator_grids.m",
                 "src/msplatform/backends/simion/resources/build_two_zone_pa.lua",
                 "src/msplatform/backends/simion/resources/two_zone_accelerator.gem",
             }.issubset(source_ids))
@@ -1064,8 +1064,8 @@ print('FROZEN_ION_CONSUMER_PASS')
             }
             self.assertFalse(transformed)
             for source_id in (
-                "src/msplatform/backends/comsol/matlab/workspace_paths.m",
-                "src/msplatform/backends/comsol/matlab/oatof_paths.m",
+                "src/msplatform/adapters/comsol/matlab/workspace_paths.m",
+                "src/msplatform/adapters/comsol/matlab/oatof_paths.m",
             ):
                 record = next(item for item in closure["sources"] if item["source_id"] == source_id)
                 self.assertEqual(record["transformations"], [])
@@ -1103,7 +1103,7 @@ print('FROZEN_ION_CONSUMER_PASS')
     def test_candidate_comsol_adapter_uses_contract_and_run_config_authorities(self):
         source = (
             REPO_ROOT
-            / "src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m"
+            / "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m"
         ).read_text(encoding="utf-8")
         self.assertIn("OATOF_CANDIDATE_RUN_CONFIG_PATH", source)
         self.assertIn("runConfig.run_instance.particle_count", source)
@@ -1123,12 +1123,12 @@ print('FROZEN_ION_CONSUMER_PASS')
         closure = {
             "sources": [
                 {
-                    "source_id": "src/msplatform/backends/comsol/matlab/oatof_build_model_core.m",
+                    "source_id": "src/msplatform/adapters/comsol/matlab/oatof_build_model_core.m",
                     "bytes": 1,
                     "sha256": "A" * 64,
                 },
                 {
-                    "source_id": "src/msplatform/backends/comsol/matlab/export_oatof_cad_step.m",
+                    "source_id": "src/msplatform/adapters/comsol/matlab/export_oatof_cad_step.m",
                     "bytes": 1,
                     "sha256": "B" * 64,
                 },
@@ -1152,7 +1152,7 @@ print('FROZEN_ION_CONSUMER_PASS')
             path.relative_to(PROJECT_ROOT.parents[1]).as_posix()
             for path in _stage_source_paths(closure, "cad_candidate")
         }
-        cad_source = "src/msplatform/backends/comsol/matlab/export_oatof_cad_step.m"
+        cad_source = "src/msplatform/adapters/comsol/matlab/export_oatof_cad_step.m"
         self.assertNotIn(cad_source, comsol)
         self.assertNotIn(cad_source, simion)
         self.assertIn(cad_source, cad)
@@ -1884,8 +1884,8 @@ print('FROZEN_ION_CONSUMER_PASS')
 
     def test_candidate_source_closure_freezes_shared_n100_transport_mechanism(self):
         required = {
-            "src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m",
-            "src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m",
+            "src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m",
+            "src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m",
             "src/msplatform/backends/simion/resources/run_n100_transport.ps1",
             "src/msplatform/backends/simion/resources/analyze_ideal_field_log.ps1",
             "src/msplatform/workflows/oa_tof_design/solver_diagnostics.py",
@@ -2136,7 +2136,7 @@ print('FROZEN_ION_CONSUMER_PASS')
                         code_root
                         / "src"
                         / "msplatform"
-                        / "backends"
+                        / "adapters"
                         / "comsol"
                         / "launcher"
                         / "run_comsol_r2025b.ps1"
@@ -2784,7 +2784,7 @@ def postprocess_public_entry(root, artifact):
     document["minimum_free_gib"]=0
     policy.write_text(json.dumps(document),encoding="utf-8")
     # Real public lifecycle remains intact; this vendor boundary must never execute.
-    (author/"src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1").write_text("throw 'COMSOL_MUST_NOT_START'",encoding="utf-8")
+    (author/"src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1").write_text("throw 'COMSOL_MUST_NOT_START'",encoding="utf-8")
     env=os.environ.copy()
     env.update(SIMULATION_PYTHON_EXE=sys.executable,MASS_SPECTROMETRY_ARTIFACT_ROOT=str(artifact),
                MASS_SPECTROMETRY_EXECUTION_ROOT=str(root/"native"),

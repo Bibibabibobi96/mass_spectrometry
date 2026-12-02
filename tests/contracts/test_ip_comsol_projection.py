@@ -104,7 +104,7 @@ class IpComsolProjectionTests(unittest.TestCase):
         self.assertTrue(ideal)
         for i in ideal:
             self.assertEqual(result['native_shapes'][i], before[i]['shape'])
-        builder = Path(__file__).resolve().parents[2] / 'src/msplatform/backends/comsol/matlab/build_assembly_reference_geometry.m'
+        builder = Path(__file__).resolve().parents[2] / 'src/msplatform/adapters/comsol/matlab/build_assembly_reference_geometry.m'
         self.assertIn("tag=emitSheet(member.shape,R,T);", builder.read_text(encoding='utf-8'))
 
     def test_complete_actual_base_and_formed_contours(self):
@@ -159,7 +159,7 @@ class IpComsolProjectionTests(unittest.TestCase):
     def test_extrude_selects_its_parent_workplane(self):
         from pathlib import Path
         root=Path(__file__).resolve().parents[2]
-        text=(root/'src/msplatform/backends/comsol/matlab/build_assembly_reference_geometry.m').read_text(encoding='utf-8')
+        text=(root/'src/msplatform/adapters/comsol/matlab/build_assembly_reference_geometry.m').read_text(encoding='utf-8')
         self.assertIn("geom.feature(tag).set('workplane',wp);",text)
         self.assertIn("geom.feature(tag).selection('input').set({wp});",text)
         self.assertNotIn("geom.feature(tag).selection('input').set({'section'});",text)

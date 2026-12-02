@@ -19,8 +19,8 @@ classdef commonArtifactPathsTest < matlab.unittest.TestCase
             temporary = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             testCase.Workspace = char(java.io.File(temporary.Folder).getCanonicalPath());
             source = fileparts(fileparts(mfilename('fullpath')));
-            backendSource = fullfile(fileparts(fileparts(source)), 'src', 'msplatform', 'backends', 'comsol', 'matlab');
-            backend = fullfile(testCase.Workspace, 'repo', 'src', 'msplatform', 'backends', 'comsol', 'matlab');
+            backendSource = fullfile(fileparts(fileparts(source)), 'src', 'msplatform', 'adapters', 'comsol', 'matlab');
+            backend = fullfile(testCase.Workspace, 'repo', 'src', 'msplatform', 'adapters', 'comsol', 'matlab');
             mkdir(backend);
             copyfile(fullfile(backendSource, 'common_artifact_paths.m'), backend);
             copyfile(fullfile(backendSource, 'workspace_paths.m'), backend);

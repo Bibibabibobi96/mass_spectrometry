@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from msplatform import cli
 from msplatform.backends.comsol import ei_model, model_execution, wehnelt_model
-from msplatform.backends.comsol.resources import native_resource_path
+from msplatform.adapters.comsol.resources import native_resource_path
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.capacity_policy import load_capacity_policy as _capacity_policy
 from msplatform.execution.processes import ProcessExecutionError

@@ -8,7 +8,7 @@ import unittest
 
 SOURCE = (
     Path(__file__).resolve().parents[4]
-    / "src/msplatform/backends/comsol/matlab/build_corridor_reference_geometry.m"
+    / "src/msplatform/adapters/comsol/matlab/build_corridor_reference_geometry.m"
 ).read_text(encoding="utf-8")
 
 

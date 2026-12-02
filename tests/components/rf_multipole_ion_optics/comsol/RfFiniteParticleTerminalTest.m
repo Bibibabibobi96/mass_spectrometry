@@ -8,12 +8,12 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
  methods (TestClassSetup)
   function projectHelper(testCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    testCase.applyFixture(matlab.unittest.fixtures.PathFixture(matlabRoot));
   end
   function actualPureExportFunctions(testCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    folder=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
    materializeActualExportFunctions(fullfile(matlabRoot,'export_finite_3d_particle_outputs.m'),folder.Folder);
    materializeActualExportFunctions(fullfile(matlabRoot,'solve_deterministic_rf_quadrupole_particles.m'),folder.Folder,{'particleStateRow'});
@@ -64,7 +64,7 @@ classdef RfFiniteParticleTerminalTest < matlab.unittest.TestCase
   end
   function deterministicActualTerminalCsvKeepsUnknownAndOriginalClock(testCase,deterministicCase)
    repo=fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-   matlabRoot=fullfile(repo,'src','msplatform','backends','comsol','matlab');
+   matlabRoot=fullfile(repo,'src','msplatform','adapters','comsol','matlab');
    text=fileread(fullfile(matlabRoot,'solve_deterministic_rf_quadrupole_particles.m'));
    first=strfind(text,'    finalSample=terminalIndex(i);');last=strfind(text,[newline 'end' newline 'stateNames=']);
    terminalBody=text(first(1):last(1)-1);

@@ -10,7 +10,7 @@ function test_lit_cpt(runDir)
 % (see the sibling Einzel-lens component test).
 
 repositoryRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab'));
+addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab'));
 addpath(fullfile(repositoryRoot, 'common', 'comsol'));
 paths = common_artifact_paths(runDir);
 import com.comsol.model.*

@@ -16,7 +16,7 @@
 | 接口就绪输运 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `interface-comsol` |
 | 四／六／八极无碰撞传输 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `finite-comsol` |
 | RF+DC质量过滤 | [Store 入口](../../../workflows/rf_native_transport.py) 的 `mass-filter-comsol` |
-| release构造诊断 | 接口 CLI 的 `-ReleaseConstructionGate`；[安装任务](../../../backends/comsol/matlab/interface_readiness/run_release_construction_gate.m) |
+| release构造诊断 | 接口 CLI 的 `-ReleaseConstructionGate`；[安装任务](../../../adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m) |
 | 四、六、八极杆同源功能闭合 | [公共 Recipe 与追踪合同](../../../../../docs/TRACING.md)；具体多极杆组合及后端需分别验证 |
 
 所有任务通过仓库统一MATLAB/COMSOL入口建立连接，不自行`mphstart`。版本、启动及

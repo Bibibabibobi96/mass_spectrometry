@@ -516,10 +516,10 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
         entry = REPO_ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1"
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
-            launcher = fixture / "src/msplatform/backends/comsol/launcher"
+            launcher = fixture / "src/msplatform/adapters/comsol/launcher"
             launcher.mkdir(parents=True)
             for name in ("resolve_comsol_64.ps1", "run_comsol_r2025b.ps1"):
-                shutil.copyfile(REPO_ROOT / "src/msplatform/backends/comsol/launcher" / name, launcher / name)
+                shutil.copyfile(REPO_ROOT / "src/msplatform/adapters/comsol/launcher" / name, launcher / name)
             executable = fixture / "TEST_ONLY_COMSOL/bin/win64/comsolmphserver.exe"
             executable.parent.mkdir(parents=True)
             executable.write_text("TEST_ONLY_NEVER_EXECUTED", encoding="utf-8")
@@ -534,7 +534,7 @@ Invoke-IsolatedFrozenPythonModule -Python @@PYTHON@@ -Package $package -Module m
     $restore=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Restore-RunEnvironment'},$true))[-1]
     $launch=@($ast.FindAll({param($n) $n-is[Management.Automation.Language.CommandAst]-and$n.GetCommandName()-eq'Invoke-ResourceBudgetedProcess'},$true))[-1]
     if($names.Count-ne1-or$save.Count-ne1-or$sets.Count-lt2-or$null-eq$restore-or$null-eq$launch){throw 'Actual environment/launch boundary missing'}
-    $resolver=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.InvocationOperator-eq'Dot'-and$n.Extent.Text.Contains("'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1'")},$true))[-1]
+    $resolver=@($ast.FindAll({param($n)$n-is[Management.Automation.Language.CommandAst]-and$n.InvocationOperator-eq'Dot'-and$n.Extent.Text.Contains("'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1'")},$true))[-1]
     $parameters=@($assignments|Where-Object{$_.Left.Extent.Text-eq'$comsolLauncherParameters'})[-1]
     if($null-eq$resolver-or$null-eq$parameters){throw 'Actual deployment projection missing'}
     $env:COMSOL_64_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_COMSOL';$env:MATLAB_R2025B_ROOT=Join-Path '@@CODE@@' 'TEST_ONLY_MATLAB'
@@ -1365,7 +1365,7 @@ exit 0
 
     def test_mechanically_segmented_rods_always_receive_full_length_rf(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
-        comsol = (REPO_ROOT / "src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m").read_text(
+        comsol = (REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(
             encoding="utf-8"
         )
         self.assertIn(
@@ -1389,8 +1389,8 @@ exit 0
         )
 
     def test_comsol_uses_the_single_frozen_enclosure_projector(self) -> None:
-        comsol=(REPO_ROOT/"src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
-        helper=(REPO_ROOT/"src/msplatform/backends/comsol/matlab/build_multipole_enclosure.m").read_text(encoding="utf-8")
+        comsol=(REPO_ROOT/"src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
+        helper=(REPO_ROOT/"src/msplatform/adapters/comsol/matlab/build_multipole_enclosure.m").read_text(encoding="utf-8")
         self.assertIn("build_multipole_enclosure(geom,enclosureLayout.bodies,'enclosure')",comsol)
         self.assertIn("create_comsol_cylindrical_shell",helper)
         for field in ("inner_radius_mm","outer_radius_mm","z_max_mm","z_min_mm"):

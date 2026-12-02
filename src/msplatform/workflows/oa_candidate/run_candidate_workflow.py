@@ -43,6 +43,7 @@ REUSABLE_STAGES = ("comsol_candidate", "simion_candidate", "cad_candidate")
 STAGE_SOURCE_PREFIXES = {
     "comsol_candidate": (
         "src/msplatform/backends/comsol/",
+        "src/msplatform/adapters/comsol/",
         "src/msplatform/workflows/oa_tof_design/comsol_detector_events.py",
         "src/msplatform/workflows/oa_tof_design/single_reflection_analysis.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
@@ -53,7 +54,7 @@ STAGE_SOURCE_PREFIXES = {
         "src/msplatform/backends/simion/",
         "src/msplatform/particle_release/dotnet_gaussian_box_ion11.py",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
-        "src/msplatform/backends/comsol/matlab/oatof_paths.m",
+        "src/msplatform/adapters/comsol/matlab/oatof_paths.m",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
         "src/msplatform/workflows/oa_candidate/candidate_simion_stage.py",
         "src/msplatform/components/single_reflection_oa_tof/functional_acceptance.py",
@@ -61,6 +62,7 @@ STAGE_SOURCE_PREFIXES = {
     ),
     "cad_candidate": (
         "src/msplatform/backends/comsol/",
+        "src/msplatform/adapters/comsol/",
         "src/msplatform/adapters/solidworks/",
         "src/msplatform/workflows/resources/oatof_lifecycle_preflight.ps1",
         "src/msplatform/workflows/oa_candidate/candidate_stage_execution.py",
@@ -68,7 +70,7 @@ STAGE_SOURCE_PREFIXES = {
     ),
 }
 CAD_MATLAB_SOURCES = frozenset({
-    "src/msplatform/backends/comsol/matlab/" + name for name in (
+    "src/msplatform/adapters/comsol/matlab/" + name for name in (
         "export_oatof_cad_step.m", "ms_export_oatof_to_solidworks.m",
         "oatof_cad_export_manifest.m", "run_candidate_cad_sync.m",
     )

@@ -30,14 +30,14 @@ def execute_cad_stage(stage: dict[str, Any], plan: dict[str, Any], simion_exe: s
         ),
     }
     command = _powershell(
-        frozen_source_path(closure, "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"),
+        frozen_source_path(closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"),
         [
             "-HostContextJson", host_context,
             "-WorkingDirectory", execution,
             "-TaskScript",
             frozen_source_path(
                 closure,
-                "src/msplatform/backends/comsol/matlab/run_candidate_cad_sync.m",
+                "src/msplatform/adapters/comsol/matlab/run_candidate_cad_sync.m",
             ),
             "-ReportPath",
             str(report),

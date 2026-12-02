@@ -78,7 +78,7 @@ $summary = Join-Path $runDir 'summary.json'
 $runConfig = Join-Path $runDir 'run_config.json'
 $manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
 $analysis = Join-Path $repoRoot 'src\msplatform\analysis\analyze_round_rod_screen.py'
-$task = Join-Path $repoRoot 'src\msplatform\backends\comsol\matlab\solve_round_rod_field_screen.m'
+$task = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\solve_round_rod_field_screen.m'
 
 [ordered]@{
   schema_version = 1
@@ -121,9 +121,9 @@ try {
     $env:MULTIPOLE_RESOLVED_DESIGN = $resolved
     $env:MULTIPOLE_ROUND_ROD_SCREEN = $contract
     $env:MULTIPOLE_ROUND_ROD_SAMPLES = $samples
-    . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+    . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-    & (Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $task -ReportPath $report
+    & (Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters -TaskScript $task -ReportPath $report
     if ($LASTEXITCODE -ne 0) { throw 'COMSOL round-rod field screen failed.' }
     & $python $analysis --samples $samples --contract $contract --output $metrics
     if ($LASTEXITCODE -ne 0) { throw 'Round-rod harmonic analysis failed.' }

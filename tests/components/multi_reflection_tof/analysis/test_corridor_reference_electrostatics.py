@@ -6,7 +6,7 @@ import unittest
 
 SOURCE = (
     Path(__file__).resolve().parents[4]
-    / 'src/msplatform/backends/comsol/matlab/configure_corridor_reference_electrostatics.m'
+    / 'src/msplatform/adapters/comsol/matlab/configure_corridor_reference_electrostatics.m'
 ).read_text(encoding='utf-8')
 
 

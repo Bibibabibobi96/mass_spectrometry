@@ -14,7 +14,7 @@ function result = test_space_charge(runDir, useInteraction, label)
 % density.
 
 repositoryRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab'));
+addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab'));
 addpath(fullfile(repositoryRoot, 'common', 'comsol'));
 paths = common_artifact_paths(runDir);
 import com.comsol.model.*

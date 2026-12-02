@@ -305,7 +305,7 @@ Get-Content $specification.stdout|Write-Output
         )
         for root in (
             REPO_ROOT / "src/msplatform/analysis",
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab",
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab",
             REPO_ROOT / "src/msplatform/backends/simion",
         ):
             for path in root.rglob("*"):

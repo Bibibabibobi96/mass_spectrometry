@@ -553,7 +553,7 @@ No COMSOL server/model, field solve, particle solve, SIMION or GUI was started.
 `20261116_212939__test__comsol__oatof-matlab-unit-p4-12`：125/125通过，0 failed／0 incomplete，
 外墙262.271秒。其中SolverPolicy 18、CartesianRelease 8、PairedAcceleratorPulse 12共38项全部通过，
 `which`分别绑定本checkout的`oatof_cpt_solver_policy.m`、`oatof_read_cartesian_release.m`和
-`run_paired_accelerator_pulse.m`至`src/msplatform/backends/comsol/matlab/`。MATLAB PathFixture及teardown通过，
+`run_paired_accelerator_pulse.m`至`src/msplatform/adapters/comsol/matlab/`。MATLAB PathFixture及teardown通过，
 但本轮没有独立前后path／cwd transcript，不另称单独测量。launcher attempt 1退出0并最终释放COMSOL lease；
 外层审计wrapper在成功报告及释放后因未设置`$LASTEXITCODE`退出1，保留为wrapper次错，不改写原测试结果。
 未运行独立finite-pulse科学脚本或场／粒子求解。
@@ -962,7 +962,7 @@ API调压、保存与独立重开通过，后继整机已越过该调压点。�
 | 提供者与冻结Candidate回归 | 几何、电压、半cell网格、源码闭包及退出码保真；既有baseline序列化保持 | 新Refine/Fly或Formal资格；旧12位电压文本构建场不能自动继承新源码资格 |
 | 共同静态场比较 | 按唯一point_id对齐完整坐标／电场，比较与显示机制闭合 | 没有获批容差时仅为COMPARISON_COMPLETE，不判场等价 |
 | [完整组件几何保存、重开及STEP][geometry-only-evidence] | 45域／40物理对象，整包及独立STEP发布，geometry_save_reopen_step_only | 上游多极杆、SolidWorks、ES/CPT/Fly及Formal；该run未做人工GUI，当前代码对等与CAD范围见[集成交付边界](../../../../../docs/INTEGRATION.md#工程几何与gui边界) |
-| OA-only共同场有限脉冲 | [消费者](../../../../../src/msplatform/backends/comsol/matlab/run_paired_accelerator_pulse.m)已读取已解ES和实录Cartesian源；真实N100 CPT及状态导出见[集成状态](../../../../../docs/INTEGRATION.md#共同场与有限脉冲) | 完整反射器仪器、RF等价、检测命中、GUI/CAD或Formal资格 |
+| OA-only共同场有限脉冲 | [消费者](../../../../../src/msplatform/adapters/comsol/matlab/run_paired_accelerator_pulse.m)已读取已解ES和实录Cartesian源；真实N100 CPT及状态导出见[集成状态](../../../../../docs/INTEGRATION.md#共同场与有限脉冲) | 完整反射器仪器、RF等价、检测命中、GUI/CAD或Formal资格 |
 | 有限ON/OFF微例程 | 具名均匀场单粒子解析对照及保存重开通过，失败前驱原样保留 | 仪器默认数值配置或通用误差界；操作与冻结判据见[COMSOL说明](COMSOL.md#有限脉冲微型回归) |
 
 仍需在所选配方中核对分析器与OA实例边界，避免重复装入加速器；关闭条件是原分段／连续工作流的

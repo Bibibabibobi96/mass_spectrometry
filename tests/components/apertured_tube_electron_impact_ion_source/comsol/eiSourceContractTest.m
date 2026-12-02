@@ -9,7 +9,7 @@ classdef eiSourceContractTest < matlab.unittest.TestCase
         function addCanonicalHelpers(testCase)
             testRoot = fileparts(fileparts(mfilename('fullpath')));
             repoRoot = fileparts(fileparts(fileparts(testRoot)));
-            helperDirectory = fullfile(repoRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab');
+            helperDirectory = fullfile(repoRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab');
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(helperDirectory));
             contractPath = fullfile(repoRoot, 'src', 'msplatform', 'components', ...
                 'apertured_tube_electron_impact_ion_source', 'config', 'resolved_model.json');

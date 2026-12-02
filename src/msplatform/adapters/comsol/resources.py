@@ -67,7 +67,7 @@ def native_resource_path(name: str) -> Path:
     if name not in NATIVE_RESOURCES | LAUNCHER_RESOURCES:
         raise ValueError(f"unsupported COMSOL native resource: {name}")
     directory = "launcher" if name in LAUNCHER_RESOURCES else "matlab"
-    resource = files("msplatform.backends.comsol").joinpath(directory, name)
+    resource = files("msplatform.adapters.comsol").joinpath(directory, name)
     if not resource.is_file():
         raise FileNotFoundError(f"installed COMSOL native resource is missing: {name}")
     return Path(str(resource))
@@ -75,7 +75,7 @@ def native_resource_path(name: str) -> Path:
 
 def native_resource_directory() -> Path:
     """Return the installed directory containing the complete MATLAB closure."""
-    resource = files("msplatform.backends.comsol").joinpath("matlab")
+    resource = files("msplatform.adapters.comsol").joinpath("matlab")
     if not resource.is_dir():
         raise FileNotFoundError("installed COMSOL native resource directory is missing")
     return Path(str(resource))

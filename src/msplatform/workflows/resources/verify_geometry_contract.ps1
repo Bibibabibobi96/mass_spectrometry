@@ -41,14 +41,14 @@ $projectRoot = Split-Path -Parent $repoRoot
 $baselinePath = Join-Path $componentDir 'config\baseline.json'
 $contractPath = Join-Path $componentDir 'config\resolved_geometry.json'
 $resolvedLuaPath = Join-Path $simionDir 'oatof_resolved.lua'
-$comsolSourceDir = Join-Path $repoRoot 'src/msplatform/backends/comsol/matlab'
+$comsolSourceDir = Join-Path $repoRoot 'src/msplatform/adapters/comsol/matlab'
 $comsolSources = @(
-  (Join-Path $repoRoot 'src\msplatform\backends\comsol\matlab\run_oatof_model.m')
+  (Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\run_oatof_model.m')
 ) + @(Get-ChildItem -LiteralPath $comsolSourceDir -Filter 'oatof_*.m' -File |
   Select-Object -ExpandProperty FullName)
-$acceleratorComsolSource = Join-Path $repoRoot 'src\msplatform\backends\comsol\matlab\build_sectioned_geometry.m'
-$acceleratorGridComsolSource = Join-Path $repoRoot 'src\msplatform\backends\comsol\matlab\build_accelerator_grids.m'
-$acceleratorGeometryComsolSource = Join-Path $repoRoot 'src\msplatform\backends\comsol\matlab\oatof_build_accelerator_geometry.m'
+$acceleratorComsolSource = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\build_sectioned_geometry.m'
+$acceleratorGridComsolSource = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\build_accelerator_grids.m'
+$acceleratorGeometryComsolSource = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\oatof_build_accelerator_geometry.m'
 $comsolSources += @($acceleratorComsolSource, $acceleratorGridComsolSource, $acceleratorGeometryComsolSource)
 $simionLua = Join-Path $simionDir 'oatof_ideal_grounded.lua'
 $simionFly2 = Join-Path $simionDir 'oatof_ideal_grounded.fly2'

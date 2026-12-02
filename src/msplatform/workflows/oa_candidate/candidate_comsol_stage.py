@@ -67,12 +67,12 @@ def comsol_native_inputs(stage: dict[str, Any], closure: dict[str, Any]) -> tupl
     environment["OATOF_CANDIDATE_ARTIFACT_ROOT"] = str(
         Path(closure["runtime"]["candidate_artifact_root"]).resolve().parents[1]
     )
-    return "src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m", environment
+    return "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m", environment
 
 
 def comsol_sync_inputs(stage: dict[str, Any], closure: dict[str, Any]) -> tuple[str, dict[str, str]]:
     """Construct the sole read-only sync task and its actual model/contract."""
-    return "src/msplatform/backends/comsol/matlab/verify_oatof_comsol_sync.m", {
+    return "src/msplatform/adapters/comsol/matlab/verify_oatof_comsol_sync.m", {
         "OATOF_COMSOL_MODEL_PATH": stage["model_path"],
         "OATOF_CONTRACT_PATH": stage["contract_path"],
     }
@@ -88,7 +88,7 @@ def execute_comsol_native_build(stage: dict[str, Any], plan: dict[str, Any], *, 
     host_context, execution = native_execution_context(plan, Path(plan["run_root"]))
     build_report = Path(stage["report_path"])
     build_command = _powershell(
-        frozen_source_path(closure, "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"),
+        frozen_source_path(closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"),
         [
             "-HostContextJson", host_context,
             "-WorkingDirectory", execution,
@@ -126,7 +126,7 @@ def execute_comsol_model_sync(stage: dict[str, Any], plan: dict[str, Any], *, ru
     task_source_id, sync_environment = comsol_sync_inputs(stage, closure)
     host_context, execution = native_execution_context(plan, Path(plan["run_root"]))
     sync_command = _powershell(
-        frozen_source_path(closure, "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"),
+        frozen_source_path(closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"),
         [
             "-HostContextJson", host_context,
             "-WorkingDirectory", execution,
@@ -253,7 +253,7 @@ def execute_saved_postprocess(selection: dict, root: Path, closure: dict, plan: 
         task = root / "inputs/cold_postprocess.m"
         result_path = output / "cold_postprocess_result.json"
         task.write_text("addpath("+quote(project)+","
-                        +quote(str(Path(code)/"src/msplatform/backends/comsol/matlab"))+");\n"
+                        +quote(str(Path(code)/"src/msplatform/adapters/comsol/matlab"))+");\n"
                         "request=jsondecode(fileread("+quote(execution_path(request_path))+"));\n"
                         "request.output_dir="+quote(execution_path(output))+";request.child_run_directory="+quote(str(execution))+";\n"
                         "request.model_path="+quote(native_model)+";request.context_path="+quote(native_context)+";\n"
@@ -266,7 +266,7 @@ def execute_saved_postprocess(selection: dict, root: Path, closure: dict, plan: 
                         "fid=fopen(getenv('COMSOL_BOOTSTRAP_REPORT'),'a');assert(fid>=0);fprintf(fid,'STATUS=PASS\\n');fclose(fid);\n", encoding="utf-8", newline="\n")
         report = root / "logs/cold_postprocess.txt"
         receipt_path = root / "logs/cold_postprocess_completion.json"
-        command = _powershell(execution_path(Path(frozen_source_path(closure, "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"))),
+        command = _powershell(execution_path(Path(frozen_source_path(closure, "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"))),
             ["-HostContextJson", host_context, "-WorkingDirectory", execution,
              "-TaskScript", execution_path(task), "-ReportPath", execution_path(report), "-RunId", root.name,
              "-RunDir", str(execution),

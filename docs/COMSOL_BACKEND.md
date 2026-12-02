@@ -12,9 +12,9 @@
 
 | 需要的机制 | 源码入口 |
 |---|---|
-| 圆柱、圆柱壳、开孔板 | [圆柱](../src/msplatform/backends/comsol/matlab/create_comsol_cylinder.m)、[圆柱壳](../src/msplatform/backends/comsol/matlab/create_comsol_cylindrical_shell.m)、[开孔板](../src/msplatform/backends/comsol/matlab/create_comsol_apertured_plate.m) |
-| 圆杆与分段圆杆阵列 | [连续杆](../src/msplatform/backends/comsol/matlab/create_multipole_round_rods.m)、[分段杆](../src/msplatform/backends/comsol/matlab/create_multipole_segmented_round_rods.m) |
-| 全局网格与局部尺寸节点 | [网格配置](../src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m)、[局部 Size](../src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m) |
+| 圆柱、圆柱壳、开孔板 | [圆柱](../src/msplatform/adapters/comsol/matlab/create_comsol_cylinder.m)、[圆柱壳](../src/msplatform/adapters/comsol/matlab/create_comsol_cylindrical_shell.m)、[开孔板](../src/msplatform/adapters/comsol/matlab/create_comsol_apertured_plate.m) |
+| 圆杆与分段圆杆阵列 | [连续杆](../src/msplatform/adapters/comsol/matlab/create_multipole_round_rods.m)、[分段杆](../src/msplatform/adapters/comsol/matlab/create_multipole_segmented_round_rods.m) |
+| 全局网格与局部尺寸节点 | [网格配置](../src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m)、[局部 Size](../src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m) |
 
 以上是经实际复用的最小构建原语：圆柱、圆柱壳、开孔板、圆杆多极阵列、全局自动网格和局部
 最大单元尺寸节点。调用方必须显式传入尺寸、轴向、位置、选择和网格值；原语不决定物理设计或收敛资格。
@@ -273,7 +273,7 @@ they never adopt or retire borrowed inputs.
 
 ## 正式启动入口
 
-`../../src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1`是共享LiveLink任务入口；允许的软件版本和调用命令只以仓库根
+`../../src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1`是共享LiveLink任务入口；允许的软件版本和调用命令只以仓库根
 [操作指南](OPERATIONS.md)为权威。项目脚本不得再次调用`mphstart`，
 也不得绕过入口维护另一套长期服务连接。
 Repository callers use the same moved `resolve_comsol_64.ps1` deployment helper: it discovers COMSOL 6.4 from the Windows uninstall registry and derives MATLAB R2025b from `ProgramFiles`. The installed launcher receives absolute tool paths, an explicit working directory and the actual four-field host context serialized as `HostContextJson`; it does not infer a checkout. Nonstandard
@@ -478,7 +478,7 @@ Einzel 和 LIT 的构建、CPT阶段同样共享上下文，以读取该次生�
 
 The installed launcher is the original implementation, including startup classification,
 server-session exclusivity, exact launcher/descendant identities, runtime storage and
-completion receipts. Its bootstrap is `msplatform/backends/comsol/matlab/comsolstartup.m`.
+completion receipts. Its bootstrap is `msplatform/adapters/comsol/matlab/comsolstartup.m`.
 COMSOL 6.4's installed *COMSOL Commands on Windows* documents `comsolmphserver matlab`,
 `-login auto`, `-mlroot`, `-mlstartdir`, `-nodesktop` and `-mlnosplash` (reviewed 2026-11-09;
 `doc/help/wtpwebapps/ROOT/doc/com.comsol.help.comsol/comsol_ref_running.38.31.html`).

@@ -29,14 +29,14 @@ class InterfacePublicOwnerTests(unittest.TestCase):
     def test_limits_reader_and_actual_launcher_forwarding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            launcher = root / "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"
+            launcher = root / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
             launcher.parent.mkdir(parents=True)
             launcher.write_text("param($HostContextJson,$WorkingDirectory,$ComsolLauncherPath,$MatlabRootPath,$TaskScript,$ReportPath,$StartupAttempts,$Limits,$ResourceBudgets,$RunId,$RunDir,$UsagePath,$CompletionPath)\n"
                                 "if($Limits.wall_clock_seconds-ne17-or$ResourceBudgets.solver.memory_bytes-ne4096-or$StartupAttempts-ne1){throw 'budget transport differs'}\n"
                                 "if(-not$UsagePath-or-not$CompletionPath){throw 'completion/usage not forwarded'}\n"
                                 "if($TaskScript-like'*gui*'){foreach($name in @('RFQUAD_COMSOL_MODEL_PATH','RFQUAD_SOLVER_RAW_METADATA_PATH','RFQUAD_GUI_RUN_ROOT','RFQUAD_GUI_OBSERVATION_ROOT')){if([Environment]::GetEnvironmentVariable($name,'Process')-notlike'*execution*'){throw 'GUI execution projection missing'}};if($env:RFQUAD_RUN_CONFIG-cne'frozen/config.json'){throw 'GUI config not reset'}}\n"
                                 "$global:LASTEXITCODE=0\n", encoding="utf-8")
-            resolver = PROJECT.parents[3] / "src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1"
+            resolver = PROJECT.parents[3] / "src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1"
             (launcher.parent / "resolve_comsol_64.ps1").write_text(resolver.read_text(encoding="utf-8") +
                 "\nfunction Get-Comsol64Launcher { Join-Path $PSScriptRoot 'inert.exe' }\n"
                 "function Get-MatlabR2025bRoot { $PSScriptRoot }\n", encoding="utf-8")

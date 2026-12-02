@@ -12,7 +12,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[3] / "src/msplatform/components/dual_cone_tandem_quadrupole"
 NUMERICS_PATH = PROJECT_ROOT / "config" / "comsol_solver_numerics.json"
 GEOMETRY_PATH = PROJECT_ROOT / "config" / "resolved_geometry.json"
-from msplatform.backends.comsol.resources import native_resource_path
+from msplatform.adapters.comsol.resources import native_resource_path
 BUILDER_PATH = native_resource_path("build_and_solve_axisymmetric_gas_flow.m")
 RUNNER_PATH = native_resource_path("run_axisymmetric_gas_flow.m")
 INTERFACE_PATH = PROJECT_ROOT / "config" / "gas_field_interface.json"

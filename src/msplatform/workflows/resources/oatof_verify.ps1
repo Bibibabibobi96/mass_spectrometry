@@ -155,10 +155,10 @@ if ($ParameterizedGeometrySmoke -or $CandidateComsolSync -or $CandidateCadReport
         Exit-HostExecutionLease -Lease $hostExecutionLease
         $hostExecutionLease = $null
       }
-      . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+      . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
       $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-      & (Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
-        -TaskScript (Join-Path $repoRoot 'src/msplatform/backends/comsol/matlab/verify_oatof_comsol_sync.m') `
+      & (Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
+        -TaskScript (Join-Path $repoRoot 'src/msplatform/adapters/comsol/matlab/verify_oatof_comsol_sync.m') `
         -ReportPath $report
       if ($LASTEXITCODE -ne 0) { throw 'Candidate COMSOL MPH gate failed.' }
       if ($null -eq $hostExecutionLease) {
@@ -226,10 +226,10 @@ elseif ($RecordedReleaseVerification) {
       Exit-HostExecutionLease -Lease $hostExecutionLease
       $hostExecutionLease = $null
     }
-    . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
+    . (Join-Path (Split-Path -Parent ((Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1'))) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
-    & (Join-Path $repoRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
-      -TaskScript (Join-Path $repoRoot 'src/msplatform/backends/comsol/matlab/verify_oatof_comsol_sync.m') `
+    & (Join-Path $repoRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1') @comsolLauncherParameters `
+      -TaskScript (Join-Path $repoRoot 'src/msplatform/adapters/comsol/matlab/verify_oatof_comsol_sync.m') `
       -ReportPath $comsolReport
     if ($LASTEXITCODE -ne 0) { throw 'Recorded release COMSOL GUI-equivalent MPH verification failed.' }
     if ($null -eq $hostExecutionLease) {

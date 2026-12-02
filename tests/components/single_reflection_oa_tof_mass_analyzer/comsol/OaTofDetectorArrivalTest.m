@@ -7,7 +7,7 @@ classdef OaTofDetectorArrivalTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addProjectPath(testCase)
             repositoryRoot = fileparts(fileparts(fileparts(fileparts(fileparts(mfilename('fullpath'))))));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab')));
         end
     end
 

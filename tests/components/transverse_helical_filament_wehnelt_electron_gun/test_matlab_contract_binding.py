@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-MATLAB = REPO_ROOT / "src/msplatform/backends/comsol/matlab"
+MATLAB = REPO_ROOT / "src/msplatform/adapters/comsol/matlab"
 ACTIVE_SCRIPTS = (
     MATLAB / "phase1_geometry_coil_transverse.m",
     MATLAB / "phase2_electrostatics_coil_transverse.m",

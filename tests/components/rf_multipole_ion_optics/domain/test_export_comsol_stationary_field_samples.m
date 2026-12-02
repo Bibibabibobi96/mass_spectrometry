@@ -7,7 +7,7 @@ function setupOnce(testCase)
 projectRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 repoRoot = fileparts(fileparts(projectRoot));
 testCase.applyFixture(matlab.unittest.fixtures.PathFixture( ...
-    fullfile(repoRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab')));
+    fullfile(repoRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab')));
 import com.comsol.model.util.*
 
 modelTag = 'StationaryFieldSampleFixture';

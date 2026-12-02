@@ -33,7 +33,7 @@ def _supported_field_source(root):
 class StationarySolutionReadbackTests(unittest.TestCase):
     def test_raw_checkpoint_precedes_readback_and_uses_a_distinct_destination(self):
         from pathlib import Path
-        source = (Path(__file__).resolve().parents[2] / 'src/msplatform/backends/comsol/matlab/solve_assembly_stationary.m').read_text(encoding='utf-8')
+        source = (Path(__file__).resolve().parents[2] / 'src/msplatform/adapters/comsol/matlab/solve_assembly_stationary.m').read_text(encoding='utf-8')
         run = source.index("model.study('std1').run;")
         raw = source.index("mphsave(model,rawOutputPath,'copy','on','optimize',saveOptimization,'excludedata','off');")
         sequences = source.index("getSolverSequences('SolverSequence')")

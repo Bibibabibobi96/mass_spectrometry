@@ -10,7 +10,7 @@ classdef OaTofCartesianReleaseTest < matlab.unittest.TestCase
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(projectRoot));
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(projectRoot,'comsol')));
             repositoryRoot=fileparts(fileparts(projectRoot));
-            resourceRoot=fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab');
+            resourceRoot=fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab');
             testCase.contractPath=string(fullfile(projectRoot,'config','resolved_geometry.json'));
             addpath(resourceRoot); testCase.addTeardown(@() rmpath(resourceRoot));
             testCase.assertEqual(which('oatof_read_cartesian_release'),fullfile(resourceRoot,'oatof_read_cartesian_release.m'));

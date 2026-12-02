@@ -37,7 +37,7 @@ if($Child){
         $launcherOptions.Allocator=[string]$plan.comsol_allocator
     }
     # Observation warnings do not override the repository solver admission budget.
-    $comsolLauncher=Join-Path $packageRoot 'backends/comsol/launcher/run_comsol_r2025b.ps1'
+    $comsolLauncher=Join-Path $packageRoot 'adapters/comsol/launcher/run_comsol_r2025b.ps1'
     . (Join-Path (Split-Path -Parent $comsolLauncher) 'resolve_comsol_64.ps1')
     $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $script:HostResourceExecutionContext.workspace
     & $comsolLauncher @comsolLauncherParameters `
@@ -50,7 +50,7 @@ if($Child){
 if($env:MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN){throw 'Field provider must run outside a held SIMION/host lease; release the caller stage first.'}
 if(-not(Test-Path -LiteralPath $preparedConfig)){
     if(-not $RequestPath){throw 'New preparation requires RequestPath.'}
-    & $python -I -B -m msplatform.backends.comsol.corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'backends/comsol/launcher/run_corridor_field_provider.ps1')
+    & $python -I -B -m msplatform.backends.comsol.corridor_field --request $RequestPath --run-directory $RunDirectory --repository-root $repo --runner-path (Join-Path $packageRoot 'adapters/comsol/launcher/run_corridor_field_provider.ps1')
     if($LASTEXITCODE -ne 0){throw 'Candidate field preparation failed.'}
 }elseif($RequestPath){throw 'Prepared input is frozen; omit RequestPath when approving that run.'}
 if(-not $Approved){return}

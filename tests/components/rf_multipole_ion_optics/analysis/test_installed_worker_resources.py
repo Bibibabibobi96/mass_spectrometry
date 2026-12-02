@@ -113,7 +113,7 @@ for index,case in enumerate(scan["cases"]):
 if os.environ.get("RF_INERT_MASS_FILTER_FAIL")=="1":
     raise SystemExit(7)
 ''', encoding="utf-8")
-        launcher = self.package / "backends/comsol/launcher/run_comsol_r2025b.ps1"
+        launcher = self.package / "adapters/comsol/launcher/run_comsol_r2025b.ps1"
         launcher.write_text(r'''param([Parameter(Mandatory)][string]$HostContextJson,[Parameter(Mandatory)][string]$WorkingDirectory,
  [string]$ComsolLauncherPath='',[string]$MatlabRootPath='',
  [Parameter(Mandatory)][string]$TaskScript,[Parameter(Mandatory)][string]$ReportPath,[string]$RunId='',

@@ -318,7 +318,7 @@ class PairedPulseRuntimeTests(unittest.TestCase):
             text=Path(tasks["matlab"]).read_text()
             self.assertIn(saved.resolve().as_posix(),text)
             self.assertIn("run_paired_accelerator_pulse(",text)
-            self.assertIn((ROOT/"src/msplatform/backends/comsol/matlab").as_posix(),text)
+            self.assertIn((ROOT/"src/msplatform/adapters/comsol/matlab").as_posix(),text)
             self.assertNotIn(".run",text)
             self.assertFalse(saved.exists())
 

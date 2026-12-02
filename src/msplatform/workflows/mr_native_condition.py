@@ -162,7 +162,7 @@ def _serve_oa_mr_requests(context: ExecutionContext, artifact_store: ArtifactSto
                     elif child_kind in {'field_comsol', 'field_simion'}:
                         if child_kind == 'field_comsol':
                             from msplatform.backends.comsol.corridor_field import compile_request
-                            script_name, mode = 'backends/comsol/launcher/run_corridor_field_provider.ps1', 'same_mesh_ps_field_provider'
+                            script_name, mode = 'adapters/comsol/launcher/run_corridor_field_provider.ps1', 'same_mesh_ps_field_provider'
                         else:
                             from msplatform.backends.simion.native_static_field_provider import compile_request
                             script_name, mode = 'backends/simion/resources/run_native_static_field_provider.ps1', 'native_static_field_provider'

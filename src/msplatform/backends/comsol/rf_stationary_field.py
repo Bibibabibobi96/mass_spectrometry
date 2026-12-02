@@ -25,7 +25,7 @@ def _owned_file(session: Any, name: str, source: Path, relative: str) -> tuple[P
 
 
 def _science_sources(session: Any, science_task: Path) -> list[dict[str, Any]]:
-    from msplatform.backends.comsol.resources import native_resource_directory
+    from msplatform.adapters.comsol.resources import native_resource_directory
 
     science_task = science_task.resolve()
     resource_directory = native_resource_directory().resolve()

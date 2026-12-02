@@ -551,7 +551,7 @@ COMSOL6.4官方[变量更新说明](https://doc.comsol.com/6.4/doc/com.comsol.he
 
 ## 运行内临时与 recovery 目录
 
-公共 `src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1` 对显式 RunDir 使用其已投影的执行路径，在运行内创建
+公共 `src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1` 对显式 RunDir 使用其已投影的执行路径，在运行内创建
 `comsol_tmp`、`comsol_recovery`，可写准入后将 `-tmpdir/-recoverydir` 放在 `matlab` target 之前。
 官方6.4 Windows 全局选项适用于 `comsolmphserver matlab`；`COMSOL_TMPDIR` 仅是 tmpdir 的替代，
 不能代替 recovery 归属。recovery 还可能承载卸载数据，不应以关闭 autosave 推断零占盘。

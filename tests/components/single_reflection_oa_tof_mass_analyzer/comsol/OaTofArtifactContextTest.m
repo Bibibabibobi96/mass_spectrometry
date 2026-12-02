@@ -12,7 +12,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(testCase.activeProject));
             testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_PROJECT_ROOT',testCase.activeProject));
             testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_REPOSITORY_ROOT',testCase.repositoryRoot));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(testCase.repositoryRoot,'src','msplatform','backends','comsol','matlab')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(testCase.repositoryRoot,'src','msplatform','adapters','comsol','matlab')));
             fixture=testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             testCase.folder=fixture.Folder;
         end
@@ -26,7 +26,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             alias=fullfile(testCase.folder,'execution_alias');
             makeFixtureJunction(alias,context);
             testCase.addTeardown(@() removeFixtureJunction(alias));
-            writeCoreTransportFixture(fullfile(project,'..','..','backends','comsol','matlab','oatof_build_model_core.m'));
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
             clear oatof_build_model_core
             rehash
             output=fullfile(alias,'comsol','future','model.mph');
@@ -92,7 +92,7 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             testCase.verifyEqual(paths.artifactRoot,expected);
             testCase.verifyEqual(paths.runsRoot,fullfile(expected,'runs'));
             testCase.verifyEqual(string(paths.commonComsolDir), ...
-                string(resolve_path_identity(fullfile(project,'..','..','backends','comsol','matlab'))));
+                string(resolve_path_identity(fullfile(project,'..','..','adapters','comsol','matlab'))));
         end
         function namedEntryAcceptsManagedScratchBeforeNativeBoundary(testCase)
             [~,artifact,contract]=testCase.snapshot();
@@ -106,11 +106,11 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             scratch=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','probe');
             mkdir(fullfile(scratch,'nested'));
             output=fullfile(scratch,'nested','..','model.mph');
-            writeCoreTransportFixture(fullfile(project,'..','..','backends','comsol','matlab','oatof_build_model_core.m'));
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
             clear oatof_build_model_core
             rehash
             testCase.assertEqual(which('oatof_build_model_core'), ...
-                resolve_path_identity(fullfile(project,'..','..','backends','comsol','matlab','oatof_build_model_core.m')));
+                resolve_path_identity(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m')));
             result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output);
             testCase.verifyEqual(result.execution_output,string(output));
             testCase.verifyNotEqual(result.execution_output, ...
@@ -164,12 +164,12 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
         function frozenExplicitContractUsesCanonicalResourcesAndRestoresContext(testCase)
             [project,artifact,contract]=testCase.snapshot();
             output=fullfile(artifact,'components','single_reflection_oa_tof_mass_analyzer','scratch','default','model.mph');
-            writeCoreTransportFixture(fullfile(project,'..','..','backends','comsol','matlab','oatof_build_model_core.m'));
+            writeCoreTransportFixture(fullfile(project,'..','..','adapters','comsol','matlab','oatof_build_model_core.m'));
             clear run_oatof_model oatof_build_model_core load_oatof_contract
             originalPath=path;originalFolder=pwd;
             restore=onCleanup(@() path(originalPath));
             folderRestore=onCleanup(@() cd(originalFolder));
-            backend=resolve_path_identity(fullfile(project,'..','..','backends','comsol','matlab'));
+            backend=resolve_path_identity(fullfile(project,'..','..','adapters','comsol','matlab'));
             addpath(backend);
             result=run_oatof_model(ArtifactRoot=artifact,ContractPath=contract,OutputModelPath=output);
             testCase.verifyEqual(result.execution_output,string(output));
@@ -214,8 +214,8 @@ classdef OaTofArtifactContextTest < matlab.unittest.TestCase
             contract=string(fullfile(testCase.folder,'resolved.json'));
             copyfile(fullfile(testCase.activeProject,'config','resolved_geometry.json'),contract);
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(project));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(project,'..','..','backends','comsol','matlab')));
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(snapshotRoot,'src','msplatform','backends','comsol','matlab')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(project,'..','..','adapters','comsol','matlab')));
+            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(fullfile(snapshotRoot,'src','msplatform','adapters','comsol','matlab')));
             testCase.applyFixture(matlab.unittest.fixtures.EnvironmentVariableFixture('OATOF_PROJECT_ROOT',project));
         end
     end

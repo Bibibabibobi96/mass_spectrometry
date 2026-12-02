@@ -13,7 +13,7 @@ function test_cpt_magnetic_force(runDir)
 % error, but no curving" instead of a hard failure.
 
 repositoryRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab'));
+addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab'));
 addpath(fullfile(repositoryRoot, 'common', 'comsol'));
 paths = common_artifact_paths(runDir);
 import com.comsol.model.*

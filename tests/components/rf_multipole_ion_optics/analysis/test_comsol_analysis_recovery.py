@@ -96,23 +96,23 @@ def parent_fixture(root, *, fault=None):
     request = inputs/'execution_request.json'
     write(request, dict(capacity=dict(committed_new_bytes=67108864)))
     paths['execution_request'] = str(request)
-    task = inputs/'code/src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m'
+    task = inputs/'code/src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m'
     task.parent.mkdir(parents=True)
-    shutil.copyfile(REPO/'src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m', task)
+    shutil.copyfile(REPO/'src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m', task)
     paths['comsol_task'] = str(task)
     entry = inputs/'code/src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
     entry.parent.mkdir(parents=True)
     shutil.copyfile(REPO/'src/msplatform/workflows/resources/run_finite_3d_transport.ps1', entry)
     inventory = inputs/'code_inventory.json'
     write(inventory, dict(schema_version=1, role='frozen_code_inventory', files=[dict(
-        path='src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m', sha256=file_record(task)['sha256']), dict(
+        path='src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m', sha256=file_record(task)['sha256']), dict(
         path='src/msplatform/workflows/resources/run_finite_3d_transport.ps1', sha256=file_record(entry)['sha256'])]))
-    helper = inputs/'code/src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m'
-    helper_source = REPO/'src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m'
+    helper = inputs/'code/src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m'
+    helper_source = REPO/'src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m'
     if helper_source.exists():
         shutil.copyfile(helper_source, helper)
         document = json.loads(inventory.read_text(encoding='utf-8'))
-        document['files'].append(dict(path='src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m', sha256=file_record(helper)['sha256']))
+        document['files'].append(dict(path='src/msplatform/adapters/comsol/matlab/export_finite_3d_particle_outputs.m', sha256=file_record(helper)['sha256']))
         write(inventory, document)
     paths['code_inventory'] = str(inventory)
     write(request, dict(capacity=dict(committed_new_bytes=67108864),
@@ -166,6 +166,73 @@ def parent_fixture(root, *, fault=None):
 
 @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7 required')
 class ComsolAnalysisRecoveryTests(unittest.TestCase):
+    def test_verified_old_and_current_matlab_layouts_refuse_mixed_missing_and_tampered_sources(self):
+        text = WRAPPER.read_text(encoding='utf-8')
+        function = text.split('function Get-FiniteComsolAnalysisSource {', 1)[1]
+        reader = function.split("$code=@'\n", 1)[1].split("\n'@", 1)[0]
+        current = 'src/msplatform/adapters/comsol/matlab/'
+        legacy = 'src/msplatform/backends/comsol/matlab/'
+        cases = ('current', 'legacy', 'mixed', 'incomplete_current_with_legacy',
+                 'duplicate', 'missing_task', 'missing_helper', 'missing_current_file',
+                 'source_tamper', 'inventory_tamper')
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                run, manifest = parent_fixture(root, fault='legacy_pass_no_timing')
+                config_path = run / 'run_config.json'
+                config = json.loads(config_path.read_text(encoding='utf-8'))
+                inventory_path = Path(config['inputs']['code_inventory'])
+                inventory = json.loads(inventory_path.read_text(encoding='utf-8'))
+                task_name = current + 'solve_finite_3d_transport.m'
+                if case == 'legacy':
+                    for row in inventory['files']:
+                        if row['path'].startswith(current):
+                            prior = run / 'inputs/code' / row['path']
+                            row['path'] = legacy + row['path'].removeprefix(current)
+                            target = run / 'inputs/code' / row['path']
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            prior.replace(target)
+                    config['inputs']['comsol_task'] = str(run / 'inputs/code' / (legacy + 'solve_finite_3d_transport.m'))
+                elif case in ('mixed', 'incomplete_current_with_legacy'):
+                    old_entries = [dict(row, path=legacy + row['path'].removeprefix(current))
+                                   for row in inventory['files'] if row['path'].startswith(current)]
+                    for row in old_entries:
+                        target = run / 'inputs/code' / row['path']
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(REPO / (current + Path(row['path']).name), target)
+                    inventory['files'].extend(old_entries)
+                    if case == 'incomplete_current_with_legacy':
+                        inventory['files'] = [row for row in inventory['files'] if row['path'] != task_name]
+                elif case == 'duplicate':
+                    inventory['files'].extend(dict(row) for row in list(inventory['files']) if row['path'] == task_name)
+                elif case in ('missing_task', 'missing_helper'):
+                    absent = task_name if case == 'missing_task' else current + 'export_finite_3d_particle_outputs.m'
+                    inventory['files'] = [row for row in inventory['files'] if row['path'] != absent]
+                write(config_path, config)
+                write(inventory_path, inventory)
+                document = json.loads(manifest.read_text(encoding='utf-8'))
+                document['run_config'] = file_record(config_path)
+                document['inputs'] = {name: file_record(Path(path)) for name, path in config['inputs'].items()}
+                write(manifest, document)
+                if case == 'missing_current_file':
+                    task = Path(config['inputs']['comsol_task'])
+                    old = run / 'inputs/code' / (legacy + task.name)
+                    old.parent.mkdir(parents=True, exist_ok=True)
+                    task.replace(old)  # An undeclared legacy file cannot replace missing current evidence.
+                elif case == 'source_tamper':
+                    helper = run / 'inputs/code' / (current + 'export_finite_3d_particle_outputs.m')
+                    helper.write_bytes(helper.read_bytes() + b'\n% changed frozen source\n')
+                elif case == 'inventory_tamper':
+                    inventory_path.write_bytes(inventory_path.read_bytes() + b' ')
+                before = {path: path.read_bytes() for path in run.rglob('*') if path.is_file()}
+                result = subprocess.run([sys.executable, '-B', '-c', reader, str(manifest), '0'],
+                                        cwd=root, env=private_host_environment(), capture_output=True,
+                                        text=True, encoding='utf-8', errors='replace', timeout=30)
+                self.assertEqual(result.returncode == 0, case in ('current', 'legacy'), result.stdout + result.stderr)
+                if case in ('mixed', 'incomplete_current_with_legacy'):
+                    self.assertIn('layout is missing or mixed', result.stderr)
+                self.assertEqual({path: path.read_bytes() for path in before}, before)
+
     def cli(self, root, *worker):
         stages = root/'stages.json'
         write(stages, dict(schema_version=1, role='execution_stage_policy', stages={}))
@@ -679,9 +746,9 @@ function Write-ColdFixtureEvent {
             fixture = dict(frozen=frozen, source=dict(inputs=dict(particle_source=dict(path=str(source))),
                            exports=dict(model=dict(path=str(model)), mapping=dict(path=str(mapping)))))
             write(root/'fixture.json', fixture)
-            launcher = code/'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+            launcher = code/'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
             launcher.parent.mkdir(parents=True, exist_ok=True)
-            resolver = REPO/'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1'
+            resolver = REPO/'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1'
             (launcher.parent/'resolve_comsol_64.ps1').write_text(resolver.read_text(encoding='utf-8') +
                 "\nfunction Get-Comsol64Launcher { Join-Path $PSScriptRoot 'inert.exe' }\n"
                 "function Get-MatlabR2025bRoot { $PSScriptRoot }\n", encoding='utf-8')
@@ -991,80 +1058,81 @@ function Invoke-ResourceBudgetedProcess {
             self.assertEqual(manifest.read_bytes(), before)
 
     def test_completed_cold_child_reanalysis_uses_csv_without_native_payload_and_rejects_incomplete_export(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            parent, original_manifest = parent_fixture(root, fault='raw_saved')
-            child = parent.parent/'20261031_060002__analysis__comsol__sealed-cold-fixture'
-            inputs, outputs = child/'inputs', child/'results'
-            inputs.mkdir(parents=True)
-            outputs.mkdir()
-            paths = {}
-            native_config = json.loads((parent/'run_config.json').read_text(encoding='utf-8'))
-            for name in ('multipole_resolved_design', 'solver_numerics', 'particle_source_metadata', 'engineering_budget'):
-                target = inputs/(name+'.json')
-                shutil.copyfile(native_config['inputs'][name], target)
-                paths[name] = str(target)
-            inventory = []
-            for relative in ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
-                             'src/msplatform/backends/comsol/matlab/reextract_finite_3d_transport.m',
-                             'src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m',
-                             'src/msplatform/backends/comsol/matlab/validate_finite_extraction_context.m'):
-                target = inputs/'code'/relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(REPO/relative, target)
-                inventory.append(dict(path=relative, sha256=file_record(target)['sha256']))
-            write(inputs/'code_inventory.json', dict(files=inventory))
-            paths['code_inventory'] = str(inputs/'code_inventory.json')
-            entry = inputs/'code/src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
-            write(inputs/'execution_request.json', dict(prepared=dict(owner_kind='powershell', entrypoint=file_record(entry))))
-            paths['execution_request'] = str(inputs/'execution_request.json')
-            task = inputs/'reextract_saved_finite_solution.m'
-            task.write_text('receipt=reextract_finite_3d_transport(request,fid);\nassert(receipt.native_solves==0 && ~receipt.parent_model_saved);\n', encoding='utf-8')
-            paths['saved_extraction_task'] = str(task)
-            destinations = dict(events=str(outputs/'particle_events.csv'), primary_canonical=str(outputs/'particle_state__primary.csv'), control_canonical=str(outputs/'particle_state__control.csv'))
-            write(inputs/'saved_extraction_request.json', dict(model_path=str(parent/'results/finite_3d_transport.mph'), mapping_path=str(parent/'results/release_source_mapping.json'), source_path=native_config['inputs']['particle_source'], context=dict(outputs=destinations)))
-            paths['saved_extraction_request'] = str(inputs/'saved_extraction_request.json')
-            for path in destinations.values():
-                Path(path).write_text('SYNTHETIC_BOUND_EXPORT_STAGE_FIXTURE\n', encoding='utf-8')
-            report = child/'logs/comsol_saved_extraction.txt'
-            report.parent.mkdir()
-            report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nCHECKPOINT=PARTICLE_EXPORT_COMPLETE\nNATIVE_SOLVES=0\nPARENT_MODEL_SAVED=false\nSTATUS=PASS\n', encoding='utf-8')
-            # Deliberately synthetic lifecycle fact; real observer identity is
-            # separately covered by the inert-launcher behavior method above.
-            write(outputs/'execution_completion.json', dict(project='rf_multipole_ion_optics', run_id=child.name, writer_completion=dict(operations=[dict(operation_id='comsol-wrapper', observation=dict(exit_confirmed=True, returncode=0, process_id=1, process_started_at_utc_ticks=1))])))
-            config = child/'run_config.json'
-            write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode='finite_comsol_analysis', parameters=dict(reextract_from_model=True), inputs=paths, provenance=dict(parent_manifest_record=file_record(original_manifest))))
-            manifest = child/'run_manifest.json'
-            document = dict(schema_version=1, role='simulation_run_manifest', status='failed', project='rf_multipole_ion_optics', run_id=child.name, run_config=file_record(config), inputs={name:file_record(Path(path)) for name,path in paths.items()}, outputs=[file_record(path) for path in outputs.iterdir()]+[file_record(report)])
-            write(manifest, document)
-            original_before = original_manifest.read_bytes()
-            # Already exported CSV does not depend on retaining the original MPH.
-            (parent/'results/finite_3d_transport.mph').unlink()
-            script = root/'admit-child.ps1'
-            script.write_text(r"""
-param($Repo,$Python,$Manifest)
-$ErrorActionPreference='Stop'
-. (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
-$function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
-Invoke-Expression $function[0].Extent.Text
-$source=Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot $Repo
-$source|ConvertTo-Json -Depth 100 -Compress
-""", encoding='utf-8')
-            command = ['pwsh', '-NoProfile', '-File', str(script), str(REPO), sys.executable, str(manifest)]
-            outcome = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
-            self.assertEqual(outcome.returncode, 0, outcome.stdout+outcome.stderr)
-            source = json.loads(outcome.stdout.strip().splitlines()[-1])
-            self.assertEqual(source['stage_evidence']['basis'], 'completed_saved_extraction_child_bound_task_report_and_original_native_owner')
-            self.assertEqual(source['inputs']['particle_source']['path'], native_config['inputs']['particle_source'])
-            self.assertEqual(source['ancestor_references'][0]['manifest_record']['path'], str(original_manifest))
-            report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nSTATUS=FAIL\n', encoding='utf-8')
-            document['outputs'] = [file_record(path) for path in outputs.iterdir()]+[file_record(report)]
-            write(manifest, document)
-            refused = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('SAVED_EXTRACTION_STAGE_EVIDENCE_MISSING', refused.stdout+refused.stderr)
-            self.assertEqual(original_manifest.read_bytes(), original_before)
+        for layout in ('adapters', 'backends'):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                parent, original_manifest = parent_fixture(root, fault='raw_saved')
+                child = parent.parent/'20261031_060002__analysis__comsol__sealed-cold-fixture'
+                inputs, outputs = child/'inputs', child/'results'
+                inputs.mkdir(parents=True)
+                outputs.mkdir()
+                paths = {}
+                native_config = json.loads((parent/'run_config.json').read_text(encoding='utf-8'))
+                for name in ('multipole_resolved_design', 'solver_numerics', 'particle_source_metadata', 'engineering_budget'):
+                    target = inputs/(name+'.json')
+                    shutil.copyfile(native_config['inputs'][name], target)
+                    paths[name] = str(target)
+                inventory = []
+                for relative in ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
+                                 f'src/msplatform/{layout}/comsol/matlab/reextract_finite_3d_transport.m',
+                                 f'src/msplatform/{layout}/comsol/matlab/export_finite_3d_particle_outputs.m',
+                                 f'src/msplatform/{layout}/comsol/matlab/validate_finite_extraction_context.m'):
+                    target = inputs/'code'/relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO/relative.replace('backends/comsol/matlab/', 'adapters/comsol/matlab/'), target)
+                    inventory.append(dict(path=relative, sha256=file_record(target)['sha256']))
+                write(inputs/'code_inventory.json', dict(files=inventory))
+                paths['code_inventory'] = str(inputs/'code_inventory.json')
+                entry = inputs/'code/src/msplatform/workflows/resources/run_finite_3d_transport.ps1'
+                write(inputs/'execution_request.json', dict(prepared=dict(owner_kind='powershell', entrypoint=file_record(entry))))
+                paths['execution_request'] = str(inputs/'execution_request.json')
+                task = inputs/'reextract_saved_finite_solution.m'
+                task.write_text('receipt=reextract_finite_3d_transport(request,fid);\nassert(receipt.native_solves==0 && ~receipt.parent_model_saved);\n', encoding='utf-8')
+                paths['saved_extraction_task'] = str(task)
+                destinations = dict(events=str(outputs/'particle_events.csv'), primary_canonical=str(outputs/'particle_state__primary.csv'), control_canonical=str(outputs/'particle_state__control.csv'))
+                write(inputs/'saved_extraction_request.json', dict(model_path=str(parent/'results/finite_3d_transport.mph'), mapping_path=str(parent/'results/release_source_mapping.json'), source_path=native_config['inputs']['particle_source'], context=dict(outputs=destinations)))
+                paths['saved_extraction_request'] = str(inputs/'saved_extraction_request.json')
+                for path in destinations.values():
+                    Path(path).write_text('SYNTHETIC_BOUND_EXPORT_STAGE_FIXTURE\n', encoding='utf-8')
+                report = child/'logs/comsol_saved_extraction.txt'
+                report.parent.mkdir()
+                report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nCHECKPOINT=PARTICLE_EXPORT_COMPLETE\nNATIVE_SOLVES=0\nPARENT_MODEL_SAVED=false\nSTATUS=PASS\n', encoding='utf-8')
+                # Deliberately synthetic lifecycle fact; real observer identity is
+                # separately covered by the inert-launcher behavior method above.
+                write(outputs/'execution_completion.json', dict(project='rf_multipole_ion_optics', run_id=child.name, writer_completion=dict(operations=[dict(operation_id='comsol-wrapper', observation=dict(exit_confirmed=True, returncode=0, process_id=1, process_started_at_utc_ticks=1))])))
+                config = child/'run_config.json'
+                write(config, dict(project='rf_multipole_ion_optics', run_id=child.name, mode='finite_comsol_analysis', parameters=dict(reextract_from_model=True), inputs=paths, provenance=dict(parent_manifest_record=file_record(original_manifest))))
+                manifest = child/'run_manifest.json'
+                document = dict(schema_version=1, role='simulation_run_manifest', status='failed', project='rf_multipole_ion_optics', run_id=child.name, run_config=file_record(config), inputs={name:file_record(Path(path)) for name,path in paths.items()}, outputs=[file_record(path) for path in outputs.iterdir()]+[file_record(report)])
+                write(manifest, document)
+                original_before = original_manifest.read_bytes()
+                # Already exported CSV does not depend on retaining the original MPH.
+                (parent/'results/finite_3d_transport.mph').unlink()
+                script = root/'admit-child.ps1'
+                script.write_text(r"""
+    param($Repo,$Python,$Manifest)
+    $ErrorActionPreference='Stop'
+    . (Join-Path $Repo 'src/msplatform/execution/resources/run_artifact_support.ps1')
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $Repo 'src/msplatform/workflows/resources/run_finite_3d_transport.ps1'),[ref]$null,[ref]$null)
+    $function=@($ast.FindAll({param($node)$node-is[Management.Automation.Language.FunctionDefinitionAst]-and$node.Name-ceq'Get-FiniteComsolAnalysisSource'},$true))
+    Invoke-Expression $function[0].Extent.Text
+    $source=Get-FiniteComsolAnalysisSource -ManifestPath $Manifest -Python $Python -RepoRoot $Repo
+    $source|ConvertTo-Json -Depth 100 -Compress
+    """, encoding='utf-8')
+                command = ['pwsh', '-NoProfile', '-File', str(script), str(REPO), sys.executable, str(manifest)]
+                outcome = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
+                self.assertEqual(outcome.returncode, 0, outcome.stdout+outcome.stderr)
+                source = json.loads(outcome.stdout.strip().splitlines()[-1])
+                self.assertEqual(source['stage_evidence']['basis'], 'completed_saved_extraction_child_bound_task_report_and_original_native_owner')
+                self.assertEqual(source['inputs']['particle_source']['path'], native_config['inputs']['particle_source'])
+                self.assertEqual(source['ancestor_references'][0]['manifest_record']['path'], str(original_manifest))
+                report.write_text('TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\nSTATUS=FAIL\n', encoding='utf-8')
+                document['outputs'] = [file_record(path) for path in outputs.iterdir()]+[file_record(report)]
+                write(manifest, document)
+                refused = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=REPO, timeout=300, env=private_host_environment())
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('SAVED_EXTRACTION_STAGE_EVIDENCE_MISSING', refused.stdout+refused.stderr)
+                self.assertEqual(original_manifest.read_bytes(), original_before)
 
     def test_public_shared_analysis_plot_rejects_invalid_source_fields_and_publishes_failed_summary(self):
         with tempfile.TemporaryDirectory() as directory:

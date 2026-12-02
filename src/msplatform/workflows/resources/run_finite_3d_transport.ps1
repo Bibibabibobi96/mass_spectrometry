@@ -338,6 +338,17 @@ from pathlib import Path
 from msplatform.execution.retention import file_record
 from msplatform.io.manifest_records import require_completed_terminal_publication
 from msplatform.io.file_identity import file_sha256
+def frozen_matlab_prefix(inventory):
+    # Select only a declared, already verified inventory; never search a checkout.
+    # Incomplete current evidence cannot fall through to a legacy closure.
+    prefixes=('src/msplatform/backends/comsol/matlab/', 'src/msplatform/adapters/comsol/matlab/')
+    entries=inventory.get('files')
+    if not isinstance(entries,list):raise ValueError('frozen COMSOL code inventory files are missing')
+    selected={prefix for prefix in prefixes for entry in entries
+              if isinstance(entry,dict) and isinstance(entry.get('path'),str) and entry['path'].startswith(prefix)}
+    if len(selected)!=1:raise ValueError('frozen COMSOL code inventory layout is missing or mixed')
+    return selected.pop()
+
 def admit(path,reextract,allow_cold=True,require_native_payload=True):
     path=path.resolve(strict=True);root=path.parent
     require_completed_terminal_publication(path)
@@ -382,10 +393,11 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
         native=admit(original,True,False,False)
         inventory_record=bound_input('code_inventory')
         inventory=json.loads(verify_small(inventory_record).read_text(encoding='utf-8-sig'))
-        for relative in ('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
-                         'src/msplatform/backends/comsol/matlab/reextract_finite_3d_transport.m',
-                         'src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m',
-                         'src/msplatform/backends/comsol/matlab/validate_finite_extraction_context.m'):
+        matlab_prefix=frozen_matlab_prefix(inventory)
+        required_sources=('src/msplatform/workflows/resources/run_finite_3d_transport.ps1',
+                          *(matlab_prefix+name for name in ('reextract_finite_3d_transport.m',
+                            'export_finite_3d_particle_outputs.m','validate_finite_extraction_context.m')))
+        for relative in required_sources:
             matches=[entry for entry in inventory['files'] if entry['path']==relative]
             frozen_path=root/'inputs/code'/relative
             if len(matches)!=1 or file_sha256(frozen_path).upper()!=matches[0]['sha256'].upper():raise ValueError('Cold child frozen consumer/helper identity differs: '+relative)
@@ -430,10 +442,12 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
     report_record=bound_output('logs/comsol_finite_3d_transport.txt')
     report=verify_small(report_record).read_text(encoding='utf-8-sig')
     task_record=bound_input('comsol_task')
-    task=verify_small(task_record,root/'inputs/code/src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m')
     inventory_record=bound_input('code_inventory')
     inventory=json.loads(verify_small(inventory_record).read_text(encoding='utf-8-sig'))
-    entries=[entry for entry in inventory['files'] if entry['path']=='src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m']
+    matlab_prefix=frozen_matlab_prefix(inventory)
+    task_relative=matlab_prefix+'solve_finite_3d_transport.m'
+    task=verify_small(task_record,root/'inputs/code'/task_relative)
+    entries=[entry for entry in inventory['files'] if entry['path']==task_relative]
     if len(entries)!=1 or entries[0]['sha256'].upper()!=task_record['sha256'].upper():raise ValueError('parent frozen producer task differs from its code inventory')
     # Derive only these frozen normal finite producer families; no current defaults.
     compact=re.sub(r'\s+','',task.read_text(encoding='utf-8-sig'))
@@ -451,8 +465,9 @@ def admit(path,reextract,allow_cold=True,require_native_payload=True):
     helper_call=compact.find(helper_token)
     helper_record=None
     if helper_call>=0:
-        helper_path=root/'inputs/code/src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m'
-        helper_entries=[entry for entry in inventory['files'] if entry['path']=='src/msplatform/backends/comsol/matlab/export_finite_3d_particle_outputs.m']
+        helper_relative=matlab_prefix+'export_finite_3d_particle_outputs.m'
+        helper_path=root/'inputs/code'/helper_relative
+        helper_entries=[entry for entry in inventory['files'] if entry['path']==helper_relative]
         if len(helper_entries)!=1:raise ValueError('TRANSPORT_STAGE_EVIDENCE_MISSING: frozen export helper absent from inventory')
         helper_record=file_record(helper_path)
         if helper_record['sha256'].upper()!=helper_entries[0]['sha256'].upper():raise ValueError('parent frozen export helper differs from inventory')
@@ -541,10 +556,10 @@ function Invoke-FiniteComsolSavedExtraction {
     source_metadata_path=$Frozen.particle_source_metadata;resolved_path=$Frozen.multipole_resolved_design;numerics_path=$Frozen.solver_numerics} -Depth 20
   $task=Join-Path $inputDir 'reextract_saved_finite_solution.m'
   $State.launcher_receipt=Join-Path $Context.run_directory 'logs/comsol_launcher_completion.json'
-  $launcher=Join-Path $CodeRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+  $launcher=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
   $budgetsPath=Join-Path $inputDir 'saved_extraction_host_budgets.json'
   $nativeRequest=Join-Path $inputDir 'saved_extraction_native_request.json'
-  $bootstrap=Join-Path $CodeRoot 'src/msplatform/backends/comsol/matlab/comsolstartup.m'
+  $bootstrap=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/matlab/comsolstartup.m'
   $stdout=Join-Path $Context.run_directory 'logs/saved_extraction.stdout.log'
   $stderr=Join-Path $Context.run_directory 'logs/saved_extraction.stderr.log'
   $nativePaths=@($launcher,$bootstrap,$task,$request,$nativeRequest,$binding,$report,$State.launcher_receipt,$budgetsPath,$CodeRoot,$stdout,$stderr,$usage,
@@ -581,7 +596,7 @@ Path(sys.argv[2]).write_text(json.dumps(request,allow_nan=False),encoding='utf-8
   $task=Join-Path $inputDir 'reextract_saved_finite_solution.m'
   $matlab=@"
 % Frozen per-run task: the saved-solution reader never solves or saves the original.
-addpath(fullfile(fileparts(mfilename('fullpath')),'code','src','msplatform','backends','comsol','matlab'));
+addpath(fullfile(fileparts(mfilename('fullpath')),'code','src','msplatform','adapters','comsol','matlab'));
 fid=fopen(getenv('COMSOL_BOOTSTRAP_REPORT'),'w');assert(fid>=0,'Cold report unavailable.');
 cleanup=onCleanup(@()fclose(fid));
 fprintf(fid,'TASK=MULTIPOLE_FINITE_SAVED_EXTRACTION\n');
@@ -602,7 +617,7 @@ end
   $config.provenance.referenced_model=$Source.exports.model;$config.provenance.release_mapping=$Source.exports.mapping
   $State.phase='saved_extraction';$start=$State.timer.Elapsed.TotalSeconds
   $State.usage_path=$usage
-  $launcher=Join-Path $CodeRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+  $launcher=Join-Path $CodeRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
   $budgets=@{};foreach($stage in @('prepare','solver','postprocess')){
     $budget=Get-HostResourceBudget -Role COMSOL -Stage $stage
     $budget.memory_bytes=[long]$Limits.process_tree_working_set_bytes;$budgets[$stage]=$budget
@@ -1090,7 +1105,7 @@ $comsolRunFailure=$null
   $primaryTrajectories=Join-Path $resultDir 'trajectory_samples__primary.csv'
   $controlTrajectories=Join-Path $resultDir 'trajectory_samples__control.csv'
   $report=Join-Path $logDir 'comsol_finite_3d_transport.txt';$evaluation=Join-Path $resultDir 'evidence_evaluation.json'
-  $task=Join-Path $codeRoot 'src\msplatform\backends\comsol\matlab\solve_finite_3d_transport.m'
+  $task=Join-Path $codeRoot 'src\msplatform\adapters\comsol\matlab\solve_finite_3d_transport.m'
   $configDocument=[ordered]@{schema_version=2;role='multipole_resolved_comsol_run_config';run_id=$RunId;project=$ProjectId;
     mode='resolved_design_transport';project_root=$profile.project_root;
     artifact_retention=[ordered]@{policy_version=1;class=$RetentionClass;
@@ -1147,11 +1162,11 @@ $comsolRunFailure=$null
     }
     try{
       $workerState.native_attempted=$true
-      . (Join-Path $codeRoot 'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1')
+      . (Join-Path $codeRoot 'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1')
       $comsolLauncherParameters=Get-ComsolLauncherParameters -HostContext $script:HostResourceExecutionContext -WorkingDirectory $codeRoot
       $solverProcess=Invoke-ResourceBudgetedProcess -Limits $resolvedBudget.limits `
         -RunDir $runDir -UsagePath $resourceUsage -FilePath $pwsh -ArgumentList @(
-          '-NoProfile','-NonInteractive','-File',(Join-Path $codeRoot 'src\msplatform\backends\comsol\launcher\run_comsol_r2025b.ps1'),
+          '-NoProfile','-NonInteractive','-File',(Join-Path $codeRoot 'src\msplatform\adapters\comsol\launcher\run_comsol_r2025b.ps1'),
           '-HostContextJson',$comsolLauncherParameters.HostContextJson,'-WorkingDirectory',$comsolLauncherParameters.WorkingDirectory,
           '-ComsolLauncherPath',$comsolLauncherParameters.ComsolLauncherPath,'-MatlabRootPath',$comsolLauncherParameters.MatlabRootPath,
           '-TaskScript',$task,'-ReportPath',$report,'-StartupAttempts','1','-RunId',$RunId,'-CompletionPath',$workerState.launcher_receipt)

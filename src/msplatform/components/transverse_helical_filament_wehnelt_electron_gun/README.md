@@ -24,7 +24,7 @@ CLI 加载真实 `ExecutionContext` 和 `ArtifactStore`，再调用公共 Python
 后端生成，不能把规划 run ID 当作原生生产 run ID。
 
 The three stage implementations and contract helpers have one canonical owner in
-[`msplatform.backends.comsol/matlab`](../../backends/comsol/matlab). The MATLAB
+[`msplatform.backends.comsol/matlab`](../../adapters/comsol/matlab). The MATLAB
 `build_wehnelt_model(resolvedContractPath, runDirectory)` wrapper retains the original intermediate MPH
 chain. The Python `msplatform.backends.comsol.build_wehnelt_model(baseline, modes, mode_id=...,
 evidence_particle_count=..., context=..., artifact_store=...)` operation freezes and protects its actual

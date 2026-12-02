@@ -105,7 +105,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
         )
         runtime_roots = (
             REPO_ROOT / "src/msplatform/analysis",
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab",
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab",
             REPO_ROOT / "src/msplatform/workflows",
             REPO_ROOT / "tests/components/rf_multipole_ion_optics",
         )
@@ -120,7 +120,7 @@ class Phase4DesignConsumerTests(unittest.TestCase):
 
     def test_solver_builders_read_governed_physical_fields_directly(self) -> None:
         matlab = (
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         simion = (
             REPO_ROOT / "src/msplatform/workflows/resources/run_simion.ps1"

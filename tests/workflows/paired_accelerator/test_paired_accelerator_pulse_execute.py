@@ -159,9 +159,9 @@ $RepoRoot=Join-Path $Root repo
 $packageRoot=Join-Path $RepoRoot 'src/msplatform'
 $run=Join-Path $Root run
 foreach($name in @('inputs','logs','results','comsol','simion')){$null=New-Item -ItemType Directory -Path (Join-Path $run $name) -Force}
-$comsolStub=Join-Path $RepoRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+$comsolStub=Join-Path $RepoRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
 $null=New-Item -ItemType Directory -Path (Split-Path -Parent $comsolStub) -Force
-Copy-Item (Join-Path $PublicRepo 'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1') (Join-Path (Split-Path $comsolStub) 'resolve_comsol_64.ps1')
+Copy-Item (Join-Path $PublicRepo 'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1') (Join-Path (Split-Path $comsolStub) 'resolve_comsol_64.ps1')
 $env:COMSOL_64_ROOT=Join-Path $Root 'TEST_ONLY_COMSOL';$env:MATLAB_R2025B_ROOT=Join-Path $Root 'TEST_ONLY_MATLAB'
 $null=New-Item -ItemType Directory -Path (Join-Path $env:COMSOL_64_ROOT 'bin/win64') -Force
 [IO.File]::WriteAllText((Join-Path $env:COMSOL_64_ROOT 'bin/win64/comsolmphserver.exe'),'TEST_ONLY_NEVER_EXECUTED')
@@ -336,9 +336,9 @@ if($null-eq$resolver-or$null-eq$parameters){throw 'Actual COMSOL deployment boun
 $steps=@($task,$flight,$resolver,$parameters,$comsol)
 $RepoRoot=Join-Path $Root consumer
 $packageRoot=Join-Path $RepoRoot 'src/msplatform'
-$launcher=Join-Path $RepoRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+$launcher=Join-Path $RepoRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
 New-Item -ItemType Directory (Split-Path $launcher) -Force|Out-Null
-Copy-Item (Join-Path $Public 'src/msplatform/backends/comsol/launcher/resolve_comsol_64.ps1') (Join-Path (Split-Path $launcher) 'resolve_comsol_64.ps1')
+Copy-Item (Join-Path $Public 'src/msplatform/adapters/comsol/launcher/resolve_comsol_64.ps1') (Join-Path (Split-Path $launcher) 'resolve_comsol_64.ps1')
 $env:COMSOL_64_ROOT=Join-Path $Root 'TEST_ONLY_COMSOL';$env:MATLAB_R2025B_ROOT=Join-Path $Root 'TEST_ONLY_MATLAB'
 New-Item -ItemType Directory -Path (Join-Path $env:COMSOL_64_ROOT 'bin/win64') -Force|Out-Null
 [IO.File]::WriteAllText((Join-Path $env:COMSOL_64_ROOT 'bin/win64/comsolmphserver.exe'),'TEST_ONLY_NEVER_EXECUTED')

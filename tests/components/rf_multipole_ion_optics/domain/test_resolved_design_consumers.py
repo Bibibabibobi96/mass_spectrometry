@@ -63,7 +63,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
         self.assertNotIn("enclosure_role", gem)
 
     def test_comsol_and_simion_consume_all_canonical_drive_fields(self) -> None:
-        comsol = (ROOT / "src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
+        comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
         simion = (ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
@@ -98,7 +98,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
                 "physical_detector_V": -1500.0,
             },
         )
-        comsol = (ROOT / "src/msplatform/backends/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
+        comsol = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_finite_3d_transport.m").read_text(encoding="utf-8")
         simion = (ROOT / "src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1").read_text(
             encoding="utf-8"
         )
@@ -148,7 +148,7 @@ class ResolvedDesignConsumerContractTest(unittest.TestCase):
         runner = (ROOT / "src/msplatform/workflows/resources/run_round_rod_field_screen.ps1").read_text(
             encoding="utf-8"
         )
-        solver = (ROOT / "src/msplatform/backends/comsol/matlab/solve_round_rod_field_screen.m").read_text(
+        solver = (ROOT / "src/msplatform/adapters/comsol/matlab/solve_round_rod_field_screen.m").read_text(
             encoding="utf-8"
         )
         for token in (

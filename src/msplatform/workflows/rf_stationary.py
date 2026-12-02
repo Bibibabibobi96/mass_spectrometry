@@ -292,7 +292,7 @@ def solve_comsol(*, resolved_runtime: Path, preregistration: Path, science_task:
                  sampling_plan: Path, budget: Path, run_id: str, source_id: str,
                  context: ExecutionContext, artifact_store=None) -> dict[str, Any]:
     from msplatform.backends.comsol import rf_stationary_field
-    from msplatform.backends.comsol.resources import native_resource_path
+    from msplatform.adapters.comsol.resources import native_resource_path
     from msplatform.execution.owner import current_managed_native_store
     parent = current_managed_native_store()
     if artifact_store is None and parent is None:

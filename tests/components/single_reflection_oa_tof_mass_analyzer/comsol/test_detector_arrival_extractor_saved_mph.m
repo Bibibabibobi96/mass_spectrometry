@@ -5,7 +5,7 @@ referenceCsv = getenv('OATOF_DETECTOR_EXTRACTOR_REFERENCE_CSV');
 assert(isfile(modelPath),'Saved MPH is missing: %s',modelPath);
 testDir = fileparts(mfilename('fullpath'));
 repositoryRoot = fileparts(fileparts(fileparts(fileparts(testDir))));
-backendRoot = fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab');
+backendRoot = fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab');
 addpath(backendRoot);
 extractorSource = which('oatof_extract_detector_arrivals');
 resolvedExtractor = resolve_path_identity(extractorSource);

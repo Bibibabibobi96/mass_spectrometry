@@ -1621,7 +1621,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
             'src/msplatform/execution/resources/frozen_python_package.ps1',
             'src/msplatform/analysis/mass_spectrum.py',
             'tests/contracts/test_support/run_artifact_workflow.py',
-            'src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m',
+            'src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m',
         )
         prefix = 'tests.components.single_reflection_oa_tof_mass_analyzer.analysis.'
         expected = {prefix + name for name in ('test_candidate_workflow',
@@ -1856,7 +1856,7 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
 . __SUPPORT__
 $routes=@(Read-GateCatalog -RepoRoot $PWD.Path)
 $roots=@($routes|Where-Object{$null-ne$_.PSObject.Properties['test_selection']}|ForEach-Object{@($_.test_selection.roots)})
-$base='src/msplatform/backends/comsol/matlab/'
+$base='src/msplatform/adapters/comsol/matlab/'
 $names=@('configure_comsol_mesh.m','add_comsol_size_feature.m','read_comsol_mesh_size_controls.m')
 $result=@(foreach($name in $names){
  $path=$base+$name;$owners=@{}
@@ -1876,7 +1876,12 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
         for case in json.loads(outcome.stdout):
             with self.subTest(name=case['name']):
                 owners = case['owners']; shared = case['name'] != 'configure_comsol_mesh.m'
-                self.assertEqual(owners['machine_contracts']['modules'], ['tests/contracts/test_installed_scientific_core.py'])
+                self.assertEqual(owners['machine_contracts']['modules'], [
+                    'tests/contracts/test_architecture_inventory.py',
+                    'tests/contracts/test_installed_scientific_core.py',
+                    'tests/contracts/test_particle_physics.py',
+                    'tests/contracts/test_physics_resources.py',
+                ])
                 self.assertCountEqual(owners['rf_multipole_quadrupole_static']['modules'], [
                     f"{RF}/analysis/test_frozen_matlab_closure.py", f"{RF}/analysis/test_comsol_mesh_report.py"])
                 for stage in ('rf_multipole_domain_tests','rf_multipole_hexapole_static','rf_multipole_octupole_static',
@@ -1898,13 +1903,13 @@ ConvertTo-Json -InputObject $result -Depth 12 -Compress
 . __SUPPORT__
 $routes=@(Read-GateCatalog -RepoRoot $PWD.Path)
 $roots=@($routes|Where-Object{$null-ne$_.PSObject.Properties['test_selection']}|ForEach-Object{@($_.test_selection.roots)})
-$configure='src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m';$size='src/msplatform/backends/comsol/matlab/add_comsol_size_feature.m'
+$configure='src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m';$size='src/msplatform/adapters/comsol/matlab/add_comsol_size_feature.m'
 $cases=@(@{name='configure';paths=@($configure)},@{name='size';paths=@($size)},
- @{name='typed';paths=@('src/msplatform/backends/comsol/matlab/read_comsol_mesh_size_controls.m')},
+ @{name='typed';paths=@('src/msplatform/adapters/comsol/matlab/read_comsol_mesh_size_controls.m')},
  @{name='matlab_test';paths=@('tests/comsol/matlab/ComsolMeshSizeTest.m')},
  @{name='recorder';paths=@('tests/comsol/matlab/test_support/MeshSizeRecorder.m')},
- @{name='unknown';paths=@('src/msplatform/backends/comsol/matlab/unknown_new_helper.m')},
- @{name='renamed';paths=@($configure,'src/msplatform/backends/comsol/matlab/unknown_new_helper.m')})
+ @{name='unknown';paths=@('src/msplatform/adapters/comsol/matlab/unknown_new_helper.m')},
+ @{name='renamed';paths=@($configure,'src/msplatform/adapters/comsol/matlab/unknown_new_helper.m')})
 $results=@(foreach($case in $cases){
  $selected=@{};foreach($name in @('rf_multipole_generated_publications','rf_multipole_domain_tests',
  'rf_multipole_quadrupole_static','rf_multipole_hexapole_static','rf_multipole_octupole_static',
@@ -1947,7 +1952,7 @@ ConvertTo-Json -InputObject $results -Depth 12 -Compress
     def test_mesh_modules_keep_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
             ["test_frozen_matlab_closure", "test_comsol_mesh_report"],
-            "src/msplatform/backends/comsol/matlab/configure_comsol_mesh.m")
+            "src/msplatform/adapters/comsol/matlab/configure_comsol_mesh.m")
 
     def test_rf_gate_consumer_mapping_keeps_real_dispatch_failure_propagation(self) -> None:
         self._assert_mapped_modules_keep_real_dispatch_failure_propagation(
@@ -2823,8 +2828,8 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
         paths = ['src/msplatform/components/shape_query.py',
                  'src/msplatform/backends/comsol/assembly_scalar_fill.py',
                  'src/msplatform/backends/comsol/assembly_field_export.py',
-                 'src/msplatform/backends/comsol/matlab/sample_scalar_grid_blocks.m',
-                 'src/msplatform/backends/comsol/matlab/export_assembly_world_scalar_field.m']
+                 'src/msplatform/adapters/comsol/matlab/sample_scalar_grid_blocks.m',
+                 'src/msplatform/adapters/comsol/matlab/export_assembly_world_scalar_field.m']
         selected = self.selections(REPO_ROOT, [dict(stage='machine_contracts', paths=[path]) for path in paths])
         fill = {'tests/contracts/test_assembly_scalar_fill.py', 'tests/contracts/test_scalar_pa_fill.py',
                 'tests/contracts/test_assembly_scalar_owner_fill.py',
@@ -2892,7 +2897,7 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                  "src/msplatform/backends/comsol/geometry_execution.py",
                  "src/msplatform/backends/comsol/ip_prism.py",
                  "src/msplatform/components/ion_processor/convex_geometry.py",
-                 "src/msplatform/backends/comsol/matlab/assembly_geometry_stage.m"]
+                 "src/msplatform/adapters/comsol/matlab/assembly_geometry_stage.m"]
         selected = self.selections(REPO_ROOT, [dict(stage="machine_contracts", paths=[path]) for path in paths])
         for path, row in zip(paths, selected, strict=True):
             with self.subTest(path=path):

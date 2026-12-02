@@ -13,7 +13,7 @@ from msplatform.backends.simion.resources import native_resource_path
 PROJECT = Path(__file__).resolve().parents[4] / "src/msplatform/components/single_reflection_oa_tof"
 LUA = Path(shutil.which('lua') or shutil.which('lua5.1') or 'C:/Program Files/SIMION-2020/lua.exe')
 EXPORT = native_resource_path('export_paired_accelerator_field.lua')
-COMSOL = Path(__file__).resolve().parents[4] / 'src/msplatform/backends/comsol/matlab/build_and_export_paired_accelerator_field.m'
+COMSOL = Path(__file__).resolve().parents[4] / 'src/msplatform/adapters/comsol/matlab/build_and_export_paired_accelerator_field.m'
 
 
 class PairedFieldAdapterTests(unittest.TestCase):

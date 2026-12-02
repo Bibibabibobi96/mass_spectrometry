@@ -23,7 +23,7 @@ function test_multipole_stability(runDir, Npoles, Vamp, label)
 % r0=4mm, m=100amu: Vamp(q=0.5)=~82V (stable), Vamp(q=1.2)=~196V (unstable).
 
 repositoryRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
-addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab'));
+addpath(fullfile(repositoryRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab'));
 addpath(fullfile(repositoryRoot, 'common', 'comsol'));
 paths = common_artifact_paths(runDir);
 import com.comsol.model.*

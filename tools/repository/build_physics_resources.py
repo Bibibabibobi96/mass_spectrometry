@@ -9,7 +9,7 @@ from pathlib import Path
 from tools.repository.repository_root import REPO_ROOT
 
 AUTHORITY = REPO_ROOT / "src/msplatform/physics/data/reference.json"
-MATLAB_OUTPUT = REPO_ROOT / "src/msplatform/backends/comsol/matlab/repository_particle_physics.m"
+MATLAB_OUTPUT = REPO_ROOT / "src/msplatform/adapters/comsol/matlab/repository_particle_physics.m"
 
 
 def render_matlab(authority: Path = AUTHORITY) -> str:

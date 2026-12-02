@@ -42,9 +42,9 @@ actual asset-modification facts remain explicit; existing frozen inputs and hist
 当前物理基线为5匝横置螺旋钨丝、2700 K热发射的Wehnelt电子枪，面向EI离子源的电子利用率，不声明
 成像级轴对称束斑。活动源码链为：
 
-1. [`phase1_geometry_coil_transverse.m`](../../../../../src/msplatform/backends/comsol/matlab/phase1_geometry_coil_transverse.m);
-2. [`phase2_electrostatics_coil_transverse.m`](../../../../../src/msplatform/backends/comsol/matlab/phase2_electrostatics_coil_transverse.m);
-3. [`phase4_thermal_emission_coil_transverse.m`](../../../../../src/msplatform/backends/comsol/matlab/phase4_thermal_emission_coil_transverse.m).
+1. [`phase1_geometry_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase1_geometry_coil_transverse.m);
+2. [`phase2_electrostatics_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase2_electrostatics_coil_transverse.m);
+3. [`phase4_thermal_emission_coil_transverse.m`](../../../../../src/msplatform/adapters/comsol/matlab/phase4_thermal_emission_coil_transverse.m).
 
 机器参数链为`config/baseline.json + config/numerical_modes.json →
 msplatform.components.transverse_helical_filament_wehnelt_electron_gun.resolve_contract →

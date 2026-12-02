@@ -2,7 +2,7 @@ reportPath = getenv('COMSOL_BOOTSTRAP_REPORT');
 testDir = fileparts(mfilename('fullpath'));
 repositoryRoot = fileparts(fileparts(fileparts(fileparts(fileparts(testDir)))));
 projectRoot = fullfile(repositoryRoot,'src','msplatform','components','single_reflection_oa_tof');
-addpath(fullfile(repositoryRoot,'src','msplatform','backends','comsol','matlab'));
+addpath(fullfile(repositoryRoot,'src','msplatform','adapters','comsol','matlab'));
 paths = oatof_paths('',projectRoot);
 modelPath = fullfile(tempname(paths.scratchRoot), 'model.mph');
 

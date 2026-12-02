@@ -831,10 +831,10 @@ foreach($scenario in @('success','child_failure','postprocess_denied','receipt_u
         ).replace("@@RUNNER@@", str(runner))
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory)
-            launcher = fixture / "src/msplatform/backends/comsol/launcher"
+            launcher = fixture / "src/msplatform/adapters/comsol/launcher"
             launcher.mkdir(parents=True)
             for name in ("resolve_comsol_64.ps1", "run_comsol_r2025b.ps1"):
-                shutil.copyfile(REPO_ROOT / "src/msplatform/backends/comsol/launcher" / name, launcher / name)
+                shutil.copyfile(REPO_ROOT / "src/msplatform/adapters/comsol/launcher" / name, launcher / name)
             executable = fixture / "TEST_ONLY_COMSOL/bin/win64/comsolmphserver.exe"
             executable.parent.mkdir(parents=True)
             executable.write_text("TEST_ONLY_NEVER_EXECUTED", encoding="utf-8")

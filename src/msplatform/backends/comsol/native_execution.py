@@ -5,7 +5,7 @@ from pathlib import Path
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.resources import RESOURCE_NAMES, resource_path
 from msplatform.io.manifest_records import file_record
-from .resources import LAUNCHER_RESOURCES, native_resource_path
+from msplatform.adapters.comsol.resources import LAUNCHER_RESOURCES, native_resource_path
 
 def matlab_text(value: Path | str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
@@ -14,8 +14,8 @@ def matlab_text(value: Path | str) -> str:
 def freeze_native_sources(session, matlab_resources) -> tuple[Path, list[dict]]:
     root = session.input_dir / "native_sources"
     sources = [(Path(__file__).resolve(), Path("backends/comsol/native_execution.py"))]
-    sources.extend((native_resource_path(name), Path("backends/comsol/matlab") / name) for name in matlab_resources)
-    sources.extend((native_resource_path(name), Path("backends/comsol/launcher") / name)
+    sources.extend((native_resource_path(name), Path("adapters/comsol/matlab") / name) for name in matlab_resources)
+    sources.extend((native_resource_path(name), Path("adapters/comsol/launcher") / name)
                    for name in sorted(LAUNCHER_RESOURCES))
     sources.extend((resource_path(name), Path("execution/resources") / name)
                    for name in sorted(RESOURCE_NAMES) if name.endswith(".ps1"))
@@ -27,7 +27,7 @@ def freeze_native_sources(session, matlab_resources) -> tuple[Path, list[dict]]:
         record = file_record(target, "required_evidence")
         session.add_input("native_" + relative.as_posix().replace("/", "_").replace(".", "_"), record)
         records.append(record)
-    return root / "msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1", records
+    return root / "msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1", records
 
 
 def require_launcher_completion(path: Path, run_id: str) -> None:

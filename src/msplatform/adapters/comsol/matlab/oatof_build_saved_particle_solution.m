@@ -243,7 +243,7 @@ p.set('V_grid1', sprintf('%.12g[V]', voltageV.grid1), ...
 % (V_mid/L_stage1/etc.) -- accepting this resolution level and moving
 % focus to large-N trajectory statistics instead.
 % !!! REDESIGNED using the proper dual-stage Mamyrin closed-form solution
-% (reflectron_dual_stage_solver.py + accompanying derivation doc), which
+% (msplatform.components.single_reflection_tof.reflectron_theory + accompanying derivation doc), which
 % solves BOTH the first-order (dT/dU=0) AND second-order (d2T/dU2=0)
 % focusing conditions simultaneously for E1 AND E2 together. Previously
 % V_mirror was arbitrarily fixed at V_repeller*1.4 and only V_mid (E1)
@@ -259,7 +259,7 @@ p.set('V_grid1', sprintf('%.12g[V]', voltageV.grid1), ...
 % by direct computation), V_mirror = U1+E2*d2 = 3850+18455.79*0.3 =
 % 9386.74V.
 % !!! Recomputed for the new accelerator (K0=4465.95eV, not 4125eV):
-% reflectron_dual_stage_solver.py with U0=4465.95, d1=0.2, L=1.0 gives
+% msplatform.components.single_reflection_tof.reflectron_theory with U0=4465.95, d1=0.2, L=1.0 gives
 % E1=20841.1 V/m, E2=19981.24 V/m, U1=4168.22V; with d2=300mm,
 % V_mirror=U1+E2*d2=4168.22+19981.24*0.3=10162.59V.
 % !!! L_total for the Mamyrin dual-stage solver is the REAL field-free
@@ -275,11 +275,11 @@ p.set('V_grid1', sprintf('%.12g[V]', voltageV.grid1), ...
 % 499.70mm EXACTLY (was 480.17mm/479.87mm before) -- L_total=999.70mm,
 % treated as the clean L=1.0m for the closed-form solve (the 0.3mm
 % residual from the detector offset is negligible against 1000mm).
-% reflectron_dual_stage_solver.py with U0=2000, d1=0.2m, L=1.0m gives
+% msplatform.components.single_reflection_tof.reflectron_theory with U0=2000, d1=0.2m, L=1.0m gives
 % E1=9333.33 V/m, E2=8948.26 V/m, U1=1866.67V; with d2=300mm,
 % V_mirror=U1+E2*d2=1866.67+8.94826*300=4551.15V.
 % !!! Recomputed for L_flight extended to give L1=L2=600mm (doc §7.49):
-% reflectron_dual_stage_solver.py with U0=2000, d1=0.2m, L=1.2m gives
+% msplatform.components.single_reflection_tof.reflectron_theory with U0=2000, d1=0.2m, L=1.2m gives
 % Now recomputed dynamically at the top of this function from d1_mm
 % (see the d1-scan block above) instead of a fixed literal, to support
 % scanning different d1 values (doc §7.49).

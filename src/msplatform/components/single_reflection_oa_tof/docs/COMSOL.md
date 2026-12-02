@@ -12,7 +12,7 @@
 
 ## 活动入口
 
-- 具名生产入口：`../../../src/msplatform/backends/comsol/matlab/run_oatof_model.m`，科学合同由调用方显式传入 `ContractPath`
+- 具名生产入口：`../../../src/msplatform/adapters/comsol/matlab/run_oatof_model.m`，科学合同由调用方显式传入 `ContractPath`
 - 模型树内部实现：`../comsol/oatof_build_model_core.m`，不作为位置参数公开入口
 - MATLAB单元：`../tests/comsol/test_support/run_oatof_matlab_unit_tests.m`
 - Formal写入合同：`../tests/comsol/test_support/run_oatof_formal_write_contract_tests.m`
@@ -30,7 +30,7 @@
 `ContractPath`必须贯穿顶层入口、底层构建器和时间窗口，不能由理论默认值覆盖。
 
 冻结源码执行可显式传`ArtifactRoot`，其含义为run_config生命周期声明的全局`artifacts`根。
-`oatof_paths`与`workspace_paths`现唯一保存在`src/msplatform/backends/comsol/matlab/`并消费该上下文；
+`oatof_paths`与`workspace_paths`现唯一保存在`src/msplatform/adapters/comsol/matlab/`并消费该上下文；
 项目目录只由显式研究输入提供，安装位置不反推项目源码或`OutputModelPath`对应的产物根。
 普通输出仍只允许本项目的`runs`或`scratch`，显式上下文不开放Formal或根目录外写入。
 Candidate冻结器保持backend路径下`oatof_paths.m`和`workspace_paths.m`原始字节，不再替换MATLAB源码中的
@@ -91,7 +91,7 @@ Candidate冻结器保持backend路径下`oatof_paths.m`和`workspace_paths.m`原
 
 `../tests/comsol/test_finite_pulse_field_superposition.m`用于核验有限脉冲的数值实现；已通过工况与证据边界见
 [PROJECT当前状态](PROJECT.md#当前状态)。
-通过公共COMSOL入口冻结并执行该脚本及安装backend的`msplatform/backends/comsol/matlab/oatof_cpt_solver_policy.m`；
+通过公共COMSOL入口冻结并执行该脚本及安装backend的`msplatform/adapters/comsol/matlab/oatof_cpt_solver_policy.m`；
 不加载或改写仪器Formal模型。固定立方体中的静态横向场始终存在，另一路场仅在声明脉冲区间开启。
 脚本对两档容差检查解析位置／速度、关断后加速度及保存重开后的默认Compute；strict设置必须回读实际活动算法。
 详细证据写入bootstrap报告同目录的`finite_pulse_field_superposition.log`，bootstrap状态文件由公共入口独占。

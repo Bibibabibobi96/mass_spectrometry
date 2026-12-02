@@ -366,7 +366,7 @@ assert not (root / 'src/msplatform/workflows/multipole_ip/prepare.py').exists()
         self.assertNotIn("common/host_execution_lease.ps1", entries)
 
     def test_paired_static_store_owns_its_real_resource_closure(self) -> None:
-        from msplatform.backends.comsol.resources import native_resource_path as comsol_resource
+        from msplatform.adapters.comsol.resources import native_resource_path as comsol_resource
         from msplatform.backends.simion.resources import native_resource_path as simion_resource
         from msplatform.workflows.paired_accelerator_static_field.store_workflow import _MATLAB, _SIMION
         contract = load(INVENTORY)

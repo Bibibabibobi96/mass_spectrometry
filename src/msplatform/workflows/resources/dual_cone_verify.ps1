@@ -49,8 +49,8 @@ try {
     )
     $requiredCoreFiles = @(
       'src/msplatform/workflows/dual_cone_trajectory_projection.py',
-      'src/msplatform/backends/comsol/matlab/build_and_solve_axisymmetric_gas_flow.m',
-      'src/msplatform/backends/comsol/matlab/run_axisymmetric_gas_flow.m',
+      'src/msplatform/adapters/comsol/matlab/build_and_solve_axisymmetric_gas_flow.m',
+      'src/msplatform/adapters/comsol/matlab/run_axisymmetric_gas_flow.m',
       'src/msplatform/backends/simion/dual_cone_transport.py',
       'src/msplatform/backends/simion/resources/dual_cone_gas_assisted_transport.lua',
       'src/msplatform/backends/comsol/gas_flow.py',

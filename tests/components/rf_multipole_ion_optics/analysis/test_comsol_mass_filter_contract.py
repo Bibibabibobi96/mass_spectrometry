@@ -138,10 +138,10 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
 
     def test_matlab_builder_superposes_differential_and_static_fields(self) -> None:
         builder = (
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         mass_task = (
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab/mass_filter_reference/run_scan.m"
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab/mass_filter_reference/run_scan.m"
         ).read_text(
             encoding="utf-8"
         )
@@ -161,7 +161,7 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
 
     def test_matlab_exports_raw_metadata_while_python_owns_aggregate_metrics(self) -> None:
         builder = (
-            REPO_ROOT / "src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
+            REPO_ROOT / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         interface_runner = (
             REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
@@ -257,10 +257,10 @@ if($outputs.Count-ne8){throw 'Existing three outputs and mapping must remain for
             REPO_ROOT / "src/msplatform/workflows/resources/run_comsol.ps1"
         ).read_text(encoding="utf-8")
         builder = (
-            PROJECT_ROOT.parents[3] / "src/msplatform/backends/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
+            PROJECT_ROOT.parents[3] / "src/msplatform/adapters/comsol/matlab/solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         dedicated = (
-            PROJECT_ROOT.parents[3] / "src/msplatform/backends/comsol/matlab/prepare_interface_readiness_run.m"
+            PROJECT_ROOT.parents[3] / "src/msplatform/adapters/comsol/matlab/prepare_interface_readiness_run.m"
         ).read_text(encoding="utf-8")
         for source in (runner, builder):
             self.assertNotIn("[ValidateSet('transport_no_collision'", source)

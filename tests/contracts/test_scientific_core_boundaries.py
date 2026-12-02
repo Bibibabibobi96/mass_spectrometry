@@ -113,7 +113,7 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared component provider or infrastructure module: {module}"
     if parts[1] == "backends" and len(parts) > 2 and parts[2] not in {"simion", "comsol"}:
         return f"undeclared installed backend: {module}"
-    if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks"}:
+    if parts[1] == "adapters" and len(parts) > 2 and parts[2] not in {"cadquery", "solidworks", "comsol"}:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "exporters" and len(parts) > 2 and parts[2] not in {
             "execution", "operations", "mr_resolved_cad"}:
@@ -160,6 +160,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_module == "msplatform.workflows.rf_stationary" and target in {
+                "msplatform.adapters.comsol.resources",
+                "msplatform.adapters.comsol.resources.native_resource_path"}:
+            return None
         if source_module == "msplatform.compute.api" and target in {
                 "msplatform.workflows.native_tracing", "msplatform.workflows.native_tracing.NativeTraceRequest",
                 "msplatform.workflows.native_tracing.run_native_trace"}:

@@ -1559,7 +1559,7 @@ if(-not$execution.module_invoked){{throw 'Actual frozen evaluator did not run'}}
     def test_comsol_solver_summary_records_mesh_element_count(self) -> None:
         builder = (
             PROJECT_ROOT.parents[3]
-            / "src/msplatform/backends/comsol/matlab"
+            / "src/msplatform/adapters/comsol/matlab"
             / "solve_deterministic_rf_quadrupole_particles.m"
         ).read_text(encoding="utf-8")
         self.assertIn("'mesh_elements_total',sum(mi.numelem)", builder)

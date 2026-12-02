@@ -14,7 +14,7 @@
 加速器接口是
 [`accelerator_time_focus.py::linear_phase_space_timing_coefficients`](../../../orthogonal_accelerator/accelerator_time_focus.py)；
 反射器接收入口仍是本项目
-[`oatof_oaaccelerator_coupling.py::solve_coupled_reflectron_from_accelerator_derivatives`](../../oatof_oaaccelerator_coupling.py)。
+[`accelerator_reflectron.py::solve_coupled_reflectron_from_accelerator_derivatives`](../../../../assembly/models/oa_tof/accelerator_reflectron.py)。
 
 ## 2. 源、坐标和焦面连接
 

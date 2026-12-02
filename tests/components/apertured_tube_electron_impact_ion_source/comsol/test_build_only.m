@@ -3,7 +3,7 @@ assert(~isempty(reportPath), 'COMSOL_BOOTSTRAP_REPORT is required.');
 
 testRoot = fileparts(fileparts(mfilename('fullpath')));
 repoRoot = fileparts(fileparts(fileparts(testRoot)));
-helperDirectory = fullfile(repoRoot, 'src', 'msplatform', 'backends', 'comsol', 'matlab');
+helperDirectory = fullfile(repoRoot, 'src', 'msplatform', 'adapters', 'comsol', 'matlab');
 addpath(helperDirectory);
 runDirectory = getenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY');
 assert(~isempty(runDirectory), 'The public owner must provide its run execution directory.');

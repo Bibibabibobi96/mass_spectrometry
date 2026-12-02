@@ -3,7 +3,7 @@ classdef ClassifyAssemblyReferenceFacesTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addBackendToPath(testCase)
             root = fileparts(fileparts(fileparts(fileparts(mfilename('fullpath')))));
-            backend = fullfile(root, 'src', 'msplatform', 'backends', 'comsol', 'matlab');
+            backend = fullfile(root, 'src', 'msplatform', 'adapters', 'comsol', 'matlab');
             testCase.applyFixture(matlab.unittest.fixtures.PathFixture(backend));
         end
     end

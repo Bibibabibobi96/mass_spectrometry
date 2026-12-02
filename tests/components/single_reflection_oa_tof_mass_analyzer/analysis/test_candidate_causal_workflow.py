@@ -349,7 +349,7 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
                 source.write_text(transform(text),encoding='utf-8',newline='\n')
                 record=next(row for row in closure['sources'] if row['source_id']==identifier)
                 record.update(bytes=source.stat().st_size,sha256=sha256(source))
-            prefix='src/msplatform/backends/comsol/matlab/'
+            prefix='src/msplatform/adapters/comsol/matlab/'
             replace_source(prefix+'oatof_report_model_timing.m',lambda text:text+'\n% display-only change\n')
             replace_source('src/msplatform/workflows/oa_candidate/run_candidate_workflow.py',lambda text:text+'\n# cleanup presentation only\n')
             self.assertEqual(candidate_comsol_source_phases(closure),original)
@@ -358,8 +358,8 @@ class CandidateCausalPhaseTests(CandidateFixtures, unittest.TestCase):
             field_changed=candidate_comsol_source_phases(closure)
             self.assertNotEqual(field_changed['native'],original['native'])
             replace_source('src/msplatform/workflows/oa_candidate/candidate_comsol_stage.py',
-                lambda text:text.replace('return "src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m", environment',
-                    'environment["OATOF_CANDIDATE_CONTRACT_PATH"]="different-science"\n    return "src/msplatform/backends/comsol/matlab/run_candidate_contract_build.m", environment'))
+                lambda text:text.replace('return "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m", environment',
+                    'environment["OATOF_CANDIDATE_CONTRACT_PATH"]="different-science"\n    return "src/msplatform/adapters/comsol/matlab/run_candidate_contract_build.m", environment'))
             task_changed=candidate_comsol_source_phases(closure)
             self.assertNotEqual(task_changed['native']['dispatch'],field_changed['native']['dispatch'])
 

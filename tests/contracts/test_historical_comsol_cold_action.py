@@ -35,7 +35,7 @@ class ColdActionTests(unittest.TestCase):
                 inp, result, logs = (run / name for name in ("inputs", "results", "logs"))
                 for path in (inp, result, logs):
                     path.mkdir(parents=True)
-                launcher = inp / "native_sources/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1"
+                launcher = inp / "native_sources/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1"
                 launcher.parent.mkdir(parents=True)
                 launcher.write_text("", encoding="utf-8")
                 class Session:

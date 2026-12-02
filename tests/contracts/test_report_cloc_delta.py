@@ -46,7 +46,7 @@ $selected=@([pscustomobject]@{{relative='src/msplatform/components/rf_multipole/
 $active=Get-ExecutionProfileEntrypoints -Root '{REPO_ROOT.as_posix()}' -SelectedFiles $selected
 $paths=@('{fixture}','project/test/other_fixtures.py','project/src/other_fixtures.py',
   'project/tests/helper.py','project/tests/support/helper.py',
-  'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1','projects/orthogonal_accelerator/verify_project.ps1',
+  'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1','projects/orthogonal_accelerator/verify_project.ps1',
   'src/msplatform/workflows/resources/run_simion_finite_3d_transport.ps1')
 $results=@($paths|ForEach-Object{{Get-PathClassification -RelativePath $_ -ActiveEntrypoints $active}})
 # A registered entrypoint overrides even an otherwise explicit fixture name.

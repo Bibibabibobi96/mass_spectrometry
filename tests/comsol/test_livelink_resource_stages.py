@@ -139,7 +139,7 @@ class LiveLinkResourceStageTests(unittest.TestCase):
             from tests.contracts.test_support.source_copy import copy_scientific_core
 
             copy_scientific_core(ROOT, root)
-            comsol = root / "src/msplatform/backends/comsol/launcher"
+            comsol = root / "src/msplatform/adapters/comsol/launcher"
             comsol.mkdir(parents=True, exist_ok=True)
             (root / "common").mkdir(exist_ok=True)
             (root / "src/msplatform/execution/resources/host_execution_lease.ps1").write_text(
@@ -155,7 +155,7 @@ class LiveLinkResourceStageTests(unittest.TestCase):
                 "function Assert-ComsolRuntimeWriteAccess { param($Paths) }", encoding="utf-8"
             )
             if storage:
-                environment_source = (ROOT / "src/msplatform/backends/comsol/launcher/livelink_environment.ps1").read_text(encoding="utf-8")
+                environment_source = (ROOT / "src/msplatform/adapters/comsol/launcher/livelink_environment.ps1").read_text(encoding="utf-8")
                 (comsol / "livelink_environment.ps1").write_text(
                     environment_source + "\nfunction Get-ComsolRuntimeWritePaths { param($UserProfile,$TempPath) return @() }\n",
                     encoding="utf-8")
@@ -170,8 +170,8 @@ function Test-ComsolDirectoryWriteAccess {
  return & $script:originalWriteProbe -Path $Path
 }
 """)
-            shutil.copy2(ROOT / "src/msplatform/backends/comsol/launcher/livelink_failure_classification.ps1", comsol)
-            shutil.copy2(ROOT / "src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1", comsol)
+            shutil.copy2(ROOT / "src/msplatform/adapters/comsol/launcher/livelink_failure_classification.ps1", comsol)
+            shutil.copy2(ROOT / "src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1", comsol)
             (root / "launcher.exe").write_bytes(b"test double; never executed")
             (root / "task.m").write_text("% not executed", encoding="utf-8")
             (root / "launcher_double.ps1").write_text(LAUNCHER, encoding="utf-8")
@@ -218,7 +218,7 @@ $ErrorActionPreference='Stop'
 $OutputEncoding=[Console]::OutputEncoding
 Write-Output 'ENCODING_PROBE=中文'
 [Console]::Error.WriteLine('ENCODING_PROBE=中文')
-$path=Join-Path $PSScriptRoot 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'
+$path=Join-Path $PSScriptRoot 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'
 $text=[IO.File]::ReadAllText($path)
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseInput($text,[ref]$tokens,[ref]$errors)
@@ -506,7 +506,7 @@ $hostContext=@{{workspace=(Get-Location).Path;python_executable='{sys.executable
 . (Join-Path $executionResources 'resource_process_support.ps1')
 function Get-CimInstance {{throw 'TEST_ONLY forced CIM denial'}}
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile('{ROOT / 'src/msplatform/backends/comsol/launcher/run_comsol_r2025b.ps1'}',[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile('{ROOT / 'src/msplatform/adapters/comsol/launcher/run_comsol_r2025b.ps1'}',[ref]$tokens,[ref]$errors)
 $definition=$ast.Find({{param($n)$n-is[Management.Automation.Language.FunctionDefinitionAst]-and$n.Name-eq'Stop-ComsolAttemptServers'}},$true)
 . ([scriptblock]::Create($definition.Extent.Text))
 $exe=(Get-Process -Id $PID).Path
@@ -727,7 +727,7 @@ class LiveLinkBootstrapContractTests(unittest.TestCase):
     """The bootstrap report separates startup readiness from task completion."""
 
     def test_running_precedes_task_and_pass_follows_it(self) -> None:
-        source = (ROOT / "src/msplatform/backends/comsol/matlab/comsolstartup.m").read_text(encoding="utf-8")
+        source = (ROOT / "src/msplatform/adapters/comsol/matlab/comsolstartup.m").read_text(encoding="utf-8")
         running = source.index('writeBootstrapReport(bootstrapReportPath, "RUNNING", "")')
         task = source.index("executeComsolTask(bootstrapTaskPath)")
         passed = source.index('writeBootstrapReport(bootstrapReportPath, "PASS", "")')
