@@ -3485,6 +3485,14 @@
           "reason": "integration_schema_changed"
         },
         {
+          "exact": "src/msplatform/contracts/schemas/assembly_recipe_authoring.schema.json",
+          "reason": "assembly_recipe_authoring_changed"
+        },
+        {
+          "exact": "tests/fixtures/oa_two_three_geometric_v1__read_only_layout_witness.json",
+          "reason": "historical_oa_layout_witness_changed"
+        },
+        {
           "exact": "src/msplatform/contracts/schemas/component_geometry_interface.schema.json",
           "reason": "integration_schema_changed"
         },

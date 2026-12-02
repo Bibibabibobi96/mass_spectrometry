@@ -181,7 +181,7 @@ class ResolveConnectionTests(unittest.TestCase):
                 "port_id": "entry",
                 "port_contract": self.downstream_relative,
             },
-            "coupling_mode": "state_handoff",
+            "coupling_mode": "monolithic_joint_solve",
             "spatial_registration": {
                 "rotation_upstream_to_downstream": [
                     [1.0, 0.0, 0.0],
@@ -209,7 +209,7 @@ class ResolveConnectionTests(unittest.TestCase):
             "potential_alignment": {"mode": "continuous", "tolerance_V": 1e-9},
             "clock_alignment": {"mode": "same_origin", "offset_s": 0.0},
             "field_ownership_segments": [
-                {"start_mm": 0.0, "end_mm": 1.0, "owner": "field_free"}
+                {"start_mm": 0.0, "end_mm": 1.0, "owner": "integration"}
             ],
         }
         self.registry_path = self.repo_root / "profiles.json"
@@ -334,6 +334,12 @@ class ResolveConnectionTests(unittest.TestCase):
             },
         )
         return registry_path
+
+    def test_current_profile_resolution_rejects_retired_state_transport(self) -> None:
+        self.profile['coupling_mode'] = 'state_handoff'
+        self._write_inputs()
+        with self.assertRaises(ContractError):
+            self._resolve()
 
     def test_nested_artifact_base_keeps_raw_identity_and_source_normalization(self) -> None:
         registry_path = self._write_artifact_inputs()
@@ -741,6 +747,11 @@ class ResolveConnectionTests(unittest.TestCase):
             self._resolve()
 
     def test_rejects_field_responsibility_missing_at_active_port(self) -> None:
+        # A joint-field plan still requires the correct owner at each active port.
+        self.profile['field_ownership_segments'] = [
+            dict(start_mm=0., end_mm=.25, owner='field_free'),
+            dict(start_mm=.25, end_mm=.75, owner='integration'),
+            dict(start_mm=.75, end_mm=1., owner='field_free')]
         self.upstream["field_boundary"]["field_reaches_surface"] = True
         self._write_inputs()
         with self.assertRaisesRegex(ContractError, "upstream field responsibility"):
@@ -751,7 +762,7 @@ class ResolveConnectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "downstream field responsibility"):
             self._resolve()
 
-    def test_zero_length_direct_handoff_has_no_connector_field_segment(self) -> None:
+    def test_zero_length_direct_mating_has_no_connector_field_segment(self) -> None:
         self.downstream["mating_surface"]["center_mm"] = [0.0, 0.0, 1e-14]
         registration = self.profile["spatial_registration"]
         registration["expected_gap_mm"] = 0.0

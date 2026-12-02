@@ -527,8 +527,10 @@ def resolve_assembly_recipe(
     )}
     if local_scope_path is not None:
         sources["local_scope"] = _managed_file(root, local_scope_path, artifact_root=artifact_root)
+    recipe = load_json(sources["recipe"].path)
+    validate_schema(recipe, "assembly_recipe_authoring.schema.json")
     plan = compile_assembly_layout(
-        load_json(sources["recipe"].path), load_json(sources["components"].path),
+        recipe, load_json(sources["components"].path),
         local_scope=load_json(sources["local_scope"].path) if "local_scope" in sources else None,
     )
     plan["input_files"] = {

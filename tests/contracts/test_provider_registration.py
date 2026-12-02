@@ -48,7 +48,7 @@ class RegisteredProviderTests(unittest.TestCase):
         self.assertEqual(physical(members),physical(assembly_geometry_members(renamed_snapshot)))
         invalid=copy.deepcopy(recipe)
         invalid['connections']=[dict(connection_id='bad_connection',upstream=dict(instance_id='first',port_id='missing'),
-            downstream=dict(instance_id='second',port_id='out'),gap_mm=0,coupling_mode='state_handoff')]
+            downstream=dict(instance_id='second',port_id='out'),gap_mm=0,coupling_mode='monolithic_joint_solve')]
         with self.assertRaises((ContractError,ValueError,KeyError)):
             assembly.assemble(invalid,{'first':a,'second':b})
         invalid['connections'][0]['upstream']['port_id']='out'

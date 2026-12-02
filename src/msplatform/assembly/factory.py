@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping
 
-from msplatform.contracts.machine_contracts import ContractError
+from msplatform.contracts.machine_contracts import ContractError, validate_schema
 from msplatform.components.model import ResolvedComponent
 from msplatform.components.catalog import _from_provider
 from .model import Assembly
@@ -16,6 +16,7 @@ def assemble(recipe: Mapping[str, object], components: Mapping[str, ResolvedComp
     """Compile the explicit parent recipe through the canonical assembly validator."""
     if not components or any(not isinstance(value, ResolvedComponent) for value in components.values()):
         raise ContractError("assembly components must be resolved provider objects")
+    validate_schema(dict(recipe), "assembly_recipe_authoring.schema.json")
     for value in components.values():
         _from_provider(value.provider_id, value.resolved_design, value.assembly_interface,
                        source_design=value.source_design)

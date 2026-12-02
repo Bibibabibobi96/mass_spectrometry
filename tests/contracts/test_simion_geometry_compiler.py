@@ -44,9 +44,7 @@ def independent_rf_inputs(request=None):
                         transform=RigidTransform(parts['first'].assembly_interface['local_frame_id'], 'rf_test_global',
                             [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], [0., 0., 0.]).to_contract()),
                    dict(instance_id='second', project_id='rf_multipole_ion_optics', transform=registered.to_contract())],
-        connections=[dict(connection_id='first_to_second', upstream=dict(instance_id='first', port_id='mechanical_exit'),
-                          downstream=dict(instance_id='second', port_id='mechanical_entrance'), gap_mm=1.0,
-                          coupling_mode='state_handoff')])
+        connections=[])
     instrument = assembly_api.assemble(recipe, parts)
     numerics = dict(component_domains={name:dict(cell_mm_xyz=dict(x=.2,y=.2,z=.1)) for name in parts})
     return instrument, numerics

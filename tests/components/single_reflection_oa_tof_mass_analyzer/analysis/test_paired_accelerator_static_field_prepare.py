@@ -61,8 +61,8 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
         origin = {axis:box[f"{axis}_min"] for axis in "xyz"}
         project_side_opening(provider.local_region,side_opening=opening,cell_mm_xyz=cells,pa_origin_mm=origin)
         interface = resolve_assembly_interface(oatof,projection=provider,geometry_profile_id=None,schema_version=3)
-        # An explicit inert mechanical peer supplies the parent connection;
-        # only the real oaTOF provider is selected for this field comparison.
+        # The independent inert peer retains the parent layout; no particle
+        # transport is authored. Only oaTOF is selected for this field comparison.
         peer = copy.deepcopy(interface)
         peer["project_id"] = "test_upstream"
         pose = RigidTransform("oatof_global","oatof_global",((-1.,0.,0.),(0.,-1.,0.),(0.,0.,1.)),
@@ -71,8 +71,7 @@ class PairedAcceleratorStaticFieldPrepareTests(unittest.TestCase):
             assembly_frame_id="oatof_global",position_tolerance_mm=1e-8,angular_tolerance_rad=1e-8,
             instances=[dict(instance_id="peer",project_id="test_upstream",transform=pose),
                        dict(instance_id="oatof",project_id="single_reflection_oa_tof_mass_analyzer",transform=RigidTransform.identity("oatof_global").to_contract())],
-            connections=[dict(connection_id="peer_oa",upstream=dict(instance_id="peer",port_id="side_entry"),
-                downstream=dict(instance_id="oatof",port_id="side_entry"),gap_mm=0.,coupling_mode="state_handoff")])
+            connections=[])
         frontend = dict(composition_plan=compile_assembly_layout(recipe,dict(peer=peer,oatof=interface)),
             accelerator_projection=provider.local_region,numerical_domains=dict(parent=dict(cell_mm_xyz=cells,instance_origin_mm=origin)),
             electrode_bindings=dict(oatof=dict(common_ground=1,accelerator_repeller=2,accelerator_intermediate_grid_1=3,

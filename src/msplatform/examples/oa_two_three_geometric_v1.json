@@ -115,15 +115,7 @@
         }
       }
     ],
-    "connections": [
-      {
-        "connection_id": "two_to_three",
-        "upstream": {"instance_id": "two", "port_id": "axial_exit"},
-        "downstream": {"instance_id": "three", "port_id": "side_entry"},
-        "gap_mm": 1.0,
-        "coupling_mode": "state_handoff"
-      }
-    ]
+    "connections": []
   },
   "cad_export": {
     "representation": "physical_solids",

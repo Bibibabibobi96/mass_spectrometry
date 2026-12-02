@@ -2404,6 +2404,18 @@ with patch('subprocess.Popen', side_effect=AssertionError('hidden native action'
     oa_components = {name:component_api.resolve_component(request)
                      for name,request in oa_study.component_requests.items()}
     oa_assembly = assembly_api.assemble(oa_study.recipe, oa_components)
+    assert oa_assembly.composition_plan['stage'] == 'layout_only'
+    assert oa_assembly.composition_plan['scope']['connection_ids'] == []
+    retired_oa_author = copy.deepcopy(oa_study.recipe)
+    retired_oa_author['connections'] = [dict(connection_id='two_to_three',
+        upstream=dict(instance_id='two', port_id='axial_exit'),
+        downstream=dict(instance_id='three', port_id='side_entry'), gap_mm=1., coupling_mode='state_handoff')]
+    try:
+        assembly_api.assemble(retired_oa_author, oa_components)
+    except machine_contracts.ContractError as retired_layout_error:
+        assert 'state_handoff' in str(retired_layout_error)
+    else:
+        raise AssertionError('installed assembly accepted the retired author transport edge')
     from msplatform.components.geometry_members import assembly_geometry_members
     oa_members = assembly_geometry_members(dict(composition_plan=oa_assembly.composition_plan,
                                                components_resolved=oa_assembly.components_resolved,

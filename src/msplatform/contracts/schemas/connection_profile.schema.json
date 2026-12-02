@@ -16,7 +16,7 @@
     "connection_profile_id": {"$ref": "#/$defs/identifier"},
     "upstream": {"$ref": "#/$defs/upstream_endpoint"},
     "downstream": {"$ref": "#/$defs/downstream_endpoint"},
-    "coupling_mode": {"enum": ["state_handoff", "field_overlap", "monolithic_joint_solve"]},
+    "coupling_mode": {"enum": ["field_overlap", "monolithic_joint_solve"]},
     "spatial_registration": {
       "type": "object",
       "additionalProperties": false,

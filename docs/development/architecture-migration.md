@@ -49,6 +49,10 @@ OA 新增唯一 `ideal_field.two_zone_ideal_field()`，将既有二区理论投�
 
 定向实际准入/协议 9 项（120.673 s）、历史分析 8 项（1.388 s）、原 pre-pulse 冷读 9 项（19.238 s）和时钟 5 项（0.146 s）通过。收敛公有参数后，实际执行协议、连续飞行/旧请求拒绝及嵌入安装探针共 6 项通过（12.892 s）；探针重读发布的历史比较并检查新签名与已删模块缺席。商业 native 和双发行安装未在此单元运行。
 
+现行连接 profile、`assembly.assemble` 与文件作者入口均拒绝 `state_handoff`。现行作者只在既有结构 schema 上多一条新对象准入；原 recipe、resolved 及 composition plan 的版本结构保持原字节供精确冷读。`oa_two_three_geometric_v1` 使用原有 recipe v1 的独立布局功能，只撤除旧运输边，原位置、姿态、世界坐标几何逐项相等，输出仍为 plan 5 `layout_only`。原含边文件完整保存在只读夹具 `oa_two_three_geometric_v1__read_only_layout_witness.json`（SHA256 `98d670d7b3ef8e5d590a6548c8a7f38e01da1e4380b0b719c1ffcd2e1b119d7d`）。未改成联合求场，保留原 CAD 和选定几何范围。
+
+现行连接 36、作者／历史／几何 4、OA 编译 8、通用几何 9、provider 4、独立静态场准备 11 项通过，共 72 个唯一方法。已检查原计划冷读和新作者拒绝、错误原生结构种子拒绝、两个组件的全世界几何一致。发行探针共享名称检查通过，并增加现行布局与旧边拒绝检查。商业求解和普通双发行未在本单元运行。
+
 IP→局部 Prism 的 distance/v6 contour 新 source、GEM/FLY2、场复用生产、Store native 注册、PowerShell 调度及 `combined/build/fly` 已删除。保留历史精确冷读、孔径数学比较、recorded analysis、assembly-only replay、同一模拟的合法 checkpoint、完整原始出生分批和 `segmented_upstream` 观测/数学分区。旧请求在运行/Store 登记前拒绝，不保留别名或转发壳。
 
 Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19、RF/连续/split 13/13；安装资源 93 项可解析且已删资源明确拒绝。主 Agent 独立复验 43 项时 42 项通过，唯一缺 `MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH` 的环境错误在补隔离参数后由原用例 6.660 s PASS；IP 历史/重放 29/29 PASS。通用 builder 的 plain-Lua 正向 companion-copy 通过，两个 native opt-in 用例明确 skip。以上均为软件、plain-Lua 或 inert 证据，未启动商业求解器，不构成科学/native 资格。
