@@ -388,6 +388,12 @@ OA source-comparison 的独立冻结分析包补入真实 `components/multi_refl
 
 RF `CrossSolverLifecycleTests.test_source_pair_discards_manifest_verifier_stdout` 的原夹具在写入当前 `adapters/simion` stub 前建了旧包目录。用当前源码独立复现 0.012 s，改为实际目录后同方法 1.823 s 通过，保留双来源、丢弃 stdout 与 verifier exit 7 的断言。OA `test_oa_installed_paths` 的复制包隔离探针改用当前两计算 owner，既保留旧模块缺席检查，又确认 11 个模块均从指定包导入。同测试发现过期 `reference.load_contract` 后改到 `compute.oa_peak_analysis`，原方法 6.327 s 通过。该复制包检查与真正双发行验收分别记录。
 
+以上提交 `8e373952a062dfaa4f06ab8aff31e78de1db9ad3` 的 index 快照盘点 1,470 项，生成与 `--check` 都通过，提交开发标准 0 errors。第一次 shell 传错 `checkout-index --prefix` 参数，改用单独变量后生成成功。提交已普通推送，本地 HEAD、tracking 与 `ls-remote` 一致。
+
+首轮 OA 门禁 `23_...__tests_04.log` 的四次冻结 source-comparison worker 失败都已逐个读取 stderr，均缺相同 MR 包入口。前一提交已修实际闭包，四个完整变体随最终检查安排。另两项旧来源负例的原夹具曾被生产导入迁移误改两个字符串。恢复 Git `03eafc1e4^` 的同一冻件字节，SHA-256 `007a1946b6fe7e7839e9df5445a4a415b0471bfcea60b387e8e310879d947e17`，保持固有断言及原证据。初次仅配置 SQLite 缺 `MASS_SPECTROMETRY_HOST_CONTEXT_JSON`，按 OA 验证器构造真实隔离上下文后两原负例 6.968 s 通过。
+
+OA 已保存资产诊断的 SIMION 原始采样回执在子进程前登记，Python 子操作将其明确结果目录登记进现有发布记录。失败后的登记保留已有结果并保全原子进程异常。原宽门禁日志只证明旧向量子程序入口失败，未保存其内部异常到该日志；当前向量计算入口与 Store 整方法现已通过（99.503 s）。两个失败保全小检查通过（0.232 s），覆盖原报告和部分结果，不运行商业程序。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

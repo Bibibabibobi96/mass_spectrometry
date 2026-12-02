@@ -16,7 +16,9 @@ from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows.oa_recorded_release_diagnostics import run_cross_solver_diagnostics
+from msplatform.workflows.oa_recorded_release_diagnostics import (
+    _run_python, _run_simion, run_cross_solver_diagnostics,
+)
 
 PROJECT = "single_reflection_oa_tof_mass_analyzer"
 ROOT = Path(__file__).resolve().parents[4]
@@ -112,6 +114,52 @@ class FormalDiagnosticsStoreTests(unittest.TestCase):
                     run_id="20261129_120100__analysis__cross__tamper",
                     simion_executable=Path(sys.executable), committed_new_bytes=100_000_000)
             native.assert_not_called()
+
+    def test_native_report_declared_before_failed_export(self):
+        with tempfile.TemporaryDirectory(prefix="oa-export-failure-") as temporary:
+            root = Path(temporary)
+            script, iob, report = (root / name for name in ("export.lua", "model.iob", "report.txt"))
+            script.write_text("inert fixture", encoding="utf-8")
+            iob.write_text("inert fixture", encoding="utf-8")
+            session = mock.Mock(simion_executable=sys.executable)
+            failure = RuntimeError("actual native child failure")
+
+            def fail(*args, **kwargs):
+                session.declare_file.assert_called_once_with(report, "required_evidence")
+                report.write_text("STATUS=FAIL\n", encoding="utf-8")
+                raise failure
+
+            session.run_process.side_effect = fail
+            with self.assertRaises(RuntimeError) as raised:
+                _run_simion(session, operation="simion_vector_export", script=script,
+                    environment={"OATOF_FORMAL_IOB_PATH": str(iob)},
+                    output=root / "samples.csv", report=report, limits={})
+            self.assertIs(raised.exception, failure)
+            self.assertEqual(report.read_text(), "STATUS=FAIL\n")
+
+    def test_partial_analysis_outputs_declared_without_masking_child_failure(self):
+        with tempfile.TemporaryDirectory(prefix="oa-analysis-failure-") as temporary:
+            root = Path(temporary)
+            output = root / "analysis"
+            source = root / "source.csv"
+            source.write_text("native sample evidence", encoding="utf-8")
+            session = mock.Mock(file_roles={})
+            failure = RuntimeError("actual analysis child failure")
+            partial = output / "partial_metrics.json"
+
+            def fail(*args, **kwargs):
+                output.mkdir()
+                partial.write_text('{"status":"incomplete"}', encoding="utf-8")
+                raise failure
+
+            session.run_process.side_effect = fail
+            with self.assertRaises(RuntimeError) as raised:
+                _run_python(session, "vector_analysis", "msplatform.compute.vector_field_samples",
+                    [], {}, [source], output=output)
+            self.assertIs(raised.exception, failure)
+            session.declare_file.assert_called_once_with(partial, "required_evidence")
+            self.assertEqual(source.read_text(), "native sample evidence")
+            self.assertIn("incomplete", partial.read_text())
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "Windows managed Store fixture")
     def test_saved_asset_exports_comparisons_and_store_publication(self):

@@ -78,6 +78,7 @@ def _run_comsol(session, *, operation: str, driver: Path, script: Path, environm
 
 def _run_simion(session, *, operation: str, script: Path, environment: dict[str, str],
                 output: Path, report: Path, limits: dict) -> None:
+    session.declare_file(report, "required_evidence")
     session.run_process(operation, executable=Path(session.simion_executable),
         arguments=["--nogui", "lua", str(script)], role="SIMION", stage="saved_asset_export",
         limits=limits, environment=environment,
@@ -88,10 +89,19 @@ def _run_simion(session, *, operation: str, script: Path, environment: dict[str,
 
 
 def _run_python(session, operation: str, module: str, arguments: list[str], limits: dict,
-                inputs: list[Path]) -> None:
-    session.run_process(operation, executable=session.context.python_executable,
-        arguments=["-I", "-B", "-m", module, *arguments], role="GATE", stage="analysis",
-        limits=limits, immutable_input_records=[file_record(path, "required_evidence") for path in inputs])
+                inputs: list[Path], *, output: Path) -> None:
+    try:
+        session.run_process(operation, executable=session.context.python_executable,
+            arguments=["-I", "-B", "-m", module, *arguments], role="GATE", stage="analysis",
+            limits=limits, immutable_input_records=[file_record(path, "required_evidence") for path in inputs])
+    except BaseException as failure:
+        # Preserve partial evidence without replacing the actual child failure.
+        try:
+            _declare_outputs(session, output)
+        except BaseException as declaration_failure:
+            failure.add_note(f"Analysis output declaration failed: {declaration_failure!r}")
+        raise
+    _declare_outputs(session, output)
 
 
 def _action(session, *, formal: dict, source: dict, science_root: Path, simion_executable: Path,
@@ -138,7 +148,7 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
     _run_python(session, "particle_pairing", "msplatform.workflows.oa_tof_design.single_reflection_analysis",
         ["compare", formal["comsol_csv"], formal["simion_csv"], "--mass", "524", "--output", str(pairing),
          "--left-label", "COMSOL", "--right-label", "SIMION", "--require-paired-particle-ids"],
-        stage_limits, [Path(formal["comsol_csv"]), Path(formal["simion_csv"])])
+        stage_limits, [Path(formal["comsol_csv"]), Path(formal["simion_csv"])], output=pairing)
     arrivals = pairing / "comparison_metrics.json"
     reference = _json(arrivals)["source_mapping_product"]
     read_paired_source_mapping(pairing, reference, expected_labels=("COMSOL", "SIMION"), columns=["particle_id"])
@@ -187,14 +197,14 @@ def _action(session, *, formal: dict, source: dict, science_root: Path, simion_e
         ("axis_field", "accelerator_vector_field", "selected_trajectories"))
     _run_python(session, "axis_analysis", "msplatform.workflows.oa_tof_design.compare_field_profiles",
         [str(comsol_axis), str(simion_axis), "--output", str(axis_result), "--contract", str(resolved)],
-        stage_limits, [comsol_axis, simion_axis, resolved])
+        stage_limits, [comsol_axis, simion_axis, resolved], output=axis_result)
     _run_python(session, "vector_analysis", "msplatform.compute.vector_field_samples",
         [str(comsol_vector), str(simion_vector), "--output", str(vector_result)],
-        stage_limits, [comsol_vector, simion_vector])
+        stage_limits, [comsol_vector, simion_vector], output=vector_result)
     _run_python(session, "trajectory_analysis", "msplatform.workflows.oa_tof_design.compare_particle_trajectories",
         [str(comsol_trajectory), source["trace"], "--arrivals", str(arrivals),
          "--particle-ids", ",".join(map(str, PARTICLE_IDS)), "--output", str(trajectory_result),
-         "--contract", str(resolved)], stage_limits, [comsol_trajectory, Path(source["trace"]), arrivals, arrivals_table, resolved])
+         "--contract", str(resolved)], stage_limits, [comsol_trajectory, Path(source["trace"]), arrivals, arrivals_table, resolved], output=trajectory_result)
     summary = session.declare_file(session.run_dir / "summary.json", "required_evidence")
     summary.write_text(json.dumps({"schema_version": 1, "role": "oatof_recorded_release_cross_solver_diagnostics_summary",
         "status": "success", "source_recorded_release_run_id": formal_validation["run_id"],
