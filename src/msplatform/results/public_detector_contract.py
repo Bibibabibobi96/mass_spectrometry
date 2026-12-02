@@ -37,11 +37,19 @@ def read_public_detector_contract(run_path: Path, manifest: Mapping[str, Any]) -
         payloads[name] = json.loads(path.read_text(encoding="utf-8-sig"))
     contract, plan, facts = (payloads["detector_contract.json"], payloads["detector_plan.json"],
                              payloads["detector_native_facts.json"])
-    required = {"schema_version", "role", "backend", "source_reference", "source_plan_sha256",
+    if not isinstance(contract, dict) or type(contract.get("schema_version")) is not int:
+        raise ValueError("public detector contract schema differs")
+    version = contract["schema_version"]
+    if version == 1:
+        tracer_key = "backend"
+    elif version == 2:
+        tracer_key = "particle_tracer"
+    else:
+        raise ValueError("public detector contract schema differs")
+    required = {"schema_version", "role", tracer_key, "source_reference", "source_plan_sha256",
                 "source_facts_sha256", "detector_active_face"}
-    if (not isinstance(contract, dict) or set(contract) != required or type(contract["schema_version"]) is not int
-            or contract["schema_version"] != 1 or contract["role"] != "public_native_detector_contract"
-            or contract["backend"] != "comsol" or not isinstance(plan, dict) or not isinstance(facts, dict)):
+    if (set(contract) != required or contract["role"] != "public_native_detector_contract"
+            or contract[tracer_key] != "comsol" or not isinstance(plan, dict) or not isinstance(facts, dict)):
         raise ValueError("public detector contract schema differs")
     reference = contract["source_reference"]
     if not isinstance(reference, dict) or set(reference) != {"manifest", "product_id"} or reference["product_id"] != "trajectory":

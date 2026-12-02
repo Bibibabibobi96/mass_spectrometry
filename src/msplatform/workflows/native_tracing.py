@@ -106,8 +106,8 @@ def _archive_comsol_detector_contract(trajectory, directory):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "detector_plan.json").write_bytes(payload)
     (directory / "detector_native_facts.json").write_bytes(facts)
-    _write(directory / "detector_contract.json", {"schema_version": 1, "role": "public_native_detector_contract",
-        "backend": "comsol", "source_reference": copy.deepcopy(trajectory.reference),
+    _write(directory / "detector_contract.json", {"schema_version": 2, "role": "public_native_detector_contract",
+        "particle_tracer": "comsol", "source_reference": copy.deepcopy(trajectory.reference),
         "source_plan_sha256": str(record["sha256"]).upper(),
         "source_facts_sha256": str(facts_record["sha256"]).upper(), "detector_active_face": copy.deepcopy(face)})
 

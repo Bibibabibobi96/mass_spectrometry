@@ -274,6 +274,37 @@ with section_timing('b_native_preflight', sys.argv[2]):
     for retired_native_stage in ('collision_hs1', 'field_worker', 'geometry_execution',
                                  'rf_batch_completion', 'runtime_materialization'):
         assert importlib.util.find_spec('msplatform.backends.simion.' + retired_native_stage) is None
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.manifest_records import file_record
+    from msplatform.results.public_detector_contract import read_public_detector_contract
+    from msplatform.storage import ArtifactStore as DetectorContractStore
+    from msplatform.workflows.native_tracing import _archive_comsol_detector_contract
+    detector_contract_store = DetectorContractStore(root / ('installed-detector-contract-' + sys.argv[2]),
+        high_water_bytes=10_000_000, low_water_bytes=8_000_000, safety_bytes=0)
+    detector_producer = root / ('detector-contract-source-' + sys.argv[2])
+    detector_producer.mkdir()
+    detector_source_paths = {name: detector_producer / (name + '.json') for name in ('plan', 'native_facts')}
+    detector_source_paths['plan'].write_bytes(b'{"detector_active_face":null}\n')
+    detector_source_paths['native_facts'].write_bytes(b'{"detector_observation_native":false}\n')
+    detector_trajectory = SimpleNamespace(data_records={key: file_record(path, 'required_evidence')
+        for key, path in detector_source_paths.items()}, data_path=detector_source_paths.__getitem__,
+        reference={'manifest': file_record(detector_source_paths['plan']), 'product_id': 'trajectory'})
+    detector_contract_run, detector_contract_work = detector_contract_store.begin_run()
+    with detector_contract_store.run_writer(detector_contract_run), detector_contract_store.reserve(1_000_000):
+        detector_contract_store.mark_running(detector_contract_run)
+        _archive_comsol_detector_contract(detector_trajectory, detector_contract_work)
+        detector_contract_store.publish_run(detector_contract_work, run_id=detector_contract_run)
+    detector_contract_root = detector_contract_store.inspect_run(detector_contract_run)
+    detector_contract_manifest = json.loads((detector_contract_root / 'run_manifest.json').read_text(encoding='utf-8'))
+    with ExitStack() as detector_contract_guards:
+        for detector_name, detector_inventory in detector_contract_manifest['files'].items():
+            detector_contract_guards.enter_context(guarded_file_identity(detector_contract_root / detector_name,
+                expected_bytes=detector_inventory['bytes'], expected_sha256=detector_inventory['sha256']))
+        installed_detector_contract = read_public_detector_contract(detector_contract_root, detector_contract_manifest)
+    assert installed_detector_contract['schema_version'] == 2
+    assert installed_detector_contract['particle_tracer'] == 'comsol' and 'backend' not in installed_detector_contract
     from msplatform.adapters.comsol.resources import native_resource_path as installed_comsol_resource
     from msplatform.adapters.simion.resources import native_resource_path as installed_simion_resource
     focus_observer_resource = installed_simion_resource('oa_focus_observer.lua')

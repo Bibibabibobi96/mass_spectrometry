@@ -126,6 +126,16 @@ class NativeDetectorAnalysisTests(unittest.TestCase):
             self.assertEqual(result["status"], "complete")
             self.assertEqual(result["summary"]["detector_observed_count"], 4)
             self.assertEqual(store.inspect_run(analysis_run), path)
+            # Recovery uses the sealed public copy after native cache collection;
+            # a changed independent copy cannot fall back to the reclaimed source.
+            contract_path = store.inspect_run(run) / "detector_contract.json"
+            contract_bytes = contract_path.read_bytes()
+            self.assertEqual(json.loads(contract_bytes)["particle_tracer"], "comsol")
+            contract_path.write_bytes(contract_bytes + b" ")
+            with self.assertRaises(ValueError):
+                publish_public_run_detector_peak(run, store=store, species_id="ion",
+                    surface_id="detector_active_face", nominal_mass_da=524,
+                    settings=AnalysisSettings(), reserve_bytes=20_000_000)
 
     def test_plan_without_native_detector_fact_does_not_certify_hits(self):
         with tempfile.TemporaryDirectory() as temporary:

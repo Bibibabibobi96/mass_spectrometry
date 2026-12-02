@@ -161,6 +161,12 @@ HS1 Lua 适配、RF 完成判定、运行包物化、GEM 几何执行和场 work
 
 22 个定向解析/平台方法通过（7.845 s）。`StoreFieldWorkerTests.test_miss_hit_missing_member_rebuilds_and_releases` 实际运行 `-I -B -X utf8 -m msplatform.adapters.simion.field_worker`，在独立数据库上覆盖六种缓存/缺件/原字节失效情形，共 12 个惰性原生动作，方法通过（141.545 s）。对应命令与过程事实见仓库外 `simion-stage-adapters-worker-context.json`。初次暂存隔离边界暴露真实 IP HS1 导入，约束到唯一调用后隔离边界 16 项通过（15.383 s）。四条当前 worker 路由与安装探针编译通过；探针约束新模块为发行路径且旧路径缺席，普通双发行及真实 SIMION 未执行。
 
+### D2 / D4 公共探测器归档角色
+
+原生 COMSOL 轨迹的公开探测器归档由当前追踪 writer 生成 schema 2，仅以 `particle_tracer` 表示技术角色。`results.public_detector_contract` 先认证发布的文件清单，再按精确版本读取；旧 schema 1 的 `backend` 只从封存证据读取，两个版本的混用和未知版本拒绝。plan、原生事实以及历史清单均保留原字节。
+
+归档、版本拒绝和从实际 Store 回收原生缓存后重分析共 6 项通过（4.818 s）。嵌入发行探针的当前归档、Store 冷读和已发布角色检查已在源码环境执行，结果 `2 comsol`；发行探针共享导入测试通过（0.120 s）。本单元尚无普通双发行或新商业重飞，其他产品中的通用 `backend` 字段继续按实际技术角色逐个核对。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

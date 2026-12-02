@@ -1732,6 +1732,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"exact": "src/msplatform/results/public_detector_contract.py", "reason": "public_detector_contract_changed"}],
+            "modules": [
+              "tests/contracts/test_public_detector_contract.py",
+              "tests/contracts/test_public_detector_archive.py",
+              "tests/contracts/test_native_detector_analysis.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/scalar_fill.py",
