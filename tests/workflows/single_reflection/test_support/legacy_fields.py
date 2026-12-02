@@ -5,11 +5,11 @@ import json
 from pathlib import Path
 
 
-PAYLOAD_SHA256 = 'c84c261a450af88495e5cc28341bb9399f3ddd11ba87fde437eb5c90087b3016'
+PAYLOAD_SHA256 = '9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d37'
 
 
-def load_field_case(name):
-    """Decode named recorded inputs, without compiling or modifying geometry."""
+def _payload():
+    """Verify the complete immutable witness before decoding any named input."""
     path = Path(__file__).resolve().parents[1] / 'fixtures/legacy_field_geometry.json'
     record = json.loads(path.read_text(encoding='utf-8'))
     if record['schema_version'] != 1 or record['role'] != 'historical_single_reflection_field_geometry_witness':
@@ -18,6 +18,12 @@ def load_field_case(name):
     raw = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
     if record['payload_sha256'] != PAYLOAD_SHA256 or hashlib.sha256(raw).hexdigest() != PAYLOAD_SHA256:
         raise ValueError('field geometry witness identity differs')
+    return payload
+
+
+def load_field_case(name):
+    """Decode named recorded inputs, without compiling or modifying geometry."""
+    payload = _payload()
     if name not in payload['cases']:
         raise ValueError('unknown field geometry witness: ' + str(name))
     case, objects = payload['cases'][name], payload['objects']
@@ -33,3 +39,11 @@ def load_field_case(name):
     result['geometry']['numerical_domains'] = {key: result['geometry']['numerical_domains'][key] for key in order}
     result['numerical_domains'] = {key: result['numerical_domains'][key] for key in order}
     return result
+
+
+def load_audit_plan(name):
+    """Read exact historical inputs for actual audit/cache-identity calculations."""
+    payload = _payload()
+    if name not in payload['audit_plans']:
+        raise ValueError('unknown audit-plan witness: ' + str(name))
+    return {key: copy.deepcopy(payload['objects'][ref]) for key, ref in payload['audit_plans'][name].items()}

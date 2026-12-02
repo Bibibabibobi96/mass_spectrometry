@@ -1,6 +1,45 @@
 {
+  "additional_sources": [
+    {
+      "commit": "82ce7f1b9b39519f70eab68353868803e30c1e62",
+      "path": "src/msplatform/backends/simion/compiler.py",
+      "sha256": "53de69dda48a5e3d98d103d92cc19f40b4ce71675181ebbc1acbafac98832b64",
+      "use": "one-time original audit-plan input capture; no historical compiler retained"
+    },
+    {
+      "path": "tests/workflows/single_reflection/test_native_field_verifier.py",
+      "sha256": "2187e5317a5e645b3cdc5f9d5eeecb5b98029b5f34d2463548ac59f4323aa19f"
+    }
+  ],
   "claim": "Historical private geometry inputs for current pure field calculations; no current public multi-RF/fine-domain compiler claim",
   "payload": {
+    "audit_plans": {
+      "hexapole": {
+        "downstream_specs": "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873",
+        "field_design": "531f217b162c43dc7224a623cd76cca6e84516d5d5c8e5fe6071f275a320d0fa",
+        "ordered_members": "c03de57bc234de816c9cc71c3215d188b737356e7bc3f3b36c684dec40c16e36"
+      },
+      "oa_only": {
+        "downstream_specs": "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873",
+        "field_design": "4347d307f98348adbe2ec46e0cd764a0226f8f451466bdda5ec7004bed3e539b",
+        "ordered_members": "7f65d380f4d730d20fefb1ed42ba041eb2b97aaef87b5b77fe2cf54b87f4768c"
+      },
+      "octupole": {
+        "downstream_specs": "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873",
+        "field_design": "dc404e008089eeea6765f6de4e09b9c4c5201be79f50283fdbe44da5b953a79e",
+        "ordered_members": "c03de57bc234de816c9cc71c3215d188b737356e7bc3f3b36c684dec40c16e36"
+      },
+      "octupole_fine": {
+        "downstream_specs": "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873",
+        "field_design": "06587a17f914afdff2a2133a9f31a30391f15ce9fa610a23a1a41d811257cb30",
+        "ordered_members": "2a67732f091985145e068d70c37ad6fe189cb4f6e5bbac043794a631fa0ca4a6"
+      },
+      "quadrupole": {
+        "downstream_specs": "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873",
+        "field_design": "7db86f471d00ac418e31d0450c74acd07f16d04d2fc69666b0f9c36c180b9da9",
+        "ordered_members": "c03de57bc234de816c9cc71c3215d188b737356e7bc3f3b36c684dec40c16e36"
+      }
+    },
     "cases": {
       "asymmetric_octupole": {
         "domain_order": [
@@ -911,6 +950,1325 @@
           "phase": "rad",
           "voltage": "V"
         }
+      },
+      "06587a17f914afdff2a2133a9f31a30391f15ce9fa610a23a1a41d811257cb30": {
+        "accelerator_voltage_states": {
+          "off_voltages_v": {
+            "11": 0.0,
+            "12": 0.0,
+            "13": 0.0,
+            "14": 0.0,
+            "15": 0.0,
+            "20": 0.0,
+            "21": 0.0,
+            "22": 0.0,
+            "23": 0.0,
+            "24": 0.0,
+            "25": 0.0,
+            "26": 0.0,
+            "27": 0.0,
+            "28": 0.0,
+            "29": 0.0,
+            "30": 0.0,
+            "31": 0.0,
+            "32": 0.0,
+            "33": 0.0,
+            "34": 0.0,
+            "35": 0.0,
+            "36": 0.0,
+            "37": 0.0,
+            "38": 0.0,
+            "39": 0.0
+          },
+          "operating_voltages_v": {
+            "11": 0.0,
+            "12": 2140.0,
+            "13": 1860.0,
+            "14": 372.96685170832035,
+            "15": 0.0,
+            "20": 1562.5933703416636,
+            "21": 1265.1867406833285,
+            "22": 967.7801110249919,
+            "23": 670.373481366657,
+            "24": 351.0276251372427,
+            "25": 329.088398566165,
+            "26": 307.14917199508733,
+            "27": 285.2099454240097,
+            "28": 263.270718852932,
+            "29": 241.33149228185434,
+            "30": 219.39226571077668,
+            "31": 197.453039139699,
+            "32": 175.51381256862135,
+            "33": 153.57458599754366,
+            "34": 131.635359426466,
+            "35": 109.69613285538833,
+            "36": 87.75690628431067,
+            "37": 65.81767971323302,
+            "38": 43.878453142155365,
+            "39": 21.939226571077654
+          },
+          "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+        },
+        "domains": [
+          {
+            "boundary_policy": "native_zero_neumann",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 80.0,
+              "y_min": -80.0,
+              "z_max": -32.74261546154855,
+              "z_min": -382.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.3,
+              "y": 0.25,
+              "z": 0.1
+            },
+            "dimensions": {
+              "nx": 1201,
+              "ny": 641,
+              "nz": 3501
+            },
+            "domain_id": "parent",
+            "gem_sha256": "2add0459c36e8adfa25ddeecdcc38f6d4c8adc64695b1a6c22bb48d848999721",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -80.0,
+              "z": -382.74261546154855
+            },
+            "physical_samples": [
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_1_e1",
+                "parent_rod_id": 1,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_3_e1",
+                "parent_rod_id": 3,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_5_e1",
+                "parent_rod_id": 5,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_7_e1",
+                "parent_rod_id": 7,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_2_e2",
+                "parent_rod_id": 2,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_4_e2",
+                "parent_rod_id": 4,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_6_e2",
+                "parent_rod_id": 6,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_8_e2",
+                "parent_rod_id": 8,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_1_e3",
+                "parent_rod_id": 1,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_3_e3",
+                "parent_rod_id": 3,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_5_e3",
+                "parent_rod_id": 5,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_7_e3",
+                "parent_rod_id": 7,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_2_e4",
+                "parent_rod_id": 2,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_4_e4",
+                "parent_rod_id": 4,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_6_e4",
+                "parent_rod_id": 6,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_8_e4",
+                "parent_rod_id": 8,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_1_e5",
+                "parent_rod_id": 1,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_3_e5",
+                "parent_rod_id": 3,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_5_e5",
+                "parent_rod_id": 5,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_7_e5",
+                "parent_rod_id": 7,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_2_e6",
+                "parent_rod_id": 2,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_4_e6",
+                "parent_rod_id": 4,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_6_e6",
+                "parent_rod_id": 6,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_8_e6",
+                "parent_rod_id": 8,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_1_e7",
+                "parent_rod_id": 1,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_3_e7",
+                "parent_rod_id": 3,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_5_e7",
+                "parent_rod_id": 5,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_7_e7",
+                "parent_rod_id": 7,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_2_e8",
+                "parent_rod_id": 2,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_4_e8",
+                "parent_rod_id": 4,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_6_e8",
+                "parent_rod_id": 6,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_8_e8",
+                "parent_rod_id": 8,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 12,
+                "gu": [
+                  837,
+                  320,
+                  395
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  837,
+                  320,
+                  470
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 14,
+                "gu": [
+                  837,
+                  320,
+                  1031
+                ],
+                "kind": "ideal_sheet",
+                "label": "intermediate2_metal"
+              },
+              {
+                "electrode_id": 15,
+                "gu": [
+                  837,
+                  320,
+                  3400
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid2_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  1046,
+                  320,
+                  582
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 21,
+                "gu": [
+                  1046,
+                  320,
+                  694
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_2"
+              },
+              {
+                "electrode_id": 22,
+                "gu": [
+                  1046,
+                  320,
+                  807
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_3"
+              },
+              {
+                "electrode_id": 23,
+                "gu": [
+                  1046,
+                  320,
+                  919
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_4"
+              },
+              {
+                "electrode_id": 24,
+                "gu": [
+                  1046,
+                  320,
+                  1170
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_5"
+              },
+              {
+                "electrode_id": 25,
+                "gu": [
+                  1046,
+                  320,
+                  1310
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_6"
+              },
+              {
+                "electrode_id": 26,
+                "gu": [
+                  1046,
+                  320,
+                  1449
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_7"
+              },
+              {
+                "electrode_id": 27,
+                "gu": [
+                  1046,
+                  320,
+                  1588
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_8"
+              },
+              {
+                "electrode_id": 28,
+                "gu": [
+                  1046,
+                  320,
+                  1728
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_9"
+              },
+              {
+                "electrode_id": 29,
+                "gu": [
+                  1046,
+                  320,
+                  1867
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_10"
+              },
+              {
+                "electrode_id": 30,
+                "gu": [
+                  1046,
+                  320,
+                  2006
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_11"
+              },
+              {
+                "electrode_id": 31,
+                "gu": [
+                  1046,
+                  320,
+                  2146
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_12"
+              },
+              {
+                "electrode_id": 32,
+                "gu": [
+                  1046,
+                  320,
+                  2285
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_13"
+              },
+              {
+                "electrode_id": 33,
+                "gu": [
+                  1046,
+                  320,
+                  2425
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_14"
+              },
+              {
+                "electrode_id": 34,
+                "gu": [
+                  1046,
+                  320,
+                  2564
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_15"
+              },
+              {
+                "electrode_id": 35,
+                "gu": [
+                  1046,
+                  320,
+                  2703
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_16"
+              },
+              {
+                "electrode_id": 36,
+                "gu": [
+                  1046,
+                  320,
+                  2843
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_17"
+              },
+              {
+                "electrode_id": 37,
+                "gu": [
+                  1046,
+                  320,
+                  2982
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_18"
+              },
+              {
+                "electrode_id": 38,
+                "gu": [
+                  1046,
+                  320,
+                  3121
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_19"
+              },
+              {
+                "electrode_id": 39,
+                "gu": [
+                  1046,
+                  320,
+                  3261
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_20"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1077,
+                  320,
+                  1850
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3,
+              "rf_reference": 0.2
+            }
+          },
+          {
+            "active_bounds_mm": {
+              "x_max": 59.7,
+              "x_min": -299.7,
+              "y_max": 21.25,
+              "y_min": -21.25,
+              "z_max": -318.8426154615486,
+              "z_min": -362.64261546154853
+            },
+            "boundary_policy": "parent_dirichlet",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 21.5,
+              "y_min": -21.5,
+              "z_max": -318.74261546154855,
+              "z_min": -362.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.15,
+              "y": 0.125,
+              "z": 0.05
+            },
+            "dimensions": {
+              "nx": 2401,
+              "ny": 345,
+              "nz": 881
+            },
+            "domain_id": "entrance_refinement",
+            "gem_sha256": "fe9ab735fefae136ccd82b333dc836d000b39c3bb913e4ca99897688a20c60aa",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -21.5,
+              "z": -362.74261546154855
+            },
+            "parent_domain_id": "parent",
+            "physical_samples": [
+              {
+                "electrode_id": 1,
+                "gu": [
+                  709,
+                  220,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_1_e1",
+                "parent_rod_id": 1,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  709,
+                  172,
+                  560
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_3_e1",
+                "parent_rod_id": 3,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  709,
+                  124,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_5_e1",
+                "parent_rod_id": 5,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  709,
+                  172,
+                  320
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_7_e1",
+                "parent_rod_id": 7,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  709,
+                  206,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_2_e2",
+                "parent_rod_id": 2,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  709,
+                  138,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_4_e2",
+                "parent_rod_id": 4,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  709,
+                  138,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_6_e2",
+                "parent_rod_id": 6,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  709,
+                  206,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_8_e2",
+                "parent_rod_id": 8,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  843,
+                  220,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_1_e3",
+                "parent_rod_id": 1,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  843,
+                  172,
+                  560
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_3_e3",
+                "parent_rod_id": 3,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  843,
+                  124,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_5_e3",
+                "parent_rod_id": 5,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  843,
+                  172,
+                  320
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_7_e3",
+                "parent_rod_id": 7,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  843,
+                  206,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_2_e4",
+                "parent_rod_id": 2,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  843,
+                  138,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_4_e4",
+                "parent_rod_id": 4,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  843,
+                  138,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_6_e4",
+                "parent_rod_id": 6,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  843,
+                  206,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_8_e4",
+                "parent_rod_id": 8,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  976,
+                  220,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_1_e5",
+                "parent_rod_id": 1,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  976,
+                  172,
+                  560
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_3_e5",
+                "parent_rod_id": 3,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  976,
+                  124,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_5_e5",
+                "parent_rod_id": 5,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  976,
+                  172,
+                  320
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_7_e5",
+                "parent_rod_id": 7,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  976,
+                  206,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_2_e6",
+                "parent_rod_id": 2,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  976,
+                  138,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_4_e6",
+                "parent_rod_id": 4,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  976,
+                  138,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_6_e6",
+                "parent_rod_id": 6,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  976,
+                  206,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_8_e6",
+                "parent_rod_id": 8,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  1109,
+                  220,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_1_e7",
+                "parent_rod_id": 1,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  1109,
+                  172,
+                  560
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_3_e7",
+                "parent_rod_id": 3,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  1109,
+                  124,
+                  440
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_5_e7",
+                "parent_rod_id": 5,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  1109,
+                  172,
+                  320
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_7_e7",
+                "parent_rod_id": 7,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  1109,
+                  206,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_2_e8",
+                "parent_rod_id": 2,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  1109,
+                  138,
+                  525
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_4_e8",
+                "parent_rod_id": 4,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  1109,
+                  138,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_6_e8",
+                "parent_rod_id": 6,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  1109,
+                  206,
+                  355
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_8_e8",
+                "parent_rod_id": 8,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 12,
+                "gu": [
+                  1675,
+                  172,
+                  390
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  1675,
+                  172,
+                  540
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  2091,
+                  172,
+                  764
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1195,
+                  259,
+                  539
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3,
+              "rf_reference": 0.2
+            }
+          }
+        ],
+        "rf_reference_voltage_v": 10000.0,
+        "role": "frontend_native_field_design",
+        "schema_version": 3,
+        "scope": "coupled_multipole_accelerator_domain_only",
+        "surface": "none",
+        "working_points": [
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 0.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "carrier_off"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 10000.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": -10000.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 10000.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": -10000.0,
+              "5": 10000.0,
+              "6": -10000.0,
+              "7": 10000.0,
+              "8": -10000.0
+            },
+            "kind": "rf_reference"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 2140.0,
+              "13": 1860.0,
+              "14": 372.96685170832035,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 1562.5933703416636,
+              "21": 1265.1867406833285,
+              "22": 967.7801110249919,
+              "23": 670.373481366657,
+              "24": 351.0276251372427,
+              "25": 329.088398566165,
+              "26": 307.14917199508733,
+              "27": 285.2099454240097,
+              "28": 263.270718852932,
+              "29": 241.33149228185434,
+              "3": 0.0,
+              "30": 219.39226571077668,
+              "31": 197.453039139699,
+              "32": 175.51381256862135,
+              "33": 153.57458599754366,
+              "34": 131.635359426466,
+              "35": 109.69613285538833,
+              "36": 87.75690628431067,
+              "37": 65.81767971323302,
+              "38": 43.878453142155365,
+              "39": 21.939226571077654,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "pulse_delta"
+          }
+        ]
       },
       "09cd29997b3cd5e5bd06bff923cee06678e0e885abd91c022433462efc11994f": {
         "oatof": {
@@ -3396,6 +4754,38 @@
           "common_ground": 111
         }
       },
+      "2a67732f091985145e068d70c37ad6fe189cb4f6e5bbac043794a631fa0ca4a6": [
+        {
+          "domain_id": "parent",
+          "member_id": "carrier_off",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "parent",
+          "member_id": "rf_reference",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "parent",
+          "member_id": "pulse_delta",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "entrance_refinement",
+          "member_id": "carrier_off",
+          "requires_published_parent": "carrier_off"
+        },
+        {
+          "domain_id": "entrance_refinement",
+          "member_id": "rf_reference",
+          "requires_published_parent": "rf_reference"
+        },
+        {
+          "domain_id": "entrance_refinement",
+          "member_id": "pulse_delta",
+          "requires_published_parent": "pulse_delta"
+        }
+      ],
       "2a6f89408154eeb22672e7e264cb6d6e32e22f8b0b1c2ca4c3b5b16ea2870002": {
         "backend": "simion",
         "bindings": [
@@ -6296,6 +7686,417 @@
         },
         "stage": "layout_only"
       },
+      "4347d307f98348adbe2ec46e0cd764a0226f8f451466bdda5ec7004bed3e539b": {
+        "accelerator_voltage_states": {
+          "off_voltages_v": {
+            "11": 0.0,
+            "12": 0.0,
+            "13": 0.0,
+            "14": 0.0,
+            "15": 0.0,
+            "20": 0.0,
+            "21": 0.0,
+            "22": 0.0,
+            "23": 0.0,
+            "24": 0.0,
+            "25": 0.0,
+            "26": 0.0,
+            "27": 0.0,
+            "28": 0.0,
+            "29": 0.0,
+            "30": 0.0,
+            "31": 0.0,
+            "32": 0.0,
+            "33": 0.0,
+            "34": 0.0,
+            "35": 0.0,
+            "36": 0.0,
+            "37": 0.0,
+            "38": 0.0,
+            "39": 0.0
+          },
+          "operating_voltages_v": {
+            "11": 0.0,
+            "12": 2140.0,
+            "13": 1860.0,
+            "14": 372.96685170832035,
+            "15": 0.0,
+            "20": 1562.5933703416636,
+            "21": 1265.1867406833285,
+            "22": 967.7801110249919,
+            "23": 670.373481366657,
+            "24": 351.0276251372427,
+            "25": 329.088398566165,
+            "26": 307.14917199508733,
+            "27": 285.2099454240097,
+            "28": 263.270718852932,
+            "29": 241.33149228185434,
+            "30": 219.39226571077668,
+            "31": 197.453039139699,
+            "32": 175.51381256862135,
+            "33": 153.57458599754366,
+            "34": 131.635359426466,
+            "35": 109.69613285538833,
+            "36": 87.75690628431067,
+            "37": 65.81767971323302,
+            "38": 43.878453142155365,
+            "39": 21.939226571077654
+          },
+          "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+        },
+        "domains": [
+          {
+            "boundary_policy": "native_zero_neumann",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 80.0,
+              "y_min": -80.0,
+              "z_max": -32.74261546154855,
+              "z_min": -382.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.3,
+              "y": 0.25,
+              "z": 0.1
+            },
+            "dimensions": {
+              "nx": 1201,
+              "ny": 641,
+              "nz": 3501
+            },
+            "domain_id": "parent",
+            "gem_sha256": "79396808aa1f7791457b34910ea92b89b499cae3fd320d25fd7c4f43aab858b5",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -80.0,
+              "z": -382.74261546154855
+            },
+            "physical_samples": [
+              {
+                "electrode_id": 12,
+                "gu": [
+                  837,
+                  320,
+                  395
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  837,
+                  320,
+                  470
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 14,
+                "gu": [
+                  837,
+                  320,
+                  1031
+                ],
+                "kind": "ideal_sheet",
+                "label": "intermediate2_metal"
+              },
+              {
+                "electrode_id": 15,
+                "gu": [
+                  837,
+                  320,
+                  3400
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid2_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  1046,
+                  320,
+                  582
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 21,
+                "gu": [
+                  1046,
+                  320,
+                  694
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_2"
+              },
+              {
+                "electrode_id": 22,
+                "gu": [
+                  1046,
+                  320,
+                  807
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_3"
+              },
+              {
+                "electrode_id": 23,
+                "gu": [
+                  1046,
+                  320,
+                  919
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_4"
+              },
+              {
+                "electrode_id": 24,
+                "gu": [
+                  1046,
+                  320,
+                  1170
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_5"
+              },
+              {
+                "electrode_id": 25,
+                "gu": [
+                  1046,
+                  320,
+                  1310
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_6"
+              },
+              {
+                "electrode_id": 26,
+                "gu": [
+                  1046,
+                  320,
+                  1449
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_7"
+              },
+              {
+                "electrode_id": 27,
+                "gu": [
+                  1046,
+                  320,
+                  1588
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_8"
+              },
+              {
+                "electrode_id": 28,
+                "gu": [
+                  1046,
+                  320,
+                  1728
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_9"
+              },
+              {
+                "electrode_id": 29,
+                "gu": [
+                  1046,
+                  320,
+                  1867
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_10"
+              },
+              {
+                "electrode_id": 30,
+                "gu": [
+                  1046,
+                  320,
+                  2006
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_11"
+              },
+              {
+                "electrode_id": 31,
+                "gu": [
+                  1046,
+                  320,
+                  2146
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_12"
+              },
+              {
+                "electrode_id": 32,
+                "gu": [
+                  1046,
+                  320,
+                  2285
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_13"
+              },
+              {
+                "electrode_id": 33,
+                "gu": [
+                  1046,
+                  320,
+                  2425
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_14"
+              },
+              {
+                "electrode_id": 34,
+                "gu": [
+                  1046,
+                  320,
+                  2564
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_15"
+              },
+              {
+                "electrode_id": 35,
+                "gu": [
+                  1046,
+                  320,
+                  2703
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_16"
+              },
+              {
+                "electrode_id": 36,
+                "gu": [
+                  1046,
+                  320,
+                  2843
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_17"
+              },
+              {
+                "electrode_id": 37,
+                "gu": [
+                  1046,
+                  320,
+                  2982
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_18"
+              },
+              {
+                "electrode_id": 38,
+                "gu": [
+                  1046,
+                  320,
+                  3121
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_19"
+              },
+              {
+                "electrode_id": 39,
+                "gu": [
+                  1046,
+                  320,
+                  3261
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_20"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1077,
+                  320,
+                  1850
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3
+            }
+          }
+        ],
+        "role": "frontend_native_field_design",
+        "schema_version": 3,
+        "scope": "accelerator_domain_only",
+        "surface": "none",
+        "working_points": [
+          {
+            "electrode_voltages_v": {
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0
+            },
+            "kind": "carrier_off"
+          },
+          {
+            "electrode_voltages_v": {
+              "11": 0.0,
+              "12": 2140.0,
+              "13": 1860.0,
+              "14": 372.96685170832035,
+              "15": 0.0,
+              "20": 1562.5933703416636,
+              "21": 1265.1867406833285,
+              "22": 967.7801110249919,
+              "23": 670.373481366657,
+              "24": 351.0276251372427,
+              "25": 329.088398566165,
+              "26": 307.14917199508733,
+              "27": 285.2099454240097,
+              "28": 263.270718852932,
+              "29": 241.33149228185434,
+              "30": 219.39226571077668,
+              "31": 197.453039139699,
+              "32": 175.51381256862135,
+              "33": 153.57458599754366,
+              "34": 131.635359426466,
+              "35": 109.69613285538833,
+              "36": 87.75690628431067,
+              "37": 65.81767971323302,
+              "38": 43.878453142155365,
+              "39": 21.939226571077654
+            },
+            "kind": "pulse_delta"
+          }
+        ]
+      },
       "45d88a5c2a8963e0b22e3c2ccfe9906e8be6dda91dd2be0db4e76d3061ad186a": {
         "backend": "simion",
         "bindings": [
@@ -7398,6 +9199,476 @@
         },
         "stage": "layout_only"
       },
+      "527f3f0a81b208ca06ab058b42227f9db3bb6bc139f5c11b4670af8248860873": [
+        {
+          "action": "gem2pa_only",
+          "native_instance": {
+            "az_deg": -90.0,
+            "cell_mm": 1.0,
+            "name": "flight_tube_ground.pa0",
+            "nx": 984,
+            "ny": 361,
+            "nz": 1,
+            "priority_number": 1,
+            "role": "flight_tube_shield",
+            "workbench_index": 1,
+            "x_mm": 0,
+            "y_mm": 0,
+            "z_mm": -382.74261546154855
+          },
+          "role": "flight_tube",
+          "template_context": "SIMION_GEM_Lua_global_var",
+          "template_text": "; The provider publishes one physical enclosure; this PA renders its near fragment.\n# local var = assert(_G.var, 'provider projection required')\n# local component = assert(var.component, 'flight tube projection required')\n# local nx = math.ceil(component.axial_span_mm/var.mmgu_axial)+1\n# local ny = math.ceil(component.outer_radius_mm/var.mmgu_radial)+1\npa_define($(nx),$(ny),1,cylindrical,none,electrostatic,,\n          $(var.mmgu_axial),$(var.mmgu_radial),$(var.mmgu_radial),surface=fractional)\n# for _, electrode in ipairs(component.electrodes) do\ne($(electrode.local_electrode_id)) {\n# for _, region in ipairs(electrode.regions) do\n  fill { within { box($(region.axial_mm[1]),$(region.radius_mm[1]),$(region.axial_mm[2]),$(region.radius_mm[2])) } }\n# end\n}\n# end\n",
+          "template_variables": {
+            "component": {
+              "axial_span_mm": 982.7426154615486,
+              "electrodes": [
+                {
+                  "component_electrode_id": 26,
+                  "local_electrode_id": 1,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        0,
+                        10.0
+                      ],
+                      "radius_mm": [
+                        0,
+                        360.0
+                      ]
+                    },
+                    {
+                      "axial_mm": [
+                        10.0,
+                        982.7426154615486
+                      ],
+                      "radius_mm": [
+                        350.0,
+                        360.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 0
+                }
+              ],
+              "outer_radius_mm": 360.0
+            },
+            "mmgu_axial": 1.0,
+            "mmgu_radial": 1.0
+          }
+        },
+        {
+          "action": "gem2pa_only",
+          "native_instance": {
+            "az_deg": -90.0,
+            "cell_mm": 0.25,
+            "name": "reflectron.pa0",
+            "nx": 1126,
+            "ny": 361,
+            "nz": 1,
+            "priority_number": 2,
+            "role": "reflectron",
+            "workbench_index": 2,
+            "x_mm": 0,
+            "y_mm": 0,
+            "z_mm": 600.0
+          },
+          "role": "reflectron",
+          "template_context": "SIMION_GEM_Lua_global_var",
+          "template_text": "; Native cylindrical projection of the provider's resolved physical electrodes.\n# local var = assert(_G.var, 'provider projection required')\n# local component = assert(var.component, 'reflectron projection required')\n# local nx = math.ceil(component.axial_span_mm/var.mmgu_axial)+1\n# local ny = math.ceil(component.outer_radius_mm/var.mmgu_radial)+1\npa_define($(nx),$(ny),1,cylindrical,y,electrostatic,,\n          $(var.mmgu_axial),$(var.mmgu_radial),$(var.mmgu_radial),surface=none)\n# for _, electrode in ipairs(component.electrodes) do\ne($(electrode.local_electrode_id)) {\n# for _, region in ipairs(electrode.regions) do\n  fill{within{box($(region.axial_mm[1]),$(region.radius_mm[1]),$(region.axial_mm[2]),$(region.radius_mm[2]))}}\n# end\n}\n# end\n",
+          "template_variables": {
+            "component": {
+              "axial_span_mm": 281.1563,
+              "electrodes": [
+                {
+                  "component_electrode_id": 27,
+                  "local_electrode_id": 1,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        0,
+                        0
+                      ],
+                      "radius_mm": [
+                        0,
+                        350.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 0.0
+                },
+                {
+                  "component_electrode_id": 28,
+                  "local_electrode_id": 2,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        8.409090909090908,
+                        13.409090909090908
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 145.45454545454547
+                },
+                {
+                  "component_electrode_id": 29,
+                  "local_electrode_id": 3,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        19.318181818181817,
+                        24.318181818181817
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 290.90909090909093
+                },
+                {
+                  "component_electrode_id": 30,
+                  "local_electrode_id": 4,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        30.227272727272727,
+                        35.22727272727273
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 436.3636363636364
+                },
+                {
+                  "component_electrode_id": 31,
+                  "local_electrode_id": 5,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        41.13636363636363,
+                        46.13636363636363
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 581.8181818181819
+                },
+                {
+                  "component_electrode_id": 32,
+                  "local_electrode_id": 6,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        52.04545454545454,
+                        57.04545454545454
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 727.2727272727273
+                },
+                {
+                  "component_electrode_id": 33,
+                  "local_electrode_id": 7,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        62.95454545454545,
+                        67.95454545454545
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 872.7272727272727
+                },
+                {
+                  "component_electrode_id": 34,
+                  "local_electrode_id": 8,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        73.86363636363636,
+                        78.86363636363636
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1018.1818181818181
+                },
+                {
+                  "component_electrode_id": 35,
+                  "local_electrode_id": 9,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        84.77272727272727,
+                        89.77272727272727
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1163.6363636363637
+                },
+                {
+                  "component_electrode_id": 36,
+                  "local_electrode_id": 10,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        95.68181818181817,
+                        100.68181818181817
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1309.090909090909
+                },
+                {
+                  "component_electrode_id": 37,
+                  "local_electrode_id": 11,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        106.59090909090908,
+                        111.59090909090908
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1454.5454545454545
+                },
+                {
+                  "component_electrode_id": 38,
+                  "local_electrode_id": 12,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        120.0,
+                        120.0
+                      ],
+                      "radius_mm": [
+                        0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1600.0
+                },
+                {
+                  "component_electrode_id": 39,
+                  "local_electrode_id": 13,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        133.52605,
+                        138.52605
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1760.2605
+                },
+                {
+                  "component_electrode_id": 40,
+                  "local_electrode_id": 14,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        149.5521,
+                        154.5521
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 1920.521
+                },
+                {
+                  "component_electrode_id": 41,
+                  "local_electrode_id": 15,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        165.57815,
+                        170.57815
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 2080.7815
+                },
+                {
+                  "component_electrode_id": 42,
+                  "local_electrode_id": 16,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        181.6042,
+                        186.6042
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 2241.042
+                },
+                {
+                  "component_electrode_id": 43,
+                  "local_electrode_id": 17,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        197.63025,
+                        202.63025
+                      ],
+                      "radius_mm": [
+                        250.0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 2401.3025000000002
+                },
+                {
+                  "component_electrode_id": 44,
+                  "local_electrode_id": 18,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        216.1563,
+                        221.1563
+                      ],
+                      "radius_mm": [
+                        0,
+                        300.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 2561.563
+                },
+                {
+                  "component_electrode_id": 26,
+                  "local_electrode_id": 19,
+                  "regions": [
+                    {
+                      "axial_mm": [
+                        0,
+                        271.1563
+                      ],
+                      "radius_mm": [
+                        350.0,
+                        360.0
+                      ]
+                    },
+                    {
+                      "axial_mm": [
+                        271.1563,
+                        281.1563
+                      ],
+                      "radius_mm": [
+                        0,
+                        360.0
+                      ]
+                    }
+                  ],
+                  "voltage_v": 0
+                }
+              ],
+              "outer_radius_mm": 360.0
+            },
+            "mmgu_axial": 0.25,
+            "mmgu_radial": 1.0
+          }
+        },
+        {
+          "action": "gem2pa_only",
+          "native_instance": {
+            "az_deg": 0.0,
+            "cell_mm": 0.5,
+            "name": "detector_ground.pa0",
+            "nx": 165,
+            "ny": 165,
+            "nz": 126,
+            "physical_back_cells": 105,
+            "physical_front_cells": 20,
+            "priority_number": 4,
+            "role": "detector",
+            "workbench_index": 4,
+            "x_mm": 7.799999999999997,
+            "y_mm": -41.0,
+            "z_mm": -1.05
+          },
+          "physical_detector": {
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "back_cells": 105,
+            "base_center_mm": [
+              48.8,
+              0,
+              -1.0
+            ],
+            "front_cells": 20,
+            "height_mm": 1.0,
+            "primitive": "cylinder",
+            "radius_mm": 40.0
+          },
+          "role": "detector",
+          "template_context": "SIMION_GEM_Lua_global_var",
+          "template_text": "; The physical-body mode renders the selected canonical grounded detector.\n; Capture and numerical marker controls remain separate from the physical body.\n\n# local var = assert(_G.var, 'frozen numerical marker required')\n# local mmgu_xy = var.mmgu_xy\n# local mmgu_z = var.mmgu_z\n# local radius = var.radius\n# local absorber_thickness = var.absorber_thickness\n# local margin_xy = var.margin_xy\n# local front_margin_z = var.front_margin_z\n# local back_margin_z = var.back_margin_z\n# local xy_span = 2*(radius+margin_xy)\n# local z_span = front_margin_z+absorber_thickness+back_margin_z\n# local nx = math.floor(xy_span/mmgu_xy + 0.5) + 1\n# local ny = nx\n# local nz = var.back_cells + var.front_cells + 1\n# local cx = xy_span/2\n# local cy = xy_span/2\n# local incoming_face_z = var.back_cells*mmgu_z\n\npa_define($(nx),$(ny),$(nz),planar,none,electrostatic,,\n          $(mmgu_xy),$(mmgu_xy),$(mmgu_z),surface=fractional)\n\ne(1) {\n  ; The SIMION cylinder extends toward negative local z.  Its anchor is the\n  ; incoming active face; the numerical layer remains at least five z cells.\n  locate($(cx),$(cy),$(incoming_face_z)) {\n    fill { within { cylinder(0,0,0,$(radius),,$(absorber_thickness)) } }\n  }\n}\n",
+          "template_variables": {
+            "absorber_thickness": 1.0,
+            "back_margin_z": 0.05,
+            "front_margin_z": 0.2,
+            "margin_xy": 1.0,
+            "mmgu_xy": 0.5,
+            "mmgu_z": 0.01,
+            "radius": 40.0
+          }
+        }
+      ],
       "529f6364ad2587d533b9219174fc804a512a8ba1edd3b45ff8f7b6f1b15856ed": [
         {
           "az_deg": -90.0,
@@ -7496,6 +9767,761 @@
           "z_mm": -1.05
         }
       ],
+      "531f217b162c43dc7224a623cd76cca6e84516d5d5c8e5fe6071f275a320d0fa": {
+        "accelerator_voltage_states": {
+          "off_voltages_v": {
+            "11": 0.0,
+            "12": 0.0,
+            "13": 0.0,
+            "14": 0.0,
+            "15": 0.0,
+            "20": 0.0,
+            "21": 0.0,
+            "22": 0.0,
+            "23": 0.0,
+            "24": 0.0,
+            "25": 0.0,
+            "26": 0.0,
+            "27": 0.0,
+            "28": 0.0,
+            "29": 0.0,
+            "30": 0.0,
+            "31": 0.0,
+            "32": 0.0,
+            "33": 0.0,
+            "34": 0.0,
+            "35": 0.0,
+            "36": 0.0,
+            "37": 0.0,
+            "38": 0.0,
+            "39": 0.0
+          },
+          "operating_voltages_v": {
+            "11": 0.0,
+            "12": 2140.0,
+            "13": 1860.0,
+            "14": 372.96685170832035,
+            "15": 0.0,
+            "20": 1562.5933703416636,
+            "21": 1265.1867406833285,
+            "22": 967.7801110249919,
+            "23": 670.373481366657,
+            "24": 351.0276251372427,
+            "25": 329.088398566165,
+            "26": 307.14917199508733,
+            "27": 285.2099454240097,
+            "28": 263.270718852932,
+            "29": 241.33149228185434,
+            "30": 219.39226571077668,
+            "31": 197.453039139699,
+            "32": 175.51381256862135,
+            "33": 153.57458599754366,
+            "34": 131.635359426466,
+            "35": 109.69613285538833,
+            "36": 87.75690628431067,
+            "37": 65.81767971323302,
+            "38": 43.878453142155365,
+            "39": 21.939226571077654
+          },
+          "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+        },
+        "domains": [
+          {
+            "boundary_policy": "native_zero_neumann",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 80.0,
+              "y_min": -80.0,
+              "z_max": -32.74261546154855,
+              "z_min": -382.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.3,
+              "y": 0.25,
+              "z": 0.1
+            },
+            "dimensions": {
+              "nx": 1201,
+              "ny": 641,
+              "nz": 3501
+            },
+            "domain_id": "parent",
+            "gem_sha256": "7536d02b94bec679e397abb6bd16e0e4d1f134e50638af50c1e36d48c49ec7f5",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -80.0,
+              "z": -382.74261546154855
+            },
+            "physical_samples": [
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_1_e1",
+                "parent_rod_id": 1,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  308,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_3_e1",
+                "parent_rod_id": 3,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  308,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_5_e1",
+                "parent_rod_id": 5,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  332,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_2_e2",
+                "parent_rod_id": 2,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_4_e2",
+                "parent_rod_id": 4,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  332,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_6_e2",
+                "parent_rod_id": 6,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_1_e3",
+                "parent_rod_id": 1,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  308,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_3_e3",
+                "parent_rod_id": 3,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  308,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_5_e3",
+                "parent_rod_id": 5,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  332,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_2_e4",
+                "parent_rod_id": 2,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_4_e4",
+                "parent_rod_id": 4,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  332,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_6_e4",
+                "parent_rod_id": 6,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_1_e5",
+                "parent_rod_id": 1,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  308,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_3_e5",
+                "parent_rod_id": 3,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  308,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_5_e5",
+                "parent_rod_id": 5,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  332,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_2_e6",
+                "parent_rod_id": 2,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_4_e6",
+                "parent_rod_id": 4,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  332,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_6_e6",
+                "parent_rod_id": 6,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_1_e7",
+                "parent_rod_id": 1,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  308,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_3_e7",
+                "parent_rod_id": 3,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  308,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_5_e7",
+                "parent_rod_id": 5,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  332,
+                  472
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_2_e8",
+                "parent_rod_id": 2,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_4_e8",
+                "parent_rod_id": 4,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  332,
+                  368
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_6_e8",
+                "parent_rod_id": 6,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 12,
+                "gu": [
+                  837,
+                  320,
+                  395
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  837,
+                  320,
+                  470
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 14,
+                "gu": [
+                  837,
+                  320,
+                  1031
+                ],
+                "kind": "ideal_sheet",
+                "label": "intermediate2_metal"
+              },
+              {
+                "electrode_id": 15,
+                "gu": [
+                  837,
+                  320,
+                  3400
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid2_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  1046,
+                  320,
+                  582
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 21,
+                "gu": [
+                  1046,
+                  320,
+                  694
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_2"
+              },
+              {
+                "electrode_id": 22,
+                "gu": [
+                  1046,
+                  320,
+                  807
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_3"
+              },
+              {
+                "electrode_id": 23,
+                "gu": [
+                  1046,
+                  320,
+                  919
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_4"
+              },
+              {
+                "electrode_id": 24,
+                "gu": [
+                  1046,
+                  320,
+                  1170
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_5"
+              },
+              {
+                "electrode_id": 25,
+                "gu": [
+                  1046,
+                  320,
+                  1310
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_6"
+              },
+              {
+                "electrode_id": 26,
+                "gu": [
+                  1046,
+                  320,
+                  1449
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_7"
+              },
+              {
+                "electrode_id": 27,
+                "gu": [
+                  1046,
+                  320,
+                  1588
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_8"
+              },
+              {
+                "electrode_id": 28,
+                "gu": [
+                  1046,
+                  320,
+                  1728
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_9"
+              },
+              {
+                "electrode_id": 29,
+                "gu": [
+                  1046,
+                  320,
+                  1867
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_10"
+              },
+              {
+                "electrode_id": 30,
+                "gu": [
+                  1046,
+                  320,
+                  2006
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_11"
+              },
+              {
+                "electrode_id": 31,
+                "gu": [
+                  1046,
+                  320,
+                  2146
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_12"
+              },
+              {
+                "electrode_id": 32,
+                "gu": [
+                  1046,
+                  320,
+                  2285
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_13"
+              },
+              {
+                "electrode_id": 33,
+                "gu": [
+                  1046,
+                  320,
+                  2425
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_14"
+              },
+              {
+                "electrode_id": 34,
+                "gu": [
+                  1046,
+                  320,
+                  2564
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_15"
+              },
+              {
+                "electrode_id": 35,
+                "gu": [
+                  1046,
+                  320,
+                  2703
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_16"
+              },
+              {
+                "electrode_id": 36,
+                "gu": [
+                  1046,
+                  320,
+                  2843
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_17"
+              },
+              {
+                "electrode_id": 37,
+                "gu": [
+                  1046,
+                  320,
+                  2982
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_18"
+              },
+              {
+                "electrode_id": 38,
+                "gu": [
+                  1046,
+                  320,
+                  3121
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_19"
+              },
+              {
+                "electrode_id": 39,
+                "gu": [
+                  1046,
+                  320,
+                  3261
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_20"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1077,
+                  320,
+                  1850
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3,
+              "rf_reference": 0.2
+            }
+          }
+        ],
+        "rf_reference_voltage_v": 10000.0,
+        "role": "frontend_native_field_design",
+        "schema_version": 3,
+        "scope": "coupled_multipole_accelerator_domain_only",
+        "surface": "none",
+        "working_points": [
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 0.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "carrier_off"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 10000.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": -10000.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 10000.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": -10000.0,
+              "5": 10000.0,
+              "6": -10000.0,
+              "7": 10000.0,
+              "8": -10000.0
+            },
+            "kind": "rf_reference"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 2140.0,
+              "13": 1860.0,
+              "14": 372.96685170832035,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 1562.5933703416636,
+              "21": 1265.1867406833285,
+              "22": 967.7801110249919,
+              "23": 670.373481366657,
+              "24": 351.0276251372427,
+              "25": 329.088398566165,
+              "26": 307.14917199508733,
+              "27": 285.2099454240097,
+              "28": 263.270718852932,
+              "29": 241.33149228185434,
+              "3": 0.0,
+              "30": 219.39226571077668,
+              "31": 197.453039139699,
+              "32": 175.51381256862135,
+              "33": 153.57458599754366,
+              "34": 131.635359426466,
+              "35": 109.69613285538833,
+              "36": 87.75690628431067,
+              "37": 65.81767971323302,
+              "38": 43.878453142155365,
+              "39": 21.939226571077654,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "pulse_delta"
+          }
+        ]
+      },
       "5565fd15537d25665f03bee9aa9c858b24571274ed0f86c06f621e464876a2b1": {
         "multipole": {
           "grounded_shell": 237,
@@ -8879,6 +11905,677 @@
           }
         }
       },
+      "7db86f471d00ac418e31d0450c74acd07f16d04d2fc69666b0f9c36c180b9da9": {
+        "accelerator_voltage_states": {
+          "off_voltages_v": {
+            "11": 0.0,
+            "12": 0.0,
+            "13": 0.0,
+            "14": 0.0,
+            "15": 0.0,
+            "20": 0.0,
+            "21": 0.0,
+            "22": 0.0,
+            "23": 0.0,
+            "24": 0.0,
+            "25": 0.0,
+            "26": 0.0,
+            "27": 0.0,
+            "28": 0.0,
+            "29": 0.0,
+            "30": 0.0,
+            "31": 0.0,
+            "32": 0.0,
+            "33": 0.0,
+            "34": 0.0,
+            "35": 0.0,
+            "36": 0.0,
+            "37": 0.0,
+            "38": 0.0,
+            "39": 0.0
+          },
+          "operating_voltages_v": {
+            "11": 0.0,
+            "12": 2140.0,
+            "13": 1860.0,
+            "14": 372.96685170832035,
+            "15": 0.0,
+            "20": 1562.5933703416636,
+            "21": 1265.1867406833285,
+            "22": 967.7801110249919,
+            "23": 670.373481366657,
+            "24": 351.0276251372427,
+            "25": 329.088398566165,
+            "26": 307.14917199508733,
+            "27": 285.2099454240097,
+            "28": 263.270718852932,
+            "29": 241.33149228185434,
+            "30": 219.39226571077668,
+            "31": 197.453039139699,
+            "32": 175.51381256862135,
+            "33": 153.57458599754366,
+            "34": 131.635359426466,
+            "35": 109.69613285538833,
+            "36": 87.75690628431067,
+            "37": 65.81767971323302,
+            "38": 43.878453142155365,
+            "39": 21.939226571077654
+          },
+          "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+        },
+        "domains": [
+          {
+            "boundary_policy": "native_zero_neumann",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 80.0,
+              "y_min": -80.0,
+              "z_max": -32.74261546154855,
+              "z_min": -382.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.3,
+              "y": 0.25,
+              "z": 0.1
+            },
+            "dimensions": {
+              "nx": 1201,
+              "ny": 641,
+              "nz": 3501
+            },
+            "domain_id": "parent",
+            "gem_sha256": "79d5cc6f3503f19733b75c19b0ae756f5d05fe2b49899a9b9b48b09bfe93e128",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -80.0,
+              "z": -382.74261546154855
+            },
+            "physical_samples": [
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_1_e1",
+                "parent_rod_id": 1,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_3_e1",
+                "parent_rod_id": 3,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_2_e2",
+                "parent_rod_id": 2,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_4_e2",
+                "parent_rod_id": 4,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_1_e3",
+                "parent_rod_id": 1,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_3_e3",
+                "parent_rod_id": 3,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_2_e4",
+                "parent_rod_id": 2,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_4_e4",
+                "parent_rod_id": 4,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_1_e5",
+                "parent_rod_id": 1,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_3_e5",
+                "parent_rod_id": 3,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_2_e6",
+                "parent_rod_id": 2,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_4_e6",
+                "parent_rod_id": 4,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_1_e7",
+                "parent_rod_id": 1,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_3_e7",
+                "parent_rod_id": 3,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_2_e8",
+                "parent_rod_id": 2,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_4_e8",
+                "parent_rod_id": 4,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 12,
+                "gu": [
+                  837,
+                  320,
+                  395
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  837,
+                  320,
+                  470
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 14,
+                "gu": [
+                  837,
+                  320,
+                  1031
+                ],
+                "kind": "ideal_sheet",
+                "label": "intermediate2_metal"
+              },
+              {
+                "electrode_id": 15,
+                "gu": [
+                  837,
+                  320,
+                  3400
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid2_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  1046,
+                  320,
+                  582
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 21,
+                "gu": [
+                  1046,
+                  320,
+                  694
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_2"
+              },
+              {
+                "electrode_id": 22,
+                "gu": [
+                  1046,
+                  320,
+                  807
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_3"
+              },
+              {
+                "electrode_id": 23,
+                "gu": [
+                  1046,
+                  320,
+                  919
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_4"
+              },
+              {
+                "electrode_id": 24,
+                "gu": [
+                  1046,
+                  320,
+                  1170
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_5"
+              },
+              {
+                "electrode_id": 25,
+                "gu": [
+                  1046,
+                  320,
+                  1310
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_6"
+              },
+              {
+                "electrode_id": 26,
+                "gu": [
+                  1046,
+                  320,
+                  1449
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_7"
+              },
+              {
+                "electrode_id": 27,
+                "gu": [
+                  1046,
+                  320,
+                  1588
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_8"
+              },
+              {
+                "electrode_id": 28,
+                "gu": [
+                  1046,
+                  320,
+                  1728
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_9"
+              },
+              {
+                "electrode_id": 29,
+                "gu": [
+                  1046,
+                  320,
+                  1867
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_10"
+              },
+              {
+                "electrode_id": 30,
+                "gu": [
+                  1046,
+                  320,
+                  2006
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_11"
+              },
+              {
+                "electrode_id": 31,
+                "gu": [
+                  1046,
+                  320,
+                  2146
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_12"
+              },
+              {
+                "electrode_id": 32,
+                "gu": [
+                  1046,
+                  320,
+                  2285
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_13"
+              },
+              {
+                "electrode_id": 33,
+                "gu": [
+                  1046,
+                  320,
+                  2425
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_14"
+              },
+              {
+                "electrode_id": 34,
+                "gu": [
+                  1046,
+                  320,
+                  2564
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_15"
+              },
+              {
+                "electrode_id": 35,
+                "gu": [
+                  1046,
+                  320,
+                  2703
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_16"
+              },
+              {
+                "electrode_id": 36,
+                "gu": [
+                  1046,
+                  320,
+                  2843
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_17"
+              },
+              {
+                "electrode_id": 37,
+                "gu": [
+                  1046,
+                  320,
+                  2982
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_18"
+              },
+              {
+                "electrode_id": 38,
+                "gu": [
+                  1046,
+                  320,
+                  3121
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_19"
+              },
+              {
+                "electrode_id": 39,
+                "gu": [
+                  1046,
+                  320,
+                  3261
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_20"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1077,
+                  320,
+                  1850
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3,
+              "rf_reference": 0.2
+            }
+          }
+        ],
+        "rf_reference_voltage_v": 10000.0,
+        "role": "frontend_native_field_design",
+        "schema_version": 3,
+        "scope": "coupled_multipole_accelerator_domain_only",
+        "surface": "none",
+        "working_points": [
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 0.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "carrier_off"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 10000.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": -10000.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 10000.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": -10000.0,
+              "5": 10000.0,
+              "6": -10000.0,
+              "7": 10000.0,
+              "8": -10000.0
+            },
+            "kind": "rf_reference"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 2140.0,
+              "13": 1860.0,
+              "14": 372.96685170832035,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 1562.5933703416636,
+              "21": 1265.1867406833285,
+              "22": 967.7801110249919,
+              "23": 670.373481366657,
+              "24": 351.0276251372427,
+              "25": 329.088398566165,
+              "26": 307.14917199508733,
+              "27": 285.2099454240097,
+              "28": 263.270718852932,
+              "29": 241.33149228185434,
+              "3": 0.0,
+              "30": 219.39226571077668,
+              "31": 197.453039139699,
+              "32": 175.51381256862135,
+              "33": 153.57458599754366,
+              "34": 131.635359426466,
+              "35": 109.69613285538833,
+              "36": 87.75690628431067,
+              "37": 65.81767971323302,
+              "38": 43.878453142155365,
+              "39": 21.939226571077654,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "pulse_delta"
+          }
+        ]
+      },
+      "7f65d380f4d730d20fefb1ed42ba041eb2b97aaef87b5b77fe2cf54b87f4768c": [
+        {
+          "domain_id": "parent",
+          "member_id": "carrier_off",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "parent",
+          "member_id": "pulse_delta",
+          "requires_published_parent": null
+        }
+      ],
       "7fb87c038da32c39710b764e1021da9f679184f497937d0b29aafb66b53d5706": {
         "multipole": {
           "grounded_shell": 9,
@@ -13412,6 +17109,23 @@
           "common_ground": 111
         }
       },
+      "c03de57bc234de816c9cc71c3215d188b737356e7bc3f3b36c684dec40c16e36": [
+        {
+          "domain_id": "parent",
+          "member_id": "carrier_off",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "parent",
+          "member_id": "rf_reference",
+          "requires_published_parent": null
+        },
+        {
+          "domain_id": "parent",
+          "member_id": "pulse_delta",
+          "requires_published_parent": null
+        }
+      ],
       "c91e59e8f227dc68ecd125664e65db366fb168132171042e8326070311379f88": {
         "parent": {
           "cell_mm_xyz": {
@@ -15888,6 +19602,857 @@
           "phase": "rad",
           "voltage": "V"
         }
+      },
+      "dc404e008089eeea6765f6de4e09b9c4c5201be79f50283fdbe44da5b953a79e": {
+        "accelerator_voltage_states": {
+          "off_voltages_v": {
+            "11": 0.0,
+            "12": 0.0,
+            "13": 0.0,
+            "14": 0.0,
+            "15": 0.0,
+            "20": 0.0,
+            "21": 0.0,
+            "22": 0.0,
+            "23": 0.0,
+            "24": 0.0,
+            "25": 0.0,
+            "26": 0.0,
+            "27": 0.0,
+            "28": 0.0,
+            "29": 0.0,
+            "30": 0.0,
+            "31": 0.0,
+            "32": 0.0,
+            "33": 0.0,
+            "34": 0.0,
+            "35": 0.0,
+            "36": 0.0,
+            "37": 0.0,
+            "38": 0.0,
+            "39": 0.0
+          },
+          "operating_voltages_v": {
+            "11": 0.0,
+            "12": 2140.0,
+            "13": 1860.0,
+            "14": 372.96685170832035,
+            "15": 0.0,
+            "20": 1562.5933703416636,
+            "21": 1265.1867406833285,
+            "22": 967.7801110249919,
+            "23": 670.373481366657,
+            "24": 351.0276251372427,
+            "25": 329.088398566165,
+            "26": 307.14917199508733,
+            "27": 285.2099454240097,
+            "28": 263.270718852932,
+            "29": 241.33149228185434,
+            "30": 219.39226571077668,
+            "31": 197.453039139699,
+            "32": 175.51381256862135,
+            "33": 153.57458599754366,
+            "34": 131.635359426466,
+            "35": 109.69613285538833,
+            "36": 87.75690628431067,
+            "37": 65.81767971323302,
+            "38": 43.878453142155365,
+            "39": 21.939226571077654
+          },
+          "pulse_voltage_policy_id": "all_accelerator_electrodes_zero_before_pulse_v1"
+        },
+        "domains": [
+          {
+            "boundary_policy": "native_zero_neumann",
+            "bounds_mm": {
+              "x_max": 60.0,
+              "x_min": -300.0,
+              "y_max": 80.0,
+              "y_min": -80.0,
+              "z_max": -32.74261546154855,
+              "z_min": -382.74261546154855
+            },
+            "cell_mm_xyz": {
+              "x": 0.3,
+              "y": 0.25,
+              "z": 0.1
+            },
+            "dimensions": {
+              "nx": 1201,
+              "ny": 641,
+              "nz": 3501
+            },
+            "domain_id": "parent",
+            "gem_sha256": "2add0459c36e8adfa25ddeecdcc38f6d4c8adc64695b1a6c22bb48d848999721",
+            "instance_origin_mm": {
+              "x": -300.0,
+              "y": -80.0,
+              "z": -382.74261546154855
+            },
+            "physical_samples": [
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_1_e1",
+                "parent_rod_id": 1,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_3_e1",
+                "parent_rod_id": 3,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_5_e1",
+                "parent_rod_id": 5,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 1,
+                "gu": [
+                  355,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_7_e1",
+                "parent_rod_id": 7,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_2_e2",
+                "parent_rod_id": 2,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_4_e2",
+                "parent_rod_id": 4,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_6_e2",
+                "parent_rod_id": 6,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 2,
+                "gu": [
+                  355,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_1_rod_8_e2",
+                "parent_rod_id": 8,
+                "segment_id": 1
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_1_e3",
+                "parent_rod_id": 1,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_3_e3",
+                "parent_rod_id": 3,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_5_e3",
+                "parent_rod_id": 5,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 3,
+                "gu": [
+                  421,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_7_e3",
+                "parent_rod_id": 7,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_2_e4",
+                "parent_rod_id": 2,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_4_e4",
+                "parent_rod_id": 4,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_6_e4",
+                "parent_rod_id": 6,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 4,
+                "gu": [
+                  421,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_2_rod_8_e4",
+                "parent_rod_id": 8,
+                "segment_id": 2
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_1_e5",
+                "parent_rod_id": 1,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_3_e5",
+                "parent_rod_id": 3,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_5_e5",
+                "parent_rod_id": 5,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 5,
+                "gu": [
+                  488,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_7_e5",
+                "parent_rod_id": 7,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_2_e6",
+                "parent_rod_id": 2,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_4_e6",
+                "parent_rod_id": 4,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_6_e6",
+                "parent_rod_id": 6,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 6,
+                "gu": [
+                  488,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_3_rod_8_e6",
+                "parent_rod_id": 8,
+                "segment_id": 3
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  344,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_1_e7",
+                "parent_rod_id": 1,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  320,
+                  480
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_3_e7",
+                "parent_rod_id": 3,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  296,
+                  420
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_5_e7",
+                "parent_rod_id": 5,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 7,
+                "gu": [
+                  555,
+                  320,
+                  360
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_7_e7",
+                "parent_rod_id": 7,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  337,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_2_e8",
+                "parent_rod_id": 2,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  303,
+                  462
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_4_e8",
+                "parent_rod_id": 4,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  303,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_6_e8",
+                "parent_rod_id": 6,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 8,
+                "gu": [
+                  555,
+                  337,
+                  378
+                ],
+                "kind": "rod",
+                "label": "segment_4_rod_8_e8",
+                "parent_rod_id": 8,
+                "segment_id": 4
+              },
+              {
+                "electrode_id": 12,
+                "gu": [
+                  837,
+                  320,
+                  395
+                ],
+                "kind": "endpoint",
+                "label": "repeller_metal"
+              },
+              {
+                "electrode_id": 13,
+                "gu": [
+                  837,
+                  320,
+                  470
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid1_metal"
+              },
+              {
+                "electrode_id": 14,
+                "gu": [
+                  837,
+                  320,
+                  1031
+                ],
+                "kind": "ideal_sheet",
+                "label": "intermediate2_metal"
+              },
+              {
+                "electrode_id": 15,
+                "gu": [
+                  837,
+                  320,
+                  3400
+                ],
+                "kind": "ideal_sheet",
+                "label": "grid2_metal"
+              },
+              {
+                "electrode_id": 20,
+                "gu": [
+                  1046,
+                  320,
+                  582
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_1"
+              },
+              {
+                "electrode_id": 21,
+                "gu": [
+                  1046,
+                  320,
+                  694
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_2"
+              },
+              {
+                "electrode_id": 22,
+                "gu": [
+                  1046,
+                  320,
+                  807
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_3"
+              },
+              {
+                "electrode_id": 23,
+                "gu": [
+                  1046,
+                  320,
+                  919
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_4"
+              },
+              {
+                "electrode_id": 24,
+                "gu": [
+                  1046,
+                  320,
+                  1170
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_5"
+              },
+              {
+                "electrode_id": 25,
+                "gu": [
+                  1046,
+                  320,
+                  1310
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_6"
+              },
+              {
+                "electrode_id": 26,
+                "gu": [
+                  1046,
+                  320,
+                  1449
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_7"
+              },
+              {
+                "electrode_id": 27,
+                "gu": [
+                  1046,
+                  320,
+                  1588
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_8"
+              },
+              {
+                "electrode_id": 28,
+                "gu": [
+                  1046,
+                  320,
+                  1728
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_9"
+              },
+              {
+                "electrode_id": 29,
+                "gu": [
+                  1046,
+                  320,
+                  1867
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_10"
+              },
+              {
+                "electrode_id": 30,
+                "gu": [
+                  1046,
+                  320,
+                  2006
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_11"
+              },
+              {
+                "electrode_id": 31,
+                "gu": [
+                  1046,
+                  320,
+                  2146
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_12"
+              },
+              {
+                "electrode_id": 32,
+                "gu": [
+                  1046,
+                  320,
+                  2285
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_13"
+              },
+              {
+                "electrode_id": 33,
+                "gu": [
+                  1046,
+                  320,
+                  2425
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_14"
+              },
+              {
+                "electrode_id": 34,
+                "gu": [
+                  1046,
+                  320,
+                  2564
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_15"
+              },
+              {
+                "electrode_id": 35,
+                "gu": [
+                  1046,
+                  320,
+                  2703
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_16"
+              },
+              {
+                "electrode_id": 36,
+                "gu": [
+                  1046,
+                  320,
+                  2843
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_17"
+              },
+              {
+                "electrode_id": 37,
+                "gu": [
+                  1046,
+                  320,
+                  2982
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_18"
+              },
+              {
+                "electrode_id": 38,
+                "gu": [
+                  1046,
+                  320,
+                  3121
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_19"
+              },
+              {
+                "electrode_id": 39,
+                "gu": [
+                  1046,
+                  320,
+                  3261
+                ],
+                "kind": "ring",
+                "label": "accelerator_ring_20"
+              },
+              {
+                "electrode_id": 11,
+                "gu": [
+                  1077,
+                  320,
+                  1850
+                ],
+                "kind": "ground",
+                "label": "accelerator_shield"
+              }
+            ],
+            "refine_convergence_v": {
+              "carrier_off": 0.1,
+              "pulse_delta": 0.3,
+              "rf_reference": 0.2
+            }
+          }
+        ],
+        "rf_reference_voltage_v": 10000.0,
+        "role": "frontend_native_field_design",
+        "schema_version": 3,
+        "scope": "coupled_multipole_accelerator_domain_only",
+        "surface": "none",
+        "working_points": [
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 0.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "carrier_off"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 10000.0,
+              "11": 0.0,
+              "12": 0.0,
+              "13": 0.0,
+              "14": 0.0,
+              "15": 0.0,
+              "2": -10000.0,
+              "20": 0.0,
+              "21": 0.0,
+              "22": 0.0,
+              "23": 0.0,
+              "24": 0.0,
+              "25": 0.0,
+              "26": 0.0,
+              "27": 0.0,
+              "28": 0.0,
+              "29": 0.0,
+              "3": 10000.0,
+              "30": 0.0,
+              "31": 0.0,
+              "32": 0.0,
+              "33": 0.0,
+              "34": 0.0,
+              "35": 0.0,
+              "36": 0.0,
+              "37": 0.0,
+              "38": 0.0,
+              "39": 0.0,
+              "4": -10000.0,
+              "5": 10000.0,
+              "6": -10000.0,
+              "7": 10000.0,
+              "8": -10000.0
+            },
+            "kind": "rf_reference"
+          },
+          {
+            "electrode_voltages_v": {
+              "1": 0.0,
+              "11": 0.0,
+              "12": 2140.0,
+              "13": 1860.0,
+              "14": 372.96685170832035,
+              "15": 0.0,
+              "2": 0.0,
+              "20": 1562.5933703416636,
+              "21": 1265.1867406833285,
+              "22": 967.7801110249919,
+              "23": 670.373481366657,
+              "24": 351.0276251372427,
+              "25": 329.088398566165,
+              "26": 307.14917199508733,
+              "27": 285.2099454240097,
+              "28": 263.270718852932,
+              "29": 241.33149228185434,
+              "3": 0.0,
+              "30": 219.39226571077668,
+              "31": 197.453039139699,
+              "32": 175.51381256862135,
+              "33": 153.57458599754366,
+              "34": 131.635359426466,
+              "35": 109.69613285538833,
+              "36": 87.75690628431067,
+              "37": 65.81767971323302,
+              "38": 43.878453142155365,
+              "39": 21.939226571077654,
+              "4": 0.0,
+              "5": 0.0,
+              "6": 0.0,
+              "7": 0.0,
+              "8": 0.0
+            },
+            "kind": "pulse_delta"
+          }
+        ]
       },
       "dd2ef0cf572dcaeb19e48a2a02a58a1e4a330e1c800207be66b59e2063818c31": {
         "accelerator_port_aperture_discretization": {
@@ -18771,7 +23336,7 @@
       }
     }
   },
-  "payload_sha256": "c84c261a450af88495e5cc28341bb9399f3ddd11ba87fde437eb5c90087b3016",
+  "payload_sha256": "9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d37",
   "role": "historical_single_reflection_field_geometry_witness",
   "schema_version": 1,
   "source_commit": "d4d32d964b1996b3244af8e00f1ee38781891868",

@@ -11,7 +11,8 @@ from msplatform.assembly.model import Assembly
 from msplatform.backends.simion.compiler import CompiledSimionGeometry
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.backends.simion.gem_primitives import format_number, grounded_pa_face_lines
-from msplatform.backends.simion.geometry import MULTIPOLE_ROTATION, _numerical_box
+from msplatform.backends.simion.geometry import MULTIPOLE_ROTATION
+from msplatform.backends.simion.gem_domain import _numerical_box
 from msplatform.backends.simion.ip_assembly_geometry import render_selected_ip_body
 from msplatform.backends.simion.numerics import normalize_cell_mm_xyz
 from msplatform.backends.simion.rf_electrode_mapping import build_simion_electrode_map

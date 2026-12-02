@@ -9,15 +9,13 @@ import subprocess
 import tempfile
 import unittest
 
-from msplatform.backends.simion.compiler import compile_geometry
 from msplatform.backends.simion.field_identity import working_point_member_id
 from msplatform.backends.simion.native_plans import (
-    operating_member_identity, plan_legacy_solve_fields, plan_operating_member,
+    operating_member_identity, plan_operating_member,
 )
 from msplatform.adapters.simion.resources import native_resource_path
-from tests.workflows.single_reflection.test_single_reflection_geometry import (
-    candidate_300mm_fixture, multipole_source, scientific_inputs,
-)
+from tests.workflows.single_reflection.test_support.legacy_fields import load_audit_plan
+
 
 ROOT = Path(__file__).resolve().parents[3]
 LUA = Path(shutil.which("lua") or shutil.which("lua5.1") or "C:/Program Files/SIMION-2020/lua.exe")
@@ -27,41 +25,10 @@ TOOL = dict(
 )
 
 
-def current_field_plan(root: Path, *, project="octupole", local=False, fine=False) -> dict:
-    """Compile actual providers and return the current native field plan."""
-    source = multipole_source(project)
-    oatof = candidate_300mm_fixture()
-    sources = {} if local else {"multipole": source}
-    options, _ = scientific_inputs({"multipole": source}, oatof, root / "providers", local=local)
-    if fine:
-        parent = options["numerical_domains"]["parent"]
-        repeller = oatof["accelerator_topology"]["planes_global_z_mm"]["repeller"]
-        options["numerical_domains"]["entrance_refinement"] = dict(
-            cell_mm_xyz=dict(x=.15, y=.125, z=.05),
-            pa_bounds_mm=dict(parent["pa_bounds_mm"], y_min=-21.5, y_max=21.5,
-                              z_min=repeller - 20., z_max=repeller + 24.),
-            guard_cells=2,
-        )
-    for domain in options["numerical_domains"].values():
-        domain["refine_convergence_v"] = dict(
-            carrier_off=.1, pulse_delta=.3, **({} if local else {"rf_reference": .2}))
-    components = {"oatof": oatof, **sources}
-    compiled = compile_geometry(
-        dict(composition_plan=options["composition_plan"], components_resolved=components),
-        numerics=dict(
-            frontend_domains={name: {key: value for key, value in domain.items() if key != "refine_convergence_v"}
-                              for name, domain in options["numerical_domains"].items()},
-            geometry_build=oatof["simion_geometry_build"], detector_marker=oatof["simion_detector_marker"],
-            electrode_group_native_ids=options["electrode_bindings"],
-        ),
-    )
-    drive = dict(pulse_voltage_policy_id="all_accelerator_electrodes_zero_before_pulse_v1")
-    if not local:
-        drive["rf_reference_voltage_v"] = 10000.
-    return plan_legacy_solve_fields(
-        compiled, components, drive=drive,
-        numerics=dict(boundary_policy="native_zero_neumann", frontend_domains=options["numerical_domains"]),
-    )
+def recorded_field_plan(root: Path, *, project="octupole", local=False, fine=False) -> dict:
+    """Read private historical geometry/field input; actual audit code runs below."""
+    name = 'oa_only' if local else project + ('_fine' if fine else '')
+    return load_audit_plan(name)
 
 
 def member_audit(plan: dict, root: Path, member_id: str, *, fine=False):
@@ -158,23 +125,23 @@ class NativeFieldVerifierTests(unittest.TestCase):
         for project in ("quadrupole", "hexapole", "octupole"):
             with self.subTest(project=project), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                self.check_audit(current_field_plan(root, project=project), root)
+                self.check_audit(recorded_field_plan(root, project=project), root)
 
     def test_fine_lua_audit_accepts_actual_subset_and_requires_same_member_parent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.check_audit(current_field_plan(root, fine=True), root, fine=True)
+            self.check_audit(recorded_field_plan(root, fine=True), root, fine=True)
 
     def test_local_lua_audit_uses_sparse_real_ids_without_zero_rf_member(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self.check_audit(current_field_plan(root, local=True), root)
+            self.check_audit(recorded_field_plan(root, local=True), root)
 
 
 class NativeFieldCacheIdentityTests(unittest.TestCase):
     def test_voltage_convergence_mesh_and_boundary_changes_affect_actual_member_identity(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan = current_field_plan(Path(directory))
+            plan = recorded_field_plan(Path(directory))
             original = operating_member_identity(
                 plan, domain_id="parent", member_id="rf_reference", tool_identity=TOOL)
             for change in ("voltage", "convergence", "mesh", "grid", "boundary", "gem"):
@@ -205,7 +172,7 @@ class NativeFieldCacheIdentityTests(unittest.TestCase):
     def test_fine_identity_selects_only_the_matching_published_parent(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            plan = current_field_plan(root, fine=True)
+            plan = recorded_field_plan(root, fine=True)
             parents = {}
             for point in plan["field_design"]["working_points"]:
                 member_id = working_point_member_id(point)

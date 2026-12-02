@@ -3842,6 +3842,23 @@
           {
             "matches": [
               {
+                "exact": "tests/workflows/single_reflection/fixtures/legacy_field_geometry.json",
+                "reason": "legacy_field_witness_changed"
+              },
+              {
+                "exact": "tests/workflows/single_reflection/test_support/legacy_fields.py",
+                "reason": "legacy_field_witness_changed"
+              }
+            ],
+            "modules": [
+              "tests/workflows/single_reflection/test_native_field_verifier.py",
+              "tests/workflows/single_reflection/test_single_reflection_fields.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
                 "exact": "tests/contracts/test_support/source_copy.py",
                 "reason": "shared_lifecycle_test_fixture_changed"
               },

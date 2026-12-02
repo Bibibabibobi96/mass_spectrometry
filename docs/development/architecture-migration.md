@@ -109,6 +109,12 @@ RF 科学提取投影归 `components/rf_multipole/finite_extraction.py`，与 `1
 
 源测试以本机 Lua 运行 7 项（2.201 s），另 1 项选择器更正后单项通过（0.020 s），种子及 plan 2 项（1.345 s），OA 输入 3 项（0.067 s），实现身份的源变化和缺资源拒绝 1 项（0.018 s）。24 个 PowerShell 文件语法和 257 个 Python 文件 Ruff 通过。工作台、scalar adapter、detector 三项真实选测通过（27.369 s）。隔离暂存快照载入 93 个具名 native 资源、10 个 seed 描述。暂存入口首次漏选公共物性 JSON，并发现 Git 忽略了单实例 PA 占位文件；已补快照范围和精确 Git 例外。全域边界复核通过 16 项（9.164 s），包含禁止从 resolver 扩张访问可执行兄弟模块。资源字节与精确作用范围见仓库外 `simion-resource-phaseA-byte-result.json` 和 `simion-resource-phaseA-owned-paths.json`。此处是源码、资源及 Lua 合同；普通双发行和商业 Fly 另待同码验收。
 
+### D2 退役旧整机几何生成
+
+已删除 `backends/simion/geometry.py` 中的旧 `compile_frontend_geometry`、仅属旧生成分支的导入和控制逻辑。IP、MR、RF–OA 及 native plan 四调用改用已有 `gem_domain` 数学投影。现用三 RF、分体 RF/OA/TOF、TOF 下游探测面、GEM 端盖和细域限界内核仍有实际调用。当前分体细域生产仍明确 unsupported，原场验证保留在只读输入上的实际数值检查。AST 核对无旧生成函数定义、导入、调用。
+
+`legacy_field_geometry.json` 现含 22 个共享历史场案例和 5 个封存 audit plan，760065 B，payload SHA `9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d37`。读取部分无生成逻辑。定向 geometry/fields/audit/pulse/zero-gap 48 项通过（17.348 s），增补当前 downstream 面单项通过（0.009 s）。IP/MR 两个原编译方法通过；RF–OA 旧 fixture 首次仍把分体三实例解包为两实例，改用当前两件 RF–OA 输入后原三方法通过（2.997 s）。两种历史检验 fixture 的真实 PlanOnly 均只各选 field 与 audit 方法所在模块一次，无商业资源调用。旧 25 个私有几何测试的已退役便利入口撤出门禁，当前计算、Lua 验证及前述 60 个 Program/IOB 回归保留。
+
 ### D2 RF 终态观测字段（C-F08）
 
 RF COMSOL 原生提取器的自有字段改为 `finite_samples_ceased`，表示已观察到有限状态后样本停止。既有未知原生损失原因、完整终态和接受统计逻辑不变。新 GUI MAT 快照标记 schema 2；只读诊断在加载旧无版本快照后精确转换旧字段，拒绝旧名标为新版本或未知版本。历史文件不回写。下文 C 关于此字段为第三方固定名称的判断在此更正。

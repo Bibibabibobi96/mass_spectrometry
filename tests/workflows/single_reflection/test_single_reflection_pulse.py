@@ -10,14 +10,14 @@ import subprocess
 import sys
 import unittest
 
-from tests.workflows.single_reflection.test_single_reflection_geometry import candidate_300mm_fixture
+from tests.workflows.single_reflection.test_support.legacy_transport import load_transport_case
 from msplatform.analysis.pulse_selection import ROLE, select_discovery_pulse
 from msplatform.components.single_reflection_oa_tof.accelerator_geometry import resolve_accelerator_geometry
 
 
 class ActualDiscoveryPulseTests(unittest.TestCase):
     def setUp(self):
-        projection = resolve_accelerator_geometry(candidate_300mm_fixture(), variant_id="three_zone_square")
+        projection = resolve_accelerator_geometry(load_transport_case('iob_octupole')['oatof'], variant_id="three_zone_square")
         self.geometry = dict(accelerator_projection=projection.local_region,
                              composition_plan=dict(assembly_frame_id="oatof_global"))
         self.records = {name: dict(path=name+".json", bytes=10, sha256="A"*64)
