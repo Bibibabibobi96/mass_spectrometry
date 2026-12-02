@@ -11,14 +11,14 @@ from msplatform.components.rf_multipole.event_table import (
     PARTICLE_STATE_COLUMNS, validate_rf_event_table as validate_particle_state,
 )
 from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations as canonical_sources
-from msplatform.backends.simion.rf_ion11_source import (
+from msplatform.adapters.simion.rf_ion11_source import (
     AMU_KG, E_CHARGE_C, read_ion11_source_states as ion11_sources,
 )
 
 
 class CanonicalSourceTests(unittest.TestCase):
     def test_native_workbench_decode_and_same_rigid_rotation_have_independent_6d_oracle(self):
-        from msplatform.backends.simion.rf_ion11_source import (
+        from msplatform.adapters.simion.rf_ion11_source import (
             _decode_ion11_workbench_row, _transform_workbench_to_rf_source,
         )
         energy = .5 * AMU_KG * 100.**2 / E_CHARGE_C
@@ -38,7 +38,7 @@ class CanonicalSourceTests(unittest.TestCase):
         self.assertEqual(rf["kinetic_energy_eV"], energy)
 
     def test_projection_origin_nonzero_angles_offset_and_row_identity(self):
-        self.assertEqual(ion11_sources.__module__, "msplatform.backends.simion.rf_ion11_source")
+        self.assertEqual(ion11_sources.__module__, "msplatform.adapters.simion.rf_ion11_source")
         self.assertEqual(validate_particle_state.__module__, "msplatform.components.rf_multipole.event_table")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "source.ion"

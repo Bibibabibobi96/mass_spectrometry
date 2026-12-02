@@ -12,7 +12,7 @@ from pathlib import Path
 from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations, validate_rf_event_table
 
 def main() -> None:
-    from msplatform.backends.simion.rf_ion11_source import read_ion11_source_states
+    from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states
 
     parser = argparse.ArgumentParser(description=__doc__, epilog="ION11 columns include mass_amu and signed integer charge_state; energy is kinetic eV, not energy per charge. This reader preserves the deployed source protocol and adds no charge-policy validation.")
     parser.add_argument("--state", required=True, type=Path)

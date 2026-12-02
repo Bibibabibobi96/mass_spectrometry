@@ -488,6 +488,12 @@ OA 三个现行 campaign 选测失败方法定向复验通过（28.527 s）。�
 
 用户追加的 D 轮阻断条件覆盖所有仍能执行的旧架构、名称及近似变体。按 DA06、DA07、DA08、DA09、DA19 审查 actual callers、动态子进程、安装模块和资源、配置分支、门禁与现行文档。历史冻结字节和第三方固定标识只允许精确隔离读取；每项列证据。参考 `recipes/reference` 四个 TOML 只是作者配置，`run` 与 `run-batch` 均进入公共 `calculate`，`validate` 只解析、预检。MR study、OA radial、配对已接入的旧职责、静态场及 SIMION 技术路径、OA 本机 Candidate 命名和其它仍在运行的控制器有实际消费者，继续按科学、执行、适配和读写职责收口。正式全仓前先提交固定 SHA、迁移账、双发行内容账和新旧入口正反例供独立复核；复核后再启正式 Repository。
 
+### D2 RF ION11 解析器阶段提交
+
+独立阶段从 `8484ba564` 的固定检出整理 RF 的 ION11 原生格式读取。`adapters.simion.rf_ion11_source` 接管原文件，SHA-256 `84f44f86dfc78ae5accf23dfb2fe698bc125caa0e310c728c560a8f93a8266f0`，解析实现原字节一致。实际活动 PowerShell 冻结和 Python 消费者引用同一当前模块，旧 `backends.simion.rf_ion11_source` 无法导入。只读历史输出和 witness 保留。
+
+在独立来源环境执行 `python -I -B -X utf8 tools/repository/gate_unittest.py --stage RFION11Stage tests.contracts.test_particle_state tests.components.rf_multipole_ion_optics.analysis.test_rf_event_original_witness`，12 个唯一方法和 36 条子记录全通过，21.201 s，零跳过。涵盖独立 6D 对照、冻结 PowerShell 来源、原正反例和隔离执行。原始输出在外部证据目录 `architecture-d-20261202/stage-ion11/targeted.log`，结构化收据 `outcomes.json`。此提交保留原科学调用，剩余 RF 应用执行和来源准入继续迁移。未运行商业软件与 Repository 门禁。
+
 ### 已切换链的四列索引
 
 以下索引定位当前 owner 及仍在用的遗留边。发行证明以 Repository 所保留的双安装结果对账。

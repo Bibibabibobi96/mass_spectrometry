@@ -61,7 +61,7 @@ foreach($script:expectStopped in @($false,$true)){
 
     def test_frozen_analysis_consumes_parent_offset_and_actual_module_origins(self):
         from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
-        from msplatform.backends.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
+        from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
 
         repo = PROJECT.parents[3]
         with tempfile.TemporaryDirectory() as directory:
@@ -176,7 +176,7 @@ if(-not$ownerState.writer_unknown){throw 'unknown writer failed to retain protec
     def test_actual_cli_reuses_checkpoint_exports_and_resumes_without_compute(self):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
-        from msplatform.backends.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
+        from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
 
         repo = PROJECT.parents[3]
         with tempfile.TemporaryDirectory() as directory:

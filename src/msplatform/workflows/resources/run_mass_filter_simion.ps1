@@ -127,7 +127,7 @@ try {
             'src/msplatform/components/rf_multipole',
             'src/msplatform/workflows'
         ) `
-        -PythonModules @('src/msplatform/backends/simion/rf_ion11_source.py') `
+        -PythonModules @('src/msplatform/adapters/simion/rf_ion11_source.py') `
     -RelativePaths @(
             'src/msplatform/components/rf_multipole/family_contract.json',
             'src\msplatform\contracts\particle_count_policy.json'

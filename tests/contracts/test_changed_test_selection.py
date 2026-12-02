@@ -1487,7 +1487,7 @@ $results|ConvertTo-Json -Depth 8 -Compress
     def test_rf_event_and_axis_exporter_select_actual_consumers(self) -> None:
         rf_paths = (
             "src/msplatform/components/rf_multipole/event_table.py",
-            "src/msplatform/backends/simion/rf_ion11_source.py",
+            "src/msplatform/adapters/simion/rf_ion11_source.py",
             "src/msplatform/workflows/rf_event_table_validation.py",
         )
         axis = "src/msplatform/adapters/simion/resources/export_axis_basis.lua"

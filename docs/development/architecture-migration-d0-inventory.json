@@ -9845,6 +9845,35 @@
       }
     },
     {
+      "path": "src/msplatform/adapters/simion/rf_ion11_source.py",
+      "entry": "public_module_or_repository_maintenance",
+      "responsibility": "Decode source formats and transform actual WB six-dimensional states to RF.",
+      "consumers": [
+        "src/msplatform/workflows/resources/run_comparison.ps1",
+        "src/msplatform/workflows/resources/run_comsol.ps1",
+        "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
+        "src/msplatform/workflows/resources/run_simion.ps1",
+        "src/msplatform/workflows/rf_event_table_validation.py"
+      ],
+      "scientific_owner": "Component and Assembly scientific inputs",
+      "execution_owner": "SIMION technical adapter through existing execution",
+      "data_owner": "frozen native resources and explicit source identities",
+      "target": "adapters/simion",
+      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
+      "exception": null,
+      "verification": {
+        "selected": "Changed consumer closure plus the owning behavior tests",
+        "status": "D0 selection only; no new PASS inferred",
+        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
+      },
+      "relation": "not_a_scientific_workflow",
+      "review": {
+        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
+        "semantic_status": "owner_and_disposition_assigned",
+        "package_providers": []
+      }
+    },
+    {
       "path": "src/msplatform/adapters/simion/rf_reference_geometry.py",
       "entry": "public_module_or_repository_maintenance",
       "responsibility": "Generate the SIMION GEM sources from the resolved geometry contract.",
@@ -15525,35 +15554,6 @@
       "exception": null,
       "verification": {
         "selected": "owner resource/import validation; no direct Python/profile consumer discovered",
-        "status": "D0 selection only; no new PASS inferred",
-        "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
-      },
-      "relation": "not_a_scientific_workflow",
-      "review": {
-        "method": "tracked-file enumeration, AST imports, execution profiles, package-data and responsibility rules",
-        "semantic_status": "owner_and_disposition_assigned",
-        "package_providers": []
-      }
-    },
-    {
-      "path": "src/msplatform/backends/simion/rf_ion11_source.py",
-      "entry": "public_module_or_repository_maintenance",
-      "responsibility": "Decode source formats and transform actual WB six-dimensional states to RF.",
-      "consumers": [
-        "src/msplatform/workflows/resources/run_comparison.ps1",
-        "src/msplatform/workflows/resources/run_comsol.ps1",
-        "src/msplatform/workflows/resources/run_mass_filter_simion.ps1",
-        "src/msplatform/workflows/resources/run_simion.ps1",
-        "src/msplatform/workflows/rf_event_table_validation.py"
-      ],
-      "scientific_owner": "consuming component/Assembly owns science",
-      "execution_owner": "msplatform.execution through the technology adapter",
-      "data_owner": "adapter-local native wire; canonical results at the results boundary",
-      "target": "adapters/simion (D2)",
-      "disposition": "retain at the stated owner unless a later stage lists an atomic migration",
-      "exception": null,
-      "verification": {
-        "selected": "Changed consumer closure plus the owning behavior tests",
         "status": "D0 selection only; no new PASS inferred",
         "final": "D6 ordinary-install and applicable native evidence; unsupported native remains unverified"
       },
@@ -26934,6 +26934,7 @@
       "responsibility": "Solver- and device-neutral particle physics formulas and constants.",
       "consumers": [
         "src/msplatform/adapters/comsol/prepulse_replay.py",
+        "src/msplatform/adapters/simion/rf_ion11_source.py",
         "src/msplatform/analysis/axis_field_transport.py",
         "src/msplatform/analysis/cooling_diagnostics.py",
         "src/msplatform/analysis/mr_event_analysis.py",
@@ -26948,7 +26949,6 @@
         "src/msplatform/backends/simion/mr_field_audit.py",
         "src/msplatform/backends/simion/oa_focus_source.py",
         "src/msplatform/backends/simion/prototype_materialization.py",
-        "src/msplatform/backends/simion/rf_ion11_source.py",
         "src/msplatform/backends/simion/rf_particle_source.py",
         "src/msplatform/backends/simion/source.py",
         "src/msplatform/backends/simion/tracing_collection.py",

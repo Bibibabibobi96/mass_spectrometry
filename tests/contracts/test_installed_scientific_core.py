@@ -614,11 +614,11 @@ with section_timing('mr_historical_capture', sys.argv[2]):
 with section_timing('rf_event_protocol', sys.argv[2]):
     import errno
     from msplatform.components.rf_multipole import event_table as rfe_events
-    from msplatform.backends.simion import rf_ion11_source as rfe_ion11
+    from msplatform.adapters.simion import rf_ion11_source as rfe_ion11
     from msplatform.contracts import particle_physics as rfe_physics
     from msplatform.adapters.simion.resources import native_resource_path as rfe_resource
     rfe_purelib = pathlib.Path(sysconfig.get_path('purelib')).resolve()
-    rfe_names = ('msplatform.components.rf_multipole.event_table', 'msplatform.backends.simion.rf_ion11_source',
+    rfe_names = ('msplatform.components.rf_multipole.event_table', 'msplatform.adapters.simion.rf_ion11_source',
                  'msplatform.workflows.rf_event_table_validation')
     rfe_modules = [importlib.import_module(name) for name in rfe_names]
     rfe_files = [pathlib.Path(module.__file__).resolve() for module in rfe_modules]
@@ -689,7 +689,7 @@ sys.meta_path.insert(0,Deny())
 name=sys.argv[2]
 if name=='cli':
  pure=pathlib.Path(sysconfig.get_path('purelib')).resolve()
- for module in ('msplatform.components.rf_multipole.event_table','msplatform.backends.simion.rf_ion11_source'):
+ for module in ('msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source'):
   assert pathlib.Path(importlib.import_module(module).__file__).resolve().is_relative_to(pure)
  spec=importlib.util.find_spec('msplatform.workflows.rf_event_table_validation')
  assert pathlib.Path(spec.origin).resolve().is_relative_to(pure)

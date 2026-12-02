@@ -77,7 +77,7 @@ if($state.calls.Count-ne2-or@($state.calls|Where-Object{-not$_.wrapper_returned}
 
     def test_frozen_metrics_and_state_contract_execute_actual_cli_modules(self):
         from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS
-        from msplatform.backends.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
+        from msplatform.adapters.simion.rf_ion11_source import read_ion11_source_states as ion11_sources
         repo = PROJECT.parents[3]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

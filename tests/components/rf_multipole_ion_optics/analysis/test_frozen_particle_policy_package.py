@@ -207,7 +207,7 @@ $package=New-FrozenPythonPackage -Python $python -SourceRoot $repoRoot -CodeRoot
 $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
  -Module 'msplatform.workflows.rf_event_table_validation' -Arguments @('--help') `
  -RequiredModuleNames @('msplatform.workflows.rf_event_table_validation',
- 'msplatform.components.rf_multipole.event_table','msplatform.backends.simion.rf_ion11_source','msplatform.contracts.particle_physics') `
+ 'msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source','msplatform.contracts.particle_physics') `
  -ForbiddenRoots @($repoRoot)
 @{{files=@($package.files.relative_path);executed=$execution.module_invoked}}|ConvertTo-Json -Depth 8 -Compress
 """
@@ -216,7 +216,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     document = json.loads(result.stdout[result.stdout.index('{'):])
                     self.assertTrue(document['executed'])
-                    self.assertIn('src/msplatform/backends/simion/rf_ion11_source.py', document['files'])
+                    self.assertIn('src/msplatform/adapters/simion/rf_ion11_source.py', document['files'])
 
     def test_comsol_canonical_state_to_response_uses_one_frozen_analysis_package(self) -> None:
         runner = REPO_ROOT / "src/msplatform/workflows/resources/run_mass_filter_comsol.ps1"
@@ -354,8 +354,8 @@ try {{ . $analysisBlock }} catch {{ $missing=$_.Exception.Message }}
             self.assertNotEqual(missing_event.returncode, 0)
             self.assertIn('event_table', missing_event.stderr)
             event_owner.write_bytes(event_bytes)
-            adapter = root / 'src/msplatform/backends/simion/rf_ion11_source.py'
-            self.assertEqual(Path(origins['msplatform.backends.simion.rf_ion11_source']), adapter)
+            adapter = root / 'src/msplatform/adapters/simion/rf_ion11_source.py'
+            self.assertEqual(Path(origins['msplatform.adapters.simion.rf_ion11_source']), adapter)
             adapter_bytes = adapter.read_bytes()
             adapter.unlink()
             missing_adapter = subprocess.run(command, cwd=root, capture_output=True, text=True,
@@ -415,7 +415,7 @@ $results+=@{{files=@($package.files.relative_path);paths=$paths;executed=$execut
                 self.assertEqual(result['paths'], ['inputs/code/' + path for path in files])
                 self.assertIn('src/msplatform/components/rf_multipole/paired_particle_source_bundle.py', files)
                 self.assertIn('src/msplatform/workflows/rf_event_table_validation.py', files)
-                self.assertIn('src/msplatform/backends/simion/rf_ion11_source.py', files)
+                self.assertIn('src/msplatform/adapters/simion/rf_ion11_source.py', files)
                 self.assertIn('src/msplatform/analysis/__init__.py', files)
                 self.assertFalse(any(path.startswith('projects/rf_multipole_ion_optics/') for path in files))
                 self.assertFalse(any('/tests/' in path or Path(path).name.startswith('test_') for path in files))

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from msplatform.backends.simion import rf_ion11_source as source
+from msplatform.adapters.simion import rf_ion11_source as source
 from msplatform.components.rf_multipole import event_table
 from msplatform.contracts import particle_physics
 
@@ -137,7 +137,7 @@ class OriginalRFEventWitnessTests(unittest.TestCase):
         start = content.index("    foreach($entry in @([pscustomobject]@{Solver='COMSOL';State=")
         end = content.index("    $base+=", start)
         origin_check = """
-foreach($name in @('msplatform.workflows.rf_event_table_validation','msplatform.components.rf_multipole.event_table','msplatform.backends.simion.rf_ion11_source')){
+foreach($name in @('msplatform.workflows.rf_event_table_validation','msplatform.components.rf_multipole.event_table','msplatform.adapters.simion.rf_ion11_source')){
  $row=@($contractExecution.frozen_modules|Where-Object name -eq $name)
  if($row.Count-ne1-or-not([IO.Path]::GetFullPath([string]$row[0].origin).StartsWith([IO.Path]::GetFullPath([string]$frozenPackage.code_root)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase))){throw 'Frozen origin differs: '+$name}
 }
@@ -176,7 +176,7 @@ $cr={quote(root / 'comsol')};$sr={quote(root / 'simion')};$FrequencyHz=1100000;$
 $identity=@{{ion11_path={quote(root / 'source.ion')};canonical10_path={quote(root / 'source.csv')}}}
 $actual=[scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{branch}')))
 & $actual
-foreach($relative in @('src/msplatform/workflows/rf_event_table_validation.py','src/msplatform/components/rf_multipole/event_table.py','src/msplatform/backends/simion/rf_ion11_source.py')){{
+foreach($relative in @('src/msplatform/workflows/rf_event_table_validation.py','src/msplatform/components/rf_multipole/event_table.py','src/msplatform/adapters/simion/rf_ion11_source.py')){{
  $target=[IO.Path]::GetFullPath((Join-Path {quote(root / 'code')} $relative));$bytes=[IO.File]::ReadAllBytes($target);Remove-Item -LiteralPath $target
  try{{& $actual;throw 'Missing frozen module accepted'}}catch{{
   if($_.Exception.Message-ne'COMSOL particle-state contract failed.'-or$null-eq$_.Exception.InnerException-or-not$_.Exception.InnerException.Message.Contains($target)){{throw}}

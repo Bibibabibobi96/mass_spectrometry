@@ -17,7 +17,7 @@ import numpy as np
 
 from msplatform.execution.inputs import enumerate_python_sources
 from msplatform.components.rf_multipole.event_table import read_canonical_rf_source_expectations as canonical_sources
-from msplatform.backends.simion.rf_ion11_source import (
+from msplatform.adapters.simion.rf_ion11_source import (
     read_ion11_source_states as ion11_sources,
 )
 from msplatform.components.rf_multipole.official_particle_table import (

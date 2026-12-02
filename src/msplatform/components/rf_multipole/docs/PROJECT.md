@@ -312,7 +312,7 @@ P2科学电极组由`core.electrode_topology.build_electrode_topology`唯一产�
 The complete RF 17-column event protocol and canonical source CSV reader belong to
 `msplatform.components.rf_multipole.event_table`. SIMION observations consume that
 qualified owner; neutral handoff states remain in `msplatform.contracts.particle_state`.
-`msplatform.backends.simion.rf_ion11_source` owns ION11 decoding and its original 6D
+`msplatform.adapters.simion.rf_ion11_source` owns ION11 decoding and its original 6D
 transform: WB positions map to RF `(z,-y,x+offset)`, velocities to `(vz,-vy,vx)`,
 with time and energy unchanged. The original angle arithmetic and energy helper
 are retained. The CLI is `python -m msplatform.workflows.rf_event_table_validation`.

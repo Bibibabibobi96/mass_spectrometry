@@ -721,7 +721,7 @@ IP与MR的有限桥冻结声明、单反射候选及重分析清单同时交付c
 The RF-specific `common.contracts.particle_state` bridge has been removed. The 17-column
 event protocol and canonical source CSV reader belong to
 `msplatform.components.rf_multipole.event_table`; SIMION ION11 decoding belongs to
-`msplatform.backends.simion.rf_ion11_source`. The real CLI is
+`msplatform.adapters.simion.rf_ion11_source`. The real CLI is
 `python -m msplatform.workflows.rf_event_table_validation`. These RF events remain
 distinct from neutral handoff states. Active callers and frozen selectors use the
 installed owners; historical frozen snapshots retain their original bytes.
