@@ -6,7 +6,7 @@ solver formula, cache, secondary ledger, or alternative recovery state machine.
 from __future__ import annotations
 
 from functools import partial
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import copy
 import inspect
@@ -216,51 +216,53 @@ def _native_stage_bindings(store: Any, asset_id: str) -> list[dict[str, str]]:
 def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
                            modes: set[str]) -> tuple[dict[str, Any], list[dict[str, str]]]:
     stage = store.asset_status(asset_id)
-    runs = Path(stage["path"]) / "runs"
-    candidates = list(runs.iterdir()) if runs.is_dir() else []
-    if len(candidates) != 1 or not candidates[0].is_dir():
-        raise ValueError("Store recovery requires one terminal run")
-    root = candidates[0]
-    manifest = None
-    manifest_path = root / "run_manifest.json"
-    if manifest_path.is_file():
-        manifest = _json(manifest_path)
-        if (manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != project
-                or manifest.get("mode") not in modes or manifest.get("run_id") != root.name):
-            raise ValueError("recovery stage is not the requested workflow")
-    elif stage["state"] != "failed":
-        raise ValueError("Store recovery requires terminal manifest evidence")
-    else:
-        with store._db() as db:
-            row = db.execute("SELECT records FROM assets WHERE id=?", (asset_id,)).fetchone()
-        records = json.loads(row[0]) if row and row[0] else {}
-        if any(Path(name).name == "run_manifest.json" for name in records):
-            raise ValueError("failed Store stage is missing its sealed terminal manifest")
-    bindings = _native_stage_bindings(store, asset_id)
-    if not bindings:
-        request_path = root / "inputs/execution_request.json"
-        completion_path = root / "results/execution_completion.json"
-        if not request_path.is_file() or not completion_path.is_file():
-            raise ValueError("Store recovery cannot prove the native stage run binding")
-        request = _json(request_path)
-        completion = _json(completion_path)
-        writer = completion.get("writer_completion", {})
-        if (request.get("package", {}).get("run_id") != root.name
-                or request.get("paths", {}).get("artifact_root") != str(store.root)
-                or request.get("expected_operation_ids") != [] or completion.get("run_id") != root.name
-                or completion.get("status") not in {"success", "failed", "interrupted"}
-                or (manifest is not None and manifest.get("status") != completion.get("status"))
-                or writer.get("operations") != [] or writer.get("resource_releases") != []):
-            raise ValueError("Store recovery cannot prove the native stage run binding")
-    if any(binding["state"] == "active" for binding in bindings):
-        raise ValueError("active native binding prevents Store recovery")
+    guard = store.claim_verified(asset_id) if stage["state"] == "ready" else nullcontext(Path(stage["path"]))
+    with guard as directory:
+        runs = directory / "runs"
+        candidates = list(runs.iterdir()) if runs.is_dir() else []
+        if len(candidates) != 1 or not candidates[0].is_dir():
+            raise ValueError("Store recovery requires one terminal run")
+        root = candidates[0]
+        manifest = None
+        manifest_path = root / "run_manifest.json"
+        if manifest_path.is_file():
+            manifest = _json(manifest_path)
+            if (manifest.get("role") != "simulation_run_manifest" or manifest.get("project") != project
+                    or manifest.get("mode") not in modes or manifest.get("run_id") != root.name):
+                raise ValueError("recovery stage differs from the requested operation")
+        elif stage["state"] != "failed":
+            raise ValueError("Store recovery requires terminal manifest evidence")
+        else:
+            with store._db() as db:
+                row = db.execute("SELECT records FROM assets WHERE id=?", (asset_id,)).fetchone()
+            records = json.loads(row[0]) if row and row[0] else {}
+            if any(Path(name).name == "run_manifest.json" for name in records):
+                raise ValueError("failed Store stage is missing its sealed terminal manifest")
+        bindings = _native_stage_bindings(store, asset_id)
+        if not bindings:
+            request_path = root / "inputs/execution_request.json"
+            completion_path = root / "results/execution_completion.json"
+            if not request_path.is_file() or not completion_path.is_file():
+                raise ValueError("Store recovery cannot prove the native stage run binding")
+            request = _json(request_path)
+            completion = _json(completion_path)
+            writer = completion.get("writer_completion", {})
+            if (request.get("package", {}).get("run_id") != root.name
+                    or request.get("paths", {}).get("artifact_root") != str(store.root)
+                    or request.get("expected_operation_ids") != [] or completion.get("run_id") != root.name
+                    or completion.get("status") not in {"success", "failed", "interrupted"}
+                    or (manifest is not None and manifest.get("status") != completion.get("status"))
+                    or writer.get("operations") != [] or writer.get("resource_releases") != []):
+                raise ValueError("Store recovery cannot prove the native stage run binding")
+        if any(binding["state"] == "active" for binding in bindings):
+            raise ValueError("active native binding prevents Store recovery")
     return stage, bindings
 
 
 def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any,
                         stage_asset_id: str | None = None, store_run_id: str | None = None,
                         project: str, modes: set[str]) -> dict[str, Any]:
-    """Verify exact Store/workflow attribution before replaying terminal writes."""
+    """Verify exact Store attribution before replaying terminal writes."""
     if not stage_asset_id and not store_run_id:
         raise ValueError("Store recovery requires an exact stage asset or Store run ID")
     if stage_asset_id is not None and (not isinstance(stage_asset_id, str) or not stage_asset_id.strip()):

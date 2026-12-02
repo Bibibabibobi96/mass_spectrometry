@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import hashlib
+import json
 import os
 import subprocess
 from threading import Barrier
@@ -170,6 +171,41 @@ class ArtifactStoreTests(unittest.TestCase):
             self.assertTrue(self.store.inspect_run(run).exists())
         self.assertEqual(self.store.collect(100)["released_bytes"], 0)
         self.assertEqual(self.store.find_asset("same")[0], identity)
+
+    def test_explicit_recovery_validates_ready_stage_payload_without_republishing(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+
+        with self.store.inplace_asset("native_stage", "recovery-proof") as (stage, root, _, seal):
+            run = root / "runs" / "terminal-stage"
+            manifest = dict(role="simulation_run_manifest", project="example", mode="software",
+                            run_id=run.name, status="success")
+            request = dict(package={"run_id": run.name}, paths={"artifact_root": str(self.store.root)},
+                           expected_operation_ids=[])
+            completion = dict(run_id=run.name, status="success",
+                              writer_completion={"operations": [], "resource_releases": []})
+            for name, row in (("run_manifest.json", manifest), ("inputs/execution_request.json", request),
+                              ("results/execution_completion.json", completion)):
+                path = run / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(row), encoding="utf-8")
+            output = run / "results/payload"
+            output.write_bytes(b"sealed")
+            seal()
+
+        work = self.store.new_work()
+        (work / "summary").write_bytes(b"published result")
+        parent, _ = self.store.publish_run(work, required_assets=(stage,))
+        for selected in ({"stage_asset_id": stage}, {"store_run_id": parent}):
+            with self.subTest(selected=selected):
+                output.write_bytes(b"sealed")
+                options = dict(artifact_store=self.store, project="example", modes={"software"}, **selected)
+                recovered = recover_store_stage(None, **options)
+                self.assertFalse(recovered["stage_recovered"] or recovered["run_recovered"])
+                output.write_bytes(b"forged")
+                with self.assertRaisesRegex(ValueError, "incomplete or modified"):
+                    recover_store_stage(None, **options)
+                self.assertEqual(self.store.asset_status(stage)["state"], "ready")
+                self.assertEqual(self.store.run_status(parent)["publication_status"], "ready")
 
     def test_process_claim_competes_with_gc_without_sleep(self) -> None:
         identity = self.asset("protected")

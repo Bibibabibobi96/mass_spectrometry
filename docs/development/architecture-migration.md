@@ -3803,3 +3803,7 @@ INPUT_IDENTITY SNAPSHOT=baseline FILES=2234 SHA256=2e9c89b9e7a4ddd9d2d2e95a292cf
 INPUT_IDENTITY SNAPSHOT=result FILES=2314 SHA256=e24f7bc6d5c442be4609c186ff615342a618950c2cf4325852b9e011c90164f6
 FILTER=extensions=.py,.m,.ps1,.lua,.gem,.fly2,.json,.toml,.yml,.yaml,.c,.h,.cc,.cpp,.cxx,.hpp,.cs,.java,.js,.jsx,.ts,.tsx,.go,.rs,.rb,.php,.swift,.kt,.kts,.sh,.bash,.zsh,.bat,.cmd;excluded_components=.git,.venv,.tmp,artifacts,generated,vendor,vendors,third_party,third-party,thirdparty,run,runs;excluded_lifecycle_paths=any/docs/history/**|root/scratch/**|artifacts/projects/<project>/(archive|scratch)/**;language_overrides=.m:MATLAB|.fly2:Lua|.gem:SIMION_GEM;production=execution_profile_entrypoint|run_*.ps1|verify_*.ps1|tests/support(non-test-named);tests=fixture|test_support|testing_support_path|test_*.(py|ps1|m|lua)|*_test.py|tests_boundary/*_fixtures.py|tests/**/__init__.py|*Test.m|*.Tests.*;unclassified=other_code_below_test_or_tests_path;worktree_source=git_tracked_plus_nonignored_untracked
 ```
+
+### D Store 显式恢复验已发布阶段
+
+公共恢复在读取 ready 阶段的归属和证据时持有 Store 的校验占用。直接指定阶段或只给父 Run ID 都核对密封载荷。篡改拒绝并保留原状态，无重复发布。独立检出原三项 Run 恢复通过（首次四项调用 1.605 s，新增夹具因父载荷为空报错，原日志保留）；补齐父载荷后原新增方法通过（0.361 s，阶段与父 Run 两种选择）。证据见 `stage-ready-recovery/`。未运行商业软件或 Repository 门禁。
