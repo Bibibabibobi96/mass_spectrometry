@@ -137,18 +137,6 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
                   native_qualification="not_granted", missing_arguments=[], reason=None,
                   execution_prerequisites=[], limitations=[], component_views=[], combination={})
 
-    def step_projection(assembly, *, format, options):
-        from msplatform.exporters.operations import _validate_step_export_options
-        from msplatform.components.geometry_members import assembly_geometry_members
-        _validate_step_export_options(assembly, format, options)
-        from msplatform.components.cad_geometry import _validate_shape
-        members = assembly_geometry_members(dict(composition_plan=assembly.composition_plan,
-                                                components_resolved=assembly.components_resolved,
-                                                components_source=assembly.components_source))
-        for member in members:
-            _validate_shape(member['shape'], surface=member['representation_role'] == 'ideal_surface')
-        return members
-
     if operation == "resolve_component":
         validator, scope = component_catalog.resolve_component, "provider_scientific_document_and_component_interface"
     elif operation == "compile_assembly":
@@ -172,7 +160,8 @@ def capabilities(request: Mapping[str, Any], *, environment: Mapping[str, Any] |
         result["execution_prerequisites"] = ["published_FieldBundle", "verified_original_source_and_clock", "execution_owner_and_stage_policy", "explicit_SIMION"]
         result["limitations"] = ["incomplete_units_replay_whole_not_process_checkpoint_resume"]
     elif operation == "export_cad":
-        validator, scope = step_projection, "complete_physical_STEP_member_projection_not_exported"
+        from msplatform.exporters.operations import plan_step_export
+        validator, scope = plan_step_export, "complete_physical_STEP_member_projection_not_exported"
         result["execution_prerequisites"] = ["cad-step_optional_dependencies", "execution_owner_and_stage_policy", "actual_STEP_export_and_reopen"]
     elif operation == "build_geometry":
         from msplatform.backends.simion.native_plans import plan_geometry_build

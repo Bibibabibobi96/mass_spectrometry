@@ -263,12 +263,38 @@ class PlatformCapabilitiesTests(unittest.TestCase):
         bad[0]['representation_role'] = 'physical_solid'
         arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
         self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'accepted')
-        with patch('msplatform.components.geometry_members.assembly_geometry_members', return_value=bad),\
+        with patch('msplatform.exporters.step._assembly_geometry_members', return_value=bad),\
              patch('msplatform.execution.owner.run_managed_stage') as owner:
             result = self.query('export_cad', arguments)
         self.assertEqual(result['contract_status'], 'rejected', result)
         self.assertEqual(result['reason'], {'type': 'ValueError', 'message': 'invalid box dimensions'})
         owner.assert_not_called()
+
+    def test_step_naming_rejections_match_public_writer_before_admission(self):
+        from msplatform.exporters.operations import export_cad, plan_step_export
+        from msplatform.components.geometry_members import assembly_geometry_members
+        snapshot = dict(composition_plan=self.assembly.composition_plan,
+                        components_resolved=self.assembly.components_resolved,
+                        components_source=self.assembly.components_source)
+        members = assembly_geometry_members(snapshot)
+        plan = plan_step_export(self.assembly, format='step', options=self.case.cad_export)
+        detector = next(m for m in members if m['instance_id'] == 'tof' and m['member_id'] == 'detector')
+        self.assertEqual(plan['names'][('tof', detector['member_id'])], 'tof.detector')
+        variants = [dict(self.case.cad_export, name='tof.detector')]
+        for options in variants:
+            arguments = dict(assembly=self.assembly, format='step', options=options)
+            with patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')), \
+                 patch('msplatform.execution.owner.run_managed_stage', side_effect=AssertionError('owner')):
+                result = self.query('export_cad', arguments)
+                self.assertEqual(result['contract_status'], 'rejected', result)
+                with self.assertRaisesRegex(ValueError, 'root name matches'):
+                    export_cad(**arguments, context=None)
+        with patch('msplatform.exporters.step._assembly_geometry_members', return_value=(members[0], members[0])), \
+             patch('msplatform.execution.stage_policy.read_stage_policy', side_effect=AssertionError('stage')):
+            arguments = dict(assembly=self.assembly, format='step', options=self.case.cad_export)
+            self.assertEqual(self.query('export_cad', arguments)['contract_status'], 'rejected')
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                export_cad(**arguments, context=None)
 
     def test_explicit_environment_is_separate_and_no_discovery_or_writes(self):
         args = dict(assembly=self.assembly,numerics=self.geometry_numerics)

@@ -4,6 +4,10 @@
 当前能力、证据与未完成验收只查[集成状态](INTEGRATION.md)；目标与职责见
 [连接标准](COMPONENT_CONNECTION_ARCHITECTURE.md)、[迁移计划](ROADMAP.md#统一组装迁移计划)。
 
+分体 OA 与下游单反射 TOF 使用同一 STEP 准入和实际导出投影。物理成员名称依据实例和
+成员身份生成。能力查询会校验形状、实体选择和名称碰撞，且不会启动 CAD 引擎。
+导出与冷读的实测范围见[当前迁移记录](development/architecture-migration.md#当前批次-d-检查点)。
+
 按任务进入：[装配与公共机制](INTEGRATION.md#装配与公共机制)、
 [单反射整机](INTEGRATION.md#单反射整机)、[共同场／有限脉冲](INTEGRATION.md#共同场与有限脉冲)、
 [门禁与剩余动作](INTEGRATION.md#依赖冻结与门禁)。组件自身资格继续归各项目PROJECT。

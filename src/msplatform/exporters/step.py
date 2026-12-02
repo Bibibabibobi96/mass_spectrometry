@@ -81,10 +81,10 @@ def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
                 tokens += [f'rod_{rod:04d}', f"rf_group_{row['electrode_group']}"]
             else:
                 tokens = [row['role']]
-        elif project in {'single_reflection_oa_tof_mass_analyzer', 'orthogonal_accelerator', 'dual_cone_tandem_quadrupole', 'ion_processor', 'multi_reflection_tof'}:
-            tokens = identity.split('/')
         else:
-            raise ValueError('STEP naming provider is unsupported: ' + project)
+            # Canonical provider member IDs already carry the physical role.
+            # Naming adds instance scope, not a second provider support catalog.
+            tokens = identity.split('/')
         label = '.'.join(_label_token(value) for value in [instance, *tokens])
         if key in names or label.casefold() in used:
             raise ValueError('duplicate STEP physical member display name')
@@ -93,13 +93,11 @@ def step_member_names(assembly: Mapping, members) -> dict[tuple[str, str], str]:
     return names
 
 
-def export_assembly_step(assembly: Mapping, *, destination: Path, representation: str, options: Mapping) -> dict:
-    """Write explicit physical_solids STEP only; never open GUI or launch a solver.
+def resolve_step_projection(assembly: Mapping, *, representation: str, options: Mapping) -> dict:
+    """Pure STEP member/name preflight; no engine import, owner or filesystem I/O.
 
-    Requires the optional CadQuery installation. Caller owns workspace/capacity/
-    publication and freezes the returned member/exclusion list with its output.
-    Assembly locations apply proper R+t once, in mm; no manufacturing thickness
-    is invented for ideal sheets. Export tolerance settings must be explicit.
+    Physical bodies keep source semantic IDs and one local-to-Assembly transform.
+    Ideal surfaces are validated but excluded from the mechanical projection.
     """
     if representation!='physical_solids': raise ValueError('only physical_solids STEP is implemented')
     filename = step_export_filename(options)
@@ -110,6 +108,22 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
     if any(root_name == names[(member['instance_id'], member['member_id'])]
            for member in members if member['representation_role'] == 'physical_solid'):
         raise ValueError('STEP root name matches an exported physical member; choose another export name')
+    if not any(member['representation_role'] == 'physical_solid' for member in members):
+        raise ValueError('no actual physical solids selected')
+    return dict(filename=filename, members=members, names=names, root_name=root_name)
+
+
+def export_assembly_step(assembly: Mapping, *, destination: Path, representation: str, options: Mapping) -> dict:
+    """Write explicit physical_solids STEP only; never open GUI or launch a solver.
+
+    Requires the optional CadQuery installation. Caller owns workspace/capacity/
+    publication and freezes the returned member/exclusion list with its output.
+    Assembly locations apply proper R+t once, in mm; no manufacturing thickness
+    is invented for ideal sheets. Export tolerance settings must be explicit.
+    """
+    projection = resolve_step_projection(assembly, representation=representation, options=options)
+    filename, members = projection['filename'], projection['members']
+    names, root_name = projection['names'], projection['root_name']
     destination=Path(destination)
     if 'name' in options and destination.name != filename:
         raise ValueError('STEP destination differs from the explicit export name')
@@ -131,7 +145,6 @@ def export_assembly_step(assembly: Mapping, *, destination: Path, representation
         exported.append(dict(instance_id=member['instance_id'],member_id=member['member_id'],step_name=name,
             electrode_group_id=member['electrode_group_id'],representation_role='physical_solid',source_refs=member['source_refs'],transform=member['transform'],
             volume_mm3=shape.Volume(),surface_area_mm2=shape.Area(),solid_count=len(shape.Solids())))
-    if not exported: raise ValueError('no actual physical solids selected')
     destination.parent.mkdir(parents=True,exist_ok=True)
     try:
         model.export(str(destination),exportType='STEP',mode='default',write_pcurves=options['write_pcurves'],precision_mode=options['precision_mode'])

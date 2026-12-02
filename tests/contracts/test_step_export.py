@@ -16,6 +16,53 @@ from msplatform.results.artifacts import open_artifact
 
 
 class StepExportTests(unittest.TestCase):
+    def test_real_split_projection_has_semantic_names_without_engine_or_io(self):
+        from tests.contracts.test_platform_capabilities import PlatformCapabilitiesTests
+        from msplatform.exporters.operations import plan_step_export
+        fixture = PlatformCapabilitiesTests()
+        fixture.setUp()
+        before = copy.deepcopy(fixture.assembly)
+        original_import = __import__
+
+        def blocked(module, *args, **kwargs):
+            if module == 'cadquery':
+                raise AssertionError('pure projection imported CAD engine')
+            return original_import(module, *args, **kwargs)
+
+        with patch('builtins.__import__', side_effect=blocked), \
+             patch.object(Path, 'mkdir', side_effect=AssertionError('write')), \
+             patch('subprocess.Popen', side_effect=AssertionError('process')):
+            projection = plan_step_export(fixture.assembly, format='step', options=fixture.case.cad_export)
+        members, names = projection['members'], projection['names']
+        self.assertEqual(len(members), 77)
+        self.assertEqual(len(names), 77)
+        self.assertEqual(names[('tof', 'detector')], 'tof.detector')
+        self.assertEqual(names[('oa', 'grounded_shield')], 'oa.grounded_shield')
+        self.assertEqual(fixture.assembly, before)
+
+    @unittest.skipUnless(importlib.util.find_spec('cadquery'), 'optional CadQuery engine unavailable')
+    def test_split_downstream_detector_step_cold_read(self):
+        from tests.contracts.test_platform_capabilities import PlatformCapabilitiesTests
+        from msplatform.exporters.operations import plan_step_export
+        fixture = PlatformCapabilitiesTests()
+        fixture.setUp()
+        projection = plan_step_export(fixture.assembly, format='step', options=fixture.case.cad_export)
+        detector = next(member for member in projection['members']
+                        if member['instance_id'] == 'tof' and member['member_id'] == 'detector')
+        # Bounded transport proof for one actual split body; full member coverage
+        # is checked by the pure projection, not claimed by this cold read.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'assembly.step'
+            with patch('msplatform.exporters.step._assembly_geometry_members', return_value=(detector,)):
+                report = export_assembly_step(projection['snapshot'], destination=path,
+                    representation='physical_solids', options=dict(write_pcurves=True, precision_mode=0))
+            cold = self._cold_product_names(path)
+            self.assertEqual([(row['name'], row['solids'], row['valid']) for row in cold['members']],
+                             [('tof.detector', 1, True)])
+            self.assertEqual(cold['solid_count'], 1)
+            self.assertLessEqual(abs(cold['volume_mm3'] - report['exported_members'][0]['volume_mm3']),
+                                 1e-6 * report['exported_members'][0]['surface_area_mm2'])
+
     def test_root_member_collision_rejects_before_engine_import_without_mutation(self):
         from msplatform.components.geometry_members import assembly_geometry_members
         from msplatform.exporters.step import step_member_names

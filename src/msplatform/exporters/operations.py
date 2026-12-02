@@ -54,6 +54,17 @@ def _validate_step_export_options(assembly: Assembly, format: str, options: Mapp
         raise ContractError(str(error)) from error
 
 
+def plan_step_export(assembly: Assembly, *, format: str, options: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate complete STEP projection before admission without CAD or I/O."""
+    from msplatform.exporters.step import resolve_step_projection
+    _validate_step_export_options(assembly, format, options)
+    snapshot = dict(composition_plan=assembly.composition_plan, components_resolved=assembly.components_resolved,
+                    components_source=assembly.components_source)
+    projection = resolve_step_projection(snapshot, representation=options['representation'],
+        options={key: value for key, value in options.items() if key != 'representation'})
+    return dict(snapshot=snapshot, **projection)
+
+
 def export_cad(assembly: Assembly, *, format: str, options: Mapping[str, Any],
                context: ExecutionContext, artifact_store=None) -> OpenedArtifact:
     """Publish an independent STEP without solver, source, field or GUI actions.
@@ -66,19 +77,14 @@ def export_cad(assembly: Assembly, *, format: str, options: Mapping[str, Any],
     from datetime import datetime
     from functools import partial
     from uuid import uuid4
-    from msplatform.components.geometry_members import assembly_geometry_members
-    from msplatform.components.cad_geometry import _validate_shape
     from msplatform.exporters.execution import execute_cad_export
     from msplatform.execution.completion import no_particle_batch_completion_api
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
 
-    filename = _validate_step_export_options(assembly, format, options)
-    snapshot = dict(composition_plan=assembly.composition_plan, components_resolved=assembly.components_resolved,
-                    components_source=assembly.components_source)
-    for member in assembly_geometry_members(snapshot):
-        _validate_shape(member['shape'], surface=member['representation_role'] == 'ideal_surface')
+    projection = plan_step_export(assembly, format=format, options=options)
+    filename, snapshot = projection['filename'], projection['snapshot']
     stage, authority = read_stage_policy(context, "export_cad", required_roles=("solver_native_binary",))
     if stage.get("runtime"):
         raise ContractError("The STEP exporter has no additional runtime mode")

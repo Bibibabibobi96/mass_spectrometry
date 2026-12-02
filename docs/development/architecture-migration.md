@@ -47,6 +47,12 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 门禁目录中的 6 处已删资源/测试引用同步移除，MR/RF 当前文档区分历史生产记录与现行只读能力。D0 附件加入跨语言文件名引用，注册表现实消费者包括 `design_request`、RF profile、OA 科学路径、执行编译器及 PowerShell；该修正回应独立复核，不再把注册表调用方列为空。
 
+### D2 分体 STEP 准入与冷读（C-F07）
+
+`capabilities(export_cad)`、公开导出准入和实际 STEP writer 共用同一投影。非 RF 成员名取既有规范成员 ID，RF 杆及分段标签保持原义。校验开放形状、实例/成员名、实体选择与根名碰撞，并在 Store 准入或 CAD 导入前拒绝无效请求。
+
+命令为 `.venv/Scripts/python.exe -m unittest -v tests.contracts.test_platform_capabilities`，18 项通过（9.109 s）。另用同一 unittest 入口各运行 `tests.contracts.test_step_export` 中的分体探测器导出冷读、根名碰撞及成员标签方法，3 项通过（8.416 s）；分体纯投影 1 项通过（2.537 s），77 个成员名。真实 CAD 输出限一个下游 detector 实体，独立进程重读并检查成员路径、实体有效性和体积界。完整分体 STEP 与双发行未跑。后续 D2 继续切换旧 composite 的当前消费者。Ruff 与 diff-check 通过。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。
