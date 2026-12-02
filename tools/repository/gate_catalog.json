@@ -6414,6 +6414,10 @@
           "reason": "ip_functional_event_validation_changed"
         },
         {
+          "regex": "^src/msplatform/(?:results/ip_particle_state|contracts/particle_events|backends/simion/ip_gui_replay|workflows/ion_processor/(?:analysis|diagnostics|section_diagnostics|post_extraction_diagnostics|preparation))\\.py$",
+          "reason": "ip_functional_canonical_product_changed"
+        },
+        {
           "exact": "src/msplatform/components/ion_processor/section_geometry.py",
           "reason": "ip_section_geometry_changed"
         },

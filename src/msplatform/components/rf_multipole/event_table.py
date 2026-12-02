@@ -11,12 +11,7 @@ from typing import Any
 
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 
-PARTICLE_STATE_COLUMNS = [
-    "particle_id", "event", "status", "terminal_reason", "time_us", "elapsed_time_us",
-    "rf_phase_rad", "axial_z_mm", "transverse_x_mm", "transverse_y_mm",
-    "velocity_axial_m_s", "velocity_x_m_s", "velocity_y_m_s", "kinetic_energy_eV",
-    "radial_position_mm", "divergence_angle_deg", "max_rod_radius_mm",
-]
+from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
 
 ENUMS = {
     "event": ["source", "rod_exit", "handoff", "terminal"],
@@ -52,6 +47,15 @@ def validate_rf_event_table(
             raise AssertionError(f"particle-state columns differ: {reader.fieldnames}")
         rows = list(reader)
 
+    return validate_rf_event_rows(rows, sources, frequency_hz, phase_rad,
+                                  rod_exit_mm, handoff_mm, columns, enums)
+
+
+def validate_rf_event_rows(rows, sources, frequency_hz, phase_rad,
+                           rod_exit_mm=None, handoff_mm=None, columns=None, enums=None):
+    """Apply the same scientific checks to decoded typed or historical rows."""
+    columns = columns or PARTICLE_STATE_COLUMNS
+    enums = enums or ENUMS
     by_id: dict[int, dict[str, dict[str, str]]] = {}
     counts = {event: 0 for event in enums["event"]}
     for row in rows:

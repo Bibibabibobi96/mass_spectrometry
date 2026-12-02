@@ -6,6 +6,8 @@ import json
 import math
 import os
 import stat
+from msplatform.results.ip_particle_state import FORMAT, particle_state_path, read_particle_state
+
 from pathlib import Path
 import shutil
 from typing import Any, Callable
@@ -66,7 +68,8 @@ def validate_baseline_for_private_gui(baseline_run: Path) -> dict:
     field_diagnostics = (baseline_run / "inputs/field_diagnostics.json").is_file()
     if field_diagnostics:
         controls.append("probe_native_field.lua")
-    required = [baseline_run / name for name in ("run_config.json", "summary.json", "logs/flight.log", "simion/events.csv", "simion/samples.csv", "results/particle_state.csv", "inputs/resolved_model.json")]
+    required = [baseline_run / name for name in ("run_config.json", "summary.json", "logs/flight.log", "simion/events.csv", "simion/samples.csv", "inputs/resolved_model.json")]
+    required.append(particle_state_path(baseline_run))
     required += [baseline_run / "simion" / name for name in [*controls, "processor.lua"]]
     required += [path for path in (baseline_run / "inputs").glob("*.json")
                  if path.name != "resource_budget.json"]
@@ -128,7 +131,7 @@ def prepare_replay(run: Path, baseline_run: Path, repeat_fly_count: int = 1) -> 
         if source.resolve() not in verified:
             raise ValueError(f"unbound baseline input: {source}")
         shutil.copyfile(source, inputs / source.name)
-    for source, target in ((manifest_path, "baseline_manifest.json"), (baseline_run / "summary.json", "baseline_summary.json"), (baseline_run / "simion/events.csv", "baseline_events.csv"), (baseline_run / "results/particle_state.csv", "baseline_particle_state.csv")):
+    for source, target in ((manifest_path, "baseline_manifest.json"), (baseline_run / "summary.json", "baseline_summary.json"), (baseline_run / "simion/events.csv", "baseline_events.csv"), (particle_state_path(baseline_run), "baseline_particle_state" + particle_state_path(baseline_run).suffix)):
         shutil.copyfile(source, inputs / target)
     runtime = baseline_run / "simion/processor.lua"
     shutil.copyfile(runtime, solver / "processor.lua")
@@ -162,6 +165,7 @@ def prepare_replay(run: Path, baseline_run: Path, repeat_fly_count: int = 1) -> 
     config["native_field"] = {"directory": str(solver.resolve()), "source_manifest": None, "construction_policy": "new_private_refine_from_frozen_GEM"}
     config["workbench_seed_path"] = str(seed.resolve())
     config["workbench_seed_records"] = seed_binding
+    config["particle_state_format"] = FORMAT
     _write(inputs / "resolved_model.json", config)
     (solver / "frozen_config.lua").write_text("return " + lua_literal(config) + "\n", encoding="utf-8")
     builder_source = baseline_run / "simion/build_workbench.lua"
@@ -176,7 +180,7 @@ def prepare_replay(run: Path, baseline_run: Path, repeat_fly_count: int = 1) -> 
         if not runtime_wrapper_changed else
         "baseline_exact_copy plus explicit repeat-Fly orchestration only; frozen runtime and drive/RF/source/HS1 preserved, no workspace runtime upgrade; repeated trajectory equivalence requires measured comparison"
     )
-    plan = dict(schema_version=1, role="ion_processor_gui_replay_plan", repeat_fly_count=repeat_fly_count, repeat_orchestration="official_segment_flym_two_run_calls_with_complete_event_sample_snapshots" if repeat_fly_count == 2 else "single_Fly_default_unchanged", runtime_source_policy="baseline_exact_copy", field_diagnostics_policy="query_new_private_field_using_frozen_probe" if projection["field_diagnostics_enabled"] else "not_declared_by_baseline", field_diagnostics_source_records=[verified[path.resolve()] for path in field_diagnostic_files], baseline_run=str(baseline_run), source_profile=profile, baseline_evidence_scope=profile + "_baseline", baseline_manifest_sha256=file_sha256(manifest_path), baseline_events_record=file_record(inputs / "baseline_events.csv"), baseline_samples_record=baseline_samples_record, baseline_trajectory_storage="verified_immutable_source_reference", baseline_particle_state_record=file_record(inputs / "baseline_particle_state.csv"), workbench_seed_record=seed_binding["seed"]["frozen"], workbench_seed_placeholder_record=seed_binding["placeholder"]["frozen"], initial_display_voltage_policy="new private Refine; no builder Fast Adjust; runtime owns time-dependent voltages", native_pa_records=projection["historical_native_records"], baseline_consumer_projection_id="ion_processor_gui_private_refine_light_v1", baseline_retirement_verified=projection["retired"], baseline_retirement_record=projection["retirement_record"], source_PA_bytes_consumed=False, baseline_consumed_records=list(verified.values()), field_diagnostics_enabled=projection["field_diagnostics_enabled"], pa_policy="new_private_refine_from_frozen_GEM_no_baseline_PA_clone", construction_status="inputs_prepared_no_field_or_IOB_yet", geometry_record=file_record(solver / "processor.gem"), frozen_control_records=[file_record(solver / name) for name in sorted(set(controls + ["processor.lua", "build_gui_workbench.lua"]))], expected_native_members=projection["expected_native_members"], local_native_pa_records=[], initial_local_pa0_record=None, builder_source_record=file_record(builder_source), workbench_save_policy="IOB save may persist associated private GUI PA0; no baseline native PA is vendor-opened; private numbered responses remain byte-identical", baseline_runtime_record=baseline_runtime_record, replay_runtime_record=replay_runtime_record, runtime_wrapper_changed=runtime_wrapper_changed, wrapper_difference=wrapper_difference, gui_iob=str(solver / "processor.iob"), grouped=0, random_seed=config["numerics"]["seed"], trajectory_quality=config["numerics"]["trajectory_quality"], retain_trajectories=1, gui_manual_fly_completed=False)
+    plan = dict(schema_version=1, role="ion_processor_gui_replay_plan", repeat_fly_count=repeat_fly_count, repeat_orchestration="official_segment_flym_two_run_calls_with_complete_event_sample_snapshots" if repeat_fly_count == 2 else "single_Fly_default_unchanged", runtime_source_policy="baseline_exact_copy", field_diagnostics_policy="query_new_private_field_using_frozen_probe" if projection["field_diagnostics_enabled"] else "not_declared_by_baseline", field_diagnostics_source_records=[verified[path.resolve()] for path in field_diagnostic_files], baseline_run=str(baseline_run), source_profile=profile, baseline_evidence_scope=profile + "_baseline", baseline_manifest_sha256=file_sha256(manifest_path), baseline_events_record=file_record(inputs / "baseline_events.csv"), baseline_samples_record=baseline_samples_record, baseline_trajectory_storage="verified_immutable_source_reference", baseline_particle_state_record=file_record(inputs / ("baseline_particle_state" + particle_state_path(baseline_run).suffix)), workbench_seed_record=seed_binding["seed"]["frozen"], workbench_seed_placeholder_record=seed_binding["placeholder"]["frozen"], initial_display_voltage_policy="new private Refine; no builder Fast Adjust; runtime owns time-dependent voltages", native_pa_records=projection["historical_native_records"], baseline_consumer_projection_id="ion_processor_gui_private_refine_light_v1", baseline_retirement_verified=projection["retired"], baseline_retirement_record=projection["retirement_record"], source_PA_bytes_consumed=False, baseline_consumed_records=list(verified.values()), field_diagnostics_enabled=projection["field_diagnostics_enabled"], pa_policy="new_private_refine_from_frozen_GEM_no_baseline_PA_clone", construction_status="inputs_prepared_no_field_or_IOB_yet", geometry_record=file_record(solver / "processor.gem"), frozen_control_records=[file_record(solver / name) for name in sorted(set(controls + ["processor.lua", "build_gui_workbench.lua"]))], expected_native_members=projection["expected_native_members"], local_native_pa_records=[], initial_local_pa0_record=None, builder_source_record=file_record(builder_source), workbench_save_policy="IOB save may persist associated private GUI PA0; no baseline native PA is vendor-opened; private numbered responses remain byte-identical", baseline_runtime_record=baseline_runtime_record, replay_runtime_record=replay_runtime_record, runtime_wrapper_changed=runtime_wrapper_changed, wrapper_difference=wrapper_difference, gui_iob=str(solver / "processor.iob"), grouped=0, random_seed=config["numerics"]["seed"], trajectory_quality=config["numerics"]["trajectory_quality"], retain_trajectories=1, gui_manual_fly_completed=False)
     _write(inputs / "gui_replay_plan.json", plan)
     run_config = _read(run / "run_config.json")
     run_config.setdefault("inputs", {}).update({"baseline_manifest": str(manifest_path), "public_workbench_seed": str(seed), "public_seed_placeholder": str(placeholder), **{f"baseline_light_{index}": str(path) for index, path in enumerate(verified)}})
@@ -262,12 +266,17 @@ def record_prepared_native_family(run: Path) -> dict:
 
 
 def _compare_tables(actual_path: Path, expected_path: Path, *, identity_fields: set[str] | None = None) -> dict[str, Any]:
-    with actual_path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        fields, actual = reader.fieldnames, list(reader)
-    with expected_path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        expected_fields, expected = reader.fieldnames, list(reader)
+    def decode(path):
+        if path.suffix == ".parquet" or path.name in {"particle_state.csv", "baseline_particle_state.csv"}:
+            from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+            # Normalize scalar spelling only for comparison with historical text.
+            return PARTICLE_STATE_COLUMNS, [{key: str(value) for key, value in row.items()}
+                                            for row in read_particle_state(path)]
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            return reader.fieldnames, list(reader)
+    fields, actual = decode(actual_path)
+    expected_fields, expected = decode(expected_path)
     if fields != expected_fields or not fields or len(actual) != len(expected) or not actual:
         raise ValueError("replay table columns/row count differ or contain no evidence")
     identity = {"particle_id", "event", "status", "terminal_reason", "reason"} | (identity_fields or set())
@@ -411,7 +420,7 @@ def finalize_replay(run: Path, manual_gui_confirmed: bool = False, *,
             return dict(passed=False, difference=str(exc))
     raw = compare_recorded(run / "simion/events.csv", expected_events)
     samples = compare_recorded(run / "simion/samples.csv", expected_samples)
-    canonical = compare_recorded(run / "results/particle_state.csv", expected_states)
+    canonical = compare_recorded(particle_state_path(run), expected_states)
     repeats = []
     if plan["repeat_fly_count"] == 2:
         for index in (1, 2):

@@ -49,7 +49,10 @@ class DiagnosticsTests(unittest.TestCase):
         self.write_csv(self.run/"simion/events.csv",events,[*columns,"event","reason"])
         self.write_csv(self.run/"simion/samples.csv",samples,columns)
         canonical=[dict(particle_id=r["particle_id"],event=r["event"],status="alive" if r["event"]=="source" else "lost") for r in events]
-        self.write_csv(self.run/"results/particle_state.csv",canonical,["particle_id","event","status"])
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        canonical = [{**dict.fromkeys(PARTICLE_STATE_COLUMNS, 0), **row,
+                      "terminal_reason": "none"} for row in canonical]
+        self.write_csv(self.run/"results/particle_state.csv", canonical, PARTICLE_STATE_COLUMNS)
 
     @staticmethod
     def write_csv(path,rows,columns):

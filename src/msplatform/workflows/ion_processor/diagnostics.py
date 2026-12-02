@@ -1,5 +1,8 @@
 """Whole-cohort diagnostics from recorded states; never simulate missing motion."""
 from __future__ import annotations
+from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
+
+
 from msplatform.workflows.ion_processor import preparation
 
 from bisect import bisect_left
@@ -130,7 +133,7 @@ def prepare_data(run: Path) -> dict[str, Any]:
     native = native_data_directory(run)
     events = iter_csv_rows(native / "events.csv", {"particle_id", "event", "reason", "t_us", *VALUES})
     samples = iter_csv_rows(native / "samples.csv", {"particle_id", "t_us", *VALUES})
-    canonical = _csv(run / "results/particle_state.csv", {"particle_id", "event", "status"})
+    canonical = read_particle_state(particle_state_path(run))
     sources, terminals, tracks, exits = {}, {}, {}, {}
     mass = c["source"]["species"]["mass_amu"]
     for raw in chain(samples, events):
@@ -551,7 +554,8 @@ def export_diagnostics(run: Path, output_directory: Path | None = None) -> dict:
     from msplatform.results.ip_continuation import analysis_source_record
     from msplatform.results.ip_continuation import native_data_directory
     native = native_data_directory(run)
-    source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json","results/particle_state.csv")]
+    source_paths = [run/relative for relative in ("inputs/resolved_model.json","inputs/diagnostics.json")]
+    source_paths.append(particle_state_path(run))
     source_paths.extend([native / "events.csv", native / "samples.csv"])
     source_paths.extend(data["census_source_paths"])
     if context_path.is_file():

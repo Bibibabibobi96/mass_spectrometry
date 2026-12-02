@@ -1,6 +1,8 @@
 """Default English electrode sections and bounded recorded-state clouds."""
 from pathlib import Path
 from msplatform.components.ion_processor import section_geometry
+from msplatform.results.ip_particle_state import particle_state_path
+
 import csv
 import hashlib
 import json
@@ -219,7 +221,8 @@ class SectionDiagnostics:
         self.ELECTRODES = self.C['native_projection']['electrodes']
         self.G = self.C['baseline']['geometry']
         self.origin_z_mm = self.C['coordinate_transform']['translation_mm'][2]
-        source_paths = [self.RUN / p for p in ('inputs/resolved_model.json', 'inputs/diagnostics.json', 'simion/events.csv', 'simion/samples.csv', 'results/particle_state.csv')]
+        source_paths = [self.RUN / p for p in ('inputs/resolved_model.json', 'inputs/diagnostics.json', 'simion/events.csv', 'simion/samples.csv')]
+        source_paths.append(particle_state_path(self.RUN))
         self.SOURCE_RECORDS = [dict(path=str(p), sha256=sha(p)) for p in source_paths]
         self.PRODUCER_RECORD = dict(path=str(PRODUCER_SOURCE_PATH), sha256=PRODUCER_SOURCE_SHA256)
         with (self.RUN / 'simion/events.csv').open(newline='', encoding='utf-8-sig') as stream:

@@ -12,8 +12,10 @@ from msplatform.components.ion_processor.coordinates import (
     transform_from_config, to_project_position, to_project_vector, to_local_position, to_local_vector,
 )
 from msplatform.components.ion_processor.timing import derive_native_timing
-from msplatform.components.rf_multipole.event_table import PARTICLE_STATE_COLUMNS, ENUMS, validate_rf_event_table
+from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+from msplatform.components.rf_multipole.event_table import ENUMS, validate_rf_event_rows
 from msplatform.contracts.particle_physics import kinetic_energy_ev
+from msplatform.results.ip_particle_state import write_particle_state
 from msplatform.workflows.ion_processor import preparation
 from msplatform.workflows.ion_processor.field_reference import read_json, write_json
 
@@ -40,8 +42,7 @@ def analyze(run: Path) -> dict[str, Any]:
             historical_center = (historical_center[0], historical_center[2], historical_center[1])
     source_by_id = {row["particle_id"]: row for row in sources}
     if not sources and "injected_source" in c:
-        with (run/"results/particle_state.csv").open("w", encoding="utf-8", newline="") as stream:
-            csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS).writeheader()
+        write_particle_state(run, [], c)
         census = read_json(run/"inputs/upstream_mother_census.json")
         summary = dict(schema_version=1, role="ion_processor_functional_summary", status="success",
             source_profile="upstream", actual_particle_count=0, mother_particle_count=census["mother_count"],
@@ -111,9 +112,6 @@ def analyze(run: Path) -> dict[str, Any]:
         event = r["event"]
         local_guide_positions[(int(r["particle_id"]), event)] = lx
         rows.append(dict(zip(PARTICLE_STATE_COLUMNS, [int(r["particle_id"]),event,status_by_reason.get(reason, "unknown"),reason,t,t-source["birth_time_s"]*1e6,(2*math.pi*b["electric"]["rf_frequency_hz"]*t*1e-6+b["clock"]["rf_phase_rad"])%(2*math.pi),*position,*(v*1000 for v in velocity),kinetic_energy_ev(mass,vx*1000,vy*1000,vz*1000),radius,divergence,b["geometry"]["boundary_radius_mm"]])))
-    output = run / "results/particle_state.csv"
-    with output.open("w", encoding="utf-8", newline="") as f:
-        writer=csv.DictWriter(f,fieldnames=PARTICLE_STATE_COLUMNS); writer.writeheader(); writer.writerows(rows)
     expected = {}
     for source in sources:
         arrival = source["arrival_time_us"] if "injected_source" in c else 0
@@ -128,7 +126,8 @@ def analyze(run: Path) -> dict[str, Any]:
         if historical_center is not None and source["particle_id"] == sources[0]["particle_id"]:
             expected[source["particle_id"]].update(zip(
                 ("axial_z_mm", "transverse_x_mm", "transverse_y_mm"), historical_center, strict=True))
-    validation = validate_rf_event_table(output,expected,b["electric"]["rf_frequency_hz"],b["clock"]["rf_phase_rad"],enums={**ENUMS,"event":EVENTS,"terminal_reason":[*ENUMS["terminal_reason"],"downstream_domain_exit"]})
+    validation = validate_rf_event_rows(rows,expected,b["electric"]["rf_frequency_hz"],b["clock"]["rf_phase_rad"],enums={**ENUMS,"event":EVENTS,"terminal_reason":[*ENUMS["terminal_reason"],"downstream_domain_exit"]})
+    write_particle_state(run, rows, c)
     grouped={event:[r for r in rows if r["event"]==event] for event in EVENTS}
     metrics = {}
     for event, group in grouped.items():

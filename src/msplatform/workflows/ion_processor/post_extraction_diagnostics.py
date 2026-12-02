@@ -1,5 +1,7 @@
 """Recorded z=0 crossing ensemble and bounded common-time packet; no propagation."""
 from pathlib import Path
+from msplatform.results.ip_particle_state import particle_state_path
+
 import csv
 import hashlib
 import json
@@ -83,7 +85,8 @@ def export_post_extraction(run: Path, output_directory: Path) -> dict:
     OUT.mkdir(parents=True,exist_ok=True)
     names=['post_extraction_packet.png','post_extraction_packet.svg','post_extraction_packet.metadata.json','post_extraction_statistics.json','post_extraction_plane_states.csv','post_extraction_common_time_states.csv']
     if any((OUT/name).exists() for name in names):raise FileExistsError('Fresh diagnostic output required; refusing to replace evidence')
-    paths=[RUN/p for p in ('inputs/resolved_model.json','inputs/diagnostics.json','simion/events.csv','simion/samples.csv','results/particle_state.csv')]
+    paths=[RUN/p for p in ('inputs/resolved_model.json','inputs/diagnostics.json','simion/events.csv','simion/samples.csv')]
+    paths.append(particle_state_path(RUN))
     hashes={str(p):sha(p) for p in paths}
     config=json.loads(paths[0].read_text(encoding="utf-8-sig"));contract=json.loads(paths[1].read_text(encoding="utf-8-sig"))
     mass=config['source']['species']['mass_amu'];crossings={};terminal={};sources=set()

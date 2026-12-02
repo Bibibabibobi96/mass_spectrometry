@@ -86,7 +86,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         shutil.copyfile(native_resource_path("ip_build_workbench.lua"), self.baseline / "simion/build_workbench.lua")
         from msplatform.execution.resources import resource_path
         shutil.copyfile(resource_path("native_run_path.lua"), self.baseline / "simion/native_run_path.lua")
-        config = {"source_profile": "functional", "native_projection": {"origin_mm": [-1, -4, -4], "electrode_ids": list(range(1, 16))}, "numerics": {"seed": 42, "trajectory_quality": 0}}
+        config = {"source_profile": "functional", "source": {"species": {"mass_amu": 524, "charge_state": 1}, "particle_count": 1}, "native_projection": {"origin_mm": [-1, -4, -4], "electrode_ids": list(range(1, 16))}, "numerics": {"seed": 42, "trajectory_quality": 0}}
         config["native_timing"] = {"policy":"synthetic_frozen_timing", "primary_quench_us":.25, "pulse_start_us":.75}
         (self.baseline / "inputs/native_timing.json").write_text(json.dumps(config["native_timing"]), encoding="utf-8")
         (self.baseline / "inputs/resolved_model.json").write_text(json.dumps(config), encoding="utf-8")
@@ -96,6 +96,14 @@ class GuiReplayPlanTests(unittest.TestCase):
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
             (self.baseline / relative).write_text(table, encoding="utf-8")
         (self.baseline / "simion/samples.csv").write_text("particle_id,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n1,0,1,0,0,1,0,0\n1,1,2,0,0,1,0,0\n", encoding="utf-8")
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        import csv
+        with (self.baseline / "results/particle_state.csv").open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=PARTICLE_STATE_COLUMNS)
+            writer.writeheader()
+            for event, time in (("source", 0.), ("terminal", 1.)):
+                writer.writerow({**dict.fromkeys(PARTICLE_STATE_COLUMNS, 0.), "particle_id": 1,
+                                 "event": event, "status": "alive", "terminal_reason": "none", "time_us": time})
         self.publish_manifest()
         # Real public pair freezing, but its source PA is explicit inert test
         # data. No checkout-local 16 MB seed or scientific PA is required.
@@ -116,6 +124,20 @@ class GuiReplayPlanTests(unittest.TestCase):
         selected_seed = patch.object(gui_replay, "freeze_workbench_seed", side_effect=selected_pair)
         selected_seed.start()
         self.addCleanup(selected_seed.stop)
+
+    def copy_replay_table(self, relative, run=None):
+        """Materialize current analyzer output from the exact historical fixture."""
+        run = run or self.run
+        if relative != "results/particle_state.csv":
+            (run / relative).write_bytes((self.baseline / relative).read_bytes())
+            return
+        from msplatform.results.ip_particle_state import read_particle_state, write_particle_state
+        from msplatform.contracts.particle_events import PARTICLE_STATE_COLUMNS
+        rows = read_particle_state(self.baseline / relative)
+        rows = [{key: int(value) if key == "particle_id" else float(value) if key in PARTICLE_STATE_COLUMNS[4:]
+                 else value for key, value in row.items()} for row in rows]
+        config = json.loads((run / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+        write_particle_state(run, rows, config)
 
     def publish_manifest(self) -> None:
         records = [file_record(p) for p in self.baseline.rglob("*") if p.is_file() and p.name != "run_manifest.json"]
@@ -152,6 +174,9 @@ class GuiReplayPlanTests(unittest.TestCase):
                        for path in self.seed_repository.rglob("*") if path.is_file()}
         plan = prepare_replay(self.run, self.baseline)
         config = json.loads((self.run / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["particle_state_format"], "ip_event_parquet_v1")
+        baseline_config = json.loads((self.baseline / "inputs/resolved_model.json").read_text(encoding="utf-8"))
+        self.assertNotIn("particle_state_format", baseline_config)
         seed = self.run / "simion/iob_seed/1_instance_seed.iob"
         placeholder = seed.parent / "iob_seed_placeholder_01.pa0"
         self.assertEqual(Path(config["workbench_seed_path"]), seed)
@@ -359,7 +384,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_random_trajectory_row_differences_are_diagnostic_not_delivery_gate(self) -> None:
         self.prepare_native()
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         with (self.run / "simion/samples.csv").open("a", encoding="utf-8") as stream:
             stream.write("1,1.1,2.1,0,0,1,0,0\n")
         with patch("msplatform.workflows.ion_processor.analysis.analyze", return_value={"status": "success", "functional_status": "functional_pass", "source_profile": "functional"}):
@@ -436,7 +461,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         from msplatform.backends.simion import ip_gui_replay as gui_replay
         self.prepare_native(2)
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run/relative).write_bytes((self.baseline/relative).read_bytes())
+            self.copy_replay_table(relative)
         for index in (1, 2):
             for kind in ("events", "samples"):
                 (self.run/f"simion/repeat_{index}_{kind}.csv").write_bytes((self.baseline/f"simion/{kind}.csv").read_bytes())
@@ -473,7 +498,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_legacy_local_sample_record_uses_same_finalize_path(self) -> None:
         self.prepare_native()
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run/relative).write_bytes((self.baseline/relative).read_bytes())
+            self.copy_replay_table(relative)
         local = self.run/"inputs/legacy_recorded_samples.csv"
         local.write_bytes((self.baseline/"simion/samples.csv").read_bytes())
         plan_path = self.run/"inputs/gui_replay_plan.json"
@@ -532,7 +557,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.prepare_native()
         (self.run / "simion/processor.pa0").write_bytes(b"GUI saved adjusted initial state")
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         with patch("msplatform.workflows.ion_processor.analysis.analyze", return_value={"status": "failed", "functional_status": "functional_incomplete", "source_profile": "functional"}):
             result = finalize_replay(self.run, analyzer=lambda run: ion_analysis.analyze(run))
         self.assertTrue(result["gui_pa0_changed"])
@@ -544,7 +569,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_finalize_compares_every_table_and_does_not_claim_manual_gui(self) -> None:
         self.prepare_native()
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         with patch("msplatform.workflows.ion_processor.analysis.analyze", return_value={"status": "failed", "functional_status": "functional_incomplete", "source_profile": "functional"}):
             result = finalize_replay(self.run, analyzer=lambda run: ion_analysis.analyze(run))
             self.assertTrue(result["numerical_equivalence"])
@@ -570,7 +595,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         self.assertEqual(plan["baseline_evidence_scope"], "exploration_baseline")
         self.assertEqual(plan["source_profile"], "exploration")
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         with patch("msplatform.workflows.ion_processor.analysis.analyze", return_value={"status": "success", "functional_status": "exploration_pass", "source_profile": "exploration"}):
             result = finalize_replay(self.run, analyzer=lambda run: ion_analysis.analyze(run))
         self.assertEqual(result["qualification"], "unqualified_exploration_replay_no_Candidate_or_Formal")
@@ -583,7 +608,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_recorded_samples_change_breaks_replay_equivalence(self) -> None:
         self.prepare_native()
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         (self.run / "simion/samples.csv").write_text("particle_id,t_us,x_mm,y_mm,z_mm,vx_mm_us,vy_mm_us,vz_mm_us\n1,0,1,0,0,1,0,0\n1,1,2.25,0,0,1,0,0\n", encoding="utf-8")
         with patch("msplatform.workflows.ion_processor.analysis.analyze", return_value={"status": "failed", "functional_status": "functional_incomplete", "source_profile": "functional"}):
             result = finalize_replay(self.run, analyzer=lambda run: ion_analysis.analyze(run))
@@ -727,7 +752,7 @@ class GuiReplayPlanTests(unittest.TestCase):
     def test_repeat_drift_fails_even_when_final_tables_match(self) -> None:
         self.prepare_native(2)
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (self.run / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative)
         for index in (1, 2):
             for kind in ("events", "samples"):
                 (self.run / f"simion/repeat_{index}_{kind}.csv").write_bytes((self.baseline / f"simion/{kind}.csv").read_bytes())
@@ -852,7 +877,7 @@ class GuiReplayPlanTests(unittest.TestCase):
         writable = root / "writable-replay"
         shutil.copytree(prepared_run, writable)
         for relative in ("simion/events.csv", "simion/samples.csv", "results/particle_state.csv"):
-            (writable / relative).write_bytes((self.baseline / relative).read_bytes())
+            self.copy_replay_table(relative, writable)
         def measured(run):
             value = dict(schema_version=1, role="ion_processor_functional_summary",
                          status="success", functional_status="functional_pass",

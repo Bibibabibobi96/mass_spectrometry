@@ -415,6 +415,36 @@ profile 区分软件检查与实际科学动作；现有 ConfigurationDirectory 
 
 ## 结构化记录与默认诊断
 
+D-r4 的 C-F06 产品切片：新 preparation 在冻结 resolved model 中声明
+`particle_state_format=ip_event_parquet_v1`；functional analysis 只写
+`results/particle_state.parquet`，int64 ID、binary64 数值以及事件/状态/reason 顺序完整保留。
+文件内记录版本、工程单位、实际轴映射、时钟、源 species 和 admitted-source 无权重功能分母；
+其为原 IP 截面事件产品，不冒充中立 SI initial/terminal/trajectory 数据产品或新的连续传播资格。
+共享列序权威为 `msplatform.contracts.particle_events`，结果codec不反向导入组件；
+科学检查沿同一 RF event-row 验证器执行，diagnostics 与 GUI replay 冷读同一产品。
+Parquet选择与写入均要求显式冻结格式声明；新GUI replay也冻结当前输出声明，历史baseline不改写。
+已声明的新产品缺失、两种表示同时存在、坏 schema 或非有限值均失败关闭。
+历史仅按原完整列顺序读取 CSV，不改写历史载荷，不将缺失的新产品回退为旧 CSV。
+
+保留范围：SIMION Lua 的 events/samples、分批归并、场审计、释放/注入和 component-exit
+CSV 仍是现有边界；本切片未迁移这些角色，也未证明完整 C-F06、DA12 或 DA24。
+Store 封存/发布仍由原 native-functional stage 承担，没有第二套生命周期。
+本轮产品冷读10项（含非object/错误类型元数据与未声明Parquet拒绝）、既有diagnostics 17项、GUI replay 5项、RF原始event witness 5项及
+particle-state合同7项通过；functional 43项通过（1项既有可选层跳过，175.696秒）。
+后提取diagnostics 5项（2.496秒）与section diagnostics 9项（15.258秒）通过。
+集成复核后，functional 43项重跑中1项因并行退役 `exporters/step.py` 源码扫描竞态失败；
+该项在稳定源码下单独重跑通过（13.747秒），其余41项通过、1项既有跳过。
+GUI-plan 56项中53项通过，3项旧CSV mock随后改为真实当前typed输出并定向重跑通过
+（21.231秒）；历史baseline夹具保持无格式声明且按原完整CSV列读取。
+Ruff通过。仅做软件、纯合成事件及冷读验证，未执行 Refine、Fly、GUI 或新增科学资格。
+
+采用已有锁定 PyArrow 26.0.1 的官方
+[write_table](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.write_table.html) /
+[read_table](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.read_table.html)
+（Apache Arrow，2026-12-02 查阅）。显式 Arrow schema 与 Parquet 元数据采用受支持接口；
+IP 单位/帧/分母的定义属于项目合同，不宣称供应商推荐科学口径。
+
+
 `runtime.lua`以公共`scientific_event_csv.lua`写events／samples，原15位精度、采样与轨迹请求政策不变；
 `functional.prepare`在输出前检查并把同一写入器冻结到运行及可执行源码闭包，缺资源拒绝。
 `diagnostics`默认流式读取，保留完整母群、原ID、6D和绝对时钟；帧／权重继续沿既有权威解释。

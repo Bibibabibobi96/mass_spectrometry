@@ -97,6 +97,14 @@ OA 设计直接编译已有组件依赖，现存 Candidate 授权消费者与 ra
 
 共享谱算法归 `analysis/spectra`，affine sqrt(m/z) 与名义峰相对质量映射保留各自定义。直接插值 FWHM、Gaussian proxy 与 histogram bin-span 各有显式含义；Gaussian 因子归同一实现。native detector 直接使用共享名义峰算法。定向 69 项通过，覆盖共同峰/宽度、native 软件、RF、OA 标定和数值 oracle。全域依赖扫描还发现谱应用对结果 writer 的反向依赖，仍需拆开科学内核、图形与发布。
 
+### D4 IP functional 的截面与生命周期产品（C-F06 部分）
+
+新 functional 与 GUI replay 写入唯一 `results/particle_state.parquet`，规范列由 `contracts/particle_events.py` 定义。保留 int64 ID、binary64、工程单位、局部轴对应、绝对时钟、species 与实际分母。冻结声明选择当前产品。缺件、双表示、未知版本、错误单位或破损文件明确拒绝；旧完整列 CSV 由只读分支打开。分析/诊断、GUI 回放和来源记录已切换。
+
+较早功能组 43 项含 1 项既有 skip，其余通过（175.696 s）；最后变更后同组有 1 项跨主题源码搬移竞态，该方法随后在稳定源码通过（13.747 s）。产品 10、RF witness 5、诊断 17、GUI 5、particle-state 合同 7、后提取 5、section 9 均有定向通过；GUI-plan 的旧 CSV mock 首次 3/56 未通过，修到当前 typed writer 后复验原 3 项通过（21.231 s），另验证当前声明与冻结历史保持。真实 native 未运行。
+
+此表是 IP 工程截面与事件观测，尚无通用 SI 追踪产物所需的全部出生、终态与 detector 资格。vendor events/samples、分批归并、场审计、释放/注入、component-exit 的 CSV 仍在审计。C-F06、DA12、DA24 在全链闭合前保持部分实现。
+
 ## 当前批次 C 检查点
 
 C 已按用户 2026-11-27 指令实际启动；用户随后更新整个执行包并清除原Goal，现已用新版`goal_prompt_C.md`原文重新设置同一C任务Goal，绑定完整`implementation_plan_C.md`和新增`architecture_convergence_C.md`。当前合同为C-r2、C0–C7/CA01–CA19。追加决定`user_decisions_C.md`（D-C01–04）优先于冻结附件旧建议；用户本会话的C0“报告残差即可，不设置阈值”决定继续优先。A/B正文保留为当时执行记录；本包独立验收对B的结论是带整改项接收，不能沿用下文旧交付的无条件BA闭合措辞。

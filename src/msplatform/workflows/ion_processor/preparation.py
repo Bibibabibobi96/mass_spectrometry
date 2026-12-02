@@ -435,6 +435,7 @@ def materialize_inputs(run: Path, config: dict[str, Any], *, configuration_files
         sampling_policy="legacy_callback_sampling_v1", source_kind=gas_spec.source.kind,
         assumptions=list(gas_spec.source.assumptions), runtime=file_record(solver / "gas_field.lua"))
     (solver / "frozen_config.lua").write_text("return " + lua_literal(config) + "\n", encoding="utf-8")
+    config["particle_state_format"] = "ip_event_parquet_v1"
     write_json(inputs / "resolved_model.json", config)
     epoch_path = inputs / "instrument_epoch.json"
     if admission is None:

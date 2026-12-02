@@ -8,6 +8,7 @@ from __future__ import annotations
 from msplatform.components.ion_processor.native_geometry import native_projection
 from msplatform.backends.simion.resources import native_resource_path
 from msplatform.workflows.ion_processor import analysis as ip_analysis
+from msplatform.results.ip_particle_state import particle_state_path, read_particle_state
 from msplatform.workflows.ion_processor import preparation
 from msplatform.workflows.ion_processor import field_reference
 
@@ -115,7 +116,7 @@ class FunctionalContractTests(unittest.TestCase):
     """Exercise current configuration, frozen projections, and full source IDs."""
 
     def setUp(self) -> None:
-        self.config = load_config()
+        self.config = {**load_config(), "particle_state_format": "ip_event_parquet_v1"}
         self.temporary = tempfile.TemporaryDirectory(prefix="ion_processor_contract_test_")
         self.addCleanup(self.temporary.cleanup)
         self.run = Path(self.temporary.name) / "run"
@@ -758,8 +759,7 @@ print(json.dumps(dict(alpha=rows[0].interpolation_alpha, lower=rows[0].lower_anc
         self.assertTrue(result["checks"]["lp_occupation"])
         self.assertEqual(result["frame_id"], self.config["coordinate_transform"]["to_frame_id"])
         self.assertEqual(result["metrics"]["pre_extraction"]["slow_sigma_y_mm"], 0.5)
-        with (self.run / "results/particle_state.csv").open(encoding="utf-8", newline="") as handle:
-            canonical = list(csv.DictReader(handle))
+        canonical = read_particle_state(particle_state_path(self.run))
         source = canonical[0]
         self.assertAlmostEqual(float(source["transverse_y_mm"]), 1)
         self.assertGreater(float(source["velocity_y_m_s"]), 0)
@@ -885,8 +885,8 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         # tolerate its repr escaping of Windows separators.
         self.assertIn(str(frozen.resolve()).replace("\\", "/").lower(),
                       present.stderr.replace("\\\\", "/").replace("\\", "/").lower())
-        # A separate explicit legacy fixture proves the same selected analyzer can
-        # succeed; it does not replace the unchanged genuinely prepared model.
+        # A separate synthetic fixture using the historical source protocol and
+        # declared current product proves this selected analyzer can succeed.
         prepared_run = self.run
         legacy = Path(self.temporary.name) / "legacy_synthetic_run"
         for folder in ("inputs", "simion", "results"):
@@ -899,7 +899,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         success = run_analyzer(legacy)
         self.assertEqual(success.returncode, 0, success.stdout + success.stderr)
         self.assertEqual(json.loads((legacy / "summary.json").read_text(encoding="utf-8"))["functional_status"], "functional_pass")
-        self.assertTrue((legacy / "results/particle_state.csv").is_file())
+        self.assertTrue((legacy / "results/particle_state.parquet").is_file())
         self.assertIn(str(frozen.resolve()).replace("\\", "/").lower(),
                       success.stderr.replace("\\\\", "/").replace("\\", "/").lower())
         selected_analysis = closure / "src/msplatform/workflows/ion_processor/analysis.py"
@@ -1105,8 +1105,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
             selected.append(row)
         self.write_events(selected)
         result = ip_analysis.analyze(self.run)
-        with (self.run / "results/particle_state.csv").open(encoding="utf-8", newline="") as stream:
-            canonical = list(csv.DictReader(stream))
+        canonical = read_particle_state(particle_state_path(self.run))
         terminal = {int(row["particle_id"]): row for row in canonical if row["event"] == "terminal"}
         self.assertEqual([terminal[i]["status"] for i in range(1, 6)],
                          ["timeout", "unknown", "unknown", "lost", "transmitted"])
