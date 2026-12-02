@@ -2198,10 +2198,12 @@ from msplatform.components.ion_processor.guide_interface import export_guide_con
 from msplatform.contracts.rigid_transform import RigidTransform
 guide = export_guide_contract(dict(ip['model'], native_projection=projection), ip['identities'])
 assert len(guide['rod_array']['rods']) == 8
-from msplatform.backends.comsol.paired_static_field import prepare as prepare_paired_field
+from msplatform.workflows.paired_accelerator_static_field.preparation import prepare as prepare_paired_field
 from msplatform.workflows.paired_accelerator_static_field import store_workflow as paired_store
 assert pathlib.Path(paired_store.__file__).resolve().is_relative_to(installed_purelib)
+assert pathlib.Path(prepare_paired_field.__code__.co_filename).resolve().is_relative_to(installed_purelib)
 assert callable(paired_store.run_paired_static_comparison) and callable(paired_store.recover_paired_static_publication)
+assert installed_missing_module('msplatform.backends.comsol.paired_static_field')
 assert installed_missing_module('msplatform.workflows.paired_accelerator_static_field.runtime')
 assert not (installed_purelib/'msplatform/workflows/resources/paired_accelerator_static_field.ps1').exists()
 paired = fixture['paired_static']
@@ -8200,7 +8202,7 @@ print('INSTALLED_REFERENCE_ORIGINS=PASS', flush=True)
             ip['identities'] = {name: dict(path='inputs/'+name, bytes=1, sha256='A'*64)
                                 for name in ('resolved_model', 'source_spec', 'release_csv')}
             from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_paired_accelerator_static_field_prepare import PairedAcceleratorStaticFieldPrepareTests
-            from msplatform.backends.comsol.paired_static_field import prepare as prepare_paired_field
+            from msplatform.workflows.paired_accelerator_static_field.preparation import prepare as prepare_paired_field
             paired_request = PairedAcceleratorStaticFieldPrepareTests()._request(root)
             (root/'paired-request.json').write_text(json.dumps(paired_request), encoding='utf-8')
             paired = dict(expected_plan=prepare_paired_field(root/'paired-request.json', root/'paired-installed'))

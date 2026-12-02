@@ -69,7 +69,7 @@ class PairedStaticPhysicalTests(unittest.TestCase):
                         validate_samples(plan,actual)
 
     def test_saved_bvp_reuses_only_equivalent_physical_inputs(self):
-        from msplatform.backends.comsol.paired_static_field import prepare
+        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as fixtures
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);fixture=fixtures.PairedAcceleratorStaticFieldPrepareTests()

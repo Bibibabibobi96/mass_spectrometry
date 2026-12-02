@@ -7,6 +7,8 @@ accelerator gap 1 with the mirror/Stripe-selected near-5-eV slow kinetic energy
 in +project-y; the accelerator field supplies the fast -project-z energy.
 """
 from __future__ import annotations
+
+from msplatform.assembly.models.mr_static_field import validate_voltages
 from msplatform.components.multi_reflection_tof.accelerator_requirements import read_accelerator_geometry_authority
 from msplatform.analysis import mr_observations as _mrtof_observations
 
@@ -65,7 +67,7 @@ from msplatform.components.multi_reflection_tof.dual_stripe_l0 import (
     resolve_converging_prism_target,
 )
 from msplatform.backends.comsol.static_field_binding import (
-    load_binding, validate_voltages, _lua_vector, _scalar_field_lua_fields,
+    load_binding, _lua_vector, _scalar_field_lua_fields,
     _scalar_refinement_windows_lua,
 )
 from msplatform.components.multi_reflection_tof.candidate_contract import (

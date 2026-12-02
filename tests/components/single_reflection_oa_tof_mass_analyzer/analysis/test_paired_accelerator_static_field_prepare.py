@@ -15,7 +15,7 @@ from msplatform.backends.simion.accelerator_projection import project_side_openi
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.components.single_reflection_oa_tof.assembly_interface import resolve_assembly_interface
-from msplatform.backends.comsol.paired_static_field import prepare
+from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
 
 
 def three_zone_fixture() -> dict:

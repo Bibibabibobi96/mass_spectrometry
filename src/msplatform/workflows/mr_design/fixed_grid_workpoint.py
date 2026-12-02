@@ -11,6 +11,8 @@ confirmation before the proposal can be accepted.
 """
 from __future__ import annotations
 
+from msplatform.assembly.models.mr_static_field import native_binding_problem
+
 import argparse
 import copy
 import hashlib
@@ -39,7 +41,7 @@ from msplatform.workflows.oa_mr.prism_trial import _bunch_center_source_state, _
 from msplatform.analysis.mr_observations import _collision_geometry_projection
 from msplatform.backends.comsol.static_field_binding import (
     load_binding, _record, _validate_native_surface_absence, native_refine_numerics,
-    validate_native_consumer_view, load_native_response_basis, native_binding_problem, scalar_binding_problem,
+    validate_native_consumer_view, load_native_response_basis, scalar_binding_problem,
 )
 from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
 

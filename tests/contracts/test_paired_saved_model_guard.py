@@ -73,7 +73,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
     def test_ready_store_source_claim_guards_model_and_rejects_changed_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);author=root/'author';author.mkdir()
-            from msplatform.backends.comsol.paired_static_field import prepare
+            from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
             fixture=fixtures.preparation_tests.PairedAcceleratorStaticFieldPrepareTests()
             request=fixture._request(author);request_path=fixture._write_request(author,request)
             store=ArtifactStore(root/'store')
@@ -203,7 +203,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
         import shutil
         import sys
         from types import SimpleNamespace
-        from msplatform.backends.comsol.paired_static_field import prepare
+        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
         from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext

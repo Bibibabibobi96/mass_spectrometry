@@ -8,7 +8,7 @@ from pathlib import Path
 
 from msplatform.analysis.paired_static_samples import validate_samples
 from msplatform.adapters.comsol.native_execution import declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion
-from msplatform.backends.comsol.paired_static_field import prepare
+from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
 from msplatform.adapters.comsol.paired_static_model import paired_comsol_inputs
 from msplatform.adapters.comsol.paired_static_model_source import guard_paired_failed_prepared_model, guard_paired_saved_model, guard_paired_saved_samples
 from msplatform.backends.simion.paired_static_store import run_paired_static_simion

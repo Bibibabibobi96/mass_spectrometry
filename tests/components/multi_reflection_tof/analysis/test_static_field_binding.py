@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from msplatform.assembly.models.mr_static_field import ideal_sheet_projection, validate_voltages
+
 import copy
 import contextlib
 import io
@@ -16,7 +18,7 @@ from unittest.mock import patch
 
 from msplatform.components.multi_reflection_tof.native_field_science import _pure_axis_authority
 from msplatform.backends.comsol.static_field_binding import (
-    ideal_sheet_projection, load_binding, validate_voltages, verify_joint_asset_records,
+    load_binding, verify_joint_asset_records,
     _resolve_voltage_responses, validate_response_candidate, compile_sampling_request,
     compile_composition_plan, _load_materialized_response, _load_export,
     main as binding_main,

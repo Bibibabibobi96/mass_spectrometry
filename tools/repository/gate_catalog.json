@@ -2695,6 +2695,16 @@
             "dependency_profile": "locked"
           },
           {
+            "matches": [{"regex": "^src/msplatform/(?:assembly/models/oa_tof/paired_static_field|workflows/paired_accelerator_static_field/preparation)\\.py$", "reason": "paired_static_preparation_changed"}],
+            "modules": [
+              "tests/contracts/test_paired_static_public_store.py",
+              "tests/contracts/test_paired_static_physical.py",
+              "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paired_accelerator_static_field_prepare.py",
+              "tests/contracts/test_installed_scientific_core.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
             "matches": [
               {
                 "exact": "src/msplatform/adapters/simion/resources/iob_core.lua",
@@ -4800,6 +4810,14 @@
               }
             ],
             "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"exact": "src/msplatform/assembly/models/mr_static_field.py", "reason": "mr_static_field_policy_changed"}],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_static_field_binding.py",
               "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider_runner.py"
             ],
             "dependency_profile": "locked"

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import shutil
 
-from msplatform.backends.comsol.paired_static_field import prepare
+from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
 from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import build_run_manifest
 from tests.components.single_reflection_oa_tof_mass_analyzer.analysis import test_paired_accelerator_static_field_prepare as preparation_tests

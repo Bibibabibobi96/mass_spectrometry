@@ -82,7 +82,7 @@ class PairedStaticPublicStoreTests(unittest.TestCase):
 
     def test_completed_samples_enter_store_without_comsol_process(self):
         import csv
-        from msplatform.backends.comsol.paired_static_field import prepare
+        from msplatform.workflows.paired_accelerator_static_field.preparation import prepare
         from msplatform.io.manifest_records import file_record
         with tempfile.TemporaryDirectory(prefix='paired-samples-store-') as directory:
             root=Path(directory);author=root/'author';author.mkdir()
