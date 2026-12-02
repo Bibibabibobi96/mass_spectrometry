@@ -46,7 +46,7 @@ class HistoricalMassAnalysisTests(unittest.TestCase):
         from msplatform.execution.native_source_guard import guard_historical_run
         from msplatform.io.manifest_records import file_record
         from msplatform.results.historical_mass_spectrum import read_historical_mass_selection
-        from msplatform.backends.simion.native_completion import retention_api
+        from msplatform.adapters.simion.native_completion import retention_api
         for relative, payload, expected in (
                 ('results/simion_summary.json', '{"Hit":11}', 'full-mother'),
                 ('logs/m100.report.txt', 'DETECTED=3/4', 'DETECTED')):

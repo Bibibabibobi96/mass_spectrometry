@@ -184,7 +184,7 @@ try {
         $frozenBaselineManifest,
         $frozenRefinedManifest
     )) {
-        & $python -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' `
+        & $python -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' `
             $manifest --require-status success `
             --require-project rf_multipole_ion_optics
         if ($LASTEXITCODE -ne 0) {

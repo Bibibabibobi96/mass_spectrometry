@@ -2,7 +2,7 @@
 import csv
 import json
 from pathlib import Path
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = REPO / "src/msplatform/components/single_reflection_oa_tof"
 

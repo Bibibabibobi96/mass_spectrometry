@@ -1,6 +1,6 @@
 """Regression checks for evidence protection and audited retention failures."""
 
-import msplatform.backends.simion.native_completion as _canonical_native_completion
+import msplatform.adapters.simion.native_completion as _canonical_native_completion
 import msplatform.execution.retention as _canonical_retention
 
 import json

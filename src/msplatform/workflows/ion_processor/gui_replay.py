@@ -45,7 +45,7 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def _completion_policy():
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     return native_completion
 
 

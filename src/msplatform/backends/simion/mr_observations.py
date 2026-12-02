@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from msplatform.analysis.mr_observations import LOG_REQUIRED_FIELDS, _event_error, parse_event_lines
-from msplatform.backends.simion.native_completion import parse_fly_completed_line
+from msplatform.adapters.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows
 
 

@@ -15,10 +15,8 @@ from msplatform.execution.inputs import freeze_file
 
 from msplatform.adapters.comsol.resources import native_resource_path, native_resource_text
 from msplatform.execution.retention import build_run_manifest
-from msplatform.backends.comsol.candidate_authority import (
-    derive_candidate_authority,
-    named_record as _named_record,
-)
+from msplatform.results.mr_reference import derive_candidate_authority
+from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
 from msplatform.backends.comsol.static_field_binding import _record, load_binding
 
 def _sealed_export_plan(manifest: Path, grid: dict[str, Any], model: Path,

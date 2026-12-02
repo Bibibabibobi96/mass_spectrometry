@@ -129,3 +129,46 @@ def verified_successful_run_reference(
         raise ValueError("reference manifest must bind exactly one record for " + relative)
     verify_record("consumed run reference", matches[0], base_dir=run, retention_classifier=retention_classifier)
     return desired
+
+
+def _sealed_manifest_index(manifest_path: Path) -> dict:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    if manifest.get("status") != "success":
+        raise ValueError("static field asset manifest must be successful")
+    index = {}
+    for record in [*manifest["outputs"], *manifest.get("inputs", {}).values()]:
+        if isinstance(record, dict):
+            index.setdefault(Path(record.get("path", "")).resolve(), []).append(record)
+    return index
+
+
+def sealed_manifest_record(manifest_path: Path, path: Path, *, indexes: dict | None = None) -> dict[str, Any]:
+    """Select one successful, unambiguous seal without authorizing payload use.
+
+    Equal duplicate identities are accepted. An optional caller-owned index is
+    valid only within one closed recursive read; no process-global cache exists.
+    Paths retain the historical absolute-record interpretation of this reader.
+    """
+    key = manifest_path.resolve()
+    index = indexes.get(key) if indexes is not None else None
+    if index is None:
+        index = _sealed_manifest_index(manifest_path)
+        if indexes is not None:
+            indexes[key] = index
+    matches = index.get(path.resolve(), [])
+    identities = {(r["bytes"], r.get("sha256")) for r in matches}
+    if not matches or len(identities) != 1:
+        raise ValueError(f"static asset lacks a unique sealed record: {path}")
+    return copy.deepcopy(matches[0])
+
+
+def present_sealed_manifest_record(manifest_path: Path, path: Path, *, indexes: dict | None = None) -> dict[str, Any]:
+    """Require current presence/size while inheriting, without rehashing, a seal.
+
+    This is metadata admission, not byte verification or field qualification.
+    Consumers needing exact bytes still use verify_record at their own boundary.
+    """
+    record = sealed_manifest_record(manifest_path, path, indexes=indexes)
+    if not path.is_file() or path.stat().st_size != int(record["bytes"]):
+        raise ValueError(f"static asset is missing or changed size: {path}")
+    return record

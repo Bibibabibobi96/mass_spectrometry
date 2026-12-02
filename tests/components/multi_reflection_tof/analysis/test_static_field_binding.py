@@ -153,7 +153,8 @@ class RecordLookupScopeTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'changed size'):
                     inner()
 
-            with patch.object(module, '_read', wraps=module._read) as read:
+            from msplatform.io import manifest_records
+            with patch.object(manifest_records, '_sealed_manifest_index', wraps=manifest_records._sealed_manifest_index) as read:
                 outer()
             self.assertEqual(read.call_count, 1)
             self.assertIsNone(module._record_indexes.get())
@@ -2512,7 +2513,7 @@ print('CROSS_ANCHOR_ZERO_SERIALIZER_PASS')
         source["fixture_family"]["geometry_sha256"] = "different-serialization"
 
         def check(candidate, provider_source):
-            with patch("msplatform.backends.comsol.candidate_authority.derive_candidate_authority", return_value=(
+            with patch("msplatform.results.mr_reference.derive_candidate_authority", return_value=(
                     binding["authority"], {})), \
                     patch("msplatform.backends.comsol.static_field_binding.load_binding", return_value=provider_source), \
                     patch("msplatform.backends.comsol.static_field_binding.scalar_binding_problem",

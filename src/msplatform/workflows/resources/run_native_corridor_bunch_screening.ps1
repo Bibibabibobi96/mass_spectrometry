@@ -102,7 +102,7 @@ function Assert-VerifiedManifest {
   }
   $arguments=@($ManifestPath,'--require-status',$Status,'--require-project',$Owner,'--require-mode',$Mode)
   if($ConsumedOutput){$arguments+=@('--consumer-projection-id','mrtof_static_screening_center_v1','--consumed-output',$ConsumedOutput)}
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' @arguments|Out-Host
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @arguments|Out-Host
   if($LASTEXITCODE-ne0){throw "Manifest verification failed: $ManifestPath"}
 }
 
@@ -203,7 +203,7 @@ function Assert-StaticScreeningField {
 import copy, json, sys
 from pathlib import Path
 from msplatform.backends.comsol.static_field_binding import load_binding, _record
-from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
+from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
 from msplatform.workflows.mr_design.fixed_grid_workpoint import _native_static_binding_problem
 def read(path):
@@ -304,11 +304,11 @@ try{
     Assert-VerifiedManifest -ManifestPath $workpointManifest -Status $requiredWorkpointStatus -Mode downstream_fixed_grid_workpoint_iteration
   }else{
   $checkpoint=Get-DeclaredManifestOutputPath -ManifestPath $workpointManifest -Name 'native_corridor_runtime_checkpoint.json'
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $workpointManifest --require-status $requiredWorkpointStatus --require-project $projectId --require-mode downstream_fixed_grid_workpoint_iteration `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $workpointManifest --require-status $requiredWorkpointStatus --require-project $projectId --require-mode downstream_fixed_grid_workpoint_iteration `
     --consumer-projection-id mrtof_native_bunch_workpoint_consumer_v1 --consumed-output $handoff --consumed-output $checkpoint|Out-Host
   if($LASTEXITCODE-ne0){throw 'Workpoint handoff/checkpoint projection failed verification.'}
   $bankPublication=Join-Path $bankRun 'results\pa_family_cache_publication.json'
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $bankManifest --require-status success --require-project $projectId --require-mode native_corridor_detached_response_bank `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $bankManifest --require-status success --require-project $projectId --require-mode native_corridor_detached_response_bank `
     --consumer-projection-id mrtof_native_bunch_bank_consumer_v1 --consumed-output $bankPublication|Out-Host
   if($LASTEXITCODE-ne0){throw 'Native bank publication projection failed verification.'}
   }
@@ -352,7 +352,7 @@ try{
     $oaAuthorityManifest=if($staticFieldMode){[string]$selected.manifest}else{$workpointManifest}
     $oaAuthorityIdentity=Get-Content -LiteralPath $oaAuthorityManifest -Raw|ConvertFrom-Json -AsHashtable
     Invoke-ProjectPython -Arguments @('-c',
-      'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',
+      'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)',
       $oaAuthorityManifest,'--require-status',[string]$oaAuthorityIdentity.status,
       '--require-project',[string]$oaAuthorityIdentity.project,'--require-mode',[string]$oaAuthorityIdentity.mode,
       '--consumer-projection-id','mrtof_oa_geometry_authority_v1',

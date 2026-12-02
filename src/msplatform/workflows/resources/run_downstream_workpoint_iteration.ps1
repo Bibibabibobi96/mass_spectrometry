@@ -436,7 +436,7 @@ function Invoke-CenterTrial {
     }
     # Reuse complete voltage/mirror derivation without preparing an unconsumed solve.
     # The explicit direct-field branch still uses the provider's full source checks.
-    $authorityCode="import json,sys; from pathlib import Path; from msplatform.backends.comsol.static_field_binding import load_binding,native_numerics_match; from msplatform.backends.comsol.candidate_authority import derive_candidate_authority; r=json.loads(sys.argv[1]); s=load_binding(Path(r['source_binding_path']),_allow_responses=False); a,_=derive_candidate_authority(r,s['authority']); profiles=[json.loads(Path(p).read_text(encoding='utf-8-sig'))['simion']['numerical_profiles']['native_static_field'] for p in (r['numerical_contract_path'],sys.argv[2])] if s.get('consumer_view') else []; [p.pop('consumer_view',None) for p in profiles]; assert not profiles or profiles[0]==profiles[1], 'provider storage and trajectory field numerics differ'; print(json.dumps(a==s['authority'] and (r['role']!='mrtof_native_static_field_provider_request' or native_numerics_match(s,r['numerical_contract_path']))))"
+    $authorityCode="import json,sys; from pathlib import Path; from msplatform.backends.comsol.static_field_binding import load_binding,native_numerics_match; from msplatform.results.mr_reference import derive_candidate_authority; r=json.loads(sys.argv[1]); s=load_binding(Path(r['source_binding_path']),_allow_responses=False); a,_=derive_candidate_authority(r,s['authority']); profiles=[json.loads(Path(p).read_text(encoding='utf-8-sig'))['simion']['numerical_profiles']['native_static_field'] for p in (r['numerical_contract_path'],sys.argv[2])] if s.get('consumer_view') else []; [p.pop('consumer_view',None) for p in profiles]; assert not profiles or profiles[0]==profiles[1], 'provider storage and trajectory field numerics differ'; print(json.dumps(a==s['authority'] and (r['role']!='mrtof_native_static_field_provider_request' or native_numerics_match(s,r['numerical_contract_path']))))"
     $sameSourceField=& {
       $resolved=((& $python -I -B -c $authorityCode ($request|ConvertTo-Json -Depth 100 -Compress) ([string]$Arguments.ContractPath))-join"`n")
       if($LASTEXITCODE-ne0){throw 'Candidate field authority preflight failed.'}
@@ -454,7 +454,7 @@ function Invoke-CenterTrial {
 import hashlib,json,sys
 from pathlib import Path
 from msplatform.backends.comsol.static_field_binding import load_binding,native_numerics_match,native_response_operator,_record
-from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
+from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.execution.retention import verify_record
 r,ref=json.loads(sys.argv[1]),json.loads(sys.argv[2])
 m=Path(ref['provider_manifest']); old_request=Path(ref['request_path'])
@@ -631,7 +631,7 @@ function Find-ContinuationTransportSeed {
 
 function Get-WorkpointBootstrapEvidence {
   param([string]$Manifest,[double[]]$Voltages)
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $Manifest --require-status success `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $Manifest --require-status success `
     --require-project instrument_assembly --require-mode oa_mr | Out-Host
   if($LASTEXITCODE-ne0){throw 'Centre trial manifest is not verified success.'}
   $materialization=Get-ManifestOutputPath -ManifestPath $Manifest -FileName 'two_prism_trial_materialization.json'
@@ -1487,7 +1487,7 @@ if($ResumeParentCheckpoint){
     '--require-mode','downstream_fixed_grid_workpoint_iteration','--consumer-projection-id','mrtof_native_execution_resume_v1',
     '--consumed-output',$resumeNativeCheckpoint)
   if($resumeBootstrapPath){$projectionArgs+=@('--consumed-output',$resumeBootstrapPath)}
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' @projectionArgs
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @projectionArgs
   if($LASTEXITCODE-ne0){throw 'Native recovery checkpoint manifest binding differs.'}
   }else{
     if($freshBootstrap){$resumeBootstrapPath=Get-ManifestOutputPath -ManifestPath $resumeManifest -FileName 'workpoint_bootstrap.json'}
@@ -1514,7 +1514,7 @@ if($NativeRuntimeCheckpoint){
   $runtimeOwnerManifest=Join-Path $runtimeOwnerRun 'run_manifest.json'
   $runtimeOwnerStatus=[string](Get-Content -LiteralPath $runtimeOwnerManifest -Raw|ConvertFrom-Json).status
   if($runtimeOwnerStatus-notin@('checkpoint','success')){throw 'Native runtime owner did not reach a reusable checkpoint or success state.'}
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $runtimeOwnerManifest `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $runtimeOwnerManifest `
     --require-status $runtimeOwnerStatus --require-project $project --require-mode downstream_fixed_grid_workpoint_iteration `
     --consumer-projection-id mrtof_native_runtime_reuse_v1 --consumed-output $resumeNativeCheckpoint
   if($LASTEXITCODE-ne0){throw 'Native runtime reuse checkpoint manifest binding differs.'}
@@ -1835,7 +1835,7 @@ try {
       consumed_output=$seedMaterialization
       assertion_scope='run_config_and_voltage_materialization_only__other_historical_records_not_asserted'
     }
-    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $seedManifest `
+    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $seedManifest `
       --require-status success --require-project $seedIdentity.project --require-mode $seedIdentity.mode `
       --consumer-projection-id $seedProjection.projection_id --consumed-output $seedMaterialization
     if($LASTEXITCODE-ne0){throw 'Bootstrap voltage seed manifest is invalid.'}
@@ -1984,7 +1984,7 @@ try {
     $terminalDecision=$staged.terminal_decision;$history=$staged.history;$lineage=$staged.lineage
   }else{
   $initialManifest = (Resolve-Path -LiteralPath $InitialWorkpointManifest).Path
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $initialManifest `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $initialManifest `
     --require-status success --require-project $project --require-mode downstream_fixed_grid_workpoint
   if ($LASTEXITCODE -ne 0) { throw 'Initial downstream workpoint manifest is not verified success.' }
   $initialProposal = Get-ManifestOutputPath -ManifestPath $initialManifest -FileName 'downstream_fixed_grid_workpoint.json'
@@ -1994,7 +1994,7 @@ try {
   $frozenResumeChildManifest = $null
   if ($ResumeSuccessfulChildManifest) {
     $resumeChildManifest = (Resolve-Path -LiteralPath $ResumeSuccessfulChildManifest).Path
-    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $resumeChildManifest `
+    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $resumeChildManifest `
       --require-status success --require-project instrument_assembly --require-mode oa_mr
     if ($LASTEXITCODE -ne 0) { throw 'Resume child manifest is not verified success.' }
     $frozenResumeChildManifest = Copy-VerifiedRunInput -Source $resumeChildManifest `
@@ -2268,7 +2268,7 @@ try {
       '--require-mode','oa_mr','--consumer-projection-id','mrtof_downstream_iteration_child_v1',
       '--consumed-output',$observation,'--consumed-output',$materialization,
       '--consumed-output',$cacheIdentity,'--consumed-output',$childProtectionPath)
-    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' @childProjectionArgs
+    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @childProjectionArgs
     if ($LASTEXITCODE -ne 0) { throw "Child flight manifest projection is invalid: $childManifest" }
     $cacheBindingPath = Join-Path $package.result_dir ('iteration_{0:D2}_cache_binding.json' -f $iteration)
     $cacheBindingArguments = @(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from msplatform.contracts.machine_contracts import load_json
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
 from contextlib import contextmanager, ExitStack
@@ -16,7 +16,7 @@ import unittest
 import pandas as pd
 from pathlib import Path
 from unittest.mock import patch
-from msplatform.backends.simion.native_completion import apply_retention
+from msplatform.adapters.simion.native_completion import apply_retention
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path

@@ -305,7 +305,7 @@ class CrossSolverLifecycleTests(unittest.TestCase):
                 "def main(*, retention_api):\n    print('RUN_MANIFEST_VERIFY=PASS fake-verifier')\n",
                 encoding="utf-8",
             )
-            (fake_repo/'src/msplatform/backends/simion/native_completion.py').write_text(
+            (fake_repo/'src/msplatform/adapters/simion/native_completion.py').write_text(
                 "def retention_api():\n    raise AssertionError('stdout-only fixture does not evaluate policy')\n",
                 encoding='utf-8')
             artifact_root = root / "artifacts"

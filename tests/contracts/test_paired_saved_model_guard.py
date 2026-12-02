@@ -171,7 +171,7 @@ class PairedSavedModelGuardTests(unittest.TestCase):
     def test_flat_borrowed_success_requires_protected_original_and_unchanged_receipt(self):
         import shutil
         from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
-        from msplatform.backends.simion.native_completion import retention_api
+        from msplatform.adapters.simion.native_completion import retention_api
         from msplatform.execution.manifest_publication import build_run_manifest
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);_,producer,model,_,_,_=fixtures.completed_comsol_source(root)

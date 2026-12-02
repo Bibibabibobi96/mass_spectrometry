@@ -1,6 +1,6 @@
 """Small deterministic regressions for the ideal numerical-source comparison."""
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 from dataclasses import replace
 from concurrent.futures import Future

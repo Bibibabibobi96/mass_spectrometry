@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from msplatform.backends.simion import native_static_field_provider as p
 from msplatform.backends.simion import collision_overlay as collision
-from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
+from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.backends.simion.native_system_geometry import build_static_c0_gem
 from msplatform.backends.comsol.static_field_binding import _record, load_binding
 from msplatform.components.multi_reflection_tof.native_field_science import _pure_axis_authority, _te1_excitation

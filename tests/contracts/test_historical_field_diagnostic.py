@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.storage.store import ArtifactStore
 from msplatform.workflows.historical_field_diagnostic import (

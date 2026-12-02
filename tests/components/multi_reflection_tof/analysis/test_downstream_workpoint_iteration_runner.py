@@ -1805,7 +1805,7 @@ $descriptor=if(Test-Path $descriptorPath){Get-Content $descriptorPath -Raw|Conve
 
     def test_retained_provider_selector_checks_target_operator_and_unflown_identity(self):
         from msplatform.backends.comsol import static_field_binding as fields
-        from msplatform.backends.comsol import candidate_authority as provider
+        from msplatform.results import mr_reference as provider
         source = (PROJECT.parents[3] / "src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1").read_text(encoding="utf-8-sig")
         code = re.search(r"\$retainedCode=@'\n(.*?)\n'@", source, re.S).group(1)
         with TemporaryDirectory() as temporary:
@@ -3104,7 +3104,7 @@ function Invoke-MockPython {
     $payload | & $FixturePython @args
     return
   }
-  if($args[0]-cne'-c'-or$args[1]-cne'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'-or
+  if($args[0]-cne'-c'-or$args[1]-cne'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'-or
      $args[3]-cne'--require-status'-or$args[4]-cne'success'-or$args[5]-cne'--require-project'-or$args[6]-cne'instrument_assembly'-or
      $args[7]-cne'--require-mode'-or$args[8]-cne'oa_mr'){
     throw 'Ordinary MR bootstrap used a foreign run identity'

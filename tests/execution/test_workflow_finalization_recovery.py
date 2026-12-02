@@ -11,7 +11,7 @@ from tests.test_support.historical_capacity_witness import register_writing, sea
 
 class StoppedSourceRecoveryTests(unittest.TestCase):
     def test_checkpoint_requires_stopped_receipt_and_ready_pinned_ledger_range(self):
-        from msplatform.backends.simion.native_completion import retention_api
+        from msplatform.adapters.simion.native_completion import retention_api
         from msplatform.execution.capacity_ledger import load_capacity_ledger
         from msplatform.execution.manifest_publication import build_run_manifest
         from msplatform.execution.retention import file_record

@@ -14,7 +14,7 @@ from msplatform.workflows.ion_processor import field_reference
 
 import msplatform.execution.manifest_publication as _canonical_manifest_publication
 import msplatform.execution.manifest_verification as _canonical_manifest_verification
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
 import csv
@@ -958,7 +958,7 @@ Invoke-RunToolRootContext -RepoRoot $Closure -Operation {
         self.assertIn("FROZEN_POLICY_PASS", result.stdout)
         config = functional.read_json(self.run / "run_config.json")
         self.assertIn(str(frozen_policy), config["inputs"].values())
-        self.assertIn(str(closure / "src/msplatform/backends/simion/native_completion.py"), config["inputs"].values())
+        self.assertIn(str(closure / "src/msplatform/adapters/simion/native_completion.py"), config["inputs"].values())
         resolved = functional.read_json(self.run / "inputs/resolved_model.json")
         self.assertEqual(resolved["numerical_boundaries"], {
             "schema_version": 2, "role": "native_numerical_observation_boundaries",

@@ -57,3 +57,53 @@ def _finite(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{label} must be finite")
     return float(value)
+
+
+def derive_candidate_authority(
+    request: dict[str, Any], source_authority: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Admit recorded MR mirror evidence, then derive the physical authority.
+
+    Current solver metadata is not consumed. Reference seals inherit size-only
+    admission; native model payloads are neither copied nor rehashed here.
+    """
+    from msplatform.io.manifest_records import present_sealed_manifest_record
+    from msplatform.components.multi_reflection_tof.candidate_contract import load_contract, mirror_power_supply_limits, named_record
+    from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, candidate_from_mirror_reference
+
+    if request.get("schema_version") != 1 or request.get("role") not in (
+        "mrtof_same_mesh_field_provider_request", "mrtof_native_static_field_provider_request"
+    ):
+        raise ValueError("unsupported field provider request")
+    mirror_paths = {}
+    if request.get("mirror_voltage_variation_path"):
+        reference = Path(request["mirror_reference_trial_manifest"])
+        reference_manifest = _read(reference)
+        for name in (
+            "fixed_mirror_stripe_downstream_authority.json", "mirror_exact_k_summary.json",
+            "dual_stripe_exact_k_summary.json", "trajectory_contract.json",
+            "two_prism_trial_materialization.json",
+        ):
+            item = named_record(reference_manifest["inputs"], name, name)
+            path = Path(item["path"])
+            present_sealed_manifest_record(reference, path)
+            mirror_paths[name] = str(path)
+        trajectory = load_contract(Path(mirror_paths["trajectory_contract.json"]))
+        contract = load_contract(
+            Path(request["mirror_contract_path"]),
+            inherited_detector_return_path=trajectory["accelerator"]["detector_return_path"],
+            inherited_mirror_power_supply_limits_v=mirror_power_supply_limits(trajectory),
+        )
+        candidate = candidate_from_mirror_reference(
+            source_authority, request["candidate_voltages_v"], trajectory=trajectory, contract=contract,
+            reference_authority=_read(Path(mirror_paths["fixed_mirror_stripe_downstream_authority.json"])),
+            mirror_summary=_read(Path(mirror_paths["mirror_exact_k_summary.json"])),
+            dual_summary=_read(Path(mirror_paths["dual_stripe_exact_k_summary.json"])),
+            reference_trial=_read(Path(mirror_paths["two_prism_trial_materialization.json"])),
+            variation=_read(Path(request["mirror_voltage_variation_path"])),
+        )
+        mirror_paths["terminal_time_mirror_voltage_variation.json"] = request["mirror_voltage_variation_path"]
+        mirror_paths["mirror_update_contract.json"] = request["mirror_contract_path"]
+    else:
+        candidate = candidate_authority(source_authority, request["candidate_voltages_v"])
+    return candidate, mirror_paths

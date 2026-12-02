@@ -3,10 +3,10 @@ import unittest
 import tempfile
 from pathlib import Path
 
-from msplatform.backends.simion.native_completion import (
+from msplatform.adapters.simion.native_completion import (
     FlyCompletion, parse_fly_completed_line, require_one_fly_completion,
 )
-from msplatform.backends.simion.native_completion import (
+from msplatform.adapters.simion.native_completion import (
     has_recoverable_batch_completion, recoverable_batch_logs,
 )
 

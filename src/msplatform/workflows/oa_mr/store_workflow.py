@@ -72,7 +72,7 @@ _OPTIONAL = {*_PATH_OPTIONS, *_VALUE_OPTIONS, *_SWITCH_OPTIONS, "inherited_host_
 
 
 def _completion_policy():
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     return native_completion
 
 

@@ -42,7 +42,7 @@ def run_gas_assisted_transport(
 ):
     """Explicit fresh build/Refine/Fly; never infer an input or reopen a cache."""
     from contextlib import ExitStack, nullcontext
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     from msplatform.execution.native_source_guard import guard_native_source
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
 

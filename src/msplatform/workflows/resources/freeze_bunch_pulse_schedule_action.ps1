@@ -55,10 +55,10 @@ $runConfig=$package['run_config'];$summary=$package['summary'];$resultDir=$packa
 $failureStage='preflight'
 try{
   $failureStage='verify_sources'
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $sourceManifest `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $sourceManifest `
     --require-status success --require-project $projectId --require-mode deterministic_bunch_source_materialization
   if($LASTEXITCODE-ne 0){throw 'Bunch source run manifest failed verification.'}
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $pilotManifest `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $pilotManifest `
     --require-status success --require-project $projectId
   if($LASTEXITCODE-ne 0){throw 'Static pilot run manifest failed verification.'}
   $sourceData=Get-Content -LiteralPath $sourceManifest -Raw -Encoding UTF8|ConvertFrom-Json

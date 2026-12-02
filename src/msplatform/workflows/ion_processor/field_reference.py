@@ -12,7 +12,7 @@ from pathlib import Path
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.manifest_verification import verify_run_manifest
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.workflows.ion_processor import preparation
 
 PROJECT = "ion_processor"

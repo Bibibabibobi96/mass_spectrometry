@@ -1,7 +1,7 @@
 """Pure frozen-metadata preparation; inert identity fixtures are not solutions."""
 from __future__ import annotations
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
 import csv

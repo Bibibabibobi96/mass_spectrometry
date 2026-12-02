@@ -29,7 +29,7 @@ $failureStage='preflight'
 try{
   $failureStage='verify_sources'
   foreach($manifest in $manifests){
-    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $manifest `
+    & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $manifest `
       --require-status success --require-project $projectId --require-mode finite_3d_two_prism_voltage_trial
     if($LASTEXITCODE-ne 0){throw "Source flight manifest failed verification: $manifest"}
   }

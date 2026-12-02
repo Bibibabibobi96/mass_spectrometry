@@ -129,7 +129,7 @@ def build_geometry(compiled: CompiledSimionGeometry, *, context: ExecutionContex
     from msplatform.backends.simion.geometry_execution import execute_geometry
     from msplatform.backends.simion.native_plans import plan_geometry_build
     from msplatform.adapters.simion.resources import structural_seed_path
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import current_managed_native_store, run_managed_stage
     from msplatform.execution.stage_policy import read_stage_policy
@@ -209,7 +209,7 @@ def prepare_model(geometry: OpenedArtifact | Mapping[str, Any], *, drive: Mappin
     from msplatform.backends.simion.model import project_resolved_drive, compile_prepared_model
     from msplatform.backends.simion.model_execution import execute_model
     from msplatform.adapters.simion.resources import structural_seed_path
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.clock_authority import validate_clock_authority
     from msplatform.io.manifest_records import file_record, verify_record
@@ -408,7 +408,7 @@ def _solve_fields(model: OpenedArtifact | Mapping[str, Any], *, numerics: Mappin
     from uuid import uuid4
     from msplatform.backends.simion.field_closure import load_field_model
     from msplatform.backends.simion.field_execution import execute_fields, plan_fields_execution
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage
@@ -747,7 +747,7 @@ def _trace(fields: OpenedArtifact | Mapping[str, Any],
     from msplatform.backends.simion.model import require_prepared_model
     from msplatform.backends.simion.tracing_execution import execute_tracing, plan_tracing_execution, validate_birth_authority
     from msplatform.backends.simion.tracing_units import inspect_tracing_recovery, tracing_applicability
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     from msplatform.results.artifacts import OpenedArtifact
     from msplatform.io.manifest_records import file_record
     from msplatform.execution.owner import run_managed_stage

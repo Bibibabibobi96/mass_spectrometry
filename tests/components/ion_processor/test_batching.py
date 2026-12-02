@@ -5,7 +5,7 @@ from msplatform.workflows.ion_processor import preparation
 
 import msplatform.execution.retention as _canonical_retention
 import msplatform.execution.manifest_verification as _canonical_manifest_verification
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import copy
 import json

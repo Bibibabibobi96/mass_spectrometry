@@ -1007,7 +1007,7 @@ $results | ConvertTo-Json -Depth 32 -Compress
             self.assertIn("logical_sha256", result["summary"]["failure_reason"],
                 (outcome.stdout + outcome.stderr) + "\n" + "\n".join(path.read_text(encoding="utf-8-sig", errors="replace")
                     for path in run.glob("logs/*.log")))
-            verification = subprocess.run([str(RUN_PYTHON), "-B", "-c", "from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", str(run / "run_manifest.json"),
+            verification = subprocess.run([str(RUN_PYTHON), "-B", "-c", "from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)", str(run / "run_manifest.json"),
                 "--require-status", "failed", "--require-local-run-config"],
                 cwd=REPO_ROOT, env=environment, capture_output=True,
                 text=True, encoding="utf-8", timeout=60)

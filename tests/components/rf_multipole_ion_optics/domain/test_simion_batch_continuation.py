@@ -1,6 +1,6 @@
 """Exercise RF predecessor identity and whole-batch replay without SIMION."""
 
-from msplatform.backends.simion.native_completion import apply_retention, retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import apply_retention, retention_api as _manifest_retention_api
 
 import json
 import hashlib

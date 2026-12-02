@@ -37,7 +37,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                         "$repoRoot='repo';$python='Invoke-IdentityVerifier';"
                         + helper + "\n"
                         + "function Invoke-IdentityVerifier {"
-                        + "if($args[0]-cne'-I'-or$args[1]-cne'-B'-or$args[2]-cne'-c'-or$args[3]-cne'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'){throw 'Wrong canonical manifest verifier'};"
+                        + "if($args[0]-cne'-I'-or$args[1]-cne'-B'-or$args[2]-cne'-c'-or$args[3]-cne'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'){throw 'Wrong canonical manifest verifier'};"
                         + "if($args[5]-cne'--require-status'-or$args[6]-cne'success'){throw 'Wrong manifest status selector'};"
                         + "$d=Get-Content -LiteralPath $args[4] -Raw|ConvertFrom-Json;"
                         + "$p=$args[[array]::IndexOf($args,'--require-project')+1];"
@@ -415,7 +415,8 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
 
     def _te1_field_preflight(self, mutation=None, *, variation_enabled=True, center_view=False):
         from msplatform.backends.comsol import static_field_binding as fields
-        from msplatform.backends.comsol import candidate_authority as provider
+        from msplatform.results import mr_reference as provider
+        from msplatform.components.multi_reflection_tof import candidate_voltage
         from msplatform.workflows.mr_design import fixed_grid_workpoint as workpoint
         text = RUNNER.read_text(encoding="utf-8-sig")
         helper = text.split("function Assert-StaticScreeningField {", 1)[1].split("\nfunction ", 1)[0]
@@ -425,7 +426,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
             center_path, actual_path, source_path = [root / name for name in ("center.json", "actual.json", "source.json")]
             values = [-27., 54., 190., -189.]
             candidate = dict(zip(("s1", "s2", "p1", "p2"), values))
-            authority = provider.candidate_authority({"analyzer_electrode_voltages_v": [0.] * 20,
+            authority = candidate_voltage.candidate_authority({"analyzer_electrode_voltages_v": [0.] * 20,
                                                      "component_voltages": {"oa": 30.}}, candidate)
             center = {"mode": "native_static_pa", "manifest": str(root / "source_manifest.json"),
                       "authority": authority, "geometry": {"physical": "same"},
@@ -437,7 +438,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                       "instances": [{"role": name, "origin_mm": [0, 0, 0],
                                      "record": {"bytes": 1, "sha256": name}}
                                     for name in ("global_fallback", "native_corridor", "accelerator", "detector")]}
-            expected = (provider.candidate_authority(authority, candidate, mirror_voltages_v=[0, 1, 2, 3, 4])
+            expected = (candidate_voltage.candidate_authority(authority, candidate, mirror_voltages_v=[0, 1, 2, 3, 4])
                         if variation_enabled else copy.deepcopy(authority))
             actual = copy.deepcopy(center)
             actual.update(authority=copy.deepcopy(expected), manifest=str(root / "run_manifest.json"))

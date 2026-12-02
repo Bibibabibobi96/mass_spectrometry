@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from msplatform.backends.simion.native_completion import retention_api as native_policy
+from msplatform.adapters.simion.native_completion import retention_api as native_policy
 from msplatform.execution.retention import retention_api as generic_policy
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution.manifest_verification import main as verify_main
@@ -48,7 +48,7 @@ class CanonicalManifestPolicyTests(unittest.TestCase):
     def test_managed_store_failed_run_preserves_native_trace_policy(self):
         import shutil
         import sys
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.owner import run_managed_stage
         from msplatform.execution.resources import resource_path

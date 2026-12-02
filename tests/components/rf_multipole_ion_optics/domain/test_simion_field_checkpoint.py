@@ -1,6 +1,6 @@
 """Original fractional producer checkpoints, using inert software payloads."""
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 import json
 import os
 from pathlib import Path

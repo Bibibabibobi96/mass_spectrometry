@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.contracts.machine_contracts import load_json, sha256
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.manifest_publication import publish_run_manifest

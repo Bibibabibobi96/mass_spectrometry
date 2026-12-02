@@ -76,7 +76,7 @@ $metrics = Join-Path $resultDir 'round_rod_field_screen_metrics.json'
 $report = Join-Path $logDir 'comsol_round_rod_field_screen.txt'
 $summary = Join-Path $runDir 'summary.json'
 $runConfig = Join-Path $runDir 'run_config.json'
-$manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
+$manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'
 $analysis = Join-Path $repoRoot 'src\msplatform\analysis\analyze_round_rod_screen.py'
 $task = Join-Path $repoRoot 'src\msplatform\adapters\comsol\matlab\solve_round_rod_field_screen.m'
 

@@ -587,7 +587,7 @@ $null=Freeze-ConsumerDependencies -Python '{sys.executable}' -RepoRoot '{REPO_RO
                 environment['PYTHONPATH'] = os.pathsep.join(python_import_roots(snapshot))
                 statement = """
 from pathlib import Path
-from msplatform.backends.simion import native_completion
+from msplatform.adapters.simion import native_completion
 from msplatform.execution import retention as write_run_manifest
 from msplatform.execution import capacity_protection
 assert Path(native_completion.__file__).is_relative_to(Path.cwd())
@@ -606,7 +606,7 @@ assert Path(capacity_protection.__file__).is_relative_to(Path.cwd())
                 for module in (False, True):
                     with self.subTest(module=module, adapter_present=True):
                         self._assert_frozen_retention(snapshot, module=module, adapter_present=True)
-                (snapshot / 'src/msplatform/backends/simion/native_completion.py').unlink()
+                (snapshot / 'src/msplatform/adapters/simion/native_completion.py').unlink()
                 missing = subprocess.run(command, cwd=snapshot, env=environment,
                     capture_output=True, text=True, encoding='utf-8', timeout=60)
                 self.assertNotEqual(missing.returncode, 0)
@@ -635,7 +635,7 @@ assert Path(capacity_protection.__file__).is_relative_to(Path.cwd())
         payload.write_bytes(b"rebuildable fixture")
         native_cli = (
             "from msplatform.execution.artifact_retention import main; "
-            "from msplatform.backends.simion import native_completion; "
+            "from msplatform.adapters.simion import native_completion; "
             "from msplatform.execution.retention import classify_file; "
             "main(classifier=classify_file,completion_api=lambda:native_completion)"
         )

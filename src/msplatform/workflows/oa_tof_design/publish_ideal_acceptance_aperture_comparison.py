@@ -17,7 +17,7 @@ from msplatform.io.file_identity import file_sha256 as _sha256
 import shutil
 import sys
 
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from msplatform.execution.manifest_verification import verify_run_manifest
 import tempfile

@@ -161,8 +161,17 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 return None
             return f"applications import exceeds named SIMION model preparation: {target}"
         if (source_domain == "workflows" and parts[1:3] == ["adapters", "simion"]
-                and len(parts) > 3 and parts[3] in {
-                    "resources", "gem_primitives", "lua_serialization", "standalone_pa_composition", "workbench_seed"}):
+                and (len(parts) == 3 or parts[3] in {
+                    "resources", "gem_primitives", "lua_serialization", "native_completion",
+                    "standalone_pa_composition", "workbench_seed"})):
+            return None
+        if source_module == "msplatform.adapters.simion.native_completion" and (
+                target == "msplatform.execution" or ".".join(parts[:3]) in {
+                    "msplatform.execution.retention", "msplatform.execution.artifact_retention"}):
+            return None
+        if source_module == "msplatform.results.mr_reference" and ".".join(parts[:4]) in {
+                "msplatform.components.multi_reflection_tof.candidate_contract",
+                "msplatform.components.multi_reflection_tof.candidate_voltage"}:
             return None
         if source_module == "msplatform.adapters.simion.workbench_seed" and target in {
                 "msplatform.execution.inputs", "msplatform.execution.inputs.freeze_file",
@@ -187,7 +196,6 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "msplatform.backends.simion.scalar_sample_binding",
                 },
                 "corridor_field": {
-                    "msplatform.backends.comsol.candidate_authority",
                     "msplatform.backends.comsol.static_field_binding",
                 },
                 "historical_detector_extraction": {

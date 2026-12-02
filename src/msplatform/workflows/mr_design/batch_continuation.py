@@ -14,7 +14,7 @@ from msplatform.contracts.machine_contracts import ContractError
 from msplatform.io.manifest_records import record_path
 from msplatform.io.manifest_records import file_record, verify_record
 from msplatform.results.mr_batch_continuation import continuation_protection_projection
-from msplatform.backends.simion.native_completion import parse_fly_completed_line
+from msplatform.adapters.simion.native_completion import parse_fly_completed_line
 from msplatform.execution.recovery import (
     WholeUnitReplayUnit,
     build_whole_unit_replay_plan,

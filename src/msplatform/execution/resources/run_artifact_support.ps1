@@ -411,7 +411,7 @@ function Write-RunManifest {
   )
   Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
     $bootstrap=Get-RunPythonBootstrap -RepoRoot $RepoRoot -FrozenPythonPackage $FrozenPythonPackage
-    $arguments=@('-I','-B','-c',($bootstrap+'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'),'--run-config',$RunConfig,'--status',$Status)
+    $arguments=@('-I','-B','-c',($bootstrap+'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'),'--run-config',$RunConfig,'--status',$Status)
     if(-not[string]::IsNullOrWhiteSpace($Manifest)){$arguments+=@('--manifest',$Manifest)}
     foreach($item in $Software){$arguments+=@('--software',$item)}
     # CreateProcessW limits the command line to 32,767 UTF-16 characters.
@@ -535,7 +535,7 @@ function Apply-RunArtifactRetention {
   if($Resume){$arguments+='--resume'}
   if($null-ne$MaximumRunBytes){$arguments+=@('--maximum-run-bytes',[string]$MaximumRunBytes)}
   $output=Invoke-RunToolRootContext -RepoRoot $RepoRoot -Operation {
-    & $Python -c 'from msplatform.execution.artifact_retention import main; from msplatform.backends.simion import native_completion; from msplatform.execution.retention import classify_file; main(classifier=classify_file, completion_api=lambda: native_completion)' @arguments
+    & $Python -c 'from msplatform.execution.artifact_retention import main; from msplatform.adapters.simion import native_completion; from msplatform.execution.retention import classify_file; main(classifier=classify_file, completion_api=lambda: native_completion)' @arguments
     if($LASTEXITCODE-ne 0){throw 'Run artifact retention failed.'}
   }
   Write-Verbose ($output -join [Environment]::NewLine)

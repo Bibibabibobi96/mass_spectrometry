@@ -2962,7 +2962,7 @@
           "reason": "installed_standalone_pa_authority_changed"
         },
         {
-          "exact": "src/msplatform/backends/simion/native_completion.py",
+          "exact": "src/msplatform/adapters/simion/native_completion.py",
           "reason": "installed_native_completion_consumer_changed"
         }
       ],
@@ -3046,7 +3046,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/backends/simion/native_completion.py",
+                "exact": "src/msplatform/adapters/simion/native_completion.py",
                 "reason": "installed_native_completion_consumer_changed"
               }
             ],
@@ -4129,6 +4129,10 @@
           "reason": "mr_workpoint_runner_changed"
         },
         {
+          "exact": "src/msplatform/results/mr_reference.py",
+          "reason": "mr_reference_evidence_changed"
+        },
+        {
           "exact": "src/msplatform/workflows/resources/run_native_corridor_bunch_screening.ps1",
           "reason": "mr_bunch_screening_runner_changed"
         },
@@ -4874,6 +4878,25 @@
               "tests/components/multi_reflection_tof/analysis/test_mirror_exact_k_operating_point.py",
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "exact": "src/msplatform/results/mr_reference.py",
+                "reason": "mr_voltage_source_changed"
+              },
+              {
+                "exact": "src/msplatform/components/multi_reflection_tof/candidate_voltage.py",
+                "reason": "mr_voltage_calculation_changed"
+              }
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_corridor_field_provider.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_static_field_provider.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_candidate_chain_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_downstream_workpoint_iteration_runner.py"
             ],
             "dependency_profile": "locked"
           },

@@ -2115,7 +2115,7 @@ Invoke-GateCatalogCommand -Command $command -RepoRoot $PWD.Path -PythonExe __PYT
                 self.assertIn(test, selection["Modules"])
 
     def test_native_completion_selects_parser_and_actual_consumers(self) -> None:
-        current = "src/msplatform/backends/simion/native_completion.py"
+        current = "src/msplatform/adapters/simion/native_completion.py"
         retired = "src/msplatform/analysis/native_completion.py"
         selected, old_selection = self.selections(REPO_ROOT, [
             dict(stage="simion_backend", paths=[current]),
@@ -2742,6 +2742,10 @@ ConvertTo-Json -InputObject @($results) -Depth 8|Set-Content -LiteralPath $Repor
                 [dict(stage="multi_reflection_tof_static", paths=[path]) for path in paths]), strict=True):
             with self.subTest(path=path):
                 expected = direct + (controller_consumers if path.endswith("execution_contract.py") else [])
+                if path.endswith("mr_reference.py"):
+                    expected += [MR + "/analysis/" + name + ".py" for name in (
+                        "test_corridor_field_provider", "test_native_static_field_provider",
+                        "test_native_candidate_chain_runner", "test_downstream_workpoint_iteration_runner")]
                 self.assertCountEqual(selected["Modules"], expected)
                 self.assertEqual(len(selected["Modules"]), len(set(selected["Modules"])))
 

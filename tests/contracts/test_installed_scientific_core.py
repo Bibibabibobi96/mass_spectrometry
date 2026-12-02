@@ -1236,7 +1236,7 @@ for simion_owner_name in (
     'native_io', 'workbench_seed', 'lua_serialization',
     'native_surface_state', 'standalone_pa_composition', 'ion_table',
     'gem_primitives', 'gem_domain', 'rf_electrode_mapping',
-    'tof_electrode_mapping',
+    'tof_electrode_mapping', 'native_completion',
 ):
     assert importlib.util.find_spec('msplatform.backends.simion.' + simion_owner_name) is None
     simion_spec = importlib.util.find_spec('msplatform.adapters.simion.' + simion_owner_name)
@@ -1672,6 +1672,11 @@ assert not list(placed_source_only.rglob('*.gem')) and not list(placed_source_on
 
 
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
+from msplatform.results import mr_reference as installed_mr_reference
+mr_reference_path = pathlib.Path(installed_mr_reference.__file__).resolve()
+assert mr_reference_path == pathlib.Path(sysconfig.get_path('purelib')).resolve()/'msplatform/results/mr_reference.py'
+assert importlib.util.find_spec('msplatform.backends.comsol.candidate_authority') is None
+assert callable(installed_mr_reference.derive_candidate_authority)
 from msplatform.adapters.comsol import corridor_field
 assert callable(corridor_field.compile_request)
 from msplatform.adapters.comsol import rf_stationary_field
@@ -4473,7 +4478,7 @@ for name,module in tuple(sys.modules.items()):
 # Actual canonical manifest CLI policy/projection, outside author roots.
 from msplatform.execution import manifest_publication, manifest_verification
 from msplatform.execution.retention import retention_api as generic_retention_api
-from msplatform.backends.simion.native_completion import retention_api as native_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as native_retention_api
 manifest_run = root/('manifest-policy-'+sys.argv[2])
 (manifest_run/'logs').mkdir(parents=True)
 manifest_trace = manifest_run/'logs/simion__batch01.trace.log'
@@ -4488,7 +4493,7 @@ except ValueError as error:
 else: raise AssertionError('generic policy accepted native recovery')
 assert not (manifest_run/'run_manifest.json').exists()
 manifest_publication.publish_run_manifest(manifest_config,'failed',retention_api=native_retention_api,output_paths=[manifest_trace])
-manifest_cli='from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
+manifest_cli='from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'
 manifest_verified=subprocess.run([sys.executable,'-I','-c',manifest_cli,str(manifest_run/'run_manifest.json'),'--require-status','failed'],cwd=root,capture_output=True,text=True,timeout=30)
 assert manifest_verified.returncode==0 and 'SCOPE=full' in manifest_verified.stdout,manifest_verified.stderr
 manifest_projected=subprocess.run([sys.executable,'-I','-c',manifest_cli,str(manifest_run/'run_manifest.json'),'--require-status','failed','--consumer-projection-id','installed_fixture_v1','--consumed-output',str(manifest_trace)],cwd=root,capture_output=True,text=True,timeout=30)

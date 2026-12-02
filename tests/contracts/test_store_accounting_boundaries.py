@@ -103,7 +103,7 @@ class StoreAccountingBoundaryTests(unittest.TestCase):
                 remove_execution_alias(context, alias, run)
 
     def test_two_process_boundaries_preserve_other_reservation(self):
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution.processes import ProcessExecutionError
         with tempfile.TemporaryDirectory(prefix='store-account-worker-') as directory:
             root = Path(directory)

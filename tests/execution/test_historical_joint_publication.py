@@ -160,7 +160,7 @@ class HistoricalJointPublicationTests(unittest.TestCase):
 
 def stopped_source_fixture(workspace, *, status="failed", owner="instrument_assembly", complete=True,
                            writers_stopped=True):
-    from msplatform.backends.simion.native_completion import retention_api
+    from msplatform.adapters.simion.native_completion import retention_api
     from msplatform.execution.manifest_publication import build_run_manifest
 
     root = workspace / "artifacts"

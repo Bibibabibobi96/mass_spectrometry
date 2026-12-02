@@ -14,7 +14,7 @@ from unittest.mock import patch
 from msplatform.adapters.comsol.corridor_field import (
     TASK_SOURCE, compile_request, prepare, finalize, resolve_completed_provider,
 )
-from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
+from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority
 from msplatform.backends.comsol.static_field_binding import load_binding
 from msplatform.execution.retention import build_run_manifest
@@ -97,11 +97,44 @@ class CandidateAuthorityTest(unittest.TestCase):
     def test_authority_derivation_does_not_read_field_solve_metadata(self) -> None:
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
                        candidate_voltages_v=self.candidate)
-        module = "msplatform.backends.comsol.candidate_authority"
-        with patch(module+".read", side_effect=AssertionError("No unconsumed model metadata")):
+        module = "msplatform.results.mr_reference"
+        with patch(module+"._read", side_effect=AssertionError("No unconsumed model metadata")):
             actual, references = derive_candidate_authority(request, self.authority)
         self.assertEqual(actual, candidate_authority(self.authority, self.candidate))
         self.assertEqual(references, {})
+
+    def test_admitted_mirror_authority_is_pure_and_scales_absolute_values_once(self) -> None:
+        from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_from_mirror_reference
+        state = "msplatform.components.multi_reflection_tof.operating_authority"
+        source = copy.deepcopy(self.authority)
+        source['analyzer_electrode_voltages_v'][:10] = [0, 2, 4, 6, 8] * 2
+        documents = dict(trajectory={'simion': {'nonaccelerator_scale': 2}},
+                         contract={'simion': {'nonaccelerator_scale': 2}},
+                         reference_authority={}, mirror_summary={}, dual_summary={},
+                         reference_trial={'selected_axial_energy_per_charge_v': 100,
+                                          'analyzer_electrode_voltages_v': [0, 2, 4, 6, 8] * 2},
+                         variation={})
+        before = copy.deepcopy((source, documents))
+        with patch(state+'.fixed_mirror_stripe_source_state', return_value=(None, None, 100, [0, 1, 2, 3, 4], None)), \
+             patch(state+'.apply_terminal_mirror_variation', return_value=([0, 2, 3, 4, 5], {})) as variation, \
+             patch.object(Path, 'read_text', side_effect=AssertionError('pure authority read evidence')), \
+             patch('subprocess.Popen', side_effect=AssertionError('pure authority launched process')):
+            first = candidate_from_mirror_reference(source, self.candidate, **documents)
+            repeated = candidate_from_mirror_reference(source, dict(self.candidate, p1=192), **documents)
+            self.assertEqual(first['analyzer_electrode_voltages_v'][:10], [0, 4, 6, 8, 10] * 2)
+            self.assertEqual(repeated['analyzer_electrode_voltages_v'][:10], first['analyzer_electrode_voltages_v'][:10])
+            self.assertEqual(first['analyzer_electrode_voltages_v'][15:17], [191.2, -190.6])
+            variation.assert_called_with(variation={}, base_voltages=[0, 1, 2, 3, 4],
+                                         contract=documents['contract'], axial_energy_v=100)
+            for change in ('scale', 'source', 'energy'):
+                invalid = copy.deepcopy(documents)
+                invalid_source = copy.deepcopy(source)
+                if change == 'scale': invalid['trajectory']['simion']['nonaccelerator_scale'] = 1
+                elif change == 'source': invalid_source['analyzer_electrode_voltages_v'][0] = 1
+                else: invalid['reference_trial']['selected_axial_energy_per_charge_v'] = 101
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    candidate_from_mirror_reference(invalid_source, self.candidate, **invalid)
+        self.assertEqual((source, documents), before)
 
     def test_authority_derivation_rejects_missing_mirror_reference(self) -> None:
         request = dict(schema_version=1, role="mrtof_same_mesh_field_provider_request",
@@ -314,7 +347,7 @@ class SealedSourceCompileTest(unittest.TestCase):
         self.addCleanup(self.fixture.doCleanups)
 
     def mirror_request(self) -> dict:
-        from msplatform.backends.comsol.candidate_authority import named_record as _named_record
+        from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
         manifest = self.reference / "run_manifest.json"
         variation = self.reference / "src/msplatform/adapters/simion/resources/terminal_time_mirror_voltage_variation.json"
         contract = self.reference / "src/msplatform/adapters/simion/resources/trajectory_contract.json"
@@ -369,7 +402,7 @@ class SealedSourceCompileTest(unittest.TestCase):
 
     def test_nonunit_scale_applies_once_only_to_absolute_mirror_target(self) -> None:
         # Existing P/S request values are physical V0; source MPH values are already scaled.
-        import msplatform.backends.comsol.candidate_authority as provider
+        import msplatform.results.mr_reference as provider
         request = self.mirror_request()
         real_read, real_load = provider.read, provider.load_contract
         binding = load_binding(Path(request["source_binding_path"]))
@@ -394,7 +427,7 @@ class SealedSourceCompileTest(unittest.TestCase):
         self.assertEqual(plan["candidate_authority"]["analyzer_electrode_voltages_v"][15],request["candidate_voltages_v"]["p1"])
 
     def test_source_mirror_mismatch_rejected_before_field_solve(self) -> None:
-        import msplatform.backends.comsol.candidate_authority as provider
+        import msplatform.results.mr_reference as provider
         request = self.mirror_request()
         real_read = provider.read
         binding = load_binding(Path(request["source_binding_path"]))

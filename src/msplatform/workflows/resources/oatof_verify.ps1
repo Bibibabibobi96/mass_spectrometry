@@ -177,7 +177,7 @@ if ($ParameterizedGeometrySmoke -or $CandidateComsolSync -or $CandidateCadReport
     $summary = Join-Path $runDir 'summary.json'
     [ordered]@{schema_version=1;role='oa_tof_comsol_candidate_gate_summary';status='success'} |
       ConvertTo-Json | Set-Content -LiteralPath $summary -Encoding UTF8
-    & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $runConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $report --output $summary
+    & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $runConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $report --output $summary
     if ($LASTEXITCODE -ne 0) { throw 'COMSOL candidate gate manifest failed.' }
   }
   else {
@@ -248,7 +248,7 @@ elseif ($RecordedReleaseVerification) {
   $recordedReleaseSummary = Join-Path $recordedReleaseRunDir 'summary.json'
   [ordered]@{schema_version=1;role='oa_tof_comsol_recorded_release_sync_summary';status='success'} |
     ConvertTo-Json | Set-Content -LiteralPath $recordedReleaseSummary -Encoding UTF8
-  & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $recordedReleaseRunConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $comsolReport --output $recordedReleaseSummary
+  & $python -c 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $recordedReleaseRunConfig --status success --software 'COMSOL 6.4 via MATLAB R2025b' --output $comsolReport --output $recordedReleaseSummary
   if ($LASTEXITCODE -ne 0) { throw 'Recorded release COMSOL manifest publication failed.' }
 
   & (Join-Path $repoRoot 'src/msplatform/workflows/resources/verify_geometry_contract.ps1') -SimionExe $SimionExe

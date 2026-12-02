@@ -231,7 +231,7 @@ IP距离研究同时绑定并核对源驱动及波形身份。run、worker及保
 
 ## 原生完成事实
 
-[`msplatform.backends.simion.native_completion`](../src/msplatform/backends/simion/native_completion.py)只解析仓库已实测的 SIMION 2020 原始行
+[`msplatform.adapters.simion.native_completion`](../src/msplatform/adapters/simion/native_completion.py)只解析仓库已实测的 SIMION 2020 原始行
 `status,Fly completed. <splats> splats[, <seconds> seconds]`：它提供 splat 数和可选耗时，
 不把这项项目实现表述为供应商稳定 stdout ABI。裸前缀、截断或旧格式不是完成事实；调用方选择自己的
 单日志唯一或多日志显式求和策略，且不相加 elapsed。项目仍负责粒子 ID、时钟、阈值和科学终态。

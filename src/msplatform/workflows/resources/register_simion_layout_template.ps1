@@ -155,12 +155,12 @@ try {
     particle_fly_executed = $false
     recorded_release_modified = $false
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
-  & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' `
+  & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' `
     --run-config $runConfigPath --manifest $manifestPath --status success `
     --software 'SIMION 2020 no-GUI structure verifier' `
     --output $summaryPath --output $reportPath --output $stdoutPath --output $stderrPath
   if ($LASTEXITCODE -ne 0) { throw 'Registration manifest generation failed.' }
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' $manifestPath `
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' $manifestPath `
     --require-status success --require-local-run-config --require-run-id $RunId `
     --require-project $providerProject --require-mode simion_layout_template_build
   if ($LASTEXITCODE -ne 0) { throw 'Registration manifest verification failed.' }
@@ -177,7 +177,7 @@ try {
     recorded_release_modified = $false
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   try {
-    & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' `
+    & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' `
       --run-config $runConfigPath --manifest $manifestPath --status failed --output $summaryPath
   } catch { }
   throw

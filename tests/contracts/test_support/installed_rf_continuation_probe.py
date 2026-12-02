@@ -8,7 +8,7 @@ import sysconfig
 
 def run(root, arm, timer, blocked_roots):
     """Exercise actual installed direct and CLI routes; no SIMION is started."""
-    from msplatform.backends.simion.native_completion import retention_api
+    from msplatform.adapters.simion.native_completion import retention_api
     from msplatform.contracts.machine_contracts import ContractError
     from msplatform.execution.manifest_publication import build_run_manifest
     from msplatform.execution.terminal_publication import publish_terminal_state

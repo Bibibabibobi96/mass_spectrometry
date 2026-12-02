@@ -841,7 +841,7 @@ class NormalOwnerTests(unittest.TestCase):
             self.assertFalse(context.host_state_path.exists())
 
     def test_invalid_preflight_finalizes_failed_without_starting_writer(self):
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.io.manifest_records import file_record
         for defect in ("duplicate", "malformed", "json"):

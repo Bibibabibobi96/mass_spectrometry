@@ -1575,7 +1575,8 @@ $config|ConvertTo-Json -Compress
 
     def _native_evidence_authority(self, mutation=None, *, rebased=False, strict_numerics=False):
         from msplatform.backends.comsol import static_field_binding as fields
-        from msplatform.backends.comsol import candidate_authority as provider
+        from msplatform.results import mr_reference as provider
+        from msplatform.components.multi_reflection_tof import candidate_voltage
         source_code = RUNNER.read_text(encoding="utf-8-sig")
         helper = source_code.split("function Assert-NativeStaticFieldBinding {", 1)[1].split("\nfunction ", 1)[0]
         code = helper.split("$code=@'\n", 1)[1].split("\n'@", 1)[0]
@@ -1595,7 +1596,7 @@ $config|ConvertTo-Json -Compress
                       "instances": [{"role": name, "origin_mm": [0, 0, 0], "record": {"bytes": 1, "sha256": name}}
                                     for name in ("global_fallback", "native_corridor", "accelerator", "detector")]}
             values = [-27, 54, 191, -190]
-            expected = provider.candidate_authority(source["authority"], dict(zip(("s1", "s2", "p1", "p2"), values)),
+            expected = candidate_voltage.candidate_authority(source["authority"], dict(zip(("s1", "s2", "p1", "p2"), values)),
                                                     mirror_voltages_v=[0, 1, 2, 3, 4])
             actual = copy.deepcopy(source)
             actual.update(authority=expected, manifest=str(root / "run_manifest.json"))
@@ -1624,7 +1625,7 @@ $config|ConvertTo-Json -Compress
             provider_source = copy.deepcopy(source)
             if rebased:
                 provider_source["manifest"] = str(root / "current_anchor_manifest.json")
-                provider_source["authority"] = provider.candidate_authority(source["authority"],
+                provider_source["authority"] = candidate_voltage.candidate_authority(source["authority"],
                     {"s1": -26, "s2": 53, "p1": 189, "p2": -189}, mirror_voltages_v=[0, 1, 2, 3, 4])
             if mutation == "source":
                 provider_source["geometry"]["physical"] = "different"
@@ -1649,7 +1650,7 @@ $config|ConvertTo-Json -Compress
                 self.assertEqual(q["candidate_voltages_v"], dict(zip(("s1", "s2", "p1", "p2"), values)))
                 self.assertEqual(q["mirror_reference_trial_manifest"], "fixed-original-reference")
                 self.assertEqual(q["mirror_voltage_variation_path"], "absolute-variation")
-                return provider.candidate_authority(authority, q["candidate_voltages_v"],
+                return candidate_voltage.candidate_authority(authority, q["candidate_voltages_v"],
                                                     mirror_voltages_v=[0, 1, 2, 3, 4]), {}
             if mutation == "source_voltage":
                 provider_source["authority"]["analyzer_electrode_voltages_v"][18] = 1

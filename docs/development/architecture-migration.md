@@ -133,6 +133,12 @@ COMSOL 表面支持的唯一纯导体内点判据归 `assembly.scalar_interiors`
 
 `legacy_field_geometry.json` 现含 22 个共享历史场案例和 5 个封存 audit plan，760065 B，payload SHA `9f80d562d38c6e91aba6171e416d862ab528ebf077eda118fe59550273d74d37`。读取部分无生成逻辑。定向 geometry/fields/audit/pulse/zero-gap 48 项通过（17.348 s），增补当前 downstream 面单项通过（0.009 s）。IP/MR 两个原编译方法通过；RF–OA 旧 fixture 首次仍把分体三实例解包为两实例，改用当前两件 RF–OA 输入后原三方法通过（2.997 s）。两种历史检验 fixture 的真实 PlanOnly 均只各选 field 与 audit 方法所在模块一次，无商业资源调用。旧 25 个私有几何测试的已退役便利入口撤出门禁，当前计算、Lua 验证及前述 60 个 Program/IOB 回归保留。
 
+### D2 原生完成观测与 MR 候选电压来源
+
+SIMION Fly 完成观测移至 `adapters.simion.native_completion`，算法原字节保持。更新真实 PowerShell 内嵌读取、合规发布、冻结来源及离仓探针，不再从通用 backend 地址进入。进程事实、Store 和保留控制仍由原执行 owner 负责。14 个解析、事实/回执、真实回调及惰性 Store 成败方法通过（3.973 s）；76 个 Python Ruff、22 个 PowerShell 解析通过。边界与当前资源选测共 17 项（14.420 s）通过。旧封存文件不改。
+
+MR 完整候选电压计算由 `components.multi_reflection_tof.candidate_voltage` 拥有，manifest 所选小型来源由 `results.mr_reference.derive_candidate_authority` 查验。`io.manifest_records` 复用原成功封存且唯一的记录选择，在原来只校验存在和大小的位置维持原检查，避免新读或重哈希大体积 MPH。原完整绑定的祖先记录、缓存范围和执行保护保留；原 `backends.comsol.candidate_authority` 删除。COMSOL corridor、SIMION provider 和三个真实 PowerShell 调用使用同一来源。当前 native 入口冻结计算、来源及共享 seal helper 的三份源码。旧相关定向组最初暴露 patch 和代理导入仍指旧址，修正后 47 个唯一测试结果含 42 PASS、5 个缺外部历史夹具的 SKIP。另 MR 来源真实定向选测通过（2.548 s），新旧普通安装探针待最终执行。未启动商业求解。
+
 ### D2 / D3 CAD 独立计算与原导出根退出
 
 `calculate(CadExportRequest(...), context=..., artifact_store=...)` 与 `calculate(CadInspectionRequest(...))` 分别发布 STEP 与独立冷读已有引用。能力查询、导出使用同一分体装配投影；导出 worker 归 `applications.cad_execution`，真实 CadQuery 读取与写入仍归其技术适配器。MR CAD 的实际 PowerShell 调用选择 `compute.mr_cad_delivery`，封存交付校验/发布归 `results.mr_cad_delivery`，冻结并保护两个执行源码及原 SolidWorks/物理来源。五个迁移函数体保持原文。整个已安装 `exporters` 根、旧 STEP 和 MR 别名删除。安装探针要求实际计算、worker 和交付模块来自发行路径，并拒绝旧根。

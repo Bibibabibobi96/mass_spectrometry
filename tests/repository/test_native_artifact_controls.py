@@ -311,7 +311,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
 
     def test_standalone_store_stage_publishes_and_preserves_failure(self) -> None:
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.owner import run_managed_stage
         from msplatform.execution.resources import resource_path
@@ -373,7 +373,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_managed_store_stage_publishes_at_stable_path_without_old_ledger(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.owner import managed_native_store, run_managed_stage
@@ -429,7 +429,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_store_stage_replays_completed_terminal_after_seal_interruption(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -475,7 +475,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_store_stage_replays_failed_terminal_without_success_cache(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -523,7 +523,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_store_stage_guards_explicit_borrowed_old_owner_field(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -573,7 +573,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_managed_store_stage_runs_protected_short_process(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
@@ -619,7 +619,7 @@ class NativeArtifactControlsTests(unittest.TestCase):
     def test_managed_store_stage_launch_failure_keeps_failed_evidence(self) -> None:
         from contextlib import ExitStack
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution import owner
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls

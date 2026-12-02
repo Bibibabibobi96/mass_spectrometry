@@ -124,8 +124,8 @@ try {
     particle_fly_executed = $false
     recorded_release_modified = $false
   } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
-  $manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
-  $manifestVerifier = 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)'
+  $manifestWriter = 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'
+  $manifestVerifier = 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)'
   & $python -I -B -c $manifestWriter --run-config $runConfigPath --manifest (Join-Path $runRoot 'run_manifest.json') --status success `
     --software 'SIMION 2020 no-GUI layout structure verifier' --output $summaryPath --output $runtimeReport
   if ($LASTEXITCODE -ne 0) { throw 'Template-build manifest generation failed.' }
@@ -145,7 +145,7 @@ catch {
     error = $message; particle_fly_executed = $false; recorded_release_modified = $false
   } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
   try {
-    & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $runConfigPath `
+    & $python -I -B -c 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' --run-config $runConfigPath `
       --manifest (Join-Path $runRoot 'run_manifest.json') --status failed --output $summaryPath
   } catch { }
   throw

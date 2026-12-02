@@ -22,7 +22,7 @@ def _json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 def _completion_api():
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     return native_completion
 
 def _freeze_code(session: RunSession, task_script: Path | None, resolved: Path) -> tuple[dict[str, Any], Path | None, Path]:

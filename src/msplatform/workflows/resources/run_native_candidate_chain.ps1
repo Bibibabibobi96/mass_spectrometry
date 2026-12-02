@@ -122,7 +122,7 @@ function Assert-Manifest {
     $arguments+=@('--consumed-output',(Get-ManifestOutputPath -ManifestPath $manifest -FileName 'two_prism_trial_observation.json'))
     $arguments+=@('--consumed-output',(Get-ManifestOutputPath -ManifestPath $manifest -FileName 'two_prism_trial_materialization.json'))
   }
-  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)' @arguments|Out-Host
+  & $python -I -B -c 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)' @arguments|Out-Host
   if($LASTEXITCODE-ne0){throw "Run manifest verification failed: $manifest"}
   return $manifest
 }
@@ -208,7 +208,7 @@ function Assert-NativeStaticFieldBinding {
 import copy, hashlib, json, sys
 from pathlib import Path
 from msplatform.backends.comsol.static_field_binding import load_binding, _record, native_numerics_match, resolve_native_refine_numerics
-from msplatform.backends.comsol.candidate_authority import derive_candidate_authority
+from msplatform.results.mr_reference import derive_candidate_authority
 from msplatform.workflows.mr_design.fixed_grid_workpoint import _native_static_binding_problem
 def read(path):
     return json.loads(Path(path).read_text(encoding='utf-8-sig'))

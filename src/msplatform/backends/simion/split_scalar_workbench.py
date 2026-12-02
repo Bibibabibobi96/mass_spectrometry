@@ -207,7 +207,7 @@ def prepare_split_scalar_world(fields, *, scalar_field_basis, context, artifact_
     from msplatform.io.manifest_records import file_record
     from msplatform.io.file_identity import guarded_file_identity
     from msplatform.results.artifacts import OpenedArtifact, open_artifact
-    from . import native_completion
+    from msplatform.adapters.simion import native_completion
     from .native_plans import plan_split_scalar_world_build
     from msplatform.adapters.simion.resources import structural_seed_path
     if context is None or "simion" not in context.tools or not context.tools["simion"].is_file():

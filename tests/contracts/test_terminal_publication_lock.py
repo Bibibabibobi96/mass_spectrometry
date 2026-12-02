@@ -1,7 +1,7 @@
 """Terminal publication serializes journal replay and standard manifest writes."""
 
 import msplatform.execution.recorded_file_removal as _canonical_recorded_file_removal
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import json
 import shutil
@@ -39,7 +39,7 @@ class TerminalPublicationLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config, _, _ = self._fixture(root)
-            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config)]
+            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config)]
             for status in ("checkpoint", "checkpoint", "success"):
                 result = subprocess.run([*command, "--status", status], cwd=repo, capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -58,7 +58,7 @@ class TerminalPublicationLockTests(unittest.TestCase):
             lock.write_bytes(b"\0")
             payload = root / "result.txt"
             payload.write_text("result", encoding="utf-8")
-            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config),
+            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config),
                        "--status", "success", "--output", str(lock), "--output", str(payload)]
             result = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -70,7 +70,7 @@ class TerminalPublicationLockTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config, _, _ = self._fixture(root)
-            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config)]
+            command = [sys.executable, "-c", "from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)", "--run-config", str(config)]
             self.assertEqual(subprocess.run([*command, "--status", "superseded"], cwd=repo, capture_output=True, timeout=30).returncode, 0)
             before = (root / "run_manifest.json").read_bytes()
             self.assertNotEqual(subprocess.run([*command, "--status", "success"], cwd=repo, capture_output=True, timeout=30).returncode, 0)

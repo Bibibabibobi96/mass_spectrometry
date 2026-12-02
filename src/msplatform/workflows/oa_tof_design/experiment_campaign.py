@@ -11,7 +11,7 @@ import shutil
 import sys
 from importlib.resources import files
 
-from msplatform.backends.simion.native_completion import retention_api
+from msplatform.adapters.simion.native_completion import retention_api
 from msplatform.execution.manifest_publication import publish_run_manifest
 from datetime import datetime, timezone
 from pathlib import Path

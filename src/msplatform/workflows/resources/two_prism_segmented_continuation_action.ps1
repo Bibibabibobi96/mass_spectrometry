@@ -126,7 +126,7 @@ try {
   $failureStage = 'verify_parent_coverage'
   $verifyLog = Join-Path $logDir 'coverage_manifest_verification.log'
   Invoke-ProjectPython -Arguments @(
-    '-c', 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', $coverageManifest,
+    '-c', 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', $coverageManifest,
     '--require-status', 'success', '--require-project', $projectId
   ) -LogPath $verifyLog
   $coverageRun = Get-Content -LiteralPath $coverageManifest -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable

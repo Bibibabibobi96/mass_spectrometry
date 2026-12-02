@@ -1,6 +1,6 @@
 """Real lease CRUD on two roots; metadata only, no solver or payload scan."""
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 import json
 from pathlib import Path
 import shutil

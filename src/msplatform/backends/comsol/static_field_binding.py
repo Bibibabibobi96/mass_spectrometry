@@ -12,7 +12,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import verify_record, sealed_manifest_record, present_sealed_manifest_record
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
 from msplatform.adapters.simion.resources import native_resource_path as simion_native_resource_path
 
@@ -47,32 +47,11 @@ def _read(path: Path) -> dict[str, Any]:
 
 def _sealed_record(manifest_path: Path, path: Path) -> dict[str, Any]:
     """Read a unique successful seal; this alone does not authorize asset use."""
-    indexes = _record_indexes.get()
-    key = manifest_path.resolve()
-    index = indexes.get(key) if indexes is not None else None
-    if index is None:
-        manifest = _read(manifest_path)
-        if manifest.get("status") != "success":
-            raise ValueError("static field asset manifest must be successful")
-        index = {}
-        for record in [*manifest["outputs"], *manifest.get("inputs", {}).values()]:
-            if isinstance(record, dict):
-                index.setdefault(Path(record.get("path", "")).resolve(), []).append(record)
-        if indexes is not None:
-            indexes[key] = index
-    resolved_path = path.resolve()
-    matches = index.get(resolved_path, [])
-    identities = {(r["bytes"], r.get("sha256")) for r in matches}
-    if not matches or len(identities) != 1:
-        raise ValueError(f"static asset lacks a unique sealed record: {path}")
-    record = matches[0]
-    return copy.deepcopy(record)
+    return sealed_manifest_record(manifest_path, path, indexes=_record_indexes.get())
 
 
 def _record(manifest_path: Path, path: Path) -> dict[str, Any]:
-    record = _sealed_record(manifest_path, path)
-    if not path.is_file() or path.stat().st_size != int(record["bytes"]):
-        raise ValueError(f"static asset is missing or changed size: {path}")
+    record = present_sealed_manifest_record(manifest_path, path, indexes=_record_indexes.get())
     projections = _operator_projections.get()
     if (projections is not None and str(manifest_path.resolve()) in projections
             and path.suffix.lower() in {".json", ".gem", ".lua", ".log", ".txt"}):
@@ -1328,7 +1307,7 @@ def scalar_binding_problem(binding: Mapping[str, Any], materialization: Mapping[
                             binding_path: str, source_diagnostic: dict[str, Any] | None = None) -> dict[str, Any]:
     """The existing resolved-binding family projection, shared by response validation."""
     from msplatform.components.multi_reflection_tof.operating_authority import load_object as _load_object
-    from .candidate_authority import named_record as _named_record
+    from msplatform.components.multi_reflection_tof.candidate_contract import named_record as _named_record
     from msplatform.components.multi_reflection_tof.candidate_voltage import PS_GROUPS
     from msplatform.adapters.comsol.corridor_field import compile_request
     manifest = Path(binding["export_manifest"])
@@ -1944,7 +1923,7 @@ def validate_response_candidate(binding: dict[str, Any], request: dict[str, Any]
     Reuses sealed records; geometry is compared as parsed content, not JSON formatting.
     No PA payload is scanned or hashed. Raises ValueError for an incompatible basis.
     """
-    from .candidate_authority import derive_candidate_authority
+    from msplatform.results.mr_reference import derive_candidate_authority
 
     source_path = request["source_binding_path"]
     source = load_binding(Path(source_path), _allow_responses=False)

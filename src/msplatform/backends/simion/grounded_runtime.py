@@ -100,7 +100,7 @@ def prepare_grounded_runtime_fields(fields, *, context, artifact_store=None):
     """Publish new zero-ground carriers under the existing managed owner."""
     from contextlib import nullcontext
     from msplatform.execution.owner import current_managed_native_store, standalone_native_store
-    from . import native_completion
+    from msplatform.adapters.simion import native_completion
     if context is None or 'simion' not in context.tools or not context.tools['simion'].is_file():
         raise ValueError('analytic ground requires an explicit SIMION executable')
     stage, policy = read_stage_policy(context, 'prepare_grounded_runtime_fields', required_roles=('solver_native_binary',))

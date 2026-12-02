@@ -192,7 +192,7 @@ if($failed){exit 7}
     def _seal_run(self, run: Path, mode: str, outputs: list[Path], *,
                   inputs: dict[str, str] | None = None, parameters: dict | None = None,
                   status: str = "success") -> Path:
-        from msplatform.backends.simion.native_completion import retention_api
+        from msplatform.adapters.simion.native_completion import retention_api
         from msplatform.execution.manifest_publication import publish_run_manifest
         run.mkdir(parents=True, exist_ok=True)
         config = dict(schema_version=2, run_id=run.name, project="multi_reflection_tof", mode=mode,

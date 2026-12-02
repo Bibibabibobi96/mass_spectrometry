@@ -439,7 +439,7 @@ def load_fixture(path, **kwargs):
 def derive_fixture(request, source):
     return compile_fixture(request)['candidate_authority'], {}
 with patch('msplatform.backends.comsol.static_field_binding.load_binding',load_fixture), \
-     patch('msplatform.backends.comsol.candidate_authority.derive_candidate_authority',derive_fixture):
+     patch('msplatform.results.mr_reference.derive_candidate_authority',derive_fixture):
     sys.argv = ['authority',request_json]
     exec(code)
 """, encoding="utf-8")

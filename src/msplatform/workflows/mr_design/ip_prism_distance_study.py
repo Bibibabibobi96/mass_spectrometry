@@ -5,7 +5,7 @@ mathematical comparisons never launch a solver; replay assembly never flies.
 """
 from __future__ import annotations
 
-from msplatform.backends.simion.native_completion import retention_api as _manifest_retention_api
+from msplatform.adapters.simion.native_completion import retention_api as _manifest_retention_api
 
 import argparse
 import csv

@@ -28,7 +28,7 @@ OPERATION_ID = "native_functional"
 
 
 def _completion_policy():
-    from msplatform.backends.simion import native_completion
+    from msplatform.adapters.simion import native_completion
     return native_completion
 
 

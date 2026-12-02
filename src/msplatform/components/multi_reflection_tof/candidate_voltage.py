@@ -32,3 +32,37 @@ def candidate_authority(
         for electrode in ids:
             result["analyzer_electrode_voltages_v"][electrode - 1] = value
     return result
+
+
+def candidate_from_mirror_reference(
+    source_authority: dict[str, Any], candidate: dict[str, float], *,
+    trajectory: dict[str, Any], contract: dict[str, Any],
+    reference_authority: dict[str, Any], mirror_summary: dict[str, Any],
+    dual_summary: dict[str, Any], reference_trial: dict[str, Any], variation: dict[str, Any],
+) -> dict[str, Any]:
+    """Derive absolute physical voltages from admitted reference documents.
+
+    This calculation consumes values only; evidence paths and seal admission
+    belong to the result reader. Repeated candidates never accumulate mirrors.
+    """
+    from .operating_authority import apply_terminal_mirror_variation, fixed_mirror_stripe_source_state
+
+    _, _, energy, base_mirror, _ = fixed_mirror_stripe_source_state(
+        reference_authority, mirror_summary, dual_summary, contract,
+    )
+    scale = float(contract["simion"]["nonaccelerator_scale"])
+    if not math.isfinite(scale) or scale <= 0 or scale != float(trajectory["simion"]["nonaccelerator_scale"]):
+        raise ValueError("mirror reference and active voltage scales differ or are invalid")
+    if reference_trial["selected_axial_energy_per_charge_v"] != energy or any(
+        not math.isclose(float(a), float(b), rel_tol=0, abs_tol=1e-9)
+        for a, b in zip(
+            source_authority["analyzer_electrode_voltages_v"][:10],
+            reference_trial["analyzer_electrode_voltages_v"][:10], strict=True,
+        )
+    ):
+        raise ValueError("source MPH mirror voltages differ from the reference actual authority")
+    mirror_target, _ = apply_terminal_mirror_variation(
+        variation=variation, base_voltages=base_mirror, contract=contract, axial_energy_v=energy,
+    )
+    return candidate_authority(source_authority, candidate,
+                               mirror_voltages_v=[v * scale for v in mirror_target])

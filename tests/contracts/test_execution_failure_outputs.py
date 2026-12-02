@@ -63,7 +63,7 @@ class FailureOutputTests(unittest.TestCase):
         from contextlib import ExitStack
         import sys
         from unittest.mock import patch
-        from msplatform.backends.simion import native_completion
+        from msplatform.adapters.simion import native_completion
         from msplatform.execution.context import ExecutionContext
         from msplatform.execution.native_artifact_controls import protect_native_controls
         from msplatform.execution.resources import resource_path

@@ -11,9 +11,9 @@ from unittest import mock
 
 from msplatform.execution import artifact_retention as execution_artifact_retention
 
-from msplatform.backends.simion.native_completion import apply_retention
+from msplatform.adapters.simion.native_completion import apply_retention
 from msplatform.execution.retention import classify_file
-from msplatform.backends.simion.native_completion import load_failed_recovery_exemptions
+from msplatform.adapters.simion.native_completion import load_failed_recovery_exemptions
 from msplatform.execution.artifact_retention import load_policy
 from msplatform.execution.retention import validate_retained_files
 from msplatform.execution.artifact_retention import validate_retention
@@ -283,13 +283,13 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.assertEqual(classify_file(trace), "dense_trajectory")
         writer = subprocess.run(
             [
-                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
+                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
                 "--status", "failed", "--output", str(summary),
             ], cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
         self.assertEqual(writer.returncode, 0, writer.stderr)
         verifier = subprocess.run(
-            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json"),
+            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json"),
              "--require-status", "failed"],
             cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
@@ -357,12 +357,12 @@ class ArtifactRetentionTests(unittest.TestCase):
                 stdout.write_text("status,Fly completed. 1 splats\n", encoding="utf-8")
                 entry = ["-c", (
                     "from msplatform.execution.artifact_retention import main; "
-                    "from msplatform.backends.simion import native_completion; "
+                    "from msplatform.adapters.simion import native_completion; "
                     "from msplatform.execution.retention import classify_file; "
                     "main(classifier=classify_file, completion_api=lambda: native_completion)"
                 ) if module else (
                     "import msplatform.execution.artifact_retention as engine; "
-                    "from msplatform.backends.simion import native_completion; "
+                    "from msplatform.adapters.simion import native_completion; "
                     "from msplatform.execution.retention import classify_file; "
                     "engine.main(classifier=classify_file, completion_api=lambda: native_completion)"
                 )]
@@ -388,7 +388,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         from tests.contracts.test_support.source_copy import copy_scientific_core
         snapshot = copy.parents[1]
         copy_scientific_core(REPO_ROOT, snapshot)
-        (snapshot / "src/msplatform/backends/simion/native_completion.py").unlink()
+        (snapshot / "src/msplatform/adapters/simion/native_completion.py").unlink()
         payload = self.run / "field.pa0"
         payload.write_bytes(b"original field")
         environment = dict(os.environ, PYTHONNOUSERSITE="1")
@@ -398,7 +398,7 @@ class ArtifactRetentionTests(unittest.TestCase):
              "import sys; from pathlib import Path; root=Path(sys.argv[1]); "
              "sys.path[:0]=[str(root/'src')]; sys.argv=['retention',*sys.argv[2:]]; "
              "from msplatform.execution.artifact_retention import main; "
-             "from msplatform.backends.simion import native_completion; "
+             "from msplatform.adapters.simion import native_completion; "
              "from msplatform.execution.retention import classify_file; "
              "main(classifier=classify_file,completion_api=lambda:native_completion)", str(snapshot), "apply",
              "--run-config", str(self.config), "--failed-run"],
@@ -420,7 +420,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         apply_retention(self.config, preserve_paths=[trace])
         writer = subprocess.run(
             [
-                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
+                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
                 "--status", "success",
             ], cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
@@ -444,13 +444,13 @@ class ArtifactRetentionTests(unittest.TestCase):
             "retained_completed_simion_batch_log_for_recovery",
         )
         writer = subprocess.run(
-            [sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
+            [sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
              "--status", "failed", "--output", str(summary)],
             cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
         self.assertEqual(writer.returncode, 0, writer.stderr)
         verifier = subprocess.run(
-            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json"),
+            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json"),
              "--require-status", "failed"],
             cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
@@ -470,7 +470,7 @@ class ArtifactRetentionTests(unittest.TestCase):
             stream.write(b"x")
         writer = subprocess.run(
             [
-                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
+                sys.executable, "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', "--run-config", str(self.config),
                 "--status", "failed",
             ], cwd=REPO_ROOT, text=True, capture_output=True, check=False, timeout=30,
         )
@@ -551,7 +551,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         result = subprocess.run(
             [
                 sys.executable,
-                "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',
+                "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)',
                 "--run-config",
                 str(self.config),
                 "--status",
@@ -571,7 +571,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         self.assertEqual(manifest["artifact_retention"]["class"], "compact")
         self.assertEqual(manifest["outputs"][0]["retention_role"], "required_evidence")
         verification = subprocess.run(
-            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json")],
+            [sys.executable, "-c", 'from msplatform.execution.manifest_verification import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)', str(self.run / "run_manifest.json")],
             cwd=REPO_ROOT,
             text=True,
             capture_output=True,
@@ -586,7 +586,7 @@ class ArtifactRetentionTests(unittest.TestCase):
         result = subprocess.run(
             [
                 sys.executable,
-                "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.backends.simion.native_completion import retention_api; main(retention_api=retention_api)',
+                "-c", 'from msplatform.execution.manifest_publication import main; from msplatform.adapters.simion.native_completion import retention_api; main(retention_api=retention_api)',
                 "--run-config",
                 str(self.config),
                 "--status",
