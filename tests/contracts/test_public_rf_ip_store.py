@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from msplatform.recipes import load_recipe
 from msplatform.io.manifest_records import file_record
-from msplatform.workflows.native_tracing import run_loaded_recipe
+from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
 from tests.contracts.test_support.rf_ip_native_recipe import write_rf_ip_recipe_fixture
 
 
@@ -134,7 +134,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
             with patch('msplatform.backends.simion.tracing_execution.windows_binary_version',return_value='inert'), \
                     patch('msplatform.execution.run_session.run_observed_process',side_effect=observed), \
                     patch('msplatform.execution.run_session.run_observed_process_group',side_effect=inert_group):
-                result=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                result=run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 from msplatform.storage import ArtifactStore
                 from msplatform.workflows.native_tracing import preflight_native
                 store=ArtifactStore(root/'store');field_id=result['provenance']['stages']['field']['asset_id']
@@ -151,17 +151,17 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 forged=copy.deepcopy(selected_recipe);forged['field_source']['reference']['snapshot']['sha256']='0'*64
                 with self.assertRaises(ValueError):preflight_native(forged,context=context,artifact_store=store)
                 before_reference=len(calls)
-                selected_run=run_loaded_recipe(load_recipe(external),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                selected_run=run_native_trace(NativeTraceRequest.from_author(load_recipe(external)),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 self.assertEqual(selected_run['run_state']['execution_status'],'succeeded')
                 self.assertFalse(any('refine_rf_field_family.lua' in ' '.join(call) or 'build_frontend_geometry.lua' in ' '.join(call)
                                      for call in calls[before_reference:]))
                 first_count=len(calls)
-                repeated=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
+                repeated=run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2)
                 self.assertEqual(len(calls),first_count)
                 prior_manifests=set(root.rglob('run_manifest.json'))
                 fail_unit[0]=True
                 with self.assertRaises(Exception) as failure:
-                    run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
+                    run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
                                       tracing_execution={'unit_size':1,'dispatch_profiles':[]})
                 fail_unit[0]=False
                 new_manifests=set(root.rglob('run_manifest.json'))-prior_manifests
@@ -173,7 +173,7 @@ class PublicRfIpStoreTests(unittest.TestCase):
                 index=json.loads((failed[0].parent/'logs/tracing_units.json').read_text(encoding='utf-8-sig'))
                 self.assertEqual([row['complete'] for row in index['units']],[True,True,False])
                 before_recovery=len(calls)
-                partitioned=run_loaded_recipe(loaded,context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
+                partitioned=run_native_trace(NativeTraceRequest.from_author(loaded),context=context,artifact_root=root/'store',reserve_bytes=256*1024**2,
                     tracing_execution={'unit_size':1,'dispatch_profiles':[],
                                         'recovery_reference':file_record(failed[0],'required_evidence')})
                 self.assertEqual(sum(call==['inert_real_process_group'] for call in calls[before_recovery:]),1)

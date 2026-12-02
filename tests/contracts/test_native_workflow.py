@@ -254,7 +254,7 @@ class NativeWorkflowTests(unittest.TestCase):
                 return {"run_id": "inert_dispatch_test"}
 
             with patch.object(Path, "read_bytes", mutate_after_read), patch(
-                    "msplatform.workflows.native_tracing.run_loaded_recipe", side_effect=execute):
+                    "msplatform.workflows.native_tracing.run_native_trace", side_effect=execute):
                 self.assertEqual(run_recipe(author, artifact_root=root / "store")["run_id"], "inert_dispatch_test")
             self.assertEqual(reads, [old])
             self.assertNotEqual(load_recipe(author).source_bytes, old)

@@ -149,6 +149,10 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                 "msplatform.execution.native_artifact_controls.reconcile_native_receipt"}:
             return None
         allowed = DOMAIN_IMPORTS.get(source_domain, set())
+        if source_module == "msplatform.compute.api" and target in {
+                "msplatform.workflows.native_tracing", "msplatform.workflows.native_tracing.NativeTraceRequest",
+                "msplatform.workflows.native_tracing.run_native_trace"}:
+            return None
         if source_module == SOLIDWORKS_VIEWER_WORKER and target in {
                 "msplatform.execution.recorded_file_removal",
                 "msplatform.execution.recorded_file_removal.write_json_atomic"}:

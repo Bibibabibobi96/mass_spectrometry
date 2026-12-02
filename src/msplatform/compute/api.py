@@ -10,13 +10,14 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.workflows.native_tracing import NativeTraceRequest
     from .oa_acceptance import TransportAcceptanceRequest
     from .oa_design import OaDesignProduct, OaDesignRequest
     from .oa_simion_inputs import SimionInputsRequest
 
 
 def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldRequest
-                       | TransportAcceptanceRequest | SimionInputsRequest,
+                       | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -26,6 +27,9 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     from .oa_simion_inputs import SimionInputsRequest, prepare_simion_inputs
     if isinstance(request, SimionInputsRequest):
         return prepare_simion_inputs(request, **execution_options)
+    from msplatform.workflows.native_tracing import NativeTraceRequest, run_native_trace
+    if isinstance(request, NativeTraceRequest):
+        return run_native_trace(request, **execution_options)
     if execution_options:
         raise TypeError("independent OA calculations take no execution options")
     from .oa_design import OaDesignRequest, compile_oa_design

@@ -8,10 +8,11 @@ from __future__ import annotations
 import base64
 import copy
 from contextlib import ExitStack
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, Mapping
 
 from msplatform import assembly, components
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
@@ -659,15 +660,51 @@ def _native_reference(store, stack, key, produce, *, kind, raw_root, claims, cal
                       "producer_owner": _native_owner_evidence(store, artifact)}
 
 
-def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
+@dataclass(frozen=True, init=False)
+class NativeTraceRequest:
+    """Frozen current native inputs and resource closure, independent of author files.
+
+    The resolved schema2 contract retains its existing scientific identities.
+    Construction validates all captured snapshots without resolving source paths.
+    """
+    _document: dict
+    source_bytes: bytes | None
+
+    def __init__(self, resolved: Mapping):
+        document = validate_recipe(resolved)
+        if document['schema_version'] != 2:
+            raise ValueError('native tracing requires the current schema2 resolved native inputs')
+        object.__setattr__(self, '_document', copy.deepcopy(document))
+        object.__setattr__(self, 'source_bytes', None)
+
+    @classmethod
+    def from_author(cls, author: SimulationRecipe) -> NativeTraceRequest:
+        """Preserve the adapter's actual one-read author bytes without rereading."""
+        request = cls(author.to_dict())
+        object.__setattr__(request, 'source_bytes', author.source_bytes)
+        return request
+
+    def to_dict(self) -> dict:
+        """Return an independent copy of the complete frozen native inputs."""
+        return copy.deepcopy(self._document)
+
+
+def _author_sha256(work):
+    path = work / 'author.toml'
+    return file_sha256(path) if path.is_file() else None
+
+
+def run_native_trace(request: NativeTraceRequest, *, context, artifact_root,
                       high_water_bytes=None, low_water_bytes=None, safety_bytes=0,
                       reserve_bytes=0, source_revision=None, cancelled=None, tracing_execution=None) -> dict:
-    """Run one already-read author input through native owners without rereading it."""
+    """Execute frozen native inputs through their existing owners and Store."""
+    if not isinstance(request, NativeTraceRequest):
+        raise TypeError('native execution requires a NativeTraceRequest')
     if context is None:
         raise ValueError("native execution requires an explicit ExecutionContext")
     if cancelled is not None:
         raise ValueError("native callback cancellation is not implemented; managed owner cancellation applies")
-    recipe = loaded.to_dict()
+    recipe = request.to_dict()
     if tracing_execution is not None:
         if (not isinstance(tracing_execution, dict)
                 or set(tracing_execution) - {"unit_size", "recovery_reference", "dispatch_profiles"}):
@@ -710,7 +747,8 @@ def run_loaded_recipe(loaded: SimulationRecipe, *, context, artifact_root,
     if not report["host_available"]:
         raise ValueError("selected native execution tools are unavailable")
     run_id, work = store.begin_run()
-    (work / "author.toml").write_bytes(loaded.source_bytes)
+    if request.source_bytes is not None:
+        (work / "author.toml").write_bytes(request.source_bytes)
     if tracing_execution is not None:
         _write(work / "tracing_execution.json", tracing_execution)
     _write(work / "resolved.json", recipe)
@@ -800,7 +838,7 @@ def _execute_sds(store, recipe, context, run_id, work, reservation, source_revis
                 record["path"] = Path(record["path"]).relative_to(work).as_posix()
         _write(work / "native_worker_evidence.json", evidence)
         _write(work / "provenance.json", {"schema_version": 1, "execution_owner": "native_tracing",
-            "author_sha256": file_sha256(work / "author.toml"), "recipe_id": recipe["recipe_id"],
+            "author_sha256": _author_sha256(work), "recipe_id": recipe["recipe_id"],
             "repository_source": {"sha": source_revision, "status": "declared" if source_revision else "unavailable"},
             "stages": receipts, "stage_productions": calls, "raw_asset_owner": "see_stage_producer_owner",
             "gas_source": _native_owner_evidence(store, gas), "implementation": implementation})
@@ -1160,7 +1198,7 @@ def _execute(store, recipe, context, run_id, work, reservation, source_revision,
                 record["path"] = Path(record["path"]).relative_to(work).as_posix()
         _write(work / "native_worker_evidence.json", worker_evidence)
         _write(work / "provenance.json", {"schema_version": 1, "execution_owner": "native_tracing",
-            "author_sha256": file_sha256(work / "author.toml"), "recipe_id": recipe["recipe_id"],
+            "author_sha256": _author_sha256(work), "recipe_id": recipe["recipe_id"],
             "repository_source": {"sha": source_revision, "status": "declared" if source_revision else "unavailable"},
             "stages": receipts, "stage_productions": calls,
             "raw_asset_owner": "see_stage_producer_owner", "implementation": implementation,

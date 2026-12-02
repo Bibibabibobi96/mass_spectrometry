@@ -59,6 +59,8 @@ Agent 3 的最终合并回归 85/85 PASS（219.411 s），另有 tracing 19/19�
 
 原显式 Changed JSON 在 `C:/c/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202/changed-d904-to-9a61e17df.json`，4406.356077 s，8 outer workers／16 logical CPUs，Python 3.11.0，PowerShell 7.6.10。原两独立阶段各重复了合同分片中的 5+8 个方法，原两阶段合计 wall 60.881111 s。删除 13 次重复方法与两个阶段调度；关键路径节省尚未同口径实测。交接目录另一个 14.440198 s 的空 diff 结果不计入验收。
 
+CA01 原件已独立重读。交叉验证冻结点 SHA 与两件结果相同，五点×OFF/ON 共十行及十个有效支持记录。逐分量重新计算 SIMION−COMSOL，OFF 全零，最大绝对残差依次为 `0.16526093241736817 V`、`5.701606175017332`、`33.001305745218815`、`55.00354663125472 V/m`。两原 run manifest 可读，SHA 与记录吻合，COMSOL owner 保持 failed，SIMION owner 保持 success。按用户决定仅报告残差，无阈值及仪器精度资格。未重跑求解器。
+
 DA14 确认现有 Store 准入正确。高低水位仅触发回收，提交前按物理可用容量与未写预算重新核算。原保护测试 8 项（2.155 s）通过；临时目录额外 3 个用例（0.499 s）验证无可回收缓存/GC 锁竞争仍可准入，并用控制的磁盘读数验证真实缺容量拒绝，保全 active writer、claim、pin、必要引用和历史数据。
 
 ### D2 分体 STEP 准入与冷读（C-F07）
@@ -102,6 +104,8 @@ OA 静态 SIMION 输入使用 `SimionInputsRequest` 的显式 resolved design、
 独立场请求与追踪内部生成共用场实现和资产 key。若追踪显式引用已有场，当前验证资产 ID、内容、frame 与实现，持 claim 全程；不存在或不兼容则在 begin_run 前拒绝。上游独立发布可跨 B 失败、重试及合格缓存回收保留。测试覆盖两条来源同身份/复用、错误引用防回退、失败保护。参考项目与 OA 解析场既有回归 11 PASS（1.668 s）。代码抽取改变实现源码 SHA，旧版本计算缓存会按原身份机制重建；物理输入无变化。
 
 研究展开、独立场/下游、参考完整发布与实际选测在同一次定向复验中 16 PASS（13.439 s）。
+
+原生 schema2 现可冻结为 `NativeTraceRequest` 直接经 `calculate` 进入同一 native 执行 owner。外部 TOML 适配仍只读取一次并保留原始 bytes。直接输入没有 author 文件，SHA 为 null；完整资源快照、来源校验和原失败发布保持。定向 4 项通过（3.044 s），覆盖删除外部作者/JSON后相同原生合同、惰性子步失败收尾和来源篡改；另验证 discovery/intervention/mass-scan 三项 planner（4.272 s）。正式 native 待验，`workflows/native_tracing.py` 中现有总编排与内层 schema2 字段仍待继续拆。
 
 ### D4 历史谱重分析的当前产品
 
