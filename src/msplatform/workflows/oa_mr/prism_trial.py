@@ -2280,7 +2280,7 @@ def analyze_trial(*, log_path: Path, trial_receipt_path: Path, output_path: Path
         raise CandidateContractError(
             "active MR-TOF Candidate observation forbids all P1/P2 voltage switching"
         )
-    from msplatform.backends.simion.mr_observations import read_scientific_events
+    from msplatform.adapters.simion.mr_observations import read_scientific_events
     science = _load(scientific_event_receipt)["scientific_event_output"] if scientific_event_receipt is not None else trial.get("scientific_event_output")
     events, native_completions, _log_identity = read_scientific_events(log_path, scientific_event_output=science)
     if any(event["kind"] == "prism_voltage_switch" for event in events):

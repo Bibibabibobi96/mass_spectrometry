@@ -1,7 +1,7 @@
 """Structured scientific output and explicit legacy adapters; no solver required."""
 from msplatform.analysis import mr_observations as _mrtof_observations
-from msplatform.backends.simion import mr_observations as _native_observations
-from msplatform.backends.simion.mr_observations import read_scientific_events
+from msplatform.adapters.simion import mr_observations as _native_observations
+from msplatform.adapters.simion.mr_observations import read_scientific_events
 import csv
 import hashlib
 import json
@@ -396,6 +396,9 @@ assert(#events==2 and events[2].kind=='terminal' and events[2].t_us==0.018 and e
                 _native_observations.read_scientific_events(log)
 
     def test_mr_declared_csv_preserves_legacy_types_and_refuses_bad_data(self):
+        from importlib.util import find_spec
+
+        self.assertIsNone(find_spec("msplatform.backends.simion.mr_observations"))
         text = 'MRTOF_EVENT terminal ion=11 splat=0 instance=1 volts=0 t_us=7 x_mm=0 y_mm=0 z_mm=0 vx_mm_us=0 vy_mm_us=0 vz_mm_us=1 turns=0 central_crossings=0\nstatus,Fly completed. 1 splats\n'
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'native.log'

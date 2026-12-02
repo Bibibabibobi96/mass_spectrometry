@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 
 from msplatform.analysis.mr_event_analysis import SOURCE_COUNT_KEYS, analyze_log
-from msplatform.backends.simion.mr_observations import read_scientific_events
+from msplatform.adapters.simion.mr_observations import read_scientific_events
 
 
 def main() -> int:

@@ -11,7 +11,7 @@ from msplatform.analysis.mr_population import close_event_rows, time_statistics,
 from msplatform.results.historical_joint_source import read_measured_source
 from msplatform.results.mr_peak_output import write_detector_peak
 from msplatform.io.file_identity import file_sha256
-from msplatform.backends.simion.mr_observations import read_scientific_events
+from msplatform.adapters.simion.mr_observations import read_scientific_events
 from msplatform.workflows.mr_design.execution_contract import validate_posthoc_analysis_contract
 
 

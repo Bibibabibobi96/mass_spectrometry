@@ -17,7 +17,7 @@ from unittest.mock import patch
 from msplatform.backends.simion.prototype_materialization import _particle_source_record
 from msplatform.analysis.peak_metrics import histogram_half_height_bin_span, peak_time_metrics
 from msplatform.analysis.mr_event_analysis import SOURCE_COUNT_KEYS, _mirrored_branch_turn_diagnostics, analyze_log, load_particle_source, summarize_events
-from msplatform.backends.simion.mr_observations import read_scientific_events
+from msplatform.adapters.simion.mr_observations import read_scientific_events
 from msplatform.analysis.mr_observations import collision_diagnostics, parse_events
 from msplatform.adapters.simion.resources import native_resource_path
 
