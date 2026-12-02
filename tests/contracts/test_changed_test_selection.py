@@ -2488,6 +2488,22 @@ $reports|ConvertTo-Json -Depth 100|Set-Content -LiteralPath (Join-Path $Root 'pl
         with tempfile.TemporaryDirectory(prefix="campaign_leaf_dispatch_") as directory:
             root = Path(directory)
             leaf, modules, _ = self.campaign_leaf_fixture(root)
+            for relative in (
+                "src/msplatform/contracts/particle_physics.py",
+                "src/msplatform/contracts/expected_values.py",
+                "src/msplatform/physics/data/reference.json",
+                "src/msplatform/physics/data/electron.json",
+                "src/msplatform/components/orthogonal_accelerator/accelerator_time_focus.py",
+                "src/msplatform/components/orthogonal_accelerator/two_zone_geometry.py",
+                "src/msplatform/components/single_reflection_tof/reflectron_theory.py",
+                "src/msplatform/assembly/models/oa_tof/accelerator_reflectron.py",
+                "src/msplatform/components/single_reflection_oa_tof/config/candidates/accelerator_grid_aligned_strict_focus.json",
+                "src/msplatform/components/single_reflection_oa_tof/config/candidates/oatof_longitudinal_coupled_reference.json",
+                "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oatof_longitudinal_theory.py",
+            ):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO_ROOT / relative, target)
             for failed in (False, True):
                 environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", LEAF_EVENTS=str(root / (str(failed)+".events")))
                 environment.pop("MASS_SPECTROMETRY_HOST_RESOURCE_TOKEN", None)

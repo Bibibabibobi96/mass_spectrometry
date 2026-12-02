@@ -301,6 +301,8 @@ README 连接当前分体 TOF、两项普通参考研究及公共 tracing。开�
 
 已实际启动 `pwsh -NoLogo -NoProfile -File tools/repository/verify.ps1 -Scope Repository -PythonExe <锁定 Python 3.11.0> -SummaryPath <D 证据目录>/af31311cc-repository.json -MaxConcurrency 4`。进入 `FULL_SCOPE`，16 个逻辑 CPU、PowerShell 7.6.10、独立 host SQLite 与本机 SIMION Lua。在启动时约 17.5 GiB RAM 可用，选择 4 个 outer workers。普通 wheel 与 sdist 重建 wheel 证据目标是外部 `af31311cc-repository-distributions`。实际门禁由 `af31311cc-repository.log` 记录，当前运行中。D0 原 8 workers Changed 失败记录和本次不同范围、并发的 wall 分开。
 
+该固定候选运行中发现两处已移动 HS1 模块的 Markdown 链接，以及 OA 选测夹具缺少真实预检新增的 longitudinal 测试和源码。链接改至当前适配器后 StructureOnly 通过（323 个当前文件、0 错误）。预检夹具补上原理论、物性、实际作者配置与断言，保持原 `oatof_verify.ps1` 的真调用。第一次修复定向已执行 3 个原理论方法，随后暴露夹具缺 `expected_values` 导入。补齐后原方法 1 项通过（20.750 s），包含接受和故意失败的真实路由。原固定候选的失败日志仍保持，未用复验改写。SolidWorks 2022 实际部署解析找到 `D:/SW2022/SOLIDWORKS Corp2022/SOLIDWORKS/SLDWORKS.exe`，仅校验可执行文件，原生 COM 或许可证尚未启动验证。
+
 同候选 CLOC 2.10 已通过。命令为 `tools/repository/report_cloc_delta.ps1 -Base d904f3a56fcc0191838a639eab54d9f9cfc80026 -Current af31311cc2ea7d46d1d6658e0dd5565602e5334a`，`LC_ALL=C`、`LANG=C`。完整逐语言 files、blank、comment、code、函数分类及过滤清单见 `cloc-af31311cc.log`。
 
 | CLOC 口径 | Files | Blank | Comment | Code |

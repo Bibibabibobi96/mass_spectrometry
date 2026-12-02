@@ -384,7 +384,7 @@ no fake release is needed to obtain a GEM.
 `materialize_inputs` additionally requires explicit research-authority paths and an explicit
 official HS1 source path. Raw authority values must match the supplied request before any output writes. It preflights selected resources, authority identity and the
 unchanged HS1 adapter before writes. The adapter's sole source is now
-[`collision_hs1.py`](../../../../../src/msplatform/backends/simion/collision_hs1.py). Current IP Lua
+[`collision_hs1.py`](../../../../../src/msplatform/adapters/simion/collision_hs1.py). Current IP Lua
 sources are installed [`ip_runtime.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_runtime.lua),
 [`ip_build_workbench.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_build_workbench.lua),
 [`ip_probe_native_field.lua`](../../../../../src/msplatform/adapters/simion/resources/ip_probe_native_field.lua)
