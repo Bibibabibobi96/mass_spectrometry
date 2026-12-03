@@ -534,6 +534,20 @@ def _add_rf_analysis_parsers(commands):
     integration.set_defaults(handler=_run_rf_interface_assessment)
 
 
+def _run_oa_longitudinal_closure(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    from msplatform.storage import ArtifactStore
+
+    request = OaLongitudinalClosureRequest(
+        comsol_axis=args.comsol_axis, simion_axis=args.simion_axis, comparison=args.comparison,
+    )
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
 def _run_oa_truncation(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.inputs.oa_truncation import OaTruncationRequest
@@ -765,6 +779,12 @@ def _build_parser() -> argparse.ArgumentParser:
     ideal_source.add_argument("--run-id", required=True)
     ideal_source.add_argument("--resume-from", type=Path)
     ideal_source.add_argument("--max-workers", type=int)
+
+    closure = commands.add_parser("oa-longitudinal-closure", help="compare recorded OA longitudinal field and arrival diagnostics")
+    for field in ("comsol-axis", "simion-axis", "comparison", "artifact-root"):
+        closure.add_argument("--" + field, type=Path, required=True)
+    closure.add_argument("--reserve-bytes", type=int, required=True)
+    closure.set_defaults(handler=_run_oa_longitudinal_closure)
 
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
     for field in ("left", "right", "settings", "artifact-root"):

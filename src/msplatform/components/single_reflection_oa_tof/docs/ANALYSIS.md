@@ -132,7 +132,7 @@ input bytes are unchanged; root workflow/controller closure remains separate P4 
 - `msplatform.analysis.vector_comparison`：同坐标三维场分量比较及静场样本校验。
   配对和记录诊断通过 `msplatform.compute.vector_field_samples` 发布单份带单位的比较 Parquet、指标和图。原生采样 CSV 按其来源证据保留。
 - `compare_particle_trajectories.py`：代表粒子轨迹和关键面到达时间。
-- `analyze_longitudinal_closure.py`：纵向场与逐粒子TOF差解释。
+- `msplatform oa-longitudinal-closure --comsol-axis <samples.csv> --simion-axis <samples.csv> --comparison <paired-report.json> --artifact-root <store> --reserve-bytes <bytes>` 发布纵向场与配对到达时间差的诊断。
 - `msplatform oa-transverse-field --input SAMPLES --baseline FILE --output-dir DIR` 可独立分析现有轴心与偏轴样本。需要从已发布两区保存模型获取样本时，用 `oa-sample-saved-transverse-field`，并在所选部署的阶段策略中配置 `sample_oa_transverse_field`；Store 持有当前模型及其原冻结合同。诊断曲线为 Parquet，可用 `results export-csv --kind oa-transverse-field-curve` 导出。
 - `msplatform oa-truncation --left <comsol.csv> --right <simion.csv> --settings <truncation_settings.json> --artifact-root <store> --reserve-bytes <bytes>` 比较能量窗、检测半径和源宽截断，并发布到 Store。
   指标由 `truncation_summary.json` 引用 `truncation_metrics.parquet`。用 `msplatform results export-csv --kind oa-truncation --reference <truncation_summary.json> --artifact-root <store> --output <table.csv>` 向 Store 外导出。

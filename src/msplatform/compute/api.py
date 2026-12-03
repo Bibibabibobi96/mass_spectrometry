@@ -11,6 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     from msplatform.inputs.ip_extraction_response import IonProcessorExtractionResponseRequest
     from msplatform.inputs.ip_prism_aperture import RecordedPrismApertureRequest
@@ -58,13 +59,17 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | IonProcessorExtractionResponseRequest
                        | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest
                        | OaSavedTransverseFieldRequest | IonProcessorRecordedAnalysisRequest | OaTruncationRequest
-                       | RFPhaseDiagnosticsRequest,
+                       | RFPhaseDiagnosticsRequest | OaLongitudinalClosureRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     from msplatform.inputs.rf_phase_diagnostics import RFPhaseDiagnosticsRequest
     if isinstance(request, RFPhaseDiagnosticsRequest):
         from msplatform.applications.rf_phase_diagnostics import diagnose_phase
         return diagnose_phase(request, **execution_options)
+    from msplatform.inputs.oa_longitudinal_closure import OaLongitudinalClosureRequest
+    if isinstance(request, OaLongitudinalClosureRequest):
+        from msplatform.applications.oa_longitudinal_closure import calculate_longitudinal_closure
+        return calculate_longitudinal_closure(request, **execution_options)
     from msplatform.inputs.oa_truncation import OaTruncationRequest
     if isinstance(request, OaTruncationRequest):
         from msplatform.applications.oa_truncation import calculate_truncation

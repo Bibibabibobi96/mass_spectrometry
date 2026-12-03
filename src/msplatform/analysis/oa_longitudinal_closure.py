@@ -1,10 +1,5 @@
-"""Close the oa-TOF longitudinal field/mapping diagnosis from saved data."""
-
+"""Numerical comparison of paired recorded axial fields and potential gradients."""
 from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -15,9 +10,8 @@ from msplatform.analysis.field_comparison import merge_complete_samples
 KEY_COLUMNS = ["region", "sample_index", "x_mm", "y_mm", "z_mm"]
 
 
-def analyze_axis_profiles(comsol_path: Path, simion_path: Path) -> dict[str, dict]:
-    comsol = pd.read_csv(comsol_path, float_precision="round_trip")
-    simion = pd.read_csv(simion_path, float_precision="round_trip")
+def analyze_longitudinal_axis_frames(comsol: pd.DataFrame, simion: pd.DataFrame) -> dict[str, dict]:
+    """Integrate the original complete sample pairs and compare potential gradients."""
     required_comsol = set(KEY_COLUMNS + ["potential_V", "Ez_V_per_m"])
     required_simion = set(KEY_COLUMNS + ["Ez_V_per_m"])
     if not required_comsol.issubset(comsol.columns):
@@ -79,43 +73,3 @@ def analyze_axis_profiles(comsol_path: Path, simion_path: Path) -> dict[str, dic
             ),
         }
     return result
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--comsol-axis", type=Path, required=True)
-    parser.add_argument("--simion-axis", type=Path, required=True)
-    parser.add_argument("--comparison", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-
-    comparison = json.loads(args.comparison.read_text(encoding="utf-8"))
-    mapping = comparison["comparison"]["paired_tof_difference"]["source_mapping"]
-    axis = analyze_axis_profiles(args.comsol_axis, args.simion_axis)
-    source = axis["accelerator_source"]
-    result = {
-        "schema_version": 1,
-        "status": "PASS",
-        "axis_profiles": axis,
-        "paired_tof_difference_source_mapping": mapping,
-        "closure": {
-            "source_comsol_gradient_rms_fraction_of_cross_solver_rms": source[
-                "comsol_gradient_rms_fraction_of_cross_solver_rms"
-            ],
-            "tof_delta_variance_explained_by_z_quadratic": mapping[
-                "z_quadratic_r_squared"
-            ],
-            "tof_delta_full_minus_z_quadratic_r_squared": (
-                mapping["z2_energy_xy_r_squared"] - mapping["z_quadratic_r_squared"]
-            ),
-        },
-    }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
-    print(f"LONGITUDINAL_CLOSURE=PASS OUTPUT={args.output}")
-
-
-if __name__ == "__main__":
-    main()

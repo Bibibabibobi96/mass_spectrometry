@@ -5728,6 +5728,10 @@
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$",
+          "reason": "oa_longitudinal_closure_source_changed"
+        },
+        {
           "regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$",
           "reason": "oa_ideal_acceptance_result_changed"
         },
@@ -5968,6 +5972,11 @@
         "scope": "tests/components/single_reflection_oa_tof_mass_analyzer/",
         "module_parameter": "SelectedTestModules",
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:analysis|applications|inputs)/oa_longitudinal_closure\\.py$", "reason": "oa_longitudinal_closure_source_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_oa_longitudinal_closure.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [{"regex": "^src/msplatform/(?:applications/oa_ideal_acceptance|results/oa_ideal_source)\\.py$", "reason": "oa_ideal_acceptance_result_changed"}],
             "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_ideal_acceptance_workflow.py"],
