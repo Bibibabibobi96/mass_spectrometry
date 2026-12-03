@@ -1,10 +1,13 @@
 """Run and publish one saved-field observation using the common Store owner."""
 
+from contextlib import contextmanager, ExitStack
 from datetime import datetime
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+from msplatform.execution.native_source_guard import guard_formal_v1
+from msplatform.execution.resources import resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy
@@ -14,6 +17,19 @@ from msplatform.results.oa_saved_axis_field import KIND, write_saved_axis_field
 
 
 PROJECT = 'single_reflection_oa_tof_mass_analyzer'
+
+
+@contextmanager
+def guard_saved_simion_fields(manifest_record):
+    """Keep the exact recorded PA family and current path helper through publication."""
+    from msplatform.adapters.simion.oa_axis_sampling import ROLES, GEOMETRY_ROLE
+    with guard_formal_v1(manifest_record, project_id=PROJECT,
+                         artifact_project_root=Path(manifest_record['path']).parent.parent,
+                         asset_roles=(*ROLES, GEOMETRY_ROLE)) as (manifest, sources):
+        native_path = file_record(resource_path('native_run_path.lua'), 'required_evidence')
+        with guarded_input_records((native_path,)):
+            yield dict(manifest_record=manifest_record, admitted_manifest=manifest,
+                       source_paths=sources, native_path_record=native_path)
 
 
 def sample_saved_axis_field(request, *, context, artifact_store):
@@ -35,28 +51,31 @@ def sample_saved_axis_field(request, *, context, artifact_store):
         simion = context.tools.get('simion')
         if simion is None or not simion.is_file():
             raise ValueError('saved OA axis sampling requires a configured SIMION executable')
-        sample = partial(execute_historical_axis_sampling, manifest_record=request.formal_manifest,
-                         artifact_project_root=Path(request.formal_manifest['path']).parent.parent,
-                         simion_executable=simion)
+        sample = partial(execute_historical_axis_sampling, simion_executable=simion)
         operation_ids, dependencies, software = OPERATIONS, DEPENDENCIES, ['SIMION']
 
     started = datetime.now().strftime('%Y%m%d_%H%M%S')
     run_id = f'{started}__analysis__{request.backend}__axis-{uuid4().hex[:12]}'
     budget = policy['limits']['transient_run_directory_bytes']
-    with guarded_input_records(manifests.values()), standalone_native_store(
-        artifact_store, task_key=f'{KIND}:{run_id}', budget=budget,
-    ) as scope:
-        result = run_managed_stage(
-            context, descriptor={'project': PROJECT, 'mode': KIND, 'software': software},
-            run_id=run_id, payload={'action': KIND, 'backend': request.backend, 'stage_policy': policy},
-            committed_new_bytes=budget, commitment_inputs=[authority], retention=policy['artifact_retention'],
-            source_references=[{'manifest_record': record} for record in manifests.values()],
-            expected_operation_ids=operation_ids, operation_dependencies=dependencies,
-            action=partial(_publish_observations, sample=sample, backend=request.backend, manifests=manifests,
-                           limits=policy['limits']), action_record=file_record(Path(__file__), 'required_evidence'),
-            use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
-        )
-        scope['reported_status'] = result['status']
+    with ExitStack() as source_guards:
+        source_guards.enter_context(guarded_input_records(manifests.values()))
+        if request.backend == 'simion':
+            binding = source_guards.enter_context(guard_saved_simion_fields(request.formal_manifest))
+            sample = partial(sample, **binding)
+        with standalone_native_store(
+            artifact_store, task_key=f'{KIND}:{run_id}', budget=budget,
+        ) as scope:
+            result = run_managed_stage(
+                context, descriptor={'project': PROJECT, 'mode': KIND, 'software': software},
+                run_id=run_id, payload={'action': KIND, 'backend': request.backend, 'stage_policy': policy},
+                committed_new_bytes=budget, commitment_inputs=[authority], retention=policy['artifact_retention'],
+                source_references=[{'manifest_record': record} for record in manifests.values()],
+                expected_operation_ids=operation_ids, operation_dependencies=dependencies,
+                action=partial(_publish_observations, sample=sample, backend=request.backend, manifests=manifests,
+                               limits=policy['limits']), action_record=file_record(Path(__file__), 'required_evidence'),
+                use_short_execution_path=True, completion_api=no_particle_batch_completion_api,
+            )
+            scope['reported_status'] = result['status']
     return {'manifest': result['manifest'], 'parent_run_id': scope['parent_run_id'], 'product_id': 'axis_field'}
 
 

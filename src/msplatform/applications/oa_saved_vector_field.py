@@ -9,6 +9,7 @@ from uuid import uuid4
 import pandas as pd
 
 from msplatform.adapters.comsol.oa_axis_sampling import VECTOR_OPERATION, execute_saved_vector_sampling, guard_saved_axis_sources
+from msplatform.applications.oa_saved_axis_field import guard_saved_simion_fields
 from msplatform.analysis.vector_comparison import compare_vector_field_samples
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
@@ -44,7 +45,8 @@ def observe_saved_vector_fields(request, *, context, artifact_store):
     budget = policy['limits']['transient_run_directory_bytes']
     run_id = datetime.now().strftime('%Y%m%d_%H%M%S') + '__analysis__cross__oa-vector-' + uuid4().hex[:12]
     with (guard_store_manifests(artifact_store, (trajectory,)) as required,
-          guard_saved_axis_sources(**records) as (model, geometry)):
+          guard_saved_axis_sources(**records) as (model, geometry),
+          guard_saved_simion_fields(records['formal_manifest']) as simion_sources):
         saved = open_artifact({'manifest': trajectory, 'product_id': 'saved_trajectory'}, expected_kind=TRAJECTORY_KIND)
         _require_same_source(saved.metadata, model=model, flight=records['flight_manifest'], formal=records['formal_manifest'])
         coordinates = read_saved_trajectory(saved).to_pandas()
@@ -57,7 +59,7 @@ def observe_saved_vector_fields(request, *, context, artifact_store):
                 source_references=[{'manifest_record': record} for record in (*records.values(), trajectory)],
                 expected_operation_ids=(*VECTOR_OPERATIONS, VECTOR_OPERATION), operation_dependencies=dependencies,
                 action=partial(_observe, sources=records, trajectory=trajectory, geometry=geometry, coordinates=coordinates,
-                               simion=simion, limits=policy['limits']),
+                               simion=simion, simion_sources=simion_sources, limits=policy['limits']),
                 action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
                 completion_api=no_particle_batch_completion_api,
             )
@@ -73,15 +75,13 @@ def _require_same_source(metadata, *, model, flight, formal):
             raise ValueError(f'saved OA trajectory does not share the selected {role}')
 
 
-def _observe(session, *, sources, trajectory, geometry, coordinates, simion, limits):
+def _observe(session, *, sources, trajectory, geometry, coordinates, simion, simion_sources, limits):
     from msplatform.adapters.simion.oa_axis_sampling import execute_historical_vector_sampling
 
     session.add_input('source_saved_trajectory', dict(trajectory, retention_role='required_evidence'))
     wire = session.declare_file(session.input_dir / 'trajectory.native.csv', 'required_evidence')
     coordinates.to_csv(wire, index=False, float_format='%.17g', lineterminator='\n')
-    formal = sources['formal_manifest']
-    simion_native = execute_historical_vector_sampling(session, manifest_record=formal,
-        artifact_project_root=Path(formal['path']).parent.parent, simion_executable=simion, limits=limits,
+    simion_native = execute_historical_vector_sampling(session, **simion_sources, simion_executable=simion, limits=limits,
         trajectory_csv=wire)
     simion_record = file_record(simion_native['csv'], 'lightweight_optional')
     selection = session.declare_file(session.input_dir / 'accelerator_points.native.csv', 'required_evidence')

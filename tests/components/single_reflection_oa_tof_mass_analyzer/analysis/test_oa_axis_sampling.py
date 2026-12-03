@@ -52,8 +52,8 @@ class OaAxisSamplingTests(unittest.TestCase):
                         env=kwargs['environment'];Path(env['OATOF_SIMION_FIELD_CSV']).write_text('region,sample_index,x_mm,y_mm,z_mm,Ez_V_per_m\n')
                         Path(env['OATOF_SIMION_FIELD_REPORT']).write_text('STATUS=PASS\n')
             session=Session()
-            with mock.patch.object(subject,'guard_formal_v1',guard),mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n),mock.patch.object(subject,'resource_path',side_effect=lambda n:resources/n),mock.patch.object(subject, 'verify_record', wraps=subject.verify_record) as verify:
-                result=subject.execute_historical_axis_sampling(session,manifest_record={'path':'x'},artifact_project_root=root,simion_executable=resources/'seed',limits={})
+            with mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n),mock.patch.object(subject, 'verify_record', wraps=subject.verify_record) as verify:
+                result=subject.execute_historical_axis_sampling(session,manifest_record={'path':'x'},admitted_manifest={'assets':assets},source_paths=sources,native_path_record=subject.file_record(resources/'native_run_path.lua','required_evidence'),simion_executable=resources/'seed',limits={})
             formal_records = [call.args[1] for call in verify.call_args_list if call.args[0] == 'OA formal PA']
             self.assertEqual([record['retention_role'] for record in formal_records], ['solver_native_binary'] * 4)
             self.assertEqual([x[0] for x in session.calls],list(subject.OPERATIONS))
@@ -115,8 +115,8 @@ class OaAxisSamplingTests(unittest.TestCase):
                             Path(env['OATOF_SIMION_VECTOR_FIELD_CSV']).write_text('native wire fixture')
                             Path(env['OATOF_SIMION_VECTOR_FIELD_REPORT']).write_text('EXPORTED_ROWS=1\nSTATUS=PASS\n')
                 session=Session()
-                with mock.patch.object(subject,'guard_formal_v1',guard),mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n),mock.patch.object(subject,'resource_path',side_effect=lambda n:resources/n):
-                    arguments=dict(manifest_record={'path':'x'},artifact_project_root=root,
+                with mock.patch.object(subject,'structural_seed_path',return_value=resources/'seed'),mock.patch.object(subject,'native_resource_path',side_effect=lambda n:resources/n):
+                    arguments=dict(manifest_record={'path':'x'},admitted_manifest={'assets':assets},source_paths=sources,native_path_record=subject.file_record(resources/'native_run_path.lua','required_evidence'),
                                    simion_executable=resources/'seed',limits={},trajectory_csv=trajectory)
                     if fail:
                         with self.assertRaisesRegex(RuntimeError,'controlled vector worker failure'):
