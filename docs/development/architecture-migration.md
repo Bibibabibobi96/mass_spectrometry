@@ -17,8 +17,8 @@
 | D0 基线与接手 | 已锁定基线、交接和原始红项 | 候选冻结后更新调用链与差异账 |
 | D1 公共科学合同 | 常量、N₂、物种和连续出生有定向证据 | 最终发行复验和原生能力边界 |
 | D2 装配与技术适配 | 分体装配、STEP 与多条 field/trace 接缝已切换 | 逐条清退剩余真实技术依赖，验证同版原生消费 |
-| D3 公共计算和实际退役 | 参考、原生追踪、OA、MR、IP、RF 等已有真实入口 | 关闭剩余 MR condition/campaign、OA 理论与诊断资源、旧目录及注册分派 |
-| D4 规范数据与分析 | 多种粒子、谱、场和事件产品有真实读写；正在闭合 RF/MR/IP 表 | 核全体默认 writer、按需导出和恢复用途 |
+| D3 公共计算和实际退役 | 代码基准有公开入口。部分切断旧执行依赖的复验来自本机诊断树 | 关闭剩余 MR condition/campaign、OA 理论与诊断资源、旧目录及注册分派 |
+| D4 规范数据与分析 | 已发布 OA 截断规范表。RF 响应、事件和部分 OA/MR/IP 规范表仍在集成 | 核全体默认 writer、按需导出和恢复用途 |
 | D5 正确选测 | 已按原故障和真实消费者做定向修复 | 同代码 Changed 及获准后的 Repository，分开记录成本和覆盖 |
 | D6 最终交付 | 未完成，暂无正式候选 | 固定 SHA、普通双发行、必要商业验证、最终 CLOC、Dot 复核和同步 |
 
@@ -34,7 +34,7 @@
 | DA04 | 部分核验 | OA 二区公共解析场与 DOP853 可同独立运动学对账 | 同版安装复验；T1 焦距原失败、边缘场与商业精度另计 | [D 详细记录][d-detail]、`oa-longitudinal-theory-owner/`、`oa-three-zone-oracle-owner/` |
 | DA05 | 部分核验 | 独立 OA/TOF/RF 的几何、接口和真实 STEP 已定向检验 | 同版装配场与连续原生追踪；分体 scalar-world 的未支持边界保留 | `native-assembly-current-contract/`、`current-oa-tof-native-v4/` |
 | DA06 | 部分核验 | 已迁移多条 CAD、COMSOL 和 SIMION 技术消费者，已列明的旧模块实际删除 | 清查所有活动 Python、内嵌脚本、Lua/MATLAB 及普通安装资源中的实际归属 | `simion-native-compiler-cut/`、[D 详细记录][d-detail] |
-| DA07 | 部分核验 | 公共 `calculate` 或 CLI 实际承接参考/原生追踪、OA、MR、RF、CAD、气场等明确操作 | 退出仍活动的父容器和同义执行入口，保留真实科学选择与迭代 | [RF 发布][d-rf]、`mr-source-publication-cut/`、`mr-fixed-grid-closure/` |
+| DA07 | 部分核验 | [已发布代码][d-code]有参考、OA、RF、CAD、气场等公开入口，部分仍调用旧执行。MR 具名场和固定网格接管有本机诊断树证据 | 退出活动父容器和同义入口，核对最终安装的真实分派 | [RF 发布][d-rf]、`d4-canonical-rf-mr-managed-v4/freeze.json`、`mr-fixed-grid-closure/manifest.json`（本机在途） |
 | DA08 | 部分核验 | 两区 OA 及 MR 科学、PA 格式、结果和复用事实有分层证据 | 检查余下 OA/MR/RF 工作单元的共享合同和反向依赖，沿真实入口对账 | `native-request-layer-edges/`、`mr-workpoint-field-admission-cut/`、`mr-fixed-grid-closure/` |
 | DA09 | 部分核验 | 多条旧执行模块及脚本已实删并在针对性离仓测试中拒绝 | 固定候选双安装检查旧 Python、命令、资源和近似名称均无活动入口 | [RF 发布][d-rf]、[EI/Wehnelt 发布][d-tools]、`oa-repository-gates/` |
 | DA10 | 部分核验 | 通用重释 writer 与旧参数退出，保留原出生、粒子 ID 和合法原批复用 | 同版真实连续原生与双安装重释负例 | [接手提交][d-handoff]、[C 记录][c-delivery]、`current-oa-tof-native-v4/` |
@@ -51,7 +51,7 @@
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
 | DA23 | 部分核验 | 原例复用、缺件局部重建、失败保留与历史重分析有定向事实 | 同版缓存、失效、整批恢复和独立再分析；L1 无原生子进程启动时的停止证据重验 | `managed-historical-mass-current/`、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-l1-response-products-release.json` |
-| DA24 | 部分核验 | OA 截断、OA bins、RF 响应及两种 census 已去默认 CSV 镜像，新的标量报告引用唯一表 | 全部 active writer 和默认清单；MR–IP typed 表、历史原尺寸保留和真实恢复用途 | [OA 截断发布][d-truncation]、`oa-source-bin-parquet-owner/`、`agent5-rf-native-response-products-release.json` |
+| DA24 | 部分核验 | OA 截断已发布单表。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 集成并以固定候选核实全部默认 writer、MR–IP 表、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
 
 ### 尚未关闭的工作
 
@@ -79,6 +79,8 @@
 | RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责 | `stage-rf-response/`、`agent5-rf-native-response-products-release.json`。L1 检查点和其他活动生产继续审计 |
 | CAD 与历史 | CAD 技术适配器、公开持证计算，版本化归档 reader | 独立 STEP 与旧原始 CAD 证据保留，同版 CAD 重开待验 |
 
+本机固定诊断树也有完整 SHA。RF 比较与 MR 场定向证据为 `997ac2d3b868568c7fe43ea36078c88bb7bacf21`，先前 RF census 定向证据为 `c2ef01ecb25b15c6c37aa6605fa22e46741c3e1b`。本机 manifest 标为 `WORKTREE` 的证据按其中的文件哈希识别。两类证据都不代表任务分支代码基准已包含相应变更。
+
 ### 验证成本与范围
 
 | 运行 | 实际记录 | 适用范围 |
@@ -92,16 +94,17 @@
 
 ### CLOC 同口径摘要
 
-CLOC 2.10，固定提交 [D 基线][d-base] → [当前已发布代码][d-code]。完整语言、功能、分类器和过滤定义在本机 `ledger-baseline-d904-to-e6b5fe21d-cloc.log`。
+CLOC 2.10，固定提交 [D 基线][d-base] → [已发布代码基准][d-code]。全口径 CLOC 的 `code` 列包含源脚本和数据，以下四类互斥。生产执行及科学脚本沿用规范生产分类，开发／门禁脚本按 `tools/repository/` 单列。完整语言、角色过滤、逐文件计数与复现命令见本机 `ledger-baseline-d904-to-e6b5fe21d-cloc.log` 和 `ledger-condensation/cloc-role-manifest.json`。
 
-| 范围 | 代码行 | 文件数 | 空行变化 | 注释变化 |
-|---|---:|---:|---:|---:|
-| 全部 | 593,598 → 683,820（+90,222） | 2,374 → 2,484（+110） | +95 | +492 |
-| 生产 | 291,674 → 329,624（+37,950） | 1,391 → 1,465（+74） | +102 | +164 |
-| 测试 | 301,924 → 354,196（+52,272） | 983 → 1,019（+36） | −7 | +328 |
-| 未分类 | 0 → 0 | 0 → 0 | 0 | 0 |
+| 范围 | CLOC 计数行 | 实计文件数 |
+|---|---:|---:|
+| 生产执行及科学源码 | 237,915 → 234,139（−3,776） | 1,081 → 1,152（+71） |
+| 测试源码 | 212,565 → 211,994（−571） | 949 → 977（+28） |
+| 开发／门禁脚本 | 8,091 → 8,762（+671） | 23 → 27（+4） |
+| 配置／数据（含夹具、生成清单和其他数据） | 135,027 → 228,925（+93,898） | 321 → 328（+7） |
+| 全部 | 593,598 → 683,820（+90,222） | 2,374 → 2,484（+110） |
 
-此快照只计指定提交及规范过滤内的文件。本文的 Markdown 整理、在途工作区和历史运行产物不进入代码增量。
+JSON 单项 134,227 → 228,114 行（+93,887），其中含基线清单与历史几何、输运夹具。原分类器未分类为零。此快照只计指定提交和规范过滤内的文件，本文的 Markdown、在途工作区和历史运行产物不进入增量。
 
 ### 本机证据定位
 
@@ -130,7 +133,8 @@ B 在 C 包独立验收为带整改项接收。原宽 Changed、深路径失败�
 
 ## 批次 C 最终交付与独立复核
 
-执行方最终科学代码 [`34a316d37`][c-code]，交付 [`d904f3a5`][c-delivery]。C-r2 独立验收接受部分成果，整轮未通过。C-F01–C-F08 留在原独立报告，D 按 DA01 和对应项整改。
+执行方以科学代码 [`34a316d37`][c-code] 完成在 [`d904f3a5`][c-delivery] 记录的交付，执行方记录将 CA01–CA19 标为 PASS。
+同一交付的独立验收限定接受部分成果，整轮未通过。C-F01–C-F08 及其证据边界保留在独立 C-r2 评阅，D 按 DA01 和对应项整改。
 原始 V/E 五点 OFF/ON 共十行；OFF 残差零，ON 最大绝对残差 `0.16526093241736817 V`、`5.701606175017332`、`33.001305745218815`、`55.00354663125472 V/m`。
 按用户修订仅报告残差。早期真实 N3 连续运行的三个 `time_limit` 仍为未知结果。本机证据在 `C:/Users/Liao/msplatform-artifacts/architecture-c-20261127`，含 `c0-field-validation/`。
 
