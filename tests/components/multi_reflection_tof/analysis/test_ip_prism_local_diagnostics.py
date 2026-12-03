@@ -3,6 +3,7 @@ from __future__ import annotations
 from msplatform.analysis import ip_prism_phase_space as phase_space
 from msplatform.contracts.particle_events import PROJECT_TIMED_STATE_FIELDS
 from msplatform.results.ip_prism_records import read_particle_rows, write_diagnostic_rows
+from msplatform.results.ip_prism_contacts import _validate_lens_contacts
 
 import csv
 import copy
@@ -22,8 +23,9 @@ from msplatform.io.manifest_records import file_record
 
 def analyze_fixture(run):
     contract = json.loads((run / "inputs/resolved_study.json").read_text())
+    prepared = publication._prepare_recorded_distance_observations(run, contract)
     return publication._write_distance_observations(run, contract, run / "results/local_diagnostics",
-        [file_record(run / "inputs/resolved_study.json")])
+        [file_record(run / "inputs/resolved_study.json")], prepared=prepared)
 
 def table_rows(run, name):
     return read_distance_table(file_record(run / "results/local_diagnostics/metadata.json"), name).to_pylist()
@@ -134,8 +136,18 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             phase_space.validate_recorded_source_projection(cases, {8: source[7]}, 524.)
         self.assertEqual((cases, source), original)
 
+    def test_admitted_distance_analysis_needs_no_recorded_files(self) -> None:
+        prepared = publication._prepare_recorded_distance_observations(self.run, self.contract)
+        census = read_particle_rows(self.run / 'inputs/source_census.csv')
+        source = read_particle_rows(self.run / 'inputs/component_particle_state.csv')
+        with patch.object(Path, 'open', side_effect=AssertionError('analysis opened a file')):
+            actual = diagnostics.prepare_distance_observations(self.contract,
+                cases=prepared['cases'], census_rows=census, source_rows=source)
+        self.assertEqual(actual['summary'], prepared['summary'])
+        self.assertEqual(actual['tables'], prepared['tables'])
+
     def test_scientific_and_recorded_readers_have_single_owners(self) -> None:
-        for name in ("_unique", "_quantities", "compute_plane_statistics", "project_field_free_births",
+        for name in ("_load_case", "_validate_lens_contacts", "read_particle_rows", "_unique", "_quantities", "compute_plane_statistics", "project_field_free_births",
                      "compute_longitudinal_chirp", "compute_arrival_time_energy_correlations", "_load_rows", "_write_csv", "_validate_source", "STATE_FIELDS"):
             self.assertFalse(hasattr(diagnostics, name), name)
         self.assertEqual(phase_space.project_field_free_births.__module__, "msplatform.analysis.ip_prism_phase_space")
@@ -361,7 +373,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             analyze_fixture(self.run)
 
     def test_snapshot_interpolation_is_bounded_and_uses_common_instrument_time(self) -> None:
-        cases = [diagnostics._load_case(self.run, case, 2, .004) for case in self.contract["cases"]]
+        cases = [publication._load_recorded_case(self.run, case, 2, .004) for case in self.contract["cases"]]
         snapshots = diagnostics.prepare_common_time_snapshots(cases)
         first = snapshots[0]
         self.assertAlmostEqual(first["t_us"], 7500.004)
@@ -390,7 +402,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
 
     def test_last_actual_step_halo_is_preserved_but_not_extrapolated_into_packet(self) -> None:
         self._append_exit_halo()
-        case = diagnostics._load_case(self.run, self.contract["cases"][0], 2, .004)
+        case = publication._load_recorded_case(self.run, self.contract["cases"][0], 2, .004)
         self.assertEqual(len(case["overshoots"]), 1)
         self.assertAlmostEqual(case["overshoots"][0]["delta_after_terminal_us"], .002, places=9)
         self.assertEqual(len(case["overshoots"][0]["raw_line_sha256"]), 64)
@@ -408,7 +420,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
             self._write_case(0)
             self._append_exit_halo(**kwargs)
             with self.subTest(kwargs=kwargs), self.assertRaisesRegex(ValueError, "halo"):
-                diagnostics._load_case(self.run, self.contract["cases"][0], 2, .004)
+                publication._load_recorded_case(self.run, self.contract["cases"][0], 2, .004)
 
     def test_simultaneous_linear_chirp_gives_spatial_waist_sign_and_units(self) -> None:
         rows = [_state(pid, 7500., "sample", "cadence", -s)
@@ -444,7 +456,7 @@ class LocalPrismDiagnosticsTests(unittest.TestCase):
         self.assertLessEqual(abs(result["ballistic_best_length_mm"] + 20), bound_mm)
 
     def test_centered_time_display_keeps_raw_times_and_resolves_width(self) -> None:
-        cases = [diagnostics._load_case(self.run, case, 2, .004) for case in self.contract["cases"]]
+        cases = [publication._load_recorded_case(self.run, case, 2, .004) for case in self.contract["cases"]]
         before = [row["t_us"] for case in cases for row in case["planes"]["p1_exit"].values()]
         figure = build_time_energy_figure(cases, 524., 7500.)
         self.assertIn("display only", figure.axes[2].get_xlabel())
@@ -463,12 +475,12 @@ class LensContactWitnessTests(unittest.TestCase):
             terminal = _state(3, 10., "terminal", "lens_contact", -2.)
             _write_csv(path, [{"particle_id": 3}, {"particle_id": 3}])
             with self.assertRaisesRegex(ValueError, "Duplicate particle identity"):
-                diagnostics._validate_lens_contacts(root, {3: terminal})
+                _validate_lens_contacts(root, {3: terminal})
             _write_csv(path, [{"particle_id": 4}])
             with self.assertRaisesRegex(ValueError, "witnesses/terminals disagree"):
-                diagnostics._validate_lens_contacts(root, {3: terminal})
+                _validate_lens_contacts(root, {3: terminal})
             path.write_bytes(b"particle_id\n")
-            self.assertEqual(diagnostics._validate_lens_contacts(root, {}), [])
+            self.assertEqual(_validate_lens_contacts(root, {}), [])
 
 
     def test_witness_preserves_component_native_flag_and_bracket(self) -> None:
@@ -486,7 +498,7 @@ class LensContactWitnessTests(unittest.TestCase):
                 dict(electrode_id=1007, name="Q2_y_positive")]))))
             path = root/"lens_contacts.csv"
             _write_csv(path, [row])
-            self.assertEqual(len(diagnostics._validate_lens_contacts(root, {3: terminal})), 1)
+            self.assertEqual(len(_validate_lens_contacts(root, {3: terminal})), 1)
             original = copy.deepcopy((row, terminal))
             with patch.object(Path, "read_bytes", side_effect=AssertionError("pure admission read a file")), \
                  patch.object(Path, "read_text", side_effect=AssertionError("pure admission read geometry")):
@@ -499,11 +511,11 @@ class LensContactWitnessTests(unittest.TestCase):
                 with self.subTest(changes=changes):
                     _write_csv(path, [dict(row, **changes)])
                     with self.assertRaises(ValueError):
-                        diagnostics._validate_lens_contacts(root, {3: terminal})
+                        _validate_lens_contacts(root, {3: terminal})
             path.unlink()
             with self.assertRaises(ValueError):
-                diagnostics._validate_lens_contacts(root, {3: terminal})
-            self.assertEqual(diagnostics._validate_lens_contacts(root, {}), [])
+                _validate_lens_contacts(root, {3: terminal})
+            self.assertEqual(_validate_lens_contacts(root, {}), [])
 
 
 if __name__ == "__main__":

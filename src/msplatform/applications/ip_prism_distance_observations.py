@@ -1,6 +1,7 @@
 """Publish immutable recorded local distance observations through the shared Store."""
 from __future__ import annotations
 from contextlib import ExitStack
+import math
 from pathlib import Path
 import shutil
 from matplotlib import pyplot as plt
@@ -19,11 +20,37 @@ from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.inputs.ip_prism_distance_observations import RecordedPrismDistanceObservationsRequest
 
 
+def _load_recorded_case(run: Path, case: dict, source_count: int, maximum_step_us: float) -> dict:
+    """Admit recorded event identities and native lens-contact evidence."""
+    from msplatform.analysis import ip_prism_phase_space as phase_space
+    from msplatform.analysis.ip_prism_distance_observations import PLANES
+    from msplatform.results.ip_prism_records import read_particle_rows
+    from msplatform.results.ip_prism_contacts import _validate_lens_contacts
+    directory = run / case['directory']
+    events = read_particle_rows(directory / 'events.csv', states=True)
+    samples = read_particle_rows(directory / 'samples.csv', states=True)
+    births, terminals = phase_space.admit_local_event_cohort(events, source_count, str(directory))
+    _validate_lens_contacts(directory, terminals)
+    return phase_space.build_local_case_tracks(case, events, samples, births, terminals,
+        maximum_step_us, str(directory), plane_names=PLANES)
+
+
+def _prepare_recorded_distance_observations(run: Path, contract: dict) -> dict:
+    """Resolve recorded sources at the application boundary before publication."""
+    from msplatform.results.ip_prism_records import read_particle_rows
+    maximum_step_us = float(contract['contract']['numerics']['maximum_step_us'])
+    if not math.isfinite(maximum_step_us) or maximum_step_us <= 0:
+        raise ValueError('maximum_step_us must be finite and positive')
+    cases = [_load_recorded_case(run, case, contract['source_count'], maximum_step_us)
+             for case in contract['cases']]
+    return prepare_distance_observations(contract, cases=cases,
+        census_rows=read_particle_rows(run / 'inputs/source_census.csv'),
+        source_rows=read_particle_rows(run / 'inputs/component_particle_state.csv'))
+
+
 def _write_distance_observations(source_run: Path, resolved: dict, output: Path, source_records: list[dict],
-                                 *, prepared: dict | None = None) -> dict:
+                                 *, prepared: dict) -> dict:
     """Write inside a caller-owned unpublished Store stage; never modify the source."""
-    if prepared is None:
-        prepared = prepare_distance_observations(source_run, resolved)
     output.mkdir(parents=True, exist_ok=True)
     tables = {}
     for name, rows in prepared["tables"].items():
@@ -96,7 +123,7 @@ def analyze_recorded_distance_observations(request: RecordedPrismDistanceObserva
         source_records = [manifest, *consumed.values()]
         verify = stack.enter_context(guarded_input_records(source_records))
         # Scientific rejection precedes Store registration and any output.
-        prepared = prepare_distance_observations(source_run, resolved)
+        prepared = _prepare_recorded_distance_observations(source_run, resolved)
         verify()
         run_id, work = artifact_store.begin_run()
         with artifact_store.run_writer(run_id):

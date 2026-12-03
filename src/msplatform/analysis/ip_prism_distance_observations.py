@@ -6,33 +6,14 @@ All statistics use population moments; no tail rejection or FWHM proxy is used.
 from __future__ import annotations
 
 import math
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-
 from msplatform.analysis import ip_prism_phase_space as phase_space
-from msplatform.results.ip_prism_records import (
-    read_particle_rows,
-)
-
-
 from msplatform.analysis.ip_prism_recorded_transport import prepare_common_time_snapshots, _energy_drift_rows
-from msplatform.results.ip_prism_contacts import _validate_lens_contacts
 
 PLANES = ("p1_near", "p1_far", "p1_exit")
-
-
-def _load_case(run: Path, case: dict[str, Any], source_count: int, maximum_step_us: float) -> dict[str, Any]:
-    """Compose recorded reads, native contact admission and pure track validation."""
-    directory = run / case["directory"]
-    events = read_particle_rows(directory / "events.csv", states=True)
-    samples = read_particle_rows(directory / "samples.csv", states=True)
-    births, terminals = phase_space.admit_local_event_cohort(events, source_count, str(directory))
-    _validate_lens_contacts(directory, terminals)
-    return phase_space.build_local_case_tracks(case, events, samples, births, terminals,
-        maximum_step_us, str(directory), plane_names=PLANES)
 
 
 def _longitudinal_chirp_rows(cases: list[dict[str, Any]], snapshots: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -51,29 +32,24 @@ def _longitudinal_chirp_rows(cases: list[dict[str, Any]], snapshots: list[dict[s
     return result
 
 
-def prepare_distance_observations(run: Path, contract: dict) -> dict[str, Any]:
-    """Prepare local transport diagnostics without writing to the recorded owner.
+def prepare_distance_observations(contract: dict, *, cases: list[dict], census_rows: list[dict], source_rows: list[dict]) -> dict[str, Any]:
+    """Compute local transport diagnostics from admitted explicit recorded data.
 
     Raises ValueError on incomplete or inconsistent cohorts. Zero arrivals are
     retained as a failed local transport result rather than a plotting error.
     """
-    run = Path(run)
     mass_u = float(contract["mass_u"])
     if not math.isfinite(mass_u) or mass_u <= 0:
         raise ValueError("mass_u must be finite and positive")
-    census = phase_space.index_particle_rows(read_particle_rows(run / "inputs/source_census.csv"), "source census")
+    census = phase_space.index_particle_rows(census_rows, "source census")
     if len(census) != contract["mother_particle_count"]:
         raise ValueError("Mother census count mismatch")
-    maximum_step_us = float(contract["contract"]["numerics"]["maximum_step_us"])
-    if not math.isfinite(maximum_step_us) or maximum_step_us <= 0:
-        raise ValueError("maximum_step_us must be finite and positive")
-    cases = [_load_case(run, case, contract["source_count"], maximum_step_us) for case in contract["cases"]]
     if not cases or len({case["case"]["case_id"] for case in cases}) != len(cases):
         raise ValueError("Cases must have unique identities")
     source_ids = cases[0]["births"].keys()
     if not source_ids <= census.keys() or any(case["births"].keys() != source_ids for case in cases):
         raise ValueError("Local source identity mismatch")
-    source = phase_space.index_particle_rows(read_particle_rows(run / "inputs/component_particle_state.csv"), "component source")
+    source = phase_space.index_particle_rows(source_rows, "component source")
     charge_state = phase_space.validate_recorded_source_projection(cases, source, mass_u)
     statistics, census_rows, losses, particles, arrival_correlations = [], [], [], [], []
     common = {plane: set.intersection(*(set(case["planes"][plane]) for case in cases)) for plane in PLANES}
