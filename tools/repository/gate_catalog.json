@@ -6256,7 +6256,6 @@
           "test_bounded_physical_control_pool": 0.075396,
           "test_paper1_j2_real_field_selection": 0.013192,
           "test_paper1_j2_real_field_sensitivity": 0.000565,
-          "test_paper1_stage_evidence": 0.004479,
           "test_particle_source_policy": 3.075717,
           "test_peak_metrics": 19.732539,
           "test_physical_geometry": 0.019803,

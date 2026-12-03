@@ -424,7 +424,6 @@
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_j2_candidate_pool.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_bounded_physical_control_pool.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_j2_real_field_selection.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_j2_real_field_selection.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_j2_real_field_sensitivity.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_j2_real_field_sensitivity.py",
-    "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_stage_evidence.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_paper1_stage_evidence.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_particle_source_policy.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_particle_source_policy.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_peak_metrics.py",
     "tests/projects/single_reflection_oa_tof_mass_analyzer/analysis/test_physical_geometry.py": "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_physical_geometry.py",
