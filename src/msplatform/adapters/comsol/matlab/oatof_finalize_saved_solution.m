@@ -5,19 +5,28 @@ arguments
     context (1,1) struct
     state (1,1) struct
 end
+assert(context.schema_version==2 && strcmp(context.role,'oa_tof_two_zone_saved_particle_solution') && ...
+    isfield(context,'native_mode') && strcmp(context.native_mode,'oa_two_zone_comsol') && ...
+    isfield(context,'label') && strcmp(context.label,'OaTwoZoneN100'), ...
+    'oatof:CurrentSavedContext','Fresh model finalization requires the current two-zone identity.');
 paths=state.paths;output_model_path=state.output_model_path;
-label=state.label;modelPath=state.modelPath;
-resultsDir = getenv('OATOF_RESULTS_DIR');
-if isempty(resultsDir)
-    if strcmpi(strtrim(label), 'Final')
-        resultsDir = fullfile(paths.formalRoot, 'results');
-    elseif ~isempty(output_model_path)
-        modelDir = fileparts(char(output_model_path));
-        resultsDir = fullfile(fileparts(modelDir), 'results');
-    else
-        error('OATOF_RESULTS_DIR or OutputModelPath is required for non-formal runs.');
-    end
-end
+modelPath=state.modelPath;
+ownerRoot=string(getenv('MASS_SPECTROMETRY_RUN_DIRECTORY'));
+executionRoot=string(getenv('MASS_SPECTROMETRY_RUN_EXECUTION_DIRECTORY'));
+assert(strlength(ownerRoot)>0 && strlength(executionRoot)>0, ...
+    'oatof:ManagedRunOwner','Managed finalization requires the public RunSession directories.');
+canonicalOwner=string(resolve_path_identity(ownerRoot));
+canonicalExecution=string(resolve_path_identity(executionRoot));
+assert(strcmpi(canonicalOwner,canonicalExecution), ...
+    'oatof:ManagedRunOwner','Execution view differs from the public run owner.');
+canonicalModel=string(resolve_path_identity(output_model_path));
+assert(startsWith(lower(canonicalModel),lower(canonicalOwner+filesep)) && ...
+    strcmpi(canonicalModel,string(resolve_path_identity(modelPath))), ...
+    'oatof:OutputModelPath','Saved model must be the exact current run model.');
+resultsDir=fullfile(char(executionRoot),'results');
+assert(isfolder(resultsDir) && ...
+    strcmpi(string(resolve_path_identity(resultsDir)),fullfile(canonicalOwner,"results")), ...
+    'oatof:ManagedResultsDirectory','Managed results must be the current run results directory.');
 [result,postprocessPhases]=oatof_postprocess_saved_solution(model,context,resultsDir);
 result.saved_solution_context_path=[char(modelPath) '.postprocess.json'];
 
