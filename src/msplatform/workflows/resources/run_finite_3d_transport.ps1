@@ -51,7 +51,7 @@ $workspaceRoot=[string]$pathContext.workspace
 $hostState=[string]$pathContext.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 $projectArtifactRoot=$null
-if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot 'finite_3d_transport_preflight.ps1')}
+if(-not$AnalyzeOnly){. (Join-Path $PSScriptRoot '../../adapters/comsol/launcher/rf_mesh_report.ps1')}
 if(-not [double]::IsNaN($WorkingRegionMaximumElementSizeMm) -and $WorkingRegionMaximumElementSizeMm-le 0){
   throw 'WorkingRegionMaximumElementSizeMm must be positive when supplied.'
 }

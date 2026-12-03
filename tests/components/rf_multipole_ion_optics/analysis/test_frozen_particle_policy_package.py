@@ -249,8 +249,7 @@ $execution=Invoke-IsolatedFrozenPythonModule -Python $python -Package $package `
             root = Path(directory)
             active = root / "active_source"
             for relative in {*files, state_relative, helper_relative,
-                             'src/msplatform/workflows/resources/rf_publication.ps1',
-                             'src/msplatform/workflows/resources/finite_3d_transport_preflight.ps1'}:
+                             'src/msplatform/workflows/resources/rf_publication.ps1'}:
                 destination = active / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(REPO_ROOT / relative, destination)

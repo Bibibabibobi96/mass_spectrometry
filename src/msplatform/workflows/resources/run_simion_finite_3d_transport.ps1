@@ -105,7 +105,6 @@ $hostState=[string]$workspacePaths.host_resource_state_path
 $hostContext=@{workspace=$workspaceRoot;python_executable=$python;host_state_path=$hostState;policy_path=(Join-Path $executionResources 'host_resource_policy.json')}
 . (Join-Path $PSScriptRoot '../../adapters/simion/resources/simion_execution.ps1')
 . (Join-Path $PSScriptRoot '../../adapters/simion/resources/simion_field_checkpoint_support.ps1')
-. (Join-Path $PSScriptRoot 'finite_3d_transport_preflight.ps1')
 $particleSourceInput=if($ParticleSourcePath){(Resolve-Path -LiteralPath $ParticleSourcePath).Path}else{$null}
 $engineeringBudgetInput=(Resolve-Path -LiteralPath $EngineeringBudgetPath).Path
 $engineeringBudgetAuthority=Get-Content -LiteralPath $engineeringBudgetInput -Raw -Encoding UTF8|ConvertFrom-Json

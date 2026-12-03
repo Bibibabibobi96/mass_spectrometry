@@ -2391,10 +2391,8 @@ foreach($fail in @($false,$true)){
                     validate_with(invalid_budget)
 
     def test_mesh_build_report_enforces_declared_cell_limit(self) -> None:
-        runner = (REPO_ROOT / "src/msplatform/workflows/resources/finite_3d_transport_preflight.ps1").read_text(encoding="utf-8")
-        start = runner.index("function Assert-MultipoleMeshBuildReport")
-        end = runner.index("\nfunction Assert-MultipoleFieldSolveReport", start)
-        assertion_function = runner[start:end]
+        parser = REPO_ROOT / "src/msplatform/adapters/comsol/launcher/rf_mesh_report.ps1"
+        assertion_function = ". '" + str(parser).replace("'", "''") + "'"
         required_lines = [
             "MESH_STRATEGY=physical_segment_hybrid_swept_tetra_v1",
             "MESH_GLOBAL_EMPTY=0", "MESH_GLOBAL_HAS_PROBLEMS=0",
@@ -2471,140 +2469,6 @@ foreach($fail in @($false,$true)){
                     self.assertNotEqual(rejected.returncode, 0)
                     self.assertIn(expected, rejected.stdout + rejected.stderr)
 
-    def test_field_solve_report_requires_complete_fields_and_no_particles(self) -> None:
-        runner = (REPO_ROOT / "src/msplatform/workflows/resources/finite_3d_transport_preflight.ps1").read_text(encoding="utf-8")
-        start = runner.index("function Assert-MultipoleFieldSolveReport")
-        end = len(runner)
-        assertion_function = runner[start:end]
-        required_lines = [
-            "CHECKPOINT=STATIONARY_FIELDS_COMPLETE",
-            "STOP_STAGE=field_solve",
-            "STATIONARY_LINEAR_SOLVER_BACKEND=PARDISO",
-            "ELECTRIC_POTENTIAL_ELEMENT_ORDER=QUADRATIC",
-            "STATIONARY_CONTROL=NOT_APPLICABLE",
-            "STATIONARY_RELATIVE_TOLERANCE=NOT_APPLICABLE",
-            "STATIONARY_FULLY_COUPLED_LINEAR_SOLVER=DDEF",
-            "STATIONARY_MAX_LINEAR_ITERATIONS=NOT_APPLICABLE",
-            "STATIONARY_LINEAR_ERROR_CHECK=NOT_APPLICABLE",
-            "STATIONARY_CONVERGENCE_LOG=NOT_APPLICABLE",
-            "FIELD_PHYSICS_CREATED=1",
-            "FIELD_STUDIES_CREATED=2",
-            "FIELD_SOLUTIONS_CREATED=2",
-            "PARTICLE_PHYSICS_CREATED=0",
-            "PARTICLE_STUDIES_CREATED=0",
-            "DIFFERENTIAL_FIELD_DOF=100",
-            "DIFFERENTIAL_FIELD_ITERATIONS=UNKNOWN",
-            "DIFFERENTIAL_FIELD_FINAL_RESIDUAL=UNKNOWN",
-            "DIFFERENTIAL_FIELD_SOLVER_EVIDENCE_SOURCE=NOT_APPLICABLE_DIRECT_SOLVER",
-            "STATIC_FIELD_DOF=100",
-            "STATIC_FIELD_ITERATIONS=UNKNOWN",
-            "STATIC_FIELD_FINAL_RESIDUAL=UNKNOWN",
-            "STATIC_FIELD_SOLVER_EVIDENCE_SOURCE=NOT_APPLICABLE_DIRECT_SOLVER",
-            "FIELD_SOLVE_DIAGNOSTIC=PASS",
-            "STATUS=PASS",
-        ]
-        with tempfile.TemporaryDirectory() as directory:
-
-            cg_lines = [
-                (
-                    "STATIONARY_LINEAR_SOLVER_BACKEND=CG_AMG"
-                    if line == "STATIONARY_LINEAR_SOLVER_BACKEND=PARDISO"
-                    else "STATIONARY_CONTROL=USER"
-                    if line == "STATIONARY_CONTROL=NOT_APPLICABLE"
-                    else "STATIONARY_RELATIVE_TOLERANCE=0.001"
-                    if line == "STATIONARY_RELATIVE_TOLERANCE=NOT_APPLICABLE"
-                    else "STATIONARY_FULLY_COUPLED_LINEAR_SOLVER=I1"
-                    if line == "STATIONARY_FULLY_COUPLED_LINEAR_SOLVER=DDEF"
-                    else "STATIONARY_MAX_LINEAR_ITERATIONS=500"
-                    if line == "STATIONARY_MAX_LINEAR_ITERATIONS=NOT_APPLICABLE"
-                    else "STATIONARY_LINEAR_ERROR_CHECK=ON"
-                    if line == "STATIONARY_LINEAR_ERROR_CHECK=NOT_APPLICABLE"
-                    else "STATIONARY_CONVERGENCE_LOG=DETAILED"
-                    if line == "STATIONARY_CONVERGENCE_LOG=NOT_APPLICABLE"
-                    else "DIFFERENTIAL_FIELD_ITERATIONS=12"
-                    if line == "DIFFERENTIAL_FIELD_ITERATIONS=UNKNOWN"
-                    else "DIFFERENTIAL_FIELD_FINAL_RESIDUAL=1e-8"
-                    if line == "DIFFERENTIAL_FIELD_FINAL_RESIDUAL=UNKNOWN"
-                    else "DIFFERENTIAL_FIELD_SOLVER_EVIDENCE_SOURCE=COMSOL_PROGRESS_LINIT_LINRES"
-                    if line == "DIFFERENTIAL_FIELD_SOLVER_EVIDENCE_SOURCE=NOT_APPLICABLE_DIRECT_SOLVER"
-                    else "STATIC_FIELD_ITERATIONS=9"
-                    if line == "STATIC_FIELD_ITERATIONS=UNKNOWN"
-                    else "STATIC_FIELD_FINAL_RESIDUAL=2e-8"
-                    if line == "STATIC_FIELD_FINAL_RESIDUAL=UNKNOWN"
-                    else "STATIC_FIELD_SOLVER_EVIDENCE_SOURCE=COMSOL_PROGRESS_LINIT_LINRES"
-                    if line == "STATIC_FIELD_SOLVER_EVIDENCE_SOURCE=NOT_APPLICABLE_DIRECT_SOLVER"
-                    else line
-                )
-                for line in required_lines
-            ]
-            invalid_cases = (
-                (
-                    [line for line in required_lines if line != "PARTICLE_PHYSICS_CREATED=0"]
-                    + ["PARTICLE_PHYSICS_CREATED=1"],
-                    "PARTICLE_PHYSICS_CREATED=0",
-                ),
-                (
-                    [line for line in required_lines if line != "STATIC_FIELD_DOF=100"],
-                    "incomplete field-DOF identity",
-                ),
-                (
-                    [
-                        "STATIONARY_LINEAR_SOLVER_BACKEND=ITERATIVE"
-                        if line == "STATIONARY_LINEAR_SOLVER_BACKEND=PARDISO"
-                        else line
-                        for line in required_lines
-                    ],
-                    "invalid stationary solver backend",
-                ),
-                (
-                    [line for line in required_lines if line != "ELECTRIC_POTENTIAL_ELEMENT_ORDER=QUADRATIC"],
-                    "invalid electric-potential element order",
-                ),
-                (
-                    [
-                        "DIFFERENTIAL_FIELD_ITERATIONS=0" if line == "DIFFERENTIAL_FIELD_ITERATIONS=12" else line
-                        for line in cg_lines
-                    ],
-                    "lacks positive DIFFERENTIAL_FIELD LinIt/LinRes evidence",
-                ),
-            )
-            # These are independent text-parser cases, not process/owner cases.
-            # Load the actual assertion once; keep each report and error distinct.
-            reports = [required_lines, cg_lines] + [lines for lines, _ in invalid_cases]
-            paths = []
-            for index, lines in enumerate(reports):
-                path = Path(directory) / f"field_report_{index}.txt"
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-                paths.append(str(path))
-            cases = Path(directory) / "cases.json"
-            cases.write_text(json.dumps(paths), encoding="utf-8")
-            escaped_cases = str(cases).replace("'", "''")
-            command = (
-                "$ErrorActionPreference='Stop';" + assertion_function +
-                f"\n$paths=Get-Content -LiteralPath '{escaped_cases}' -Raw|ConvertFrom-Json;" +
-                "$results=@(foreach($path in $paths){try{"
-                "$result=Assert-MultipoleFieldSolveReport -Path $path;"
-                "@{exit_code=0;backend=$result.stationary_linear_solver_backend;"
-                "control=$result.stationary_solver_configuration.control}"
-                "}catch{@{exit_code=1;error=$_.Exception.Message}}});"
-                "ConvertTo-Json -InputObject $results -Depth 5 -Compress"
-            )
-            completed = subprocess.run(
-                ["pwsh", "-NoProfile", "-NonInteractive", "-Command", command],
-                cwd=REPO_ROOT, check=False, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=20,
-            )
-            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            results = json.loads(completed.stdout)
-            self.assertEqual(len(results), len(reports))
-            for result, backend, control in zip(results[:2], ("pardiso", "cg_amg"), ("not_applicable", "user")):
-                self.assertEqual(result["exit_code"], 0, result)
-                self.assertEqual(result["backend"], backend)
-                self.assertEqual(result["control"], control)
-            for result, (_, expected) in zip(results[2:], invalid_cases):
-                with self.subTest(expected=expected):
-                    self.assertNotEqual(result["exit_code"], 0)
-                    self.assertIn(expected, result["error"])
 
     def test_observer_warns_without_interrupting_a_healthy_child_on_wall_clock_limit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

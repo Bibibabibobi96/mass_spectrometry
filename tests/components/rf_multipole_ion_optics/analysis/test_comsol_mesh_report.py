@@ -80,10 +80,10 @@ foreach($case in $cases){
 }
 ConvertTo-Json -InputObject ($results.ToArray()) -Depth 10 -Compress
 """
-            script = script.replace("@@PREFLIGHT@@", quote(ROOT / "src/msplatform/workflows/resources/finite_3d_transport_preflight.ps1"))
+            script = script.replace("@@PREFLIGHT@@", quote(ROOT / "src/msplatform/adapters/comsol/launcher/rf_mesh_report.ps1"))
             script = script.replace("@@CASES@@", quote(input_path)).replace("@@ACTUAL_CALL@@", quote(call_path))
             result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", script],
-                                    cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=20)
+                                    cwd=folder, capture_output=True, text=True, encoding="utf-8", timeout=20)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             rows = json.loads(result.stdout)
             self.assertIsInstance(rows, list)
@@ -97,6 +97,37 @@ ConvertTo-Json -InputObject ($results.ToArray()) -Depth 10 -Compress
                         self.assertTrue(row["accepted"], row)
                         if "cells" in case:
                             self.assertEqual(row["cells"], case["cells"])
+
+    def test_frozen_finite_consumer_loads_same_provider_and_refuses_missing_parser(self):
+        parser = ROOT / "src/msplatform/adapters/comsol/launcher/rf_mesh_report.ps1"
+        finite = (ROOT / "src/msplatform/workflows/resources/run_finite_3d_transport.ps1").read_text(encoding="utf-8")
+        actual_import = next(line for line in finite.splitlines() if "launcher/rf_mesh_report.ps1" in line)
+        with tempfile.TemporaryDirectory() as directory:
+            frozen = Path(directory)
+            target = frozen / parser.relative_to(ROOT)
+            target.parent.mkdir(parents=True)
+            target.write_bytes(parser.read_bytes())
+            child = frozen / "src/msplatform/workflows/resources/selected_finite.ps1"
+            child.parent.mkdir(parents=True)
+            child.write_text("$ErrorActionPreference='Stop';$AnalyzeOnly=$false;\n" + actual_import +
+                "\n(Get-Command Assert-MultipoleMeshBuildReport).ScriptBlock.File", encoding="utf-8")
+            arguments = [PWSH, "-NoProfile", "-NonInteractive", "-File", str(child)]
+            accepted = subprocess.run(arguments, cwd=frozen, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+            self.assertEqual(Path(accepted.stdout.strip()).resolve(), target.resolve())
+            target.unlink()
+            rejected = subprocess.run(arguments, cwd=frozen, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            self.assertNotEqual(rejected.returncode, 0, rejected.stdout + rejected.stderr)
+
+    def test_retired_preflight_is_not_an_executable_or_forwarder(self):
+        retired = ROOT / "src/msplatform/workflows/resources/finite_3d_transport_preflight.ps1"
+        self.assertFalse(retired.exists())
+        with tempfile.TemporaryDirectory() as directory:
+            command = ". '" + str(retired).replace("'", "''") + "'"
+            result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command",
+                                     "$ErrorActionPreference='Stop';" + command],
+                                    cwd=directory, capture_output=True, text=True, encoding="utf-8", timeout=20)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_selected_has_no_hybrid_shape_requirement_and_duplicate_pass_is_legal(self):
         self.assert_matrix([dict(name="selected", facts=report(), extra="STATUS=PASS\n",
