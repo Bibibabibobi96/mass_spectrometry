@@ -1817,7 +1817,7 @@ finalization 恢复继续保留。旧 Candidate 全工作流内部的 COMSOL pha
 
 ## 原生 detector 事件的独立峰形分析
 
-`msplatform.workflows.native_detector_analysis.publish_native_detector_peak` 消费受保护的
+`msplatform.applications.native_detector_analysis.publish_native_detector_peak` 消费受保护的
 COMSOL `trajectory_result`，从冻结 plan 确认 detector surface，并以每个已核验 native birth
 到 detector event 的相对时间计算飞行时间；它不把旧 CSV 的绝对时钟假称为同一时间基准。
 仅在 detector observation 完整时报告计数；有效零命中或少于三个事件时不计算峰形，

@@ -260,7 +260,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
         'msplatform.workflows.oa_focus_store_analysis': ('publish_focus_analysis', 'recover_focus_analysis_publication', 'guard_focus_analysis'),
         'msplatform.workflows.historical_comsol_detector': ('publish_historical_comsol_report', 'publish_failed_historical_comsol_report', 'publish_failed_extracted_comsol_report', 'publish_extracted_comsol_report'),
         'msplatform.adapters.comsol.historical_detector_extraction': ('extract_historical_detector',),
-        'msplatform.workflows.native_detector_analysis': ('publish_native_detector_peak', 'publish_public_run_detector_peak'),
+        'msplatform.applications.native_detector_analysis': ('publish_native_detector_peak', 'publish_public_run_detector_peak'),
         'msplatform.analysis.native_detector_peak': ('analyze_native_detector_peak',),
         'msplatform.results.public_detector_contract': ('read_public_detector_contract',),
         'msplatform.adapters.simion.collision_hs1': ('adapt_hs1_for_repeat_fly',),
@@ -451,6 +451,7 @@ with section_timing('b_native_preflight', sys.argv[2]):
                                'msplatform.backends.simion.frontend_fields',
                                'msplatform.backends.simion.downstream_fields'):
         assert installed_missing_module(retired_sfi_module), retired_sfi_module
+    assert installed_missing_module('msplatform.workflows.native_detector_analysis')
     assert installed_missing_module('msplatform.workflows.prepared_joint')
     assert installed_missing_module('msplatform.workflows.prepared_joint.analysis_inputs')
     assert not (installed_purelib / 'msplatform/workflows/resources/prepared_joint_execute.ps1').exists()

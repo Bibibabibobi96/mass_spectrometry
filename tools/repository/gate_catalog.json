@@ -1748,7 +1748,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/results/peak_spectrum.py",
+                "regex": "^src/msplatform/(?:results/peak_spectrum|applications/native_detector_analysis|analysis/native_detector_peak)\\.py$",
                 "reason": "published_peak_spectrum_changed"
               }
             ],

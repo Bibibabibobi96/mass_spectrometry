@@ -18,7 +18,7 @@ from msplatform.results.artifacts import open_artifact
 from msplatform.results.model import TraceResult
 from msplatform.results.particle_data import write_particle_data
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.native_detector_analysis import (
+from msplatform.applications.native_detector_analysis import (
     publish_native_detector_peak, publish_public_run_detector_peak,
 )
 

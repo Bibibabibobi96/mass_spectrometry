@@ -9,6 +9,13 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 原生探测峰的只读分析
+
+`applications.native_detector_analysis` 提供两条发布分析 API，共用原峰形算法、Store 和结果合同。旧模块删除。
+隔离阶段检出五个唯一方法最终通过，覆盖源持权、原生缓存回收后冷读、时钟不符、零命中及不可观测拒绝。
+最初有一项夹具用了尚未进入本阶段的 tracing 路径（2.737 s），接入本阶段真实 producer 后原项通过（1.631 s）。
+Ruff、定向 Changed 计划及离仓旧模块拒绝证据见 `stage-native-detector/`。未运行商业或 Repository。
+
 ### D4 RF 同求解器数值比较
 
 `msplatform rf-numerical-convergence` 使用同一个受管 Store 和普通进程观察，保留原科学比较和独立逐 ID census。
