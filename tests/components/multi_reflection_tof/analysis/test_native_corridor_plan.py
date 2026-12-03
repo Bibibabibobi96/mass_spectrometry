@@ -30,14 +30,14 @@ CONTRACT = PROJECT.parents[3] / 'src/msplatform/components/multi_reflection_tof/
 
 class NativeCorridorPlanTest(unittest.TestCase):
     def test_generation_quantum_checks_new_grids_without_restricting_old_consumers(self):
-        from msplatform.backends.comsol.static_field_binding import _validate_pitch_mm
+        from msplatform.assembly.models.mr_static_field import validate_scalar_grid_pitch_mm
         contract = json.loads(CONTRACT.read_text(encoding='utf-8-sig'))
         for pitch in ([.01, .02, .03], [.05, .1, .25]):
             before = pitch.copy()
             self.assertEqual(validate_generation_grid_pitch(contract, pitch), .01)
             self.assertEqual(pitch, before)
         legacy = [.125, .03125, .0625]
-        self.assertEqual(_validate_pitch_mm({'pitch_mm': legacy}), legacy)
+        self.assertEqual(validate_scalar_grid_pitch_mm({'pitch_mm': legacy}), legacy)
         for invalid in (.005, .0125, .03125, .0625, .125, 0, -1, True, float('nan'), float('inf')):
             with self.subTest(invalid=invalid), self.assertRaises(CandidateContractError):
                 validate_generation_grid_pitch(contract, [invalid, .1, .2])

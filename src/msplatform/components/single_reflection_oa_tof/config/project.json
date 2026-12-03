@@ -48,7 +48,6 @@
       "modes": [
         "current_design",
         "recorded_release_cross_solver_diagnostics",
-        "mass_spectrum",
         "design_candidate",
         "ideal_source_comparison"
       ],
