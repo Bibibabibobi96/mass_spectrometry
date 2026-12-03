@@ -8,8 +8,23 @@
 [源与运行选择](#粒子源与runtime-profile)、[证据](#证据和资格)、[求解器执行](#求解器投影)、[GUI模板](#单pa-gui模板)。
 
 实现按职责分开：规范 RF 组件负责物理模型，`inputs` 解析作者输入，`applications` 组合当前运行，
-`analysis` 计算指标，`results` 校验已发布记录，adapter 做求解器投影；项目 `config/` 维护机器合同、预登记 campaign 和源声明。
+`analysis` 计算指标，`results` 校验已发布记录，adapter 做求解器投影；项目 `config/` 维护机器合同、具名单次运行输入和源声明。
 通用主机调度、粒子释放、状态合同和缓存复用公共 execution。
+
+## 当前单次有限传输入口
+
+`FiniteRFTransportRequest` 接受显式 `solver` 和 `resolved_runtime_profile`；SIMION 另需同 Store 的
+`layout_template_reference`，COMSOL 不接受该布局输入。两端都以独立工程预算核对实际 run ID、solver 与冻结文件哈希。
+请求解析或支持声明不批准商业执行；原未授权、变量范围、失败关闭及科学资格限制继续有效。
+
+```powershell
+python -m msplatform rf-finite-transport --request <explicit-request.json> `
+  --execution-environment <environment.json> --environment-profile <profile> `
+  --workspace <workspace> --artifact-root <store> --run-id <authorized-run-id>
+```
+
+这是参数形状，尖括号均须替换为已核准原件；不提供新的运行授权或示范生产配置。
+研究在启动前冻结所有单次请求，不经旧研究选择、Status／Diff／DryRun 或旧 schema 分派。
 
 ## 设计合同
 
@@ -85,7 +100,7 @@ SIMION和COMSOL消费相同实体尺寸，不从旧板、connector或数值bound
 
 多极杆不再拼装`downstream_terminal`。旧catalog、registry绑定、composer和仅服务这些入口的campaign
 随消费者一并退役。外部孔板、透镜与OA归各提供者；配方声明直接位姿和连接，不把外部器件写回多极杆设计。
-当前campaign统一schema 7，按显式design/source/analysis字段运行，不再保留旧版本分支或terminal属性。
+旧研究执行容器及其 schema 7 不再接受新运行。现行请求显式绑定设计、来源、数值与独立 run／solver 预算；冻结旧记录仅按原身份只读。
 杆系RF/DC、源身份与唯一时钟机制保留，旧冻结run不改写。
 
 <a id="轴向部件与物理面术语"></a>
@@ -127,7 +142,7 @@ runtime和预算只验证请求与声明N，不采样。SIMION runner先冻结�
 再由现有source preflight的 `--materialize-release --release-spec <frozen.json> --release-receipt <receipt.json>`
 一次生成run-local canonical CSV和receipt；输入均进入同一manifest。完整与分批投影只消费该CSV，
 核验冻结spec、receipt、质量／电荷和时钟，不重新采样。不得与family operating point、volume receipt、
-campaign相位／能量派生或外部CSV覆盖组合；COMSOL尚未接入该物化模式并明确拒绝。
+显式 matched-source 相位／能量证明或外部CSV覆盖组合；COMSOL尚未接入该物化模式并明确拒绝。
 
 RF 家族母样本的随机圆盘位置、filled-cone 方向和 RF 相位出生时间由
 [`src/msplatform/particle_release/mt19937_disk_cone_rf_phase.py`](../../../particle_release/mt19937_disk_cone_rf_phase.py)
@@ -149,9 +164,9 @@ RF 家族母样本的随机圆盘位置、filled-cone 方向和 RF 相位出生�
 `load_validated_source` 对同一份 CSV 字节完成哈希、解析和完整物理校验，并把 metadata 与已验证 rows
 交给 SIMION 投影；metadata-only 消费者继续调用 `validate_source`。投影不再次读表或重验释放面。
 每个独立入口仍验证其实际输入，非法列、ID、能量、释放面和批区间继续拒绝；没有跨调用缓存。
-同一次 runtime 解析复用已算出的源与 campaign 哈希，保留配置绑定和陈旧身份拒绝。
+同一次 runtime 解析复用已算出的源和具名配置哈希，保留配置绑定和陈旧身份拒绝。
 
-普通 runtime profile 与 campaign 共用 [`inputs.rf_runtime`](../../../inputs/rf_runtime.py) 的源身份、数值注册表和设计序列化实现；
+完整具名 runtime profile 由 [`inputs.rf_runtime`](../../../inputs/rf_runtime.py) 唯一解析源身份、数值注册表和设计序列化；
 普通 profile 在一次解析中只读一次 runtime 注册表。连续体积源的文件字节身份复用
 `src/msplatform/io/file_identity.py`，不另维护哈希算法。
 
@@ -257,18 +272,19 @@ dispatch plan 传递；PowerShell 检查合法范围及恢复闭合关系，不�
 SIMION使用`cell_mm_xyz`，COMSOL显式声明电势单元阶次。普通收敛点默认`compact`，只有事前授权的
 最终参考或GUI复核可保留重型求解器资产。
 
-SIMION杆电压只消费[公共RF驱动kernel](../../../../../docs/SIMION_ADAPTER.md#rf驱动)，生产run冻结
+SIMION杆电压只消费[公共RF驱动kernel](../../../../../docs/SIMION_BACKEND.md#rf驱动)，生产run冻结
 [`rf_drive.lua`](../../../adapters/simion/resources/rf_drive.lua)后加载，wrapper和integration不另存RF公式。
 独立多极杆Program传`ion_time_of_flight`，连续single-flight Program传规范`birth + ion_time_of_flight`；
 每个Program只保留一个`fast_adjust`和`tstep_adjust`包装，在`initialize_run`编译一次驱动。
 纯数学回归使用SIMION官方`simion.exe --nogui --noprompt lua`入口执行
 [`test_simion_rf_drive.lua`](../../../../../tests/components/rf_multipole_ion_optics/domain/test_simion_rf_drive.lua)，不加载Workbench/PA，不refine、不Fly。
 
-SIMION 完整 PA basis 的内容寻址、完整字节库存、损坏判定、原子发布及 run-local 物化统一委托
-[`msplatform.applications.pa_family_store`](../../../applications/pa_family_store.py)。本项目只声明多极杆的 PA 命名、已冻结
-数值身份和 runtime-profile 的复用授权；缓存 generation 不携带 GEM、IOB、Lua 等 run-local sidecar。
-损坏 generation 必须失败关闭，不能由运行器删除或覆盖；按保留/容量治理决定后续精确清理。该缓存仍是
-可重建性能层，不能替代 run 输入或证据。
+SIMION PA basis 的当前复用通过明确的已发布场 checkpoint 进行，
+由 [`rf_field_checkpoint.py`](../../../adapters/simion/rf_field_checkpoint.py) 与
+[`simion_field_checkpoint_support.ps1`](../../../adapters/simion/resources/simion_field_checkpoint_support.ps1)
+核验完整字节库存、数值身份和实际输入；Store 负责发布与占用保护。
+缺失、改变或身份不符必须拒绝，不能隐式重新生成、覆盖或把旧缓存协议作为执行回退。
+GEM、IOB、Lua 等实际 run 输入与科学证据仍各自冻结；性能复用不授予科学资格。
 
 运行器统一发布canonical状态、metrics、轻量诊断图、summary和manifest。SIMION与COMSOL的传输率、出口
 RMS、输出能量统计、成对差和指标JSON均由Python分析器从canonical状态/事件生成；MATLAB仅输出原始
@@ -276,7 +292,7 @@ RMS、输出能量统计、成对差和指标JSON均由Python分析器从canonic
 图和工程metrics本身不授予资格。资源预算告警与健康求解保护遵循上述公共观察器边界。
 
 共享SIMION阶段与资源回执已通过一次四极杆N=100主臂/控制臂真实复验：
-[运行manifest](../../../../../../artifacts/projects/rf_quadrupole_ion_optics/runs/20260914_161823__sim__simion__quad-dispatch-acceptance-a-n100/run_manifest.json)
+运行manifest（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_quadrupole_ion_optics/runs/20260914_161823__sim__simion__quad-dispatch-acceptance-a-n100/run_manifest.json`；不随代码检出分发）
 完整验证64项输出，两臂均保留全部100个粒子身份，主臂首批观测与控制臂回执独立。
 该运行实际完成refine升降级及CPU压力暂停后继续飞行；仅证明共享执行链贯通，不授予物理收敛或Formal资格。
 

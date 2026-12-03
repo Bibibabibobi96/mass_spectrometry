@@ -17,7 +17,7 @@
 | 四／六／八极无碰撞传输 | `msplatform rf-finite-transport`，请求的 `solver` 为 `comsol` |
 | RF+DC质量过滤 | `msplatform rf-mass-filter`，请求的 `solver` 为 `comsol` |
 | release 构造诊断 | 接口请求的 `release_construction_gate`；[安装任务](../../../adapters/comsol/matlab/interface_readiness/run_release_construction_gate.m) |
-| 四、六、八极杆同源功能闭合 | [公共 Recipe 与追踪合同](../../../../../docs/TRACING.md)；具体多极杆组合及后端需分别验证 |
+| 四、六、八极杆同源功能闭合 | [公共装配与追踪合同](../../../../../docs/TRACING.md)；具体多极杆组合及后端需分别验证 |
 
 所有任务通过仓库统一MATLAB/COMSOL入口建立连接，不自行`mphstart`。版本、启动及
 `EXECUTION_ENVIRONMENT_BLOCKED`分类见[操作指南](../../../../../docs/OPERATIONS.md#工具链与执行入口)与
@@ -117,20 +117,16 @@ msplatform rf-reanalyze-finite --parent-manifest '<parent/run_manifest.json>' `
 提取后的新 CSV 可再次送入同一重分析。发布未完成时使用公共恢复命令。
 支持格式、实测时耗及科学限制见[项目状态](PROJECT.md#当前结论)，其他 COMSOL workflow 不自动继承该能力。
 
-## 既有 campaign 的后端与几何授权
+## 单次请求的后端与几何授权
 
-既有 `octupole_simion_transport_campaign_engineering` 保留原身份，其实际 tools／模型交付现在同时声明
-SIMION 与 COMSOL 分别消费明确 solver 的单次传输请求。SIMION 请求绑定同 Store 布局产品引用。
+SIMION 与 COMSOL 分别消费明确 solver 的 `FiniteRFTransportRequest`；SIMION 还须绑定同 Store 布局产品引用。
+具名 runtime 冻结设计、源和数值，独立工程预算绑定实际 solver、`authorized_run_id` 及所有受管输入哈希。
+支持某个后端的配置声明不是商业执行授权；原 `authorized=false`、资源上限、保留政策和 claim limit 仍有效。
 
-COMSOL 的 design_variable_authorization 仅开放既有 `vacuum_z_min`，单位 mm；仍须通过原设计变量目录、窄请求范围、
-既有 envelope、结构变体／实际 backend profile 及真实设计 compiler。其源 phase／transform、PA basis、
-analysis_requests 及其他 SIMION 专属策略继续拒绝；不增加新物理模型或科学资格。声明可同时支持两模型的 profile
-不代表每个行会运行两 backend；实际 scope.allowed_solvers 只包含所选 backend。
-本次设计请求的变量也必须属于实际行已授权的变量集合；COMSOL 行不能借 profile 的支持集合承诺消费 RF 电气变量。
-行显式选择非 compact 保留时，共用 launcher 将冻结的 campaign／experiment 身份和 claim_limit 传为保留原因；已有显式 RetentionReason 优先，仍执行原保留政策校验。
-
-冻结 runtime 仍绑定原 campaign 字节与所选行的 backend／run ID，沿同一 snapshot 进入预算和准备，不重新解析缺失的作者目录。
-上游 numerical_domain 改动生成新的 resolved 身份，两 backend 的场都须重新判断有效性；不能把相同源 CSV 当成场可复用证明。
+COMSOL 的显式设计变量只开放既有 `vacuum_z_min`（mm），仍须通过原目录、窄请求范围、envelope 和唯一设计 compiler。
+其他电气变量、SIMION 专属策略与未实现的来源物化继续拒绝。显式保留原因遵守公共政策；不从旧研究行继承授权。
+旧 `octupole_simion_transport_campaign_engineering` 等标识只属于原冻结证据，不是现行执行选择。
+上游 numerical_domain 改动产生新 resolved 身份，两端场均须重新判断有效性；相同源 CSV 不能证明场可复用。
 
 ## 模型与合同
 
@@ -224,7 +220,7 @@ finite 的同 birth 入口段与四极 unique-birth 接口正常链具有不同�
 这些证据不声明通用较大 N 收益、native 精确 birth 初态独立 echo、积分精度或 Formal 资格；
 较大 N 未覆盖也不自动成为新的未授权运行要求。
 
-## 普通无碰撞COMSOL的campaign请求
+## 普通无碰撞 COMSOL 的单次请求
 
 finite入口由 Python Store transport 从显式 execution environment 取得源码、产物、执行与主机资源上下文，
 再由内部 `rf_store_worker.ps1` 将同一冻结 package/path context 交给科学 worker，不再调用 `New-RunPackage`。
@@ -233,7 +229,7 @@ finite入口由 Python Store transport 从显式 execution environment 取得源
 
 MATLAB源起点消费同一份已冻结的canonical预检元数据：显式体积快照必须具有既有receipt authority，
 平面源仍执行原释放面检查；不改源、birth、物种或极性。体积、时钟与能量接受条件仍由原Python owner校验。
-冻结收尾闭包包含retention实际调用的`common/simion/native_completion.py`，不因此启动SIMION。
+冻结收尾闭包包含 retention 实际调用的 `adapters/simion/native_completion.py`，不因此启动SIMION。
 
 现行 finite 入口只接完整命名单次输入和独立预算，不解析历史研究选择。冻结原件仍可只读核对；volume snapshot receipt、源、数值与实际 resolved 设计的身份和拒绝语义保留。
 
@@ -243,13 +239,13 @@ MATLAB源起点消费同一份已冻结的canonical预检元数据：显式体�
 
 有限三维入口的网格接受条件保持不变。失败断言同时报告全局与真空选择的 empty、has_problems、complete 和真空元素数；原报告保留已有网格统计与 problem 消息。公共 LiveLink 启动器只在 RUNNING 开始新 attempt 时清空报告，终态追加到同一报告，避免异常传播覆盖阶段诊断。`hasproblems` 包括 COMSOL warning 节点，不能仅凭总断言推断具体网格缺陷；按报告中的实际条件与 problem 消息定位，不自动放宽门禁。
 
-Campaign 的既有 `stop_stage` 对 COMSOL 支持 `transport` 或 `mesh_build`。后者仅构造几何和网格，在场物理/研究和粒子求解前停止；相同 campaign 行的解析快照、预算及正常 launcher 使用同一停止阶段。SIMION 仍只允许 `transport`，campaign 不开放 `field_solve`。网格诊断不是传输或科学资格通过。
+具名 COMSOL 数值配置的 `stop_stage` 支持 `transport` 或 `mesh_build`。后者仅构造几何和网格，在场物理／研究和粒子求解前停止；冻结 runtime、独立预算及 launcher 使用同一停止阶段。SIMION 单次传输仍只接受 `transport`，不开放 `field_solve`。网格诊断不是传输或科学资格通过。
 
-开发条目 `core_flow_development_coarse_8us` 明示 `mesh.minimum_element_size_mm=0.2`，用于保留 auto9/hmax2mm 的薄区域网格机制试验；它不是通用默认、精度推荐或资格结论。现有 campaign resolver→budget→launcher→finite 数值文件冻结相同值，实际 MATLAB 同时施加到全局与工作区 Size。省略字段的原数值条目行为不变。报告保留 typed raw Size 参数与问题实体；其他控制若随 custom/hmin 写入发生漂移则失败。旧冻结 run/树不改，变化的数值定义要求新身份和新网格证据，两臂比较必须使用同一新数值。
+开发条目 `core_flow_development_coarse_8us` 明示 `mesh.minimum_element_size_mm=0.2`，用于保留 auto9/hmax2mm 的薄区域网格机制试验；它不是通用默认、精度推荐或资格结论。具名 runtime→独立 budget→launcher→finite 数值文件冻结相同值，实际 MATLAB 同时施加到全局与工作区 Size。省略字段的原数值条目行为不变。报告保留 typed raw Size 参数与问题实体；其他控制若随 custom/hmin 写入发生漂移则失败。旧冻结 run/树不改，变化的数值定义要求新身份和新网格证据，两臂比较必须使用同一新数值。
 
 Mesh-build 报告校验按冻结数值的实际 strategy 分支，策略必须唯一且匹配；缺省为既有 selected_region_free_tetrahedral。两种策略都验证原非空、无 problems、正元素数、正真空体积/选择数/真空最小质量及零场/粒子创建终态。selected 保持原 MATLAB 的 global complete；hybrid 保持原 rod size/分区覆盖门禁，不新增 global/vacuum complete 或 global minimum quality 硬条件。vacuum complete 与 global quality 继续为诊断。
 
-050000 mesh-only 实际已证实 hmin 写读保持其他 Size 控制，原生 mesh PASS（45706/28272 元素、无 problems），但当时公开 run 因旧解析器误要求 hybrid 字段而 failed。修复后只读校验旧封存报告不能改其终态，也不是重新求解/科学资格。原 CLI ResumeFinalization 只恢复收尾，不能重跑分析；若需持久新分析结论，须沿受管新 analysis run 引用原证据，不能手改父 run 或为补解析重构 mesh。
+050000 mesh-only 实际已证实 hmin 写读保持其他 Size 控制，原生 mesh PASS（45706/28272 元素、无 problems），但当时公开 run 因旧解析器误要求 hybrid 字段而 failed。修复后只读校验旧封存报告不能改其终态，也不是重新求解/科学资格。历史 CLI ResumeFinalization 仅曾恢复收尾，现行恢复使用公共 Store 恢复入口且不重跑分析；若需持久新分析结论，须沿受管新 analysis run 引用原证据，不能手改父 run 或为补解析重构 mesh。
 
 Finite 单 run 出口状态图显式使用 `--allow-no-exit`：默认 `load_exit_state` 与比较绘图仍要求有效支持出口；仅该单序列可选分支在源字段、6D/时间数值和粒子 ID/归属有效且没有支持出口时写 `status=not_applicable`/具体 reason，figure=null，不创建 PNG、不新增源大载荷 hash，也不推断损失或科学通过。坏源、未知 ID、坏出口数值及其他分析/发布错误继续失败。正常有出口时保持原绘图并记录 status=created。finite summary 保存 exit_state_plot_status/reason，只有 created 才要求 PNG。
 

@@ -4,6 +4,7 @@
 共享坐标和直方图边界沿原计算。显式无出口时只写 not_applicable 回执，原记录保持可复查。
 
 RF 设计与 runtime 作者解析由 `inputs.rf_design`、`inputs.rf_runtime` 唯一持有；公共计算接收完整命名单次输入。
+本页带日期或固定提交的旧研究／campaign／CLI 说明是原软件与科学证据快照，保留其失败、授权和未覆盖范围；其中旧执行入口、Status／Diff／DryRun 及待迁移声明不再描述现行接口。现行单次入口以[实现合同](IMPLEMENTATION.md#当前单次有限传输入口)和具名请求代码为准。
 源派生、applied values、数值 FileRecord 和独立预算各自保持身份；旧研究选择入口不再解析或授权新任务。
 已发布状态由 `results.rf_run_status.read_run_status` 精确冷读，原历史原件及哈希不重写。
 既有 runtime／源／预算的软件证据按原日志追溯；当前代表例的商业、GUI 与固定候选验收仍按 D 验收导航。
@@ -437,7 +438,7 @@ finite 3D、interface readiness 与 mass-filter 的正式批次通过公共 `Inv
 这是软件完成证据，不代表科学通过。
 公共收尾故障矩阵由common owner集中验证，项目Store恢复由`tests/components/rf_multipole_ion_optics/analysis/test_owner_finalization_recovery.py`与`test_rf_store_worker_lifecycle.py`验证薄接线和真实成功／失败／seal恢复，避免公共／项目重复整流程。
 三条 SIMION 消费者共用 `runtime/simion_field_checkpoint_support.ps1` 的原 producer 场检查点：
-正常入口默认 `solver_review`，显式 campaign 的 retention 声明仍优先。
+正常入口默认 `solver_review`，显式单次请求的合法 retention 声明仍按公共政策校验。
 `-NativeFieldRunPath` 可独立于粒子源/Fly 前驱指定原终态场 owner；静态 GEM（含 include）、网格、
 fractional surface、实际 Refine 参数和 SIMION 身份一致时不重求场。
 原 manifest 绑定 Refine 完成事实及完整 PA family；读取先投影小元数据，再沿既有容量和公共 PA 保护取得原载荷。
@@ -463,7 +464,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 2026-10-30 的小型原生机制验收用 66.228 秒完成新建 9³ fractional 场、Refine=1、封存和 alias 清理，
 再由 child 完成必要 IOB 重绑定、原生 inspect 与 N=1 探索粒子 Fly；恢复 Refine=0，PA 写入被 guard 拒绝，
 父 manifest 字节不变且 child 封存。producer／consumer 为 `20261030_012708__test__simion__rf-field-` 前缀下
-的 `producer-d34d8b1b`／`consumer-d34d8b1b`；[原生结果](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261030_012708__test__simion__rf-field-consumer-d34d8b1b/summary.json)
+的 `producer-d34d8b1b`／`consumer-d34d8b1b`；原生结果（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261030_012708__test__simion__rf-field-consumer-d34d8b1b/summary.json`；不随代码检出分发）
 与原日志保留。此前 TOF=0 splat 在 toy Program 显式 `maxdt=0.01 us`
 （约 0.0044 mm/step）的限步对照中消失，终态 TOF=0.1 us、正确实例起始 splat=0。
 该 fixture 未改变生产默认数值，只证明本次场／IOB／受保护 Fly 机制；不授予全尺度数值、器件性能或 Formal 资格。
@@ -487,7 +488,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 其中旧时点的待办不作为当前执行指令，原失败终态不改写。
 
 下表原生功能结果来自冻结旧几何；当前schema 3裸杆与新壳体不继承这些资格。
-当前具名runtime与活动campaign均未获新裸杆几何的商业执行授权；历史run ID须重新定义并明确授权，旧冻结证据不自动继承。
+当前具名 runtime 单次请求未获新裸杆几何的商业执行授权；历史run ID须重新定义并明确授权，旧冻结证据不自动继承。
 
 | 结构变体 | 已有功能证据 | 保持的限制 |
 |---|---|---|
@@ -546,7 +547,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 输出标记`simion_independent_rf_geometry`，无downstream specs。误交给公共原生构建时明确拒绝并导向既有项目工作流。
 这只证明普通安装后的纯编译与身份接线，不创建PA、不Refine／Fly，也不改变上述旧几何资格边界。
 
-[壳体CAD检查](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261027_143100__test__cad__multipole-enclosure-r02/summary.json)
+壳体CAD检查（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261027_143100__test__cad__multipole-enclosure-r02/summary.json`；不随代码检出分发）
 已完成bare、开放壳、前盖、后盖、双盖及缩放双盖六种构型：bare无壳实体，其余为唯一连续接地域；
 各实体对正体积交叠和中心孔交集均为0。五份STEP冷导入均为1域，最大体积回导差约5.10e-11 mm³，
 不作制造容差声明；独立manifest核验13项输出。该证据仅覆盖壳体，不授予求场、Fly、数值或Formal资格。
@@ -554,14 +555,14 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 不记为物理失败。当前壳体请求只把数值域上界延至82.9 mm以容纳既有最粗0.4 mm轴向格的出面观测余量，
 实物端面仍为82.1 mm，源、handoff与census不动；其壳体尺寸与该CAD检查相同，输入全文身份不同，不混用hash。
 
-[完整器件几何检查](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261027_144000__test__cad__multipole-full-geometry/summary.json)
+完整器件几何检查（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261027_144000__test__cad__multipole-full-geometry/summary.json`；不随代码检出分发）
 进一步使用真实生产分段helper构造bare和双盖两种完整器件，各含32杆段；双盖的3个接地实体属于同一电极。
 分别覆盖496／592对实体，原生实测bbox证明496／560对分离，其余32对经真实Boolean求交，正体积交叠均为0；
 独立manifest核验8项输出。本run不重复STEP、求场或飞行。它与上述壳体连续性、通孔及STEP证据共同闭合
 本轮几何干涉检查，不代表制造、数值、Fly或Formal资格，也不回写旧冻结几何的四处交叠结论。
 
 当前census只接受实际回调状态夹住观测面的前向穿越（含terminate最后状态），不按近面阈值或从handoff
-直线外推补造命中。[供应商CLI回调检查](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261027_133140__test__cad__multipole-enclosure/results/agent4_callback_acceptance.json)
+直线外推补造命中。供应商CLI回调检查（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261027_133140__test__cad__multipole-enclosure/results/agent4_callback_acceptance.json`；不随代码检出分发）
 覆盖4场景及重复run；无PA夹具只验证回调状态机，不建立真实PA边界backoff或Fly资格，未实际越面仍为未观测。
 
 接口就绪 COMSOL 入口及有限三维 COMSOL／SIMION 运行器的失败发布若再次异常，仍传播原始错误及类型，
@@ -588,7 +589,7 @@ Refine 已完成而布局失败仍保留场；Program 或注册模板改变时�
 活动runtime编译完整输入后执行；不能用命令行自由覆盖几何、RF/DC、源或已绑定数值语义。
 完整具名运行配置使用 [`inputs.rf_runtime`](../../../inputs/rf_runtime.py) 解析器；普通研究在启动前冻结所有单次请求。
 应用核对实际结构、工具、来源和 `authorized_run_id`，再提交对应计算。
-纯回归覆盖三种结构、campaign身份、未知与跨结构拒绝及真实CLI预览；`authorized=False`仍可预览，
+纯回归覆盖三种结构、具名输入身份、未知与跨结构拒绝；`authorized=False`仍允许解析与软件校验，
 实际商业执行继续由`validate_pilot_budget`失败关闭，不改变上面的未授权结论。
 专用workflow的允许输入与探索数值范围见软件说明及其机器合同。模型参数、阈值和正式证据都不从本文推导。
 旧资格JSON保留原owner、profile名、SHA和run；它们不是可复制改名后执行的新资格合同。
@@ -691,7 +692,7 @@ N=1000 COMSOL bridge曾在release构造阶段资源中断，向量化release候�
 零间隙仅在真实端面上的独立导体互不接触时允许；发生接触须显式修改几何或间隙，具体距离没有默认值。
 旧逐臂profile、预登记和专用诊断测试的结论从
 [退役campaign](../../../../../docs/history/projects/rf_multipole_ion_optics/retired_projects/rf_hexapole_ion_optics/docs/history/20260802__retired-comsol-qualification-campaigns.md)
-追溯，新的研究只使用当前注册的runtime与窄变量campaign，不恢复一次性诊断树。
+追溯，新的研究只使用当前具名 runtime 与显式窄变量单次请求，不恢复一次性诊断树。
 
 <a id="oct"></a>
 
@@ -756,7 +757,7 @@ IP自身提供的裸八杆导引与本项目八极杆保持不同来源，不能
 ## 开放任务
 
 1. 新出口相空间研究按[通用方法](theory/exit_phase_space_control.md)先固定真实下游接受尺度、唯一变量、
-   损失约束、共同幸存者与相邻数值档，再选择具名campaign；本页不预选加速模式或最优参数。
+   损失约束、共同幸存者与相邻数值档，再冻结明确的具名单次请求；本页不预选加速模式或最优参数。
 2. 连续量、逐粒子等价与统计资格须先冻结误差预算和bootstrap设置；资源受限模式使用有依据的新预算
    或替代离散策略，不改旧run的预算或资格。
 3. RF-only、RF+DC、轴向加速与各结构变体分别建立与声明结论相称的证据；机械、GUI/CAD与装配验收分别闭合。
@@ -787,7 +788,7 @@ L1/L2 传输将身份输入冻结到本次 run；圆杆 L2 在冻结后核对场
 
 ## 普通执行计划的软件边界
 
-四极普通传输、接口、质量过滤及六／八极campaign的普通profile不再前置整套`static_gate`；实际源／资产／预算准入及科学判据保留，源码修改仍走独立软件验证。机器显示使用理想多极场、圆杆有限场、有限三维多极场与轨迹等实际模型名，旧L1／L2身份不解释为软件级别。
+四极普通传输、接口、质量过滤及六／八极普通具名profile不再前置整套`static_gate`；实际源／资产／预算准入及科学判据保留，源码修改仍走独立软件验证。机器显示使用理想多极场、圆杆有限场、有限三维多极场与轨迹等实际模型名，旧L1／L2身份不解释为软件级别。
 
 ## 机器能力与解析输入
 
@@ -893,7 +894,7 @@ terminal／capacity／lease与alias清理完成。原生完成、GUI对照未建
 
 saved／computed MAT分别26885573／26885713B，已在比较前写入并按solver_review保留。真实launcher PID20880／start ticks639290170706302411／exit0，非继承host token `2dd4e6cfbf8348e6bbf733524bc4a6b1`实际released。Result为success／complete，terminal、capacity、lease、writer确认和alias移除均成立；12份父小记录（原8角色及原Result、receipt、两completion）前后字节记录一致，原MPH仅stat核对且不变，没有新hash／复制父MPH或读取80MBraw。
 
-[诊断JSON](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/results/gui_verification.json)、[实际launcher收据](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/logs/launcher_completion.json)、[usage](../../../../../../artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/logs/resource_usage.json)及本主题run外Result／parent_audit保留。后续可只load两MAT，调用本run冻结的compare_rf_gui_observations作纯诊断而零Compute；本轮未额外执行资产MAT冷读或新方法重分析，不将旧JSON复读称新分析。GUI操作／原接受条件完成不授予精度、完整整机或其他源规模资格，RF源构造性能仍独立待办。
+诊断JSON（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/results/gui_verification.json`；不随代码检出分发）、实际launcher收据（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/logs/launcher_completion.json`；不随代码检出分发）、usage（本机历史证据：`C:/Users/Liao/mass_spectrometry/artifacts/projects/rf_multipole_ion_optics/runs/20261031_121732__test__comsol__rf-gui-observations/logs/resource_usage.json`；不随代码检出分发）及本主题run外Result／parent_audit保留。后续可只load两MAT，调用本run冻结的compare_rf_gui_observations作纯诊断而零Compute；本轮未额外执行资产MAT冷读或新方法重分析，不将旧JSON复读称新分析。GUI操作／原接受条件完成不授予精度、完整整机或其他源规模资格，RF源构造性能仍独立待办。
 
 ### 确定性四极N100源构造的现代双臂实测
 
@@ -977,9 +978,9 @@ finite正常入口沿resolved runtime的volume_snapshot_receipt冻结小收据�
 
 mass_filter_reference正式case数组与manifest Outputs包含每case实际deterministic solver输出release_source_mapping.json，保完整ID／native order／birth／权重／6D母群来源，不新增采样或改变质量扫描物理。薄PowerShell行为回归执行实际case及输出数组，核每case映射唯一且原三种输出保留；原source-preflight实际边界覆盖有效及四种拒绝。只验证软件运输／发布接线，没有新COMSOL求解、GUI或科学资格；完整项目Owner验收另行报告。
 
-## Campaign 与软件验证入口的当前回归
+## 2026-10-31 旧研究入口的软件验证记录（历史）
 
-现有 campaign resolver、预算与原 launcher 的软件回归覆盖 COMSOL 请求、双后端逐行选择、授权数值和几何输入、冻结 runtime 运输及漂移拒绝；Status／Diff／DryRun 不启动求解器，未支持的 COMSOL analysis／SIMION 专属策略仍拒绝。测试只在最终求解边界使用惰性入口，不把软件 dispatch 当作场或粒子求解。原 schema／物理接受条件保持。
+以下记录描述当时的旧 campaign resolver、预算与原 launcher 软件回归，不能作为现行入口：当时覆盖 COMSOL 请求、双后端逐行选择、授权数值和几何输入、冻结 runtime 运输及漂移拒绝；Status／Diff／DryRun 不启动求解器，未支持的 COMSOL analysis／SIMION 专属策略仍拒绝。测试只在最终求解边界使用惰性入口，不把软件 dispatch 当作场或粒子求解。原 schema／物理接受条件保持。
 
 同轮 Freshness 的 PowerShell 解析可由实际变体软件入口显式复用；独立入口仍做适用前置。回归保留缺前置、坏语法、变体测试失败的非零传播，并在不支持的 Formal 资格请求进入软件检查前拒绝。软件主入口为 `tools/repository/verify.ps1 -Scope Owner -Owner rf_multipole_ion_optics`，内部 Core／Static／Freshness 不表示新的科学资格。
 
@@ -1365,7 +1366,7 @@ CLOC 2.10, 756ea890 to this integration, reports code total +797, production +38
 with zero unclassified files; full per-language counts and filters are retained outside Git in
 `cloc-rf-main.txt` under the workspace takeover evidence directory.
 
-Independent installed RF tracking accepts the documented integer Program trajectory-quality range through the [shared Program validator](../../../../../docs/SIMION_ADAPTER.md#program-owned-trajectory-quality), including zero and negative values. Existing positive defaults, source/mother identities, absolute clock and positive RF/time controls are unchanged. This is parameter-contract/software coverage; native Fly/accuracy is not newly qualified, and legacy CLI-only RF runners retain their existing separate policy.
+Independent installed RF tracking accepts the documented integer Program trajectory-quality range through the [shared Program validator](../../../../../docs/SIMION_BACKEND.md#program-owned-trajectory-quality), including zero and negative values. Existing positive defaults, source/mother identities, absolute clock and positive RF/time controls are unchanged. This is parameter-contract/software coverage; native Fly/accuracy is not newly qualified, and legacy CLI-only RF runners retain their existing separate policy.
 
 
 ## Installed paired mass scans and sampled responses
@@ -1638,7 +1639,7 @@ resources selected by the production freezer, including its canonical MATLAB mes
 helpers. Its detached-execution and missing-frozen-input assertions remain in force;
 the fixture does not run COMSOL or establish a new native result.
 
-RF design-file compilation, typed electrical modes, runtime/design profile and resource-budget resolution now live only in `msplatform.components.rf_multipole.design_request_files` with author parsing in `inputs.rf_design` and `inputs.rf_runtime`, and budget admission in `applications.rf_resource_budget`. Their former project implementations are retired, and callers use those owners directly. The COMSOL finite metric derivation is solely `msplatform.analysis.rf_comsol_transport_metrics`; scientific fields, source identities, acceptance semantics and native behavior are unchanged. Focused validation passed 16 compiler, 28 runtime, 5 typed-mode, 68 budget and 7 metric tests plus Ruff. These are source-level software results, not ordinary-install, native or scientific qualification; the two finite runners remain the next migration responsibility.
+RF design-file compilation, typed electrical modes, runtime/design profile and resource-budget resolution now live only in `msplatform.components.rf_multipole.design_request_files` with author parsing in `inputs.rf_design` and `inputs.rf_runtime`, and budget admission in `applications.rf_resource_budget`. Their former project implementations are retired, and callers use those owners directly. The COMSOL finite metric derivation is solely `msplatform.analysis.rf_comsol_transport_metrics`; scientific fields, source identities, acceptance semantics and native behavior are unchanged. Focused validation passed 16 compiler, 28 runtime, 5 typed-mode, 68 budget and 7 metric tests plus Ruff. These are source-level software results, not ordinary-install, native or scientific qualification; the then-active two finite runners were the next migration responsibility. This sentence records that software snapshot, not the current execution owner.
 
 RF stationary BVP, deterministic common-point generation and CSV/authority validation now live only in
 `msplatform.components.rf_multipole.stationary_field_sampling`. The generic descriptive comparator remains

@@ -434,7 +434,7 @@ RF-only 预过滤杆可减小主质量过滤段 DC 边界带来的注入损失�
 表中尚未接入的测试 ID 是验证设计，不代表自动门禁已存在。FWHM、网格和统计方法以
 [验证方法](../../../../../../docs/science/VALIDATION_METHODS.md)为准，具体阈值以项目分析合同为准；项目门禁明确要求跨求解器时，再将其作为强制条件。
 
-当前最小L0参考实现位于本项目[`workflows/mass_filter_reference/theory.py`](../../../../workflows/rf_mass_filter/theory.py)，覆盖本节尖点、RF-only截止、扫描线和质量尺度测试向量。它暂不提升到`common/`，也不覆盖单周期矩阵、有限长度轨迹、峰形或高阶场谐波。
+当前最小L0参考实现位于本项目[`mass_filter_theory.py`](../../mass_filter_theory.py)，覆盖本节尖点、RF-only截止、扫描线和质量尺度测试向量。它暂不提升到`common/`，也不覆盖单周期矩阵、有限长度轨迹、峰形或高阶场谐波。
 
 ## 15. 算例：100 Th、目标理想 $R=100$
 
