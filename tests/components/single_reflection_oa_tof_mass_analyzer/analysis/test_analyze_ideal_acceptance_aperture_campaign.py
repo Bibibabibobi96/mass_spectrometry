@@ -25,12 +25,11 @@ class IdealAcceptanceApertureCampaignTest(unittest.TestCase):
     def test_analysis_identities_preserve_raw_bytes_and_uppercase(self) -> None:
         modules = (
             "analyze_paper1_c1_source", "analyze_paper1_c1_stage",
-            "analyze_paper1_connector_gap_residual",
             "paper1_j2_real_field_selection",
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "frozen-input.bin"
-            from msplatform.workflows.oa_tof_design.three_zone_t5_simion_candidate import _file_record
+            from msplatform.applications.oa_three_zone_design import _file_record
             for payload in (b"", b"abc", b"a\r\nb\rc\n\x00\xff", b"x" * (1024 * 1024 + 1)):
                 path.write_bytes(payload)
                 self.assertEqual(_file_record(path)['sha256'],hashlib.sha256(payload).hexdigest().upper())

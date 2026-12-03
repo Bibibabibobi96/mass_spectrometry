@@ -540,6 +540,19 @@ def _run_oa_working_point_comparison(args) -> int:
     return 0
 
 
+def _run_oa_connector_residual(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_connector_residual import parse_connector_residual_request
+    from msplatform.io.strict_json import load_json_object
+    from msplatform.storage import ArtifactStore
+
+    source = args.request.resolve(strict=True)
+    request = parse_connector_residual_request(load_json_object(source), base_dir=source.parent)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()), budget_bytes=args.reserve_bytes)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0
+
+
 def _run_oa_three_zone_design(args) -> int:
     from msplatform.applications.oa_three_zone_design import (
         write_c3_control_family, write_c3_variant_design, write_ideal_resolved_design, write_working_point_design,
@@ -686,6 +699,11 @@ def _build_parser() -> argparse.ArgumentParser:
     working_point.add_argument("--seed", type=int, default=20260827)
     working_point.add_argument("--resamples", type=int, default=1000)
     working_point.set_defaults(handler=_run_oa_working_point_comparison)
+    residual = commands.add_parser("oa-connector-residual", help="compare recorded OA connector residuals")
+    residual.add_argument("--request", type=Path, required=True)
+    residual.add_argument("--artifact-root", type=Path, required=True)
+    residual.add_argument("--reserve-bytes", type=int, required=True)
+    residual.set_defaults(handler=_run_oa_connector_residual)
     ideal_source = commands.add_parser("oa-ideal-source", help="calculate one explicit OA ideal-field source configuration")
     preview_source = commands.add_parser("oa-ideal-source-preview", help="select OA ideal-field source inputs without running")
     for action in (ideal_source, preview_source):

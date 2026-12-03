@@ -56,12 +56,11 @@
 - C3 的独立轴场积分器与该合同物理上独立，但真实 SIMION 运行与本合同共用商业求解器、PA cache 和
   artifact 生命周期，故外层运行严格串行。C3 的纯 Python/静态诊断可以并行准备。
 
-## 三臂发布入口
+## 三臂诊断与研究证据
 
-三臂都成功后，使用唯一分析器
-`python -m msplatform.workflows.oa_tof_design.analyze_paper1_connector_gap_residual --triplet-request <request.json>`
-（从仓库根目录执行）发布 C1 的五件套。
-request 必须精确列出 `0/51.2/102.4 mm`、同一 `N=5000`母群、状态表及其成功 receipt/manifest，并把
+当前诊断使用 `msplatform oa-connector-residual --request FILE --artifact-root STORE --reserve-bytes BYTES`。
+旧五件套及其发布入口见[原合同](https://github.com/Bibibabibobi96/mass_spectrometry/blob/57913fab8d46c00bd7da5794699b965a4c1c7d37/src/msplatform/components/single_reflection_oa_tof/docs/publication/paper_1_jasms/stage_c1_connector_gap_triplet_contract.md)。原研究决定及关联五件套保留其冻结含义，当前诊断产物只记录科学检查。
+诊断请求必须精确列出 `0/51.2/102.4 mm`、同一 `N=5000` 母群及各臂成功 manifest，并把
 `required_checkpoint_kind`固定为三臂共同的单一模式。可接受的模式只有：
 
 - `integration_fixed_pulse`：每臂的成功 summary/manifest 直接绑定`pre_pulse_state`与
@@ -75,7 +74,7 @@ request 必须精确列出 `0/51.2/102.4 mm`、同一 `N=5000`母群、状态表
 同源 source/ID、几何、Candidate 和数值身份，逐臂保留完整母群分母，并只比较相邻臂的 common locked-ID
 轴向残差。
 
-## C1-v2：低传输长 gap 的盲分区修订
+## 历史 C1-v2：低传输长 gap 的盲分区修订
 
 `C1-v1` 已作为不可覆盖的 `INCONCLUSIVE_REVISE` 证据保留：三臂均成功且 51.2/102.4 mm 有 116 个共同
 预脉冲 ID，但 v1 的固定 15% locked-test 配额只分到 17 个，低于合同的 32 个最低样本量。这是**分区设计

@@ -12,6 +12,7 @@ from .reference_trace import (
 
 if TYPE_CHECKING:
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
+    from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
     from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
     from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
     from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
@@ -43,7 +44,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | OaThreeZoneOracleRequest
                        | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
                        | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest | IonProcessorGeometryComparisonRequest
-                       | OaWorkingPointComparisonRequest,
+                       | OaWorkingPointComparisonRequest | OaConnectorResidualPairRequest | OaConnectorResidualTripletRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     from msplatform.inputs.ip_geometry_comparison import IonProcessorGeometryComparisonRequest
@@ -59,6 +60,15 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         from msplatform.applications.oa_recorded_working_point import compare_recorded_working_points
 
         return compare_recorded_working_points(request, **execution_options)
+    from msplatform.inputs.oa_connector_residual import OaConnectorResidualPairRequest, OaConnectorResidualTripletRequest
+    if isinstance(request, OaConnectorResidualPairRequest):
+        from msplatform.applications.oa_connector_residual import compare_recorded_connector_pair
+
+        return compare_recorded_connector_pair(request, **execution_options)
+    if isinstance(request, OaConnectorResidualTripletRequest):
+        from msplatform.applications.oa_connector_residual import compare_recorded_connector_triplet
+
+        return compare_recorded_connector_triplet(request, **execution_options)
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     if isinstance(request, OaThreeZoneOracleRequest):
         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
