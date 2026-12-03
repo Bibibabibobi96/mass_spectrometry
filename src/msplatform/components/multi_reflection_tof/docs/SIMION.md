@@ -463,8 +463,9 @@ native Candidate 链的受控焦点对及回退区间只供导数，不混入正
 `--study target_operating_point_chain`，从同一合同串接镜 exact-K 与双 Stripe 反演。单独的
 `mirror_l0_l1_candidate`、`mirror_exact_k_operating_point` 和 `dual_stripe_operating_seed`
 也由该入口执行。请求JSON只含`run_id`、科学`arguments`及可选`committed_new_bytes`；Store根、
-workspace、Python和PowerShell是独立执行参数，不再从`ArtifactRoot`推导旧run位置。恢复使用同一
-模块的`recover-stage`／`recover-publication`及精确资产／父run身份，不重放科学计算：
+workspace、Python和PowerShell是独立执行参数，不再从`ArtifactRoot`推导旧run位置。恢复使用公共
+`msplatform recover-store-stage`，指定 Store、项目 `multi_reflection_tof`、精确 mode 和 stage asset ID
+或父 Store run ID；stage 恢复还须提供 host context。恢复只完成已归属的终态或发布，不重放科学计算：
 
 ```powershell
 python -m msplatform.workflows.mr_study_store run `

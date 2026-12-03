@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 import shutil
 import sys
@@ -11,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from msplatform.execution.context import ExecutionContext
+from msplatform.execution.owner import recover_store_stage
+from msplatform.io.manifest_records import verify_record
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
@@ -94,6 +97,15 @@ if($failed){exit 7}
             for apply in reversed(started):
                 apply.stop()
 
+    def test_old_recovery_subcommands_are_rejected(self) -> None:
+        for command in ("recover-stage", "recover-publication"):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, "-m", "msplatform.workflows.mr_study_store", command],
+                    cwd=self.root, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("invalid choice", result.stderr)
+                self.assertNotIn("recover_mr_study", result.stderr)
+
     def test_success_has_split_logs_and_idempotent_recovery(self) -> None:
         result = self.invoke()
         self.assertEqual(result["status"], "success")
@@ -103,10 +115,19 @@ if($failed){exit 7}
         self.assertIn("independent scientific stderr", (run / "logs/operation_0001.stderr.log").read_text())
         self.assertTrue(self.store.inspect_run(result["store_run_id"]).is_dir())
         asset_id = result["native_stage_asset_ids"][0]
-        self.assertFalse(mr_study_store.recover_mr_study_publication(
-            artifact_store=self.store, store_run_id=result["store_run_id"])["recovered"])
-        self.assertFalse(mr_study_store.recover_mr_study_stage(
-            artifact_store=self.store, native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=result["store_run_id"],
+            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
+        self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id,
+            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["stage_recovered"])
+        command = [sys.executable, "-m", "msplatform.cli", "recover-store-stage",
+            "--artifact-root", str(self.store.root), "--project", "multi_reflection_tof",
+            "--mode", "analytic_mirror_l0_l1_candidate", "--store-run-id", result["store_run_id"]]
+        recovered = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertFalse(json.loads(recovered.stdout)["run_recovered"])
+        command[command.index("analytic_mirror_l0_l1_candidate")] = "validated_engineering_cad_publication"
+        mismatched = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(mismatched.returncode, 0)
         self.assertEqual(self.calls, 1)
 
     def test_failure_preserves_failed_stage_without_scientific_replay(self) -> None:
@@ -121,8 +142,8 @@ if($failed){exit 7}
         self.assertEqual(self.store.run_status(store_id)["execution_status"], "failed")
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT state FROM assets WHERE id=?", (asset_id,)).fetchone()[0], "failed")
-        self.assertFalse(mr_study_store.recover_mr_study_stage(
-            artifact_store=self.store, native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id,
+            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_proposal_only_scientific_status_is_not_an_execution_failure(self) -> None:
@@ -140,10 +161,10 @@ if($failed){exit 7}
         store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
                         if note.startswith("MR Store run_id: "))
         self.assertEqual(self.store.run_status(store_id)["publication_status"], "publishing")
-        self.assertTrue(mr_study_store.recover_mr_study_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
-        self.assertFalse(mr_study_store.recover_mr_study_publication(
-            artifact_store=self.store, store_run_id=store_id)["recovered"])
+        self.assertTrue(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id,
+            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
+        self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id,
+            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_source_write_exclusion_is_active_during_action(self) -> None:
@@ -282,8 +303,8 @@ if($failed){exit 7}
         with failing_store._db() as database:
             asset_id = database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                 (run_id,)).fetchone()[0]
-        self.assertFalse(mr_study_store.recover_mr_study_stage(artifact_store=failing_store,
-            native_stage_asset_id=asset_id, context=self.context)["recovered"])
+        self.assertFalse(recover_store_stage(self.context, artifact_store=failing_store, stage_asset_id=asset_id,
+            project="multi_reflection_tof", modes={"bunch_global_pulse_schedule_freeze"})["stage_recovered"])
 
     def test_real_single_center_store_analysis(self) -> None:
         from tests.components.multi_reflection_tof.analysis.test_single_center_timestep_convergence import _write_run
@@ -407,7 +428,12 @@ if($failed){exit 7}
             request = json.loads((Path(result["run_directory"]) / "inputs/execution_request.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(request["capacity"]["committed_new_bytes"], 536870912)
             self.assertEqual(request["retention"]["class"], "solver_review")
-            self.assertEqual(request["package"]["mode"], "resolved_engineering_cad_export")
+            self.assertEqual((request["schema_version"], request["role"]), (2, "managed_stage_request"))
+            self.assertEqual(request["stage"]["mode"], "resolved_engineering_cad_export")
+            self.assertEqual(request["expected_operation_ids"], ["mr_study_action"])
+            self.assertEqual(request["action"]["owner_kind"], "managed_action")
+            verify_record("frozen CAD action", request["action"]["entrypoint"])
+            self.assertEqual(request["action"]["entrypoint"]["sha256"], request["action"]["source_entrypoint"]["sha256"])
 
             publication_store = ArtifactStore(self.root / "cad-publication-store")
             publication_id = "20261129_040005__build__cad__store-publication"
@@ -417,7 +443,17 @@ if($failed){exit 7}
                 study="resolved_cad_export", request_path=self.request)
             publication_request = json.loads((Path(publication["run_directory"]) / "inputs/execution_request.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(publication_request["capacity"]["committed_new_bytes"], 16777416)
-            self.assertEqual(publication_request["package"]["mode"], "validated_engineering_cad_publication")
+            self.assertEqual((publication_request["schema_version"], publication_request["role"]), (2, "managed_stage_request"))
+            self.assertEqual(publication_request["stage"]["mode"], "validated_engineering_cad_publication")
+            self.assertEqual(publication_request["expected_operation_ids"], ["mr_study_action"])
+            verify_record("frozen publication action", publication_request["action"]["entrypoint"])
+            self.assertEqual(publication_request["action"]["entrypoint"]["sha256"],
+                             publication_request["action"]["source_entrypoint"]["sha256"])
+            before_publication_recovery = len(stages)
+            self.assertFalse(recover_store_stage(None, artifact_store=publication_store,
+                store_run_id=publication["store_run_id"], project="multi_reflection_tof",
+                modes={"validated_engineering_cad_publication"})["run_recovered"])
+            self.assertEqual(len(stages), before_publication_recovery)
 
             failed_store = ArtifactStore(self.root / "cad-failed-store")
             failed_id = "20261129_040006__build__cad__store-export-failed"
@@ -432,8 +468,8 @@ if($failed){exit 7}
                 asset_id = database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                     (failed_id,)).fetchone()[0]
             before = len(stages)
-            self.assertFalse(mr_study_store.recover_mr_study_stage(artifact_store=failed_store,
-                native_stage_asset_id=asset_id, context=self.context)["recovered"])
+            self.assertFalse(recover_store_stage(self.context, artifact_store=failed_store, stage_asset_id=asset_id,
+                project="multi_reflection_tof", modes={"resolved_engineering_cad_export"})["stage_recovered"])
             self.assertEqual(len(stages), before)
         self.assertEqual(stages, ["cad_export", "cad_delivery_publication", "cad_export"])
 

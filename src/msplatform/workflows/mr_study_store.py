@@ -14,7 +14,6 @@ from typing import Any, Iterable, Mapping, Sequence
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext, default_host_state_path, default_simion_executable
 from msplatform.execution.owner import (
-    recover_store_stage,
     run_managed_stage,
     standalone_native_store,
 )
@@ -623,28 +622,6 @@ def run_target_operating_point_chain(context: ExecutionContext, *, artifact_stor
             stripe_store_run_id=stripe["store_run_id"])
 
 
-def recover_mr_study_stage(*, artifact_store: ArtifactStore, native_stage_asset_id: str,
-                           context: ExecutionContext) -> dict[str, Any]:
-    """Recover exactly one terminal MR stage without invoking scientific work."""
-    if not isinstance(native_stage_asset_id, str) or not native_stage_asset_id.strip():
-        raise ValueError("MR recovery requires an exact native stage asset ID")
-    result = recover_store_stage(context, artifact_store=artifact_store,
-        stage_asset_id=native_stage_asset_id, project=_PROJECT, modes=set(_MODES.values()))
-    return dict(role="mr_study_native_stage_recovery", native_stage_asset_id=native_stage_asset_id,
-                recovered=result["stage_recovered"])
-
-
-def recover_mr_study_publication(*, artifact_store: ArtifactStore, store_run_id: str) -> dict[str, Any]:
-    """Replay exactly one stopped MR Store parent publication."""
-    if not isinstance(store_run_id, str) or not store_run_id.strip():
-        raise ValueError("MR publication recovery requires an exact Store run ID")
-    result = recover_store_stage(None, artifact_store=artifact_store,
-        store_run_id=store_run_id, project=_PROJECT, modes=set(_MODES.values()))
-    recovered = result["run_recovered"]
-    return dict(role="mr_study_store_publication_recovery", store_run_id=store_run_id,
-                recovered=recovered, run_path=str(artifact_store.inspect_run(store_run_id)))
-
-
 def _default_stage_policy() -> Path:
     return Path(str(files("msplatform.components.multi_reflection_tof")
                 .joinpath("config/mr_study_store_policy.json"))).resolve(strict=True)
@@ -675,11 +652,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     run = commands.add_parser("run")
     run.add_argument("--study", choices=sorted([*_MODES, "target_operating_point_chain"]), required=True)
     run.add_argument("--request", type=Path, required=True)
-    recover_stage = commands.add_parser("recover-stage")
-    recover_stage.add_argument("--native-stage-asset-id", required=True)
-    recover_publication = commands.add_parser("recover-publication")
-    recover_publication.add_argument("--store-run-id", required=True)
-    for command in (run, recover_stage, recover_publication):
+    for command in (run,):
         command.add_argument("--store-root", type=Path, required=True)
         command.add_argument("--workspace", required=True)
         command.add_argument("--python-exe", required=True)
@@ -693,13 +666,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     store = ArtifactStore(args.store_root.absolute())
     if args.action == "run" and args.study == "target_operating_point_chain":
         result = run_target_operating_point_chain(context, artifact_store=store, request_path=args.request)
-    elif args.action == "run":
-        result = run_mr_study(context, artifact_store=store, study=args.study, request_path=args.request)
-    elif args.action == "recover-stage":
-        result = recover_mr_study_stage(artifact_store=store,
-            native_stage_asset_id=args.native_stage_asset_id, context=context)
     else:
-        result = recover_mr_study_publication(artifact_store=store, store_run_id=args.store_run_id)
+        result = run_mr_study(context, artifact_store=store, study=args.study, request_path=args.request)
     _write_result(args.output, result)
     return 0
 
