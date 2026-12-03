@@ -144,6 +144,8 @@ SIMION 在 D 轮由 Component 各自定义一张 PA 的用途、网格与几何�
 
 有效电场选择以整机背景 PA 为最低优先级。经验证的局部 PA 在声明的有效范围内取代背景，范围外使用背景。重叠位置只使用选中的电场。Assembly 解析局部区域的覆盖关系，明确的子区优先于父区。同级或交叉区域的覆盖关系不明确时拒绝装配，直到给出明确解析。SIMION adapter 将解析结果转换为实际工作台优先级并记录，以局部内、局部外、边缘和适用的重叠点确认取场，冷开工作台后应得到相同选择。这里规定装配局部场的准入条件，多处、多级覆盖仍属后续范围。[SIMION 工作台重叠电场规则](https://simion.com/info/particle_trajectory_calculation.html#overlapping-pa-instances)
 
+局部 PA 的人工求解边界和有效取场窗分别定义。未来启用局部场时，在实际切换面两侧验证场选择、真空通行和真实电极命中。人工 Dirichlet 边界可由 PA 电极节点实现，工作台必须在粒子到达这些节点前切回背景场，保持真实挡板和电极的碰撞语义。[历史 OA 切换面设计](https://github.com/Bibibabibobi96/mass_spectrometry/blob/eac37992b846d00492cc9b13e80d78db78d98c8e/docs/COMPONENT_CONNECTION_ARCHITECTURE.md#L79-L88)
+
 COMSOL adapter 按 Assembly 的整机网格策略和 Component 的推荐区域，在同一装配模型中细化指定区域并联合求解。公共层统一几何、物理条件和命名区域语义，各求解器管理自己的网格、算法及原生标识。
 
 后续的数值配置采用 Assembly 全局策略与 Component 默认细化。显式配置可在装配实例上替换指定区域的默认值或追加区域，未指定区域继续使用默认。部件内和部件间的多处、多级加密属于后续范围；无法明确解析的重叠应拒绝，并记录实际采用的离散设置以便复现。D 轮仍以上述整机物理边界和已定验收为准。
