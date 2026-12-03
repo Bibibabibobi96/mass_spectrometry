@@ -372,13 +372,14 @@ def _run_ip_gui_replay(args) -> int:
 def _run_mr_request(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.execution.context import execution_context_from_record
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.io.strict_json import load_json_object
     from msplatform.storage import ArtifactStore
 
     request_type, path_fields = {
         "mr-mirror-family": (MirrorFamilyRequest, ("contract",)),
         "mr-timestep-convergence": (TimestepConvergenceRequest, ("run_manifests",)),
+        "mr-bunch-pulse-schedule": (BunchPulseScheduleRequest, ("bunch_source_manifest", "static_pilot_manifest", "pilot_trial_receipt", "pilot_log")),
         "mr-cad-delivery": (ManagedMrCadRequest, (
             "field_run", "assembly_run", "reuse_cad_run", "original_stripe_run", "stripe_pose_run",
             "publish_cad_run", "english_overview", "overview_manifest", "machining_hole_audit_run",
@@ -992,7 +993,7 @@ def _add_oa_three_zone_design_parsers(commands):
     benchmark.add_argument("--budget-bytes", type=int)
     benchmark.set_defaults(handler=_run_oa_two_zone_benchmark)
     response = commands.add_parser("oa-three-zone-response", help="check adjustment directions and finite-width response")
-    search = commands.add_parser("oa-three-zone-search", help="search one explicit ideal OA–TOF parameter domain")
+    search = commands.add_parser("oa-three-zone-search", help="search one explicit ideal OA鈥揟OF parameter domain")
     robustness = commands.add_parser("oa-three-zone-robustness", help="compare one selected design with its two-zone controls")
     for parser in (response, search, robustness):
         parser.add_argument("--input", type=Path, required=True)
@@ -1161,23 +1162,23 @@ def _build_parser() -> argparse.ArgumentParser:
         comparison.add_argument("--artifact-root", type=Path, required=True)
         comparison.add_argument("--reserve-bytes", type=int, required=True)
         comparison.set_defaults(handler=_run_ip_recorded_comparison)
-    focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP–prism observation run')
+    focus = commands.add_parser('ip-prism-focus', help='analyse focus from one sealed IP鈥損rism observation run')
     focus.add_argument('--source-run', type=Path, required=True)
     focus.add_argument('--analysis-contract', type=Path)
     focus.add_argument('--artifact-root', type=Path, required=True)
     focus.add_argument('--reserve-bytes', type=int, required=True)
     focus.set_defaults(handler=_run_ip_prism_focus)
-    aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP–prism observation runs')
+    aperture = commands.add_parser('ip-prism-aperture', help='compare apertures using sealed IP鈥損rism observation runs')
     aperture.add_argument('--request', type=Path, required=True)
     aperture.add_argument('--artifact-root', type=Path, required=True)
     aperture.add_argument('--reserve-bytes', type=int, required=True)
     aperture.set_defaults(handler=_run_ip_prism_aperture)
-    distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP–prism distance observations')
+    distance = commands.add_parser('ip-prism-distance-observations', help='analyse sealed IP鈥損rism distance observations')
     for field in ('source-run', 'artifact-root'):
         distance.add_argument('--' + field, type=Path, required=True)
     distance.add_argument('--reserve-bytes', type=int, required=True)
     distance.set_defaults(handler=_run_ip_prism_distance_observations)
-    replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP–prism fields')
+    replay = commands.add_parser('ip-prism-assemble-replay', help='assemble a private workbench from recorded IP鈥損rism fields')
     for field in ('request', 'host-context', 'artifact-root'):
         replay.add_argument('--' + field, type=Path, required=True)
     replay.add_argument('--run-id', required=True)
@@ -1209,6 +1210,7 @@ def _build_parser() -> argparse.ArgumentParser:
     mr_commands = {
         "mr-mirror-family": "calculate an explicitly specified MR mirror family",
         "mr-timestep-convergence": "compare three explicitly recorded MR timestep runs",
+        "mr-bunch-pulse-schedule": "freeze a complete recorded bunch safe-exit schedule",
         "mr-cad-delivery": "deliver CAD from the explicitly selected MR field and assembly",
     }
     for name, description in mr_commands.items():

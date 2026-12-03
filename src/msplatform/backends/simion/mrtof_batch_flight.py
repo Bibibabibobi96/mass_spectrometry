@@ -14,9 +14,7 @@ from msplatform.execution.retention import file_record
 from msplatform.adapters.simion.native_completion import parse_fly_completed_line
 from msplatform.io.scientific_csv import iter_csv_rows
 
-from msplatform.backends.simion.mr_bunch_source import (
-    resolve_bunch_source_interval,
-)
+from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
 from msplatform.analysis.mr_observations import parse_events
 from msplatform.adapters.simion.mr_observations import read_scientific_events
 

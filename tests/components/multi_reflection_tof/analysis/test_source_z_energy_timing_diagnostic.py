@@ -16,9 +16,7 @@ from msplatform.analysis.peak_metrics import AnalysisSettings, peak_time_metrics
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
 )
-from msplatform.backends.simion.mr_bunch_source import (
-    resolve_bunch_source_interval,
-)
+from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
 from msplatform.workflows.oa_mr.source_z_energy_timing_diagnostic import (
     _association,
     _distribution,

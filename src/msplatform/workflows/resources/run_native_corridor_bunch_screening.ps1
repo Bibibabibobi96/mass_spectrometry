@@ -161,7 +161,7 @@ function Read-StaticCenterProblem {
   $sourceCode=@'
 import json, sys
 from pathlib import Path
-from msplatform.backends.simion.mr_bunch_source import load_verified_bunch_source_receipt
+from msplatform.applications.mr_bunch_source import load_verified_bunch_source_receipt
 source, mother = [load_verified_bunch_source_receipt(Path(p)) for p in sys.argv[1:3]]
 for key in ('nominal_center_state', 'species', 'frame_id', 'clock_basis', 'common_time_of_birth_us', 'source_y_offset_mm', 'center_rule'):
     if source[key] != mother[key]:

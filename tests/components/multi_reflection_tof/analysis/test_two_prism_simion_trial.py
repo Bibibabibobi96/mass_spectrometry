@@ -35,9 +35,7 @@ def mock_recorded_scientific_events(events):
 
 
 from msplatform.workflows.oa_mr import prism_trial as two_prism_simion_trial
-from msplatform.backends.simion.mr_bunch_source import (
-    materialize_bunch_source,
-)
+from msplatform.backends.simion.mr_bunch_source import materialize_bunch_source
 from msplatform.analysis.mr_observations import parse_events
 from msplatform.workflows.oa_mr.prism_trial import (
     _accelerator_energy_binding,

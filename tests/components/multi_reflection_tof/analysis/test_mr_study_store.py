@@ -248,8 +248,8 @@ if($failed){exit 7}
         return manifest
 
     def _pulse_request(self, *, invalid: bool = False) -> dict:
-        from msplatform.backends.simion.mr_bunch_source import (
-            materialize_bunch_source, source_cohort_identity)
+        from msplatform.backends.simion.mr_bunch_source import materialize_bunch_source
+        from msplatform.results.mr_bunch_source import source_cohort_identity
         from tests.components.multi_reflection_tof.analysis.test_bunch_source_and_schedule import _states
         suffix = "-invalid" if invalid else ""
         source_run = self.root / ("20261129_010000__analysis__python__bunch-source" + suffix)
@@ -299,11 +299,16 @@ if($failed){exit 7}
             "PilotLogPath": str(log), "GuardUs": 0.002}
 
     def test_real_pulse_schedule_success_and_static_input_failure(self) -> None:
+        from msplatform.compute.api import calculate
+        from msplatform.inputs.mr_operations import BunchPulseScheduleRequest
+        def request(args):
+            return BunchPulseScheduleRequest(Path(args['BunchSourceRunManifest']),
+                Path(args['StaticPilotRunManifest']), Path(args['PilotTrialReceiptPath']),
+                Path(args['PilotLogPath']), args['GuardUs'])
         arguments = self._pulse_request()
         run_id = "20261129_010002__analysis__python__mrtof-bunch-pulse-schedule"
         self.request.write_text(json.dumps({"run_id": run_id, "arguments": arguments}), encoding="utf-8")
-        result = mr_study_store.run_mr_study(self.context, artifact_store=self.store,
-            study="freeze_bunch_pulse_schedule", request_path=self.request)
+        result = calculate(request(arguments), context=self.context, artifact_store=self.store, run_id=run_id)
         schedule = json.loads((Path(result["run_directory"]) /
             "results/bunch_global_pulse_schedule.json").read_text(encoding="utf-8-sig"))
         self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
@@ -314,8 +319,7 @@ if($failed){exit 7}
         invalid = self._pulse_request(invalid=True)
         self.request.write_text(json.dumps({"run_id": run_id, "arguments": invalid}), encoding="utf-8")
         with self.assertRaisesRegex(Exception, "Observed process failed") as caught:
-            mr_study_store.run_mr_study(self.context, artifact_store=failing_store,
-                study="freeze_bunch_pulse_schedule", request_path=self.request)
+            calculate(request(invalid), context=self.context, artifact_store=failing_store, run_id=run_id)
         store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
                         if note.startswith("Store run_id: "))
         self.assertEqual(failing_store.run_status(store_id)["execution_status"], "failed")
@@ -324,6 +328,44 @@ if($failed){exit 7}
                 (run_id,)).fetchone()[0]
         self.assertFalse(recover_store_stage(self.context, artifact_store=failing_store, stage_asset_id=asset_id,
             project="multi_reflection_tof", modes={"bunch_global_pulse_schedule_freeze"})["stage_recovered"])
+
+    def test_bunch_schedule_current_cli_and_retired_dispatch(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from msplatform.cli import main
+        arguments = self._pulse_request()
+        manifests = [Path(arguments[name]) for name in ('BunchSourceRunManifest','StaticPilotRunManifest')]
+        original = {p:p.read_bytes() for manifest in manifests for p in manifest.parent.rglob('*') if p.is_file()}
+        request = self.root/'bunch-current.json'
+        request.write_text(json.dumps(dict(bunch_source_manifest=arguments['BunchSourceRunManifest'],
+            static_pilot_manifest=arguments['StaticPilotRunManifest'], pilot_trial_receipt=arguments['PilotTrialReceiptPath'],
+            pilot_log=arguments['PilotLogPath'], guard_us=arguments['GuardUs'])))
+        names = ('workspace','python_executable','powershell_executable','host_state_path','policy_path','execution_root','stage_policy_path')
+        host = {name:str(getattr(self.context,name)) for name in names}
+        host['tools'] = {name:str(path) for name,path in self.context.tools.items()}
+        host_path = self.root/'bunch-host.json';host_path.write_text(json.dumps(host))
+        args = ['mr-bunch-pulse-schedule','--request',str(request),'--artifact-root',str(self.store.root),
+            '--host-context',str(host_path),'--run-id','20261204_120001__analysis__python__bunch-cli']
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(args),0)
+        public = json.loads(output.getvalue())
+        report = json.loads((Path(public['run_directory'])/'results/bunch_global_pulse_schedule.json').read_text())
+        self.assertEqual(report['safe_exit_definition']['event_count'],100)
+        self.assertAlmostEqual(report['pulse_off_time_us'],1.803)
+        for relative in ('applications/mr_bunch_source.py','components/multi_reflection_tof/bunch_source.py',
+                         'components/multi_reflection_tof/bunch_timing.py','results/mr_bunch_source.py',
+                         'adapters/simion/particle_source_wire.py','contracts/source_phase_space.py'):
+            self.assertEqual((Path(public['run_directory'])/'inputs/source'/relative).read_bytes(),
+                (Path(__file__).resolve().parents[4]/'src/msplatform'/relative).read_bytes())
+        self.assertEqual(original,{p:p.read_bytes() for p in original})
+        with self.assertRaisesRegex(ValueError,'Unsupported independent MR study'):
+            mr_study_store.run_mr_study(self.context,artifact_store=self.store,
+                study='freeze_bunch_pulse_schedule',request_path=self.request)
+        bad = Path(arguments['PilotLogPath']);bad.write_bytes(b'changed original log')
+        with redirect_stderr(StringIO()),self.assertRaises((SystemExit,ValueError)):
+            main(args)
+        with self.store._db() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM runs').fetchone()[0],1)
 
     def test_real_single_center_store_analysis(self) -> None:
         from tests.components.multi_reflection_tof.analysis.test_single_center_timestep_convergence import _write_run

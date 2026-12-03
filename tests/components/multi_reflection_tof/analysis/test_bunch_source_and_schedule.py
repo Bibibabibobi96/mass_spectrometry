@@ -8,20 +8,11 @@ from pathlib import Path
 
 from msplatform.contracts.particle_count_policy import validate_prefix_particle_sources
 from msplatform.particle_release.cylinder import generate_center_axis_pair_halton_cylinder_phase_space
-from msplatform.backends.simion.mr_bunch_source import (
-    bunch_identity,
-    derive_bunch_pulse_schedule,
-    deterministic_ideal_bunch_states,
-    freeze_bunch_pulse_schedule_from_files,
-    load_verified_bunch_source_receipt,
-    materialize_bunch_source,
-    materialize_bunch_source_from_definition,
-    render_bunch_fly2,
-    resolve_bunch_source_interval,
-    solver_problem_identity_from_trial_receipt,
-    source_cohort_identity,
-    validate_fixed_global_pulse_events,
-)
+from msplatform.backends.simion.mr_bunch_source import bunch_identity, deterministic_ideal_bunch_states, materialize_bunch_source, materialize_bunch_source_from_definition
+from msplatform.components.multi_reflection_tof.bunch_timing import derive_bunch_pulse_schedule, solver_problem_identity_from_trial_receipt, validate_fixed_global_pulse_events
+from msplatform.applications.mr_bunch_source import freeze_bunch_pulse_schedule_from_files, load_verified_bunch_source_receipt, resolve_bunch_source_interval
+from msplatform.adapters.simion.particle_source_wire import render_bunch_fly2
+from msplatform.results.mr_bunch_source import source_cohort_identity
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,
     derive_two_zone_placement,
@@ -729,6 +720,24 @@ class BunchSourceAndScheduleTest(unittest.TestCase):
             )
             self.assertEqual(schedule["source_cohort"], interval["source_cohort"])
             self.assertEqual(schedule["safe_exit_definition"]["event_count"], 100)
+
+    def test_current_schedule_has_no_old_backend_alias(self) -> None:
+        from msplatform.backends.simion import mr_bunch_source as old
+        from msplatform.applications import mr_bunch_source as current
+        for name in ('freeze_bunch_pulse_schedule_from_files','load_verified_bunch_source_receipt',
+                     'resolve_bunch_source_interval','derive_bunch_pulse_schedule',
+                     'solver_problem_identity_from_trial_receipt','validate_fixed_global_pulse_events',
+                     'source_cohort_identity','render_bunch_fly2'):
+            self.assertFalse(hasattr(old,name),name)
+        with self.assertRaises(SystemExit) as refused:
+            current.main(['freeze-schedule','--output','not-managed.json'])
+        self.assertEqual(refused.exception.code,2)
+        from unittest.mock import patch
+        with patch('sys.argv',['mr_bunch_source','freeze-schedule']),self.assertRaises(SystemExit) as refused_old:
+            old.main()
+        self.assertEqual(refused_old.exception.code,2)
+        repo = Path(__file__).resolve().parents[4]
+        self.assertFalse((repo/'src/msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1').exists())
 
     def test_schedule_uses_last_unique_safe_exit_plus_explicit_guard(self) -> None:
         events = [

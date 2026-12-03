@@ -25,9 +25,7 @@ from msplatform.io.file_identity import file_sha256
 from msplatform.contracts.particle_physics import kinetic_energy_ev
 from msplatform.io.manifest_records import record_path
 from msplatform.execution.retention import verify_record
-from msplatform.backends.simion.mr_bunch_source import (
-    resolve_bunch_source_interval,
-)
+from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
 from msplatform.components.multi_reflection_tof.mirror_l0 import derive_mirror_l0_slope_tolerance_per_v
 from msplatform.components.multi_reflection_tof.candidate_contract import (
     CandidateContractError,

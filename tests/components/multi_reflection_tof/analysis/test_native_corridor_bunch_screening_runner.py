@@ -579,7 +579,7 @@ class NativeCorridorBunchScreeningRunnerTest(unittest.TestCase):
                 self.assertIn("cannot rebind", result.stdout)
 
     def _source_physical_comparison(self, mutation=None):
-        from msplatform.backends.simion import mr_bunch_source as sources
+        from msplatform.applications import mr_bunch_source as sources
         text = RUNNER.read_text(encoding="utf-8-sig")
         start = text.index("  $sourceCode=@'\n") + len("  $sourceCode=@'\n")
         code = text[start:text.index("\n'@", start)]

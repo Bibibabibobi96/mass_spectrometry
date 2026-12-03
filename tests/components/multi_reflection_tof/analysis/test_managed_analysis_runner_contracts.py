@@ -18,7 +18,7 @@ POWERSHELL_UTF8 = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);\n
 
 CASES = {
     "freeze_bunch_schedule": {
-        "path": "src/msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1",
+        "path": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1",
         "session": False,
         "required": (
             "[Parameter(Mandatory)][string]$PackagePath",
@@ -31,10 +31,10 @@ CASES = {
             "static pilot trial receipt",
             "static pilot log",
             "Copy-VerifiedRunInput",
-            "--pulse-off-time-us",
+            "--package",
             "caller_common_envelope_verified_against_this_cohort",
             "mr_bunch_source",
-            "freeze-schedule",
+            "msplatform.applications.mr_bunch_source",
             "bunch_global_pulse_schedule.json",
             "solver_execution='none'",
         ),

@@ -43,18 +43,13 @@ from msplatform.components.orthogonal_accelerator.focus_theory import (
 from msplatform.contracts.drift_phase_contract import (
     resolve_drift_phase_contract,
 )
-from msplatform.backends.simion.mr_bunch_source import (
-    load_verified_bunch_source_receipt,
-    solver_problem_identity_from_trial_receipt,
-    source_cohort_identity,
-    validate_fixed_global_pulse_events,
-)
+from msplatform.applications.mr_bunch_source import load_verified_bunch_source_receipt
+from msplatform.components.multi_reflection_tof.bunch_timing import solver_problem_identity_from_trial_receipt, validate_fixed_global_pulse_events
+from msplatform.results.mr_bunch_source import source_cohort_identity
 from msplatform.backends.simion.prototype_materialization import (
     _full_path_timeout_us,
 )
-from msplatform.backends.simion.mr_bunch_source import (
-    resolve_bunch_source_interval,
-)
+from msplatform.applications.mr_bunch_source import resolve_bunch_source_interval
 from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
     native_stripe_geometry_projection_sha256,
 )

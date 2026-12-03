@@ -43,15 +43,17 @@ original byte commitment, frozen manifests, implementation sources, failure summ
 The current report is `recorded_diagnostic`, retaining all measured values and the undefined acceptance
 threshold; it does not qualify a workpoint. Its former Study selection and standalone output writer are retired.
 
-Fixed-grid voltage correction and bunch-pulse schedule
-freezing now use the same `mr_study_store` entry with their original scientific arguments. The
-Python owner guards the exact manifest-bound receipts, CSV/log observations and configuration
-inputs consumed by each study, and restores its own `execution_request`/capacity-policy bindings
-after an action rewrites scientific run inputs. Fixed-grid proposal-only outcomes remain visible
-as `scientific_status` while Store execution `status=success`; the detailed correction JSON is
-unchanged. Real solver-free fixtures publish N=100 pulse schedule success, reject a nonstatic
-pilot without replaying recovery. The three former
-PowerShell owner entrypoints are removed; no native solver or new numerical qualification follows.
+Bunch-pulse schedule freezing enters `msplatform mr-bunch-pulse-schedule` with explicit successful
+source and static-pilot manifests, the exact pilot receipt/log, guard and optional common off-time.
+The shared Store protects source payloads through publication and freezes the actual reader, physical
+validation, timing and native-wire implementations. The N=100 safe-exit result and serialized schedule
+remain unchanged; a nonstatic pilot, altered source or incomplete cohort is rejected without new flight.
+The old Study selection, old backend schedule command and old action resource are retired. This does
+not qualify a workpoint or change the remaining legacy Prism schema-1 read/flight admission.
+
+Fixed-grid voltage correction remains on its original `mr_study_store` entry with its original
+scientific arguments, source guards, byte budget and recovery. Proposal-only outcomes remain visible
+as `scientific_status` while Store execution `status=success`; the correction JSON is unchanged.
 
 IP/Prism 的出口状态→局部新 source→新 native plan/Fly 生产入口已在 D1 实际退役，不再经
 `mr_study_store` 注册或启动。当前实现只保留既有记录的只读分析、孔径数学比较和 assembly-only replay；

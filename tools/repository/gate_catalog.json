@@ -4708,6 +4708,8 @@
           "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
           "reason": "mr_selected_source_runner_changed"
         },
+        {"regex": "^src/msplatform/(?:(?:applications|results)/mr_bunch_source|components/multi_reflection_tof/bunch_(?:source|timing)|contracts/source_phase_space)\\.py$", "reason": "mr_bunch_schedule_current_owner_changed"},
+        {"exact": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1", "reason": "mr_bunch_schedule_current_worker_changed"},
         {"exact": "src/msplatform/applications/resources/single_center_timestep_convergence_action.ps1", "reason": "mr_timestep_current_runner_changed"},
         {"regex": "^src/msplatform/(?:analysis/mr_timestep_convergence|applications/mr_timestep_convergence|results/mr_timestep_runs)\\.py$", "reason": "mr_timestep_current_science_or_result_changed"},
         {
@@ -5309,6 +5311,22 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"regex": "^src/msplatform/(?:(?:applications|results)/mr_bunch_source|components/multi_reflection_tof/bunch_(?:source|timing)|contracts/source_phase_space)\\.py$", "reason": "mr_bunch_schedule_current_owner_changed"},
+              {"exact": "src/msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1", "reason": "mr_bunch_schedule_current_worker_changed"},
+              {"exact": "src/msplatform/adapters/simion/particle_source_wire.py", "reason": "mr_bunch_selected_interval_wire_changed"}
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_bunch_source_and_schedule.py",
+              "tests/components/multi_reflection_tof/analysis/test_mr_study_store.py",
+              "tests/components/multi_reflection_tof/analysis/test_mrtof_batch_flight.py",
+              "tests/components/multi_reflection_tof/analysis/test_two_prism_simion_trial.py",
+              "tests/components/multi_reflection_tof/analysis/test_native_corridor_bunch_screening_runner.py",
+              "tests/components/multi_reflection_tof/analysis/test_source_z_energy_timing_diagnostic.py"
             ],
             "dependency_profile": "locked"
           },

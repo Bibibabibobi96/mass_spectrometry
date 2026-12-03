@@ -7,7 +7,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $projectId='multi_reflection_tof'
 $package=Get-Content -LiteralPath $PackagePath -Raw -Encoding UTF8|ConvertFrom-Json -AsHashtable
-$studyArguments=$package['arguments']
+$studyArguments=$package['parameters']
 $BunchSourceRunManifest=[string]$studyArguments['BunchSourceRunManifest']
 $StaticPilotRunManifest=[string]$studyArguments['StaticPilotRunManifest']
 $PilotTrialReceiptPath=[string]$studyArguments['PilotTrialReceiptPath']
@@ -100,10 +100,7 @@ try{
   $log=Join-Path $logDir 'freeze_bunch_pulse_schedule.log'
   Push-Location -LiteralPath $workspaceRoot
   try{
-    $freezeArguments=@('-m','msplatform.backends.simion.mr_bunch_source',
-      'freeze-schedule','--source-receipt',$frozenSourceReceipt,'--pilot-log',$frozenPilotLog,
-      '--pilot-trial-receipt',$frozenPilotReceipt,'--guard-us',([string]::Format([Globalization.CultureInfo]::InvariantCulture,'{0:R}',$GuardUs)),'--output',$schedule)
-    if($null-ne$PulseOffTimeUs){$freezeArguments+=@('--pulse-off-time-us',([string]::Format([Globalization.CultureInfo]::InvariantCulture,'{0:R}',[double]$PulseOffTimeUs)))}
+    $freezeArguments=@('-m','msplatform.applications.mr_bunch_source','--package',$PackagePath)
     & $python -I -B @freezeArguments 2>&1|Tee-Object -FilePath $log
     if($LASTEXITCODE-ne 0){throw 'Bunch pulse schedule freeze failed.'}
   }finally{Pop-Location}

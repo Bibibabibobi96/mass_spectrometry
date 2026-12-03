@@ -1,7 +1,9 @@
 """SIMION FLY2, Lua clock, and particle-row projection."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping, Sequence
+from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.contracts.source_phase_space import finite_source_value, source_vector3, normalize_source_direction
 
 
 def render_restart_fly2(rows: list[dict[str, str]]) -> str:
@@ -110,3 +112,29 @@ def render_source_states(states: list[dict[str, Any]], *, significant_digits: in
         )
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def render_bunch_fly2(states: Sequence[Mapping[str, Any]]) -> str:
+    """Serialize every frozen state as its own SIMION ``n=1`` beam."""
+    beams = []
+    for state in states:
+        position = source_vector3(state["position_workbench_mm"], "state position")
+        direction = normalize_source_direction(source_vector3(state["direction_workbench"], "state direction"))
+        charge = state.get("charge_e")
+        if type(charge) is not int or charge == 0:
+            raise CandidateContractError("state charge must be a nonzero integer")
+        beams.append({
+            "tob": f"{finite_source_value(state['tob_us'], 'state tob'):.17g}",
+            "mass": f"{finite_source_value(state['mass_th'], 'state mass'):.17g}",
+            "charge": str(charge),
+            "x": f"{position[0]:.17g}", "y": f"{position[1]:.17g}", "z": f"{position[2]:.17g}",
+            "direction": [f"{value:.17g}" for value in direction],
+            "ke": f"{finite_source_value(state['kinetic_energy_ev'], 'state energy'):.17g}",
+            "cwf": "1", "color": "0",
+        })
+    return render_standard_beams(beams)
+
+def validate_bunch_fly2(fly2_text: str, count: int) -> None:
+    """Require the declared source to use one explicit native beam per row."""
+    if fly2_text.count("standard_beam {") != count or "circle_distribution" in fly2_text:
+        raise CandidateContractError("bunch Fly2 is not an explicit per-particle source")

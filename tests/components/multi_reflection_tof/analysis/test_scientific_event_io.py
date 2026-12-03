@@ -17,7 +17,7 @@ from msplatform.backends.simion import mrtof_batch_flight as merger
 from msplatform.workflows.mr_design import batch_continuation as continuation
 from msplatform.analysis import recorded_joint_trial as prepared
 from msplatform.workflows.oa_mr import source_z_energy_timing_diagnostic as source_z
-from msplatform.backends.simion import mr_bunch_source as pilot
+from msplatform.applications import mr_bunch_source as pilot
 from msplatform.adapters.simion.resources import native_resource_path
 ROOT=Path(__file__).resolve().parents[4]
 

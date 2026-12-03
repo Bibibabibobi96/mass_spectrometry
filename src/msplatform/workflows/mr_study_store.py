@@ -6,13 +6,12 @@ from contextlib import ExitStack
 from functools import partial
 from importlib.resources import files
 import json
-import math
 import os
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from msplatform.execution.stage_sources import (
-    read_stage_json, guard_source_file, guard_terminal_source, guard_source_output_path, guard_source_output, declare_stage_payload,
+    read_stage_json, guard_source_file, guard_terminal_source, guard_source_output, declare_stage_payload,
 )
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext, default_host_state_path, default_simion_executable
@@ -36,13 +35,11 @@ _RUN_ID_SUFFIXES = {
     "mirror_exact_k_operating_point": "mirror-exact-k-operating-point",
     "dual_stripe_operating_seed": "dual-stripe-operating-seed",
     "mirror_fixed_grid_voltage_correction": "mrtof-fixed-grid-voltage-correction",
-    "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
 }
 _MODES = {
     "mirror_exact_k_operating_point": "analytic_mirror_exact_k_operating_point",
     "dual_stripe_operating_seed": "dual_stripe_paper_theory_instance_seed",
     "mirror_fixed_grid_voltage_correction": "fixed_grid_multifidelity_voltage_correction",
-    "freeze_bunch_pulse_schedule": "bunch_global_pulse_schedule_freeze",
 }
 
 
@@ -105,8 +102,6 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
     required = {
         "mirror_exact_k_operating_point": ("MirrorRunManifest",),
         "mirror_fixed_grid_voltage_correction": ("CoarseRefinementRunPath", "FixedGridRunPath"),
-        "freeze_bunch_pulse_schedule": ("BunchSourceRunManifest", "StaticPilotRunManifest",
-                                         "PilotTrialReceiptPath", "PilotLogPath"),
     }.get(study, ())
     for name in required:
         value = arguments.get(name)
@@ -127,14 +122,7 @@ def _validate_required_inputs(study: str, arguments: Mapping[str, Any]) -> None:
             raise ValueError("Fixed-grid source correction and secant runs must be supplied together")
         if arguments.get("SourceCorrectionRunPath") and arguments.get("GammaGradientSourceRunPath"):
             raise ValueError("Fixed-grid secant and one-point gradient sources are mutually exclusive")
-    if study == "freeze_bunch_pulse_schedule":
-        guard = arguments.get("GuardUs")
-        if isinstance(guard, bool) or not isinstance(guard, (int, float)) or not math.isfinite(guard) or guard < 0:
-            raise ValueError("Bunch pulse GuardUs must be a finite nonnegative number")
-        pulse_off = arguments.get("PulseOffTimeUs")
-        if pulse_off is not None and (isinstance(pulse_off, bool) or not isinstance(pulse_off, (int, float))
-                                      or not math.isfinite(pulse_off)):
-            raise ValueError("Bunch pulse PulseOffTimeUs must be finite")
+
 
 
 def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -171,13 +159,7 @@ def _source_records(stack: ExitStack, arguments: Mapping[str, Any]) -> list[dict
 def _study_source_records(stack: ExitStack, study: str,
                           arguments: Mapping[str, Any]) -> list[dict[str, Any]]:
     records = _source_records(stack, arguments)
-    if study == "freeze_bunch_pulse_schedule":
-        source = Path(arguments["BunchSourceRunManifest"])
-        pilot = Path(arguments["StaticPilotRunManifest"])
-        records.append(guard_source_output(stack, source, "results/bunch_source_receipt.json"))
-        records.append(guard_source_output_path(stack, pilot, Path(arguments["PilotTrialReceiptPath"])))
-        records.append(guard_source_output_path(stack, pilot, Path(arguments["PilotLogPath"])))
-    elif study == "mirror_fixed_grid_voltage_correction":
+    if study == "mirror_fixed_grid_voltage_correction":
         selections = {
             "CoarseRefinementRunPath": (
                 "results/real_3d_mirror_l1_continuous_refinement.json",

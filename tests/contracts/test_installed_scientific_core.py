@@ -3190,6 +3190,20 @@ assert importlib.util.find_spec('msplatform.workflows.mr_design.single_center_ti
 mr_timestep_help = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-timestep-convergence','--help'],
                                   cwd=root,capture_output=True,timeout=30)
 assert mr_timestep_help.returncode == 0 and b'--request' in mr_timestep_help.stdout, mr_timestep_help.stderr
+assert (cad_pure/'msplatform/applications/resources/freeze_bunch_pulse_schedule_action.ps1').is_file()
+assert not (cad_pure/'msplatform/workflows/resources/freeze_bunch_pulse_schedule_action.ps1').exists()
+from msplatform.applications import mr_bunch_source as mr_bunch_application
+from msplatform.components.multi_reflection_tof import bunch_timing as mr_bunch_timing
+from msplatform.results import mr_bunch_source as mr_bunch_product
+assert pathlib.Path(mr_bunch_application.__file__).resolve() == cad_pure/'msplatform/applications/mr_bunch_source.py'
+assert pathlib.Path(mr_bunch_timing.__file__).resolve() == cad_pure/'msplatform/components/multi_reflection_tof/bunch_timing.py'
+assert pathlib.Path(mr_bunch_product.__file__).resolve() == cad_pure/'msplatform/results/mr_bunch_source.py'
+mr_bunch_help = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-bunch-pulse-schedule','--help'],
+                               cwd=root,capture_output=True,timeout=30)
+assert mr_bunch_help.returncode == 0 and b'--request' in mr_bunch_help.stdout, mr_bunch_help.stderr
+mr_bunch_retired = subprocess.run([sys.executable,'-I','-B','-m','msplatform.backends.simion.mr_bunch_source',
+                                  'freeze-schedule','--help'],cwd=root,capture_output=True,timeout=30)
+assert mr_bunch_retired.returncode != 0, mr_bunch_retired.stdout
 for old_mirror in ('mirror_l0_hardware_candidate', 'mirror_l0_l1_hardware_candidate', 'mirror_l0_l1_run_summary'):
     assert importlib.util.find_spec('msplatform.workflows.mr_design.'+old_mirror) is None
 mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],

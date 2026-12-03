@@ -11,7 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
     from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
@@ -62,7 +62,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
                        | CadExportRequest | CadInspectionRequest | ManagedMrCadRequest | SimionDetectorAnalysisRequest
-                       | MirrorFamilyRequest | TimestepConvergenceRequest
+                       | MirrorFamilyRequest | TimestepConvergenceRequest | BunchPulseScheduleRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
                        | OaThreeZoneOracleRequest
@@ -264,7 +264,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_trajectory_analysis(request)
     if isinstance(request, TrajectoryComparisonRequest):
         return calculate_trajectory_comparison(request)
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest, TimestepConvergenceRequest, BunchPulseScheduleRequest
+    if type(request) is BunchPulseScheduleRequest:
+        from msplatform.applications.mr_analysis import bunch_pulse_schedule
+        return bunch_pulse_schedule(request, **execution_options)
     if type(request) is TimestepConvergenceRequest:
         from msplatform.applications.mr_analysis import timestep_convergence
         return timestep_convergence(request, **execution_options)
