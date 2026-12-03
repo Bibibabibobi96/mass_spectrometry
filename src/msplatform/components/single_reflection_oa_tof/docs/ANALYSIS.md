@@ -147,6 +147,7 @@ input bytes are unchanged; root workflow/controller closure remains separate P4 
 - `analyze_longitudinal_closure.py`：纵向场与逐粒子TOF差解释。
 - `analyze_accelerator_transverse_field_uniformity.py`：轴心/偏轴场均匀性诊断。
 - `msplatform oa-truncation --left <comsol.csv> --right <simion.csv> --settings <truncation_settings.json> --output <directory>` 比较能量窗、检测半径和源宽截断。
+  指标由 `truncation_summary.json` 引用 `truncation_metrics.parquet`。用 `msplatform results export-csv --kind oa-truncation --reference <truncation_summary.json> --output <table.csv>` 向分析目录外导出。
   [原截断阈值](../config/truncation_settings.json)可直接使用。可选 `--geometry <resolved.json>`，省略时使用安装包的解析几何。
   汇总记录四份输入及唯一指标 CSV 的 SHA，图从同一组指标生成。
 

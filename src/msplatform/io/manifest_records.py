@@ -1,6 +1,7 @@
 """Exact manifest file records and verification, independent of tools and workflow policy."""
 from __future__ import annotations
 import copy
+from contextlib import contextmanager, ExitStack
 from collections.abc import Mapping
 import hashlib
 import re
@@ -8,7 +9,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from msplatform.io.file_identity import file_sha256
+from msplatform.io.file_identity import file_sha256, guarded_file_identity
 from msplatform.io.file_identity import file_sha256_unbuffered
 
 # Original closed solver-native payload I/O tier, not a scientific threshold.
@@ -223,3 +224,30 @@ def present_sealed_manifest_record(manifest_path: Path, path: Path, *, indexes: 
     if not path.is_file() or path.stat().st_size != int(record["bytes"]):
         raise ValueError(f"static asset is missing or changed size: {path}")
     return record
+
+
+@contextmanager
+def guarded_input_records(records, *, output_paths=()):
+    """Protect selected reads and reject output aliases before any publication.
+
+    Windows guard failures propagate. Other systems reverify actual reads and
+    pre-write identities without claiming an OS deny-write hold.
+    """
+    records = tuple(dict(record) for record in records)
+    def verify_inputs():
+        for record in records:
+            verify_record('guarded input', record)
+    with ExitStack() as held:
+        sources = [Path(record['path']).resolve(strict=True) for record in records]
+        if os.name == 'nt':
+            for record in records:
+                held.enter_context(guarded_file_identity(Path(record['path']),
+                    expected_bytes=record['bytes'], expected_sha256=record['sha256']))
+        for target in output_paths:
+            target = Path(target)
+            for source in sources:
+                if target.resolve() == source or (target.exists() and target.samefile(source)):
+                    raise ValueError('Output aliases an original input: ' + str(target))
+        verify_inputs()
+        yield verify_inputs
+        verify_inputs()

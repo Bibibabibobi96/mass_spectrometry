@@ -1,4 +1,5 @@
 """Software-only direct paired truncation calculation and retired-entry checks."""
+import copy
 import importlib.util
 import json
 import os
@@ -11,11 +12,16 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from msplatform.analysis.peak_metrics import AnalysisSettings
 from msplatform.analysis.oa_truncation import _family_masks, _evaluate_policy
 from msplatform.applications.oa_truncation import analyze_truncation
 from msplatform.io.file_identity import file_sha256
+from msplatform.io.manifest_records import file_record
+from msplatform.results.oa_truncation import (read_truncation_metrics, export_truncation_metrics_csv,
+    write_truncation_metrics, metrics_schema, COLUMNS)
 
 
 class TruncationDiagnosticsTests(unittest.TestCase):
@@ -44,17 +50,24 @@ class TruncationDiagnosticsTests(unittest.TestCase):
                        return_value=AnalysisSettings(grid_points=501)):
                 result = analyze_truncation(left, right, settings, output, geometry_path=geometry)
             self.assertEqual((result['schema_version'], result['status'], result['role']),
-                             (2, 'PASS', 'oa_tof_recorded_truncation_diagnostic'))
+                             (3, 'PASS', 'oa_tof_recorded_truncation_diagnostic'))
             metrics = Path(result['metrics']['path'])
             self.assertEqual(result['metrics']['sha256'], file_sha256(metrics))
             self.assertEqual(result['metrics']['rows'], 8)
             self.assertNotIn('records', result)
-            self.assertEqual(pd.read_csv(metrics)['retained'].tolist(), [30] * 8)
+            self.assertEqual(read_truncation_metrics(file_record(output/'truncation_summary.json'))['retained'].tolist(), [30] * 8)
             for name, path in zip(('left', 'right', 'settings', 'geometry'), paths, strict=True):
                 self.assertEqual(result['inputs'][name]['sha256'], file_sha256(path))
                 self.assertEqual(path.read_bytes(), before[path])
-            self.assertEqual({p.name for p in output.iterdir()}, {'truncation_metrics.csv',
+            self.assertEqual({p.name for p in output.iterdir()}, {'truncation_metrics.parquet',
                 'truncation_summary.json', 'truncation_sensitivity.png', 'truncation_peak_overlays.png'})
+            summary_record = file_record(output/'truncation_summary.json')
+            exported = export_truncation_metrics_csv(summary_record, root/'export.csv')
+            self.assertEqual(pd.read_csv(exported['path'])['retained'].tolist(), [30] * 8)
+            with self.assertRaisesRegex(ValueError, 'outside the published'):
+                export_truncation_metrics_csv(summary_record, output/'mirror.csv')
+            with self.assertRaises(FileExistsError):
+                export_truncation_metrics_csv(summary_record, root/'export.csv')
             with self.assertRaisesRegex(ValueError, 'distinct nonempty solver labels'):
                 analyze_truncation(left, right, settings, root/'rejected', 'same', 'same', geometry_path=geometry)
             with self.assertRaisesRegex(ValueError, 'nominal mass must be finite and positive'):
@@ -63,10 +76,18 @@ class TruncationDiagnosticsTests(unittest.TestCase):
                 analyze_truncation(left, right, settings, root, geometry_path=geometry)
             output_alias = root/'alias'
             output_alias.mkdir()
-            os.link(left, output_alias/'truncation_metrics.csv')
+            os.link(left, output_alias/'truncation_metrics.parquet')
             with self.assertRaisesRegex(ValueError, 'aliases an original input'):
                 analyze_truncation(left, right, settings, output_alias, geometry_path=geometry)
             self.assertEqual(left.read_bytes(), before[left])
+            legacy = root/'legacy-output'
+            legacy.mkdir()
+            historical_csv = legacy/'truncation_metrics.csv'
+            historical_csv.write_bytes(b"exact old recorded CSV")
+            with self.assertRaisesRegex(FileExistsError, 'empty output directory'):
+                analyze_truncation(left, right, settings, legacy, geometry_path=geometry)
+            self.assertEqual(historical_csv.read_bytes(), b"exact old recorded CSV")
+            self.assertEqual(list(legacy.iterdir()), [historical_csv])
             settings.write_text(json.dumps(dict(role='oa_tof_candidate_mass_spectrum_mode', schema_version=1)), encoding='utf8')
             with self.assertRaisesRegex(ValueError, 'settings identity differs'):
                 analyze_truncation(left, right, settings, root/'rejected', geometry_path=geometry)
@@ -96,3 +117,70 @@ class TruncationDiagnosticsTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'No module named ' + retired.encode(), result.stderr)
             self.assertEqual(list(root.iterdir()), [])
+
+
+class TruncationProductReaderTests(unittest.TestCase):
+    def fixture(self, root):
+        # Typed representation fixture only; not a new physics calculation.
+        values = {name: 1. for name in COLUMNS}
+        values.update(family="energy", acceptance_policy="shared_source_gate", solver="explicit",
+                      cut="all", threshold=float("inf"), retained=30, matched_sample_size=30,
+                      significant_kde_modes=1)
+        frame = pd.DataFrame([values], columns=COLUMNS)
+        metrics = write_truncation_metrics(root/"truncation_metrics.parquet", frame)
+        source = root/"source.json"
+        source.write_text("{}")
+        summary = dict(schema_version=3, status="PASS", role="oa_tof_recorded_truncation_diagnostic",
+            physical_interpretation={"source_geometry_changed": False}, python="fixture", bootstrap_resamples=2,
+            inputs={name: file_record(source) for name in ("left", "right", "settings", "geometry")}, metrics=metrics)
+        path = root/"truncation_summary.json"
+        path.write_text(json.dumps(summary))
+        return frame, summary, path
+
+    def test_strict_schema_rows_metadata_and_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            frame, summary, path = self.fixture(root)
+            pd.testing.assert_frame_equal(read_truncation_metrics(file_record(path)), frame)
+            original = (root/"truncation_metrics.parquet").read_bytes()
+            for fault in ("legacy", "rows", "format", "input", "null", "type", "metadata", "nan", "hash"):
+                current = copy.deepcopy(summary)
+                payload = root/"truncation_metrics.parquet"
+                payload.write_bytes(original)
+                if fault == "legacy": current["schema_version"] = 2
+                elif fault == "rows": current["metrics"]["rows"] = 2
+                elif fault == "format": current["metrics"]["format"] = "csv"
+                elif fault == "input": current["inputs"]["left"]["sha256"] = "bad"
+                elif fault == "hash": payload.write_bytes(original+b"tamper")
+                else:
+                    table = pq.read_table(payload)
+                    if fault == "null":
+                        index = table.schema.get_field_index("retained")
+                        table = table.set_column(index, pa.field("retained", pa.int64(), nullable=True), pa.array([None], type=pa.int64()))
+                    elif fault == "type":
+                        index = table.schema.get_field_index("retained")
+                        table = table.set_column(index, "retained", pa.array([30.], type=pa.float64()))
+                    elif fault == "metadata": table = table.replace_schema_metadata({})
+                    elif fault == "nan":
+                        index = table.schema.get_field_index("exact_resolution")
+                        table = table.set_column(index, metrics_schema().field(index), pa.array([float("nan")]))
+                    pq.write_table(table, payload)
+                    current["metrics"].update(file_record(payload))
+                path.write_text(json.dumps(current))
+                with self.subTest(fault=fault), self.assertRaises((ValueError, AssertionError)):
+                    read_truncation_metrics(file_record(path))
+
+    def test_export_refuses_hardlinks_and_preserves_publication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); publication=root/"published";publication.mkdir()
+            frame, _, summary = self.fixture(publication)
+            records = {p.name: p.read_bytes() for p in publication.iterdir()}
+            destination = root/"export.csv"
+            record = export_truncation_metrics_csv(file_record(summary), destination)
+            self.assertEqual(destination.read_bytes(), frame.to_csv(index=False).encode())
+            self.assertEqual(record["sha256"], file_sha256(destination))
+            alias = root/"alias.csv"
+            os.link(publication/"truncation_metrics.parquet", alias)
+            with self.assertRaises(FileExistsError):
+                export_truncation_metrics_csv(file_record(summary), alias)
+            self.assertEqual(records, {p.name: p.read_bytes() for p in publication.iterdir()})

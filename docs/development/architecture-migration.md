@@ -9,6 +9,13 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 OA 截断诊断规范表
+
+`oa-truncation` 发布单份 18 列 typed Parquet，摘要版本 3 引用该表，保留原科学阈值与两个图。
+`msplatform results export-csv --kind oa-truncation --reference PATH/truncation_summary.json --output PATH.csv` 校验后显式导出。
+已有输出不会被覆盖。原表数值与两张 PNG 对账见仓库外 `oa-truncation-parquet-roles-evidence.json`。
+隔离软件检查在 `stage-oa-truncation-canonical/`。旧 CSV 出版不进入现行选择。未执行 Repository 或商业计算。
+
 ### D4 RF 三来源质量响应阶段提交
 
 `msplatform rf-response-comparison` 根据三个明确选定的 Store manifest 生成轻量响应表、指标与图。

@@ -5,7 +5,6 @@ changes or certifies the source run.
 """
 from __future__ import annotations
 
-from contextlib import ExitStack
 from importlib.resources import files
 import json
 from pathlib import Path
@@ -22,10 +21,10 @@ from msplatform.analysis.peak_metrics import AnalysisSettings, compute_peak_metr
 from msplatform.analysis.oa_truncation import (
     _family_masks, _evaluate_policy, _common_intersection_masks,
 )
-from msplatform.io.file_identity import guarded_file_identity
-from msplatform.io.manifest_records import file_record
+from msplatform.io.manifest_records import file_record, guarded_input_records
 from msplatform.io.strict_json import load_json_object
 from msplatform.results.single_reflection_particle_table import read_particle_table
+from msplatform.results.oa_truncation import write_truncation_metrics
 
 
 PHYSICAL_CONTRACT = Path(str(files("msplatform.components.single_reflection_oa_tof"))) / "config/resolved_geometry.json"
@@ -81,7 +80,7 @@ def analyze_truncation(
     sources = [Path(record["path"]).resolve(strict=True) for record in inputs.values()]
     if any(source.is_relative_to(destination) for source in sources):
         raise ValueError("Truncation output would contain an original input")
-    output_names = ("truncation_metrics.csv", "truncation_summary.json", "truncation_sensitivity.png",
+    output_names = ("truncation_metrics.parquet", "truncation_summary.json", "truncation_sensitivity.png",
                     "truncation_peak_overlays.png")
     outputs = [destination / name for name in output_names]
     for index, target in enumerate(outputs):
@@ -89,9 +88,9 @@ def analyze_truncation(
         if any(target.resolve() == other.resolve() or (target.exists() and other.exists()
                 and target.samefile(other)) for other in others):
             raise ValueError("Truncation output aliases an original input or another output")
-    with ExitStack() as held:
-        for record, path in zip(inputs.values(), sources, strict=True):
-            held.enter_context(guarded_file_identity(path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
+    if destination.exists() and any(destination.iterdir()):
+        raise FileExistsError("Truncation publication requires an empty output directory")
+    with guarded_input_records(inputs.values(), output_paths=outputs):
         return _write_truncation_outputs(inputs, output_dir=destination, left_label=left_label,
                                          right_label=right_label, nominal_mass=nominal_mass)
 
@@ -141,8 +140,8 @@ def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, no
 
     table = pd.DataFrame(records)
     output_dir.mkdir(parents=True, exist_ok=True)
-    metrics_path = output_dir / "truncation_metrics.csv"
-    table.to_csv(metrics_path, index=False)
+    metrics_path = output_dir / "truncation_metrics.parquet"
+    metrics_record = write_truncation_metrics(metrics_path, table)
 
     colors = {left_label: "#1f77b4", right_label: "#d62728"}
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), constrained_layout=True)
@@ -193,7 +192,7 @@ def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, no
     plt.close(fig)
 
     result = {
-        "schema_version": 2,
+        "schema_version": 3,
         "status": "PASS",
         "role": "oa_tof_recorded_truncation_diagnostic",
         "physical_interpretation": {
@@ -203,8 +202,8 @@ def _write_truncation_outputs(inputs, *, output_dir, left_label, right_label, no
         },
         "python": python_runtime_version(),
         "bootstrap_resamples": resamples,
-        "inputs": {name: {"path": record["path"], "sha256": record["sha256"]} for name, record in inputs.items()},
-        "metrics": dict(file_record(metrics_path, "required_evidence"), rows=len(table)),
+        "inputs": inputs,
+        "metrics": metrics_record,
     }
     (output_dir / "truncation_summary.json").write_text(
         json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
