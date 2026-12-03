@@ -860,3 +860,48 @@ def interrupted_topology_recovery_decision(history: Mapping[str, Any]) -> dict[s
                                     rejected_line_count=1, recovery_origin_voltages_v=origin, model_invalid_reason="s_only_topology_loss",
                                     trusted_prediction_count=0, initial_probe_directions=directions),
                 next_action="refresh_independent_s_columns_after_persisted_s_only_topology_loss")
+
+
+def dispatch_controller_request(request: Mapping[str, Any]) -> Any:
+    """Internal stdin bridge used by the existing controller CLI."""
+    action = request["action"]
+    if action == "voltage_stencil_steps":
+        return voltage_stencil_steps(request["voltages_v"], request["profile"], request.get("maximum_scaled_residual"))
+    if action == "bootstrap_stencil_configuration":
+        return bootstrap_stencil_configuration(request["voltages_v"], request["profile"])
+    if action == "continuation_transport_candidates":
+        return continuation_transport_candidates(request["seed"], request["profile"])
+    if action == "center_trial_physical_gate":
+        return center_trial_physical_gate(request["observation"])
+    if action == "plan_bootstrap_stencil":
+        return plan_bootstrap_stencil(request["voltages_v"], request["forward_steps_v"], request.get("step_scales"))
+    if action == "prepare_imported_stencil_column":
+        return prepare_imported_stencil_column(request["state"], request["axis"], request["anchor_v"], request["actual_v"], request["tiers"])
+    if action == "plan_recovery_probe":
+        return plan_recovery_probe(request["state"], request["directions"], request["profile"])
+    if action == "complete_recovery_model":
+        return complete_recovery_model(request["state"], request["model"], request["profile"])
+    if action == "restored_stage_columns":
+        return restored_stage_columns(request["stage"], request["profile"])
+    if action == "main_iteration_budget":
+        return main_iteration_budget(request["maximum_iterations"], request["terminal_decision"],
+                                     next_iteration=request.get("next_iteration"), phase=request["phase"])
+    if action == "validate_recovery_policy":
+        return validate_recovery_policy(request["policy"])
+    if action == "import_recovery_checkpoint":
+        return import_recovery_checkpoint(request["stored"], request["history"], request["profile"], request["policy"],
+                                          request.get("decision"), request.get("evidence"))
+    if action == "prepare_recovery_state":
+        state = prepare_recovery_state(request["decision"], request["evidence"], request["stored"], request["profile"], request["policy"], request["history"])
+        if request.get("include_probe_directions") is True:
+            return dict(state=state, required_directions=recovery_probe_directions(request["history"], request["decision"]["recovery_state"]["accepted_anchor"], state, request["decision"]))
+        return state
+    if action == "advance_recovery_round":
+        return advance_recovery_round(request["state"], request["profile"], replenish_columns=request["replenish_columns"])
+    if action == "complete_staged_trial":
+        return complete_staged_trial(request["state"], request["pending"], request["checked"], request["prediction"], request["loop"])
+    if action == "plan_staged_trial":
+        return plan_staged_trial(request["state"], request["profile"], request.get("decision"), phase=request.get("phase", "trial"))
+    if action == "interrupted_topology_recovery_decision":
+        return interrupted_topology_recovery_decision(request["history"])
+    raise CandidateContractError(f"unknown controller request: {action}")

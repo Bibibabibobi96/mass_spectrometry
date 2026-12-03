@@ -50,7 +50,7 @@
 | DA20 | 阶段同步 | 已发布阶段正常快进，本地与 GitHub 可核验 | 最终生产、测试、安装、文档及 CLOC 用最终 SHA 对账 | [当前代码][d-code]、`ledger-baseline-d904-to-e6b5fe21d-cloc.log` |
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
-| DA23 | 部分核验 | 原例复用、缺件局部重建、失败保留与历史重分析有定向事实 | 同版缓存、失效、整批恢复和独立再分析；L1 无原生子进程启动时的停止证据重验 | `managed-historical-mass-current/`、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-l1-response-products-release.json` |
+| DA23 | 部分核验 | 缓存、局部重建、失败保留与历史重分析有定向事实。本机诊断树实际封存了 L1 分析启动前失败，并能读取规范检查点 | 同版缓存、失效、整批恢复及独立再分析 | `managed-historical-mass-current/`、`rf-l1-stop-v2/`、`current-rf-mass-response-v2/` |
 | DA24 | 部分核验 | OA 截断已发布单表。MR–IP 棱镜场诊断的七种表保留科学数值，旧模块禁用，离仓按表导出通过。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 固定候选核实全部默认 writer、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`stage-ip-prism-parquet/`、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
 
 ### 尚未关闭的工作
@@ -74,7 +74,7 @@
 |---|---|---|
 | 参考／原生追踪 | `compute.reference_trace`、`inputs.native_trace_request`、`applications.native_tracing` 与同一 Store | 旧参考/原生入口已逐步切换。最终双发行排查旧标识及连续原生见 DA06、DA10 |
 | OA/TOF | 独立 Component/Assembly，二区场、飞行、已存模型 CAD 各从实际公共计算进入 | 旧聚合生产已拆，原生及剩余理论现行证据见 DA04、DA07、DA17，历史回执为只读 |
-| MR | 具名工作点、场、确定性束团及冷读应用共用执行/Store | `mr-fixed-grid-closure/` 和 `mr-source-publication-cut/` 保留替换证据，其余 condition/campaign 待退 |
+| MR | 具名工作点、场、确定性束团及冷读应用共用执行/Store。工作点控制器的科学请求由组件解析，执行层承接内部标准输入输出 | `mr-controller-wire-cut/` 核对冻结来源和旧模块拒绝。固定网格上游见 `mr-fixed-grid-closure/` 和 `mr-source-publication-cut/`；其余 condition/campaign 待退 |
 | IP/双锥／配对场 | 真实技术资源、规范观测、合格已存场及独立计算 | 原生 wire、结果角色与跨能力复用按 DA12、DA22 对账 |
 | RF | 现行求解输入、适配器、结果读取、比较和分析各承担真实职责 | `stage-rf-response/`、`agent5-rf-native-response-products-release.json`。L1 检查点和其他活动生产继续审计 |
 | CAD 与历史 | CAD 技术适配器、公开持证计算，版本化归档 reader | 独立 STEP 与旧原始 CAD 证据保留，同版 CAD 重开待验 |
@@ -88,7 +88,9 @@
 | Kimi 初始显式 Changed `d904f3a5→9a61e17d` | FAIL，4406.356 s；18 PASS、6 FAIL、9 BLOCKED、22 N/A。16 次调用，4196 条键检查，4171 唯一，25 重复，27 skip | 原红项和失败明细，未被分批复验改写 |
 | `af31311cc` Repository | 6495.585 s 外层，33 PASS、14 FAIL、4 BLOCKED、12 N/A。35 次调用，5899 条有键 unittest 检查，5650 唯一，249 重复，15 skip | 部分子进程使用了另一检出。作为集成诊断，不作为同版终验 |
 | `9a49323fe` Repository | 受控取消前 6 PASS、4 RUNNING、41 PENDING、12 N/A | 原日志及取消证据保留，无通过结论 |
-| 近期局部复验 | `d4-canonical-rf-mr-managed-v4` 五项通过（215.924 s），包含实际 Store 软件发布、拒绝及 MR 两种预算检查。独立阶段各见对应目录 | 本机定向证据；科学、软件、惰性过程与商业计算分别标记 |
+| 近期局部复验 | `d4-canonical-rf-mr-managed-v4` 五项通过（215.924 s）；`rf-l1-stop-v2` 七项通过（39.813 s）；`mr-controller-wire-cut/stage-targeted.log` 38 项通过（9.325 s） | 本机定向证据。RF L1 真正扫 29 点（72.222 s），冷读重分析（36.25 s）仅启动分析。修正便携读取后，三路 43 点比较（18.81 s）和 CSV 导出（3.23 s）通过，COMSOL 和 SIMION 为夹具 |
+
+RF L1 当前实践来自固定诊断树 `e6054ff88442d263a3b04d1c9c3cd953075a1531`，比较修复复用其实际规范检查点，来自 `d0ea13b242839a1d7f795b84c2e8861ff7c21ef8`。原失败比较及修复复验分别保存在本机 `current-rf-mass-response-v1`／`v2`。比较判定为 `NOT_EVALUATED`。
 
 不同环境或覆盖范围的墙钟不计算加速比。最终报告保留调用总数、真实唯一检查与重复、skip、实际 wall 和覆盖范围。
 

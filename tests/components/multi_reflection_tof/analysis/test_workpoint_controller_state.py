@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
-from msplatform.workflows.mr_design.workpoint_controller import dispatch_controller_request
+from msplatform.components.multi_reflection_tof.workpoint_controller_state import dispatch_controller_request
 from msplatform.components.multi_reflection_tof.workpoint_controller_state import (
     RECOVERY_VERSION, advance_recovery_round, import_recovery_checkpoint,
     prepare_recovery_state, relative_voltage_step, voltage_stencil_steps, validate_recovery_policy,
@@ -713,13 +713,74 @@ class ControllerStateTests(unittest.TestCase):
                 self.assertEqual(result["compose_payload_use"], "keep" if qualified else "stencil")
 
 
+    def test_retired_stdio_entry_is_absent_and_cannot_write(self):
+        import importlib.util
+        import subprocess
+        import sys
+        from tempfile import TemporaryDirectory
+        from msplatform.execution import mr_workpoint_control as wire
+        self.assertIsNone(importlib.util.find_spec('msplatform.workflows.mr_design.workpoint_controller'))
+        self.assertFalse(hasattr(wire,'dispatch_controller_request'))
+        self.assertEqual(dispatch_controller_request.__module__,'msplatform.components.multi_reflection_tof.workpoint_controller_state')
+        with TemporaryDirectory() as directory:
+            output=Path(directory)/'must-not-exist.json'
+            result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.mr_design.workpoint_controller',
+                '--controller-request','-','--output',str(output)],input='{}',cwd=directory,capture_output=True,text=True,timeout=30)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('No module named',result.stderr)
+            self.assertFalse(output.exists())
+
+    def test_actual_controller_source_assignments_freeze_current_owners(self):
+        import subprocess
+        from tempfile import TemporaryDirectory
+        script=r"""
+param($Resource,$packageRoot,$Destination)
+$ErrorActionPreference='Stop';Set-StrictMode -Version Latest
+. (Join-Path $packageRoot 'execution/resources/run_artifact_support.ps1')
+$package=@{input_dir=$Destination}
+$tokens=$null;$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($Resource,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw 'Actual controller resource did not parse'}
+$copied=@{}
+foreach($name in @('controllerStateSource','controllerTransportSource','controllerSource')){
+ $assignments=@($ast.FindAll({param($node) $node-is[System.Management.Automation.Language.AssignmentStatementAst]-and$node.Left-is[System.Management.Automation.Language.VariableExpressionAst]-and$node.Left.VariablePath.UserPath-eq$name},$true))
+ if($assignments.Count-ne1){throw "Source role is ambiguous: $name"}
+ $copied[$name]=& ([scriptblock]::Create($assignments[0].Extent.Text+';[string]$'+$name))
+}
+$missing=@()
+foreach($relative in @('workflows/mr_design/workpoint_controller_state.py','workflows/mr_design/downstream_workpoint_iteration.py')){
+ $target=Join-Path $Destination ('must-not-exist-'+[IO.Path]::GetFileName($relative))
+ try{Copy-VerifiedRunInput -Source (Join-Path $packageRoot $relative) -Destination $target|Out-Null;throw 'Retired missing source unexpectedly copied'}
+ catch{if($_.Exception.Message-notlike'Run input is missing:*'){throw};$missing+=,$_.Exception.Message}
+ if(Test-Path -LiteralPath $target){throw 'Missing source created a destination'}
+}
+@{copied=$copied;original_missing=$missing}|ConvertTo-Json -Compress
+"""
+        with TemporaryDirectory() as directory:
+            root=Path(directory);program=root/'copy-source.ps1';program.write_text(script)
+            inputs=root/'inputs';inputs.mkdir()
+            package_root=PROJECT.parents[1]
+            resource=PROJECT.parents[3]/'src/msplatform/workflows/resources/run_downstream_workpoint_iteration.ps1'
+            result=subprocess.run(['pwsh','-NoProfile','-NonInteractive','-File',str(program),str(resource),str(package_root),str(inputs)],
+                cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            value=json.loads(result.stdout)
+            expected=dict(controllerStateSource=package_root/'components/multi_reflection_tof/workpoint_controller_state.py',
+                controllerTransportSource=package_root/'execution/mr_workpoint_control.py',
+                controllerSource=package_root/'workflows/mr_design/downstream_workpoint.py')
+            for name,source in expected.items():
+                copied=Path(value['copied'][name])
+                self.assertEqual(copied.name,source.name)
+                self.assertEqual(copied.read_bytes(),source.read_bytes())
+            self.assertEqual(len(value['original_missing']),2)
+
     def test_stdio_owner_preserves_actual_requests_and_rejects_invalid_transport(self):
         import subprocess
         import sys
         from tempfile import TemporaryDirectory
 
-        module = "msplatform.workflows.mr_design.workpoint_controller"
-        command = [sys.executable, "-X", "utf8", "-m", module,
+        module = "msplatform.execution.mr_workpoint_control"
+        command = [sys.executable, "-I", "-B", "-X", "utf8", "-m", module,
                    "--controller-request", "-", "--output", "-"]
         request = dict(action="center_trial_physical_gate", observation=dict(status="lost"),
                        diagnostic_label="非ASCII source")
@@ -747,7 +808,7 @@ class ControllerStateTests(unittest.TestCase):
             self.assertIn("writes only to stdout", failed.stderr)
             self.assertFalse(destination.exists())
         old = command.copy()
-        old[4] = "msplatform.workflows.mr_design.downstream_workpoint"
+        old[old.index(module)] = "msplatform.workflows.mr_design.downstream_workpoint"
         failed = subprocess.run(old, input=json.dumps(request), cwd=PROJECT.parents[3],
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(failed.returncode, 2)

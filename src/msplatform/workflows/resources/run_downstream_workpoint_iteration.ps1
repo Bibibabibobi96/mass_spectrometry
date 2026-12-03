@@ -313,7 +313,7 @@ function Invoke-WorkpointControllerRequest {
   Push-Location -LiteralPath $RepoRoot
   try{
     $PSNativeCommandUseErrorActionPreference=$false
-    $captured=@($Request|ConvertTo-Json -Depth 100 -Compress|& $Python -I -B -X utf8 -m msplatform.workflows.mr_design.workpoint_controller --controller-request - --output - 2>&1)
+    $captured=@($Request|ConvertTo-Json -Depth 100 -Compress|& $Python -I -B -X utf8 -m msplatform.execution.mr_workpoint_control --controller-request - --output - 2>&1)
     $exitCode=$LASTEXITCODE
     $output=@($captured|Where-Object{$_-isnot[Management.Automation.ErrorRecord]})
     $stderr=@($captured|Where-Object{$_-is[Management.Automation.ErrorRecord]})
@@ -805,7 +805,7 @@ function Publish-StagedPrismModel {
     $parentConfig=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
     $configuration=[ordered]@{schema_version=2;run_id=$modelId;project=$project;mode='prism_preclosure_analysis'
       project_root=$repoRoot;artifact_retention=$parentConfig.artifact_retention
-      inputs=[ordered]@{baseline_manifest=$State.anchor_manifest;workpoint_contract=$frozenContract;controller_source=$controllerSource;controller_state_source=$controllerStateSource}
+      inputs=[ordered]@{baseline_manifest=$State.anchor_manifest;workpoint_contract=$frozenContract;controller_source=$controllerSource;controller_state_source=$controllerStateSource;controller_transport_source=$controllerTransportSource}
       parameters=[ordered]@{control_stage='prism_preclosure';measured_model_only=$true;full_workpoint_qualified=$false}}
     if($Decision.Contains('prism_controller_policy')){$configuration.inputs.prism_controller_policy=$Decision.prism_controller_policy.path}
     foreach($axis in 2,3){$configuration.inputs[('p{0}_child_manifest'-f($axis-1))]=[string]$State.columns[[string]$axis]}
@@ -1759,10 +1759,11 @@ try {
     $earlyConfig.inputs.center_source_receipt=$frozenCenterSourceReceipt
   }
   Write-RunJson -Path $package.run_config -Depth 30 -Value $earlyConfig
-  $controllerStateSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'workflows/mr_design/workpoint_controller_state.py') -Destination (Join-Path $package.input_dir 'workpoint_controller_state.py')
+  $controllerStateSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'components/multi_reflection_tof/workpoint_controller_state.py') -Destination (Join-Path $package.input_dir 'workpoint_controller_state.py')
+  $controllerTransportSource=Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'execution/mr_workpoint_control.py') -Destination (Join-Path $package.input_dir 'mr_workpoint_control.py')
   $controllerSource = Copy-VerifiedRunInput `
-    -Source (Join-Path $packageRoot 'workflows/mr_design/downstream_workpoint_iteration.py') `
-    -Destination (Join-Path $package.input_dir 'downstream_workpoint_iteration.py')
+    -Source (Join-Path $packageRoot 'workflows/mr_design/downstream_workpoint.py') `
+    -Destination (Join-Path $package.input_dir 'downstream_workpoint.py')
   $workflowSource = Copy-VerifiedRunInput -Source (Join-Path $packageRoot 'workflows/resources/run_downstream_workpoint_iteration.ps1') `
     -Destination (Join-Path $package.input_dir 'run_downstream_workpoint_iteration.ps1')
   $checkpointSource = Copy-VerifiedRunInput `
@@ -1923,6 +1924,7 @@ try {
     $configuration=Get-Content -LiteralPath $package.run_config -Raw|ConvertFrom-Json -AsHashtable
     $configuration.inputs.controller_source=$controllerSource
     $configuration.inputs.controller_state_source=$controllerStateSource
+    $configuration.inputs.controller_transport_source=$controllerTransportSource
     $configuration.inputs.local_model_recovery_policy=$frozenRecoveryPolicy
     if($frozenPrismControllerPolicyPath){$configuration.inputs.prism_controller_policy=$frozenPrismControllerPolicyPath}
     $configuration.inputs.checkpoint_source=$checkpointSource
@@ -2039,7 +2041,7 @@ try {
     local_model_recovery_policy=$frozenRecoveryPolicy
     contract=$frozenContract;initial_workpoint=$frozenProposal
     initial_workpoint_manifest=$frozenInitialManifest
-    controller_source=$controllerSource;controller_state_source=$controllerStateSource;workflow_source=$workflowSource
+    controller_source=$controllerSource;controller_state_source=$controllerStateSource;controller_transport_source=$controllerTransportSource;workflow_source=$workflowSource
     checkpoint_source=$checkpointSource
   }
   if($bootstrapPath){$configuration.inputs.workpoint_bootstrap=$bootstrapPath}

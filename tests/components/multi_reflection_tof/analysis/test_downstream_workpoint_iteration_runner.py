@@ -1968,7 +1968,7 @@ $node=$ast.Find({param($n)$n-is[Management.Automation.Language.FunctionDefinitio
 Invoke-Expression $node.Extent.Text
 $python='python';$repoRoot=$Root;$artifactRoot=$Root;$artifactWorkspaceRoot=$Root
 $trialArtifactRoot=$artifactRoot
-$project='multi_reflection_tof';$frozenContract='frozen-contract.json';$controllerSource='frozen-controller.py';$controllerStateSource='frozen-controller-state.py'
+$project='multi_reflection_tof';$frozenContract='frozen-contract.json';$controllerSource='frozen-controller.py';$controllerStateSource='frozen-controller-state.py';$controllerTransportSource='frozen-controller-transport.py'
 $package=@{result_dir=(Join-Path $Root 'results');run_config=(Join-Path $Root 'run_config.json')}
 New-Item -ItemType Directory -Path $package.result_dir -Force|Out-Null
 @{artifact_retention=@{policy_version=1;class='compact'}}|ConvertTo-Json|Set-Content $package.run_config
