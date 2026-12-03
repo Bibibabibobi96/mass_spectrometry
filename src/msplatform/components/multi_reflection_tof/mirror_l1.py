@@ -20,7 +20,7 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_normalized_period_slopes_per_v,
     three_point_report,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import CandidateContractError
 
 
 @dataclass(frozen=True)

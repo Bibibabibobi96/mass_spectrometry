@@ -1082,13 +1082,12 @@ ConvertTo-Json -InputObject $results -Depth 16 -Compress
         ]
         for runner in ('dual_stripe_operating_seed_action.ps1',
                        'mirror_exact_k_operating_point_action.ps1',
-                       'mirror_l0_l1_candidate_action.ps1',
                        'two_prism_segmented_continuation_action.ps1',
                        'two_prism_segmented_coverage_action.ps1'):
-            # Only the four changed Stripe source lists gain these two tests.
-            expected = (runner_modules if runner == 'mirror_l0_l1_candidate_action.ps1'
-                        else stripe_runner_modules)
-            cases.append(dict(stage=stage, paths=[f"src/msplatform/workflows/resources/{runner}"], modules=expected))
+            cases.append(dict(stage=stage, paths=[f"src/msplatform/workflows/resources/{runner}"], modules=stripe_runner_modules))
+        cases.append(dict(stage=stage, paths=["src/msplatform/applications/resources/mr_mirror_geometry_action.ps1"],
+                          modules=sorted(f"{MR}/analysis/{name}.py" for name in (
+                              'test_mirror_family_current', 'test_mirror_geometry_action', 'test_mirror_l0_l1_runner'))))
         # Combination and runner mappings use the existing selector boundary in
         # one host. Keep real public CLI coverage for each new canonical path.
         for case, selected in zip(cases, self.selections(REPO_ROOT, cases), strict=True):

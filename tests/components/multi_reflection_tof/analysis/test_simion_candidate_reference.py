@@ -12,11 +12,8 @@ from unittest.mock import patch
 
 from msplatform.contracts.rigid_transform import RigidTransform
 from msplatform.assembly.resolve_assembly import compile_assembly_layout
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError, derive_mirror_voltage_bounds,
-    derive_operating_energy_envelope, derive_two_zone_focus, derive_two_zone_placement,
-    load_contract, resolve_trajectory_profile,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, derive_two_zone_focus, derive_two_zone_placement, load_contract, resolve_trajectory_profile
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 from msplatform.backends.simion.native_system_geometry import (
     build_analyzer_gem, resolve_accelerator_iob_origin, resolve_oa_mr_direct_pose,
     resolve_static_iob_origins,
@@ -50,13 +47,13 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     three_point_normalized_period_slopes_per_v,
     three_point_report,
 )
-from msplatform.workflows.mr_design import parallel_global_l0_family_search
+from msplatform.applications.mr_mirror_search import parallel_global_l0_family_search
 from msplatform.components.multi_reflection_tof.mirror_l1 import (
     continue_fixed_e_l0_family_to_gamma,
     map_at_energy,
     screen_l1_fixed_geometry,
 )
-from msplatform.workflows.mr_design.mirror_l0_l1_hardware_candidate import screen_l1_family
+from msplatform.components.multi_reflection_tof.mirror_family_selection import screen_l1_family
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
 from tests.components.multi_reflection_tof.analysis.test_simion_event_analysis import (
     static_return_chain,
@@ -851,7 +848,7 @@ class SimionCandidateReferenceTest(unittest.TestCase):
         import importlib.util
         from msplatform.components.multi_reflection_tof import mirror_l1
         from msplatform.workflows.mr_design import mirror_exact_k_operating_point as exact_k
-        from msplatform.workflows.mr_design import mirror_l0_l1_hardware_candidate as hardware
+        from msplatform.components.multi_reflection_tof import mirror_family_selection as hardware
         self.assertIsNone(importlib.util.find_spec("msplatform.workflows.mr_design.mirror_l1"))
         self.assertIs(exact_k.map_at_energy, mirror_l1.map_at_energy)
         self.assertIs(exact_k.refine_l0_gamma_intersection, mirror_l1.refine_l0_gamma_intersection)

@@ -11,7 +11,7 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest
     from msplatform.compute.oa_cross_solver_reanalysis import OaCrossSolverReanalysisRequest
     from msplatform.inputs.oa_export_comparison import OaAxisFieldComparisonRequest, OaTrajectoryComparisonRequest
     from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest, OaSavedVectorFieldRequest
@@ -62,6 +62,7 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | TransportAcceptanceRequest | SimionInputsRequest | NativeTraceRequest
                        | GasFlowRequest | DetectorAnalysisRequest | WehneltBuildRequest
                        | CadExportRequest | CadInspectionRequest | ManagedMrCadRequest | SimionDetectorAnalysisRequest
+                       | MirrorFamilyRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
                        | OaThreeZoneOracleRequest
@@ -263,7 +264,10 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
         return calculate_trajectory_analysis(request)
     if isinstance(request, TrajectoryComparisonRequest):
         return calculate_trajectory_comparison(request)
-    from msplatform.inputs.mr_operations import ManagedMrCadRequest
+    from msplatform.inputs.mr_operations import ManagedMrCadRequest, MirrorFamilyRequest
+    if type(request) is MirrorFamilyRequest:
+        from msplatform.applications.mr_analysis import mirror_family
+        return mirror_family(request, **execution_options)
     if type(request) is ManagedMrCadRequest:
         from msplatform.applications.mr_cad_delivery import deliver_mr_cad
         return deliver_mr_cad(request, **execution_options)

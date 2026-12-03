@@ -68,7 +68,8 @@ def derive_candidate_authority(
     admission; native model payloads are neither copied nor rehashed here.
     """
     from msplatform.io.manifest_records import named_manifest_record, present_sealed_manifest_record
-    from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract, mirror_power_supply_limits
+    from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract
+    from msplatform.components.multi_reflection_tof.physical_model import mirror_power_supply_limits
     from msplatform.components.multi_reflection_tof.candidate_voltage import candidate_authority, candidate_from_mirror_reference
 
     if request.get("schema_version") != 1 or request.get("role") not in (

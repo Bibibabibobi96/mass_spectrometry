@@ -10,13 +10,14 @@ from typing import Any
 from msplatform.io.file_identity import file_sha256
 from msplatform.io.manifest_records import record_path
 from msplatform.io.manifest_records import verify_record
-from msplatform.components.multi_reflection_tof.mirror_candidate_receipt import FixedHardwareMirrorPoint
+from msplatform.components.multi_reflection_tof.mirror_family_receipt import FixedHardwareMirrorPoint
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
 from msplatform.components.multi_reflection_tof.mirror_l0 import (
     MirrorL0Design,
     derive_mirror_l0_slope_tolerance_per_v,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, derive_mirror_voltage_bounds, derive_operating_energy_envelope, load_contract
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 
 _PROJECT = "multi_reflection_tof"
 _MODE = "mirror_turn_fixed_operating_grid_validation"

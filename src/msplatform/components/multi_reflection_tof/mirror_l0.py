@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from scipy.integrate import IntegrationWarning, quad
-from scipy.optimize import brentq, least_squares
+from scipy.optimize import brentq, least_squares, differential_evolution
 
-from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.contracts.machine_contracts import CandidateContractError
 
 
 @dataclass(frozen=True)
@@ -364,3 +364,88 @@ def optimize_fixed_geometry_voltages(
         "residual": residual(solution.x),
         "not_evaluated": ["poincare_map", "symplecticity", "gamma", "three_dimensional_fields", "simion_pa"],
     }
+
+
+def global_l0_family_search(
+    transverse_half_gap_mm: float,
+    transition_z_mm: Iterable[float],
+    voltage_lower_bounds_v: Iterable[float],
+    voltage_upper_bounds_v: Iterable[float],
+    period_slope_derivative_step_v: float,
+    maximum_abs_normalized_period_slope_per_v: float,
+    energies_v: Iterable[float],
+    random_seed: int,
+    population_size: int,
+    maximum_iterations: int,
+    relative_convergence_tolerance: float,
+    terminal_electrode_plane_z_mm: float | None = None,
+    maximum_local_function_evaluations: int | None = None,
+) -> dict[str, object]:
+    """Generate a reproducible global seed before local L0 refinement."""
+    transitions = tuple(_finite(value, "transition_z_mm") for value in transition_z_mm)
+    lower = tuple(_finite(value, "voltage_lower_bounds_v") for value in voltage_lower_bounds_v)
+    upper = tuple(_finite(value, "voltage_upper_bounds_v") for value in voltage_upper_bounds_v)
+    energies = tuple(_finite(value, "energies_v") for value in energies_v)
+    if len(lower) != 4 or len(upper) != 4 or any(lo >= hi for lo, hi in zip(lower, upper)):
+        raise CandidateContractError("global L0 search needs four ordered voltage bounds")
+    if not isinstance(random_seed, int) or population_size <= 0 or maximum_iterations <= 0:
+        raise CandidateContractError("global L0 numerical seed, population and iterations must be positive integers")
+    relative_tolerance = _finite(relative_convergence_tolerance, "relative_convergence_tolerance")
+    if relative_tolerance <= 0.0:
+        raise CandidateContractError("global L0 relative convergence tolerance must be positive")
+    if maximum_local_function_evaluations is not None and maximum_local_function_evaluations <= 0:
+        raise CandidateContractError("global L0 maximum local function evaluations must be positive when specified")
+
+    def objective(values: Iterable[float]) -> float:
+        non_ground = tuple(float(value) for value in values)
+        try:
+            design = MirrorL0Design(
+                transverse_half_gap_mm,
+                transitions,
+                (0.0, *non_ground),
+                terminal_electrode_plane_z_mm,
+                non_ground[-1] if terminal_electrode_plane_z_mm is not None else None,
+            )
+            slopes = three_point_normalized_period_slopes_per_v(
+                design, energies, period_slope_derivative_step_v,
+            )
+        except CandidateContractError:
+            return 1e30
+        return sum((1e6 * value) ** 2 for value in slopes)
+
+    global_result = differential_evolution(
+        objective, list(zip(lower, upper)), seed=random_seed, popsize=population_size,
+        maxiter=maximum_iterations, tol=relative_tolerance, polish=False, updating="immediate",
+    )
+    try:
+        local_result = optimize_fixed_geometry_voltages(
+            transverse_half_gap_mm, transitions, global_result.x, lower, upper,
+            period_slope_derivative_step_v, maximum_abs_normalized_period_slope_per_v,
+            energies, terminal_electrode_plane_z_mm,
+            maximum_function_evaluations=maximum_local_function_evaluations,
+        )
+    except CandidateContractError as exc:
+        local_result = {
+            "status": "l0_voltage_family_final_evaluation_failed",
+            "geometry_fixed": True,
+            "transition_z_mm": list(transitions),
+            "transverse_half_gap_mm": float(transverse_half_gap_mm),
+            "terminal_electrode_plane_z_mm": terminal_electrode_plane_z_mm,
+            "electrode_voltages_v": [0.0, *[float(value) for value in global_result.x]],
+            "normalized_period_slopes_per_v": [None, None, None],
+            "maximum_abs_normalized_period_slope_per_v": maximum_abs_normalized_period_slope_per_v,
+            "failure_reason": str(exc),
+            "not_evaluated": ["poincare_map", "symplecticity", "gamma", "three_dimensional_fields", "simion_pa"],
+        }
+    local_result["global_seed_search"] = {
+        "random_seed": random_seed,
+        "population_size": population_size,
+        "maximum_iterations": maximum_iterations,
+        "relative_convergence_tolerance": relative_tolerance,
+        "maximum_local_function_evaluations": maximum_local_function_evaluations,
+        "optimizer_success": bool(global_result.success),
+        "optimizer_message": str(global_result.message),
+        "objective_ppm_squared": float(global_result.fun),
+        "derived_global_seed_non_ground_voltages_v": [float(value) for value in global_result.x],
+    }
+    return local_result

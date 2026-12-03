@@ -70,12 +70,8 @@ from msplatform.backends.comsol.static_field_binding import load_binding
 from msplatform.adapters.simion.lua_serialization import (
     _lua_vector, _scalar_field_lua_fields, _scalar_refinement_windows_lua,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    load_contract,
-    mirror_power_supply_limits,
-    resolve_trajectory_profile,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract, resolve_trajectory_profile
+from msplatform.components.multi_reflection_tof.physical_model import mirror_power_supply_limits
 from msplatform.components.multi_reflection_tof.operating_authority import (
     apply_terminal_mirror_variation as _apply_terminal_mirror_variation,
     finite as _finite,

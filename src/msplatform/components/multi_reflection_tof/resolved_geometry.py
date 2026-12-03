@@ -17,11 +17,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    validate_detector_return_path,
-    derive_two_zone_placement,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, derive_two_zone_placement
+from msplatform.components.multi_reflection_tof.physical_model import validate_detector_return_path
 from msplatform.components.orthogonal_accelerator.two_zone_geometry import (
     ClosedTwoZoneGeometry, resolve_closed_two_zone_geometry, validate_geometry_profile,
 )

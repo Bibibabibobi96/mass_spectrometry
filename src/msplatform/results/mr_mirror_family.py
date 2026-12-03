@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
 from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import file_sha256
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_mirror_voltage_bounds,
-    derive_operating_energy_envelope,
-    load_contract,
-)
+from msplatform.io.manifest_records import verify_record
+from msplatform.io.strict_json import load_json_object
+from msplatform.contracts.machine_contracts import CandidateContractError
 
 
 L0_STATUS = "l0_voltage_family_member_not_l1_validated"
@@ -25,13 +20,7 @@ GAMMA_SELECTION_STATUS = (
 
 
 def _load_json(path: Path, label: str) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise CandidateContractError(f"{label} is not readable JSON: {path}") from error
-    if not isinstance(value, dict):
-        raise CandidateContractError(f"{label} must be a JSON object")
-    return value
+    return load_json_object(path, error_type=CandidateContractError)
 
 
 def _finite_float(value: object, label: str) -> float:
@@ -44,13 +33,14 @@ def _finite_float(value: object, label: str) -> float:
     return result
 
 
-def validate_and_summarize(contract_path: Path, l0_path: Path, l1_path: Path) -> dict[str, Any]:
-    """Fail closed on an incomplete L0/L1 chain and return its Candidate metrics."""
+def validate_and_summarize(l0_path: Path, l1_path: Path, *, physical_model_record,
+                           search_profile, screen_profile, energy_nodes_v, voltage_bounds_v) -> dict[str, Any]:
+    """Fail closed on an incomplete L0/L1 chain and return its mirror metrics."""
 
-    contract = load_contract(contract_path)
+    verify_record("mirror physical model", physical_model_record)
     l0 = _load_json(l0_path, "L0 receipt")
     l1 = _load_json(l1_path, "L1 receipt")
-    contract_sha256 = file_sha256(contract_path)
+    contract_sha256 = physical_model_record["sha256"].upper()
     l0_sha256 = file_sha256(l0_path)
     if l0.get("status") != L0_STATUS:
         raise CandidateContractError(f"L0 receipt status is not accepted: {l0.get('status')}")
@@ -66,8 +56,7 @@ def validate_and_summarize(contract_path: Path, l0_path: Path, l1_path: Path) ->
     search = l0.get("parallel_restart_search")
     if not isinstance(search, dict):
         raise CandidateContractError("L0 receipt omits parallel_restart_search")
-    profile = contract["mirror"]["theory_requirements"]["global_l0_search_profile"]
-    l1_profile = contract["mirror"]["theory_requirements"]["l1_screen_profile"]
+    profile, l1_profile = search_profile, screen_profile
     restart_count = int(search.get("restart_count", -1))
     if restart_count != int(profile["restart_count"]):
         raise CandidateContractError("L0 restart count differs from the frozen search profile")
@@ -111,10 +100,10 @@ def validate_and_summarize(contract_path: Path, l0_path: Path, l1_path: Path) ->
     slopes_per_v = [_finite_float(value, "normalized period slope") for value in slopes]
     if voltages_v[0] != 0.0:
         raise CandidateContractError("mirror electrode A must remain grounded")
-    energies_v = list(derive_operating_energy_envelope(contract).mirror_energy_nodes_v)
+    energies_v = list(energy_nodes_v)
     if voltages_v[-1] <= max(energies_v):
         raise CandidateContractError("mirror electrode E must remain above the maximum energy node")
-    lower_bounds, upper_bounds = derive_mirror_voltage_bounds(contract)
+    lower_bounds, upper_bounds = voltage_bounds_v
     if any(not low <= value <= high for value, low, high in zip(voltages_v[1:], lower_bounds, upper_bounds, strict=True)):
         raise CandidateContractError("selected mirror member violates the derived voltage envelope")
     slope_limit = _finite_float(selected.get("maximum_abs_normalized_period_slope_per_v"), "slope limit")
@@ -143,9 +132,9 @@ def validate_and_summarize(contract_path: Path, l0_path: Path, l1_path: Path) ->
         gamma_root_count = len(roots)
     return {
         "schema_version": 1,
-        "role": "mrtof_mirror_l0_l1_candidate_summary",
+        "role": "mrtof_mirror_family_summary",
         "status": "success",
-        "qualification": "analytic_2d_candidate__peak_field_and_3d_validation_pending",
+        "qualification": "analytic_2d_mirror__peak_field_and_3d_validation_pending",
         "input_identity": {
             "contract_sha256": contract_sha256,
             "l0_receipt_sha256": l0_sha256,
@@ -171,25 +160,7 @@ def validate_and_summarize(contract_path: Path, l0_path: Path, l1_path: Path) ->
             ),
         },
         "limitations": [
-            "This is an infinite-y analytic 2-D mirror Candidate, not a three-dimensional field or flight result.",
+            "This is an infinite-y analytic 2-D mirror result, not a three-dimensional field or flight result.",
             "Peak-field ranking, real slots and covers, SIMION trajectory clearance, and grid convergence remain pending.",
         ],
     }
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--contract", required=True, type=Path)
-    parser.add_argument("--l0-receipt", required=True, type=Path)
-    parser.add_argument("--l1-receipt", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    arguments = parser.parse_args()
-    summary = validate_and_summarize(arguments.contract, arguments.l0_receipt, arguments.l1_receipt)
-    arguments.output.parent.mkdir(parents=True, exist_ok=True)
-    arguments.output.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"MRTOF_MIRROR_L0_L1_SUMMARY=PASS OUTPUT={arguments.output}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

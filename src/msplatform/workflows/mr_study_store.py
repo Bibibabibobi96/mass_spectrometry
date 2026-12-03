@@ -31,9 +31,8 @@ from msplatform.storage import ArtifactStore
 
 _PROJECT = "multi_reflection_tof"
 _OPERATION = "mr_study_action"
-_SCIPY_STUDIES = {"mirror_l0_l1_candidate", "mirror_exact_k_operating_point", "dual_stripe_operating_seed"}
+_SCIPY_STUDIES = {"mirror_exact_k_operating_point", "dual_stripe_operating_seed"}
 _RUN_ID_SUFFIXES = {
-    "mirror_l0_l1_candidate": "mirror-l0-l1-family",
     "mirror_exact_k_operating_point": "mirror-exact-k-operating-point",
     "dual_stripe_operating_seed": "dual-stripe-operating-seed",
     "mirror_fixed_grid_voltage_correction": "mrtof-fixed-grid-voltage-correction",
@@ -41,7 +40,6 @@ _RUN_ID_SUFFIXES = {
     "freeze_bunch_pulse_schedule": "mrtof-bunch-pulse-schedule",
 }
 _MODES = {
-    "mirror_l0_l1_candidate": "analytic_mirror_l0_l1_candidate",
     "mirror_exact_k_operating_point": "analytic_mirror_exact_k_operating_point",
     "dual_stripe_operating_seed": "dual_stripe_paper_theory_instance_seed",
     "mirror_fixed_grid_voltage_correction": "fixed_grid_multifidelity_voltage_correction",

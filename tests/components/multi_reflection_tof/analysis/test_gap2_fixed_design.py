@@ -6,10 +6,8 @@ from pathlib import Path
 import unittest
 
 from msplatform.backends.simion.mr_geometry import resolve_mr_geometry
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError, derive_compact_accelerator_acceptance_design,
-    derive_two_zone_focus, derive_two_zone_placement, load_contract, validate_contract,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, derive_two_zone_focus, derive_two_zone_placement, load_contract
+from msplatform.components.multi_reflection_tof.physical_model import derive_compact_accelerator_acceptance_design, validate_physical_contents
 from msplatform.components.multi_reflection_tof.provider import resolve_component
 from tests.components.multi_reflection_tof.test_support.mr_geometry_inputs import geometry_authority
 
@@ -34,7 +32,7 @@ class Gap2FixedDesignTests(unittest.TestCase):
         self.assertEqual(explicit["gap2_selection_rule"], "explicit_selected_physical_gap")
         self.assertNotIn("gap2_solver_quantization_mm", explicit)
         self.assertNotIn("gap2_solver_quantum_mm", explicit)
-        self.assertEqual(validate_contract(changed), changed)
+        self.assertEqual(validate_physical_contents(changed), changed)
         self.assertEqual(changed["accelerator"]["gap_2_mm"], original["accelerator"]["gap_2_mm"])
         self.assertEqual(derive_two_zone_focus(changed), derive_two_zone_focus(original))
         self.assertEqual(derive_two_zone_placement(changed), derive_two_zone_placement(original))
@@ -54,14 +52,14 @@ class Gap2FixedDesignTests(unittest.TestCase):
         ideal = derive_compact_accelerator_acceptance_design(original)["ideal_gap2_mm"]
         bad["accelerator"]["gap_2_mm"] = ideal + 1
         with self.assertRaisesRegex(CandidateContractError, "exceeds the compact acceptance"):
-            validate_contract(bad)
+            validate_physical_contents(bad)
         bad = copy.deepcopy(original)
         bad["accelerator"]["repeller_v"] += 1
         with self.assertRaisesRegex(CandidateContractError, "repeller_v differs"):
-            validate_contract(bad)
+            validate_physical_contents(bad)
         changed = copy.deepcopy(original)
         changed["simion"]["component_mesh_mm_per_gu"]["accelerator"][2] = .13
-        self.assertEqual(validate_contract(changed), changed)
+        self.assertEqual(validate_physical_contents(changed), changed)
         authority = geometry_authority(changed)
         # This pure result is not proof that SIMION can faithfully represent
         # the zero-thickness planes on the selected grid.

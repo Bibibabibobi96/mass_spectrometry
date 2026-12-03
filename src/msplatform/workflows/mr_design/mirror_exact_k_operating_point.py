@@ -42,9 +42,9 @@ from msplatform.components.multi_reflection_tof.joint_mirror_stripe_l0 import (
     derive_coupled_drift_state,
     spatial_return_kappa_derivative_residual,
 )
-from msplatform.components.multi_reflection_tof.mirror_candidate_receipt import (
+from msplatform.components.multi_reflection_tof.mirror_family_receipt import (
     ManagedMirrorRoot,
-    load_managed_mirror_candidate,
+    load_managed_mirror_family,
 )
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import (
     derive_mirror_boundaries,
@@ -69,12 +69,8 @@ from msplatform.components.multi_reflection_tof.stripe_shape_selection import (
 from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_path_length_evaluator,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_mirror_voltage_bounds,
-    derive_operating_energy_envelope,
-    load_contract,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError, load_contract
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 
 
 EXACT_K_SELECTOR_STATUS = (
@@ -934,7 +930,7 @@ def solve_exact_k_operating_point(
 ) -> dict[str, Any]:
     """Find and validate all exact-K roots on the managed gamma branches."""
     contract = load_contract(contract_path)
-    managed = load_managed_mirror_candidate(mirror_manifest_path, contract_path)
+    managed = load_managed_mirror_family(mirror_manifest_path, contract_path)
     shape_selection = build_native_stripe_shape_selection(contract)
     shape_root = shape_selection.shape_root
     kappa_1 = shape_root.kappa_1

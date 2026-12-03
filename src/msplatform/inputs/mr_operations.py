@@ -24,3 +24,8 @@ class ManagedMrCadRequest:
     electrical_step_cad_run: Path | None = None
     individual_step_delivery_run: Path | None = None
     exchange_format: str = "step"
+
+
+@dataclass(frozen=True)
+class MirrorFamilyRequest:
+    contract: Path

@@ -1,17 +1,15 @@
-"""Read a managed mirror L0/L1 Candidate as a frozen downstream input."""
+"""Read a published analytic mirror family as a frozen downstream input."""
 
 from __future__ import annotations
 
 import copy
-import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from msplatform.io.file_identity import canonical_json_sha256, file_sha256
-from msplatform.io.manifest_records import record_path
-from msplatform.io.manifest_records import verify_record
+from msplatform.io.manifest_records import named_manifest_record, record_path, verify_record
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import (
     derive_mirror_boundaries,
 )
@@ -20,17 +18,15 @@ from msplatform.components.multi_reflection_tof.mirror_l0 import (
     effective_axial_width_mm,
     reduced_period,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_mirror_voltage_bounds,
-    derive_operating_energy_envelope,
-    load_contract,
-)
+from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
+from msplatform.components.multi_reflection_tof.physical_model import validate_physical_model
+from msplatform.io.strict_json import load_json_object
 
 
 PROJECT_ID = "multi_reflection_tof"
-MIRROR_MODE = "analytic_mirror_l0_l1_candidate"
-MIRROR_QUALIFICATION = "analytic_2d_candidate__peak_field_and_3d_validation_pending"
+MIRROR_MODE = "analytic_mirror_family"
+MIRROR_QUALIFICATION = "analytic_2d_mirror__peak_field_and_3d_validation_pending"
 
 
 @dataclass(frozen=True)
@@ -57,7 +53,7 @@ class ManagedMirrorRoot:
 
 
 @dataclass(frozen=True)
-class ManagedMirrorCandidate:
+class ManagedMirrorFamily:
     """Verified mirror design and derived period consumed by later stages."""
 
     design: MirrorL0Design
@@ -76,25 +72,7 @@ class ManagedMirrorCandidate:
 
 
 def _load_json(path: Path, label: str) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise CandidateContractError(f"{label} is not readable JSON: {path}") from error
-    if not isinstance(value, dict):
-        raise CandidateContractError(f"{label} must be a JSON object")
-    return value
-
-
-def _record_named(records: object, filename: str, label: str) -> dict[str, Any]:
-    if isinstance(records, dict):
-        matches = [record for record in records.values() if isinstance(record, dict) and Path(str(record.get("path", ""))).name == filename]
-    elif isinstance(records, list):
-        matches = [record for record in records if isinstance(record, dict) and Path(str(record.get("path", ""))).name == filename]
-    else:
-        matches = []
-    if len(matches) != 1:
-        raise CandidateContractError(f"managed mirror manifest must contain exactly one {label} record")
-    return matches[0]
+    return load_json_object(path, error_type=CandidateContractError)
 
 
 def _finite(value: object, label: str) -> float:
@@ -124,10 +102,10 @@ def mirror_stage_contract_projection(contract: dict[str, Any]) -> dict[str, Any]
         raise CandidateContractError("mirror-stage contract projection is incomplete") from error
 
 
-def load_managed_mirror_candidate(
+def load_managed_mirror_family(
     manifest_path: Path,
     downstream_contract_path: Path | None = None,
-) -> ManagedMirrorCandidate:
+) -> ManagedMirrorFamily:
     """Verify a terminal managed run and derive its immutable mirror design.
 
     Downstream Stripe/prism work supplies only this manifest path.  The
@@ -158,21 +136,24 @@ def load_managed_mirror_candidate(
         if run_config.get(field) != manifest.get(field):
             raise CandidateContractError(f"managed mirror run_config {field} differs from its manifest")
 
-    contract_record = _record_named(manifest.get("inputs"), "simion_candidate_two_zone.json", "frozen contract")
-    summary_record = _record_named(manifest.get("outputs"), "summary.json", "summary")
-    l0_record = _record_named(manifest.get("outputs"), "mirror_l0_family_receipt.json", "L0 receipt")
-    l1_record = _record_named(manifest.get("outputs"), "mirror_l0_l1_candidate_receipt.json", "L1 receipt")
+    contract_record = named_manifest_record(manifest.get("inputs"), "physical_model.json", "frozen contract",
+                                            error_type=CandidateContractError)
+    summary_record = named_manifest_record(manifest.get("outputs"), "summary.json", "summary", error_type=CandidateContractError)
+    l0_record = named_manifest_record(manifest.get("outputs"), "mirror_l0_family_receipt.json", "L0 receipt",
+                                      error_type=CandidateContractError)
+    l1_record = named_manifest_record(manifest.get("outputs"), "mirror_mapping_selection.json", "L1 receipt",
+                                      error_type=CandidateContractError)
     contract_path = record_path(contract_record, base_dir=manifest_dir)
     summary_path = record_path(summary_record, base_dir=manifest_dir)
     l1_path = record_path(l1_record, base_dir=manifest_dir)
     summary = _load_json(summary_path, "managed mirror summary")
     l1_receipt = _load_json(l1_path, "managed mirror L1 receipt")
     if (
-        summary.get("role") != "mrtof_mirror_l0_l1_candidate_summary"
+        summary.get("role") != "mrtof_mirror_family_summary"
         or summary.get("status") != "success"
         or summary.get("qualification") != MIRROR_QUALIFICATION
     ):
-        raise CandidateContractError("managed mirror summary is not the accepted analytic Candidate qualification")
+        raise CandidateContractError("managed mirror summary is not the accepted analytic mirror qualification")
     identity = summary.get("input_identity")
     if not isinstance(identity, dict):
         raise CandidateContractError("managed mirror summary omits its input identity")
@@ -184,17 +165,12 @@ def load_managed_mirror_candidate(
     if {key: str(identity.get(key, "")).upper() for key in expected_identity} != expected_identity:
         raise CandidateContractError("managed mirror summary hash chain differs from its terminal manifest")
 
+    parent_contract = validate_physical_model(_load_json(contract_path, "managed mirror frozen physical model"))
     if downstream_contract_path is None:
-        parent_contract = load_contract(contract_path)
         downstream_contract = parent_contract
     else:
-        # The manifest and summary already bind every byte of this immutable
-        # historical parent.  Validate the active downstream contract in full,
-        # then compare only the exact mirror-stage inputs: unrelated later
-        # topology requirements must not reinterpret an unchanged mirror.
-        parent_contract = _load_json(contract_path, "managed mirror frozen contract")
         try:
-            downstream_contract = load_contract(downstream_contract_path.resolve())
+            downstream_contract = validate_physical_model(_load_json(downstream_contract_path.resolve(), "downstream physical model"))
         except CandidateContractError as error:
             raise CandidateContractError(
                 "downstream contract changed one or more mirror-stage inputs or is invalid"
@@ -210,13 +186,13 @@ def load_managed_mirror_candidate(
         raise CandidateContractError("managed mirror summary must provide ordered A--E voltages")
     voltages = tuple(_finite(voltage_record[name], f"mirror voltage {name}") for name in ("A", "B", "C", "D", "E"))
     if voltages[0] != 0.0:
-        raise CandidateContractError("managed mirror Candidate must keep electrode A grounded")
+        raise CandidateContractError("managed mirror family must keep electrode A grounded")
     energies = derive_operating_energy_envelope(parent_contract).mirror_energy_nodes_v
     if len(energies) != 3 or tuple(sorted(energies)) != energies or voltages[-1] <= max(energies):
-        raise CandidateContractError("managed mirror Candidate has invalid energy nodes or terminal retention")
+        raise CandidateContractError("managed mirror family has invalid energy nodes or terminal retention")
     lower_bounds, upper_bounds = derive_mirror_voltage_bounds(parent_contract)
     if any(not low <= value <= high for value, low, high in zip(voltages[1:], lower_bounds, upper_bounds, strict=True)):
-        raise CandidateContractError("managed mirror Candidate violates the derived voltage envelope")
+        raise CandidateContractError("managed mirror family violates the derived voltage envelope")
     transverse_half_gap = _finite(
         mirror["theory_requirements"]["berdnikov_transverse_half_gap_mm"],
         "Berdnikov transverse half gap",
@@ -275,7 +251,7 @@ def load_managed_mirror_candidate(
             source_l0_restart_index=None,
             gamma_degrees=_finite(summary.get("gamma_degrees", 90.0), "selected mirror gamma"),
         ))
-    return ManagedMirrorCandidate(
+    return ManagedMirrorFamily(
         design=design,
         energy_points_v=energies,
         nominal_energy_per_charge_v=nominal_energy,

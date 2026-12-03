@@ -1,30 +1,18 @@
-#!/usr/bin/env python3
-"""Screen every accepted member of a frozen analytic L0 family in L1."""
-
+"""Select transverse-stable mirror roots and verify gamma probe convergence."""
 from __future__ import annotations
 
-import argparse
 from concurrent.futures import ProcessPoolExecutor
-import json
 import os
-from msplatform.execution.context import python_runtime_version
-from pathlib import Path
 
-import scipy
 
-from msplatform.io.file_identity import file_sha256
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
 from msplatform.components.multi_reflection_tof.mirror_l1 import (
     continue_fixed_e_l0_family_to_gamma,
     refine_l0_gamma_intersection,
     screen_l1_fixed_geometry,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_mirror_voltage_bounds,
-    derive_operating_energy_envelope,
-    load_contract,
-)
+from msplatform.contracts.machine_contracts import CandidateContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds, derive_operating_energy_envelope
 
 
 def _screen_family_member(arguments: tuple[object, ...]) -> dict[str, object]:
@@ -237,37 +225,15 @@ def _probe_convergence(
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--l0-receipt", required=True, type=Path)
-    parser.add_argument("--contract", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    arguments = parser.parse_args()
-    from msplatform.execution.host_resource_python import ensure_heavy_entry
 
-    ensure_heavy_entry("msplatform.workflows.mr_design.mirror_l0_l1_hardware_candidate")
-    receipt = json.loads(arguments.l0_receipt.read_text(encoding="utf-8"))
-    contract = load_contract(arguments.contract)
+def select_mapping_family(receipt: dict[str, object], contract: dict[str, object]) -> dict[str, object]:
+    """Apply the frozen mirror mapping profile without publishing or launching a run."""
     energies = derive_operating_energy_envelope(contract).mirror_energy_nodes_v
     profile = contract["mirror"]["theory_requirements"]["l1_screen_profile"]
     result = screen_l1_family(
         receipt, energies, float(profile["position_probe_mm"]), float(profile["angle_probe_rad"]),
         int(profile["maximum_parallel_workers"]),
     )
-    result["input"] = {
-        "l0_receipt": {
-            "filename": arguments.l0_receipt.name,
-            "sha256": file_sha256(arguments.l0_receipt),
-        },
-        "contract": {
-            "filename": arguments.contract.name,
-            "sha256": file_sha256(arguments.contract),
-        },
-    }
-    result["runtime"] = {
-        "python_version": python_runtime_version(),
-        "scipy_version": scipy.__version__,
-    }
     result["l1_screen_profile"] = profile
     lower_bounds, upper_bounds = derive_mirror_voltage_bounds(contract)
     spans = tuple(high - low for low, high in zip(lower_bounds, upper_bounds))
@@ -365,11 +331,4 @@ def main() -> int:
         "Finite-difference probe convergence is reported explicitly; the representative remains provisional until the analytic peak-field ranking stage is evaluated.",
         "PA, IOB, SIMION flight, grid convergence, and hardware feasibility remain unevaluated.",
     ]
-    arguments.output.parent.mkdir(parents=True, exist_ok=True)
-    arguments.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"MIRROR_L1_HARDWARE_SCREEN: status={result['status']} output={arguments.output}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+    return result

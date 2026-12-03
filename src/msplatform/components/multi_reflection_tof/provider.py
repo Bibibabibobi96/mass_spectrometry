@@ -6,7 +6,7 @@ from typing import Any
 
 from msplatform.contracts.rigid_transform import RigidTransform
 from .assembly_interface import resolve_assembly_interface
-from .candidate_contract import validate_contract
+from msplatform.components.multi_reflection_tof.physical_model import validate_physical_contents
 from .resolved_geometry import resolve_geometry
 
 
@@ -22,7 +22,7 @@ def resolve_component(design: Mapping[str, Any], *, geometry_profile_id: str | N
             raise ValueError("MR accelerator_to_mr must be a rigid-transform contract")
         placement = RigidTransform.from_contract(placement)
     resolved = resolve_geometry(
-        validate_contract(design["contract"]), accelerator_requirements=design["accelerator_requirements"],
+        validate_physical_contents(design["contract"]), accelerator_requirements=design["accelerator_requirements"],
         geometry_profile=design["geometry_profile"], geometry_profile_id=geometry_profile_id,
         inherited_dual_stripe_topology_contract=design.get("inherited_dual_stripe_topology_contract"),
         accelerator_to_mr=placement,

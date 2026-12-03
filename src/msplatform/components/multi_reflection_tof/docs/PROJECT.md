@@ -15,7 +15,16 @@ The coarse-raw, corridor-qualification and response-bank entrypoints resolve cod
 
 The symmetric coarse-raw, corridor-qualification and response-bank entries now additionally require an explicit `StoreRoot`. Their existing PowerShell scientific actions run inside `standalone_native_store`/`run_managed_stage`; Store schema-3 PA assets bind the exact member namespace, payload inventory and copied native-reopen evidence. Store claims protect materialization, pins and claims exclude GC, and interrupted atomic publication is recovered without rebuilding. Resumable corridor builds keep payload, scratch, response-recipe and exact member-recovery evidence inside their publishing Store asset; Store remains the only lifecycle/GC owner. Qualification retains independent worker stdout/stderr, child lease acquisition, first-error stop-dispatch and natural drain. Response-bank retains synchronous response calls and per-response logs. Historical PA evidence is unchanged. Focused verification passed 143 PA-cache, 19 qualification-runner and 12 response-bank tests. The real PowerShell inert response-bank vertical built eight native/detached pairs, published them, selected exactly eight detached runtime responses, then reused the bank with zero additional native calls. Store tests cover missing/tamper, independent missing members, exact response-member recovery, generation-to-seal interruption and consumer reuse. No commercial SIMION run or scientific qualification follows from the software fixtures.
 
-The mirror L0/L1, exact-K, dual-Stripe and target operating-point studies now enter through
+The mirror family enters `msplatform mr-mirror-family` with an explicit current physical contract.
+`MirrorFamilyRequest` and the application use the existing Store budget and managed owner; there is no
+implicit default geometry authority. Current output uses `analytic_mirror_family`, binds the exact
+physical model and implementation bytes, and remains an analytic result pending native validation.
+The existing exact-K and Stripe scientific algorithms consume the one current mirror-family reader;
+old mirror modes or old author identities cannot authorize a new downstream calculation. Frozen
+historical source bytes remain unchanged. `physical_model` owns the shared pure contents validation
+and energy/voltage facts; other retained legacy input readers still have their original scope.
+
+The exact-K, dual-Stripe and target operating-point studies still enter through
 `msplatform.workflows.mr_study_store`. Their explicit JSON request carries `run_id`, scientific
 `arguments` and an optional reservation override; the Store root and execution context are separate.
 `standalone_native_store` and `run_managed_stage` own reservation, process binding, split logs,
@@ -481,7 +490,7 @@ MR拥有Prism、镜组、Stripe、检测、系统布局约束与匹配判据；�
 `_fixed_hardware_joint_trial`；其余转折位置推导与试验构造路径保持原实现，资格仍以上述证据为界。
 该清理通过语法、Ruff及82项既有求解器无关回归；没有新增原生求解或GUI／CAD资格。
 
-固定硬件镜点的六字段不可变值型`FixedHardwareMirrorPoint`由规范MR组件的`mirror_candidate_receipt.py`拥有；
+固定硬件镜点的六字段不可变值型`FixedHardwareMirrorPoint`由规范MR组件的`mirror_family_receipt.py`拥有；
 固定网格handoff与Stripe seed共用它，handoff不再反向导入求解器。字段、构造顺序、数值和worker序列化保持，
 与携带资格证据的`ManagedMirrorCandidate`仍为不同类型；依赖调整不改变镜点校验或Stripe算法。
 

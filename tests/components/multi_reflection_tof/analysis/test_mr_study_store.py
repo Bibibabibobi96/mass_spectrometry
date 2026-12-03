@@ -17,6 +17,9 @@ from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
 from msplatform.workflows import mr_study_store
+from msplatform.applications import mr_analysis, _mr_action
+from msplatform.inputs.mr_operations import MirrorFamilyRequest
+from msplatform.compute.api import calculate
 
 PWSH = shutil.which("pwsh")
 RUN_ID = "20261128_120000__analysis__python__mirror-l0-l1-family"
@@ -54,13 +57,13 @@ Write-Output 'independent scientific stdout'
 [Console]::Error.WriteLine('independent scientific stderr')
 $result=Join-Path $package['result_dir'] 'science.json'
 [IO.File]::WriteAllText($result,'{"role":"inert_science"}')
-$failed=[bool]$package['arguments']['Fail']
-$proposal=[bool]$package['arguments']['ProposalOnly']
+$failed=[bool]$package['parameters']['Fail']
+$proposal=[bool]$package['parameters']['ProposalOnly']
 $scientificStatus=if($failed){'failed'}elseif($proposal){'no_local_gamma_bracket__additional_fixed_grid_secant_required'}else{'success'}
 $summary=@{schema_version=1;role='inert_mr_science';status=$scientificStatus}
 [IO.File]::WriteAllText($package['summary'],($summary|ConvertTo-Json -Depth 10 -Compress))
-if($package['arguments']['Tamper']){
- [IO.File]::WriteAllText($package['arguments']['ContractPath'],'tampered')
+if($package['parameters']['Tamper']){
+ [IO.File]::WriteAllText($package['parameters']['ContractPath'],'tampered')
 }
 if($failed){exit 7}
 """, encoding="utf-8")
@@ -70,10 +73,15 @@ if($failed){exit 7}
         real_run = RunSession.run_process
         def counted(session, operation_id, **kwargs):
             self.calls += 1
-            self.assertEqual(operation_id, "mr_study_action")
+            self.assertEqual(operation_id, "mirror_family")
             self.assertEqual((kwargs["role"], kwargs["stage"]), ("GATE", "theory_compute"))
             return real_run(session, operation_id, **kwargs)
-        patches = [patch.object(mr_study_store, "_resource", return_value=self.script),
+        selected_arguments = arguments or {"ContractPath": str(self.contract)}
+        def submit(**kwargs):
+            kwargs['script'] = self.script
+            kwargs['arguments'].update({key: value for key, value in selected_arguments.items() if key != 'ContractPath'})
+            return _mr_action.submit_action(**kwargs)
+        patches = [patch.object(mr_analysis, "submit_action", side_effect=submit),
                    patch.object(RunSession, "run_process", new=counted)]
         if arguments is not None:
             self.request.write_text(json.dumps({"run_id": RUN_ID, "arguments": arguments}), encoding="utf-8")
@@ -90,8 +98,8 @@ if($failed){exit 7}
             for apply in patches:
                 apply.start()
                 started.append(apply)
-            return mr_study_store.run_mr_study(self.context,
-                artifact_store=self.store, study="mirror_l0_l1_candidate", request_path=self.request)
+            return calculate(MirrorFamilyRequest(Path(selected_arguments["ContractPath"])), context=self.context,
+                artifact_store=self.store, run_id=RUN_ID)
         finally:
             for apply in reversed(started):
                 apply.stop()
@@ -123,18 +131,18 @@ if($failed){exit 7}
         self.assertIn("independent scientific stdout", (run / "logs/operation_0001.stdout.log").read_text())
         self.assertIn("independent scientific stderr", (run / "logs/operation_0001.stderr.log").read_text())
         self.assertTrue(self.store.inspect_run(result["store_run_id"]).is_dir())
-        asset_id = result["native_stage_asset_ids"][0]
+        asset_id = self.store.native_run_status(RUN_ID)["asset_id"]
         self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=result["store_run_id"],
-            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
+            project="multi_reflection_tof", modes={"analytic_mirror_family"})["run_recovered"])
         self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id,
-            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["stage_recovered"])
+            project="multi_reflection_tof", modes={"analytic_mirror_family"})["stage_recovered"])
         command = [sys.executable, "-m", "msplatform.cli", "recover-store-stage",
             "--artifact-root", str(self.store.root), "--project", "multi_reflection_tof",
-            "--mode", "analytic_mirror_l0_l1_candidate", "--store-run-id", result["store_run_id"]]
+            "--mode", "analytic_mirror_family", "--store-run-id", result["store_run_id"]]
         recovered = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
         self.assertFalse(json.loads(recovered.stdout)["run_recovered"])
-        command[command.index("analytic_mirror_l0_l1_candidate")] = "validated_engineering_cad_publication"
+        command[command.index("analytic_mirror_family")] = "validated_engineering_cad_publication"
         mismatched = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=30)
         self.assertNotEqual(mismatched.returncode, 0)
         self.assertEqual(self.calls, 1)
@@ -144,7 +152,7 @@ if($failed){exit 7}
             self.invoke(arguments={"ContractPath": str(self.contract), "Fail": True})
         self.assertEqual(self.calls, 1)
         store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
-                        if note.startswith("MR Store run_id: "))
+                        if note.startswith("Store run_id: "))
         with self.store._db() as database:
             asset_id = database.execute(
                 "SELECT asset_id FROM native_run_ids WHERE run_id=?", (RUN_ID,)).fetchone()[0]
@@ -152,7 +160,7 @@ if($failed){exit 7}
         with self.store._db() as database:
             self.assertEqual(database.execute("SELECT state FROM assets WHERE id=?", (asset_id,)).fetchone()[0], "failed")
         self.assertFalse(recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=asset_id,
-            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["stage_recovered"])
+            project="multi_reflection_tof", modes={"analytic_mirror_family"})["stage_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_proposal_only_scientific_status_is_not_an_execution_failure(self) -> None:
@@ -168,12 +176,12 @@ if($failed){exit 7}
         with self.assertRaisesRegex(OSError, "MR_PUBLICATION_SENTINEL") as caught:
             self.invoke(interrupt_publication=True)
         store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
-                        if note.startswith("MR Store run_id: "))
+                        if note.startswith("Store run_id: "))
         self.assertEqual(self.store.run_status(store_id)["publication_status"], "publishing")
         self.assertTrue(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id,
-            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
+            project="multi_reflection_tof", modes={"analytic_mirror_family"})["run_recovered"])
         self.assertFalse(recover_store_stage(None, artifact_store=self.store, store_run_id=store_id,
-            project="multi_reflection_tof", modes={"analytic_mirror_l0_l1_candidate"})["run_recovered"])
+            project="multi_reflection_tof", modes={"analytic_mirror_family"})["run_recovered"])
         self.assertEqual(self.calls, 1)
 
     def test_source_write_exclusion_is_active_during_action(self) -> None:
@@ -192,8 +200,10 @@ if($failed){exit 7}
             self.assertEqual(database.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
 
     def test_analytic_missing_inputs_fail_before_any_store_run(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            calculate(MirrorFamilyRequest(self.root / 'missing-contract.json'), context=self.context,
+                artifact_store=self.store, run_id=RUN_ID)
         cases = [
-            ("mirror_l0_l1_candidate", {"ContractPath": str(self.root / "missing-contract.json")}),
             ("dual_stripe_operating_seed", {"MirrorRunManifest": str(self.root / "missing-mirror.json")}),
         ]
         for study, arguments in cases:
@@ -307,7 +317,7 @@ if($failed){exit 7}
             mr_study_store.run_mr_study(self.context, artifact_store=failing_store,
                 study="freeze_bunch_pulse_schedule", request_path=self.request)
         store_id = next(note.rsplit(": ", 1)[1] for note in caught.exception.__notes__
-                        if note.startswith("MR Store run_id: "))
+                        if note.startswith("Store run_id: "))
         self.assertEqual(failing_store.run_status(store_id)["execution_status"], "failed")
         with failing_store._db() as database:
             asset_id = database.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",

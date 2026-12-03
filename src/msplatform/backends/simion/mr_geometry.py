@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from msplatform.components.multi_reflection_tof import candidate_contract
+from msplatform.components.multi_reflection_tof import candidate_contract, physical_model
 from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
 from msplatform.components.multi_reflection_tof.geometry_contract import CENTRAL_GROUND_ELECTRODE_ID
 from msplatform.components.multi_reflection_tof.mirror_geometry_parameters import derive_mirror_boundaries
@@ -391,16 +391,16 @@ def build_simion_gem(contract: dict[str, Any]) -> str:
     }:
         raise CandidateContractError("SIMION topology needs a qualified Candidate authority")
     mirror = contract["mirror"]
-    if candidate_contract._number(mirror.get("beam_slot_width_mm"), "beam_slot_width_mm") != 30.0:
+    if physical_model._number(mirror.get("beam_slot_width_mm"), "beam_slot_width_mm") != 30.0:
         raise CandidateContractError("CAD mirror beam slot is a fixed 30 mm mechanical constraint")
     stripe = contract["dual_stripe"]
-    if candidate_contract._number(stripe.get("beam_slot_width_mm"), "ion_foil_beam_slot_width_mm") != 4.0:
+    if physical_model._number(stripe.get("beam_slot_width_mm"), "ion_foil_beam_slot_width_mm") != 4.0:
         raise CandidateContractError("CAD Ion-Foil beam slot is a fixed 4 mm mechanical constraint")
-    edges = [candidate_contract._number(value, "electrode_z_edges_mm") for value in derive_mirror_boundaries(mirror)["active_start_z_mm"]]
+    edges = [physical_model._number(value, "electrode_z_edges_mm") for value in derive_mirror_boundaries(mirror)["active_start_z_mm"]]
     if len(edges) != 5 or edges != sorted(edges) or edges[0] <= 0.0:
         raise CandidateContractError("five positive ordered mirror electrode edges are required")
-    width = candidate_contract._number(stripe["maximum_width_mm"], "maximum_width_mm")
-    corridor = candidate_contract._number(stripe["central_grounded_corridor_mm"], "central_grounded_corridor_mm")
+    width = physical_model._number(stripe["maximum_width_mm"], "maximum_width_mm")
+    corridor = physical_model._number(stripe["central_grounded_corridor_mm"], "central_grounded_corridor_mm")
     lines = [
         "; MR-TOF Candidate-only topology source for SIMION 2020 legacy GEM.",
         "; Frame: x transverse focus, y drift, z reflection; central plane is z=0.",

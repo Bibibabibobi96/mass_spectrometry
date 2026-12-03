@@ -6,7 +6,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .candidate_contract import CandidateContractError, derive_mirror_voltage_bounds
+from .candidate_contract import CandidateContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_mirror_voltage_bounds
 
 
 def load_object(path: Path) -> dict[str, Any]:

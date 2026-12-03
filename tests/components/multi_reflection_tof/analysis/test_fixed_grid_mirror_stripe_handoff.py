@@ -16,7 +16,7 @@ from typing import Any
 from msplatform.components.multi_reflection_tof.fixed_grid_mirror_stripe_handoff import (
     load_fixed_grid_mirror_point,
 )
-from msplatform.components.multi_reflection_tof.mirror_candidate_receipt import (
+from msplatform.components.multi_reflection_tof.mirror_family_receipt import (
     FixedHardwareMirrorPoint,
 )
 from msplatform.components.multi_reflection_tof.mirror_l0 import MirrorL0Design
@@ -203,7 +203,7 @@ class RejectSeed(importlib.abc.MetaPathFinder):
         if fullname == prefix + 'dual_stripe_operating_seed':
             raise AssertionError('mirror input must not import the Stripe solver')
 sys.meta_path.insert(0, RejectSeed())
-owner = importlib.import_module(prefix + 'mirror_candidate_receipt')
+owner = importlib.import_module(prefix + 'mirror_family_receipt')
 handoff = importlib.import_module(prefix + 'fixed_grid_mirror_stripe_handoff')
 point = owner.FixedHardwareMirrorPoint(None, (1., 2., 3.), 2., 4., 5., {})
 assert pickle.loads(pickle.dumps(point)) == point
@@ -216,7 +216,7 @@ print(json.dumps({'owner': type(point).__module__, 'seed_loaded': prefix + 'dual
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), {
-            "owner": "msplatform.components.multi_reflection_tof.mirror_candidate_receipt",
+            "owner": "msplatform.components.multi_reflection_tof.mirror_family_receipt",
             "seed_loaded": False,
         })
 

@@ -3179,6 +3179,11 @@ assert not (cad_pure/'msplatform/workflows/resources/resolved_cad_export_action.
 assert not (cad_pure/'msplatform/adapters/solidworks/resources/mr_cad_worker.ps1').exists()
 assert importlib.util.find_spec('msplatform.adapters.solidworks.mr_cad_worker') is None
 assert importlib.util.find_spec('msplatform.compute.mr_cad_delivery') is None
+assert (cad_pure/'msplatform/applications/resources/mr_mirror_geometry_action.ps1').is_file()
+assert not (cad_pure/'msplatform/workflows/resources/mirror_l0_l1_candidate_action.ps1').exists()
+assert importlib.util.find_spec('msplatform.applications.mr_mirror_geometry') is not None
+for old_mirror in ('mirror_l0_hardware_candidate', 'mirror_l0_l1_hardware_candidate', 'mirror_l0_l1_run_summary'):
+    assert importlib.util.find_spec('msplatform.workflows.mr_design.'+old_mirror) is None
 mr_cad_cli = subprocess.run([sys.executable,'-I','-B','-m','msplatform','mr-cad-delivery','--help'],
                             cwd=root, capture_output=True, timeout=30)
 assert mr_cad_cli.returncode == 0 and b'--request' in mr_cad_cli.stdout, mr_cad_cli.stderr

@@ -58,10 +58,10 @@ from msplatform.components.multi_reflection_tof.joint_mirror_stripe_l0 import (
     stripes_from_contract,
     time_platform_derivative_residuals,
 )
-from msplatform.components.multi_reflection_tof.mirror_candidate_receipt import (
+from msplatform.components.multi_reflection_tof.mirror_family_receipt import (
     FixedHardwareMirrorPoint,
-    ManagedMirrorCandidate,
-    load_managed_mirror_candidate,
+    ManagedMirrorFamily,
+    load_managed_mirror_family,
 )
 from msplatform.workflows.mr_design.mirror_exact_k_operating_point import (
     ManagedExactKOperatingPoint,
@@ -78,10 +78,8 @@ from msplatform.components.multi_reflection_tof.resolved_geometry import (
     compile_dual_stripe_path_length_evaluator,
     dual_stripe_total_path_scale,
 )
-from msplatform.components.multi_reflection_tof.candidate_contract import (
-    CandidateContractError,
-    derive_operating_energy_envelope,
-)
+from msplatform.components.multi_reflection_tof.candidate_contract import CandidateContractError
+from msplatform.components.multi_reflection_tof.physical_model import derive_operating_energy_envelope
 from msplatform.components.multi_reflection_tof.prism_handoff import (
     audit_two_prism_voltage_definition,
 )
@@ -740,7 +738,7 @@ def _surrogate_widths(contract: dict[str, Any]) -> tuple[WidthFunction, WidthFun
 
 
 def _evaluate_seed_equations(
-    mirror: ManagedMirrorCandidate,
+    mirror: ManagedMirrorFamily,
     widths: Sequence[WidthFunction],
     biases_v: Sequence[float],
     direction: Sequence[float],
@@ -822,7 +820,7 @@ def _bias_pair_is_nondegenerate(values: np.ndarray, profile: dict[str, Any], ene
 
 
 def _fixed_hardware_joint_trial_at_turn(
-    mirror: ManagedMirrorCandidate,
+    mirror: ManagedMirrorFamily,
     widths: Sequence[WidthFunction],
     biases_v: Sequence[float],
     turning_y_mm: float,
@@ -954,7 +952,7 @@ def _named_residual_vector(report, names: Sequence[str]) -> tuple[float, ...]:
 
 
 def _dimensionless_profile_fit(
-    mirror: ManagedMirrorCandidate,
+    mirror: ManagedMirrorFamily,
     stripes: Sequence[StripeHardBoundary],
     turning_y_mm: float,
     sample_count: int,
@@ -1122,7 +1120,7 @@ def _refine_complete_consistency_start(
 
 
 def _search_complete_fixed_hardware_consistency(
-    mirror: FixedHardwareMirrorPoint | ManagedMirrorCandidate,
+    mirror: FixedHardwareMirrorPoint | ManagedMirrorFamily,
     *,
     maximum_parallel_refinement_workers: int = 1,
 ) -> dict[str, Any]:
@@ -1364,7 +1362,7 @@ def _search_complete_fixed_hardware_consistency(
     }
 
 
-def _build_operating_seed_report_for_mirror(mirror: ManagedMirrorCandidate, *, accelerator_geometry_authority) -> dict[str, Any]:
+def _build_operating_seed_report_for_mirror(mirror: ManagedMirrorFamily, *, accelerator_geometry_authority) -> dict[str, Any]:
     """Search one qualified mirror root and publish native-geometry seed diagnostics."""
     contract = mirror.contract
     profile = _seed_profile(contract)
@@ -1648,7 +1646,7 @@ def _build_operating_seed_report_for_mirror(mirror: ManagedMirrorCandidate, *, a
 
 def build_operating_seed_report(mirror_manifest: Path, downstream_contract: Path, *, accelerator_geometry_authority) -> dict[str, Any]:
     """Search every managed gamma-target mirror root before downstream selection."""
-    mirror = load_managed_mirror_candidate(mirror_manifest, downstream_contract)
+    mirror = load_managed_mirror_family(mirror_manifest, downstream_contract)
     dimensionless_target = solve_dimensionless_paper_target(mirror.contract)
     reference_emulation_audit = audit_exact_paper_component_emulation_by_static_stripes(
         dimensionless_target

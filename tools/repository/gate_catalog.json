@@ -4691,8 +4691,16 @@
           "reason": "mr_bunch_screening_runner_changed"
         },
         {
-          "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|mirror_l0_l1_candidate|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
+          "regex": "^src/msplatform/workflows/resources/run_(?:dual_stripe_operating_seed|mirror_exact_k_operating_point|two_prism_segmented_(?:continuation|coverage))\\.ps1$",
           "reason": "mr_selected_source_runner_changed"
+        },
+        {
+          "exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1",
+          "reason": "mr_mirror_current_runner_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|results/mr_mirror_family|components/multi_reflection_tof/(?:mirror_family_(?:receipt|selection)|physical_model))\\.py$",
+          "reason": "mr_mirror_current_science_or_result_changed"
         },
         {
           "exact": "src/msplatform/components/orthogonal_accelerator/provider.py",
@@ -5274,10 +5282,6 @@
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
               {
-                "exact": "src/msplatform/workflows/resources/mirror_l0_l1_candidate_action.ps1",
-                "reason": "mr_mirror_selected_source_runner_changed"
-              },
-              {
                 "exact": "src/msplatform/workflows/resources/two_prism_segmented_continuation_action.ps1",
                 "reason": "mr_mirror_selected_source_runner_changed"
               },
@@ -5289,6 +5293,18 @@
             "modules": [
               "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py",
               "tests/components/multi_reflection_tof/analysis/test_prism_runner_contract_matrix.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {"exact": "src/msplatform/applications/resources/mr_mirror_geometry_action.ps1", "reason": "mr_mirror_current_runner_changed"},
+              {"regex": "^src/msplatform/(?:applications/mr_mirror_(?:geometry|search)|results/mr_mirror_family|components/multi_reflection_tof/(?:mirror_family_(?:receipt|selection)|physical_model))\\.py$", "reason": "mr_mirror_current_science_or_result_changed"}
+            ],
+            "modules": [
+              "tests/components/multi_reflection_tof/analysis/test_mirror_family_current.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_geometry_action.py",
+              "tests/components/multi_reflection_tof/analysis/test_mirror_l0_l1_runner.py"
             ],
             "dependency_profile": "locked"
           },
