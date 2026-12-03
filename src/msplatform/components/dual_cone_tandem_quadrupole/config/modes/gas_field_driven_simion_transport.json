@@ -6,7 +6,7 @@
   "model_id": "simion_sds_gas_assisted_transport_v1",
   "evidence_level": "plan",
   "limitations": [
-    "The registered SIMION trajectory runner remains unqualified qualitative Prototype evidence",
+    "The registered SIMION trajectory runner has qualitative simulation evidence and open quantitative validation",
     "Every run must freeze a successful COMSOL gas-flow manifest and canonical field identity before SIMION starts",
     "This dependent COMSOL-to-SIMION chain is not independent cross-solver validation"
   ]

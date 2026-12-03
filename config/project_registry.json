@@ -8,7 +8,7 @@
     },
     {
       "descriptor": "src/msplatform/components/dual_cone_tandem_quadrupole/config/project.json",
-      "sha256": "626125877050F10CA6CDE736FA1583E7EA66CCE30D5945AAEEE58EE867FFD230"
+      "sha256": "6F3C46929085A9BB1A96EF5ED6BE1FC9E30063529DCDE9DB33855AA206407EB5"
     },
     {
       "descriptor": "src/msplatform/components/ion_processor/config/project.json",
@@ -16,15 +16,15 @@
     },
     {
       "descriptor": "src/msplatform/components/multi_reflection_tof/config/project.json",
-      "sha256": "714CF7592663165CC2C9B64823F1050FF4CCBE0AF9BC81CF7CC549C3C22C7A34"
+      "sha256": "21A673DD743B524397D0E33DEDC9E0A66A408B50C42FE2D40FA290BE99A325AC"
     },
     {
       "descriptor": "src/msplatform/components/orthogonal_accelerator/config/project.json",
-      "sha256": "3EFAB773697C629EE2D5AFBE6E64B632F9B84E37A235BC9C1933A6338E9CE28C"
+      "sha256": "1569DDDBBF3E053DED82540EFC9E33C8342F81E62A62B0EF3CEAD2ECDB3BC133"
     },
     {
       "descriptor": "src/msplatform/components/rf_multipole/config/project.json",
-      "sha256": "AFC28C86FC5772714E0D75D0CE743BA26FD32422386FE304BE5956CA44FED144"
+      "sha256": "931320E2DEA3126E4912FAE4CBC86A3AD1CFAC6194422FA2CE1F2939E28FB01B"
     },
     {
       "descriptor": "src/msplatform/components/single_reflection_oa_tof/config/project.json",
@@ -157,9 +157,9 @@
         "Component vendor and exact product identity are unconfirmed",
         "Cone truncation and aperture-plane interpretation remain provisional; pump geometry and intermediate pressures are missing",
         "The current COMSOL gas-flow model is an axisymmetric empty-enclosure screening model",
-        "The registered COMSOL-to-SIMION handoff and uniform-400 Pa control produce only unqualified qualitative Prototype evidence",
+        "The registered COMSOL-to-SIMION handoff and uniform-400 Pa control have qualitative simulation evidence",
         "The current ion source, 570 kHz and 300 V peak-to-ground RF point, and official SIMION SDS collision closure are explicit but not experimentally qualified",
-        "CAD, pump type and geometry, intermediate pressure measurements, Candidate evidence and Formal evidence are unavailable"
+        "CAD, pump type and geometry, and intermediate pressure measurements are unavailable"
       ],
       "asset_references": {
         "types": [],
@@ -283,8 +283,8 @@
       "known_gaps": [
         "Resolved geometry is deterministically derived and frozen per run; no standalone checked-in resolved JSON is promoted as a second authority",
         "The native corridor PA family still requires real-build equivalence, IOB priority and end-to-end flight qualification",
-        "No independent COMSOL field or trajectory model currently qualifies the three-dimensional SIMION candidate",
-        "Manufacturing tolerances, complete source distributions, space charge and Formal performance acceptance remain open"
+        "The three-dimensional SIMION field and trajectory lack qualification from an independent COMSOL model",
+        "Manufacturing tolerances, complete source distributions, space charge and instrument performance acceptance remain open"
       ],
       "asset_references": {
         "types": [],
@@ -366,7 +366,7 @@
         }
       ],
       "known_gaps": [
-        "Migrated mechanisms do not transfer OA instrument Formal qualification to this component",
+        "Component qualification requires evidence specific to this component",
         "No standalone hardware baseline or independent component CAD/field/trajectory qualification has been published",
         "Two-zone and three-zone structural variants require separate geometry and validation identities",
         "Instrument transforms and accelerator-reflectron or MR-TOF coupling remain consumer responsibilities"
@@ -642,11 +642,11 @@
         "quadrupole: Mass-filter mode has L1 and dual-solver functional evidence; mesh, numerical-equivalence and resolving-power qualification remain open",
         "hexapole: The circular-rod field is only a provisional 2D L2 screen",
         "hexapole: The apertured finite 3D interfaces are functional simulation geometry, not a mechanical baseline",
-        "hexapole: Continuous phase-space numerical equivalence and Candidate qualification are not complete",
+        "hexapole: Continuous phase-space numerical equivalence remains unverified",
         "hexapole: Collision, space-charge and CAD evidence do not exist",
         "octupole: The circular-rod field is only a provisional 2D L2 screen",
         "octupole: The apertured finite 3D interfaces are functional simulation geometry, not a mechanical baseline",
-        "octupole: Continuous phase-space numerical equivalence and Candidate qualification are not complete",
+        "octupole: Continuous phase-space numerical equivalence remains unverified",
         "octupole: Collision, space-charge and CAD evidence do not exist"
       ],
       "retired_project_descriptors": [

@@ -60,7 +60,7 @@
     }
   ],
   "known_gaps": [
-    "Migrated mechanisms do not transfer OA instrument Formal qualification to this component",
+    "Component qualification requires evidence specific to this component",
     "No standalone hardware baseline or independent component CAD/field/trajectory qualification has been published",
     "Two-zone and three-zone structural variants require separate geometry and validation identities",
     "Instrument transforms and accelerator-reflectron or MR-TOF coupling remain consumer responsibilities"

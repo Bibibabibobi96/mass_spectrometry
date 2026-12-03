@@ -38,8 +38,8 @@
   "known_gaps": [
     "Resolved geometry is deterministically derived and frozen per run; no standalone checked-in resolved JSON is promoted as a second authority",
     "The native corridor PA family still requires real-build equivalence, IOB priority and end-to-end flight qualification",
-    "No independent COMSOL field or trajectory model currently qualifies the three-dimensional SIMION candidate",
-    "Manufacturing tolerances, complete source distributions, space charge and Formal performance acceptance remain open"
+    "The three-dimensional SIMION field and trajectory lack qualification from an independent COMSOL model",
+    "Manufacturing tolerances, complete source distributions, space charge and instrument performance acceptance remain open"
   ],
   "asset_references": {
     "types": [],

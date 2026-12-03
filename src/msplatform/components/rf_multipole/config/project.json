@@ -264,11 +264,11 @@
     "quadrupole: Mass-filter mode has L1 and dual-solver functional evidence; mesh, numerical-equivalence and resolving-power qualification remain open",
     "hexapole: The circular-rod field is only a provisional 2D L2 screen",
     "hexapole: The apertured finite 3D interfaces are functional simulation geometry, not a mechanical baseline",
-    "hexapole: Continuous phase-space numerical equivalence and Candidate qualification are not complete",
+    "hexapole: Continuous phase-space numerical equivalence remains unverified",
     "hexapole: Collision, space-charge and CAD evidence do not exist",
     "octupole: The circular-rod field is only a provisional 2D L2 screen",
     "octupole: The apertured finite 3D interfaces are functional simulation geometry, not a mechanical baseline",
-    "octupole: Continuous phase-space numerical equivalence and Candidate qualification are not complete",
+    "octupole: Continuous phase-space numerical equivalence remains unverified",
     "octupole: Collision, space-charge and CAD evidence do not exist"
   ],
   "retired_project_descriptors": [
