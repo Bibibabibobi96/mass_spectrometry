@@ -179,9 +179,10 @@ class ArtifactStoreTests(unittest.TestCase):
             run = root / "runs" / "terminal-stage"
             manifest = dict(role="simulation_run_manifest", project="example", mode="software",
                             run_id=run.name, status="success")
-            request = dict(package={"run_id": run.name}, paths={"artifact_root": str(self.store.root)},
-                           expected_operation_ids=[])
-            completion = dict(run_id=run.name, status="success",
+            request = dict(schema_version=1, role="run_artifact_workflow_request",
+                package={"run_id": run.name}, prepared={}, paths={"artifact_root": str(self.store.root)},
+                expected_operation_ids=[])
+            completion = dict(schema_version=1, role="run_artifact_workflow_completion", run_id=run.name, status="success",
                               writer_completion={"operations": [], "resource_releases": []})
             for name, row in (("run_manifest.json", manifest), ("inputs/execution_request.json", request),
                               ("results/execution_completion.json", completion)):
@@ -206,6 +207,77 @@ class ArtifactStoreTests(unittest.TestCase):
                     recover_store_stage(None, **options)
                 self.assertEqual(self.store.asset_status(stage)["state"], "ready")
                 self.assertEqual(self.store.run_status(parent)["publication_status"], "ready")
+
+    def test_recovery_distinguishes_produced_stages_from_borrowed_sources(self) -> None:
+        from msplatform.execution.owner import recover_store_stage
+        from msplatform.io.manifest_records import file_record
+
+        def terminal(name, mode, version):
+            with self.store.inplace_asset("native_stage", name, run_id=name) as (asset, root, _, seal):
+                run = root / "runs" / name
+                manifest = run / "run_manifest.json"
+                wire = "managed_stage" if version == 2 else "run_artifact_workflow"
+                request = dict(schema_version=version, role=wire + "_request",
+                    paths={"artifact_root": str(self.store.root)}, expected_operation_ids=[])
+                request.update({"stage": {"run_id": name}, "action": {}} if version == 2 else
+                               {"package": {"run_id": name}, "prepared": {}})
+                completion = dict(schema_version=version, role=wire + "_completion", run_id=name,
+                    status="success", writer_completion={"operations": [], "resource_releases": []})
+                if version == 2:
+                    completion["runtime"] = {}
+                for path, data in (
+                    (manifest, dict(role="simulation_run_manifest", project="example", mode=mode,
+                                    run_id=name, status="success")),
+                    (run / "inputs/execution_request.json", request),
+                    (run / "results/execution_completion.json", completion),
+                ):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                seal()
+            return asset, manifest, wire
+
+        for version in (1, 2):
+            with self.subTest(version=version):
+                source, source_manifest, _ = terminal(f"source-{version}", "field", version)
+                stage, stage_manifest, wire = terminal(f"stage-{version}", "flight", version)
+                work = self.store.new_work()
+                receipt = dict(schema_version=version, role=wire + "_result", stage="complete",
+                    status="success", run_directory=str(stage_manifest.parent), manifest=file_record(stage_manifest))
+                (work / f"native-result-stage-{version}.json").write_text(json.dumps(receipt), encoding="utf-8")
+                parent, published = self.store.publish_run(work, required_assets=(source, stage))
+                options = dict(artifact_store=self.store, store_run_id=parent, project="example", modes={"flight"})
+                manifest_bytes = (published / "run_manifest.json").read_bytes()
+                source_bytes = source_manifest.read_bytes()
+                self.assertFalse(recover_store_stage(None, **options)["run_recovered"])
+                with self.assertRaisesRegex(ValueError, "not bound to the requested parent run"):
+                    recover_store_stage(None, **dict(options, modes={"field"}, stage_asset_id=source))
+                try:
+                    source_manifest.write_bytes(source_bytes + b" ")
+                    with self.assertRaisesRegex(ValueError, "incomplete or modified"):
+                        recover_store_stage(None, **options)
+                finally:
+                    source_manifest.write_bytes(source_bytes)
+                self.assertFalse(recover_store_stage(None, **options)["run_recovered"])
+                self.assertEqual(self.store.asset_status(source)["state"], "ready")
+                self.assertEqual((published / "run_manifest.json").read_bytes(), manifest_bytes)
+                if version == 2:
+                    pending, pending_work = self.store.begin_run()
+                    (pending_work / f"native-result-stage-{version}.json").write_text(json.dumps(receipt), encoding="utf-8")
+                    destination = self.store.root / self.store.run_status(pending)["run_path"]
+                    replace = os.replace
+
+                    def interrupt_after_move(src, dst):
+                        replace(src, dst)
+                        if Path(src) == pending_work and Path(dst) == destination:
+                            raise OSError("interrupted after the publication directory moved")
+
+                    with self.store.run_writer(pending):
+                        self.store.mark_running(pending)
+                        with patch("msplatform.storage.store.os.replace", side_effect=interrupt_after_move):
+                            with self.assertRaisesRegex(OSError, "interrupted after the publication directory moved"):
+                                self.store.publish_run(pending_work, required_assets=(source, stage), run_id=pending)
+                    self.assertTrue(recover_store_stage(None, **dict(options, store_run_id=pending))["run_recovered"])
+                    self.assertFalse(recover_store_stage(None, **dict(options, store_run_id=pending))["run_recovered"])
 
     def test_process_claim_competes_with_gc_without_sleep(self) -> None:
         identity = self.asset("protected")

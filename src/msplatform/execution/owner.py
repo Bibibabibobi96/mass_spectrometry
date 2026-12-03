@@ -16,6 +16,7 @@ import re
 import sys
 from typing import Any, Callable, Mapping, Sequence
 
+from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
 from msplatform.execution import artifact_retention as retention_policy
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.capacity_policy import capture_capacity_policy
@@ -247,7 +248,11 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
             request = _json(request_path)
             completion = _json(completion_path)
             writer = completion.get("writer_completion", {})
-            if (request.get("package", {}).get("run_id") != root.name
+            request_version = stage_wire_version(request, "request")
+            if stage_wire_version(completion, "completion") != request_version:
+                raise ValueError("Store recovery stage wire versions differ")
+            descriptor, _ = request_stage_action(request)
+            if (descriptor.get("run_id") != root.name
                     or request.get("paths", {}).get("artifact_root") != str(store.root)
                     or request.get("expected_operation_ids") != [] or completion.get("run_id") != root.name
                     or completion.get("status") not in {"success", "failed", "interrupted"}
@@ -257,6 +262,58 @@ def _verify_recovery_stage(store: Any, asset_id: str, *, project: str,
         if any(binding["state"] == "active" for binding in bindings):
             raise ValueError("active native binding prevents Store recovery")
     return stage, bindings
+
+
+def _recovery_publication(store, run_id: str, status: Mapping[str, Any]) -> tuple[Path, dict[str, Any]]:
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.strict_json import load_json_object
+
+    location = store.root / status["run_path"]
+    if status["publication_status"] == "publishing":
+        work = store.root / status["work_path"]
+        if work.exists():
+            if location.exists():
+                raise ValueError("ambiguous interrupted publication")
+            location = work
+    with store._db() as db:
+        row = db.execute("SELECT records FROM runs WHERE id=?", (run_id,)).fetchone()
+    recorded = json.loads(row[0]).get("run_manifest.json") if row else None
+    if not isinstance(recorded, dict):
+        raise ValueError("Store publication recovery record identity differs")
+    try:
+        path = location / "run_manifest.json"
+        with guarded_file_identity(path, expected_bytes=recorded["bytes"], expected_sha256=recorded["sha256"]):
+            manifest = load_json_object(path)
+    except (OSError, ValueError) as error:
+        raise ValueError("Store publication manifest is missing or modified") from error
+    return location, manifest
+
+
+def _published_stage_receipts(store, location: Path, publication: Mapping[str, Any],
+                              required_stages: Mapping[Path, str]) -> set[str]:
+    from msplatform.io.file_identity import guarded_file_identity
+    from msplatform.io.strict_json import load_json_object
+
+    produced = set()
+    for name, record in publication["files"].items():
+        path = Path(name)
+        if len(path.parts) != 1 or not name.startswith("native-result-") or path.suffix != ".json":
+            continue
+        receipt_path = location / path
+        with guarded_file_identity(receipt_path, expected_bytes=record["bytes"], expected_sha256=record["sha256"]):
+            receipt = load_json_object(receipt_path)
+        stage_wire_version(receipt, "result")
+        stage_run = Path(receipt.get("run_directory", ""))
+        asset_id = required_stages.get(stage_run.parent.parent)
+        reference = receipt.get("manifest", {})
+        if (receipt.get("stage") != "complete" or receipt.get("status") != "success"
+                or asset_id is None or asset_id in produced or stage_run.parent.name != "runs"
+                or path.name != f"native-result-{stage_run.name}.json"
+                or reference.get("path") != str(stage_run / "run_manifest.json")):
+            raise ValueError("Store stage receipt does not bind a produced stage to this publication")
+        verify_record("Store stage receipt manifest", reference, base_dir=store.root)
+        produced.add(asset_id)
+    return produced
 
 
 def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any,
@@ -270,22 +327,17 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
     if store_run_id is not None and (not isinstance(store_run_id, str) or not store_run_id.strip()):
         raise ValueError("Store recovery requires an exact Store run ID")
 
-    stage = None
-    bindings = []
-    if stage_asset_id is not None:
-        stage, bindings = _verify_recovery_stage(
-            artifact_store, stage_asset_id, project=project, modes=modes)
+    bindings = (_native_stage_bindings(artifact_store, stage_asset_id)
+                if stage_asset_id is not None and store_run_id is not None else [])
     status = artifact_store.run_status(store_run_id) if store_run_id is not None else None
     publication = None
     published_ids = set()
     child_ids = set()
     if status is not None and status["publication_status"] in {"ready", "publishing"}:
-        location = (artifact_store.root / Path(status["run_path"])
-                    if status["publication_status"] == "ready"
-                    else artifact_store.root / Path(status["work_path"]))
-        publication = _json(location / "run_manifest.json")
+        location, publication = _recovery_publication(artifact_store, store_run_id, status)
         required = publication.get("required_assets")
         if (publication.get("schema_version") != 1 or publication.get("run_id") != store_run_id
+                or not isinstance(publication.get("files"), dict)
                 or not isinstance(required, list) or not all(isinstance(item, str) for item in required)):
             raise ValueError("Store publication recovery record identity differs")
         if stage_asset_id is not None and stage_asset_id not in required:
@@ -294,10 +346,6 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
 
     if status is not None:
         bound_parent_ids = {row["run_id"] for row in bindings}
-        if not bindings and publication is not None and stage_asset_id in published_ids:
-            bound_parent_ids.add(store_run_id)
-        if stage_asset_id is not None and store_run_id not in bound_parent_ids:
-            raise ValueError("Store stage is not bound to the requested parent run")
         with artifact_store._db() as db:
             rows = db.execute("""SELECT DISTINCT a.id FROM native_bindings b
                 JOIN native_binding_controls c ON c.binding_id=b.id
@@ -306,13 +354,25 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
         child_ids = {row[0] for row in rows}
         if publication is not None:
             native_root = artifact_store.root / "assets" / "native_stage"
+            required_stages = {}
             for candidate in published_ids:
                 try:
                     candidate_path = Path(artifact_store.asset_status(candidate)["path"])
                 except KeyError:
                     continue
                 if candidate_path.is_relative_to(native_root):
-                    child_ids.add(candidate)
+                    required_stages[candidate_path] = candidate
+            child_ids.update(_published_stage_receipts(artifact_store, location, publication, required_stages))
+            if not child_ids:
+                # Old pure software publications without parent receipts or bindings.
+                child_ids.update(required_stages.values())
+            for borrowed in set(required_stages.values()) - child_ids:
+                with artifact_store.claim_verified(borrowed):
+                    pass
+        if not bindings and stage_asset_id in child_ids:
+            bound_parent_ids.add(store_run_id)
+        if stage_asset_id is not None and (store_run_id not in bound_parent_ids or stage_asset_id not in child_ids):
+            raise ValueError("Store stage is not bound to the requested parent run")
         if not child_ids:
             raise ValueError("Store run does not prove ownership of a native workflow stage")
         if publication is not None and not child_ids <= published_ids:
@@ -325,8 +385,10 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
                          and status["publication_status"] == "unpublished")):
             raise ValueError("Store run is not eligible for publication recovery")
 
-    stage_recovered = (recover_managed_native_store_stage(
-        artifact_store, stage_asset_id, context=context) if stage_asset_id is not None else False)
+    stage_recovered = False
+    if stage_asset_id is not None:
+        _verify_recovery_stage(artifact_store, stage_asset_id, project=project, modes=modes)
+        stage_recovered = recover_managed_native_store_stage(artifact_store, stage_asset_id, context=context)
     if status is None:
         run_recovered = False
     elif status["publication_status"] in {"ready", "publishing"}:
@@ -334,7 +396,7 @@ def recover_store_stage(context: ExecutionContext | None, *, artifact_store: Any
     else:
         run_recovered = False
     return dict(stage_recovered=stage_recovered, run_recovered=run_recovered,
-        stage=(artifact_store.asset_status(stage_asset_id) if stage_asset_id is not None else stage),
+        stage=artifact_store.asset_status(stage_asset_id) if stage_asset_id is not None else None,
         run=artifact_store.run_status(store_run_id) if store_run_id is not None else None)
 
 
