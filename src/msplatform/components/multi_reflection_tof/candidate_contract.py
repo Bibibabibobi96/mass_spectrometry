@@ -43,48 +43,14 @@ def named_record(records: object, filename: str, label: str) -> dict[str, Any]:
     return matches[0]
 
 
-class TwoZoneTheoryError(ValueError):
-    """Raised when the MR two-zone adapter receives an invalid physical state."""
-
-
 @dataclass(frozen=True)
-class TwoZoneTimeFocus:
-    """Ideal two-zone fields, release energy and focus distance in MR units."""
+class TwoZoneFocus:
+    """Ideal two-zone fields, release energy and focus distance for the MR reference."""
 
     field_1_v_per_mm: float
     field_2_v_per_mm: float
     energy_per_charge_v: float
     focus_after_exit_mm: float
-
-
-def derive_two_zone_time_focus(
-    *, repeller_v: float, intermediate_v: float, exit_v: float,
-    gap_1_mm: float, gap_2_mm: float, release_position_in_gap_1_mm: float,
-    require_downstream_focus: bool = True,
-) -> TwoZoneTimeFocus:
-    """Adapt the installed OA physics core to the MR candidate result contract."""
-    try:
-        state = accelerator_state(
-            repeller_v, intermediate_v, gap_1_mm, gap_2_mm,
-            exit_v=exit_v,
-            release_position_mm=release_position_in_gap_1_mm,
-            require_downstream_focus=require_downstream_focus,
-            zero_tolerance_mm=0.0,
-        )
-    except PhysicsContractError as error:
-        raise TwoZoneTheoryError(str(error)) from error
-    return TwoZoneTimeFocus(
-        state.field1_v_per_mm,
-        state.field2_v_per_mm,
-        state.nominal_energy_per_charge_v,
-        state.first_order_focus_drift_mm,
-    )
-
-
-@dataclass(frozen=True)
-class TwoZoneFocus(TwoZoneTimeFocus):
-    """MR alias retaining the candidate-reference result type."""
-
 
 @dataclass(frozen=True)
 class TwoZonePlacement:
@@ -560,16 +526,14 @@ def derive_compact_accelerator_acceptance_design(
         exit_v + float(bound["intermediate_relative_V"]) * scale
     )
     try:
-        resolved_focus = derive_two_zone_time_focus(
-            repeller_v=reference_repeller,
-            intermediate_v=reference_intermediate,
+        resolved_focus = accelerator_state(
+            reference_repeller, reference_intermediate, float(bound["gap1_mm"]), resolved_gap2,
             exit_v=exit_v,
-            gap_1_mm=float(bound["gap1_mm"]),
-            gap_2_mm=resolved_gap2,
-            release_position_in_gap_1_mm=release,
+            release_position_mm=release,
             require_downstream_focus=True,
+            zero_tolerance_mm=0.0,
         )
-    except TwoZoneTheoryError as error:
+    except PhysicsContractError as error:
         raise CandidateContractError(
             "compact accelerator has no downstream focus" if selected_gap2_mm is not None
             else "solver-aligned compact accelerator has no downstream focus"
@@ -589,7 +553,7 @@ def derive_compact_accelerator_acceptance_design(
         "reference_repeller_v": reference_repeller,
         "reference_intermediate_grid_v": reference_intermediate,
         "reference_exit_grid_v": exit_v,
-        "resolved_focus_drift_after_exit_mm": resolved_focus.focus_after_exit_mm,
+        "resolved_focus_drift_after_exit_mm": resolved_focus.first_order_focus_drift_mm,
         "reference_spatial_energy_half_range_v": (
             energy.particle_net_gain_half_range_v * scale
         ),
@@ -604,25 +568,26 @@ def derive_two_zone_focus(
     """Derive the signed ideal focus, downstream-only by default."""
     frame = contract.get("coordinate_system", {})
     if frame.get("frame_id") != "astral.xyz.reflection_z.drift_y.transverse_x.v2":
-        raise CandidateContractError("candidate must use the documented Astral coordinate frame")
+        raise CandidateContractError("MR physical model must use the documented Astral coordinate frame")
     accelerator = contract["accelerator"]
     try:
-        focus = derive_two_zone_time_focus(
-            repeller_v=_number(accelerator["repeller_v"], "repeller_v"),
-            intermediate_v=_number(accelerator["intermediate_grid_v"], "intermediate_grid_v"),
+        focus = accelerator_state(
+            _number(accelerator["repeller_v"], "repeller_v"),
+            _number(accelerator["intermediate_grid_v"], "intermediate_grid_v"),
+            _number(accelerator["gap_1_mm"], "gap_1_mm"),
+            _number(accelerator["gap_2_mm"], "gap_2_mm"),
             exit_v=_number(accelerator["exit_grid_v"], "exit_grid_v"),
-            gap_1_mm=_number(accelerator["gap_1_mm"], "gap_1_mm"),
-            gap_2_mm=_number(accelerator["gap_2_mm"], "gap_2_mm"),
-            release_position_in_gap_1_mm=_number(
+            release_position_mm=_number(
                 accelerator["release_position_in_gap_1_mm"], "release_position_in_gap_1_mm"
             ),
             require_downstream_focus=require_downstream_focus,
+            zero_tolerance_mm=0.0,
         )
-    except TwoZoneTheoryError as error:
+    except PhysicsContractError as error:
         raise CandidateContractError(str(error)) from error
     result = TwoZoneFocus(
-        focus.field_1_v_per_mm, focus.field_2_v_per_mm,
-        focus.energy_per_charge_v, focus.focus_after_exit_mm,
+        focus.field1_v_per_mm, focus.field2_v_per_mm,
+        focus.nominal_energy_per_charge_v, focus.first_order_focus_drift_mm,
     )
     expected_gain = derive_operating_energy_envelope(contract).net_gain_reference_center_v
     if not math.isclose(result.energy_per_charge_v, expected_gain, rel_tol=0.0, abs_tol=1e-9):
