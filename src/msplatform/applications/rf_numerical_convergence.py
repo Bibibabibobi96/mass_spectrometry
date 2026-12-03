@@ -1,7 +1,6 @@
 """One Store application for preregistered RF same-solver comparisons."""
 from __future__ import annotations
 
-import base64
 from contextlib import ExitStack
 import csv
 from functools import partial
@@ -14,6 +13,7 @@ from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
 from msplatform.execution.native_source_guard import guard_store_manifests
 from msplatform.execution.owner import current_managed_native_store, run_managed_stage
+from msplatform.execution.portable_run_inputs import copy_portable_run_inputs
 from msplatform.execution.recorded_file_removal import write_json_atomic
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.io.file_identity import guarded_file_identity
@@ -47,67 +47,17 @@ def _portable_inputs(session, solver, records, package, limits):
     outputs = dict(particle_state="particle_state.csv", solver_summary="solver_summary.json")
     if solver == "SIMION":
         outputs["pa_core_inventory"] = "SHA256SUMS.csv"
-    receipt = session.declare_file(session.input_dir/"portable_closures.json", "required_evidence")
-    request = session.declare_file(session.input_dir/"portable_closure_request.json", "required_evidence")
-    destinations = {name: session.artifact_run_dir/"inputs"/(name+"_source") for name in ("baseline", "refined")}
-    write_json_atomic(request, dict(package=str(package), receipt=str(receipt), sources=[dict(
-        name=name, manifest=str(record_path(record)), destination=str(destinations[name]),
-        required_inputs=required, required_outputs=outputs) for name, record in zip(("baseline", "refined"), records)]))
-    session.add_input("portable_closure_request", file_record(request, "required_evidence"))
-    # This is the existing I/O implementation, not a second comparison controller.
-    literal = "'"+str(request).replace("'", "''")+"'"
-    script = "$ErrorActionPreference='Stop';Set-StrictMode -Version Latest;$spec=Get-Content -LiteralPath "+literal+" -Raw|ConvertFrom-Json -AsHashtable;"+r"""
-. (Join-Path $spec.package 'execution/resources/run_artifact_support.ps1')
-. (Join-Path $spec.package 'execution/resources/analysis_run_lifecycle.ps1')
-$closures=[ordered]@{}
-foreach($source in $spec.sources){
- $closures[$source.name]=Copy-PortableRunManifestClosure -SourceManifest $source.manifest -Destination $source.destination -RequiredInputRoles $source.required_inputs -RequiredOutputRoles $source.required_outputs -BundleMetadataInputRole particle_bundle_metadata
-}
-Write-RunJson -Path $spec.receipt -Value $closures -Depth 100
-"""
-    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
-    with ExitStack() as held:
-        selected_records = []
-        for manifest in manifests.values():
-            selected_records.extend([manifest["run_config"], *[manifest["inputs"][name] for name in required]])
-            selected_records.extend(record for record in manifest["outputs"]
-                if Path(record["path"]).name.lower() in {name.lower() for name in outputs.values()})
-        for record in selected_records:
-            held.enter_context(guarded_file_identity(record_path(record),
-                expected_bytes=record["bytes"], expected_sha256=record["sha256"]))
-        for manifest in manifests.values():
-            bundle_path = record_path(manifest["inputs"]["particle_bundle_metadata"])
-            bundle = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
-            for artifact in bundle["artifacts"]:
-                path = (bundle_path.parent/artifact["relative_path"]).resolve()
-                if not path.is_relative_to(bundle_path.parent) or path == bundle_path.parent:
-                    raise ValueError("Bundle artifact path escapes its root")
-                held.enter_context(guarded_file_identity(path, expected_bytes=path.stat().st_size,
-                    expected_sha256=artifact["sha256"]))
-        try:
-            operation = session.run_process("portable-source-records", executable=session.context.powershell_executable,
-                arguments=["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], role="GATE",
-                stage="postprocess", limits=limits)
-            if operation["observation"]["exit_code"]:
-                raise RuntimeError("RF portable input closure failed; see recorded process stderr")
-        except Exception as failure:
-            if session.writers_stopped:
-                failure.failure_output_paths = [session.declare_file(path, "required_evidence")
-                    for directory in destinations.values() for path in directory.rglob("*") if path.is_file()]
-            raise
-    closures = json.loads(receipt.read_text(encoding="utf-8-sig"))
-    for label, closure in closures.items():
-        for index, name in enumerate(closure["files"], 1):
-            session.add_input(f"{label}_source_{index:03d}", file_record(Path(name), "required_evidence"))
-        session.add_input(label+"_manifest", file_record(Path(closure["manifest"]), "required_evidence"))
-    session.add_input("portable_closure_receipt", file_record(receipt, "required_evidence"))
-    return closures
+    specs = [dict(name=name, manifest=record, required_inputs=required, required_outputs=outputs,
+                  bundle_metadata_input_role="particle_bundle_metadata")
+             for name, record in zip(("baseline", "refined"), records, strict=True)]
+    return copy_portable_run_inputs(session, specs, package=package, limits=limits)
 
 
 def _action(session, *, solver, records, source_assets, contracts, package, limits):
     current_managed_native_store()["required_source_assets"].update(source_assets)
     implementations = resolve_python_module_sources((
         "msplatform.applications.rf_numerical_convergence", "msplatform.results.rf_numerical_convergence",
+        "msplatform.execution.portable_run_inputs", "msplatform.io.manifest_records",
         "msplatform.components.rf_multipole.numerical_convergence", "msplatform.analysis.particle_state_comparison",
         "msplatform.components.rf_multipole.particle_source_binding",
         "msplatform.components.rf_multipole.paired_particle_source_bundle",

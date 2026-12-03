@@ -1,0 +1,141 @@
+"""Decode mass responses and authenticate their explicit published light evidence."""
+from __future__ import annotations
+import csv
+import json
+import math
+from pathlib import Path
+from typing import Any
+from msplatform.io.manifest_records import (
+    record_path, require_completed_terminal_publication, validate_source_run_identity, verify_record,
+)
+
+
+SOURCE_ROLES = {
+    'COMSOL': dict(config='rf_quadrupole_comsol_mass_filter_run_config',
+        metrics='rf_quadrupole_comsol_mass_filter_functional_metrics',
+        inputs=('baseline', 'mode', 'resolved_design', 'interface_contract', 'comsol_solver_numerics',
+                'source_ion11', 'particle_cases', 'scan_execution'),
+        outputs=dict(response='mass-response__comsol.csv', metrics='mass-filter__comsol-functional-metrics.json', summary='summary.json')),
+    'SIMION': dict(config='rf_quadrupole_simion_mass_filter_run_config',
+        metrics='rf_quadrupole_simion_mass_filter_functional_metrics',
+        inputs=('baseline', 'resolved_design', 'interface_contract', 'mode', 'numerical_contract',
+                'source_ion11', 'mass_scan_ion11', 'mass_scan_metadata'),
+        outputs=dict(response='mass-response__simion.csv', metrics='mass-filter__simion-functional-metrics.json', summary='summary.json')),
+    'L1': dict(config='rf_quadrupole_mass_filter_l1_run_config', metrics='quadrupole_mass_filter_l1_metrics',
+        inputs=('baseline', 'resolved_design', 'mode', 'source', 'runner', 'l0_reference'),
+        outputs=dict(response='mass-response__finite-length.csv', metrics='mass-filter__functional-metrics.json', summary='summary.json')),
+}
+
+
+def read_published_source(path: Path, solver: str) -> dict:
+    """Authenticate selected light source records without reopening native models."""
+    path = Path(path).resolve(strict=True)
+    require_completed_terminal_publication(path)
+    manifest = json.loads(path.read_text(encoding='utf-8-sig'))
+    if (path.name != 'run_manifest.json' or manifest.get('role') != 'simulation_run_manifest'
+            or manifest.get('project') != 'rf_multipole_ion_optics' or manifest.get('status') != 'success'
+            or manifest.get('mode') != 'mass_filter_reference'):
+        raise ValueError('Mass-response source manifest identity or status differs')
+    verify_record('mass-response source config', manifest['run_config'])
+    config = json.loads(record_path(manifest['run_config']).read_text(encoding='utf-8-sig'))
+    roles = SOURCE_ROLES[solver]
+    if (config.get('role') != roles['config']
+            or any(config.get(name) != manifest.get(name) for name in ('run_id', 'project', 'mode'))):
+        raise ValueError('Mass-response source run identities differ')
+    records = [manifest['run_config']]
+    inputs, outputs = {}, {}
+    for role in roles['inputs']:
+        record = manifest['inputs'][role]
+        verify_record('mass-response source input ' + role, record)
+        target = record_path(record)
+        if Path(config['inputs'][role]).resolve() != target:
+            raise ValueError('Mass-response source config input binding differs: ' + role)
+        inputs[role] = target
+        records.append(record)
+    for role, filename in roles['outputs'].items():
+        matches = [row for row in manifest['outputs'] if Path(row['path']).name.lower() == filename.lower()]
+        if len(matches) != 1:
+            raise ValueError('Mass-response source output is not unique: ' + role)
+        verify_record('mass-response source output ' + role, matches[0])
+        outputs[role] = record_path(matches[0])
+        records.append(matches[0])
+    if solver == 'L1':
+        summary = json.loads(outputs['summary'].read_text(encoding='utf-8-sig'))
+        if summary.get('role') != 'quadrupole_mass_filter_l1_run_summary' or summary.get('status') != 'success':
+            raise ValueError('L1 source summary identity or status differs')
+    if 'portable_closure' in manifest:
+        record = manifest['portable_closure']['source_run_identity']
+        verify_record('portable source-run identity', record)
+        validate_source_run_identity(record_path(record), manifest, config)
+        records.append(record)
+    return dict(manifest=manifest, config=config, inputs=inputs, outputs=outputs, records=records)
+
+
+def read_comparison_sources(comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path) -> dict:
+    """Bind the original shared design, mode and exact paired ION11 population."""
+    sources = {solver: read_published_source(path, solver) for solver, path in
+        zip(('COMSOL', 'SIMION', 'L1'), (comsol_manifest, simion_manifest, l1_manifest))}
+    for role, solvers in (('baseline', sources), ('mode', sources), ('resolved_design', sources),
+                          ('source_ion11', ('COMSOL', 'SIMION'))):
+        from msplatform.io.file_identity import file_sha256
+        if len({file_sha256(sources[name]['inputs'][role]) for name in solvers}) != 1:
+            raise ValueError('Mass-response source ' + role + ' identities differ')
+    counts = {}
+    for solver in ('COMSOL', 'SIMION'):
+        counts[solver] = sum(bool(line.strip()) for line in sources[solver]['inputs']['source_ion11'].read_text(encoding='utf-8-sig').splitlines())
+    if counts['COMSOL'] <= 0 or counts['COMSOL'] != counts['SIMION']:
+        raise ValueError('COMSOL and SIMION portable source ION11 row counts differ')
+    return dict(sources=sources, responses={name: read_response(value['outputs']['response']) for name, value in sources.items()},
+        baseline=json.loads(sources['COMSOL']['inputs']['baseline'].read_text(encoding='utf-8-sig')),
+        mode=json.loads(sources['COMSOL']['inputs']['mode'].read_text(encoding='utf-8-sig')),
+        source_metrics={name: load_metrics(value['outputs']['metrics'], SOURCE_ROLES[name]['metrics']) for name, value in sources.items()},
+        comsol_source_particles=counts['COMSOL'], simion_source_particles=counts['SIMION'])
+
+def read_response(path: Path) -> dict[float, dict[str, str]]:
+    """Read one mass response and reject duplicate masses."""
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    response = {float(row["mass_Th"]): row for row in rows}
+    if not response or len(response) != len(rows):
+        raise ValueError(f"mass response is empty or contains duplicates: {path}")
+    for mass, row in response.items():
+        transmission = float(row["transmission_fraction"])
+        particles = int(row["particles"])
+        transmitted = int(row["transmitted"])
+        if (
+            not math.isfinite(mass)
+            or not math.isfinite(transmission)
+            or not 0.0 <= transmission <= 1.0
+            or particles <= 0
+            or not 0 <= transmitted <= particles
+        ):
+            raise ValueError(f"mass response contains an invalid value: {path}")
+        if not math.isclose(
+            transmission,
+            transmitted / particles,
+            rel_tol=0.0,
+            abs_tol=1e-12,
+        ):
+            raise ValueError(
+                f"mass response transmission fraction is inconsistent: {path}"
+            )
+    return response
+
+
+def load_metrics(path: Path, expected_role: str) -> dict[str, Any]:
+    """Load one solver-specific metrics record."""
+    metrics = json.loads(path.read_text(encoding="utf-8-sig"))
+    if metrics.get("role") != expected_role or metrics.get("status") not in {
+        "PASS",
+        "FAIL",
+    }:
+        raise ValueError(f"source metrics identity or status differs: {path}")
+    return metrics
+
+
+def write_comparison(path: Path, rows: list[dict[str, Any]]) -> None:
+    """Write the stable comparison table."""
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)

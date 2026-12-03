@@ -320,29 +320,22 @@ Get-Content $specification.stdout|Write-Output
         comsol_evaluator = _read(MASS_FILTER_WORKFLOW / "evaluate_comsol.py")
         simion_evaluator = _read(MASS_FILTER_WORKFLOW / "evaluate_simion.py")
         comparison_evaluator = _read(
-            REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/response_comparison.py"
+            REPO_ROOT / "src/msplatform/components/rf_multipole/mass_response_comparison.py"
         )
         self.assertNotIn("evaluate_simion", comsol_evaluator)
         self.assertNotIn("theory_masses", comsol_evaluator)
         self.assertNotIn("simion", comsol_evaluator.lower())
-        self.assertIn("msplatform.workflows.rf_mass_filter.reference import theory_masses", simion_evaluator)
-        self.assertIn("msplatform.workflows.rf_mass_filter.reference import theory_masses", comparison_evaluator)
-        comparison_runner = _read(
-            RUNTIME_ROOT / "compare_responses.ps1"
-        )
-        for source_run_id in ("ComsolRunId", "SimionRunId", "L1RunId"):
-            self.assertIn(source_run_id, comparison_runner)
-        self.assertNotRegex(
-            _parameter_block(comparison_runner),
-            r"(?i)\$Mode\b",
-        )
-        self.assertIn(
-            "Copy-PortableRunManifestClosure",
-            comparison_runner,
-        )
+        self.assertIn("msplatform.components.rf_multipole.mass_filter_reference import theory_masses", simion_evaluator)
+        self.assertIn("msplatform.components.rf_multipole.mass_filter_reference import theory_masses", comparison_evaluator)
+        comparison_owner = _read(REPO_ROOT/"src/msplatform/applications/rf_response_comparison.py")
+        self.assertIn("comsol_manifest: Path, simion_manifest: Path, l1_manifest: Path", comparison_owner)
+        self.assertIn("copy_portable_run_inputs", comparison_owner)
+        self.assertIn("run_managed_stage", comparison_owner)
+        self.assertFalse((RUNTIME_ROOT/"compare_responses.ps1").exists())
         same_owner = _read(REPO_ROOT/"src/msplatform/applications/rf_numerical_convergence.py")
         self.assertIn("run_managed_stage", same_owner)
-        self.assertIn("read_comparison_inputs", same_owner)
+        self.assertIn("compare_recorded_runs", same_owner)
+        self.assertIn("copy_portable_run_inputs", same_owner)
         self.assertNotIn("workflows.rf_convergence_comparison", same_owner)
         self.assertFalse((SAME_SOLVER_WORKFLOW/"run_comparison.ps1").exists())
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from msplatform.io.file_identity import file_sha256 as sha256
+from msplatform.io.manifest_records import validate_source_run_identity
 from msplatform.analysis.particle_state_comparison import load_event_table
 from msplatform.components.rf_multipole.particle_source_binding import resolve_binding
 
@@ -22,56 +23,6 @@ def verify_record(name: str, record: dict[str, Any]) -> Path:
     if sha256(path) != str(record["sha256"]).upper():
         raise ValueError(f"{name} SHA-256 changed: {path}")
     return path
-
-
-def validate_source_run_identity(
-    path: Path,
-    manifest: dict[str, Any],
-    config: dict[str, Any],
-) -> None:
-    identity = json.loads(path.read_text(encoding="utf-8-sig"))
-    if set(identity) != {
-        "schema_version",
-        "role",
-        "source_manifest",
-        "run",
-        "run_config",
-    }:
-        raise ValueError("portable source-run identity fields differ")
-    source = identity["source_manifest"]
-    run = identity["run"]
-    run_config = identity["run_config"]
-    if (
-        identity["schema_version"] != 1
-        or identity["role"] != "portable_source_run_identity"
-        or set(source)
-        != {"schema_version", "role", "bytes", "sha256"}
-        or source["schema_version"] != manifest.get("schema_version")
-        or source["role"] != manifest.get("role")
-        or int(source["bytes"]) <= 0
-        or len(str(source["sha256"])) != 64
-        or set(run) != {"run_id", "project", "mode", "status"}
-        or run
-        != {
-            "run_id": manifest.get("run_id"),
-            "project": manifest.get("project"),
-            "mode": manifest.get("mode"),
-            "status": manifest.get("status"),
-        }
-        or set(run_config)
-        != {"schema_version", "role", "workflow_id"}
-        or run_config
-        != {
-            "schema_version": config.get("schema_version"),
-            "role": config.get("role"),
-            "workflow_id": str(config.get("workflow_id", "")),
-        }
-    ):
-        raise ValueError("portable source-run identity differs from its closure")
-    try:
-        int(str(source["sha256"]), 16)
-    except ValueError as error:
-        raise ValueError("portable source-manifest SHA-256 is invalid") from error
 
 
 def load_manifest(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:

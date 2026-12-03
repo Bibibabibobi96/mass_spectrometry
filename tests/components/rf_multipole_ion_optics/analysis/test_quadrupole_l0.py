@@ -7,7 +7,7 @@ from pathlib import Path
 
 from msplatform.components.rf_multipole import mass_filter_theory as MODULE
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C
-from msplatform.workflows.rf_mass_filter import reference as REFERENCE
+from msplatform.components.rf_multipole import mass_filter_reference as REFERENCE
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 
-from msplatform.workflows.rf_mass_filter import reference
+from msplatform.components.rf_multipole import mass_filter_reference
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2] / "components" / "rf_multipole"

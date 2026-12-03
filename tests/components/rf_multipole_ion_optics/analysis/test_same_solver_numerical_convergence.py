@@ -14,8 +14,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from msplatform.storage import ArtifactStore
-from msplatform.applications import rf_transport_analysis as analysis
 from msplatform.applications import rf_numerical_convergence as convergence
+from msplatform.applications.rf_response_comparison import run_response_comparison
 from msplatform.execution.context import load_environment
 from msplatform.execution.owner import recover_store_stage
 from tests.components.rf_multipole_ion_optics.analysis.test_comsol_analysis_recovery import (
@@ -1144,11 +1144,12 @@ class SameSolverNumericalConvergenceTests(unittest.TestCase):
 
     def test_managed_runner_separates_execution_and_decision(self) -> None:
         from msplatform.applications import rf_numerical_convergence as application
+        from msplatform.execution.portable_run_inputs import copy_portable_run_inputs
         source = Path(application.__file__).read_text(encoding="utf-8")
         self.assertIn("run_managed_stage", source)
         self.assertIn("decision_status=report[\"status\"]", source)
         self.assertIn("guard_store_manifests", source)
-        self.assertIn("Copy-PortableRunManifestClosure", source)
+        self.assertIs(application.copy_portable_run_inputs, copy_portable_run_inputs)
         self.assertFalse((REPO_ROOT/"src/msplatform/workflows/resources/run_comparison.ps1").exists())
         self.assertFalse((REPO_ROOT/"src/msplatform/workflows/rf_convergence_comparison.py").exists())
 
@@ -1594,7 +1595,7 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             "comsol_solver_numerics": PROJECT_ROOT / "variants/quadrupole/config/comsol_solver_numerics.json",
             "numerical_contract": PROJECT_ROOT / "variants/quadrupole/config/simion_solver_numerics.json",
             "source": PROJECT_ROOT / "variants/quadrupole/config/official_particle_source.json",
-            "runner": REPO_ROOT / "src/msplatform/applications/rf_mass_filter_l1.py",
+            "runner": REPO_ROOT / "src/msplatform/workflows/rf_mass_filter/finite_length.py",
             "l0_reference": PROJECT_ROOT / "variants/quadrupole/config/baseline.json",
         }
         common_inputs = {
@@ -1662,18 +1663,22 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
                     seal()
         return store, context
 
-    def run_comparison(self, store, context, run_id: str, *, simion: str = "simion"):
-        return analysis.compare_rf_responses(_store_manifest(store, "comsol"),
-            _store_manifest(store, simion), _store_manifest(store, "l1"),
-            run_id=run_id, context=context, artifact_store=store)
-
-
     def test_three_store_sources_execute_real_response_worker(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, private_host_environment()):
             root = Path(temporary)
             store, context = self.make_fixture(root)
             run_id = "20261129_140000__analysis__python__rf-store-response"
-            result = self.run_comparison(store, context, run_id)
+            output = root / "response-result.json"
+            invocation = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-m", "msplatform",
+                "rf-response-comparison", "--run-id", run_id,
+                "--comsol-manifest", str(_store_manifest(store, "comsol")),
+                "--simion-manifest", str(_store_manifest(store, "simion")),
+                "--l1-manifest", str(_store_manifest(store, "l1")),
+                "--execution-environment", str(root / "environment.json"), "--environment-profile", "test",
+                "--workspace", str(context.workspace), "--artifact-root", str(store.root), "--output", str(output)],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=340, check=False)
+            self.assertEqual(invocation.returncode, 0, invocation.stdout + invocation.stderr)
+            result = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(result["status"], "success")
             with store._db() as db:
                 asset = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?", (run_id,)).fetchone()[0]
@@ -1681,6 +1686,10 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             summary = json.loads((run / "summary.json").read_text(encoding="utf-8-sig"))
             self.assertEqual(summary["decision_status"], "NOT_EVALUATED")
             self.assertTrue((run / "results/mass-response__l0-l1-simion-comsol.png").is_file())
+            completion = json.loads((run / "results/execution_completion.json").read_text(encoding="utf-8"))
+            self.assertEqual([operation["operation_id"] for operation in completion["writer_completion"]["operations"]],
+                ["portable-source-records"])
+            self.assertNotIn("sampled_response_analysis", summary)
             with store._db() as db:
                 source_assets = {source: db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                     (source,)).fetchone()[0] for source in ("comsol", "simion", "l1")}
@@ -1694,8 +1703,10 @@ class MassResponseStoreWorkerTests(unittest.TestCase):
             root = Path(temporary)
             store, context = self.make_fixture(root)
             run_id = "20261129_140001__analysis__python__rf-store-response-mismatch"
-            result = self.run_comparison(store, context, run_id, simion="simion_mismatch")
-            self.assertEqual(result["status"], "failed")
+            with self.assertRaisesRegex(ValueError, "source baseline identities differ"):
+                run_response_comparison(_store_manifest(store, "comsol"), _store_manifest(store, "simion_mismatch"),
+                    _store_manifest(store, "l1"), run_id=run_id, context=context, artifact_store=store)
+            self.assertIsNone(_store_manifest(store, run_id))
 
 
 if __name__ == "__main__":

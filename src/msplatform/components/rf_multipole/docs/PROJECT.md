@@ -596,16 +596,16 @@ RF+DC已有理论和有限几何功能响应，网格、跨求解器一致性及
 被编译器拒绝。此负结果保留；内置孔板模式及其活动profile已退役，不能改物理符号或换成裸杆来制造通过。
 
 质量过滤L0数学实现归`msplatform.components.rf_multipole.mass_filter_theory`，具名参考政策归
-`msplatform.workflows.rf_mass_filter.reference`；[研究CLI](../../../workflows/rf_mass_filter/theory.py)只选择显式研究输入。其源由
+`msplatform.components.rf_multipole.mass_filter_reference`；[研究CLI](../../../workflows/rf_mass_filter/theory.py)只选择显式研究输入。其源由
 [official_particle_source.json](../variants/quadrupole/config/official_particle_source.json)声明，确定性采样由
 [公共 particle_release](../../../../../docs/PARTICLE_RELEASE.md)提供。旧150 mm碰撞脚本不是活动合同。
 旧矩形PA导出／比较三脚本已退役，不恢复硬编码0.2 mm基线的GEM文本替换链。
 
-完整质量响应比较正文归`msplatform.workflows.rf_mass_filter.response_comparison`，原根Python实现退出；
-`compare_responses.ps1`只作为`rf_native_transport response-comparison`选择的内部科学worker，负责显式三来源选择与既有冻结，
-Store独占发布和恢复。比较入口要求显式工作区、执行环境和Store根，并从所选安装包冻结实际源码；分析只消费run-local快照，
-不回退到checkout的`.venv`或外部`PYTHONPATH`。三个Store run ID均经显式manifest注入，源身份或母群不一致失败关闭。
-比较API／CLI只消费显式CSV、metrics、baseline、mode与实际源N，无项目默认回退；原七点／29点、资格与PNG输出保持。
+`msplatform rf-response-comparison` 接收显式选定的 COMSOL、SIMION 和 L1 Store manifest。
+`applications.rf_response_comparison` 核对原件，冻结实际运行代码和已验证的轻量来源，由公共执行和 Store 发布并恢复。
+`components.rf_multipole.mass_response_comparison` 计算原七点／29点响应与资格，
+`results.rf_response_comparison` 读取响应与身份并写指标表。图、指标和表仍作为独立产物发布。
+源身份或母群不一致时拒绝生成结果。同求解器数值比较使用同一份便携输入复制与验证实现。
 Its selected-source inventory now contains the canonical provider, required schemas
 and explicit RF family JSON, without the former common/project Python copies.
 The actual frozen CLI retains its original N=1000 outputs and rejects missing or

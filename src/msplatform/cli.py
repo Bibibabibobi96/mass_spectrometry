@@ -406,10 +406,12 @@ def _run_oa_recorded_aperture(args) -> int:
 
 def _rf_analysis_actions():
     from msplatform.applications.rf_numerical_convergence import run_numerical_convergence
+    from msplatform.applications.rf_response_comparison import run_response_comparison
     from msplatform.applications import rf_transport_analysis as analysis
 
     return {
         "rf-numerical-convergence": (run_numerical_convergence, ("baseline-manifest", "refined-manifest")),
+        "rf-response-comparison": (run_response_comparison, ("comsol-manifest", "simion-manifest", "l1-manifest")),
         "rf-cross-solver": (analysis.compare_rf_cross_solver, ("comsol-manifest", "simion-manifest")),
     }
 

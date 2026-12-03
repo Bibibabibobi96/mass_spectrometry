@@ -101,6 +101,57 @@ def require_completed_terminal_publication(manifest_path: Path) -> None:
         raise ValueError("run terminal publication is incomplete; replay its journal")
 
 
+def validate_source_run_identity(
+    path: Path,
+    manifest: dict[str, Any],
+    config: dict[str, Any],
+) -> None:
+    """Check that a portable closure retains the selected run identity."""
+    identity = json.loads(path.read_text(encoding="utf-8-sig"))
+    if set(identity) != {
+        "schema_version",
+        "role",
+        "source_manifest",
+        "run",
+        "run_config",
+    }:
+        raise ValueError("portable source-run identity fields differ")
+    source = identity["source_manifest"]
+    run = identity["run"]
+    run_config = identity["run_config"]
+    if (
+        identity["schema_version"] != 1
+        or identity["role"] != "portable_source_run_identity"
+        or set(source)
+        != {"schema_version", "role", "bytes", "sha256"}
+        or source["schema_version"] != manifest.get("schema_version")
+        or source["role"] != manifest.get("role")
+        or int(source["bytes"]) <= 0
+        or len(str(source["sha256"])) != 64
+        or set(run) != {"run_id", "project", "mode", "status"}
+        or run
+        != {
+            "run_id": manifest.get("run_id"),
+            "project": manifest.get("project"),
+            "mode": manifest.get("mode"),
+            "status": manifest.get("status"),
+        }
+        or set(run_config)
+        != {"schema_version", "role", "workflow_id"}
+        or run_config
+        != {
+            "schema_version": config.get("schema_version"),
+            "role": config.get("role"),
+            "workflow_id": str(config.get("workflow_id", "")),
+        }
+    ):
+        raise ValueError("portable source-run identity differs from its closure")
+    try:
+        int(str(source["sha256"]), 16)
+    except ValueError as error:
+        raise ValueError("portable source-manifest SHA-256 is invalid") from error
+
+
 def validate_file_record(value: Any, label: str) -> dict[str, Any]:
     if (not isinstance(value, Mapping) or value.get("exists") is not True
             or not isinstance(value.get("path"), str) or not value["path"]

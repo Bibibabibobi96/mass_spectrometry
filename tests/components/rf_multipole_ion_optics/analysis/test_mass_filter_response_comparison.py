@@ -6,7 +6,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from msplatform.workflows.rf_mass_filter import response_comparison as module
+from msplatform.components.rf_multipole.mass_response_comparison import evaluate_response_comparison
+from msplatform.results import rf_response_comparison as module
+from msplatform.visualization.rf_response_comparison import plot_comparison
+
+def compare_responses(comsol, simion, l1, baseline, mode, metrics, comsol_count, simion_count):
+    return evaluate_response_comparison(
+        {name: module.read_response(path) for name, path in zip(("COMSOL", "SIMION", "L1"), (comsol, simion, l1))},
+        json.loads(baseline.read_text(encoding="utf-8-sig")), json.loads(mode.read_text(encoding="utf-8-sig")),
+        metrics, comsol_count, simion_count)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
@@ -75,7 +83,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
         }
 
     def test_seven_point_solvers_compare_against_29_point_l1(self) -> None:
-        rows, metrics = module.compare_responses(
+        rows, metrics = compare_responses(
             self.comsol,
             self.simion,
             self.l1,
@@ -94,7 +102,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
         self.assertEqual(analyses["COMSOL"]["mass_samples_Th"], self.solver_masses)
         for analysis in analyses.values():
             self.assertFalse(analysis["resolution_claim_allowed"])
-        module.plot_comparison(self.root / "comparison.png", analyses,
+        plot_comparison(self.root / "comparison.png", analyses,
                                (metrics["theory"]["low_mass_Th"], metrics["theory"]["high_mass_Th"]))
         self.assertTrue((self.root / "comparison.png").is_file())
         self.assertFalse(
@@ -104,7 +112,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
     def test_solver_particle_count_mismatch_is_rejected(self) -> None:
         write_response(self.simion, self.solver_masses, particles=100)
         with self.assertRaisesRegex(ValueError, "particles per mass differ"):
-            module.compare_responses(
+            compare_responses(
                 self.comsol,
                 self.simion,
                 self.l1,
@@ -118,7 +126,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
     def test_missing_l1_grid_point_is_rejected(self) -> None:
         write_response(self.l1, self.l1_masses[:-1], particles=100)
         with self.assertRaisesRegex(ValueError, "L1 response grid is incomplete"):
-            module.compare_responses(
+            compare_responses(
                 self.comsol,
                 self.simion,
                 self.l1,
@@ -131,7 +139,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
 
     def test_reported_n_must_match_portable_source_rows(self) -> None:
         with self.assertRaisesRegex(ValueError, "differs from source N"):
-            module.compare_responses(
+            compare_responses(
                 self.comsol,
                 self.simion,
                 self.l1,
@@ -148,7 +156,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
             ValueError,
             "source metrics particle count differs from source N",
         ):
-            module.compare_responses(
+            compare_responses(
                 self.comsol,
                 self.simion,
                 self.l1,
@@ -180,7 +188,7 @@ class MassFilterResponseComparisonTests(unittest.TestCase):
     def test_failed_source_metrics_are_rejected_before_comparison(self) -> None:
         self.source_metrics["SIMION"]["status"] = "FAIL"
         with self.assertRaisesRegex(ValueError, "source functional metrics failed"):
-            module.compare_responses(
+            compare_responses(
                 self.comsol,
                 self.simion,
                 self.l1,

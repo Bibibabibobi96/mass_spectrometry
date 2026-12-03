@@ -9,6 +9,13 @@
 
 仓库外交接位于 `C:/Users/Liao/mass_spectrometry/artifacts/architecture-d-20261202`。原 `changed-d904-to-9a61e17df.log` 是显式基线范围的 FAIL，保留其原始日志、失败 JSON 和诊断树。该结果包含阶段和 parent/subtest 嵌套，不能用日志记录数表示唯一检查数。当前只做已知失败的定向复验；普通双发行、最终门禁和真实 native 证据待最终候选。
 
+### D4 RF 三来源质量响应阶段提交
+
+`msplatform rf-response-comparison` 根据三个明确选定的 Store manifest 生成轻量响应表、指标与图。
+同求解器数值比较共用便携输入与来源身份检查。原比较模块和 PowerShell worker 已移除。
+隔离阶段检出 12 个方法通过（37.857 s），包括 CLI 离仓发布、来源冲突拒绝和同求解器发布。
+证据在 `stage-rf-response/`。该阶段质量过滤理论及两个求解器生产入口仍须迁移。未执行 Repository 或商业计算。
+
 ### D4 原生探测峰的只读分析
 
 `applications.native_detector_analysis` 提供两条发布分析 API，共用原峰形算法、Store 和结果合同。旧模块删除。

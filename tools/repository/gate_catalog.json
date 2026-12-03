@@ -6660,7 +6660,7 @@
           {
             "matches": [
               {
-                "exact": "src/msplatform/workflows/rf_mass_filter/response_comparison.py",
+                "regex": "^src/msplatform/(?:applications|results|visualization)/rf_response_comparison\\.py$|^src/msplatform/components/rf_multipole/mass_response_comparison\\.py$|^src/msplatform/execution/portable_run_inputs\\.py$",
                 "reason": "installed_rf_mass_response_comparison_changed"
               }
             ],
