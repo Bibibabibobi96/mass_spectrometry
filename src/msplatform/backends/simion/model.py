@@ -13,7 +13,8 @@ import math
 from typing import Any, Mapping
 
 from msplatform.contracts.ip_schedule import resolve_ip_schedule_authorities
-from msplatform.contracts.clock import ClockIdentity
+from msplatform.contracts.clock import ClockIdentity, validate_drive_clock
+from msplatform.contracts.pulse import validate_pulse_timing
 from msplatform.io.file_identity import canonical_json_sha256
 from .artifacts import CompiledPreparedModel
 from .compiler import CompiledSimionGeometry
@@ -94,23 +95,13 @@ def project_resolved_drive(compiled: CompiledSimionGeometry, components_resolved
 
 
 def _validate_timing(drive: Mapping[str, Any], *, requires_pulse: bool = True, static_only: bool = False) -> None:
-    clock = drive['clock']
-    _exact(clock, {'clock_epoch_id', 'authority_sha256', 'phase_reference_instrument_time_us'}, 'model clock')
-    ClockIdentity(clock['clock_epoch_id'], clock['authority_sha256'])
+    validate_drive_clock(drive['clock'])
     # Dynamic adapters preserve the existing RF definition omega*t + phase.
     # Supporting another anchor requires an explicit physical projection change.
-    if _finite(clock['phase_reference_instrument_time_us'], 'phase reference') != 0. and not static_only:
+    if drive['clock']['phase_reference_instrument_time_us'] != 0. and not static_only:
         raise ValueError('this SIMION model adapter supports phase reference instrument time 0 only')
-    if not requires_pulse:
-        return
-    pulse = drive['pulse']
-    if not isinstance(pulse, Mapping) or pulse.get('mode') not in {'timed', 'held_off', 'held_on'}:
-        raise ValueError('model pulse mode is unsupported')
-    _exact(pulse, {'mode', 'time_us', 'width_us'} if pulse['mode'] == 'timed' else {'mode'}, 'model pulse')
-    if pulse['mode'] == 'timed':
-        start, width = (_finite(pulse[key], 'pulse ' + key) for key in ('time_us', 'width_us'))
-        if width <= 0 or not math.isfinite(start + width) or start + width <= start:
-            raise ValueError('pulse width/end must be positive and finite')
+    if requires_pulse:
+        validate_pulse_timing(drive['pulse'])
 
 
 def _validate_groups(groups: Mapping, expected: Mapping) -> None:

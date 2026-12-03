@@ -7,7 +7,8 @@ from pathlib import Path
 
 from msplatform.contracts.particle_physics import AMU_KG, ELEMENTARY_CHARGE_C, BOLTZMANN_CONSTANT_J_K
 from msplatform.physics import CONSTANTS, GasEnvironment
-from msplatform.recipes import assembly_name, load_recipe, validate_recipe
+from msplatform.assembly.identity import assembly_name
+from msplatform.recipes import load_recipe, validate_recipe
 from msplatform.tracing import trace_particles
 
 ROOT = Path(__file__).resolve().parents[2]

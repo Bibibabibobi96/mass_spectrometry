@@ -8,9 +8,9 @@ import re
 from jsonschema import Draft202012Validator
 
 
-def _finite(value: float) -> float:
+def _finite(value: float, *, error_message: str = "clock time must be a finite number") -> float:
     if type(value) not in (int, float) or not math.isfinite(value):
-        raise ValueError("clock time must be a finite number")
+        raise ValueError(error_message)
     return float(value)
 
 
@@ -64,3 +64,12 @@ def age_us(instrument_time_us: float, *, birth_time_us: float) -> float:
 def seconds_to_microseconds(time_s: float) -> float:
     """Use the existing source-boundary seconds-to-us multiplication once."""
     return _finite(_finite(time_s) * 1e6)
+
+
+def validate_drive_clock(clock: dict) -> None:
+    """Validate the declared instrument identity and finite physical phase anchor."""
+    from collections.abc import Mapping
+    if not isinstance(clock, Mapping) or set(clock) != {'clock_epoch_id', 'authority_sha256', 'phase_reference_instrument_time_us'}:
+        raise ValueError('model clock fields differ')
+    ClockIdentity(clock['clock_epoch_id'], clock['authority_sha256'])
+    _finite(clock['phase_reference_instrument_time_us'], error_message='phase reference must be finite')

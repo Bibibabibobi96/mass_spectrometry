@@ -11,7 +11,7 @@ import re
 from decimal import Decimal
 from typing import Any, Mapping
 
-from . import assembly_name
+from msplatform.assembly.identity import assembly_name
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.physics import CONSTANTS, GasEnvironment, normalize_charge_c
 from msplatform.contracts.species import validate_species

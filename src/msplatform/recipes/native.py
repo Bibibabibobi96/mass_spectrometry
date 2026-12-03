@@ -410,7 +410,7 @@ def _sequence(recipe: dict, resolved: dict) -> list[str]:
 
 
 def _assembly(study: dict) -> dict:
-    from . import assembly_name
+    from msplatform.assembly.identity import assembly_name
     resolved = {key: components.resolve_component(request) for key, request in study["component_requests"].items()}
     order = _sequence(study["recipe"], resolved)
     assembled = assembly.assemble(study["recipe"], resolved, local_scope=study.get("local_scope"))
