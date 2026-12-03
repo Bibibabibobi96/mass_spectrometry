@@ -57,7 +57,7 @@
 |全仓日期化审计、处置清单和一次性盘点|根`docs/history/`；稳定索引为[`docs/AUDITS.md`](AUDITS.md)|根`docs/`稳定参考层或项目PROJECT|
 |机器必须共同读取的项目参数|项目 `config/`，优先 JSON|散落在文档中的多份数值|
 |项目身份、设计族、机器能力和成熟度|项目 `config/project.json`；根注册表自动生成|Roadmap或人工维护的第二份项目表|
-|工程需求字段、选择与规划规则|`src/msplatform/contracts/schemas/`中的共享Schema与规范校验器；仓库规划与运行校验归`tools/repository/`及`src/msplatform/execution/`，获批实例归目标组件`config/requests/`|自然语言对话、Roadmap或求解器脚本|
+|领域请求字段与输入校验|所属`inputs`／科学领域的类型和校验器、`contracts/schemas/`；作者文件引用唯一科学定义，执行准入归`execution`|自然语言猜测、第二执行Plan或求解器脚本中的隐藏默认|
 |项目设计变量、优化包络和候选参数派生|项目`config/design_variables.json`、`config/optimization_envelope.json`及邻近编译器|正式baseline、对话或优化器内部隐藏状态|
 |跨项目稳定的 COMSOL API|`docs/tools/COMSOL_API.md`|单一项目参数|
 |跨项目稳定的 COMSOL 排错策略|`docs/tools/COMSOL_DEBUGGING.md`|只验证过一次的项目个例|
@@ -93,44 +93,40 @@
 
 ### 可安装科学核心与迁移边界
 
-新参考链采用模块化单体，领域端口与后端分开：`physics` 仅依赖公共常量合同；`recipes`
-编译作者配置并依赖 physics/中立身份 I/O；`fields` 提供静态场端口；`tracing` 消费 fields、physics 与既有母群分析；
-`results.particle_data` 只读科学表/数组及分析；`storage` 独立拥有文件/SQLite副作用；
-`compute.reference_trace` 组合这些域，`compute.api.calculate` 接受直接领域请求，根 `cli`/`__main__` 转调公共 API。
-有向依赖由 `tests/contracts/test_scientific_core_boundaries.py` 校验，不开放整个命名空间互相导入。
+可安装实现采用模块化单体。普通计算接受明确的领域请求或已发布产物引用，由现有公共 API／CLI
+提交；不以 Study、Case、Recipe、Workflow 或可执行 campaign 作为前置容器。作者可以在
+`research/<科学问题>/` 使用普通文件组织输入、参数展开、比较与结论，也可直接调用 API。
+研究目录、标签和轮次不决定算法、执行顺序或科学缓存身份。
 
-命名的本轮目标：自有公开动作统一 tracing（ParticleTracer、particle_tracer、trace_particles），
-新合同只支持连续推进，无 transport_mode。组件目标为 single_reflection_tof（不含 OA）、
-multi_reflection_tof、ion_processor；双锥保持独立 dual_cone_tandem_quadrupole；
-不新增注册级 reflectron/drift_region，不给 MR/IP 造空 variant。SR-TOF/RF-MP/MR-TOF 仅显示。
-真实 provider 迁移归 B/C，不能把目标名称写成已经取得的后端能力。
-可读 Assembly 名按规范组件串接顺序自动生成（重复实例保留）；未支持图结构明确拒绝。
-物理 assembly_id 是规范内容指纹，recipe_id、run_id、执行 owner 和 label 分开；
-旧 instrument_assembly owner 含义保持，不注册 oa_tof 等友好解析 alias。
+`inputs` 解析作者输入并调用唯一领域校验；组件和科学域拥有模型与方法，`assembly` 表达物理组合，
+其具名模型拥有真正跨组件的联合科学。`compute` 与现有具名应用接线复用这些能力和唯一 execution／Store，
+`adapters/<technology>` 负责实际技术实现。参考路径使用 `ReferenceTraceRequest`、
+`compute.api.calculate` 及 `calculate_many`；其它能力以当前已发布的具名合同和入口为准，不能由架构示意推定支持。
 
-可安装科学实现由`src/msplatform/`维护；迁移阶段、已取得证据及开放出口统一查
-[路线图](ROADMAP.md#科学核心与平台边界迁移)，本页只定义稳定职责与依赖边界。
-科学合同/变换、源与状态、装配、分析和中立身份I/O分别拥有窄职责；纯核心不导入
-仓库门禁、宿主探测或其他运行owner。提供者仍拥有器件知识，源码是否随发行包
-交付不改变理论、参数和资格的项目所有权。后端、工作流与运行控制只按真实消费者需要迁移，
-不得预建空框架。阶段与全部需求的出口见[迁移计划](ROADMAP.md#科学核心与平台边界迁移)。
+组件、实例、源母群、物种、坐标和唯一时钟必须保持可追溯。Assembly 的物理内容身份、请求身份、
+run 身份与显示标签分开；未支持的组合明确拒绝，不增加友好别名或空组件来制造支持。
+当前合同、迁移证据和未闭合边界查[架构迁移执行记录](development/architecture-migration.md)及
+[集成状态](INTEGRATION.md)。本页定义稳定职责，不将工作区中的实现或局部通过写成整体迁移完成。
 
 安装命名空间不等于全部都是纯科学内层。选定真实链沿以下单向依赖交付，未知新域须显式审查，
 不能通过允许任意`msplatform`内部导入来扩大边界：
 
 | 域 | 允许依赖及副作用边界 |
 |---|---|
-| `contracts`／`assembly`／`analysis`／`ion_release` | 科学域与已声明依赖；不反向依赖器件、后端、运行器或宿主探测。 |
-| `gas` | Pure static gas state sampling and declared ideal-gas views over `gas`, `contracts` and neutral `io`; no provider, backend, execution, host discovery or vendor dependency. Scientific analysis may consume gas; contracts do not import gas. |
-| `io` | Explicit file identity, manifest records and read-only publication checks. Windows file handles and platform selection are limited to exact file reading/identity; no process, environment discovery, scheduler, ledger or publication writer. |
-| `results` | Published-product reading over neutral I/O and data contracts; no execution owner, backend, provider or host discovery. Opening data does not confer scientific applicability or qualification. |
-| `components` | 科学域及本链明确交付的器件实现；提供者拥有物理知识，不调用后端、求解器或执行owner。 |
-| `backends` | 科学域、器件、只读results与唯一execution；纯编译和显式原生动作分开，不私建调度或运行状态机。 |
-| `workflows` | Named scientific preparation/orchestration over domain, component, backend, results and the existing execution owner. It owns study ordering/policy, not another scheduler or duplicated solver implementation; scientific inner layers and results do not import it. |
-| `execution` | 科学合同／I/O、只读results与执行实现；只消费外层传入的科学政策和回调，不反导器件、后端或API。 |
-| `exporters` | 科学域、器件、只读results及execution；可选CAD内核只在明确导出动作使用，不进入科学内层。 |
-| `applications` | 科学域、只读results及execution；仅`applications.operations`可导入具名SIMION模型读取、几何／视图准备与资源模块。显式原生应用适配可加载COM，具名worker可启动并持有自己的应用进程，继承显式子进程环境；资源、发布与外层观测仍使用唯一execution。不能改进程搜索路径、导入求场／轨迹编排或借此向科学域开放宿主能力。 |
-| `capabilities`／`examples` | 能力查询只组合上述唯一实现；版本化例子只读包内展开数据。import不探测许可证、建工作目录或运行工具。 |
+| `contracts` | 中立类型、单位、身份与数据合同；不导入组件、应用、技术实现或执行层。 |
+| `inputs` | 作者文件、引用和显式选择的解析及准入；调用所属领域校验，不因读配置而求解或发布。 |
+| `physics`／`fields`／`gas`／`tracing`／`particle_release`／`analysis` | 所属科学定义、算法及已声明的中立依赖；不导入研究目录、应用、Store、宿主探测或商业 SDK。 |
+| `components`／`assembly` | 组件公开科学合同、物理实例和组合语义；具名联合模型只消费实际需要的公开科学接口，不管理进程或发布。组件内部不反向依赖联合装配模型。 |
+| `io`／`results` | 中立文件身份、规范产品与精确版本的只读记录；读取不授予科学适用性，不启动执行、补算或搜索当前源码。 |
+| `compute`／`applications` | 接收领域请求，选择同一能力的科学与技术实现，协调输入准入、产物衔接及既有执行；不复制公式、专用接受阈值或生命周期。应用不反向导入 compute 形成环。 |
+| `adapters/<technology>` | 消费已准入事实和中立技术合同，编码厂商输入、调用工具、解析原生输出；不重建装配权威、选择研究政策或依赖另一厂商内部科学实现。CAD 及导出也按实际技术归属。 |
+| `execution`／`storage` | 唯一运行、资源、writer、保护、恢复、发布与保留机制；消费显式科学政策和回调，不制定科学残差或接受条件，不反导应用、组件或 adapter。 |
+| 能力发现与示例 | 查询现有描述符、读取唯一版本化输入；import 不探测许可证、建工作目录或运行工具。 |
+
+目录名不提供额外导入权限；具体已声明依赖由
+`tests/contracts/test_scientific_core_boundaries.py` 校验，不以整包白名单代替真实职责。
+旧 `workflows`、`backends` 等路径若仍有活动调用，必须按实际职责继续迁移，不能作为另一套正式分层；
+其路径、消费者与未完成证据在迁移执行记录中逐项说明，不用改目录名、转发或长期双实现代替迁移。
 
 包资源与代码共同交付，冻结使用该次快照中的同一资源；不得在缺件时搜索作者checkout或当前安装。
 组件默认值必须来自可查看的版本化科学定义。几何编译不构造假粒子源，不隐式求场、Fly或打开GUI。
@@ -144,17 +140,14 @@ multi_reflection_tof、ion_processor；双锥保持独立 dual_cone_tandem_quadr
 重开不运行历史源码、不启动owner或求解器、不搜索latest。原生执行需要物化资源时，其有效期覆盖
 实际消费者并确认writer退出；不能把临时解压路径当持久身份，不能由当前包补齐缺失历史快照。
 
-本轮结构选择以可验证的职责分离为依据：保留已有源、布局、峰形及科学基础的数学实现，
-因为独立 oracle 与真实消费者回归提供了有效基线；将这些实现搬到规范包，原文件改为有期限的单向桥。
-File digests and Windows closed-file identity share the neutral I/O implementation. Resource admission,
-run roots, publication/replay and writer lifecycle remain execution responsibilities.
-使用标准 src 安装隔离当前目录与发行边界，完整 schema 单元随规范校验器交付；
-算法、平台机制、资源和兼容调用分别验收，使现有输入/输出保证可逐项追溯。
+职责迁移保留已验证的物理算法和数值基线，切换真实消费者，并删除被替代的活动实现；不保留单向桥、
+双写或缺件后回退。源码、资源与完整 Schema 随同一发行版本交付，标准 src 安装用于验证发行边界。
+来源、算法、格式与执行变化分别验收；路径变化不自动继承原资格，也不能悄然改变源、时钟或精度。
 
-已迁职责的活动算法只能保留一份，消费者直接使用规范API。旧顶层`common/`、`projects/`和
-`integrations/`生产根均已退役，不再保留暂存桥、算法副本、双写或失败后回退。历史run继续使用自己的
-冻结实现，当前安装包不能填补缺失快照。新源码冻结同时声明实际源码位置、资源与导入根，
-安装边界和run身份分别验证。
+旧顶层 `common/`、`projects/` 和 `integrations/` 生产根已退役。历史 run、manifest 和冻结源码
+保持原字节，只通过其版本化记录作受限冷读；不能执行旧源码作为新运行或由当前安装补齐缺失快照。
+已启动的冻结运行按既有合同收尾，不授权从旧入口发起新计算。新冻结声明实际源码、资源和导入根，
+数据完整性、科学适用性与可再次执行的当前能力分别验证。
 
 本节定义目标与迁移约束，不宣称迁移、两种原生飞行或GUI/CAD资格已经完成。
 
@@ -194,9 +187,10 @@ simulation_repo/
 ├─ README.md          # 人和 Agent 共用入口
 ├─ AGENTS.md          # Agent 执行行为
 ├─ config/            # 自动生成的项目发现注册表
-├─ src/msplatform/    # 规范实现：components、assembly、workflows、backends、execution、contracts、exporters等
-├─ tools/repository/  # 仓库门禁、规划、运行维护与资源调度入口
-├─ tests/             # components、assembly、workflows、execution及simion、comsol等职责测试
+├─ src/msplatform/    # 领域与Assembly、inputs、compute/applications、adapters、results、execution/Store
+├─ research/          # 普通研究输入、比较规则、说明和证据引用
+├─ tools/repository/  # 仓库门禁、能力查询与维护工具
+├─ tests/             # 按真实科学、技术和执行职责组织的验证
 └─ docs/              # 全仓规则、science、tools、references及历史索引
 ```
 
@@ -225,14 +219,14 @@ simulation_repo/
 组装职责见[统一组装目标](COMPONENT_CONNECTION_ARCHITECTURE.md#统一组装目标)，
 实施状态见[集成状态](INTEGRATION.md)。器件／仪器的物理设计与自身资格仍归组件提供者，跨组件联合证据归集成状态页。
 
-目录保持浅层，新增层级必须承载明确职责。项目、变体、workflow与文档专题可按实际边界分层，
+目录保持浅层，新增层级必须承载明确职责。项目、变体、科学模型与文档专题可按实际边界分层，
 不为每个器件、软件或阶段建立同构空模板；不再以目录数量或统一深度代替职责判断。
 根`docs/science/`、`docs/tools/`与`docs/references/`分别承载公共方法、工具经验和外部来源。
 
 ### 项目与软件平权
 
 每个 `src/msplatform/components/<component>/` 是一个可独立理解、验证和交付的组件设计。组件可以按实际需要包含
-`analysis/`、`config/`、`docs/`和邻近资源，但不要求空目录占位；求解器适配归`src/msplatform/backends/`，测试归根`tests/components/`等职责目录。
+`analysis/`、`config/`、`docs/`和邻近资源，但不要求空目录占位；求解器及CAD技术适配归`src/msplatform/adapters/<technology>/`，测试归根`tests/components/`等职责目录。
 目录按知识对象和生命周期划分，不按“主软件/辅助软件”划分。选择结果以物理问题和统一契约
 为准，不以某个求解器先完成为准。
 
@@ -241,13 +235,13 @@ simulation_repo/
 以及RF多极杆的四／六／八极。根入口和项目README显式列出变体，不能合并成无法按杆数或结构查找的总页。
 各变体必须显式区分参数合同、resolved几何、验证状态和资产身份；结构变体不是仅改变工况的mode，
 也不能以一个变体的通过代替另一个变体的证据。设计族仍通过机器元数据和Roadmap关联。
-同一硬件只改变电压、频率、气体、粒子源或运行目的时使用mode；不同科学问题可有独立workflow，
-参数扫描和优化候选使用run。改变杆数或加速区数属于结构变体，不能混入电气mode。
+同一硬件只改变电压、频率、气体或粒子源时，使用该能力支持的明确输入；
+不同科学问题使用领域请求与普通研究文件，参数点和优化评价沿用实际执行记录。改变杆数或加速区数属于结构变体，不能混入电气mode。
 当主要功能、接口或验收与发布生命周期需要独立演进时，建立新的平级项目；不只按电极数量拆分项目，
 也不只因共享公式或family名称合并项目。双锥气流接口、离子处理器、电子枪和EI电离源各自维护独立设计。
-项目统一不要求把实现拼成大文件：几何、驱动、分析、求解器适配和专用workflow仍按职责分开。
+项目统一不要求把实现拼成大文件：几何、驱动、分析、技术适配和应用接线仍按职责分开。
 独立组件可通过显式版本化接口向多个仪器设计提供领域实现，不复制到另一职责域。
-`src/msplatform/`按组件、合同、装配、后端、执行与导出职责保留唯一实现；仓库级门禁与维护工具归`tools/repository/`，不建立双份权威。
+`src/msplatform/`按上表的科学、应用、技术和执行职责保留唯一实现；仓库级门禁与维护工具归`tools/repository/`，不建立双份权威。
 
 项目发现见根[README](../README.md#项目导航)和[生成注册表](../config/project_registry.json)。
 
@@ -262,7 +256,7 @@ simulation_repo/
 不能将多个旧资格合成一个无条件项目资格；在途运行继续按其冻结身份完成和交接。
 ## 参数权威与单向派生
 
-所有项目必须遵循同一条不可逆的数据流：
+部件工程设计遵循同一条不可逆的派生链；直接理论、场或结果分析请求不为套用此链建立空 CAD 或 baseline：
 
 `物理输入参数 + 公式 + 明确精度规则 → 项目config中的baseline工程参数 → resolved参数化简化 CAD 几何 → COMSOL / SIMION / GPT / CAD交付`
 
@@ -343,7 +337,7 @@ CAD和后端模型从同一Assembly并列投影，不互为隐含前置。导出
 | 项目当前事实与独立资格 | 项目`docs/PROJECT.md` | 项目README给用途、任务导航和特有前提 |
 | 项目软件实现与命令 | 项目`docs/COMSOL.md`、`docs/SIMION.md`、`docs/CAD.md`，只建立实际使用的软件页 | 项目README统一导航，PROJECT只写跨软件结论及链接 |
 | 项目专属推导、研究合同与发表材料 | 项目`docs/`既有专题目录 | 状态页链接，保留定义、假设和证据边界 |
-| 跨组件当前状态与操作 | 根`docs/INTEGRATION.md`、`docs/ASSEMBLY.md`及`src/msplatform/workflows/`邻近说明 | 根组装入口统一导航 |
+| 跨组件当前状态与操作 | 根`docs/INTEGRATION.md`、`docs/ASSEMBLY.md`及实际具名能力的邻近说明 | 根组装入口统一导航 |
 | 公共代码API与使用方式 | 科学核心与仓库机制的实际API由[公共机制入口](REPOSITORY_OPERATIONS.md)导航至`src/msplatform/`或`tools/repository/`的最近说明 | 根文档不复制调用细节 |
 | 学术参考书与论文 | `docs/references/literature/` | 书目、来源身份、适用主题及页码；PDF本地保留 |
 | 供应商原始手册 | `docs/references/software/` | 软件版本、官方来源及定向章节；PDF本地保留 |
