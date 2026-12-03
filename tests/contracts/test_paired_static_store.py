@@ -1,5 +1,6 @@
 """Paired static SIMION Store path with actual inert process-owner calls."""
 import json
+import subprocess
 import os
 from pathlib import Path
 import shutil
@@ -47,6 +48,17 @@ w.main()
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows process owner required')
 class PairedStaticStoreTests(unittest.TestCase):
+    def test_retired_identity_and_projection_modules_are_unavailable(self):
+        for leaf in ('paired_static_identity', 'paired_static_projection'):
+            module = 'msplatform.backends.simion.' + leaf
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as directory:
+                for arguments in (['-c', 'import ' + module], ['-m', module]):
+                    result = subprocess.run([sys.executable, '-I', '-B', *arguments], cwd=directory,
+                        capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('No module named', result.stderr)
+                self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_cached_verification_binds_all_consumed_bytes(self):
         from msplatform.backends.simion.paired_static_store import _valid_cache_evidence, _validate_native_facts
         from msplatform.io.file_identity import file_sha256

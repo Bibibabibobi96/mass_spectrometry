@@ -11,8 +11,8 @@ import sys
 from msplatform.analysis.paired_static_samples import validate_samples
 from msplatform.adapters.simion.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.simion.pa_identity import canonical_pa_family_cache_key
-from msplatform.backends.simion.paired_static_identity import paired_static_pa_identity
-from msplatform.backends.simion.paired_static_projection import render_simion_sample_task
+from msplatform.adapters.simion.paired_static_identity import paired_static_pa_identity
+from msplatform.adapters.simion.paired_static_projection import render_simion_sample_task
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope, protect_native_controls
 from msplatform.execution.owner import current_managed_native_store
