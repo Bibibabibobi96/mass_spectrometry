@@ -5,7 +5,6 @@ from contextlib import nullcontext
 from datetime import datetime
 from functools import partial
 import json
-import importlib
 from pathlib import Path
 from uuid import uuid4
 
@@ -68,6 +67,10 @@ def admit_saved_source(source):
 
 def execute_sampling(session, *, source_reference, limits):
     """Use the common native stage, sole MATLAB query, and existing sample analysis."""
+    from msplatform.analysis import oa_accelerator_field as field_analysis
+    from msplatform.applications import oa_accelerator_field as analyze_output
+    from msplatform.results import oa_transverse_field as field_result
+
     if session.expected_operation_ids!=('sample_transverse',):
         raise ValueError('saved transverse sampling requires exactly one native query operation')
     store=current_managed_native_store()['store']
@@ -83,10 +86,8 @@ def execute_sampling(session, *, source_reference, limits):
         session.add_input('sampling_contract',file_record(contract,'required_evidence'))
         launcher,records=freeze_native_sources(session,(EXPORTER,'load_oatof_contract.m','comsolstartup.m'))
         matlab=launcher.parent.parent/'matlab'
-        analysis_modules=[importlib.import_module('msplatform.'+name) for name in
-            ('applications.oa_accelerator_field','analysis.oa_accelerator_field','results.oa_transverse_field')]
         code_records=[];frozen_analysis=[]
-        for module in analysis_modules:
+        for module in (analyze_output, field_analysis, field_result):
             live=Path(module.__file__).resolve()
             target=session.declare_file(session.input_dir/'analysis_sources'/live.parent.name/live.name,'required_evidence')
             target.parent.mkdir(parents=True,exist_ok=True);freeze_file(live,target)
@@ -95,15 +96,14 @@ def execute_sampling(session, *, source_reference, limits):
             code_records.append(dict(record,path=str(live)))
         samples,receipt,proof=sample_saved_field(session,model_record=original['model'],contract_path=contract,
             matlab=matlab,launcher=launcher,sources=[*records,*original.values(),*frozen_analysis],limits=limits)
-        from msplatform.results.oa_transverse_field import CURVE_FILENAME,REPORT_FILENAME
         with guarded_input_records([*code_records,*frozen_analysis]):
-            report=analysis_modules[0].analyze_transverse_field(samples,contract,output_dir=session.run_dir/'results')
+            report=analyze_output.analyze_transverse_field(samples,contract,output_dir=session.run_dir/'results')
         # Existing analysis inputs are preserved as references after Store relocation.
         for record in report['inputs'].values():
             record['path']=str(session.canonical_path(Path(record['path'])))
-        metrics=session.run_dir/'results'/REPORT_FILENAME
+        metrics=session.run_dir/'results'/field_result.REPORT_FILENAME
         metrics.write_text(json.dumps(report,indent=2,allow_nan=False)+'\n',encoding='utf-8',newline='\n')
-        for name in (CURVE_FILENAME,REPORT_FILENAME,'transverse_field_uniformity.png'):
+        for name in (field_result.CURVE_FILENAME,field_result.REPORT_FILENAME,'transverse_field_uniformity.png'):
             session.declare_file(session.run_dir/'results'/name,'required_evidence')
         outputs=[str(path) for path in session.run_dir.rglob('*') if path.is_file()
                  and path.name not in {'run_config.json','run_manifest.json','execution_completion.json'}]
