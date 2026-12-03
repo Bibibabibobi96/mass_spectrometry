@@ -6,17 +6,56 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
-from msplatform.execution.native_source_guard import guard_formal_v1
+from msplatform.execution.native_source_guard import guard_formal_v1, guard_historical_run
 from msplatform.execution.resources import resource_path
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.owner import run_managed_stage, standalone_native_store
 from msplatform.execution.stage_policy import read_stage_policy
 from msplatform.inputs.oa_saved_axis_field import OaSavedAxisFieldRequest
-from msplatform.io.manifest_records import file_record, guarded_input_records
+from msplatform.io.manifest_records import file_record, guarded_input_records, validate_file_record
 from msplatform.results.oa_saved_axis_field import KIND, write_saved_axis_field
 
 
 PROJECT = 'single_reflection_oa_tof_mass_analyzer'
+FLIGHT_MODE = 'formal_vnext_zero_change_validation'
+DIAGNOSTIC_MODE = 'formal_cross_solver_diagnostics'
+
+
+@contextmanager
+def guard_saved_axis_sources(*, flight_manifest, formal_manifest, diagnostic_manifest):
+    """Hold exactly the old model and the geometry used in its recorded diagnosis."""
+    flight_manifest = validate_file_record(flight_manifest, 'historical flight')
+    formal_manifest = validate_file_record(formal_manifest, 'historical formal assets')
+    diagnostic_manifest = validate_file_record(diagnostic_manifest, 'historical axis diagnostic')
+    with ExitStack() as held:
+        flight = held.enter_context(guard_historical_run(flight_manifest, expected_project=PROJECT, expected_mode=FLIGHT_MODE))
+        diagnostic = held.enter_context(guard_historical_run(diagnostic_manifest, expected_project=PROJECT, expected_mode=DIAGNOSTIC_MODE))
+        formal_path = Path(formal_manifest['path'])
+        _, assets = held.enter_context(guard_formal_v1(formal_manifest, project_id=PROJECT,
+            artifact_project_root=formal_path.parent.parent, asset_roles=('comsol_model',)))
+        model = file_record(assets['comsol_model'], 'solver_native_binary')
+        declared = validate_file_record(flight.manifest.get('inputs', {}).get('candidate_mph'), 'historical flight model')
+        if flight.config.get('inputs', {}).get('candidate_mph') != declared['path']:
+            raise ValueError('historical model input/config identity differs')
+        if any(str(model[key]).lower() != str(declared[key]).lower() for key in ('bytes','sha256')):
+            raise ValueError('formal model and flight model identity differ')
+        def external_input(name):
+            record = validate_file_record(diagnostic.manifest.get('inputs', {}).get(name), 'diagnostic '+name)
+            declared_path = diagnostic.config.get('inputs', {}).get(name)
+            if not isinstance(declared_path, str) or Path(record['path']).resolve() != Path(declared_path).resolve():
+                raise ValueError('axis diagnosis input/config identity differs')
+            return record
+        original = external_input('formal_source_manifest')
+        if (Path(original['path']).resolve() != Path(flight_manifest['path']).resolve()
+                or any(str(original[key]).lower() != str(flight_manifest[key]).lower() for key in ('bytes','sha256'))):
+            raise ValueError('axis diagnosis does not bind supplied historical flight')
+        diagnostic_model = external_input('formal_comsol_model')
+        if (Path(diagnostic_model['path']).resolve() != Path(model['path']).resolve()
+                or any(str(diagnostic_model[key]).lower() != str(model[key]).lower() for key in ('bytes','sha256'))):
+            raise ValueError('axis diagnosis model identity differs')
+        geometry = diagnostic.input('resolved_geometry')
+        yield model, geometry
+
 
 
 @contextmanager
@@ -62,6 +101,11 @@ def sample_saved_axis_field(request, *, context, artifact_store):
         if request.backend == 'simion':
             binding = source_guards.enter_context(guard_saved_simion_fields(request.formal_manifest))
             sample = partial(sample, **binding)
+        else:
+            model, geometry = source_guards.enter_context(guard_saved_axis_sources(
+                flight_manifest=request.flight_manifest, formal_manifest=request.formal_manifest,
+                diagnostic_manifest=request.diagnostic_manifest))
+            sample = partial(sample, model=model, geometry=geometry)
         with standalone_native_store(
             artifact_store, task_key=f'{KIND}:{run_id}', budget=budget,
         ) as scope:

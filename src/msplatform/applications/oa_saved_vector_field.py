@@ -8,8 +8,8 @@ from uuid import uuid4
 
 import pandas as pd
 
-from msplatform.adapters.comsol.oa_axis_sampling import VECTOR_OPERATION, execute_saved_vector_sampling, guard_saved_axis_sources
-from msplatform.applications.oa_saved_axis_field import guard_saved_simion_fields
+from msplatform.adapters.comsol.oa_axis_sampling import VECTOR_OPERATION, execute_saved_vector_sampling
+from msplatform.applications.oa_saved_axis_field import guard_saved_simion_fields, guard_saved_axis_sources
 from msplatform.analysis.vector_comparison import compare_vector_field_samples
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.native_source_guard import guard_store_manifests, store_manifest_asset
@@ -58,7 +58,7 @@ def observe_saved_vector_fields(request, *, context, artifact_store):
                 commitment_inputs=[authority], retention=policy['artifact_retention'],
                 source_references=[{'manifest_record': record} for record in (*records.values(), trajectory)],
                 expected_operation_ids=(*VECTOR_OPERATIONS, VECTOR_OPERATION), operation_dependencies=dependencies,
-                action=partial(_observe, sources=records, trajectory=trajectory, geometry=geometry, coordinates=coordinates,
+                action=partial(_observe, sources=records, trajectory=trajectory, model=model, geometry=geometry, coordinates=coordinates,
                                simion=simion, simion_sources=simion_sources, limits=policy['limits']),
                 action_record=file_record(Path(__file__), 'required_evidence'), use_short_execution_path=True,
                 completion_api=no_particle_batch_completion_api,
@@ -75,7 +75,7 @@ def _require_same_source(metadata, *, model, flight, formal):
             raise ValueError(f'saved OA trajectory does not share the selected {role}')
 
 
-def _observe(session, *, sources, trajectory, geometry, coordinates, simion, simion_sources, limits):
+def _observe(session, *, sources, trajectory, model, geometry, coordinates, simion, simion_sources, limits):
     from msplatform.adapters.simion.oa_axis_sampling import execute_historical_vector_sampling
 
     session.add_input('source_saved_trajectory', dict(trajectory, retention_role='required_evidence'))
@@ -86,7 +86,7 @@ def _observe(session, *, sources, trajectory, geometry, coordinates, simion, sim
     simion_record = file_record(simion_native['csv'], 'lightweight_optional')
     selection = session.declare_file(session.input_dir / 'accelerator_points.native.csv', 'required_evidence')
     _write_comsol_points(simion_native['csv'], selection)
-    comsol_native = execute_saved_vector_sampling(session, **sources, sample_record=file_record(selection, 'required_evidence'), limits=limits)
+    comsol_native = execute_saved_vector_sampling(session, **sources, model=model, geometry=geometry, sample_record=file_record(selection, 'required_evidence'), limits=limits)
     transfers = {'SIMION': simion_record, 'COMSOL': file_record(comsol_native['csv'], 'lightweight_optional')}
     comsol_table, simion_table = (pd.read_csv(transfers[n]['path'], float_precision='round_trip') for n in ('COMSOL', 'SIMION'))
     frame, metrics = compare_vector_field_samples(comsol_table, simion_table)
