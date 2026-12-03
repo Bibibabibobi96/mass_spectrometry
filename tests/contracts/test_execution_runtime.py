@@ -1056,7 +1056,7 @@ class NormalOwnerTests(unittest.TestCase):
                 payload = producer_run / "results/field.pa"
                 self.assertEqual(payload.read_bytes(), payload_bytes)
                 completion = json.loads((producer_run / "results/execution_completion.json").read_text())
-                alias = Path(completion["package"]["execution_alias"])
+                alias = Path(completion["runtime"]["execution_alias"])
                 self.assertFalse(alias.exists())
                 manifest_before = Path(producer["manifest"]["path"]).read_bytes()
                 field_record = file_record(payload, "solver_native_binary")

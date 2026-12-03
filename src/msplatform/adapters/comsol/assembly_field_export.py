@@ -102,6 +102,7 @@ def _co_resident_recovery_origin(source: Any, published: Mapping[str, Any], mode
     The original failed manifest does not claim an output hash for the MPH;
     the captured record belongs to the later guarded recovery boundary.
     """
+    from msplatform.contracts.stage_wire import request_stage_action
     from msplatform.execution.owner import validate_writer_completion
 
     inputs = published['inputs']
@@ -133,8 +134,9 @@ def _co_resident_recovery_origin(source: Any, published: Mapping[str, Any], mode
     request = validate_file_record(inputs.get('execution_request'), 'basis recovery request')
     verify_record('basis recovery request', request)
     request_doc = json.loads(Path(request['path']).read_text(encoding='utf-8-sig'))
+    descriptor, _ = request_stage_action(request_doc)
     if (Path(request['path']).parent.parent != Path(source.manifest_location).parent
-            or request_doc.get('package', {}).get('run_id') != published.get('run_id')):
+            or descriptor.get('run_id') != published.get('run_id')):
         raise ValueError('co-resident recovery request owner differs')
     cold = products['background']['data'].get('reopen_pulse_basis')
     if (cold != products['on']['data'].get('reopen_pulse_basis')

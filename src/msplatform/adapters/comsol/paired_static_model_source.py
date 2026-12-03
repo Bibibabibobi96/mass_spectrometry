@@ -7,6 +7,7 @@ from pathlib import Path
 
 from msplatform.adapters.comsol.paired_static_sample_facts import read_sample_facts
 from msplatform.adapters.comsol.paired_static_model import load_paired_static_model_source
+from msplatform.contracts.stage_wire import completion_runtime
 from msplatform.execution.native_source_guard import guard_historical_run
 from msplatform.execution.run_paths import project_run_path
 from msplatform.io.file_identity import guarded_file_identity
@@ -62,7 +63,7 @@ def guard_paired_saved_model(store, manifest_path: Path, *, _seen=None):
             model=held('comsol/paired_accelerator_static.mph')
             completion=held('results/execution_completion.json')
             metadata=json.loads(Path(completion['path']).read_text(encoding='utf8'))
-            execution_alias=metadata.get('package',{}).get('execution_alias')
+            execution_alias=completion_runtime(metadata).get('execution_alias')
             if metadata.get('run_id') != root.name:
                 raise ValueError('paired Store completion run identity differs')
         else:
@@ -163,7 +164,7 @@ def guard_paired_saved_samples(store, manifest_path: Path):
             metadata=json.loads(Path(completion['path']).read_text(encoding='utf8'))
             if metadata.get('run_id')!=root.name:
                 raise ValueError('paired sample completion identity differs')
-            alias=metadata.get('package',{}).get('execution_alias')
+            alias=completion_runtime(metadata).get('execution_alias')
         else:
             source=stack.enter_context(guard_historical_run(record,expected_project='instrument_assembly',
                                                            expected_mode='paired_accelerator_static_field'))
@@ -226,7 +227,7 @@ def guard_paired_failed_prepared_model(store, manifest_path: Path):
         plan=dict(matches[0],path=str(wanted))
         stack.enter_context(guarded_file_identity(wanted,expected_bytes=plan['bytes'],expected_sha256=plan['sha256']))
         completion=json.loads((root/'results/execution_completion.json').read_text(encoding='utf8'))
-        alias=completion.get('package',{}).get('execution_alias')
+        alias=completion_runtime(completion).get('execution_alias')
         facts=json.loads(Path(solution['path']).read_text(encoding='utf8'))
         def persistent(value):
             if not isinstance(value,str) or not value:

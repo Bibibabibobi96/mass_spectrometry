@@ -9,6 +9,8 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from msplatform.contracts.stage_wire import stage_wire_version
+
 from msplatform.execution.file_lock import shared_process_file_lock
 from msplatform.execution.terminal_publication import TERMINAL_LOCK_NAME
 from msplatform.io.file_identity import guarded_file_identity
@@ -141,7 +143,7 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
     to ready or treats its output as a successful result. The yielded selector
     accepts only exact manifest-bound inputs/outputs and holds them until exit.
     """
-    from msplatform.execution.owner import validate_writer_completion
+    from msplatform.execution.owner import native_stage_failure_reason, validate_writer_completion
     from msplatform.execution.native_artifact_controls import validate_native_completion, validate_native_group_completion
     manifest_record = validate_file_record(manifest_record, 'failed stage manifest')
     path = record_path(manifest_record).resolve(strict=True)
@@ -201,10 +203,14 @@ def guard_stopped_store_evidence(store, manifest_record: Mapping[str, Any]):
                 raise ValueError('failed stage lacks unique ' + name)
             return json.loads(hold(matches[0]).read_text(encoding='utf-8-sig'))
         completion = output('execution_completion.json')
+        version = stage_wire_version(completion, 'completion')
         summary = output('summary.json')
         if (completion.get('status') != status or completion.get('run_id') != manifest.get('run_id')
-                or summary.get('run_id') != manifest.get('run_id') or summary.get('writers_stopped') is not True
-                or row[4] != str(completion.get('exception') or status)):
+                or summary.get('run_id') != manifest.get('run_id') or summary.get('writers_stopped') is not True):
+            raise ValueError('failed stage writer completion differs')
+        reason = native_stage_failure_reason(completion)
+        historical_reason = str(completion.get('exception') or status)
+        if row[4] != reason and (version != 1 or row[4] != historical_reason):
             raise ValueError('failed stage writer completion differs')
         writer = completion['writer_completion']
         operations = writer['operations']

@@ -16,7 +16,7 @@ import re
 import sys
 from typing import Any, Callable, Mapping, Sequence
 
-from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
+from msplatform.contracts.stage_wire import request_stage_action, completion_runtime, stage_wire_version
 from msplatform.execution import artifact_retention as retention_policy
 from msplatform.execution.artifact_naming import validate_run_id
 from msplatform.execution.capacity_policy import capture_capacity_policy
@@ -32,6 +32,10 @@ from msplatform.execution.stage_publication import publish_stage_terminal
 
 
 _STORE_STAGE = ContextVar("managed_native_store_stage", default=None)
+
+
+def native_stage_failure_reason(completion: Mapping[str, Any]) -> str:
+    return json.dumps(completion.get("exception") or {"status": completion["status"]}, sort_keys=True)
 
 
 @contextmanager
@@ -210,11 +214,15 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
         manifest = _json(manifest_path)
         completion = _json(root / "results/execution_completion.json")
         request = _json(root / "inputs/execution_request.json")
+        request_version = stage_wire_version(request, "request")
+        if stage_wire_version(completion, "completion") != request_version:
+            raise ValueError("native Store stage wire versions differ")
+        descriptor, _ = request_stage_action(request)
         terminal_status = completion.get("status")
         if (terminal_status not in {"success", "failed", "interrupted", "cancelled"}
                 or manifest.get("status") != terminal_status
                 or manifest.get("run_id") != root.name or completion.get("run_id") != root.name
-                or request.get("package", {}).get("run_id") != root.name
+                or descriptor.get("run_id") != root.name
                 or request.get("paths", {}).get("artifact_root") != str(store.root)):
             raise ValueError("native Store stage terminal identity differs")
         for name in ("execution_request", "run_config"):
@@ -248,12 +256,12 @@ def recover_managed_native_store_stage(store, asset_id: str, *, context: Executi
                     continue
                 seen[path] = identity
                 guards.enter_context(guarded_file_identity(path, expected_bytes=identity[0], expected_sha256=identity[1]))
-            alias = completion.get("package", {}).get("execution_alias")
+            alias = completion_runtime(completion).get("execution_alias")
             if alias and Path(alias).exists():
                 remove_execution_alias(context, Path(alias), root)
         if terminal_status == "success":
             return "ready", None
-        return "failed", json.dumps(completion.get("exception") or {"status": terminal_status}, sort_keys=True)
+        return "failed", native_stage_failure_reason(completion)
 
     return store._recover_inplace_asset(asset_id, verify=verify)
 
@@ -615,7 +623,7 @@ def _writer_completion(session: RunSession) -> dict[str, Any]:
         resource_releases=session.resource_releases)
 
 def _result(session: RunSession, **fields: Any) -> dict[str, Any]:
-    value = dict(schema_version=1, role="run_artifact_workflow_result",
+    value = dict(schema_version=2, role="managed_stage_result",
         run_directory=str(session.artifact_run_dir), execution_request=str(session.execution_request),
         **fields)
     write_json_atomic(session.result_path, value)
@@ -629,7 +637,8 @@ def _publish(session: RunSession, request: Mapping[str, Any], completion: Mappin
     verify_record("completion request", completion["execution_request"])
     verify_record("completion run config", completion["run_config"])
     _writer_completion(session)
-    for index, authority in enumerate([request["prepared"]["entrypoint"], *request["capacity"]["commitment_inputs"]]):
+    _, action = request_stage_action(request)
+    for index, authority in enumerate([action["entrypoint"], *request["capacity"]["commitment_inputs"]]):
         verify_record(f"owner authority {index}", authority)
     if completion["status"] not in {"success", "failed", "interrupted"}:
         raise ValueError("Workflow completion status differs")
@@ -663,7 +672,7 @@ def _finalize(session: RunSession, request: dict[str, Any], completion: dict[str
         resume_action=None, capacity_session=session.capacity_session,
         manifest=file_record(session.artifact_run_dir / "run_manifest.json", "required_evidence"),
         exception=completion["exception"])
-    reason = None if completion["status"] == "success" else str(completion.get("exception") or completion["status"])
+    reason = None if completion["status"] == "success" else native_stage_failure_reason(completion)
     session._store_seal(failure_reason=reason)
     return result
 
@@ -777,11 +786,11 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         config = dict(schema_version=2, run_id=run_id, project=project, mode=descriptor["mode"],
             project_root=str(context.workspace), inputs={"execution_request": str(session.execution_request)},
             parameters=dict(payload), paths=paths, artifact_retention=dict(retention))
-        request = dict(schema_version=1, role="run_artifact_workflow_request", package=dict(descriptor, run_id=run_id),
+        request = dict(schema_version=2, role="managed_stage_request", stage=dict(descriptor, run_id=run_id),
             payload=dict(payload), capacity=dict(committed_new_bytes=committed_new_bytes,
                 commitment_inputs=list(commitment_inputs), protected_paths=list(map(str, protected_paths)),
                 protected_cache_keys=list(protected_cache_keys), source_references=list(source_references)),
-            prepared=dict(owner_kind="managed_action", entrypoint=dict(action_record)), retention=dict(retention), paths=paths,
+            action=dict(owner_kind="managed_action", entrypoint=dict(action_record)), retention=dict(retention), paths=paths,
             expected_operation_ids=list(ids), operation_dependencies=dict(operation_dependencies))
         for target in (session.run_config, session.execution_request, run_root / "run_manifest.json", run_root / "summary.json",
                        run_root / "logs/capacity_session.json", run_root / "results/execution_completion.json"):
@@ -816,8 +825,8 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
             verify_record("original action source after freeze", dict(action_record))
             verify_record("frozen action source after freeze", frozen_action_record)
             updated_request = copy.deepcopy(request)
-            updated_request["prepared"]["source_entrypoint"] = dict(action_record)
-            updated_request["prepared"]["entrypoint"] = frozen_action_record
+            updated_request["action"]["source_entrypoint"] = dict(action_record)
+            updated_request["action"]["entrypoint"] = frozen_action_record
             write_json_atomic(session.execution_request, updated_request)
             request = updated_request
             session.add_input("owner_authority_0", frozen_action_record)
@@ -832,7 +841,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                 inputs = _json(session.run_config)["inputs"]
                 if "owner_authority_0" not in inputs:
                     request = _json(session.execution_request)
-                    current_authority = dict(request["prepared"]["entrypoint"], retention_role="required_evidence")
+                    current_authority = dict(request["action"]["entrypoint"], retention_role="required_evidence")
                     verify_record("fallback action authority", current_authority)
                     session.add_input("owner_authority_0", current_authority)
             except BaseException as secondary:
@@ -856,7 +865,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
                 primary = source_failure
                 result = dict(status="failed", summary=dict(failure_reason=str(source_failure)),
                               output_paths=[], required_output_paths=[], retention_preserve_paths=[], manifest_extra_fields={})
-        verify_record("current action authority after action", request["prepared"]["entrypoint"])
+        verify_record("current action authority after action", request["action"]["entrypoint"])
         if primary is not None:
             failure_outputs = getattr(primary, "failure_output_paths", ())
             if not isinstance(failure_outputs, (list, tuple)):
@@ -870,7 +879,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         if set(result["manifest_extra_fields"]) & set(checkpoint):
             raise ValueError("Manifest extra fields cannot overwrite reserved fields")
         result["summary"] = dict(result["summary"], status=result["status"], run_id=run_id)
-        completion = dict(schema_version=1, role="run_artifact_workflow_completion", run_id=run_id, project=project,
+        completion = dict(schema_version=2, role="managed_stage_completion", run_id=run_id, project=project,
             execution_request=file_record(session.execution_request, "required_evidence"),
             run_config=file_record(session.run_config, "required_evidence"), writer_completion=_writer_completion(session),
             exception=None if primary is None else dict(type=type(primary).__name__, message=str(primary),
@@ -878,7 +887,7 @@ def run_managed_stage(context: ExecutionContext, *, descriptor: Mapping[str, Any
         for name in ("output_paths", "required_output_paths", "retention_preserve_paths"):
             completion[name] = [str(session.canonical_path(path)) for path in completion[name]]
         completion["file_roles"] = session.file_roles
-        completion["package"] = package
+        completion["runtime"] = package
         write_json_atomic(run_root / "results/execution_completion.json", completion)
         _result(session, status="pending", stage="completion", writers_confirmed=True,
                 resume_action="resume_finalization")

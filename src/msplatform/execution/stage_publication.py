@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Callable, Sequence
+from msplatform.contracts.stage_wire import request_stage_action, stage_wire_version
 from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.terminal_publication import publish_terminal_state, replay_terminal_publication
 from msplatform.io.manifest_records import TERMINAL_JOURNAL_NAME
@@ -17,6 +18,10 @@ def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path:
     root = config_path.parent
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     request = json.loads(Path(config["inputs"]["execution_request"]).read_text(encoding="utf-8-sig"))
+    version = stage_wire_version(request, "request")
+    if stage_wire_version(completion, "completion") != version:
+        raise ValueError("stage request and completion versions differ")
+    stage, action = request_stage_action(request)
     retention_path = root / "retention_actions.json"
     retention = json.loads(retention_path.read_text(encoding="utf-8-sig"))
     removed = {(root / item["path"]).resolve() for item in retention["removed"]}
@@ -29,9 +34,9 @@ def publish_stage_terminal(completion_path: Path, session_path: Path, wait_path:
         elif path.resolve() not in removed: raise ValueError(f"workflow output disappeared without retention evidence: {path}")
     summary = dict(completion["summary"], writers_stopped=True)
     summary_path = root / "summary.json"
-    logs = [] if request["prepared"].get("owner_kind") in {"powershell", "managed_action"} else [root / "logs/prepared_stdout.log", root / "logs/prepared_stderr.log"]
+    logs = [] if action.get("owner_kind") in {"powershell", "managed_action"} else [root / "logs/prepared_stdout.log", root / "logs/prepared_stderr.log"]
     outputs = list(dict.fromkeys([*outputs, summary_path, completion_path, session_path, *([] if wait_path is None else [wait_path]), retention_path, *logs, *additional_output_paths]))
-    manifest = build_run_manifest(config_path, completion["status"], software=request["package"]["software"],
+    manifest = build_run_manifest(config_path, completion["status"], software=stage["software"],
         retention_api=retention_api, output_paths=outputs, virtual_documents={summary_path: summary}, extra_fields=completion["manifest_extra_fields"])
     if any(not item["exists"] for item in manifest["outputs"]): raise ValueError("workflow terminal output is missing")
     journal_path = root / TERMINAL_JOURNAL_NAME

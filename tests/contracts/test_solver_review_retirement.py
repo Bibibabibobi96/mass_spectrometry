@@ -543,6 +543,7 @@ class SolverReviewRetirementTest(unittest.TestCase):
         if with_completion:
             completion_path.parent.mkdir()
             completion_path.write_text(json.dumps({
+                "schema_version": 1,
                 "role": "run_artifact_workflow_completion",
                 "run_id": run.name,
                 "project": "p",
@@ -643,6 +644,7 @@ class SolverReviewRetirementTest(unittest.TestCase):
         completion = target / "results/execution_completion.json"
         completion.parent.mkdir()
         completion.write_text(json.dumps({
+            "schema_version": 1,
             "role": "run_artifact_workflow_completion",
             "status": "failed",
             "run_id": target.name,

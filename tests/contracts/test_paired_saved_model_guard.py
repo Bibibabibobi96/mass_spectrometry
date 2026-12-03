@@ -86,7 +86,8 @@ class PairedSavedModelGuardTests(unittest.TestCase):
                 solution.write_text(json.dumps(dict(schema_version=1,role='oatof_paired_accelerator_static_field_solution',
                     status='solved_saved',solution_present=True,solution_tag='sol1',plan_path=str(plan),model_path=str(model))),encoding='utf8')
                 completion=run/'results/execution_completion.json';completion.parent.mkdir()
-                completion.write_text(json.dumps(dict(run_id='source',package={'execution_alias':None})),encoding='utf8')
+                completion.write_text(json.dumps(dict(schema_version=2,role='managed_stage_completion',
+                    run_id='source',runtime={'execution_alias':None})),encoding='utf8')
                 samples=run/'comsol/comsol_field_samples.csv';samples.write_text('INERT',encoding='utf8')
                 facts=run/'comsol/comsol_field_native_facts.json'
                 facts.write_text(json.dumps(dict(schema_version=2,role='paired_accelerator_field_sample_facts',field_sampler='comsol',coordinate_unit='mm',field_unit=['V/m']*3,

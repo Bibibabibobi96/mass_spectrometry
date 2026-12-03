@@ -5,6 +5,7 @@ retirement receipt becomes the only valid verifier for the reduced run.
 """
 
 from __future__ import annotations
+from msplatform.contracts.stage_wire import stage_wire_version
 
 import argparse
 import copy
@@ -801,8 +802,8 @@ def _freeze_closed_diagnostic_consumers(
                     raise ValueError("consumer completion path differs")
                 verify_record("closed consumer completion", authority["completion"])
                 completion = _json(completion_path)
-                if (completion.get("role") != "run_artifact_workflow_completion"
-                        or completion.get("run_id") != run.name or completion.get("project") != owner
+                stage_wire_version(completion, "completion")
+                if (completion.get("run_id") != run.name or completion.get("project") != owner
                         or completion.get("status") not in {"success", "failed"}
                         or record_path(completion["execution_request"]) != expected_paths["execution_request"]):
                     raise ValueError("consumer completion identity differs")
@@ -937,8 +938,8 @@ def validate_failed_payload_equivalence(
     if summary_path not in target_records or completion_path not in target_records:
         raise RetirementError("failed summary or completion is not manifest-bound")
     completion = _json(completion_path)
-    if (completion.get("role") != "run_artifact_workflow_completion"
-            or completion.get("status") != "failed"
+    stage_wire_version(completion, "completion")
+    if (completion.get("status") != "failed"
             or completion.get("run_id") != target.name
             or completion.get("project") != failed["config"].get("project")
             or failed["summary"].get("writers_stopped") is not True):
