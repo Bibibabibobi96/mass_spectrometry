@@ -11,3 +11,10 @@ PARTICLE_STATE_COLUMNS = [
     "velocity_axial_m_s", "velocity_x_m_s", "velocity_y_m_s", "kinetic_energy_eV",
     "radial_position_mm", "divergence_angle_deg", "max_rod_radius_mm",
 ]
+
+
+# Existing project-world observation columns; distinct from the SI state product.
+PROJECT_PHASE_SPACE_COLUMNS = ("x_mm", "y_mm", "z_mm", "vx_mm_us", "vy_mm_us", "vz_mm_us")
+
+# Timed project-world native observation states, including the measured potential.
+PROJECT_TIMED_STATE_FIELDS = ("t_us", *PROJECT_PHASE_SPACE_COLUMNS, "potential_v")

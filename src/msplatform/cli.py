@@ -426,11 +426,19 @@ def _rf_cli_context(args):
 
 def _run_result_csv_export(args) -> int:
     from msplatform.io.manifest_records import file_record
-    from msplatform.results.oa_truncation import export_truncation_metrics_csv
 
+    if (args.table is not None) != (args.kind == "ip-prism-field-theory"):
+        raise ValueError("--table is required for ip-prism-field-theory and unsupported for other result kinds")
     reference = file_record(args.reference.resolve(strict=True))
     try:
-        result = export_truncation_metrics_csv(reference, args.output)
+        if args.kind == "ip-prism-field-theory":
+            from msplatform.results.ip_prism_records import export_field_theory_csv
+
+            result = export_field_theory_csv(reference, args.table, args.output)
+        else:
+            from msplatform.results.oa_truncation import export_truncation_metrics_csv
+
+            result = export_truncation_metrics_csv(reference, args.output)
     except AssertionError as error:
         raise ValueError(str(error)) from error
     print(json.dumps(result, ensure_ascii=False))
@@ -609,8 +617,9 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("run_id")
     inspect.add_argument("--artifact-root", required=True)
     export_csv = results.add_parser("export-csv", help="export a verified typed product as an external CSV")
-    export_csv.add_argument("--kind", required=True, choices=("oa-truncation",))
-    export_csv.add_argument("--reference", required=True, type=Path, help="published metrics or summary JSON")
+    export_csv.add_argument("--kind", required=True, choices=("oa-truncation", "ip-prism-field-theory"))
+    export_csv.add_argument("--reference", required=True, type=Path, help="published metrics, summary or metadata JSON")
+    export_csv.add_argument("--table", help="table name for ip-prism-field-theory")
     export_csv.add_argument("--output", required=True, type=Path)
     export_csv.set_defaults(handler=_run_result_csv_export)
     gc = commands.add_parser("gc", help="collect only policy-eligible unprotected caches")

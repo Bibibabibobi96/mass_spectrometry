@@ -4561,6 +4561,10 @@
       "project_id": "multi_reflection_tof",
       "matches": [
         {
+          "regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/ip_prism_records)\\.py$",
+          "reason": "mr_ip_prism_field_theory_products_changed"
+        },
+        {
           "prefix": "tests/components/multi_reflection_tof/",
           "reason": "multi_reflection_tof_test_changed"
         },
@@ -4902,6 +4906,11 @@
         "module_parameter": "ChangedTestModules",
         "preserve_command": true,
         "dependencies": [
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/ip_prism_field_theory|results/ip_prism_records)\\.py$", "reason": "mr_ip_prism_field_theory_products_changed"}],
+            "modules": ["tests/components/multi_reflection_tof/analysis/test_ip_prism_field_theory.py"],
+            "dependency_profile": "locked"
+          },
           {
             "matches": [
               {

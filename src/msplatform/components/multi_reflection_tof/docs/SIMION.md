@@ -130,8 +130,10 @@ PA及实际surface经公共机制复制到本次独立目录并核验目标SHA�
 这复用公共`WaitForNaturalCompletionAfterObservation`机制，不把PA文件大小伪装成实测内存；已启动冻结运行不回写。
 节点截面包括中心XZ、auxiliary中面XY、束轴YZ及RF／内外辅助电极的几何派生YZ位置，保留请求面与实际节点面。
 这些图展示离散表示，不把fractional求场表面视为Fly的精确碰撞表面。
-`validate-fields`还自动调用`ip_prism_field_theory.export_field_theory`，在Fly前输出全出口的无场协方差、
-逐面束腰与理想薄透镜权衡，以及实际PA在恒速参考路径上的场／对角曲率探针；全部声明观察面和出生点均保留。
+已有 IP–棱镜场记录可通过 `msplatform.applications.ip_prism_field_theory.export_field_theory(source_run, output_directory)`
+独立诊断。指定一个新的输出目录，生成无场协方差、逐面束腰、薄透镜权衡及实际 PA 的场与对角曲率探针。
+规范表为 Parquet。用 `msplatform results export-csv --kind ip-prism-field-theory --reference <metadata.json> --table drift_covariances --output <csv>`
+按需导出。该诊断读取指定记录和 PA，保留全部声明观察面与出生点。
 场探针不是实飞或SIMION力插值；电极／越界stencil显式记录，局部场保持的速度变化尺度不是积分偏转量或误差界。
 理想准直与指定下游面最小束斑使用不同透镜强度，不据此宣称实际电压可达性能；普通单工作点PA不能识别单电极调压响应。
 飞行后自动输出全母群损失、沿程时间宽度、共同ID比较、统一法向面与全局z面的配对结果，

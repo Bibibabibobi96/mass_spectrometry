@@ -18,7 +18,7 @@
 | D1 公共科学合同 | 常量、N₂、物种和连续出生有定向证据 | 最终发行复验和原生能力边界 |
 | D2 装配与技术适配 | 分体装配、STEP 与多条 field/trace 接缝已切换 | 逐条清退剩余真实技术依赖，验证同版原生消费 |
 | D3 公共计算和实际退役 | 代码基准有公开入口。部分切断旧执行依赖的复验来自本机诊断树 | 关闭剩余 MR condition/campaign、OA 理论与诊断资源、旧目录及注册分派 |
-| D4 规范数据与分析 | 已发布 OA 截断规范表。RF 响应、事件和部分 OA/MR/IP 规范表仍在集成 | 核全体默认 writer、按需导出和恢复用途 |
+| D4 规范数据与分析 | OA 截断和 MR–IP 棱镜场诊断采用规范表。RF 响应、事件和部分 OA 规范表仍在集成 | 核全体默认 writer、按需导出和恢复用途 |
 | D5 正确选测 | 已按原故障和真实消费者做定向修复 | 同代码 Changed 及获准后的 Repository，分开记录成本和覆盖 |
 | D6 最终交付 | 未完成，暂无正式候选 | 固定 SHA、普通双发行、必要商业验证、最终 CLOC、Dot 复核和同步 |
 
@@ -51,12 +51,12 @@
 | DA21 | 部分核验／有原失败 | 参数冻结、zip/乘积/显式对、MR Jacobian、气场前解等实际路径有证据 | 余下研究迁移、停止条件；T1 原失败保持并补原因证据 | `mr-fixed-grid-closure/`、`oa-ideal-source-probe-v2/`（Store 根）、`oa-three-zone-oracle-owner/` |
 | DA22 | 部分核验 | 显式合格场与生成请求均为当前计算形态；真实样本与先生成后衔接有定向 | 最终同版代表链的既有产物、生成、衔接与失败边界 | [D 详细记录][d-detail]、`managed-rf-round-rod-v1/`、`current-oa-tof-native-v4/` |
 | DA23 | 部分核验 | 原例复用、缺件局部重建、失败保留与历史重分析有定向事实 | 同版缓存、失效、整批恢复和独立再分析；L1 无原生子进程启动时的停止证据重验 | `managed-historical-mass-current/`、`d4-canonical-rf-mr-managed-v4/`、`agent5-rf-l1-response-products-release.json` |
-| DA24 | 部分核验 | OA 截断已发布单表。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 集成并以固定候选核实全部默认 writer、MR–IP 表、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
+| DA24 | 部分核验 | OA 截断已发布单表。MR–IP 棱镜场诊断的七种表保留科学数值，旧模块禁用，离仓按表导出通过。代码基准的 RF 比较仍默认写 CSV；完整 RF 响应表、两种 census、OA bins 的单表证据来自本机诊断树或在途文件 | 固定候选核实全部默认 writer、历史原尺寸及恢复用途 | [OA 截断发布][d-truncation]、`stage-ip-prism-parquet/`、`d4-canonical-rf-mr-managed-v3/freeze.json`、`d4-canonical-rf-mr-managed-v4/freeze.json`、`oa-source-bin-parquet-owner/manifest.json` |
 
 ### 尚未关闭的工作
 
 1. **活动旧架构与依赖。** 按真实消费者核 Python、PowerShell 内嵌、MATLAB/Lua、命令参数、配置/注册、打包和现行说明。MR condition/campaign、剩余工作点和筛选、OA 理论与 Paper 1 发布、RF 余下科学操作是具体待办。逐链保留唯一科学实现，禁止在新名称下延续旧执行容器。
-2. **默认数据。** 核 IP 工程截面与 vendor wire、MR–IP 诊断表、RF L1 真实检查点及 OA 余下默认表。一份规范载荷、一份明确身份。独立图、不同语义产品、原生 wire 和有证据的恢复资料分项记录。历史原数据只读。
+2. **默认数据。** 核 IP 工程截面与 vendor wire、RF L1 真实检查点及 OA 余下默认表。一份规范载荷、一份明确身份。MR–IP 七种诊断表已做定向验证，普通两种安装仍待同版验收。独立图、不同语义产品、原生 wire 和有证据的恢复资料分项记录。历史原数据只读。
 3. **真实原生与 CAD。** `current-oa-tof-native-v4` 在本机固定诊断提交 `cd7bc3502243f393eae425b0604c7015e8708e91` 运行当前三粒子作者文档。显式 B 场在 `validate` 返回 2。读只差异九处为原 composition plan v6、现行 v8 及模型身份，历史归属校验保持。须取得当前匹配场，再做完整连续 Fly、发布冷读、OA 商业求解及真实 CAD 重开。RF L2 合成场及惰性子进程证据为软件范围。
 4. **未通过的科学检查。** T1 低对比 anchor 的焦距差 `6.9568×10⁻⁹ mm` 超过原 `1×10⁻¹⁰ mm` 容差。新旧计算结果一致，报告和凭据继续失败，后续阶段仍被阻止。核查原依据后决定整改，原容差与原件保留。
 5. **最终发布门槛。** 固定干净提交并核验双发行实跑、旧入口负例、新入口正例、资源清单、来源保护、适用 Changed、原生和 CLOC。提交完整 SHA 与证据给 Dot，等同一 SHA 明确放行后才启动 Repository。
