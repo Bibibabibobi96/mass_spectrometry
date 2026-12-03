@@ -1,9 +1,9 @@
 """Publish IP diagnostics from authenticated recorded observations."""
 from __future__ import annotations
 from contextlib import ExitStack
+import json
 import csv
 import math
-import json
 from pathlib import Path
 from typing import Any
 import numpy as np
@@ -104,7 +104,18 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
     results = run / "results" if output_directory is None else Path(output_directory).resolve()
     roles = ("structure_sections", "timed_clouds_sections", "extraction_clouds_sections",
              "stage_phase_space", "cooling_stage_energy", "population_evolution", "post_extraction_packet")
-    if any((results/f"{role}.{extension}").exists() for role in roles for extension in ("png", "svg", "metadata.json")):
+    # Check the whole publication before the first typed table is written.
+    # Later section/packet writers must not discover a collision after partial output.
+    from msplatform.results.ip_diagnostics import TABLES as diagnostic_tables
+    from msplatform.results.ip_post_extraction import TABLES as packet_tables
+    names = {f"{role}.{extension}" for role in roles
+             for extension in ("png", "svg", "metadata.json", "png.tmp", "svg.tmp")}
+    names.update(("diagnostics_summary.json", "cooling_distributions.json", "post_extraction_statistics.json"))
+    names.update(f"diagnostic_{name}.{extension}" for name in (*diagnostic_tables, "losses")
+                 for extension in ("parquet", "csv"))
+    names.update(f"post_extraction_{name}.{extension}" for name in packet_tables
+                 for extension in ("parquet", "csv"))
+    if any((results/name).exists() or (results/name).is_symlink() for name in names):
         raise FileExistsError("diagnostics require a fresh run output; refusing evidence overwrite")
     results.mkdir(parents=True, exist_ok=True)
     snapshots, census_rows = [], []
@@ -186,6 +197,7 @@ def export_diagnostics(run: Path, output_directory: Path | None = None, *, canon
     summary.update(classification_semantics=CLASSIFICATION_SEMANTICS, exit_efficiencies=data["exit_efficiencies"])
     (results/"diagnostics_summary.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
     return summary
+
 
 def _force_table(path: Path, fields: tuple[str, ...] | None = None):
     with path.open(encoding="utf-8-sig", newline="") as stream:

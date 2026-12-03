@@ -382,6 +382,29 @@ class DiagnosticsTests(unittest.TestCase):
         data["times"][1]=[3,3.03]
         self.assertEqual(state_at(data,1,3.01)["status"],"unknown")
 
+    def test_complete_output_preflight_preserves_existing_products_without_partial_writes(self):
+        output = self.run / "separate-diagnostics"
+        output.mkdir()
+        original = {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()}
+        names = ("diagnostics_summary.json", "cooling_distributions.json",
+                 "diagnostic_snapshots.parquet", "diagnostic_census.parquet",
+                 "diagnostic_losses.csv", "post_extraction_statistics.json",
+                 "post_extraction_plane_states.parquet", "post_extraction_common_time_states.parquet",
+                 "post_extraction_plane_states.csv", "structure_sections.metadata.json",
+                 "population_evolution.svg", "stage_phase_space.png.tmp")
+        for name in names:
+            with self.subTest(name=name):
+                target = output / name
+                target.write_bytes(b"existing evidence must remain byte-identical")
+                with patch.object(diagnostics_owner, "write_diagnostic_tables") as writer:
+                    with self.assertRaises(FileExistsError):
+                        export_diagnostics(self.run, output_directory=output)
+                    writer.assert_not_called()
+                self.assertEqual(list(output.iterdir()), [target])
+                self.assertEqual(target.read_bytes(), b"existing evidence must remain byte-identical")
+                target.unlink()
+                self.assertEqual(original, {p: p.read_bytes() for p in self.run.rglob("*") if p.is_file()})
+
     def test_render_and_provenance_without_physics_claim(self) -> None:
         data=prepare_data(self.run)
         snapshots=[];evolution=[]
