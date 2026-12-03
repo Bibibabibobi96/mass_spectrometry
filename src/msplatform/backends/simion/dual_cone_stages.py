@@ -44,14 +44,14 @@ def device_placement(resolved, numerics, placement=None):
 def native_instance_pose(resolved, numerics, placement=None):
     """Compose the already embedded array frame into the requested world frame."""
     from msplatform.contracts.rigid_transform import RigidTransform
-    from .native_plans import rigid_iob_placement
+    from msplatform.adapters.simion import iob_placement
 
     world = device_placement(resolved, numerics, placement)
     embedded = RigidTransform(world.from_frame_id, world.from_frame_id + ".simion_array",
                               ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
                               device_to_workbench_offsets(numerics))
     array_to_world = embedded.inverse().then(world)
-    native = rigid_iob_placement(array_to_world.to_contract())
+    native = iob_placement.rigid_iob_placement(array_to_world.to_contract())
     return array_to_world.to_contract(), {key: value for key, value in native.items() if key not in {"ox", "oy", "oz"}}
 
 

@@ -20,11 +20,19 @@ from msplatform.adapters.simion.resources import native_resource_path, structura
 from msplatform.adapters.simion.lua_serialization import lua_value
 
 
+
+def collision_preparation_source_paths() -> dict[str, Path]:
+    """Return the exact technical code used for collision instance placement."""
+    from msplatform.adapters.simion import iob_placement
+    return {'ip_mr_field_transport': Path(__file__).resolve(strict=True),
+            'iob_placement': Path(iob_placement.__file__).resolve(strict=True)}
+
+
 def _priority_projection(model: Any, binding: Mapping[str, Any],
                          priority_evidence: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     """Validate explicit background/slot geometry without materializing an output."""
     from msplatform.backends.simion.model import model_geometry
-    from msplatform.backends.simion.native_plans import rigid_iob_placement
+    from msplatform.adapters.simion import iob_placement
     from msplatform.backends.simion.ip_mr_collision_priority import compile_ip_mr_priority
     if not isinstance(priority_evidence,Mapping) or set(priority_evidence)!={'boxes_record','clearance_record','source_record'}:
         raise ValueError('explicit numerical boxes and clearance/source evidence required')
@@ -48,7 +56,7 @@ def _priority_projection(model: Any, binding: Mapping[str, Any],
         domain=geo['numerical_domains'][name];pose=geo['asset_poses'][name]
         instances.append(dict(role=name,instance_index=index,priority_number=index,
             grid={**domain['dimensions'],**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}},
-            rotation=pose['rotation'],placement=rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
+            rotation=pose['rotation'],placement=iob_placement.rigid_iob_placement(pose,origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])))
     verified=compile_ip_mr_priority(compiled,instances=instances,roles=roles,background_bounds_mm=background_bounds,**dict(priority_evidence))
     return dict(compiled=compiled,grid=copy.deepcopy(grid),roles=roles,instances=instances,
                 background_bounds_mm=background_bounds,verified_priority=verified)

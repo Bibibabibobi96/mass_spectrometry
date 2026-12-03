@@ -93,6 +93,9 @@ def tracing_applicability(plan):
             else ('carrier_rf_pulse_scalar_binding.py', 'tracing_field_observation.py'))
         for name in scalar_modules:
             resources[name] = hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+        if plan['scalar_field_basis'].get('role') == 'split_off_on_scalar_binding' or plan['flight'].get('tracing_kind') == 'ip_mr':
+            from msplatform.adapters.simion import iob_placement
+            resources['iob_placement.py'] = hashlib.sha256(Path(iob_placement.__file__).read_bytes()).hexdigest()
     resources['tracing_execution.py'] = hashlib.sha256(Path(__file__).with_name('tracing_execution.py').read_bytes()).hexdigest()
     resources['tracing_units.py'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     if plan['flight'].get('tracing_kind') in {'independent_rf','independent_oa','rf_ip','ip_mr','static_world','neutral_sampled'}:

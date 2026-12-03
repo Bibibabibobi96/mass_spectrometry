@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from tests.contracts.test_support import ip_mr_sampled_field_fixture as fixture
 from msplatform.backends.simion.ip_mr_collision_priority import compile_ip_mr_priority,project_ip_mr_collision_iob,render_ip_mr_instance_adjust
-from msplatform.backends.simion.native_plans import rigid_iob_placement
+from msplatform.adapters.simion.iob_placement import rigid_iob_placement
 from msplatform.adapters.simion.resources import structural_seed_path
 from msplatform.io.manifest_records import file_record
 

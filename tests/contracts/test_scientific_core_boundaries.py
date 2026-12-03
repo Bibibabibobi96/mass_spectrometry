@@ -164,7 +164,7 @@ SIMION_RF_PLANNER_EDGES = {
     "backends.simion.model": {"model_geometry", "require_prepared_model", "RF_IP_PHYSICS", "RF_PHYSICS"},
 }
 IP_MR_FIELD_APPLICATION_EDGES = {
-    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "__file__"},
+    "adapters.simion.ip_mr_field_transport": {"_priority_projection", "execute_ip_mr_collision_preparation", "collision_preparation_source_paths", "__file__"},
     "adapters.simion.model_execution": {"_protected_source"},
     "adapters.simion.native_surface_state": {"__file__"},
     "backends.simion.field_closure": {"data_record", "load_field_model", "__file__"},
@@ -179,7 +179,7 @@ IP_MR_FIELD_TRANSPORT_EDGES = {
     "backends.simion.ip_mr_collision_lineage": {"collision_conversion_result"},
     "backends.simion.ip_mr_collision_priority": {"compile_ip_mr_priority", "project_ip_mr_collision_iob"},
     "backends.simion.model": {"model_geometry"},
-    "backends.simion.native_plans": {"rigid_iob_placement"},
+    "adapters.simion.iob_placement": {"rigid_iob_placement"},
     "backends.simion.source": {"lua_value"},
     "execution.inputs": {"freeze_file"},
     "execution.resources": {"resource_path"},

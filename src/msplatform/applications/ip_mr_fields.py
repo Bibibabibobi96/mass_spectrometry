@@ -198,10 +198,11 @@ def execute_ip_mr_sampled_fields(session, *, model_reference: Mapping[str, Any],
     import msplatform.backends.simion.scalar_sample_binding as scalar_sample_binding
     from msplatform.adapters.simion import native_surface_state
     code_guards=[]
-    for module in (ip_mr_fields, ip_mr_field_transport, ip_mr_collision_lineage, ip_mr_collision_priority,
-                   ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state):
-        name=module.__name__.rsplit('.',1)[-1]
-        path=Path(module.__file__).resolve(strict=True)
+    sources = {module.__name__.rsplit('.',1)[-1]: Path(module.__file__).resolve(strict=True)
+               for module in (ip_mr_fields, ip_mr_collision_lineage, ip_mr_collision_priority,
+                              ip_mr_scalar_binding, scalar_sample_binding, field_closure, native_surface_state)}
+    sources.update(ip_mr_field_transport.collision_preparation_source_paths())
+    for name, path in sources.items():
         original=file_record(path,'required_evidence')
         target=owned(frozen/(name+'.py'),'required_evidence');target.parent.mkdir(parents=True,exist_ok=True)
         freeze_file(path,target);copied=file_record(session.canonical_path(target),'required_evidence')

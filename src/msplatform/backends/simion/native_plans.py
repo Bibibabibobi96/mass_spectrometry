@@ -1,5 +1,6 @@
 """Real SIMION operation plans; the existing execution owner alone runs/publishes."""
 from __future__ import annotations
+from msplatform.adapters.simion import iob_placement
 
 import copy
 import hashlib
@@ -136,26 +137,6 @@ def plan_analytic_ground_carriers(model, *, boundary_conditions: Mapping, run_di
     return model_types.NativeStagePlan(materializations, (), tuple(operations), tuple(outputs))
 
 
-def rigid_iob_placement(transform, *, origin_mm=(0., 0., 0.)):
-    """Project the existing proper-rotation convention to official IOB controls.
-
-    This is the single representation conversion used by RF and dual-cone;
-    scientific position/vector transforms remain owned by RigidTransform.
-    """
-    from msplatform.contracts.rigid_transform import RigidTransform
-
-    RigidTransform.from_contract(transform)
-    rotation, translation = transform['rotation'], transform['translation_mm']
-    cos_el = math.hypot(rotation[0][0], rotation[2][0])
-    el = math.atan2(rotation[1][0], cos_el)
-    if cos_el > 0.:
-        az, rt = math.atan2(-rotation[2][0], rotation[0][0]), math.atan2(-rotation[1][2], rotation[1][1])
-    else:
-        az, rt = math.atan2(rotation[0][2], rotation[2][2]), 0.
-    world_origin = [sum(rotation[a][k] * origin_mm[k] for k in range(3)) + translation[a] for a in range(3)]
-    return dict(zip(('x_mm', 'y_mm', 'z_mm'), world_origin, strict=True),
-                az_deg=math.degrees(az), el_deg=math.degrees(el), rt_deg=math.degrees(rt),
-                scale=1., ox=0., oy=0., oz=0.)
 
 
 def _operation(name: str, stage: str, arguments: list[str], outputs: list[str], marker: str) -> dict:
@@ -524,7 +505,7 @@ def _plan_joint_geometry_build(compiled, root, seed_record, path_resource):
         else:
             transform = geometry["asset_poses"][name]
             rotation = transform["rotation"]
-            placement = rigid_iob_placement(transform, origin_mm=[domain["instance_origin_mm"][a] for a in "xyz"])
+            placement = iob_placement.rigid_iob_placement(transform, origin_mm=[domain["instance_origin_mm"][a] for a in "xyz"])
         instance=dict(role=name, instance_index=index, priority_number=index, path=str(raw),
             fractional_surface=str(surface), surface_witnesses=str(witnesses), grid=grid,
             physical_samples=rows, rotation=rotation, placement=placement)
@@ -580,7 +561,7 @@ def _plan_rf_geometry_build(compiled, root, seed_record, path_resource):
         operations.append(operation)
         transform = poses[name]
         rotation = transform['rotation']
-        placement = rigid_iob_placement(transform, origin_mm=[domain['instance_origin_mm'][axis] for axis in 'xyz'])
+        placement = iob_placement.rigid_iob_placement(transform, origin_mm=[domain['instance_origin_mm'][axis] for axis in 'xyz'])
         instances.append(dict(role=name, instance_index=index, priority_number=index, path=str(raw),
             fractional_surface=str(surface), surface_witnesses=str(witnesses),grid=grid,
             **({'surface_state': str(state)} if empty_surface else {}),

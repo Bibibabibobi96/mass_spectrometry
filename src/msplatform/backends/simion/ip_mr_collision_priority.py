@@ -10,7 +10,7 @@ from msplatform.components.geometry_members import assembly_geometry_members
 from msplatform.io.manifest_records import verify_record
 from msplatform.io.file_identity import canonical_json_sha256
 from msplatform.adapters.simion import model_types
-from .native_plans import rigid_iob_placement
+from msplatform.adapters.simion import iob_placement
 
 
 def _record_json(name: str, record: Mapping[str, Any]) -> dict:
@@ -89,7 +89,7 @@ def compile_ip_mr_priority(geometry: model_types.CompiledSimionGeometry, *, inst
         if proposed['bounds']!=[[bounds[a+'_min'],bounds[a+'_max']] for a in 'xyz'] or proposed['pitch']!=[domain['cell_mm_xyz'][a] for a in 'xyz'] or proposed['pose']!=geo['asset_poses'][role]:
             raise ValueError('certified numerical box, pitch or pose differs')
         row=by_role[role];grid=domain['dimensions'];expected_grid={**grid,**{'d'+a+'_mm':domain['cell_mm_xyz'][a] for a in 'xyz'}}
-        expected_place=rigid_iob_placement(proposed['pose'],origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])
+        expected_place=iob_placement.rigid_iob_placement(proposed['pose'],origin_mm=[domain['instance_origin_mm'][a] for a in 'xyz'])
         if row.get('grid')!=expected_grid or row.get('rotation')!=proposed['pose']['rotation'] or row.get('placement')!=expected_place:
             raise ValueError('actual physical PA instance grid or pose differs')
     if (len(background_bounds_mm)!=3 or any(len(x)!=2 or any(type(v) not in (int,float) or not math.isfinite(v) for v in x) or x[0]>=x[1] for x in background_bounds_mm)):
