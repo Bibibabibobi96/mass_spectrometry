@@ -40,6 +40,13 @@ and no Fly. Preregistration binds runtime/design/source/numerics authorities, im
 sample counts, required checkpoints and zero retries. The Store can recover the saved field result
 without recomputing the already completed solve.
 
+Each successful stationary sample run publishes `stationary_field_samples.parquet`
+with the v3 `stationary_field_sample_validation.json` index. The index binds the
+canonical table by SHA-256. The frozen sampling authority stays with the run inputs.
+Use `msplatform results export-csv --kind rf-stationary-samples --reference INDEX --artifact-root STORE --output FILE`
+to write a verified CSV outside the Store. Recorded v2 indexes and native CSVs
+remain readable by `rf-stationary compare`.
+
 COMSOL 6.4's official [`SolverSequence`](https://doc.comsol.com/6.4/doc/com.comsol.help.comsol/api/com/comsol/model/SolverSequence.html)
 API supports `createAutoSequence`, `attach`, `runAll`, solution size and solution retrieval
 (reviewed 2026-11-17). The implementation uses the existing project science and these official APIs;

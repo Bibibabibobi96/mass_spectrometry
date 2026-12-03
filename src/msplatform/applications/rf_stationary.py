@@ -1,4 +1,4 @@
-"""Installed RF stationary sample recipes over the public execution owner."""
+"""RF stationary native source admission and publication through the existing Store owner."""
 from __future__ import annotations
 
 import json
@@ -7,22 +7,33 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from msplatform.components.rf_multipole import stationary_field_sampling as sampling
+from msplatform.components.rf_multipole import stationary_field_sampling as _sampling
+from msplatform.contracts import rf_stationary_samples as sample_contract
+from msplatform.results import rf_stationary_samples as sample_results
+from msplatform.applications import rf_stationary_samples as _sample_operations
+from msplatform.adapters.comsol import rf_stationary_field as _comsol_native
+from msplatform.adapters.simion import rf_stationary_samples as _simion_native
 from msplatform.execution.completion import no_particle_batch_completion_api
 from msplatform.execution.context import ExecutionContext
 from msplatform.execution.inputs import freeze_file
 from msplatform.execution.owner import run_managed_stage
 from msplatform.execution.recorded_file_removal import write_json_atomic
-from msplatform.execution.run_paths import project_run_path
 from msplatform.io.manifest_records import (
     file_record, require_completed_terminal_publication, verify_record,
 )
 
 
+def _stationary_source_records(*,solver:str):
+    """Freeze the actual science, codec and selected native implementation after this partition."""
+    modules=[_sampling,sample_contract,sample_results]
+    modules += [_sample_operations,_comsol_native] if solver=='comsol' else [_simion_native]
+    return [file_record(Path(module.__file__).resolve(),'required_evidence') for module in modules]
+
+
 def _json(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(value, dict):
-        raise sampling.StationaryFieldContractError(f"JSON object required: {path}")
+        raise sample_contract.StationaryFieldContractError(f"JSON object required: {path}")
     return value
 
 
@@ -75,11 +86,11 @@ def _owned_input(session: Any, name: str, source: Path, relative: str) -> dict[s
 def _points(session: Any, resolved_record: Mapping[str, Any], plan_record: Mapping[str, Any], source_id: str):
     resolved = _json(Path(resolved_record["path"]))
     plan = _json(Path(plan_record["path"]))
-    rows = sampling.generate_stationary_field_sample_rows(resolved, plan)
+    rows = _sampling.generate_stationary_field_sample_rows(resolved, plan)
     points = session.declare_file(session.input_dir / "stationary_field_sample_points.csv", "required_evidence")
-    sampling.write_stationary_field_sample_csv(rows, points)
+    _sampling.write_stationary_field_sample_csv(rows, points)
     authority = session.declare_file(session.input_dir / "stationary_field_sampling_authority.json", "required_evidence")
-    write_json_atomic(authority, sampling.build_stationary_sampling_authority(
+    write_json_atomic(authority, _sampling.build_stationary_sampling_authority(
         resolved, plan, rows, points_path=points, source_id=source_id))
     for name, path in (("stationary_field_sample_points", points),
                        ("stationary_field_sampling_authority", authority)):
@@ -87,80 +98,30 @@ def _points(session: Any, resolved_record: Mapping[str, Any], plan_record: Mappi
     return points, authority
 
 
-def _validation_document(authority_path: Path, samples_path: Path, output_path: Path) -> None:
-    sampling.validate_stationary_output_authority(_json(authority_path), samples_path)
-    records = sampling.load_stationary_field_output_csv(samples_path)
-    write_json_atomic(output_path, dict(schema_version=1,
-        role="multipole_stationary_field_sample_validation", status="PASS",
-        field_cases=list(sampling.FIELD_CASES),
-        point_count=len({row.sample_id for row in records}), row_count=len(records)))
-
-
-def execute_saved_comsol(session: Any, *, parent_manifest: Mapping[str, Any], model_record: Mapping[str, Any],
-                         resolved_source: Path, plan_source: Path, limits: Mapping[str, Any],
-                         source_id: str) -> dict[str, Any]:
-    """Export an owned child from a protected saved model without Compute/save."""
-    from msplatform.adapters.comsol.native_execution import (
-        declare_runtime_files, freeze_native_sources, matlab_text, require_launcher_completion,
-    )
-    if session.expected_operation_ids != ("export_saved_stationary",):
-        raise ValueError("Saved stationary owner operation graph differs")
-    session.add_input("parent_manifest", dict(parent_manifest))
-    session.add_input("parent_model", dict(model_record))
-    launcher, sources = freeze_native_sources(session, (
-        "comsolstartup.m", "export_comsol_stationary_field_samples.m",
-        "read_rf_saved_stationary_solution.m"))
-    resolved = _owned_input(session, "resolved_design", resolved_source, "resolved_geometry.json")
-    plan = _owned_input(session, "stationary_sampling_plan", plan_source, "stationary_field_sampling_plan.json")
-    points, authority = _points(session, resolved, plan, source_id)
-    samples = session.declare_file(session.result_dir / "stationary_field_samples.csv", "required_evidence")
-    validation = session.declare_file(session.result_dir / "stationary_field_sample_validation.json", "required_evidence")
-    report = session.declare_file(session.result_dir / "saved_stationary_export.json", "required_evidence")
-    bootstrap = session.declare_file(session.log_dir / "saved_stationary.bootstrap.log", "required_evidence")
-    completion = session.declare_file(session.log_dir / "saved_stationary.launcher.json", "required_evidence")
-    task = session.declare_file(session.input_dir / "saved_stationary_export.m", "required_evidence")
-    runtime = session.run_dir / "comsol_runtime" / "saved_stationary"
-    runtime.mkdir(parents=True)
-    matlab = launcher.parent.parent / "matlab"
-    native = lambda value: project_run_path(value, session.artifact_run_dir, session.run_dir)
-    task.write_text("addpath(" + matlab_text(matlab) + ");\n"
-        "request=struct('model_path'," + matlab_text(model_record["path"])
-        + ",'points_path'," + matlab_text(native(points)) + ",'output_path'," + matlab_text(native(samples)) + ");\n"
-        "receipt=read_rf_saved_stationary_solution(request);\n"
-        "fid=fopen(" + matlab_text(native(report)) + ",'w','n','UTF-8');\n"
-        "assert(fid>=0);cleanup=onCleanup(@() fclose(fid));fprintf(fid,'%s',jsonencode(receipt));\n",
-        encoding="utf-8", newline="\n")
-    host = json.dumps({name: str(getattr(session.context, name))
-                       for name in ("workspace", "python_executable", "host_state_path", "policy_path")})
-    arguments = ["-NoProfile", "-File", str(launcher), "-HostContextJson", host,
-        "-WorkingDirectory", str(session.run_dir),
-        "-ComsolLauncherPath", str(session.context.tools["comsol_launcher"]),
-        "-MatlabRootPath", str(session.context.tools["matlab_root"]),
-        "-TaskScript", native(task), "-ReportPath", native(bootstrap), "-StartupAttempts", "1",
-        "-RunId", session.run_id, "-RunDir", str(runtime), "-CompletionPath", native(completion)]
-    guards = [*sources, dict(model_record), resolved, plan,
-              file_record(task, "required_evidence"),
-              file_record(session.canonical_path(points), "required_evidence"),
-              file_record(session.canonical_path(authority), "required_evidence")]
-    try:
-        session.run_process("export_saved_stationary", executable=session.context.powershell_executable,
-            arguments=arguments, role="COMSOL", stage="solver", limits=limits,
-            immutable_input_records=guards)
-        require_launcher_completion(completion, session.run_id)
-        if "STATUS=PASS" not in bootstrap.read_text(encoding="utf-8-sig"):
-            raise ValueError("Saved stationary export bootstrap failed")
-        receipt = _json(report)
-        if (receipt.get("native_solves") != 0 or receipt.get("parent_model_saved") is not False
-                or receipt.get("stationary_field_row_count") != 2 * len(sampling.load_stationary_field_output_csv(samples)) // 2):
-            raise ValueError("Saved stationary export receipt differs")
-        _validation_document(authority, samples, validation)
-    finally:
-        declare_runtime_files(session, runtime, bootstrap=bootstrap)
-    outputs = [samples, validation, report]
-    return dict(status="success", summary=dict(role="rf_saved_stationary_samples",
-        native_solves=0, parent_model_saved=False, fly_calls=0,
-        scientific_qualification="not_granted"), output_paths=list(map(str, outputs)),
-        required_output_paths=list(map(str, outputs)), retention_preserve_paths=[], manifest_extra_fields={})
+def execute_saved_comsol(session:Any,*,parent_manifest:Mapping[str,Any],model_record:Mapping[str,Any],resolved_source:Path,plan_source:Path,limits:Mapping[str,Any],source_id:str)->dict[str,Any]:
+    """Admit and publish saved stationary observations through the existing owner."""
+    from msplatform.adapters.comsol.rf_stationary_field import run_saved_export
+    if session.expected_operation_ids != ('export_saved_stationary',):
+        raise ValueError('Saved stationary owner operation graph differs')
+    session.add_input('parent_manifest',dict(parent_manifest))
+    session.add_input('parent_model',dict(model_record))
+    resolved=_owned_input(session,'resolved_design',resolved_source,'resolved_geometry.json')
+    plan=_owned_input(session,'stationary_sampling_plan',plan_source,'stationary_field_sampling_plan.json')
+    points,authority=_points(session,resolved,plan,source_id)
+    validation=session.declare_file(session.result_dir/'stationary_field_sample_validation.json','required_evidence')
+    native=run_saved_export(session,model_record=model_record,resolved=resolved,plan=plan,points=points,authority=authority,limits=limits)
+    samples,report=native['samples'],native['report']
+    receipt=_json(report)
+    if (receipt.get('native_solves')!=0 or receipt.get('parent_model_saved') is not False
+            or receipt.get('stationary_field_row_count')!=len(sample_results.load_stationary_field_output_csv(samples))):
+        raise ValueError('Saved stationary export receipt differs')
+    table=session.declare_file(session.result_dir/"stationary_field_samples.parquet","required_evidence")
+    table=_sample_operations.write_validation(authority,samples,validation)
+    samples.unlink()  # Native output only; never registered as an immutable process input.
+    outputs=[table,validation,report]
+    return dict(status='success',summary=dict(role='rf_saved_stationary_samples',native_solves=0,parent_model_saved=False,fly_calls=0,
+        scientific_qualification='not_granted'),output_paths=list(map(str,outputs)),required_output_paths=list(map(str,outputs)),
+        retention_preserve_paths=[],manifest_extra_fields={})
 
 
 def saved_comsol(*, parent_manifest: Path, sampling_plan: Path, budget: Path, run_id: str,
@@ -223,7 +184,7 @@ def _saved_comsol_guarded(*, context, parent, model, resolved, resolved_budget, 
                                     budget=resolved_budget),
         committed_new_bytes=resolved_budget["limits"]["transient_run_directory_bytes"],
         commitment_inputs=[budget_record, plan_record, resolved_record,
-                           file_record(Path(sampling.__file__).resolve(), "required_evidence")],
+                           *_stationary_source_records(solver="comsol")],
         retention={"policy_version": 1, "class": "solver_review",
                    "reason": "RF saved stationary samples; parent read-only; no Compute or qualification"},
         source_references=[dict(manifest_record=parent)],
@@ -274,12 +235,14 @@ def execute_comsol_fields(session: Any, *, runtime: Mapping[str, Any], science_t
     try:
         native = run_field_operations(session, runtime=runtime, science_task=science_task,
                                       points=points, samples=samples, limits=limits)
-        _validation_document(session.input_dir / "stationary_field_sampling_authority.json", samples, validation)
+        session.declare_file(session.result_dir / "stationary_field_samples.parquet", "required_evidence")
+        table = _sample_operations.write_validation(session.input_dir / "stationary_field_sampling_authority.json", samples, validation)
+        samples.unlink()  # Output of solve/verification, never an immutable process input.
     except BaseException as failure:
         failure.failure_output_paths = [path for path in (model, samples)
                                         if session.canonical_path(path).is_file()]
         raise
-    outputs = [model, samples, validation, native["verification"]]
+    outputs = [model, table, validation, native["verification"]]
     return dict(status="success", summary=dict(role="rf_stationary_field_parent",
         native_solves=1, native_operations=2, verification_compute_calls=0,
         fly_calls=0, solution_tags=native["solution_tags"], scientific_qualification="not_granted"),
@@ -310,10 +273,12 @@ def solve_comsol(*, resolved_runtime: Path, preregistration: Path, science_task:
         "design_profiles_sha256": Path(profile["profiles_path"]),
         "comsol_solver_numerics_sha256": Path(runtime["solver_numerics_registry_paths"]["comsol"]),
     }
-    implementation = [Path(rf_stationary_field.__file__).resolve(), Path(__file__).resolve(),
+    implementation = [Path(rf_stationary_field.__file__).resolve(),Path(__file__).resolve(),
+        Path(_sampling.__file__).resolve(),Path(sample_contract.__file__).resolve(),
+        Path(sample_results.__file__).resolve(),Path(_sample_operations.__file__).resolve(),
         science_task.resolve(), native_resource_path("read_rf_saved_stationary_solution.m"),
         native_resource_path("export_comsol_stationary_field_samples.m")]
-    rows = sampling.generate_stationary_field_sample_rows(design, _json(sampling_plan))
+    rows = _sampling.generate_stationary_field_sample_rows(design, _json(sampling_plan))
     registration = validate_preregistration(_json(preregistration), solver="comsol", run_id=run_id,
         runtime_profile_id=runtime["runtime_profile_id"], design_profile_id=runtime["design_profile_id"],
         particle_source_profile_id=particle["profile_id"],
@@ -331,7 +296,8 @@ def solve_comsol(*, resolved_runtime: Path, preregistration: Path, science_task:
         run_id=run_id, payload=dict(action="solve_comsol_stationary_fields", source_id=source_id,
                                     preregistration=registration, budget=resolved_budget),
         committed_new_bytes=resolved_budget["limits"]["transient_run_directory_bytes"],
-        commitment_inputs=[budget_record, prereg_record, plan_record, runtime_record],
+        commitment_inputs=[budget_record,prereg_record,plan_record,runtime_record,
+                           *[file_record(path,"required_evidence") for path in implementation]],
         retention={"policy_version": 1, "class": "solver_review",
                    "reason": "RF stationary differential/static parent and cold verification; no Fly or qualification"},
         source_references=[], expected_operation_ids=("solve_stationary_fields", "verify_stationary_fields"),
@@ -376,27 +342,17 @@ def execute_simion_samples(session: Any, *, request: Mapping[str, Any], limits: 
     points, authority = _points(session, resolved, plan, source_id)
     sampler = _owned_input(session, "stationary_sampler", native_resource_path("export_stationary_field_samples.lua"),
                            "native_sources/export_stationary_field_samples.lua")
-    case_outputs = {}
-    for field_case in sampling.FIELD_CASES:
-        output = session.declare_file(session.result_dir / f"stationary_field_samples__{field_case}.csv", "required_evidence")
-        voltages = []
-        for group, ids in request["electrode_ids_by_group"].items():
-            value = 100 * (3 - 2 * int(group)) if field_case == "differential" else 0
-            voltages.extend(f"{electrode_id}={value}" for electrode_id in sorted(ids))
-        arguments = ["--nogui", "--noprompt", "lua",
-            project_run_path(sampler["path"], session.artifact_run_dir, session.run_dir), controller_record["path"],
-            project_run_path(points, session.artifact_run_dir, session.run_dir),
-            project_run_path(output, session.artifact_run_dir, session.run_dir), field_case,
-            ",".join(format(value, ".17g") for value in request["origin_mm"]),
-            ",".join(format(value, ".17g") for value in request["cell_mm"]), *voltages]
-        session.run_process("sample_" + field_case, executable=session.context.tools["simion"],
-            arguments=arguments, role="SIMION", stage="inspect", limits=limits,
-            immutable_input_records=[controller_record, sampler,
-                file_record(session.canonical_path(points), "required_evidence")])
-        case_outputs[field_case] = output
+    from msplatform.adapters.simion.rf_stationary_samples import sample_stationary_cases
+    voltage_vectors={case:row['electrode_voltages_v_by_group'] for case,row in _json(authority)['bvp_by_case'].items()}
+    case_outputs=sample_stationary_cases(session,controller_record=controller_record,sampler=sampler,points=points,
+        origin_mm=request['origin_mm'],cell_mm=request['cell_mm'],electrode_ids_by_group=request['electrode_ids_by_group'],
+        voltage_vectors=voltage_vectors,limits=limits)
     validation = session.declare_file(session.result_dir / "stationary_field_sample_validation.json", "required_evidence")
-    write_json_atomic(validation, sampling.build_stationary_field_sample_index(case_outputs, _json(authority)))
-    outputs = [validation, *case_outputs.values()]
+    table = session.declare_file(session.result_dir / "stationary_field_samples.parquet", "required_evidence")
+    write_json_atomic(validation, sample_results.write_stationary_field_product(case_outputs, _json(authority), table))
+    for native_output in case_outputs.values():
+        native_output.unlink()  # Sample outputs were never immutable inputs to a process.
+    outputs = [validation, table]
     return dict(status="success", summary=dict(role="rf_simion_stationary_samples",
         refine_calls=0, fly_calls=0, iob_calls=0, scientific_qualification="not_granted"),
         output_paths=list(map(str, outputs)), required_output_paths=list(map(str, outputs)),
@@ -455,8 +411,8 @@ def simion_samples(*, request_path: Path, budget: Path, run_id: str, source_id: 
 
 def _simion_samples_guarded(*, context, request, request_path, producer, resolved_budget,
                              budget_record, run_id, source_id):
-    authorities = [budget_record, file_record(request_path, "required_evidence"),
-                   file_record(Path(sampling.__file__).resolve(), "required_evidence")]
+    authorities = [budget_record,file_record(request_path,"required_evidence"),
+                   *_stationary_source_records(solver="simion")]
     return run_managed_stage(context,
         descriptor=dict(project="rf_multipole_ion_optics", mode="rf_stationary_simion_samples",
                         software=["SIMION 2020", "Python 3.11"]),
@@ -506,7 +462,7 @@ def validate_preregistration(document: Mapping[str, Any], *, solver: str, run_id
     if (not isinstance(field, Mapping) or field.get("role") != "multipole_stationary_field_sampling"
             or type(field.get("expected_point_count")) is not int or field["expected_point_count"] < 1
             or field.get("expected_row_count") != 2 * field["expected_point_count"]
-            or field.get("field_cases") != list(sampling.FIELD_CASES)):
+            or field.get("field_cases") != list(sample_contract.FIELD_CASES)):
         raise ValueError("Field-solve preregistration sampling contract differs")
     plan_path = Path(field["plan_path"])
     if field["plan_sha256"] != file_record(plan_path, "required_evidence")["sha256"]:
@@ -521,61 +477,3 @@ def validate_preregistration(document: Mapping[str, Any], *, solver: str, run_id
             or not forbidden <= set(report.get("forbidden_checkpoints", ()))):
         raise ValueError("Field-solve preregistration required report differs")
     return dict(document)
-
-
-def _context(arguments: Any, *, tools: Mapping[str, Path]) -> ExecutionContext:
-    return ExecutionContext(workspace=Path(arguments.workspace).absolute(),
-        python_executable=Path(arguments.python).absolute(),
-        powershell_executable=Path(arguments.powershell).absolute(), tools=tools,
-        host_state_path=Path(arguments.host_state).absolute(), policy_path=Path(arguments.policy).absolute())
-
-
-
-
-
-
-def _compare_generic(arguments: Any) -> None:
-    import pandas as pd
-    from types import SimpleNamespace
-    from msplatform.analysis.field_comparison import compare_static_field_samples, validate_static_comparison_authority
-    from msplatform.contracts.rigid_transform import RigidTransform
-    from msplatform.io.strict_json import load_json_object
-    authority = load_json_object(arguments.comparison_authority)
-    if set(authority) != {"schema_version", "role", "coordinate_tolerance_mm", *sampling.FIELD_CASES}:
-        raise sampling.StationaryFieldContractError("multipole comparison authority fields differ")
-    if (type(authority["schema_version"]) is not int or authority["schema_version"] != 1
-            or authority["role"] != "multipole_static_field_comparison_authority"):
-        raise sampling.StationaryFieldContractError("multipole comparison authority version or role differs")
-    for field_case in sampling.FIELD_CASES:
-        case = authority[field_case]
-        validate_static_comparison_authority(dict(schema_version=authority["schema_version"],
-            role="static_field_comparison_authority", coordinate_tolerance_mm=authority["coordinate_tolerance_mm"], **case))
-    def read_table(path):
-        if path.suffix.lower() == ".json":
-            return pd.DataFrame.from_records(sampling.load_stationary_field_output_rows(path),
-                                             columns=sampling.FIELD_OUTPUT_COLUMNS)
-        return pd.read_csv(path, float_precision="round_trip", keep_default_na=False,
-                           dtype={"sample_id": str, "region": str, "field_case": str})
-
-    tables = [read_table(path) for path in (arguments.reference, arguments.candidate)]
-    for table in tables:
-        identities = [SimpleNamespace(sample_id=row["sample_id"], region=row["region"], field_case=row["field_case"],
-            x_mm=float(row["x_mm"]), y_mm=float(row["y_mm"]), z_mm=float(row["z_mm"]))
-            for row in table.to_dict("records")]
-        sampling._validate_paired_field_cases(identities)
-    generic = {}
-    for field_case in sampling.FIELD_CASES:
-        frames = []
-        for label, table in zip(("reference", "candidate"), tables, strict=True):
-            frame = table[table["field_case"] == field_case].copy().rename(columns={"sample_id": "point_id"})
-            states = authority[field_case][label]["status_by_point_id"]
-            frame["status"] = [states[str(point)] for point in frame["point_id"]]
-            frames.append(frame)
-        values = authority[field_case]
-        generic[field_case] = compare_static_field_samples(*frames,
-            reference_metadata=values["reference"]["metadata"], candidate_metadata=values["candidate"]["metadata"],
-            reference_transform=RigidTransform.from_contract(values["reference"]["transform"]),
-            candidate_transform=RigidTransform.from_contract(values["candidate"]["transform"]),
-            coordinate_tolerance_mm=authority["coordinate_tolerance_mm"])
-    write_json_atomic(arguments.output, dict(schema_version=1, role="multipole_static_field_comparison",
-        status="DESCRIPTIVE_ONLY", field_cases=generic))

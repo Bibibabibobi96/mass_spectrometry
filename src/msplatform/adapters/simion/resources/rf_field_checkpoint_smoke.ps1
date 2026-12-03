@@ -5,8 +5,9 @@ Set-StrictMode -Version Latest
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
 $request=Get-Content -LiteralPath $RequestPath -Raw|ConvertFrom-Json -AsHashtable
 $Repo=[string]$request.repository_root
-$HistoricalWorkspace=[string]$request.historical_workspace_root
-if([string]::IsNullOrWhiteSpace($HistoricalWorkspace)){throw 'Explicit historical workspace root is required.'}
+$LayoutTemplateReference=[string]$request.layout_reference_path
+$LayoutStoreRoot=[string]$request.artifact_store_root
+if([string]::IsNullOrWhiteSpace($LayoutTemplateReference)-or[string]::IsNullOrWhiteSpace($LayoutStoreRoot)){throw 'Explicit current layout reference and Store root are required.'}
 $Python=[string]$request.python
 $SimionExe=[string]$request.simion_executable
 $Evidence=[string]$request.evidence
@@ -22,7 +23,7 @@ $operations=[Collections.Generic.List[object]]::new()
 $guard=$null;$sourceAlias=$null
 function Invoke-FixtureNative([string]$Name,[string[]]$Arguments,[hashtable]$Environment=@{}){
  $null=Invoke-RfSimionPreparationProcess -Name $Name -SimionExe $SimionExe -ArgumentList $Arguments `
-  -CandidateDir $nativeSolver -RunDir $run -Stdout (Join-Path $logDir ($Name+'.log')) `
+  -RunDirectory $nativeSolver -RunDir $run -Stdout (Join-Path $logDir ($Name+'.log')) `
   -Stderr (Join-Path $logDir ($Name+'.stderr.log')) -NativeOperations $operations -Environment $Environment
 }
 function Inspect-FixtureIob([string]$Iob){
@@ -42,7 +43,7 @@ function Save-FixtureFacts{
 }
 try{
  if($request.role-eq'producer'){
-  $template=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -HistoricalWorkspaceRoot $HistoricalWorkspace -TemplateDirectory (Join-Path $inputDir 'layout_template')
+  $template=Copy-RegisteredMultipoleSimionLayout -Python $Python -ReferencePath $LayoutTemplateReference -StoreRoot $LayoutStoreRoot -TemplateDirectory (Join-Path $inputDir 'layout_template')
   $gem=Join-Path $solver 'quad_monolithic.gem'
   [IO.File]::WriteAllText($gem,@'
 pa_define(9,9,9,planar,non-mirrored,electrostatic,1,surface=fractional)
@@ -71,7 +72,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   $config.inputs.toy_program=$program;$config.inputs.toy_particles=$fly;$config.inputs.builder=$builder;$config.inputs.harness=(Join-Path $inputDir 'native_fixture.ps1')
   $config.parameters=@{particle_count=1;exploration=$true;qualification_passed=$false;native_grid=@(9,9,9);cell_mm=@(1,1,1);surface='fractional'}
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
-  Initialize-RfSimionPaBasis -SimionExe $SimionExe -CandidateDir $nativeSolver -NativeOperations $operations
+  Initialize-RfSimionPaBasis -SimionExe $SimionExe -RunDirectory $nativeSolver -NativeOperations $operations
   $iob=Join-Path $solver 'quad_monolithic.iob'
   $nativeIob=Join-Path $nativeSolver 'quad_monolithic.iob'
   Write-RfSimionFieldCheckpoint -RunDirectory $run -IdentityPath $identityPath -IobPath $iob -NativeOperations $operations -Python $Python -RepoRoot $Repo|Out-Null
@@ -108,7 +109,7 @@ function segment.terminate() print('CHECKPOINT_PARTICLE_TERMINAL id='..ion_numbe
   Write-RunJson -Path (Join-Path $run 'run_config.json') -Value $config -Depth 20
   $activeIob=Join-Path $solver 'quad_monolithic.iob'
   $nativeActiveIob=Join-Path $nativeSolver 'quad_monolithic.iob'
-  $layout=Resolve-MultipoleSimionLayoutTemplate -Python $Python -RepositoryRoot $Repo -HistoricalWorkspaceRoot $HistoricalWorkspace -TemplateDirectory (Join-Path $inputDir 'layout_template')
+  $layout=Copy-RegisteredMultipoleSimionLayout -Python $Python -ReferencePath $LayoutTemplateReference -StoreRoot $LayoutStoreRoot -TemplateDirectory (Join-Path $inputDir 'layout_template')
   if((Get-FileHash -LiteralPath $layout.iob -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_iob.sha256-or
      (Get-FileHash -LiteralPath $layout.con -Algorithm SHA256).Hash-ne$parentPublished.inputs.simion_layout_template_con.sha256){throw 'Native fixture template differs from its declared producer.'}
   Copy-VerifiedRunInput -Source $templateIob -Destination $activeIob|Out-Null

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from msplatform.cli import main
 from msplatform.storage import ArtifactStore
-from msplatform.workflows import rf_stationary
+from msplatform.applications import rf_stationary
 
 
 class NativeToolsCliTests(unittest.TestCase):
@@ -21,14 +21,14 @@ class NativeToolsCliTests(unittest.TestCase):
                     "--artifact-root", str(root / "store"), "--workspace", str(root),
                     "--python", "python", "--powershell", "pwsh", "--host-state", "host",
                     "--policy", "policy", "--simion", "simion"]
-            context = object()
             output = io.StringIO()
-            with patch.object(rf_stationary, "_context", return_value=context), \
-                 patch.object(rf_stationary, "simion_samples", return_value={
+            with patch.object(rf_stationary, "simion_samples", return_value={
                      "status": "failed", "reason": "original scientific failure"}) as stage, \
                  redirect_stdout(output):
                 self.assertEqual(main(args), 1)
-            self.assertIs(stage.call_args.kwargs["context"], context)
+            context = stage.call_args.kwargs["context"]
+            self.assertEqual(context.workspace, root.resolve())
+            self.assertEqual(context.tools["simion"], Path("simion").absolute())
             store = stage.call_args.kwargs["artifact_store"]
             self.assertIsInstance(store, ArtifactStore)
             self.assertEqual(store.root, (root / "store").resolve())
@@ -49,6 +49,72 @@ class NativeToolsCliTests(unittest.TestCase):
         stage.assert_not_called()
         self.assertFalse(hasattr(rf_stationary, "main"))
         self.assertFalse(hasattr(rf_stationary, "_build_parser"))
+        import importlib.util
+        for name in ("msplatform.workflows.rf_stationary", "msplatform.workflows.rf_mass_filter.research"):
+            with self.subTest(name=name):
+                try:
+                    self.assertIsNone(importlib.util.find_spec(name))
+                except ModuleNotFoundError as error:
+                    self.assertTrue(name.startswith(error.name + "."))
+
+    def test_stationary_report_cannot_overwrite_its_input_or_an_existing_report(self):
+        with tempfile.TemporaryDirectory() as working:
+            root = Path(working)
+            history = root / "recorded.json"
+            history.write_bytes(b"immutable stationary source")
+            args = ["rf-stationary", "compare", "--reference", str(history), "--candidate", str(history)]
+            with redirect_stderr(io.StringIO()), patch("msplatform.applications.rf_stationary_samples.compare_samples") as compare:
+                with self.assertRaises(SystemExit) as rejected:
+                    main([*args, "--output", str(history)])
+                self.assertEqual(rejected.exception.code, 2)
+                compare.assert_not_called()
+            self.assertEqual(history.read_bytes(), b"immutable stationary source")
+
+    def test_stationary_samples_export_the_canonical_table_without_rewriting_it(self):
+        import csv
+
+        from msplatform.components.rf_multipole import stationary_field_sampling as science
+        from msplatform.contracts.rf_stationary_samples import FIELD_OUTPUT_COLUMNS, FIELD_CASES
+        from msplatform.results.rf_stationary_samples import write_stationary_field_product
+        from tests.components.rf_multipole_ion_optics.domain.test_stationary_field_sampling import _resolved_design, _sampling_plan
+
+        with tempfile.TemporaryDirectory() as working:
+            root = Path(working)
+            publication = root / "product"
+            publication.mkdir()
+            design, plan = _resolved_design(), _sampling_plan()
+            points = science.generate_stationary_field_sample_rows(design, plan)
+            points_path = root / "points.csv"
+            science.write_stationary_field_sample_csv(points, points_path)
+            authority = science.build_stationary_sampling_authority(design, plan, points, points_path=points_path, source_id="fixture")
+            raw, table = root / "solver.csv", publication / "stationary_field_samples.parquet"
+            fields = dict(potential_V=1.5, Ex_V_per_m=-2.25, Ey_V_per_m=0.0, Ez_V_per_m=5.75)
+            with raw.open("x", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=FIELD_OUTPUT_COLUMNS)
+                writer.writeheader()
+                for field_case in FIELD_CASES:
+                    writer.writerows(dict(point, field_case=field_case, **fields) for point in points)
+            index = publication / "stationary_field_sample_validation.json"
+            index.write_text(json.dumps(write_stationary_field_product({None: raw}, authority, table)), encoding="utf-8")
+            before = {path: path.read_bytes() for path in (index, table, raw)}
+            output = root / "stationary.csv"
+            args = ["results", "export-csv", "--kind", "rf-stationary-samples", "--reference", str(index), "--output", str(output)]
+            with redirect_stdout(io.StringIO()), patch("msplatform.results.export._BATCH_SIZE", 2):
+                self.assertEqual(main(args), 0)
+            with output.open(encoding="utf-8", newline="") as stream:
+                records = list(csv.DictReader(stream))
+            self.assertEqual(len(records), len(FIELD_CASES) * len(points))
+            self.assertEqual(tuple(records[0]), FIELD_OUTPUT_COLUMNS)
+            for record, (field_case, point) in zip(records, ((case, point) for case in FIELD_CASES for point in points), strict=True):
+                self.assertEqual((record["sample_id"], record["region"], record["field_case"]), (point["sample_id"], point["region"], field_case))
+                for name in ("x_mm", "y_mm", "z_mm", *fields):
+                    self.assertEqual(float(record[name]), float((point | fields)[name]))
+            original = output.read_bytes()
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as rejected:
+                main(args)
+            self.assertEqual(rejected.exception.code, 2)
+            self.assertEqual(output.read_bytes(), original)
+            self.assertEqual({path: path.read_bytes() for path in before}, before)
 
     def test_tracing_controls_use_strict_json_and_reach_public_dispatch(self):
         with tempfile.TemporaryDirectory() as directory:

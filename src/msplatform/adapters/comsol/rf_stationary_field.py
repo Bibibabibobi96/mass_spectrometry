@@ -207,3 +207,29 @@ def run_field_operations(session: Any, *, runtime: Mapping[str, Any], science_ta
     if receipt.get("native_solves") != 0 or receipt.get("parent_model_saved") is not False:
         raise ValueError("RF stationary cold verification invoked Compute or saved the parent")
     return dict(model=model, verification=verification, solution_tags=receipt["solution_tags"])
+
+
+def run_saved_export(session: Any, *, model_record: Mapping[str, Any], resolved: Mapping[str, Any], plan: Mapping[str, Any], points: Path, authority: Path, limits: Mapping[str, Any]) -> dict[str, Any]:
+    """Execute the existing read-only LiveLink export; no Compute or parent save."""
+    launcher, sources = freeze_native_sources(session, ('comsolstartup.m', 'export_comsol_stationary_field_samples.m', 'read_rf_saved_stationary_solution.m'))
+    samples = session.declare_file(session.result_dir / 'stationary_field_samples.csv', 'required_evidence')
+    report = session.declare_file(session.result_dir / 'saved_stationary_export.json', 'required_evidence')
+    bootstrap = session.declare_file(session.log_dir / 'saved_stationary.bootstrap.log', 'required_evidence')
+    completion = session.declare_file(session.log_dir / 'saved_stationary.launcher.json', 'required_evidence')
+    task = session.declare_file(session.input_dir / 'saved_stationary_export.m', 'required_evidence')
+    runtime = session.run_dir / 'comsol_runtime' / 'saved_stationary'
+    runtime.mkdir(parents=True)
+    matlab = launcher.parent.parent / 'matlab'
+    native = lambda value: project_run_path(value, session.artifact_run_dir, session.run_dir)
+    task.write_text('addpath(' + matlab_text(matlab) + ");\nrequest=struct('model_path'," + matlab_text(model_record['path']) + ",'points_path'," + matlab_text(native(points)) + ",'output_path'," + matlab_text(native(samples)) + ');\nreceipt=read_rf_saved_stationary_solution(request);\nfid=fopen(' + matlab_text(native(report)) + ",'w','n','UTF-8');\nassert(fid>=0);cleanup=onCleanup(@() fclose(fid));fprintf(fid,'%s',jsonencode(receipt));\n", encoding='utf-8', newline='\n')
+    host = json.dumps({name: str(getattr(session.context, name)) for name in ('workspace', 'python_executable', 'host_state_path', 'policy_path')})
+    arguments = ['-NoProfile', '-File', str(launcher), '-HostContextJson', host, '-WorkingDirectory', str(session.run_dir), '-ComsolLauncherPath', str(session.context.tools['comsol_launcher']), '-MatlabRootPath', str(session.context.tools['matlab_root']), '-TaskScript', native(task), '-ReportPath', native(bootstrap), '-StartupAttempts', '1', '-RunId', session.run_id, '-RunDir', str(runtime), '-CompletionPath', native(completion)]
+    guards = [*sources, dict(model_record), resolved, plan, file_record(task, 'required_evidence'), file_record(session.canonical_path(points), 'required_evidence'), file_record(session.canonical_path(authority), 'required_evidence')]
+    try:
+        session.run_process('export_saved_stationary', executable=session.context.powershell_executable, arguments=arguments, role='COMSOL', stage='solver', limits=limits, immutable_input_records=guards)
+        require_launcher_completion(completion, session.run_id)
+        if 'STATUS=PASS' not in bootstrap.read_text(encoding='utf-8-sig'):
+            raise ValueError('Saved stationary export bootstrap failed')
+    finally:
+        declare_runtime_files(session, runtime, bootstrap=bootstrap)
+    return dict(samples=samples, report=report)

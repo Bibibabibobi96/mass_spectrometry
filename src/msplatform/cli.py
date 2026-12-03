@@ -123,54 +123,61 @@ def _report_native_stage_result(output):
     return 0 if status == "success" else 1
 
 
-def _run_rf_stationary(arguments):
-    from msplatform.workflows import rf_stationary as stationary
-    if arguments.stationary_command == 'generate':
-        rows = stationary.sampling.generate_stationary_field_sample_rows(stationary._json(arguments.resolved_design), stationary._json(arguments.sampling_plan))
-        arguments.output.parent.mkdir(parents=True, exist_ok=True)
-        stationary.sampling.write_stationary_field_sample_csv(rows, arguments.output)
-        return 0
-    if arguments.stationary_command == 'validate':
-        if arguments.authority is not None:
-            stationary.sampling.validate_stationary_output_authority(stationary._json(arguments.authority), arguments.input)
-        stationary._validation_document(arguments.authority, arguments.input, arguments.output) if arguments.authority else None
-        if arguments.authority is None:
-            records = stationary.sampling.load_stationary_field_output_csv(arguments.input)
-            stationary.write_json_atomic(arguments.output, dict(schema_version=1, role='multipole_stationary_field_sample_validation', status='PASS', field_cases=list(stationary.sampling.FIELD_CASES), point_count=len({row.sample_id for row in records}), row_count=len(records)))
-        return 0
-    if arguments.stationary_command == 'authorize':
-        with arguments.points.open(encoding='utf-8', newline='') as stream:
+def _run_rf_stationary(args):
+    from msplatform.applications import rf_stationary, rf_stationary_samples
+    from msplatform.components.rf_multipole import stationary_field_sampling as science
+    from msplatform.contracts.rf_stationary_samples import SAMPLE_COLUMNS, StationaryFieldContractError
+    from msplatform.execution.recorded_file_removal import write_json_atomic
+    from msplatform.io.strict_json import load_json_object
+
+    action = args.stationary_command
+    if hasattr(args, "output") and (args.output.is_symlink() or args.output.exists()):
+        raise FileExistsError(f"RF stationary output refuses to overwrite: {args.output}")
+    if action == "generate":
+        rows = science.generate_stationary_field_sample_rows(load_json_object(args.resolved_design),
+                                                             load_json_object(args.sampling_plan))
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        science.write_stationary_field_sample_csv(rows, args.output)
+    elif action == "validate":
+        write_json_atomic(args.output, rf_stationary_samples.validate_samples(args.input, authority_path=args.authority), replace=False)
+    elif action == "authorize":
+        with args.points.open(encoding="utf-8", newline="") as stream:
             reader = csv.DictReader(stream)
-            if tuple(reader.fieldnames or ()) != stationary.sampling.SAMPLE_COLUMNS:
-                raise stationary.sampling.StationaryFieldContractError('stationary point columns differ')
+            if tuple(reader.fieldnames or ()) != SAMPLE_COLUMNS:
+                raise StationaryFieldContractError("stationary point columns differ")
             points = list(reader)
-        authority = stationary.sampling.build_stationary_sampling_authority(stationary._json(arguments.resolved_design), stationary._json(arguments.sampling_plan), points, points_path=arguments.points, source_id=arguments.source_id)
-        stationary.write_json_atomic(arguments.output, authority)
-        return 0
-    if arguments.stationary_command == 'comparison-authority':
-        authority = stationary.sampling.build_multipole_comparison_authority(stationary._json(arguments.reference_authority), stationary._json(arguments.candidate_authority), coordinate_tolerance_mm=arguments.coordinate_tolerance_mm)
-        stationary.write_json_atomic(arguments.output, authority)
-        return 0
-    if arguments.stationary_command == 'compare':
-        if arguments.comparison_authority is not None:
-            stationary._compare_generic(arguments)
+        authority = science.build_stationary_sampling_authority(load_json_object(args.resolved_design),
+            load_json_object(args.sampling_plan), points, points_path=args.points, source_id=args.source_id)
+        write_json_atomic(args.output, authority, replace=False)
+    elif action == "comparison-authority":
+        authority = science.build_multipole_comparison_authority(load_json_object(args.reference_authority),
+            load_json_object(args.candidate_authority), coordinate_tolerance_mm=args.coordinate_tolerance_mm)
+        write_json_atomic(args.output, authority, replace=False)
+    elif action == "compare":
+        comparison = rf_stationary_samples.compare_samples(args.reference, args.candidate,
+                                                          comparison_authority=args.comparison_authority)
+        write_json_atomic(args.output, comparison, replace=False)
+    else:
+        from msplatform.execution.context import ExecutionContext
+        from msplatform.storage import ArtifactStore
+
+        tools = ({"simion": args.simion.absolute()} if action == "simion-sample" else
+                 {"comsol_launcher": args.comsol_launcher.absolute(), "matlab_root": args.matlab_root.absolute()})
+        context = ExecutionContext(workspace=args.workspace.absolute(), python_executable=args.python.absolute(),
+            powershell_executable=args.powershell.absolute(), tools=tools, host_state_path=args.host_state.absolute(),
+            policy_path=args.policy.absolute())
+        common = dict(budget=args.budget, run_id=args.run_id, source_id=args.source_id,
+                      context=context, artifact_store=ArtifactStore(args.artifact_root))
+        if action == "simion-sample":
+            result = rf_stationary.simion_samples(request_path=args.request, **common)
+        elif action == "solve-comsol":
+            result = rf_stationary.solve_comsol(resolved_runtime=args.resolved_runtime, preregistration=args.preregistration,
+                science_task=args.science_task, sampling_plan=args.sampling_plan, **common)
         else:
-            comparison = stationary.sampling.compare_stationary_field_outputs(stationary.sampling.load_stationary_field_output_csv(arguments.reference), stationary.sampling.load_stationary_field_output_csv(arguments.candidate))
-            stationary.write_json_atomic(arguments.output, comparison)
-        return 0
-    if arguments.stationary_command == 'solve-comsol':
-        from msplatform.storage.store import ArtifactStore
-        context = stationary._context(arguments, tools=dict(comsol_launcher=arguments.comsol_launcher.absolute(), matlab_root=arguments.matlab_root.absolute()))
-        return _report_native_stage_result(stationary.solve_comsol(resolved_runtime=arguments.resolved_runtime, preregistration=arguments.preregistration, science_task=arguments.science_task, sampling_plan=arguments.sampling_plan, budget=arguments.budget, run_id=arguments.run_id, source_id=arguments.source_id, context=context, artifact_store=ArtifactStore(arguments.artifact_root)))
-    if arguments.stationary_command == 'saved-comsol':
-        from msplatform.storage.store import ArtifactStore
-        context = stationary._context(arguments, tools=dict(comsol_launcher=arguments.comsol_launcher.absolute(), matlab_root=arguments.matlab_root.absolute()))
-        return _report_native_stage_result(stationary.saved_comsol(parent_manifest=arguments.parent_manifest, sampling_plan=arguments.sampling_plan, budget=arguments.budget, run_id=arguments.run_id, source_id=arguments.source_id, context=context, artifact_store=ArtifactStore(arguments.artifact_root)))
-    if arguments.stationary_command == 'simion-sample':
-        from msplatform.storage.store import ArtifactStore
-        context = stationary._context(arguments, tools=dict(simion=arguments.simion.absolute()))
-        return _report_native_stage_result(stationary.simion_samples(request_path=arguments.request, budget=arguments.budget, run_id=arguments.run_id, source_id=arguments.source_id, context=context, artifact_store=ArtifactStore(arguments.artifact_root)))
-    raise AssertionError(arguments.stationary_command)
+            result = rf_stationary.saved_comsol(parent_manifest=args.parent_manifest, sampling_plan=args.sampling_plan,
+                                                **common)
+        return _report_native_stage_result(result)
+    return 0
 
 
 def _run_wehnelt_build_only(args) -> int:

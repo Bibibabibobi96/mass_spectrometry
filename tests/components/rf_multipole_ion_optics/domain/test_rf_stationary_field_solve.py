@@ -14,7 +14,7 @@ from unittest.mock import patch
 from msplatform.adapters.comsol.resources import native_resource_path
 from msplatform.adapters.comsol.rf_stationary_field import run_field_operations
 from msplatform.execution.completion import no_particle_batch_completion_api
-from msplatform.workflows.rf_stationary import _field_runtime, solve_comsol
+from msplatform.applications.rf_stationary import _field_runtime, solve_comsol
 from msplatform.cli import _build_parser
 
 
@@ -188,14 +188,14 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             calls = []
             store = object()
             with (
-                patch("msplatform.workflows.rf_stationary._budget",
+                patch("msplatform.applications.rf_stationary._budget",
                       return_value=({"limits": {"transient_run_directory_bytes": 1}}, object())),
-                patch("msplatform.workflows.rf_stationary._field_runtime", return_value=runtime),
-                patch("msplatform.workflows.rf_stationary.sampling.generate_stationary_field_sample_rows",
+                patch("msplatform.applications.rf_stationary._field_runtime", return_value=runtime),
+                patch("msplatform.components.rf_multipole.stationary_field_sampling.generate_stationary_field_sample_rows",
                       return_value=[]),
-                patch("msplatform.workflows.rf_stationary.validate_preregistration",
+                patch("msplatform.applications.rf_stationary.validate_preregistration",
                       return_value={"field_sampling": {"expected_point_count": 0}}),
-                patch("msplatform.workflows.rf_stationary.run_managed_stage",
+                patch("msplatform.applications.rf_stationary.run_managed_stage",
                       side_effect=lambda *args, **kwargs: calls.append(kwargs) or {"status": "success"}),
             ):
                 result = solve_comsol(resolved_runtime=root / "resolved.json",
@@ -237,12 +237,15 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
                 return {'verification':verification,'solution_tags':['inert']}
             def validate(_authority, _samples, output):
                 output.write_text('{}',encoding='utf-8')
-            with (patch('msplatform.workflows.rf_stationary._budget',return_value=({'limits':{'transient_run_directory_bytes':1048576}},file_record(root/'budget.json','required_evidence'))),
-                  patch('msplatform.workflows.rf_stationary._field_runtime',return_value=runtime),
-                  patch('msplatform.workflows.rf_stationary.sampling.generate_stationary_field_sample_rows',return_value=[]),
-                  patch('msplatform.workflows.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':0}}),
-                  patch('msplatform.workflows.rf_stationary._points',return_value=(root/'plan.json',root/'plan.json')),
-                  patch('msplatform.workflows.rf_stationary._validation_document',side_effect=validate),
+                table=output.parent/'stationary_field_samples.parquet'
+                table.write_bytes(b'inert publication fixture')
+                return table
+            with (patch('msplatform.applications.rf_stationary._budget',return_value=({'limits':{'transient_run_directory_bytes':1048576}},file_record(root/'budget.json','required_evidence'))),
+                  patch('msplatform.applications.rf_stationary._field_runtime',return_value=runtime),
+                  patch('msplatform.components.rf_multipole.stationary_field_sampling.generate_stationary_field_sample_rows',return_value=[]),
+                  patch('msplatform.applications.rf_stationary.validate_preregistration',return_value={'field_sampling':{'expected_point_count':0}}),
+                  patch('msplatform.applications.rf_stationary._points',return_value=(root/'plan.json',root/'plan.json')),
+                  patch('msplatform.applications.rf_stationary_samples.write_validation',side_effect=validate),
                   patch('msplatform.adapters.comsol.rf_stationary_field.run_field_operations',side_effect=inert)):
                 result=solve_comsol(resolved_runtime=root/'resolved.json',preregistration=root/'prereg.json',
                     science_task=root/'science.m',sampling_plan=root/'plan.json',budget=root/'budget.json',
@@ -251,8 +254,9 @@ class RfStationaryFieldSolveTests(unittest.TestCase):
             self.assertTrue(manifest.is_relative_to(store.root))
             document=json.loads(manifest.read_text(encoding='utf-8'))
             self.assertEqual(document['status'],'success')
-            sample=next(record for record in document['outputs'] if Path(record['path']).name=='stationary_field_samples.csv')
-            self.assertEqual(Path(sample['path']).read_text(encoding='utf-8'),'source identity preserved\n')
+            sample=next(record for record in document['outputs'] if Path(record['path']).name=='stationary_field_samples.parquet')
+            self.assertEqual(Path(sample['path']).read_bytes(),b'inert publication fixture')
+            self.assertFalse((Path(sample['path']).parent/'stationary_field_samples.csv').exists())
 
     def test_installed_science_saves_only_its_field_only_branch(self):
         science = native_resource_path("solve_finite_3d_transport.m")

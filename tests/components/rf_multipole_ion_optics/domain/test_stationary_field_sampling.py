@@ -12,15 +12,12 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from msplatform.contracts.rf_stationary_samples import FIELD_OUTPUT_COLUMNS, StationaryFieldContractError
+from msplatform.results.rf_stationary_samples import load_stationary_field_output_csv, validate_stationary_output_authority
 from msplatform.components.rf_multipole.stationary_field_sampling import (
-    FIELD_OUTPUT_COLUMNS,
-    StationaryFieldContractError,
-    compare_stationary_field_outputs,
-    generate_stationary_field_sample_rows,
-    load_stationary_field_output_csv,
-    validate_stationary_bvp,
-    validate_stationary_output_authority,
+    compare_stationary_field_outputs, generate_stationary_field_sample_rows, validate_stationary_bvp,
 )
+
 from msplatform.cli import main as _public_main
 
 
@@ -236,22 +233,22 @@ class StationaryFieldSamplingTest(unittest.TestCase):
             "--comparison-authority",str(comparison_authority),"--output",str(compared)]),0)
         result=json.loads(compared.read_text(encoding="utf-8"))
         self.assertEqual(result["field_cases"]["differential"]["paired_valid_count"],len(points))
-        from msplatform.components.rf_multipole.stationary_field_sampling import build_stationary_field_sample_index
+        from msplatform.results.rf_stationary_samples import write_stationary_field_product
         import subprocess
         import sys
         members={case:self._write_rows(f"stationary_field_samples__{case}.csv",
             [row for row in rows if row["field_case"]==case]) for case in ("differential","static")}
         index=self.root/"stationary_field_sample_validation.json"
-        index.write_text(json.dumps(build_stationary_field_sample_index(members,authority)),encoding="utf-8")
+        index.write_text(json.dumps(write_stationary_field_product(members,authority,self.root/"stationary_field_samples.parquet")),encoding="utf-8")
         # A fresh public CLI process accepts the current index against historical CSV.
         for extra in ([],["--comparison-authority",str(comparison_authority)]):
             child=subprocess.run([sys.executable,"-I","-B","-m","msplatform.cli","rf-stationary","compare",
-                "--reference",str(index),"--candidate",str(output),"--output",str(compared),*extra],
+                "--reference",str(index),"--candidate",str(output),"--output",str(self.root/f"compared-index-{len(extra)}.json"),*extra],
                 cwd=self.root,capture_output=True,text=True,timeout=60,check=False)
             self.assertEqual(child.returncode,0,child.stdout+child.stderr)
         for extra in ([],["--authority",str(authority_path)]):
             child=subprocess.run([sys.executable,"-I","-B","-m","msplatform.cli","rf-stationary","validate",
-                "--input",str(index),"--output",str(validation),*extra],
+                "--input",str(index),"--output",str(self.root/f"validated-index-{len(extra)}.json"),*extra],
                 cwd=self.root,capture_output=True,text=True,timeout=60,check=False)
             self.assertEqual(child.returncode,0,child.stdout+child.stderr)
         candidate["bvp_by_case"]["static"]["exterior"]="ground"
@@ -259,7 +256,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         errors = io.StringIO()
         with redirect_stderr(errors), self.assertRaises(SystemExit) as rejected:
             main(["comparison-authority","--reference-authority",str(authority_path),
-                "--candidate-authority",str(candidate_path),"--coordinate-tolerance-mm","0","--output",str(comparison_authority)])
+                "--candidate-authority",str(candidate_path),"--coordinate-tolerance-mm","0","--output",str(self.root/"rejected-authority.json")])
         self.assertEqual(rejected.exception.code, 2)
         self.assertIn("bvp_by_case", errors.getvalue())
         rows[0]["x_mm"]="12345"
@@ -269,7 +266,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
 
     def test_installed_backend_resources_replace_project_stationary_duplicates(self):
         import msplatform.components.rf_multipole.stationary_field_sampling as component
-        import msplatform.workflows.rf_stationary as workflow
+        import msplatform.applications.rf_stationary as workflow
         from msplatform.adapters.simion.resources import native_resource_path
         root=Path(__file__).resolve().parents[4] / "src" / "msplatform" / "components" / "rf_multipole"
         repo=root.parents[3]
@@ -284,13 +281,13 @@ class StationaryFieldSamplingTest(unittest.TestCase):
 
     def test_installed_preregistration_binds_authorities_and_implementation(self):
         import hashlib
-        from msplatform.workflows.rf_stationary import validate_preregistration
+        from msplatform.applications.rf_stationary import validate_preregistration
         repo=Path(__file__).resolve().parents[4]
         project=repo/"src/msplatform/components/rf_multipole"
         budget=self.root/"budget.json";budget.write_text("{}",encoding="utf-8")
         plan=project/"config/contracts/stationary_field_sampling_plan.json"
         digest=lambda path:hashlib.sha256(path.read_bytes()).hexdigest().upper()
-        implementation=[repo/"src/msplatform/workflows/rf_stationary.py",
+        implementation=[repo/"src/msplatform/applications/rf_stationary.py",
             repo/"src/msplatform/components/rf_multipole/stationary_field_sampling.py",
             repo/"src/msplatform/adapters/comsol/matlab/export_comsol_stationary_field_samples.m",
             repo/"src/msplatform/adapters/simion/resources/export_stationary_field_samples.lua"]
@@ -328,7 +325,7 @@ class StationaryFieldSamplingTest(unittest.TestCase):
     def test_installed_saved_comsol_action_reaches_frozen_export_invocation(self):
         import sys
         from msplatform.io.manifest_records import file_record
-        from msplatform.workflows.rf_stationary import execute_saved_comsol
+        from msplatform.applications.rf_stationary import execute_saved_comsol
         resolved_path=self.root/"saved-resolved.json";plan_path=self.root/"saved-plan.json"
         resolved_path.write_text(json.dumps(_resolved_design()),encoding="utf-8")
         plan_path.write_text(json.dumps(_sampling_plan()),encoding="utf-8")
@@ -377,10 +374,14 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         self.assertEqual(result["summary"]["native_solves"],0)
         self.assertFalse(result["summary"]["parent_model_saved"])
         self.assertEqual(len(session.invocations),1)
+        self.assertFalse((session.result_dir/'stationary_field_samples.csv').exists())
+        product=session.result_dir/'stationary_field_sample_validation.json'
+        self.assertEqual(json.loads(product.read_text(encoding='utf-8'))['schema_version'],3)
+        self.assertTrue(load_stationary_field_output_csv(product))
         self.assertEqual(json.loads((session.result_dir/"stationary_field_sample_validation.json").read_text(encoding="utf-8-sig"))["status"],"PASS")
 
     def test_installed_simion_action_samples_and_validates_without_iob_or_fly(self):
-        from msplatform.workflows.rf_stationary import execute_simion_samples
+        from msplatform.applications.rf_stationary import execute_simion_samples
         resolved_path=self.root/"resolved.json";plan_path=self.root/"plan.json"
         resolved_path.write_text(json.dumps(_resolved_design()),encoding="utf-8")
         plan_path.write_text(json.dumps(_sampling_plan()),encoding="utf-8")
@@ -420,47 +421,63 @@ class StationaryFieldSamplingTest(unittest.TestCase):
         self.assertFalse(samples.exists())
         index=self.root/"results/stationary_field_sample_validation.json"
         document=json.loads(index.read_text(encoding="utf-8-sig"))
-        self.assertEqual(document["schema_version"],2)
+        self.assertEqual(document["schema_version"],3)
         self.assertEqual(document["status"],"PASS")
-        self.assertEqual(set(document["members"]),{"differential","static"})
-        for case, payload in session.case_bytes.items():
-            self.assertEqual((index.parent/document["members"][case]["path"]).read_bytes(),payload)
-        self.assertEqual(len(load_stationary_field_output_csv(index)),document["row_count"])
-        authority=session.input_dir/"stationary_field_sampling_authority.json"
-        # Public readers cold-open only the index and its exact two native members.
-        for args in (["validate","--input",str(index)],
-                     ["validate","--input",str(index),"--authority",str(authority)],
-                     ["compare","--reference",str(index),"--candidate",str(index)]):
-            self.assertEqual(main([*args,"--output",str(self.root/"reader.json")]),0)
-        original=index.read_bytes()
-        member=index.parent/document["members"]["static"]["path"]
-        payload=member.read_bytes()
-        member.unlink()
-        with self.assertRaises(FileNotFoundError):load_stationary_field_output_csv(index)
-        member.write_bytes(payload+b"\n")
-        with self.assertRaisesRegex(ValueError, "byte count does not match"):
-            load_stationary_field_output_csv(index)
-        member.write_bytes(payload[:-1]+b"X")
-        with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
-            load_stationary_field_output_csv(index)
+        self.assertNotIn('members',document)
+        for case in session.case_bytes:
+            self.assertFalse((index.parent/f'stationary_field_samples__{case}.csv').exists())
+        from msplatform.results.rf_stationary_samples import open_stationary_batches
+        from msplatform.io.manifest_records import file_record
+        import pyarrow.parquet as pq
+        records=load_stationary_field_output_csv(index)
+        self.assertEqual(len(records),document['row_count'])
+        expected=[]
+        for payload in session.case_bytes.values():
+            import io
+            expected.extend(csv.DictReader(io.StringIO(payload.decode('utf-8'))))
+        for record,row in zip(records,expected,strict=True):
+            for name in FIELD_OUTPUT_COLUMNS:
+                self.assertEqual(getattr(record,name),row[name] if name in FIELD_OUTPUT_COLUMNS[:3] else float(row[name]))
+        with open_stationary_batches(file_record(index),batch_size=1) as (schema, batches):
+            self.assertEqual([batch.num_rows for batch in batches],[1]*document['row_count'])
+        # Exact historical v2 member records remain read-only, with their original bytes.
+        historical=self.root/'historical-v2';historical.mkdir();members={}
+        for case,payload in session.case_bytes.items():
+            target=historical/f'stationary_field_samples__{case}.csv';target.write_bytes(payload)
+            record=file_record(target);members[case]=dict(path=target.name,bytes=record['bytes'],sha256=record['sha256'])
+        old_index=historical/'stationary_field_sample_validation.json'
+        old_document={key:value for key,value in document.items() if key != 'table'}
+        old_document.update(schema_version=2,members=members)
+        old_index.write_text(json.dumps(old_document),encoding='utf-8');old_bytes=old_index.read_bytes()
+        self.assertEqual(load_stationary_field_output_csv(old_index),records)
+        self.assertEqual(old_index.read_bytes(),old_bytes)
+        with self.assertRaises(ValueError):
+            with open_stationary_batches(file_record(old_index)):
+                self.fail('historical index cannot become a new export product')
+
+        authority=session.input_dir/'stationary_field_sampling_authority.json'
+        for args in (['validate','--input',str(index),'--authority',str(authority)],
+                     ['compare','--reference',str(index),'--candidate',str(index)]):
+            self.assertEqual(main([*args,'--output',str(self.root/(args[0]+'-reader.json'))]),0)
+        original=index.read_bytes();member=index.parent/document['table']['path'];payload=member.read_bytes()
+        member.write_bytes(payload+b'X')
+        with self.assertRaises(ValueError):load_stationary_field_output_csv(index)
         member.write_bytes(payload)
-        for mutation in ("path","bytes","case","schema"):
+        for mutation in ('path','bytes','schema'):
             bad=json.loads(original)
-            if mutation=="path":bad["members"]["static"]["path"]="../stationary_field_samples__static.csv"
-            elif mutation=="bytes":bad["members"]["static"]["bytes"]=True
-            elif mutation=="case":del bad["members"]["static"]
-            else:bad["schema_version"]=1
-            index.write_text(json.dumps(bad),encoding="utf-8")
+            if mutation=='path':bad['table']['path']='../stationary_field_samples.parquet'
+            elif mutation=='bytes':bad['table']['bytes']=True
+            else:bad['schema_version']=1
+            index.write_text(json.dumps(bad),encoding='utf-8')
             with self.assertRaises(ValueError):load_stationary_field_output_csv(index)
         index.write_bytes(original)
-        # Even a rehashed member cannot claim the wrong case identity.
-        from msplatform.io.manifest_records import file_record
-        member.write_bytes(payload.replace(b",static,",b",differential,"))
-        bad=json.loads(original);record=file_record(member,"required_evidence")
-        bad["members"]["static"].update(bytes=record["bytes"],sha256=record["sha256"])
-        index.write_text(json.dumps(bad),encoding="utf-8")
-        with self.assertRaisesRegex(StationaryFieldContractError,"field_case differs"):
-            load_stationary_field_output_csv(index)
+        # Rehashed scientific tamper still fails the original paired-case contract.
+        table=pq.read_table(member);rows=table.to_pylist();rows[-1]['field_case']='differential'
+        import pyarrow as pa
+        pq.write_table(pa.Table.from_pylist(rows,schema=table.schema),member)
+        bad=json.loads(original);record=file_record(member);bad['table'].update(bytes=record['bytes'],sha256=record['sha256'])
+        index.write_text(json.dumps(bad),encoding='utf-8')
+        with self.assertRaises(StationaryFieldContractError):load_stationary_field_output_csv(index)
         member.write_bytes(payload);index.write_bytes(original)
         self.assertFalse((self.root/"simion/quad_monolithic.iob").exists())
 

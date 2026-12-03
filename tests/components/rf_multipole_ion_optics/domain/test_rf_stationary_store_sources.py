@@ -10,7 +10,7 @@ from msplatform.execution.manifest_publication import build_run_manifest
 from msplatform.execution.native_artifact_controls import current_native_artifact_scope
 from msplatform.io.manifest_records import file_record
 from msplatform.storage.store import ArtifactStore
-from msplatform.workflows.rf_stationary import saved_comsol, simion_samples
+from msplatform.applications.rf_stationary import saved_comsol, simion_samples
 
 
 class SavedStoreSourceTests(unittest.TestCase):
@@ -40,9 +40,9 @@ class SavedStoreSourceTests(unittest.TestCase):
                 work=current_native_artifact_scope()['work_directory']
                 (work/'samples.csv').write_text('inert',encoding='utf-8')
                 return {'status':'success'}
-            with patch('msplatform.workflows.rf_stationary._budget',return_value=(
+            with patch('msplatform.applications.rf_stationary._budget',return_value=(
                     {'limits':{'transient_run_directory_bytes':10000}},file_record(budget))), \
-                 patch('msplatform.workflows.rf_stationary._simion_samples_guarded',side_effect=produce):
+                 patch('msplatform.applications.rf_stationary._simion_samples_guarded',side_effect=produce):
                 self.assertEqual(simion_samples(request_path=request,budget=budget,run_id='fixture',
                     source_id='fixture',context=SimpleNamespace(),artifact_store=store)['status'],'success')
                 store.collect(10**6)
@@ -79,9 +79,9 @@ class SavedStoreSourceTests(unittest.TestCase):
                 work=current_native_artifact_scope()['work_directory']
                 (work/'samples.csv').write_text('inert result',encoding='utf-8')
                 return {'status':'success'}
-            with patch('msplatform.workflows.rf_stationary._budget',return_value=(
+            with patch('msplatform.applications.rf_stationary._budget',return_value=(
                     {'limits':{'transient_run_directory_bytes':10000}},file_record(budget))), \
-                 patch('msplatform.workflows.rf_stationary._saved_comsol_guarded',side_effect=produce):
+                 patch('msplatform.applications.rf_stationary._saved_comsol_guarded',side_effect=produce):
                 self.assertEqual(saved_comsol(parent_manifest=manifest,sampling_plan=plan,budget=budget,
                     run_id='saved-fixture',source_id='fixture',context=SimpleNamespace(),artifact_store=store)['status'],'success')
             store.collect(10**6)

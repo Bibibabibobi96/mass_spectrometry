@@ -12,42 +12,16 @@ import csv
 import hashlib
 import json
 import math
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from msplatform.components.rf_multipole.interface_geometry import transport_observations
+from msplatform.contracts import rf_stationary_samples as _contract
 
-
-FIELD_CASES = ("differential", "static")
-SAMPLE_COLUMNS = (
-    "sample_id",
-    "region",
-    "x_mm",
-    "y_mm",
-    "z_mm",
-)
-FIELD_OUTPUT_COLUMNS = (
-    "sample_id",
-    "region",
-    "field_case",
-    "x_mm",
-    "y_mm",
-    "z_mm",
-    "potential_V",
-    "Ex_V_per_m",
-    "Ey_V_per_m",
-    "Ez_V_per_m",
-)
 
 _PLAN_KEYS = {
     "schema_version", "role", "coordinate_id", "units",
     "axial_sampling", "cross_section_sampling", "bvp", "potential_reference",
-}
-_PLAN_UNITS = {
-    "length": "mm",
-    "potential": "V",
-    "electric_field": "V/m",
 }
 _AXIAL_KEYS = {"uniform_range", "uniform_sample_count", "named_plane_ids"}
 _CROSS_SECTION_KEYS = {
@@ -80,61 +54,9 @@ _NAMED_PLANE_PATHS = {
 }
 
 
-class StationaryFieldContractError(ValueError):
-    """Raised when a sampling plan or field CSV violates the public contract."""
-
-
-@dataclass(frozen=True)
-class StationaryFieldRecord:
-    """One finite stationary-field observation in canonical multipole units."""
-
-    sample_id: str
-    region: str
-    field_case: str
-    x_mm: float
-    y_mm: float
-    z_mm: float
-    potential_V: float
-    Ex_V_per_m: float
-    Ey_V_per_m: float
-    Ez_V_per_m: float
-
-
-def _require_mapping(value: Any, label: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise StationaryFieldContractError(f"{label} must be an object")
-    return value
-
-
-def _require_exact_keys(
-    value: Mapping[str, Any], expected: set[str], label: str
-) -> None:
-    actual = set(value)
-    if actual != expected:
-        missing = sorted(expected - actual)
-        unknown = sorted(actual - expected)
-        raise StationaryFieldContractError(
-            f"{label} fields differ; missing={missing}, unknown={unknown}"
-        )
-
-
-def _finite_number(value: Any, label: str) -> float:
-    if isinstance(value, bool):
-        raise StationaryFieldContractError(f"{label} must be a finite number")
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as error:
-        raise StationaryFieldContractError(
-            f"{label} must be a finite number"
-        ) from error
-    if not math.isfinite(number):
-        raise StationaryFieldContractError(f"{label} must be finite")
-    return number
-
-
 def _positive_integer(value: Any, label: str, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             f"{label} must be an integer greater than or equal to {minimum}"
         )
     return value
@@ -145,27 +67,27 @@ def _nested_number(
 ) -> float:
     value: Any = document
     for component in path.split("."):
-        value = _require_mapping(value, label).get(component)
-    return _finite_number(value, label)
+        value = _contract._require_mapping(value, label).get(component)
+    return _contract._finite_number(value, label)
 
 
 def _validate_resolved_design(
     resolved_design: Mapping[str, Any],
 ) -> tuple[Mapping[str, Any], float]:
     if resolved_design.get("schema_version") != 3:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "resolved design schema_version must be 3"
         )
     if resolved_design.get("role") != "multipole_resolved_design_do_not_edit":
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "resolved design role is not canonical multipole resolved design"
         )
-    units = _require_mapping(resolved_design.get("units"), "resolved units")
+    units = _contract._require_mapping(resolved_design.get("units"), "resolved units")
     if units.get("length") != "mm":
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "resolved design length unit must be mm"
         )
-    coordinate = _require_mapping(
+    coordinate = _contract._require_mapping(
         resolved_design.get("coordinate"), "resolved coordinate"
     )
     if (
@@ -173,39 +95,39 @@ def _validate_resolved_design(
         or not coordinate["coordinate_id"]
         or coordinate.get("axial_axis") != "+z"
     ):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "resolved coordinate must provide coordinate_id and +z axial_axis"
         )
-    geometry = _require_mapping(
+    geometry = _contract._require_mapping(
         resolved_design.get("geometry_mm"), "resolved geometry_mm"
     )
-    rod_array = _require_mapping(
+    rod_array = _contract._require_mapping(
         geometry.get("rod_array"), "resolved geometry_mm.rod_array"
     )
     rods = rod_array.get("rods")
     if not isinstance(rods, list) or not rods:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "resolved geometry must contain a nonempty round-rod array"
         )
     inward_radii: list[float] = []
     for index, rod_value in enumerate(rods):
-        rod = _require_mapping(rod_value, f"rod {index}")
-        center_x = _finite_number(rod.get("center_x_mm"), "rod center_x_mm")
-        center_y = _finite_number(rod.get("center_y_mm"), "rod center_y_mm")
-        radius = _finite_number(rod.get("radius_mm"), "rod radius_mm")
+        rod = _contract._require_mapping(rod_value, f"rod {index}")
+        center_x = _contract._finite_number(rod.get("center_x_mm"), "rod center_x_mm")
+        center_y = _contract._finite_number(rod.get("center_y_mm"), "rod center_y_mm")
+        radius = _contract._finite_number(rod.get("radius_mm"), "rod radius_mm")
         inward_radius = math.hypot(center_x, center_y) - radius
         if radius <= 0 or inward_radius <= 0:
-            raise StationaryFieldContractError(
+            raise _contract.StationaryFieldContractError(
                 "each rod must have positive radius and inward clear radius"
             )
         inward_radii.append(inward_radius)
     clear_radius = min(inward_radii)
-    r0 = _finite_number(
+    r0 = _contract._finite_number(
         geometry.get("inscribed_radius_r0"),
         "geometry_mm.inscribed_radius_r0",
     )
     if not math.isclose(clear_radius, r0, rel_tol=1e-12, abs_tol=1e-12):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "rod inward clear radius differs from inscribed_radius_r0"
         )
     return coordinate, clear_radius
@@ -215,45 +137,45 @@ def validate_stationary_bvp(
     resolved_design: Mapping[str, Any], sampling_plan: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
     """Bind the supported bare-multipole stationary BVP to frozen science."""
-    geometry = _require_mapping(resolved_design.get("geometry_mm"), "resolved geometry_mm")
-    enclosure = _require_mapping(geometry.get("enclosure"), "resolved enclosure")
+    geometry = _contract._require_mapping(resolved_design.get("geometry_mm"), "resolved geometry_mm")
+    enclosure = _contract._require_mapping(geometry.get("enclosure"), "resolved enclosure")
     axial = resolved_design.get("axial_drive", {})
     if enclosure.get("model") != "bare" or axial.get("topology", "none") != "none":
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "stationary comparison currently requires a bare unsegmented multipole"
         )
-    domain = _require_mapping(geometry.get("numerical_domain"), "resolved numerical domain")
+    domain = _contract._require_mapping(geometry.get("numerical_domain"), "resolved numerical domain")
     for key in ("radius_mm", "z_min_mm", "z_max_mm"):
-        _finite_number(domain.get(key), "numerical_domain." + key)
-    bvp = _require_mapping(sampling_plan.get("bvp"), "sampling plan BVP")
-    _require_exact_keys(bvp, {"domain", "exterior", "electrode_voltages_v_by_group"}, "sampling plan BVP")
+        _contract._finite_number(domain.get(key), "numerical_domain." + key)
+    bvp = _contract._require_mapping(sampling_plan.get("bvp"), "sampling plan BVP")
+    _contract._require_exact_keys(bvp, {"domain", "exterior", "electrode_voltages_v_by_group"}, "sampling plan BVP")
     if (bvp.get("domain") != "resolved_design.geometry_mm.numerical_domain"
             or bvp.get("exterior") != "zero_normal_electric_field"
             or sampling_plan.get("potential_reference") != "zero_mean_conductor_voltage"):
-        raise StationaryFieldContractError("stationary BVP domain, exterior, or potential reference differs")
-    rods = _require_mapping(geometry.get("rod_array"), "resolved rod array").get("rods")
+        raise _contract.StationaryFieldContractError("stationary BVP domain, exterior, or potential reference differs")
+    rods = _contract._require_mapping(geometry.get("rod_array"), "resolved rod array").get("rods")
     if not isinstance(rods, list) or not rods:
-        raise StationaryFieldContractError("stationary BVP requires the resolved rods")
+        raise _contract.StationaryFieldContractError("stationary BVP requires the resolved rods")
     groups = {str(row.get("electrode_group")) for row in rods}
     if groups != {"1", "2"}:
-        raise StationaryFieldContractError("stationary BVP requires exactly two conductor groups")
-    cases = _require_mapping(bvp.get("electrode_voltages_v_by_group"), "BVP electrode cases")
-    _require_exact_keys(cases, set(FIELD_CASES), "BVP electrode cases")
+        raise _contract.StationaryFieldContractError("stationary BVP requires exactly two conductor groups")
+    cases = _contract._require_mapping(bvp.get("electrode_voltages_v_by_group"), "BVP electrode cases")
+    _contract._require_exact_keys(cases, set(_contract.FIELD_CASES), "BVP electrode cases")
     result = {}
-    for field_case in FIELD_CASES:
-        values = _require_mapping(cases.get(field_case), "BVP " + field_case)
+    for field_case in _contract.FIELD_CASES:
+        values = _contract._require_mapping(cases.get(field_case), "BVP " + field_case)
         if set(values) != groups:
-            raise StationaryFieldContractError("BVP conductor groups differ from resolved rods")
-        actual = {key: _finite_number(value, "BVP conductor voltage") for key, value in values.items()}
+            raise _contract.StationaryFieldContractError("BVP conductor groups differ from resolved rods")
+        actual = {key: _contract._finite_number(value, "BVP conductor voltage") for key, value in values.items()}
         expected = ({key: 100.0 * (3 - 2 * int(key)) for key in groups} if field_case == "differential"
                     else {key: 0.0 for key in groups})
         if actual != expected:
-            raise StationaryFieldContractError("BVP electrode voltages differ from the finite3D stationary cases")
+            raise _contract.StationaryFieldContractError("BVP electrode voltages differ from the finite3D stationary cases")
         result[field_case] = {"domain": json.loads(json.dumps(domain)),
             "exterior": bvp["exterior"], "electrode_voltages_v_by_group": actual}
     drive = resolved_design.get("drive", {})
-    if _finite_number(drive.get("common_mode_offset_V", 0.0), "common mode offset") != 0.0:
-        raise StationaryFieldContractError("stationary comparison requires zero static common mode")
+    if _contract._finite_number(drive.get("common_mode_offset_V", 0.0), "common mode offset") != 0.0:
+        raise _contract.StationaryFieldContractError("stationary comparison requires zero static common mode")
     return result
 
 
@@ -261,31 +183,31 @@ def _validate_sampling_plan(
     sampling_plan: Mapping[str, Any],
     coordinate_id: str,
 ) -> tuple[int, tuple[str, ...], tuple[float, ...], int]:
-    _require_exact_keys(sampling_plan, _PLAN_KEYS, "sampling plan")
+    _contract._require_exact_keys(sampling_plan, _PLAN_KEYS, "sampling plan")
     if (
         sampling_plan.get("schema_version") != 1
         or sampling_plan.get("role")
         != "multipole_stationary_field_sampling_plan"
     ):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "sampling plan schema_version or role differs"
         )
     if sampling_plan.get("coordinate_id") != coordinate_id:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "sampling plan coordinate_id differs from resolved design"
         )
-    units = _require_mapping(sampling_plan.get("units"), "sampling plan units")
-    _require_exact_keys(units, set(_PLAN_UNITS), "sampling plan units")
-    if dict(units) != _PLAN_UNITS:
-        raise StationaryFieldContractError(
+    units = _contract._require_mapping(sampling_plan.get("units"), "sampling plan units")
+    _contract._require_exact_keys(units, set(_contract.SAMPLE_UNITS), "sampling plan units")
+    if dict(units) != _contract.SAMPLE_UNITS:
+        raise _contract.StationaryFieldContractError(
             "sampling plan units must be mm, V, and V/m"
         )
-    axial = _require_mapping(
+    axial = _contract._require_mapping(
         sampling_plan.get("axial_sampling"), "axial_sampling"
     )
-    _require_exact_keys(axial, _AXIAL_KEYS, "axial_sampling")
+    _contract._require_exact_keys(axial, _AXIAL_KEYS, "axial_sampling")
     if axial.get("uniform_range") != "rod_span":
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "axial_sampling.uniform_range must be rod_span"
         )
     uniform_count = _positive_integer(
@@ -295,49 +217,49 @@ def _validate_sampling_plan(
     )
     plane_values = axial.get("named_plane_ids")
     if not isinstance(plane_values, list) or not plane_values:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "axial_sampling.named_plane_ids must be a nonempty list"
         )
     if any(not isinstance(value, str) for value in plane_values):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "each named_plane_ids value must be a string"
         )
     plane_ids = tuple(plane_values)
     if len(set(plane_ids)) != len(plane_ids):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "axial_sampling.named_plane_ids contains duplicates"
         )
     unknown_planes = sorted(set(plane_ids) - set(_NAMED_PLANE_PATHS))
     if unknown_planes:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             f"unknown named_plane_ids values: {unknown_planes}"
         )
-    cross_section = _require_mapping(
+    cross_section = _contract._require_mapping(
         sampling_plan.get("cross_section_sampling"),
         "cross_section_sampling",
     )
-    _require_exact_keys(
+    _contract._require_exact_keys(
         cross_section, _CROSS_SECTION_KEYS, "cross_section_sampling"
     )
     fraction_values = cross_section.get(
         "rod_inward_clear_radius_fractions"
     )
     if not isinstance(fraction_values, list) or not fraction_values:
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "rod_inward_clear_radius_fractions must be a nonempty list"
         )
     fractions = tuple(
-        _finite_number(value, "rod inward clear radius fraction")
+        _contract._finite_number(value, "rod inward clear radius fraction")
         for value in fraction_values
     )
     if any(value < 0 or value >= 1 for value in fractions):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "rod inward clear radius fractions must be in [0, 1)"
         )
     if any(
         right <= left for left, right in zip(fractions, fractions[1:])
     ):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "rod inward clear radius fractions must be strictly increasing"
         )
     azimuth_count = _positive_integer(
@@ -358,13 +280,13 @@ def _axial_samples(
     uniform_count: int,
     plane_ids: Sequence[str],
 ) -> list[tuple[str, int, float]]:
-    geometry = _require_mapping(
+    geometry = _contract._require_mapping(
         resolved_design.get("geometry_mm"), "resolved geometry_mm"
     )
-    z_min = _finite_number(geometry.get("rod_z_min"), "rod_z_min")
-    z_max = _finite_number(geometry.get("rod_z_max"), "rod_z_max")
+    z_min = _contract._finite_number(geometry.get("rod_z_min"), "rod_z_min")
+    z_max = _contract._finite_number(geometry.get("rod_z_max"), "rod_z_max")
     if z_max <= z_min:
-        raise StationaryFieldContractError("rod_z_max must exceed rod_z_min")
+        raise _contract.StationaryFieldContractError("rod_z_max must exceed rod_z_min")
     values = [
         (
             "rod_span_uniform",
@@ -402,8 +324,8 @@ def generate_stationary_field_sample_rows(
     surface radius of the resolved round-rod array.
     """
 
-    resolved = _require_mapping(resolved_design, "resolved design")
-    plan = _require_mapping(sampling_plan, "sampling plan")
+    resolved = _contract._require_mapping(resolved_design, "resolved design")
+    plan = _contract._require_mapping(sampling_plan, "sampling plan")
     coordinate, clear_radius = _validate_resolved_design(resolved)
     (
         uniform_count,
@@ -423,7 +345,7 @@ def generate_stationary_field_sample_rows(
                 x_mm = radius * math.cos(angle)
                 y_mm = radius * math.sin(angle)
                 if not math.hypot(x_mm, y_mm) < clear_radius:
-                    raise StationaryFieldContractError(
+                    raise _contract.StationaryFieldContractError(
                         "generated point is not strictly inside the rod "
                         "inward clear radius"
                     )
@@ -449,11 +371,11 @@ def write_stationary_field_sample_csv(
     """Write generated sampling rows with the canonical column order."""
 
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=SAMPLE_COLUMNS)
+        writer = csv.DictWriter(handle, fieldnames=_contract.SAMPLE_COLUMNS)
         writer.writeheader()
         for row in rows:
-            if set(row) != set(SAMPLE_COLUMNS):
-                raise StationaryFieldContractError(
+            if set(row) != set(_contract.SAMPLE_COLUMNS):
+                raise _contract.StationaryFieldContractError(
                     "sample row fields differ from the canonical columns"
                 )
             writer.writerow(row)
@@ -466,72 +388,44 @@ def build_stationary_sampling_authority(
     """Publish one solver's explicit BVP, frame, reference and point statuses."""
     from msplatform.contracts.rigid_transform import RigidTransform
     if not isinstance(source_id, str) or not source_id.strip():
-        raise StationaryFieldContractError("stationary sampling source_id is required")
+        raise _contract.StationaryFieldContractError("stationary sampling source_id is required")
     rows = generate_stationary_field_sample_rows(resolved_design, sampling_plan)
-    actual = [{key: (float(row[key]) if key.endswith("_mm") else str(row[key])) for key in SAMPLE_COLUMNS}
+    actual = [{key: (float(row[key]) if key.endswith("_mm") else str(row[key])) for key in _contract.SAMPLE_COLUMNS}
               for row in points]
-    expected = [{key: (float(row[key]) if key.endswith("_mm") else str(row[key])) for key in SAMPLE_COLUMNS}
+    expected = [{key: (float(row[key]) if key.endswith("_mm") else str(row[key])) for key in _contract.SAMPLE_COLUMNS}
                 for row in rows]
     if actual != expected or not points_path.is_file():
-        raise StationaryFieldContractError("stationary points differ from the resolved common sample plan")
+        raise _contract.StationaryFieldContractError("stationary points differ from the resolved common sample plan")
     frame_id = str(sampling_plan["coordinate_id"])
-    statuses = {field_case: {str(row["sample_id"]): "valid" for row in rows} for field_case in FIELD_CASES}
+    statuses = {field_case: {str(row["sample_id"]): "valid" for row in rows} for field_case in _contract.FIELD_CASES}
     return {"schema_version": 1, "role": "multipole_stationary_field_sampling_authority",
         "source": {"source_id": source_id, "resolved_design_sha256": resolved_design.get("resolved_sha256")},
         "bvp_by_case": validate_stationary_bvp(resolved_design, sampling_plan),
         "potential_reference": sampling_plan["potential_reference"], "frame_id": frame_id,
-        "units": dict(_PLAN_UNITS), "transform": RigidTransform.identity(frame_id).to_contract(),
+        "units": dict(_contract.SAMPLE_UNITS), "transform": RigidTransform.identity(frame_id).to_contract(),
         "points_sha256": hashlib.sha256(points_path.read_bytes()).hexdigest().upper(),
         "point_count": len(rows), "points": expected, "status_by_field_case": statuses}
-
-
-def validate_stationary_output_authority(authority: Mapping[str, Any], input_path: Path) -> None:
-    """Require native output rows to match every authorized point and status."""
-    _validate_stationary_records_authority(authority, load_stationary_field_output_csv(input_path))
-
-
-def _validate_stationary_records_authority(
-    authority: Mapping[str, Any], records: tuple[StationaryFieldRecord, ...],
-) -> None:
-    expected = {"schema_version", "role", "source", "bvp_by_case", "potential_reference",
-                "frame_id", "units", "transform", "points_sha256", "point_count", "points",
-                "status_by_field_case"}
-    if (not isinstance(authority, Mapping) or set(authority) != expected
-            or authority.get("schema_version") != 1
-            or authority.get("role") != "multipole_stationary_field_sampling_authority"):
-        raise StationaryFieldContractError("stationary output authority fields differ")
-    points = {str(row["sample_id"]): row for row in authority["points"]}
-    if len(points) != authority["point_count"] or len(records) != 2 * len(points):
-        raise StationaryFieldContractError("stationary output point coverage differs")
-    for record in records:
-        point = points.get(record.sample_id)
-        if point is None or authority["status_by_field_case"][record.field_case].get(record.sample_id) != "valid":
-            raise StationaryFieldContractError("stationary output point status differs")
-        actual = (record.x_mm, record.y_mm, record.z_mm)
-        wanted = tuple(float(point[key]) for key in ("x_mm", "y_mm", "z_mm"))
-        if actual != wanted or record.region != point["region"]:
-            raise StationaryFieldContractError("stationary output common-point identity differs")
 
 
 def build_multipole_comparison_authority(
     reference: Mapping[str, Any], candidate: Mapping[str, Any], *, coordinate_tolerance_mm: float,
 ) -> dict[str, Any]:
     """Compile the existing generic comparison authority from managed exports."""
-    tolerance = _finite_number(coordinate_tolerance_mm, "comparison coordinate tolerance")
+    tolerance = _contract._finite_number(coordinate_tolerance_mm, "comparison coordinate tolerance")
     if tolerance < 0:
-        raise StationaryFieldContractError("comparison coordinate tolerance must be nonnegative")
+        raise _contract.StationaryFieldContractError("comparison coordinate tolerance must be nonnegative")
     for authority in (reference, candidate):
         if (not isinstance(authority, Mapping)
                 or authority.get("role") != "multipole_stationary_field_sampling_authority"
                 or authority.get("schema_version") != 1):
-            raise StationaryFieldContractError("managed sampling authority is required")
+            raise _contract.StationaryFieldContractError("managed sampling authority is required")
     if (reference["source"].get("source_id") == candidate["source"].get("source_id")
             or reference["source"].get("resolved_design_sha256") != candidate["source"].get("resolved_design_sha256")):
-        raise StationaryFieldContractError("comparison requires independent sources for the same resolved scene")
+        raise _contract.StationaryFieldContractError("comparison requires independent sources for the same resolved scene")
     for key in ("points_sha256", "point_count", "points", "frame_id", "units", "transform",
                 "potential_reference", "bvp_by_case", "status_by_field_case"):
         if reference[key] != candidate[key]:
-            raise StationaryFieldContractError("managed sampling authorities differ in "+key)
+            raise _contract.StationaryFieldContractError("managed sampling authorities differ in "+key)
     def side(authority, field_case):
         return {"metadata": {"source": dict(authority["source"]),
             "bvp": authority["bvp_by_case"][field_case], "frame_id": authority["frame_id"],
@@ -541,180 +435,7 @@ def build_multipole_comparison_authority(
     return {"schema_version": 1, "role": "multipole_static_field_comparison_authority",
         "coordinate_tolerance_mm": tolerance,
         **{field_case: {"reference": side(reference, field_case), "candidate": side(candidate, field_case)}
-           for field_case in FIELD_CASES}}
-
-
-def _record_from_row(
-    row: Mapping[str, str], row_number: int
-) -> StationaryFieldRecord:
-    sample_id = row["sample_id"]
-    region = row["region"]
-    field_case = row["field_case"]
-    if not sample_id or sample_id.strip() != sample_id:
-        raise StationaryFieldContractError(
-            f"row {row_number} sample_id must be nonempty and trimmed"
-        )
-    if not region or region.strip() != region:
-        raise StationaryFieldContractError(
-            f"row {row_number} region must be nonempty and trimmed"
-        )
-    if field_case not in FIELD_CASES:
-        raise StationaryFieldContractError(
-            f"row {row_number} field_case must be differential or static"
-        )
-    values = {
-        name: _finite_number(row[name], f"row {row_number} {name}")
-        for name in FIELD_OUTPUT_COLUMNS[3:]
-    }
-    return StationaryFieldRecord(
-        sample_id=sample_id,
-        region=region,
-        field_case=field_case,
-        **values,
-    )
-
-
-def _validate_paired_field_cases(
-    records: Sequence[StationaryFieldRecord],
-) -> None:
-    by_case: dict[str, dict[str, StationaryFieldRecord]] = {
-        field_case: {} for field_case in FIELD_CASES
-    }
-    for record in records:
-        if record.sample_id in by_case[record.field_case]:
-            raise StationaryFieldContractError(
-                "each field_case must contain unique sample_id values"
-            )
-        by_case[record.field_case][record.sample_id] = record
-    point_sets = [set(by_case[field_case]) for field_case in FIELD_CASES]
-    if not point_sets[0] or point_sets[0] != point_sets[1]:
-        raise StationaryFieldContractError(
-            "differential and static cases must contain the same sample points"
-        )
-    for sample_id in sorted(point_sets[0]):
-        differential = by_case["differential"][sample_id]
-        static = by_case["static"][sample_id]
-        if differential.region != static.region or (
-            differential.x_mm,
-            differential.y_mm,
-            differential.z_mm,
-        ) != (static.x_mm, static.y_mm, static.z_mm):
-            raise StationaryFieldContractError(
-                "field cases differ in region or coordinates for "
-                f"sample point {sample_id}"
-            )
-
-
-def _stationary_member_rows(paths: Mapping[str | None, Path]) -> tuple[dict[str, str], ...]:
-    rows = []
-    for field_case, path in paths.items():
-        encoding = "utf-8-sig" if field_case is not None else "utf-8"
-        with path.open(encoding=encoding, newline="") as handle:
-            reader = csv.DictReader(handle)
-            if tuple(reader.fieldnames or ()) != FIELD_OUTPUT_COLUMNS:
-                raise StationaryFieldContractError(
-                    "field output columns or column order differ from the canonical contract")
-            for row in reader:
-                if None in row or any(value is None for value in row.values()):
-                    raise StationaryFieldContractError("field output row fields differ")
-                if field_case is not None and row["field_case"] != field_case:
-                    raise StationaryFieldContractError("stationary member field_case differs")
-                rows.append(row)
-    return tuple(rows)
-
-
-def load_stationary_field_output_rows(path: Path) -> tuple[dict[str, str], ...]:
-    """Read exact native members or an issued merged CSV without field coercion.
-
-    Authority comparisons decide invalid field support themselves. Ordinary
-    readers still apply the existing finite typed-record parser afterwards.
-    """
-    path = Path(path)
-    if path.suffix.lower() != ".json":
-        return _stationary_member_rows({None: path})
-    from contextlib import ExitStack
-    from msplatform.io.file_identity import guarded_file_identity
-    from msplatform.io.strict_json import load_json_object
-    from msplatform.io.manifest_records import validate_file_record
-    document = load_json_object(path)
-    _require_exact_keys(document, {"schema_version", "role", "status", "field_cases", "columns",
-        "units", "point_count", "row_count", "members"}, "stationary sample index")
-    if (type(document["schema_version"]) is not int or document["schema_version"] != 2
-            or document["role"] != "multipole_stationary_field_sample_validation"
-            or document["status"] != "PASS" or document["field_cases"] != list(FIELD_CASES)
-            or document["columns"] != list(FIELD_OUTPUT_COLUMNS) or document["units"] != _PLAN_UNITS
-            or type(document["point_count"]) is not int or document["point_count"] <= 0
-            or type(document["row_count"]) is not int or document["row_count"] != 2 * document["point_count"]):
-        raise StationaryFieldContractError("stationary sample index contract differs")
-    members = _require_mapping(document["members"], "stationary members")
-    _require_exact_keys(members, set(FIELD_CASES), "stationary members")
-    paths = {}
-    with ExitStack() as guards:
-        for case in FIELD_CASES:
-            member = _require_mapping(members[case], "stationary member")
-            _require_exact_keys(member, {"path", "bytes", "sha256"}, "stationary member")
-            if member["path"] != f"stationary_field_samples__{case}.csv":
-                raise StationaryFieldContractError("stationary member requires its exact relative basename")
-            target = (path.parent / member["path"]).resolve(strict=True)
-            if target.parent != path.parent.resolve():
-                raise StationaryFieldContractError("stationary member escapes its index directory")
-            record = validate_file_record(dict(member, path=str(target), exists=True,
-                retention_role="required_evidence"), "stationary " + case)
-            guards.enter_context(guarded_file_identity(target, expected_bytes=record["bytes"],
-                                                       expected_sha256=record["sha256"]))
-            paths[case] = target
-        rows = _stationary_member_rows(paths)
-    if len(rows) != document["row_count"] or len({row["sample_id"] for row in rows}) != document["point_count"]:
-        raise StationaryFieldContractError("stationary sample index point coverage differs")
-    return rows
-
-
-def build_stationary_field_sample_index(case_paths: Mapping[str, Path], authority: Mapping[str, Any]) -> dict:
-    """Index only the two actual native CSVs after the existing authority checks."""
-    from msplatform.io.manifest_records import file_record
-    if set(case_paths) != set(FIELD_CASES):
-        raise StationaryFieldContractError("stationary members must contain both exact field cases")
-    if len({Path(path).resolve().parent for path in case_paths.values()}) != 1:
-        raise StationaryFieldContractError("stationary members must share their index directory")
-    members = {}
-    for case in FIELD_CASES:
-        path = Path(case_paths[case])
-        if path.name != f"stationary_field_samples__{case}.csv":
-            raise StationaryFieldContractError("stationary member requires its exact relative basename")
-        record = file_record(path, "required_evidence")
-        members[case] = dict(path=path.name, bytes=record["bytes"], sha256=record["sha256"])
-    rows = _stationary_member_rows({case: Path(case_paths[case]) for case in FIELD_CASES})
-    records = _validated_stationary_records(rows)
-    _validate_stationary_records_authority(authority, records)
-    return dict(schema_version=2, role="multipole_stationary_field_sample_validation", status="PASS",
-        field_cases=list(FIELD_CASES), columns=list(FIELD_OUTPUT_COLUMNS), units=dict(_PLAN_UNITS),
-        point_count=len({row.sample_id for row in records}), row_count=len(records), members=members)
-
-
-def load_stationary_field_output_csv(
-    path: Path,
-) -> tuple[StationaryFieldRecord, ...]:
-    """Load and validate complete two-case rows from the index or merged CSV.
-
-    Required columns are exact.  ``(field_case, sample_id)`` is the unique
-    output key; both cases must contain the same spatial IDs, regions, and
-    coordinates.  All potential and electric-field values must be finite.
-    """
-
-    return _validated_stationary_records(load_stationary_field_output_rows(path))
-
-
-def _validated_stationary_records(rows: Sequence[Mapping[str, str]]) -> tuple[StationaryFieldRecord, ...]:
-    records = tuple(_record_from_row(row, number) for number, row in enumerate(rows, start=2))
-    if not records:
-        raise StationaryFieldContractError("field output CSV is empty")
-    keys = [(record.field_case, record.sample_id) for record in records]
-    if len(set(keys)) != len(keys):
-        raise StationaryFieldContractError(
-            "field output (field_case, sample_id) keys must be unique"
-        )
-    _validate_paired_field_cases(records)
-    return records
+           for field_case in _contract.FIELD_CASES}}
 
 
 def _safe_normalized_rms(
@@ -791,8 +512,8 @@ def _vector_metrics(
 
 
 def _field_case_metrics(
-    reference_case: Sequence[StationaryFieldRecord],
-    candidate_case: Sequence[StationaryFieldRecord],
+    reference_case: Sequence[_contract.StationaryFieldRecord],
+    candidate_case: Sequence[_contract.StationaryFieldRecord],
 ) -> dict[str, Any]:
     """Calculate one field case without applying an acceptance threshold."""
 
@@ -825,8 +546,8 @@ def _field_case_metrics(
 
 
 def compare_stationary_field_outputs(
-    reference: Sequence[StationaryFieldRecord],
-    candidate: Sequence[StationaryFieldRecord],
+    reference: Sequence[_contract.StationaryFieldRecord],
+    candidate: Sequence[_contract.StationaryFieldRecord],
 ) -> dict[str, Any]:
     """Compare two outputs at exactly matching identities and coordinates.
 
@@ -843,11 +564,11 @@ def compare_stationary_field_outputs(
     if len(reference_by_id) != len(reference) or len(candidate_by_id) != len(
         candidate
     ):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "comparison inputs contain duplicate (field_case, sample_id) keys"
         )
     if set(reference_by_id) != set(candidate_by_id):
-        raise StationaryFieldContractError(
+        raise _contract.StationaryFieldContractError(
             "comparison inputs contain different (field_case, sample_id) sets"
         )
     for key in sorted(reference_by_id):
@@ -857,7 +578,7 @@ def compare_stationary_field_outputs(
             reference_record.field_case != candidate_record.field_case
             or reference_record.region != candidate_record.region
         ):
-            raise StationaryFieldContractError(
+            raise _contract.StationaryFieldContractError(
                 f"comparison identity differs for {key}"
             )
         reference_coordinates = (
@@ -871,16 +592,16 @@ def compare_stationary_field_outputs(
             candidate_record.z_mm,
         )
         if reference_coordinates != candidate_coordinates:
-            raise StationaryFieldContractError(
+            raise _contract.StationaryFieldContractError(
                 f"comparison coordinates differ for {key}"
             )
     field_cases: dict[str, Any] = {}
-    for field_case in FIELD_CASES:
+    for field_case in _contract.FIELD_CASES:
         ids = sorted(
             key for key in reference_by_id if key[0] == field_case
         )
         if not ids:
-            raise StationaryFieldContractError(
+            raise _contract.StationaryFieldContractError(
                 f"comparison input has no {field_case} records"
             )
         reference_case = [reference_by_id[key] for key in ids]
@@ -909,20 +630,3 @@ def compare_stationary_field_outputs(
         "total_sample_count": len(reference),
         "field_cases": field_cases,
     }
-
-
-def _write_json(document: Mapping[str, Any], path: Path) -> None:
-    path.write_text(
-        json.dumps(document, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-
-def _load_json_object(path: Path, label: str) -> Mapping[str, Any]:
-    try:
-        document = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise StationaryFieldContractError(
-            f"{label} is not readable JSON: {path}"
-        ) from error
-    return _require_mapping(document, label)

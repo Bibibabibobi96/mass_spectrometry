@@ -18,12 +18,14 @@ from msplatform.execution.context import ExecutionContext
 from msplatform.execution.resources import resource_path
 from msplatform.execution.run_session import RunSession
 from msplatform.storage import ArtifactStore
-from msplatform.workflows import rf_field_checkpoint_smoke as checkpoint
+from msplatform.applications import rf_field_checkpoint as checkpoint
+from msplatform.execution.owner import recover_store_stage
 
 REPO = Path(__file__).resolve().parents[4]
 OPT_IN = "MASS_SPECTROMETRY_RUN_NATIVE_RF_FIELD_CHECKPOINT"
 EVIDENCE_ROOT = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_EVIDENCE_ROOT"
-HISTORICAL_WORKSPACE = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_HISTORICAL_WORKSPACE"
+LAYOUT_REFERENCE = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_LAYOUT_REFERENCE"
+STORE_ROOT = "MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_STORE_ROOT"
 LEGACY_OWNERS = (
     "New-RunPackage", "Enter-ArtifactWorkflowCapacitySession", "Update-ArtifactWorkflowCapacitySession",
     "Exit-ArtifactWorkflowCapacitySession", "Write-VerifiedRunManifest", "Complete-FailedRun",
@@ -63,6 +65,8 @@ class CheckpointStoreSoftwareTests(unittest.TestCase):
         self.addCleanup(host_environment.stop)
         self.store = ArtifactStore(self.root / "store")
         self.context = _context(self.root)
+        from tests.contracts.test_simion_layout_registration import registered_layout_fixture
+        self.layout_reference = registered_layout_fixture(self.root/"layout-registration",self.store)
         self.simion = self.root / "inert-simion.exe"
         self.simion.write_bytes(b"explicit inert executable identity; never launched")
         self.evidence = self.root / "evidence"
@@ -98,13 +102,13 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
 
     def run_smoke(self, stem="contract"):
         with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker):
-            return checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+            return checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
                 producer_run_id=_run_id("20261129_160000", stem + "-producer"),
                 consumer_run_id=_run_id("20261129_160001", stem + "-consumer"),
-                simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent)
+                simion_executable=self.simion, evidence=self.evidence, layout_reference_path=self.layout_reference)
 
     def test_store_only_contract_and_explicit_native_opt_in(self):
-        source = (REPO / "src/msplatform/workflows/rf_field_checkpoint_smoke.py").read_text(encoding="utf-8")
+        source = (REPO / "src/msplatform/applications/rf_field_checkpoint.py").read_text(encoding="utf-8")
         worker = self.real_resource("rf_field_checkpoint_smoke.ps1").read_text(encoding="utf-8")
         runtime_builder = self.real_resource("build_simion_runtime_iob.lua").read_text(encoding="utf-8")
         self.assertIn("pa_load_path = arg[5] or pa_path", runtime_builder)
@@ -113,11 +117,21 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
         for owner in LEGACY_OWNERS:
             self.assertNotIn(owner, source)
             self.assertNotIn(owner, worker)
-        self.assertIn("standalone_native_store", source)
+        self.assertNotIn("standalone_native_store", source)
+        self.assertIn('policy["limits"]["transient_run_directory_bytes"]', source)
         self.assertIn("run_managed_stage", source)
+        from importlib.util import find_spec
+        self.assertIsNone(find_spec("msplatform.workflows.rf_field_checkpoint_smoke"))
+        self.assertIsNone(find_spec("msplatform.backends.simion.rf_field_checkpoint"))
+        support = self.real_resource("rf_field_checkpoint_smoke.ps1").with_name("simion_field_checkpoint_support.ps1").read_text(encoding="utf-8")
+        self.assertEqual(support.count("-m msplatform.adapters.simion.rf_field_checkpoint "), 2)
+        self.assertFalse(hasattr(checkpoint, "recover_checkpoint_finalization"))
         self.assertIn("claim_verified", source)
         self.assertIn("guarded_file_identity", source)
         self.assertIn("Protect-RfSimionFieldCheckpoint", worker)
+        self.assertIn("Copy-RegisteredMultipoleSimionLayout", worker)
+        self.assertNotIn("HistoricalWorkspace", worker)
+        self.assertIn("layout_reference_path", source)
         self.assertNotIn("$config.inputs=@{", worker)
         self.assertIn("ExistingProtectedRuns", worker)
         self.assertNotIn("Enter-RunTerminalConsumptionGuard", worker)
@@ -176,10 +190,10 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
                     return original_process(session, operation, **kwargs)
                 with patch.object(checkpoint, "native_resource_path", side_effect=self.select_worker), \
                         patch.object(RunSession, "run_process", observe), self.assertRaises(Exception):
-                    checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+                    checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
                         producer_run_id=_run_id("20261129_160100", damage + "-producer"),
                         consumer_run_id=_run_id("20261129_160101", damage + "-consumer"),
-                        simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent,
+                        simion_executable=self.simion, evidence=self.evidence, layout_reference_path=self.layout_reference,
                         producer_manifest=Path(result["producer_manifest"]))
                 self.assertEqual(observed, [])
             finally:
@@ -201,19 +215,19 @@ $summary=@{schema_version=1;role='rf_native_field_checkpoint_smoke';status='succ
                 patch.object(RunSession, "run_process", observe), \
                 patch("msplatform.storage.store.os.replace", side_effect=interrupted), \
                 self.assertRaisesRegex(OSError, "RF_CHECKPOINT_STORE_SEAL_SENTINEL"):
-            checkpoint.run_checkpoint_smoke(self.context, artifact_store=self.store,
+            checkpoint.run_field_checkpoint_diagnostic(self.context, artifact_store=self.store,
                 producer_run_id=_run_id("20261129_160200", "recovery-producer"),
                 consumer_run_id=_run_id("20261129_160201", "recovery-consumer"),
-                simion_executable=self.simion, evidence=self.evidence, historical_workspace_root=REPO.parent)
+                simion_executable=self.simion, evidence=self.evidence, layout_reference_path=self.layout_reference)
         with self.store._db() as db:
             row = db.execute("SELECT asset_id FROM native_run_ids WHERE run_id=?",
                 (_run_id("20261129_160200", "recovery-producer"),)).fetchone()
             store_run_id = db.execute("SELECT id FROM run_execution").fetchone()[0]
-        recovered = checkpoint.recover_checkpoint_finalization(self.context, artifact_store=self.store,
-            stage_asset_id=row[0], store_run_id=store_run_id)
-        repeated = checkpoint.recover_checkpoint_finalization(self.context, artifact_store=self.store,
-            stage_asset_id=row[0], store_run_id=store_run_id)
-        self.assertFalse(recovered["stage_replayed"])
+        recovered = recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=row[0],
+            store_run_id=store_run_id, project=checkpoint.PROJECT, modes={checkpoint.MODE})
+        repeated = recover_store_stage(self.context, artifact_store=self.store, stage_asset_id=row[0],
+            store_run_id=store_run_id, project=checkpoint.PROJECT, modes={checkpoint.MODE})
+        self.assertFalse(recovered["stage_recovered"])
         self.assertTrue(recovered["run_recovered"])
         self.assertEqual(observed, ["producer_checkpoint"])
         self.assertEqual(self.store.run_status(store_run_id)["publication_status"], "ready")
@@ -242,11 +256,13 @@ class NativeFieldCheckpointStoreTests(unittest.TestCase):
         ]), encoding="ascii", newline="\n")
         context = _context(evidence)
         source = os.environ.get("MASS_SPECTROMETRY_NATIVE_RF_FIELD_CHECKPOINT_SOURCE")
-        historical_workspace = os.environ.get(HISTORICAL_WORKSPACE)
-        self.assertTrue(historical_workspace, "Explicit read-only historical evidence workspace is required")
-        result = checkpoint.run_checkpoint_smoke(context, artifact_store=ArtifactStore(evidence / "store"),
+        layout_reference = os.environ.get(LAYOUT_REFERENCE)
+        store_root = os.environ.get(STORE_ROOT)
+        self.assertTrue(layout_reference, "Explicit current registered layout reference is required")
+        self.assertTrue(store_root, "Explicit source and consumer Store root is required")
+        result = checkpoint.run_field_checkpoint_diagnostic(context, artifact_store=ArtifactStore(Path(store_root)),
             producer_run_id=_run_id(stamp, "producer-" + tag), consumer_run_id=_run_id(stamp, "consumer-" + tag),
-            simion_executable=simion, evidence=evidence, historical_workspace_root=Path(historical_workspace),
+            simion_executable=simion, evidence=evidence, layout_reference_path=Path(layout_reference),
             producer_manifest=Path(source) if source else None)
         self.assertEqual((result["status"], result["refine_initial"], result["refine_reuse"]), ("PASS", 1, 0))
         self.assertTrue(result["native_fly_executed"])

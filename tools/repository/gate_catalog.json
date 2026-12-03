@@ -441,7 +441,7 @@
           "reason": "static_field_comparison_consumer_changed"
         },
         {
-          "regex": "^src/msplatform/(?:workflows/rf_stationary|components/rf_multipole/stationary_field_sampling)\\.py$",
+          "regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$",
           "reason": "static_field_comparison_consumer_changed"
         },
         {
@@ -3675,8 +3675,12 @@
           "reason": "installed_rf_stationary_field_changed"
         },
         {
-          "exact": "src/msplatform/workflows/rf_stationary.py",
-          "reason": "installed_rf_stationary_workflow_changed"
+          "regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$",
+          "reason": "installed_rf_stationary_samples_changed"
+        },
+        {
+          "regex": "^src/msplatform/(?:applications/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$",
+          "reason": "installed_rf_field_checkpoint_changed"
         },
         {
           "exact": "src/msplatform/components/rf_multipole/finite_extraction.py",
@@ -3733,11 +3737,17 @@
             "dependency_profile": "locked"
           },
           {
-            "matches": [{"regex": "^src/msplatform/(?:workflows/rf_stationary|components/rf_multipole/stationary_field_sampling)\\.py$", "reason": "rf_stationary_member_output_changed"}],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications|results|contracts)/rf_stationary(?:_samples)?|components/rf_multipole/stationary_field_sampling|adapters/(?:comsol/rf_stationary_field|simion/rf_stationary_samples))\\.py$", "reason": "rf_stationary_member_output_changed"}],
             "modules": [
               "tests/components/rf_multipole_ion_optics/domain/test_stationary_field_sampling.py",
-              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py"
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_field_solve.py",
+              "tests/components/rf_multipole_ion_optics/domain/test_rf_stationary_store_sources.py"
             ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [{"regex": "^src/msplatform/(?:applications/rf_field_checkpoint\\.py|adapters/simion/resources/rf_field_checkpoint_smoke\\.ps1)$", "reason": "installed_rf_field_checkpoint_changed"}],
+            "modules": ["tests/components/rf_multipole_ion_optics/domain/test_simion_field_checkpoint_store.py"],
             "dependency_profile": "locked"
           },
           {
