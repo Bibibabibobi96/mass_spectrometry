@@ -40,13 +40,32 @@ def launch_native_model(session, *, operation, matlab, launcher, contract_path, 
 
 
 def validate_saved_context(model, context_path, contract_path, source_path, *, writer_stopped):
-    """Preserve the established raw-save admission; unknown GUI updates fail closed."""
+    """Admit only the current fresh native identity and complete N100 solution."""
+    value = _validate_saved_context(model, context_path, contract_path, source_path,
+                                    writer_stopped=writer_stopped)
+    if (type(value.get('schema_version')) is not int or value['schema_version'] != 2
+            or value.get('role') != 'oa_tof_two_zone_saved_particle_solution'
+            or value.get('native_mode') != 'oa_two_zone_comsol' or value.get('label') != 'OaTwoZoneN100'):
+        raise ValueError('fresh two-zone native context identity differs')
+    return value
+
+
+def validate_sealed_saved_context(model, context_path, contract_path, source_path, *, writer_stopped):
+    """Read a sealed CAD source after its application's model/context guard is held."""
+    from msplatform.results.historical_comsol_source import read_sealed_two_zone_context_identity
+    value = _validate_saved_context(model, context_path, contract_path, source_path,
+                                    writer_stopped=writer_stopped)
+    read_sealed_two_zone_context_identity(value)
+    return value
+
+
+def _validate_saved_context(model, context_path, contract_path, source_path, *, writer_stopped):
+    """Preserve raw-save physics, exact file binding and unknown-GUI refusal."""
     if not writer_stopped or not model.is_file() or not context_path.is_file():
         raise ValueError('two-zone native save has no stopped writer and complete model/context')
     value = json.loads(context_path.read_text(encoding='utf-8-sig'))
-    if ((value.get('schema_version'), value.get('role'), value.get('solution_tag'), value.get('dataset_tag'),
-         value.get('native_particle_solve_count'), value.get('particle_count')) !=
-            (1, 'oatof_saved_particle_solution', 'sol2', 'pdset1', 1, 100)
+    if ((value.get('solution_tag'), value.get('dataset_tag'),
+         value.get('native_particle_solve_count'), value.get('particle_count')) != ('sol2', 'pdset1', 1, 100)
             or value.get('model_save_state') not in {'raw_complete', 'gui_update_complete'}
             or value.get('saved_model_bytes') != model.stat().st_size
             or Path(value.get('contract_path', '')).resolve() != contract_path.resolve()

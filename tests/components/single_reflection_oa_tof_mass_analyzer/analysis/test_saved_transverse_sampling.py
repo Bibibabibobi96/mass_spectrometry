@@ -62,7 +62,7 @@ class SavedTransverseSamplingTests(unittest.TestCase):
         contract=self.root/'resolved.json';contract.write_text(json.dumps(self.contract),encoding='utf-8')
         source=self.root/'source.ion';source.write_text('inert source binding')
         context=self.root/'saved.json'
-        value=dict(schema_version=1,role='oatof_saved_particle_solution',
+        value=dict(schema_version=2,role='oa_tof_two_zone_saved_particle_solution',native_mode='oa_two_zone_comsol',label='OaTwoZoneN100',
             solution_tag='sol2',dataset_tag='pdset1',native_particle_solve_count=1,particle_count=100,
             model_save_state='gui_update_complete',saved_model_bytes=model.stat().st_size,
             contract_path=str(contract),source_path=str(source),solution_times_s=[0.,1.])

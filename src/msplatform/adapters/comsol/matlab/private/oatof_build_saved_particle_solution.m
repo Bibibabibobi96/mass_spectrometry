@@ -903,10 +903,11 @@ t_raw_save_start=tic;
 modelPath=oatof_save_run_model(model,output_model_path,paths);
 t_raw_save=toc(t_raw_save_start);
 fprintf('[TIMING] raw solved population persisted before postprocessing: %.2fs\n',t_raw_save);
-context=struct('schema_version',1,'role','oatof_saved_particle_solution', ...
+context=struct('schema_version',2,'role','oa_tof_two_zone_saved_particle_solution', ...
     'solution_tag','sol2','dataset_tag','pdset1','particle_count',n_particles, ...
     'generate_model_plots',true,'native_particle_solve_count',1,'field_idealization',particle.field_idealization);
 context.label=label;
+context.native_mode='oa_two_zone_comsol';
 context.mass_amu=mass_amu;
 context.expected_tof=expected_tof;
 context.fine_tstep=fine_tstep;

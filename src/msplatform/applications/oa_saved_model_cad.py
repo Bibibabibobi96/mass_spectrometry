@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from msplatform.adapters.comsol.native_execution import declare_runtime_files
-from msplatform.adapters.comsol.oa_two_zone_model import validate_saved_context
+from msplatform.adapters.comsol.oa_two_zone_model import validate_sealed_saved_context
 from msplatform.adapters.solidworks.saved_comsol_model import SavedModelCadExportRequest, export_saved_model
 from msplatform.execution.completion import no_particle_batch_completion_api, require_stopped_comsol_writer
 from msplatform.execution.inputs import enumerate_python_sources, freeze_python_package
@@ -41,7 +41,7 @@ def export_saved_oa_model(source, *, context, artifact_store=None):
         with guard_native_source(reference,expected_kind='oa_two_zone_saved_model',
                 expected_artifact_root=store.root,artifact_store=store) as model:
             _require_synced_source(model)
-            saved=validate_saved_context(model.data_path('model'),model.data_path('saved_context'),
+            saved=validate_sealed_saved_context(model.data_path('model'),model.data_path('saved_context'),
                 model.data_path('resolved_contract'),model.data_path('source'),writer_stopped=True)
             if saved['model_save_state']!='gui_update_complete':
                 raise ValueError('saved OA CAD requires the completed GUI same-path saved context')

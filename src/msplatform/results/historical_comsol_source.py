@@ -114,3 +114,24 @@ def guard_oa_failed_historical_run(manifest_record: Mapping[str, Any], *,
             raise ValueError('OA historical native host release is not bound by public completion')
         source.native_operations = operations
         yield source
+
+
+def read_sealed_two_zone_context_identity(context):
+    """Read recorded identity only while its sealed model/context source guard is held.
+
+    Version 1 preserves the original label verbatim. It cannot authorize a fresh
+    solve or GUI write; those paths require the current version 2 identity.
+    """
+    if not isinstance(context, dict) or type(context.get('schema_version')) is not int:
+        raise ValueError('sealed two-zone context identity differs')
+    if context['schema_version'] == 1:
+        if context.get('role') != 'oatof_saved_particle_solution' or 'native_mode' in context:
+            raise ValueError('sealed original two-zone context identity differs')
+    elif context['schema_version'] == 2:
+        if (context.get('role') != 'oa_tof_two_zone_saved_particle_solution'
+                or context.get('native_mode') != 'oa_two_zone_comsol'
+                or context.get('label') != 'OaTwoZoneN100'):
+            raise ValueError('sealed current two-zone context identity differs')
+    else:
+        raise ValueError('unsupported sealed two-zone context version')
+    return {'schema_version': context['schema_version'], 'role': context['role']}

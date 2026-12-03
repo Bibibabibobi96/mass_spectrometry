@@ -72,6 +72,43 @@ class CadSession(ControlledSession):
 
 
 class SavedModelCadCalculationTests(unittest.TestCase):
+    def test_sealed_original_context_is_read_only_and_never_a_fresh_identity(self):
+        from msplatform.adapters.comsol.oa_two_zone_model import validate_saved_context, validate_sealed_saved_context
+        from msplatform.io.file_identity import guarded_file_identity
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            model=root/'source.mph';model.write_bytes(b'INERT ORIGINAL MODEL')
+            contract=root/'contract.json';contract.write_text('{}',encoding='utf-8')
+            source=root/'original.ion';source.write_bytes(b'INERT ORIGINAL RELEASE')
+            saved=root/'context.json'
+            original=dict(schema_version=1,role='oatof_saved_particle_solution',label='ContractCandidate',
+                solution_tag='sol2',dataset_tag='pdset1',native_particle_solve_count=1,particle_count=100,
+                model_save_state='gui_update_complete',saved_model_bytes=model.stat().st_size,
+                contract_path=str(contract),source_path=str(source),solution_times_s=[0,0.0002])
+            saved.write_text(json.dumps(original),encoding='utf-8')
+            raw=saved.read_bytes();record=file_record(saved)
+            with guarded_file_identity(saved,expected_bytes=record['bytes'],expected_sha256=record['sha256']):
+                self.assertEqual(validate_sealed_saved_context(model,saved,contract,source,writer_stopped=True),original)
+                with self.assertRaisesRegex(ValueError,'fresh two-zone native context identity'):
+                    validate_saved_context(model,saved,contract,source,writer_stopped=True)
+            self.assertEqual(saved.read_bytes(),raw)
+            current=dict(original,schema_version=2,role='oa_tof_two_zone_saved_particle_solution',
+                native_mode='oa_two_zone_comsol',label='OaTwoZoneN100')
+            saved.write_text(json.dumps(current),encoding='utf-8')
+            current_record=file_record(saved)
+            with guarded_file_identity(saved,expected_bytes=current_record['bytes'],expected_sha256=current_record['sha256']):
+                self.assertEqual(validate_sealed_saved_context(model,saved,contract,source,writer_stopped=True),current)
+            for change in (dict(schema_version=3),dict(native_mode='oa_two_zone_comsol'),
+                           dict(schema_version=2,role='oa_tof_two_zone_saved_particle_solution',
+                                native_mode='oa_two_zone_comsol')):
+                with self.subTest(change=change):
+                    saved.write_text(json.dumps(dict(original,**change)),encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        validate_sealed_saved_context(model,saved,contract,source,writer_stopped=True)
+            with self.assertRaises((ValueError,OSError)):
+                with guarded_file_identity(saved,expected_bytes=record['bytes'],expected_sha256=record['sha256']):
+                    validate_sealed_saved_context(model,saved,contract,source,writer_stopped=True)
+
     def test_public_saved_model_export_publishes_manifest_bound_roles_with_short_path(self):
         with retained_workspace() as root:
             policy_path = root / 'stages.json'
@@ -102,7 +139,8 @@ class SavedModelCadCalculationTests(unittest.TestCase):
                     path.write_text('{}', encoding='utf-8')
                     data[name] = file_record(path, 'required_evidence')
                 saved = session.declare_file(session.result_dir / 'saved_context.json', 'required_evidence')
-                saved.write_text(json.dumps(dict(schema_version=1, role='oatof_saved_particle_solution',
+                saved.write_text(json.dumps(dict(schema_version=2, role='oa_tof_two_zone_saved_particle_solution',
+                    native_mode='oa_two_zone_comsol', label='OaTwoZoneN100',
                     solution_tag='sol2', dataset_tag='pdset1', native_particle_solve_count=1, particle_count=100,
                     model_save_state='gui_update_complete', saved_model_bytes=model.stat().st_size,
                     contract_path=data['resolved_contract']['path'], source_path=data['source']['path'],

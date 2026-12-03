@@ -12,12 +12,12 @@ try
     contract=load_oatof_contract(contractPath);
     assert(~isfield(contract,'accelerator_topology'),'Only the original two-zone model is supported.');
     assert(isfile(ionPath),'Frozen N=100 ION source is missing.');
-    result=oatof_execute_model("managed_two_zone_cpt",Label="ContractCandidate", ...
+    result=oatof_execute_model("managed_two_zone_cpt",Label="OaTwoZoneN100", ...
         ParticleCount=100,FixedParticleTable=string(ionPath),ArtifactRoot=string(artifactRoot), ...
         OutputModelPath=string(modelPath),ContractPath=string(contractPath));
     assert(isfile(result.saved_solution_context_path), 'Saved solution context was not persisted.');
     fprintf(fid,'SAVED_SOLUTION_CONTEXT=%s\n',result.saved_solution_context_path);
-    assert(isfile(modelPath), 'Candidate MPH was not saved.');
+    assert(isfile(modelPath), 'Two-zone MPH was not saved.');
     import com.comsol.model.util.*
     model = ModelUtil.model('ModelOATOFRing');
     validation=oatof_validate_candidate_solution(model,result,contract);

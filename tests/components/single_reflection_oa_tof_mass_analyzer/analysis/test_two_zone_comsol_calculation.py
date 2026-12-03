@@ -96,7 +96,8 @@ class ControlledSession:
         if operation=='solve_model':
             assert 'trace_oatof_two_zone_model(' in text and 'run_candidate' not in text
             native.write_bytes(b'INERT MODEL FIXTURE; NOT A COMSOL MODEL')
-            saved=dict(schema_version=1,role='oatof_saved_particle_solution',solution_tag='sol2',dataset_tag='pdset1',
+            saved=dict(schema_version=2,role='oa_tof_two_zone_saved_particle_solution',
+                native_mode='oa_two_zone_comsol',label='OaTwoZoneN100',solution_tag='sol2',dataset_tag='pdset1',
                 native_particle_solve_count=1,particle_count=100,
                 model_save_state='raw_complete' if self.arm=='export_failed' else 'gui_update_complete',
                 saved_model_bytes=native.stat().st_size,contract_path=str(code),source_path=str(self.input_dir/'source.ion'),
@@ -112,7 +113,7 @@ class ControlledSession:
                                  for i in range(1,101))
             request=self.result_dir/'request.json'
             request.write_text(json.dumps(dict(schema_version=1,role='oatof_comsol_detector_events_analysis_request',
-                solver='COMSOL',label='ContractCandidate',nominal_mass_Da=524,raw_events_csv=str(events),
+                solver='COMSOL',label='OaTwoZoneN100',nominal_mass_Da=524,raw_events_csv=str(events),
                 analysis_output_dir=str(self.result_dir/'analysis'),event_extraction='solver_native_detector_crossing_or_freeze',
                 aggregate_metrics_owner='python_reference_analysis')),encoding='utf-8')
             report.write_text('PYTHON_ANALYSIS_REQUEST='+str(request)+'\nSTATUS=PASS\n',encoding='utf-8')
@@ -130,6 +131,30 @@ class ControlledSession:
 
 
 class TwoZoneComsolCalculationTests(unittest.TestCase):
+    def test_fresh_saved_context_requires_exact_current_identity(self):
+        from msplatform.adapters.comsol.oa_two_zone_model import validate_saved_context
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            native=root/'model.mph';native.write_bytes(b'INERT MODEL; NO NATIVE SOLVE')
+            contract=root/'contract.json';source=root/'source.ion'
+            contract.write_text('{}',encoding='utf-8');source.write_bytes(b'INERT SOURCE')
+            saved=root/'context.json'
+            value=dict(schema_version=2,role='oa_tof_two_zone_saved_particle_solution',
+                native_mode='oa_two_zone_comsol',label='OaTwoZoneN100',solution_tag='sol2',dataset_tag='pdset1',
+                native_particle_solve_count=1,particle_count=100,model_save_state='raw_complete',
+                saved_model_bytes=native.stat().st_size,contract_path=str(contract),source_path=str(source),
+                solution_times_s=[0,0.0002])
+            saved.write_text(json.dumps(value),encoding='utf-8')
+            self.assertEqual(validate_saved_context(native,saved,contract,source,writer_stopped=True),value)
+            for change in (dict(schema_version=1,role='oatof_saved_particle_solution'),
+                           dict(schema_version=True),dict(schema_version=2.0),
+                           dict(role='oatof_saved_particle_solution'),dict(native_mode='design_candidate'),
+                           dict(label='ContractCandidate'),dict(label='')):
+                with self.subTest(change=change):
+                    saved.write_text(json.dumps(dict(value,**change)),encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError,'fresh two-zone native context identity'):
+                        validate_saved_context(native,saved,contract,source,writer_stopped=True)
+
     @unittest.skipUnless(shutil.which('pwsh'),'real managed Store requires PowerShell')
     def test_public_calculate_and_cold_product_use_real_owner_with_controlled_native_leaf(self):
         from msplatform.compute.api import calculate
