@@ -468,7 +468,8 @@ class HeavyConsumerEntryTests(unittest.TestCase):
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.ideal_source_workflow import (
             copy_input_root, make_context, retained_workspace,
         )
-        module = importlib.import_module("msplatform.workflows.oa_tof_design.source_comparison")
+        module = importlib.import_module("msplatform.applications.oa_ideal_source")
+        science = importlib.import_module("msplatform.assembly.models.oa_tof.ideal_source_working_points")
         project = Path(__file__).resolve().parents[2] / "src/msplatform/components/single_reflection_oa_tof"
         with self.subTest(module=module.__name__), retained_workspace() as root:
             inputs = copy_input_root(project, root / "author")
@@ -478,7 +479,7 @@ class HeavyConsumerEntryTests(unittest.TestCase):
             store = ArtifactStore(root / "store")
             with patch("msplatform.execution.owner.run_managed_stage", side_effect=SystemExit(77)) as enter, \
                     patch.object(module, "_invoke_worker") as worker, \
-                    patch.object(module, "_working_points") as compute:
+                    patch.object(science, "_working_points") as compute:
                 with self.assertRaises(SystemExit) as raised:
                     module.execute(inputs / "config/experiments/ideal_source_comparison.json",
                                    input_root=inputs, context=context, seed=1,
@@ -492,16 +493,17 @@ class HeavyConsumerEntryTests(unittest.TestCase):
                 worker.assert_not_called()
                 compute.assert_not_called()
 
-    def test_oa_plan_does_not_request_heavy_permission(self):
+    def test_oa_preview_does_not_request_heavy_permission(self):
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.ideal_source_workflow import copy_input_root
-        module = importlib.import_module("msplatform.workflows.oa_tof_design.source_comparison")
+        from msplatform.cli import main
+        module = importlib.import_module("msplatform.applications.oa_ideal_source")
         project = Path(__file__).resolve().parents[2] / "src/msplatform/components/single_reflection_oa_tof"
         with tempfile.TemporaryDirectory() as directory:
             inputs = copy_input_root(project, Path(directory) / "author")
             with patch("msplatform.execution.context.load_environment") as environment, \
                     patch("msplatform.execution.owner.run_managed_stage") as enter, \
                     patch.object(module, "_invoke_worker") as worker, patch("builtins.print"):
-                self.assertEqual(module.main(["--plan", "--seed", "1", "--config",
+                self.assertEqual(main(["oa-ideal-source-preview", "--seed", "1", "--config",
                     str(inputs / "config/experiments/ideal_source_comparison.json"),
                     "--input-root", str(inputs)]), 0)
                 environment.assert_not_called()
@@ -514,7 +516,7 @@ class HeavyConsumerEntryTests(unittest.TestCase):
         from tests.components.single_reflection_oa_tof_mass_analyzer.analysis.test_support.ideal_source_workflow import (
             copy_input_root, make_context, owned_workflow_environment, retained_workspace,
         )
-        module = importlib.import_module("msplatform.workflows.oa_tof_design.source_comparison")
+        module = importlib.import_module("msplatform.applications.oa_ideal_source")
         project = Path(__file__).resolve().parents[2] / "src/msplatform/components/single_reflection_oa_tof"
         with retained_workspace() as root:
             inputs = copy_input_root(project, root / "author")

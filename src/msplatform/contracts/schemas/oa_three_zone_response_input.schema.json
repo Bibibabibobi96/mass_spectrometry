@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_three_zone_response_input.schema.json",
+  "title": "Explicit independent or authorized benchmark-extension three-zone response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "comparison_mode",
+    "numerics",
+    "panel",
+    "reference_baseline"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_three_zone_response_input"
+    },
+    "comparison_mode": {
+      "enum": [
+        "independent_reference",
+        "authorized_benchmark_extension"
+      ]
+    },
+    "numerics": {
+      "$ref": "oa_ideal_numerics.schema.json"
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_values_mm",
+        "l23_values_mm",
+        "delta_v1_values_v",
+        "lambda_values"
+      ],
+      "properties": {
+        "d1_values_mm": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "l23_values_mm": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "delta_v1_values_v": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "lambda_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 1
+          }
+        }
+      }
+    },
+    "reference_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_mm",
+        "l23_mm",
+        "delta_v1_v"
+      ],
+      "properties": {
+        "d1_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "l23_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "delta_v1_v": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "reference_two_zone_outer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_mm",
+        "l23_mm",
+        "delta_v1_v"
+      ],
+      "properties": {
+        "d1_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "l23_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "delta_v1_v": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "benchmark_input_sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{64}$"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "comparison_mode": {
+          "const": "independent_reference"
+        }
+      },
+      "required": [
+        "reference_two_zone_outer"
+      ],
+      "not": {
+        "required": [
+          "benchmark_input_sha256"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "comparison_mode": {
+          "const": "authorized_benchmark_extension"
+        },
+        "panel": {
+          "const": {
+            "d1_values_mm": [
+              3.25,
+              3.5
+            ],
+            "l23_values_mm": [
+              16.0,
+              17.0
+            ],
+            "delta_v1_values_v": [
+              250.0,
+              315.077618429449
+            ],
+            "lambda_values": [
+              0.3,
+              0.35,
+              0.4,
+              0.45
+            ]
+          }
+        }
+      },
+      "required": [
+        "benchmark_input_sha256"
+      ],
+      "not": {
+        "required": [
+          "reference_two_zone_outer"
+        ]
+      }
+    }
+  ]
+}

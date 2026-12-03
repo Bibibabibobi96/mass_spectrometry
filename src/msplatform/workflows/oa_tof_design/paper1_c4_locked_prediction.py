@@ -13,9 +13,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from msplatform.workflows.oa_tof_design.paper1_focusability import (
-    assign_detector_blind_cohorts,
-)
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
 
 
 _DIRECTIONS = ("improve", "zero", "worsen")

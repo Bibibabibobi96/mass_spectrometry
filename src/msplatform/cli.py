@@ -524,6 +524,24 @@ def _run_oa_truncation(args) -> int:
     return 0
 
 
+def _run_oa_three_zone_design(args) -> int:
+    from msplatform.applications.oa_three_zone_design import (
+        write_c3_control_family, write_c3_variant_design, write_ideal_resolved_design, write_working_point_design,
+    )
+
+    if args.command == "oa-three-zone-design":
+        write_working_point_design(args.working_point, args.output)
+    elif args.command == "oa-three-zone-ideal-design":
+        write_ideal_resolved_design(args.configuration, args.run_manifest, args.selected_result, args.output,
+                                    total_length_mm=args.total_length_mm, axial_grid_z_mm=args.axial_grid_z_mm)
+    elif args.command == "oa-three-zone-c3-family":
+        write_c3_control_family(args.input, args.c2_j3_result, args.source_id, args.base_design, args.output)
+    else:
+        write_c3_variant_design(args.base_design, args.physical_family, args.scale_h, args.output)
+    print(f"OA_THREE_ZONE_DESIGN={args.output.resolve()}")
+    return 0
+
+
 def _run_oa_three_zone_oracle(args) -> int:
     from msplatform.compute.api import calculate
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
@@ -536,15 +554,128 @@ def _run_oa_three_zone_oracle(args) -> int:
     return 0 if result["scientific_status"] == "PASS" else 1
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    """Build the single installed CLI and its actual capability subcommands."""
-    parser = argparse.ArgumentParser(prog="msplatform")
-    commands = parser.add_subparsers(dest="command", required=True)
+def _run_oa_two_zone_benchmark(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
+    from msplatform.storage import ArtifactStore
+
+    options = {} if args.budget_bytes is None else {"budget_bytes": args.budget_bytes}
+    request = OaTwoZoneBenchmarkRequest(args.input, args.oracle_run_id, **options)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0 if result["comparison_complete"] else 1
+
+
+def _run_oa_three_zone_analysis(args) -> int:
+    from msplatform.compute.api import calculate
+    from msplatform.storage import ArtifactStore
+
+    options = {} if args.budget_bytes is None else {"budget_bytes": args.budget_bytes}
+    if args.command == "oa-three-zone-response":
+        from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
+
+        request = OaThreeZoneResponseRequest(args.input, benchmark_run_id=args.benchmark_run_id,
+                                             operator_decision_path=args.decision, **options)
+    elif args.command == "oa-three-zone-search":
+        from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest
+
+        request = OaThreeZoneSearchRequest(args.input, args.benchmark_run_id, evidence_run_id=args.evidence_run_id,
+                                           decision_path=args.decision, **options)
+    else:
+        from msplatform.inputs.oa_ideal_design import OaThreeZoneRobustnessRequest
+
+        request = OaThreeZoneRobustnessRequest(args.input, args.benchmark_run_id, selection_run_id=args.selection_run_id,
+                                               decision_path=args.decision, **options)
+    result = calculate(request, artifact_store=ArtifactStore(args.artifact_root.absolute()))
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+    return 0 if result["status"] == "success" else 1
+
+
+def _add_oa_three_zone_design_parsers(commands):
     oracle = commands.add_parser("oa-three-zone-oracle", help="evaluate one solver-free OA three-zone theory oracle")
     oracle.add_argument("--input", type=Path, required=True)
     oracle.add_argument("--artifact-root", type=Path, required=True)
     oracle.add_argument("--budget-bytes", type=int)
     oracle.set_defaults(handler=_run_oa_three_zone_oracle)
+    benchmark = commands.add_parser("oa-two-zone-benchmark", help="compare one frozen ideal OA two-zone domain")
+    benchmark.add_argument("--input", type=Path, required=True)
+    benchmark.add_argument("--oracle-run-id", required=True)
+    benchmark.add_argument("--artifact-root", type=Path, required=True)
+    benchmark.add_argument("--budget-bytes", type=int)
+    benchmark.set_defaults(handler=_run_oa_two_zone_benchmark)
+    response = commands.add_parser("oa-three-zone-response", help="check adjustment directions and finite-width response")
+    search = commands.add_parser("oa-three-zone-search", help="search one explicit ideal OA–TOF parameter domain")
+    robustness = commands.add_parser("oa-three-zone-robustness", help="compare one selected design with its two-zone controls")
+    for parser in (response, search, robustness):
+        parser.add_argument("--input", type=Path, required=True)
+        parser.add_argument("--artifact-root", type=Path, required=True)
+        parser.add_argument("--budget-bytes", type=int)
+        parser.add_argument("--decision", type=Path)
+        parser.add_argument("--benchmark-run-id", required=parser is not response)
+        parser.set_defaults(handler=_run_oa_three_zone_analysis)
+    search.add_argument("--evidence-run-id")
+    robustness.add_argument("--selection-run-id", required=True)
+    design = commands.add_parser("oa-three-zone-design", help="resolve OA three-zone geometry from an explicit working point")
+    design.add_argument("--working-point", type=Path, required=True)
+    ideal = commands.add_parser("oa-three-zone-ideal-design", help="resolve the selected ideal OA design")
+    for field in ("configuration", "run-manifest", "selected-result"):
+        ideal.add_argument(f"--{field}", type=Path, required=True)
+    ideal.add_argument("--total-length-mm", type=int, choices=(250, 300), default=300)
+    ideal.add_argument("--axial-grid-z-mm", type=float)
+    family = commands.add_parser("oa-three-zone-c3-family", help="derive the C3 physical control family")
+    family.add_argument("--input", type=Path, required=True)
+    family.add_argument("--c2-j3-result", type=Path, required=True)
+    family.add_argument("--source-id", required=True)
+    family.add_argument("--base-design", type=Path)
+    variant = commands.add_parser("oa-three-zone-c3-variant", help="resolve one explicit C3 control variant")
+    variant.add_argument("--base-design", type=Path, required=True)
+    variant.add_argument("--physical-family", type=Path, required=True)
+    variant.add_argument("--scale-h", type=int, choices=(-2, -1, 0, 1, 2), required=True)
+    for parser in (design, ideal, family, variant):
+        parser.add_argument("--output", type=Path, required=True)
+        parser.set_defaults(handler=_run_oa_three_zone_design)
+
+
+def _run_oa_ideal_source(args) -> int:
+    if args.command == "oa-ideal-source-preview":
+        from msplatform.applications.oa_ideal_source import preview
+
+        result = preview(args.config, input_root=args.input_root, seed=args.seed,
+                         receipt_root=args.receipt_root)
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False, indent=2))
+        return 0
+    from msplatform.compute.api import calculate
+    from msplatform.execution.context import load_environment
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+    from msplatform.storage import ArtifactStore
+
+    request = OaIdealSourceRequest(args.config, args.input_root, args.seed, args.receipt_root)
+    context = load_environment(args.execution_environment, workspace=args.workspace, profile=args.environment_profile)
+    result = calculate(request, context=context, artifact_store=ArtifactStore(args.artifact_root.absolute()),
+                       run_id=args.run_id, resume_from=args.resume_from, max_workers=args.max_workers)
+    return _report_native_stage_result(result)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the single installed CLI and its actual capability subcommands."""
+    parser = argparse.ArgumentParser(prog="msplatform")
+    commands = parser.add_subparsers(dest="command", required=True)
+    _add_oa_three_zone_design_parsers(commands)
+    ideal_source = commands.add_parser("oa-ideal-source", help="calculate one explicit OA ideal-field source configuration")
+    preview_source = commands.add_parser("oa-ideal-source-preview", help="select OA ideal-field source inputs without running")
+    for action in (ideal_source, preview_source):
+        action.add_argument("--config", type=Path, required=True)
+        action.add_argument("--input-root", type=Path, required=True)
+        action.add_argument("--seed", type=int, required=True)
+        action.add_argument("--receipt-root", type=Path)
+        action.set_defaults(handler=_run_oa_ideal_source)
+    for field in ("execution-environment", "workspace", "artifact-root"):
+        ideal_source.add_argument("--" + field, type=Path, required=True)
+    ideal_source.add_argument("--environment-profile", required=True)
+    ideal_source.add_argument("--run-id", required=True)
+    ideal_source.add_argument("--resume-from", type=Path)
+    ideal_source.add_argument("--max-workers", type=int)
+
     truncation = commands.add_parser("oa-truncation", help="compare truncation in two recorded OA detector tables")
     for field in ("left", "right", "settings", "output"):
         truncation.add_argument("--" + field, type=Path, required=True)

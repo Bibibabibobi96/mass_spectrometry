@@ -1,0 +1,458 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_ideal_numerics.schema.json",
+  "title": "Explicit OA–TOF ideal field and numerical parameters",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "source",
+    "reflectron",
+    "nominal_energy_per_charge_v",
+    "domain",
+    "physics_limits",
+    "root_search",
+    "numerical_limits",
+    "sampling",
+    "ranking",
+    "branch_reference"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_ideal_numerics"
+    },
+    "source": {
+      "$ref": "oa_three_zone_oracle_input.schema.json#/properties/source"
+    },
+    "reflectron": {
+      "$ref": "oa_three_zone_oracle_input.schema.json#/properties/reflectron"
+    },
+    "nominal_energy_per_charge_v": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_mm",
+        "l23_mm",
+        "lambda",
+        "delta_v1_v"
+      ],
+      "properties": {
+        "d1_mm": {
+          "$ref": "#/$defs/grid"
+        },
+        "l23_mm": {
+          "$ref": "#/$defs/grid"
+        },
+        "lambda": {
+          "$ref": "#/$defs/grid"
+        },
+        "delta_v1_v": {
+          "$ref": "#/$defs/grid"
+        }
+      }
+    },
+    "physics_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum_zone_length_mm",
+        "minimum_electrode_clearance_mm",
+        "minimum_energy_margin_v",
+        "minimum_abs_energy_slope_v_per_mm",
+        "minimum_focus_drift_mm",
+        "maximum_accelerator_focus_envelope_mm",
+        "minimum_stage1_voltage_v",
+        "maximum_stage1_voltage_v",
+        "maximum_accelerator_field_v_per_mm",
+        "maximum_accelerator_field_contrast",
+        "minimum_stage2_depth_margin_mm"
+      ],
+      "properties": {
+        "minimum_zone_length_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minimum_electrode_clearance_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_energy_margin_v": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_abs_energy_slope_v_per_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minimum_focus_drift_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maximum_accelerator_focus_envelope_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minimum_stage1_voltage_v": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maximum_stage1_voltage_v": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_accelerator_field_v_per_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_accelerator_field_contrast": {
+          "type": "number",
+          "minimum": 1
+        },
+        "minimum_stage2_depth_margin_mm": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "root_search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scaled_bounds",
+        "two_zone_seeds",
+        "eta_hat_seeds",
+        "newton_central_difference_step",
+        "newton_convergence_tolerance",
+        "maximum_iterations",
+        "maximum_backtracks",
+        "root_cluster_scaled_distance",
+        "rank_relative_tolerance",
+        "minimum_reciprocal_condition",
+        "branch_distance_coordinates",
+        "branch_distance_metric",
+        "post_root_composite_audit",
+        "minimum_gamma3_uncertainty_multiple"
+      ],
+      "properties": {
+        "scaled_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "u",
+            "f",
+            "eta_hat"
+          ],
+          "properties": {
+            "u": {
+              "$ref": "#/$defs/bounds"
+            },
+            "f": {
+              "$ref": "#/$defs/bounds"
+            },
+            "eta_hat": {
+              "$ref": "#/$defs/bounds"
+            }
+          }
+        },
+        "two_zone_seeds": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/pair"
+          }
+        },
+        "eta_hat_seeds": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "number"
+          }
+        },
+        "newton_central_difference_step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "newton_convergence_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_iterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maximum_backtracks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "root_cluster_scaled_distance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rank_relative_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minimum_reciprocal_condition": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "branch_distance_coordinates": {
+          "const": [
+            "u",
+            "f",
+            "eta_hat"
+          ]
+        },
+        "branch_distance_metric": {
+          "const": "scaled_euclidean"
+        },
+        "post_root_composite_audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "central_difference_steps_h",
+            "required_checks_at_each_step",
+            "require_all_checks_at_all_steps",
+            "cross_step_quantities",
+            "maximum_cross_step_relative_change"
+          ],
+          "properties": {
+            "central_difference_steps_h": {
+              "const": [
+                5e-05,
+                0.0001,
+                0.0002
+              ]
+            },
+            "required_checks_at_each_step": {
+              "const": [
+                "scaled_derivative_residual",
+                "full_numerical_rank",
+                "jacobian_condition_number",
+                "gamma3_uncertainty_separation"
+              ]
+            },
+            "require_all_checks_at_all_steps": {
+              "const": true
+            },
+            "cross_step_quantities": {
+              "const": [
+                "scaled_jacobian",
+                "gamma3_scaled"
+              ]
+            },
+            "maximum_cross_step_relative_change": {
+              "const": 0.01
+            }
+          }
+        },
+        "minimum_gamma3_uncertainty_multiple": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "numerical_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_scaled_derivative_residual",
+        "maximum_scaled_jacobian_condition",
+        "three_zone_performance_relative_to_best_two_zone"
+      ],
+      "properties": {
+        "maximum_scaled_derivative_residual": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_scaled_jacobian_condition": {
+          "type": "number",
+          "exclusiveMinimum": 1
+        },
+        "three_zone_performance_relative_to_best_two_zone": {
+          "$ref": "#/$defs/performance"
+        }
+      }
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_full_widths_mm",
+        "population_sample_counts",
+        "population_sigma_relative_convergence",
+        "primary_sample_count",
+        "mode_count_cross_sample_stability_required"
+      ],
+      "properties": {
+        "source_full_widths_mm": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "population_sample_counts": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": 501
+            },
+            {
+              "const": 1001
+            },
+            {
+              "const": 2001
+            }
+          ],
+          "items": false,
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "population_sigma_relative_convergence": {
+          "const": 0.01
+        },
+        "primary_sample_count": {
+          "const": 1001
+        },
+        "mode_count_cross_sample_stability_required": {
+          "const": true
+        }
+      }
+    },
+    "ranking": {
+      "$ref": "oa_two_zone_benchmark_input.schema.json#/properties/ranking"
+    },
+    "branch_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference_id",
+        "inner"
+      ],
+      "properties": {
+        "reference_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+        },
+        "inner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stage1_voltage_drop_v",
+            "stage2_field_v_per_mm",
+            "eta"
+          ],
+          "properties": {
+            "stage1_voltage_drop_v": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "stage2_field_v_per_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "eta": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum",
+        "maximum"
+      ],
+      "properties": {
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum",
+        "maximum",
+        "step"
+      ],
+      "properties": {
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "pair": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "performance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum_2p2mm_population_sigma_reduction",
+        "minimum_2p2mm_direct_fwhm_reduction",
+        "maximum_1p0mm_population_sigma_degradation",
+        "mode_count_must_not_increase"
+      ],
+      "properties": {
+        "minimum_2p2mm_population_sigma_reduction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "minimum_2p2mm_direct_fwhm_reduction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maximum_1p0mm_population_sigma_degradation": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mode_count_must_not_increase": {
+          "const": true
+        }
+      }
+    }
+  }
+}

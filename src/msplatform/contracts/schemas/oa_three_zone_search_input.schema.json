@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_three_zone_search_input.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "strategy",
+    "mode",
+    "numerics"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_three_zone_search_input"
+    },
+    "strategy": {
+      "enum": [
+        "coarse",
+        "refine",
+        "expand"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "independent",
+        "response_guided"
+      ]
+    },
+    "numerics": {
+      "$ref": "oa_ideal_numerics.schema.json"
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_values_mm",
+        "l23_values_mm",
+        "delta_v1_values_v",
+        "lambda_values"
+      ],
+      "properties": {
+        "d1_values_mm": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        },
+        "l23_values_mm": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        },
+        "delta_v1_values_v": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        },
+        "lambda_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "neighborhood": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offset_multipliers",
+        "full_domain_steps"
+      ],
+      "properties": {
+        "offset_multipliers": {
+          "const": [
+            -1,
+            0,
+            1
+          ]
+        },
+        "full_domain_steps": {
+          "const": {
+            "d1_mm": 0.25,
+            "l23_mm": 1.0,
+            "delta_v1_v": 25.0,
+            "lambda": 0.05
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "strategy": {
+            "const": "coarse"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "grid"
+        ],
+        "not": {
+          "required": [
+            "neighborhood"
+          ]
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "grid"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "strategy": {
+            "const": "refine"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "neighborhood"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "neighborhood"
+          ]
+        }
+      }
+    }
+  ]
+}

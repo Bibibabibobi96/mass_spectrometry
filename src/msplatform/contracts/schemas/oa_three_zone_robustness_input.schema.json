@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_three_zone_robustness_input.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "numerics",
+    "mode",
+    "current_baseline"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_three_zone_robustness_input"
+    },
+    "numerics": {
+      "$ref": "oa_ideal_numerics.schema.json"
+    },
+    "mode": {
+      "enum": [
+        "research",
+        "independent_locked_design"
+      ]
+    },
+    "current_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_mm",
+        "l23_mm",
+        "delta_v1_v",
+        "lambda"
+      ],
+      "properties": {
+        "d1_mm": {
+          "type": "number"
+        },
+        "l23_mm": {
+          "type": "number"
+        },
+        "delta_v1_v": {
+          "type": "number"
+        },
+        "lambda": {
+          "type": "number"
+        }
+      }
+    },
+    "primary_outer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "d1_mm",
+        "l23_mm",
+        "delta_v1_v",
+        "lambda"
+      ],
+      "properties": {
+        "d1_mm": {
+          "type": "number"
+        },
+        "l23_mm": {
+          "type": "number"
+        },
+        "delta_v1_v": {
+          "type": "number"
+        },
+        "lambda": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "independent_locked_design"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "primary_outer"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "primary_outer"
+          ]
+        }
+      }
+    }
+  ]
+}

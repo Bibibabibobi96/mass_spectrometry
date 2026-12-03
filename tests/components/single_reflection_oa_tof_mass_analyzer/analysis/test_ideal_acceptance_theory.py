@@ -6,17 +6,17 @@ import unittest
 import numpy as np
 from scipy.special import ndtri
 
-from msplatform.components.single_reflection_oa_tof.ideal_acceptance_design import prepare_source_quadrature
-from msplatform.components.single_reflection_oa_tof.ideal_acceptance_experiment import (
+from msplatform.assembly.models.oa_tof.ideal_acceptance_design import prepare_source_quadrature
+from msplatform.assembly.models.oa_tof.ideal_acceptance_experiment import (
     accepted, exact_population_moments, midpoint_population,
 )
-from msplatform.components.single_reflection_oa_tof.ideal_acceptance_theory import (
+from msplatform.assembly.models.oa_tof.ideal_acceptance_theory import (
     axial_time_coefficients, residual_time_sensitivity, uniform_polynomial_variance,
 )
-from msplatform.components.single_reflection_oa_tof.ideal_source_comparison import (
+from msplatform.assembly.models.oa_tof.ideal_source_comparison import (
     IdealWorkingPoint, NumericalSourceSpec,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     ReflectronGeometry,
     exact_total_normalized_time_from_state,

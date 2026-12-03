@@ -5,7 +5,7 @@ from pathlib import Path
 from msplatform.contracts.machine_contracts import validate_schema
 from msplatform.io.strict_json import load_json_object
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource, OuterGeometry
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import InnerSolution, ReflectronGeometry
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import InnerSolution, ReflectronGeometry
 
 SCHEMA = 'oa_three_zone_oracle_input.schema.json'
 

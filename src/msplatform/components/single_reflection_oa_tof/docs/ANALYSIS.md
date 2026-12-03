@@ -57,25 +57,13 @@ are still separate P4 migration work. Formal parameters and historical run/sourc
 are unchanged; installation, native execution and scientific qualification remain
 separate evidence boundaries.
 
-The current executable three-zone funnel is `three_zone_solver_free_funnel_v2.json`.
-Its `authorities` bind the independent accelerator sources and the canonical TOF total-time/root implementations.
-Use the existing `workflows.three_zone_ideal_theory.run_theory` module with
-`<v2-campaign> --refresh-authorities`, then `--validate`, to refresh repository-source paths,
-canonical LF byte counts and SHA values. This authoring action accepts no scientific-stage options.
-Scientific fields and historical run/receipt bytes remain unchanged; old stage evidence cannot
-continue under a newly authored campaign identity. Missing dependencies or source drift still fail closed.
+解析验证、二区基准、三区响应、参数搜索和稳健性比较各接收具名作者输入，通过同一 Store 发布。
+每项运行冻结实际使用的作者和物理实现。可以用同模型的合格已存结果作为显式上游依据。
+科学条件、授权与各阶段原始历史资料见 [三区理论与结果边界](theory/three_zone_accelerator_ideal_theory.md#8-理想场计算与研究依据)。
 
-The retained v1 file is historical input, as specified by the
-[C3/J3 contract](../docs/publication/paper_1_jasms/stage_c3_j3_real_field_contract.md#冻结输入与设计).
-Do not refresh it to make current execution pass or reinterpret its old T5 evidence as v2 results.
-Its present source bindings fail strict current loading; existing historical snapshots keep their own bytes.
-
-T5三区理论结果沿用`three_zone_t5_simion_candidate.py`唯一CLI进入后续Candidate。canonical发布使用
-`--run-dir artifacts/components/single_reflection_oa_tof_mass_analyzer/runs/<candidate-run>`，并同时传入
-`--campaign`和`--t5-receipt`；发布器排他、原子地产生
-`results/three_zone_t5_simion_candidate_resolved.json`、`run_config.json`、`summary.json`和
-`run_manifest.json`，记录实际成功状态与文件身份，不写总等级字段。持久化身份路径为workspace或run-relative，
-resolved Candidate只属于`artifacts/`且不得提交Git。原有`--output`仅保留单文件编译兼容性。
+用 `msplatform oa-three-zone-design --working-point <point.json> --output <design.json>` 从明确的源、尺寸、
+内根和反射镜参数生成三区布局使用的 v2 设计文件。设计包含来源身份、三区各平面和反射器数据。
+后续场和粒子计算各自提交明确请求并由 Store 记录。
 
 跨项目finite-interval布局只能把四个物理相空间量、源宽和一级长度作为request传给项目公共
 `compile_finite_interval_oatof_design` API。加速器电压与轴向平移、源几何、线性导数、耦合反射器、
@@ -125,11 +113,11 @@ failed stage保持failed，缺失或篡改的父证据失败关闭，成功恢�
 ## 核心分析
 
 - `msplatform.analysis.axis_field_transport`: canonical exported-axis CSV loading and local collisionless RK4 propagation using explicit unsigned m/z in Th plus integer charge sign. It is a local accelerator reference, not whole-instrument TOF or native qualification; the square/cylindrical and C3/J3 analyzers retain their original receipt/cohort and research convergence gates.
-- `msplatform.components.single_reflection_oa_tof.ideal_source_comparison`：可控均匀空间源、线性/二次速度关系和独立Gaussian残差；复用精确轴向TOF与canonical峰宽，保留完整母cohort及模型域/碰撞分类。工作点仅重算反射器电压，不移动加速器或漂移参考面。
-- `msplatform.workflows.oa_tof_design.source_experiment`: versioned experiment validation, deterministic residual-first case planning and scientific conclusions. Execution success does not establish the hypothesis; the installed entry and resume behavior are described below.
-- `msplatform.components.single_reflection_oa_tof.ideal_acceptance_theory` and `ideal_acceptance_linear_design`: exact time-series diagnostics and the caller-controlled third-order linear focus and fixed-length root equations. These retain every detected valid branch without particle-peak ranking or a continuous-domain completeness claim.
-- `msplatform.components.single_reflection_oa_tof.ideal_acceptance_design`: finite uniform/Gaussian quadrature and exact finite-envelope event checks. `msplatform.components.single_reflection_oa_tof.ideal_acceptance_experiment` owns population decomposition, equal-probability source construction and explicit cohort/resolution acceptance; particle confirmation belongs to the installed `msplatform.workflows.oa_tof_design.acceptance_theory` workflow. Unequal quadrature weights do not define particle FWHM.
-- `msplatform.components.single_reflection_oa_tof.ideal_acceptance_density`: deterministic population pushforward density, residual Jacobian, finite Gaussian-tail probability and certified monotonicity. It reuses the canonical half-height crossing implementation and is distinct from finite-particle KDE.
+- `msplatform.assembly.models.oa_tof.ideal_source_comparison`：可控均匀空间源、线性/二次速度关系和独立Gaussian残差；复用精确轴向TOF与canonical峰宽，保留完整母cohort及模型域/碰撞分类。工作点仅重算反射器电压，不移动加速器或漂移参考面。
+- `inputs.oa_ideal_source_experiment` validates the author input, `applications.oa_ideal_case` plans deterministic residual-first cases, and `analysis.oa_ideal_source_conclusions` evaluates the scientific conclusions. Execution success does not establish the hypothesis; the installed entry and resume behavior are described below.
+- `msplatform.assembly.models.oa_tof.ideal_acceptance_theory` and `ideal_acceptance_linear_design`: exact time-series diagnostics and the caller-controlled third-order linear focus and fixed-length root equations. These retain every detected valid branch without particle-peak ranking or a continuous-domain completeness claim.
+- `msplatform.assembly.models.oa_tof.ideal_acceptance_design`: finite uniform/Gaussian quadrature and exact finite-envelope event checks. `msplatform.assembly.models.oa_tof.ideal_acceptance_experiment` owns population decomposition, equal-probability source construction and explicit cohort/resolution acceptance; particle confirmation belongs to `msplatform oa-ideal-source` with the explicit acceptance configuration. Unequal quadrature weights do not define particle FWHM.
+- `msplatform.assembly.models.oa_tof.ideal_acceptance_density`: deterministic population pushforward density, residual Jacobian, finite Gaussian-tail probability and certified monotonicity. It reuses the canonical half-height crossing implementation and is distinct from finite-particle KDE.
 
 The theory workflow records the actual selected canonical source for each migrated kernel,
 including the population experiment implementation; the slope workflow also records its
@@ -223,27 +211,18 @@ ID解析统一在`msplatform.results.single_reflection_particle_table`：CSV仅�
 
 24-case局部理想场矩阵的正常运行由`msplatform.workflows.ideal_field_diagnostic`经ArtifactStore执行，保留四种母群和原六组全理想开关；成功封存来源的AnalyzeOnly由`msplatform.workflows.historical_field_diagnostic`读取24份日志及对应4份ION并发布Store分析，不启动SIMION。两者均不授予Formal资格。
 
-The three solver-free scientific roles use the sole installed
-`msplatform.workflows.oa_tof_design.source_comparison` entry. Select the scientific
-configuration and the base for its declared analysis/reference paths explicitly:
+Select the scientific configuration and its reference directory to preview an ideal-field source comparison.
 
 ```powershell
-python -m msplatform.workflows.oa_tof_design.source_comparison `
-  --config '<study.json>' --input-root '<author-input-directory>' --seed 20260827 --plan
+msplatform oa-ideal-source-preview `
+  --config '<configuration.json>' --input-root '<author-input-directory>' --seed 20260827
 ```
 
-For execution, omit `--plan` and supply `--workspace`, `--environment` and `--profile`
-for the existing engineering deployment, plus a new `--run-id`. Slope studies also
-require `--receipt-root` for the existing scalar-receipt declaration. Absolute
-scientific references remain absolute; relative references use the selected base.
-Planning does not load engineering deployment or create an owner. The project
-execution profile is an explicit fixed author preset, not a package default.
-`--artifact-root` selects the dedicated ArtifactStore and defaults to
-`<workspace>/store`; Python callers instead pass `artifact_store` explicitly or use
-its matching protected parent scope. For long Windows Store paths, select a short
-absolute `policy.execution_root` in that deployment. The existing owner manages
-the temporary execution alias; persisted package and scientific run paths remain
-canonical.
+Run the same input with `msplatform oa-ideal-source` and provide `--workspace`, `--execution-environment`,
+`--environment-profile`, `--artifact-root` and a new `--run-id`. For slope calculations, `--receipt-root`
+locates the declared scalar receipt. Relative scientific references use the selected input directory.
+Python callers submit `OaIdealSourceRequest` through `msplatform.compute.api.calculate` and pass their Store.
+For long Windows Store paths use the existing `policy.execution_root` so the worker runs through a short alias.
 
 Basic comparison automatically completes the declared residual and two/three-zone
 width scans, reporting per-case progress, complete particle CSV, peak/tail/mode

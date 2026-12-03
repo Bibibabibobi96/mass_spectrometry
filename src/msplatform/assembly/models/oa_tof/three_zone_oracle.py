@@ -10,7 +10,7 @@ from typing import Any, Mapping
 import numpy as np
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
     AffineSource, OuterGeometry, derive_three_zone_state)
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution, ReflectronGeometry, compute_time_derivatives, exact_total_normalized_time)
 
 

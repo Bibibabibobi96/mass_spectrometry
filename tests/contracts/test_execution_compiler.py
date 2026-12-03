@@ -784,36 +784,22 @@ Invoke-CompiledExecutionPlan -PlanPath $Plan -RepoRoot $Repository
                                           completed.stdout + completed.stderr)
                     original.write_text('{"value":2}')  # release is observable after every branch
 
-    def test_canonical_src_profile_compiles_to_installed_module_without_changing_project_mapping(self):
-        request = self.oa_ideal_source_request()
-        bindings = self.store_bindings()
-        del bindings["artifact_root"]
-        bindings["particle_source_seed"] = "20260720"
-        original = self.compile_request(request, bindings)
-        self.assertEqual(original["status"], "EXECUTION_READY")
-        self.assertEqual(original["commands"][0]["argv"][1:3],
-                         ["-m", "msplatform.workflows.oa_tof_design.source_comparison"])
-        installed = REPO_ROOT / "src/msplatform/analysis/tof_error_budget.py"
-        self.assertTrue(installed.is_file())
+    def test_oa_ideal_profile_targets_public_cli_with_explicit_inputs(self):
         execution = resolve_project_root("single_reflection_oa_tof_mass_analyzer") / "config/execution_profiles.json"
-
-        def selected_load(path):
-            document = load_json(path)
-            if Path(path) == execution:
-                document = copy.deepcopy(document)
-                profile = next(item for item in document["profiles"]
-                               if item["profile_id"] == "ideal_source_comparison")
-                profile["steps"][0]["entrypoint"] = "src/msplatform/analysis/tof_error_budget.py"
-            return document
-
-        with patch("tools.repository.compile_execution_plan.load_json", side_effect=selected_load):
-            selected = self.compile_request(request, bindings)
-        self.assertEqual(selected["status"], "EXECUTION_READY")
-        self.assertEqual(selected["commands"][0]["argv"][1:3], ["-m", "msplatform.analysis.tof_error_budget"])
-        self.assertEqual(Path(selected["commands"][0]["entrypoint"]), installed.resolve())
-        self.assertEqual(selected["commands"][0]["arguments"], original["commands"][0]["arguments"])
-        self.assertIn(self.run_id, selected["commands"][0]["arguments"])
-
+        profile = next(item for item in load_json(execution)["profiles"]
+                       if item["profile_id"] == "ideal_source_comparison")
+        self.assertEqual(profile["required_bindings"], ["configuration", "input_root",
+            "particle_source_seed", "workspace", "execution_environment", "environment_profile", "artifact_root"])
+        self.assertEqual(profile["binding_types"]["configuration"], "file")
+        self.assertEqual(profile["binding_types"]["input_root"], "directory")
+        self.assertEqual(profile["binding_types"]["artifact_root"], "directory")
+        step, = profile["steps"]
+        self.assertEqual(step["entrypoint"], "src/msplatform/cli.py")
+        self.assertEqual(step["arguments"], ["oa-ideal-source", "--config", "{configuration}",
+            "--seed", "{particle_source_seed}", "--run-id", "{run_id}", "--input-root", "{input_root}",
+            "--workspace", "{workspace}", "--execution-environment", "{execution_environment}",
+            "--environment-profile", "{environment_profile}", "--artifact-root", "{artifact_root}"])
+        self.assertNotIn("fixed_inputs", profile)
     def test_ordinary_profiles_compile_only_declared_scientific_steps_and_empty_ei_is_unavailable(self):
         from msplatform.contracts.machine_contracts import sha256, validate_schema
         projects = ("apertured_tube_electron_impact_ion_source", "dual_cone_tandem_quadrupole",

@@ -48,6 +48,7 @@ DOMAIN_IMPORTS = {
     "examples": SCIENTIFIC_DOMAINS | {"examples"},
     "adapters": {"adapters", "components", "contracts", "io"},
     "applications": SCIENTIFIC_DOMAINS | {"applications", "adapters", "execution", "results"},
+    "inputs": SCIENTIFIC_DOMAINS | {"inputs", "components"},
     "capabilities": SCIENTIFIC_DOMAINS | {"capabilities", "components", "backends", "execution", "examples", "applications"},
     "compute": {"compute", "analysis", "components", "contracts", "fields", "io", "recipes", "results", "storage", "tracing", "visualization"},
     "visualization": {"visualization"},
@@ -65,6 +66,25 @@ SOLIDWORKS_HOST_ADAPTERS = {
     "msplatform.adapters.solidworks.installation",
 }
 SOLIDWORKS_VIEWER_WORKER = "msplatform.adapters.solidworks.viewer_worker"
+OA_IDEAL_COMPONENT_CONSUMERS = {
+    "axial_focusability", "ideal_time_of_flight", "ideal_root_solver", "ideal_source_comparison", "ideal_source_working_points",
+    "ideal_acceptance_linear_design", "three_zone_numerics", "three_zone_oracle", "three_zone_robustness",
+    "three_zone_resolved_design",
+}
+OA_IDEAL_ACCELERATOR_API = {
+    "components.orthogonal_accelerator.three_zone_ideal_theory": {
+        "TheoryDomainError", "AffineSource", "OuterGeometry", "ThreeZoneState", "derive_three_zone_state",
+        "source_energy_per_charge", "source_coordinate_for_energy", "derive_first_order_focus_drift",
+        "exact_accelerator_normalized_time_from_state", "compute_accelerator_time_derivatives",
+    },
+}
+OA_IDEAL_APPLICATIONS = frozenset({
+    "oa_axial_focusability", "oa_ideal_publication", "oa_ideal_source", "oa_ideal_worker",
+    "oa_ideal_worker_context", "oa_ideal_case", "oa_ideal_acceptance", "oa_ideal_slope",
+    "oa_ideal_replay", "oa_three_zone_design", "oa_three_zone_oracle", "oa_two_zone_benchmark",
+    "oa_three_zone_response", "oa_three_zone_search", "oa_three_zone_robustness",
+})
+
 STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.parameterized_geometry_smoke",
     "msplatform.workflows.rf_campaign_analysis",
@@ -86,7 +106,7 @@ STORE_WORKFLOW_COORDINATORS = {
     "msplatform.workflows.rf_campaign_status",
     "msplatform.workflows.oa_recorded_release_diagnostics",
     "msplatform.workflows.oa_tof_design.run_campaign",
-    "msplatform.workflows.oa_tof_design.source_comparison",
+    "msplatform.applications.oa_ideal_source",
 }
 
 # The assembly field application protects the actual inputs, invokes the vendor
@@ -233,7 +253,7 @@ def _namespace_error(module: str) -> str | None:
         return f"undeclared installed adapter: {module}"
     if parts[1] == "applications" and len(parts) > 2 and parts[2] not in {
             "model_execution", "simion", "simion_model_execution", "operations", "cad_execution", "assembly_fields", "rf_fields",
-            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing", "tracing"}:
+            "ip_mr_fields", "oa_two_zone_comsol", "oa_two_zone_simion", "oa_saved_model_cad", "comsol_tracing", "tracing"} | OA_IDEAL_APPLICATIONS:
         return f"undeclared installed application: {module}"
     return None
 
@@ -284,6 +304,9 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
             return f"applications import exceeds named SIMION model preparation: {target}"
         if (source_domain == "assembly" and len(parts) > 2 and parts[:2] == ["msplatform", "components"]
                 and parts[2] not in COMPONENT_INFRASTRUCTURE):
+            oa_module = source_module.removeprefix("msplatform.assembly.models.oa_tof.")
+            if oa_module in OA_IDEAL_COMPONENT_CONSUMERS and _named_import_edge(target, OA_IDEAL_ACCELERATOR_API):
+                return None
             if source_module == "msplatform.assembly.models.mr_static_field" and target in {
                     "msplatform.components.multi_reflection_tof.candidate_voltage",
                     "msplatform.components.multi_reflection_tof.candidate_voltage.PS_GROUPS"}:
@@ -300,6 +323,31 @@ def _target_error(target: str, dependencies: set[str], source_domain: str, sourc
                     "msplatform.components.single_reflection_tof.reflectron_theory.normalized_third_derivative"}:
                 return None
             return f"assembly imports provider-specific physics instead of neutral component data: {target}"
+        if (source_domain in {"cli", "compute"} and parts[1] == "inputs"
+                and len(parts) > 2 and parts[2].startswith(("oa_ideal_", "oa_three_zone_", "oa_two_zone_benchmark"))):
+            return None
+        if source_domain in {"cli", "compute"} and parts[1] == "applications":
+            if len(parts) > 2 and parts[2] in OA_IDEAL_APPLICATIONS:
+                return None
+        if source_module == "msplatform.workflows.oa_tof_design.analyze_paper1_c2_stage" and _named_import_edge(target, {
+                "applications.oa_axial_focusability": {"load_c2_axial_source"},
+        }):
+            return None
+        if source_module.removeprefix("msplatform.applications.") in OA_IDEAL_APPLICATIONS:
+            if parts[1] in {"inputs", "storage"}:
+                return None
+            if source_module in {"msplatform.applications.oa_ideal_source", "msplatform.applications.oa_ideal_worker"} and _named_import_edge(target, {
+                    "visualization.oa_ideal_source": {"export_comparison_figures"},
+                    "components.orthogonal_accelerator": {"accelerator_time_focus", "three_zone_ideal_theory"},
+                    "components.single_reflection_tof": {"reflectron_theory"},
+            }):
+                return None
+            if source_module == "msplatform.applications.oa_ideal_source" and target == "msplatform.visualization":
+                return None
+            if source_module == "msplatform.applications.oa_axial_focusability" and _named_import_edge(target, {
+                    "components.single_reflection_oa_tof.source_cohorts": {"assign_detector_blind_cohorts"},
+            }):
+                return None
         if source_module == "msplatform.storage.store" and target in {
                 "msplatform.execution.file_lock", "msplatform.execution.file_lock.process_file_lock",
                 "msplatform.execution.native_artifact_controls",

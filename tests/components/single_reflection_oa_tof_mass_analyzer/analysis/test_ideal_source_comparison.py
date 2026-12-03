@@ -19,14 +19,14 @@ from contextlib import ExitStack
 import numpy as np
 
 from msplatform.analysis.peak_metrics import AnalysisSettings
-from msplatform.components.single_reflection_oa_tof.ideal_source_comparison import (
+from msplatform.assembly.models.oa_tof.ideal_source_comparison import (
     AxialParticleSource,
     NumericalSourceSpec,
     build_numerical_source,
     build_working_point,
     propagate_ideal_source,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     ReflectronGeometry,
     exact_total_normalized_time,
@@ -34,8 +34,10 @@ from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory impo
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
     OuterGeometry,
 )
-from msplatform.workflows.oa_tof_design import slope_scan, acceptance_theory
-from msplatform.workflows.oa_tof_design import source_comparison as run_comparison
+from msplatform.applications import oa_ideal_slope as slope_scan, oa_ideal_acceptance as acceptance_theory
+from msplatform.applications import oa_ideal_source as run_comparison
+from msplatform.applications import oa_ideal_replay as replay, oa_ideal_worker as worker, oa_ideal_worker_context as worker_context
+from msplatform.assembly.models.oa_tof import ideal_source_working_points as working_points
 from msplatform.io.file_identity import file_sha256
 from msplatform.storage import ArtifactStore
 
@@ -62,7 +64,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
         from msplatform.io.manifest_records import file_record
         package = root / "selected_worker_package.json"
         package.write_text(json.dumps({"package_roots": [
-            str(Path(run_comparison.__file__).resolve().parents[2])]}), encoding="utf-8")
+            str(Path(run_comparison.__file__).resolve().parents[1])]}), encoding="utf-8")
         return file_record(package)
 
     def point(self, slope: float | None = None, eta: float = -1.0391326394747527):
@@ -204,8 +206,6 @@ class IdealSourceComparisonTests(unittest.TestCase):
     def legacy_ideal_parent(self, root):
         from msplatform.execution.capacity_ledger import initialize_capacity_ledger
         from msplatform.execution.manifest_publication import publish_run_manifest
-        import hashlib
-        from msplatform.workflows.oa_tof_design import source_experiment
         input_root = copy_input_root(PROJECT_ROOT, root / "author-inputs")
         context = make_context(root / "study")
         project = Path(PROJECT_ROOT)
@@ -229,8 +229,11 @@ class IdealSourceComparisonTests(unittest.TestCase):
         self.assertEqual(file_sha256(original_entrypoint).lower(),
                          "007a1946b6fe7e7839e9df5445a4a415b0471bfcea60b387e8e310879d947e17")
         old_inputs = {name: path for name, path in inputs.items()
-                      if name not in {"numerical_case", "particle_physics"}}
+                      if name not in {"numerical_case", "particle_physics", "ideal_source_working_points", "source_experiment_input", "source_comparison_conclusions"}}
         old_inputs["entrypoint"] = original_entrypoint
+        old_inputs["ideal_source_comparison"] = witness_root / "legacy_scientific_sources/ideal_source_comparison.py.txt"
+        self.assertEqual(file_sha256(old_inputs["ideal_source_comparison"]).lower(),
+                         "8a0358b39edf3b614c3af04454e4926b66dd72ea709089e96cdcadea54b87d98")
         # Exact old source witnesses are inspected only, never imported. The
         # original paths identify the frozen wrappers, not live source lookups.
         for name, relative, expected in (
@@ -241,17 +244,10 @@ class IdealSourceComparisonTests(unittest.TestCase):
         ):
             old_inputs[name] = witness_root / "legacy_scientific_sources" / Path(relative).name
             self.assertEqual(file_sha256(old_inputs[name]).upper(), expected)
-        current = Path(source_experiment.__file__).read_text(encoding="utf-8")
-        modern = ('if not isinstance(config["analysis_contract"], str) or not config["analysis_contract"].strip():\n'
-                  '        raise ValueError("analysis_contract must declare an explicit input path")')
-        historical = ('if config["analysis_contract"] != "config/analysis_contract.json":\n'
-                      '        raise ValueError("use the project\'s canonical analysis contract")')
-        self.assertEqual(current.count(modern), 1)
-        old_experiment = current.replace(modern, historical).encode("utf-8")
-        self.assertEqual(hashlib.sha256(old_experiment).hexdigest().upper(),
-                         "7E29AC168E92E2B04ED6E403A6D7BA35823B8C725D8B7298A4BE7D3304EE9ECB")
-        witness = root / "original-source-experiment.py"
-        witness.write_bytes(old_experiment)
+        # Exact sealed bytes are data, independent of the current scientific owner.
+        witness = witness_root / "legacy_scientific_sources/ideal_source_experiment.py.txt"
+        self.assertEqual(file_sha256(witness).lower(),
+                         "7e29ac168e92e2b04ed6e403a6d7ba35823b8c725d8b7298a4be7d3304ee9ecb")
         old_inputs["ideal_source_experiment"] = witness
         hashes, frozen = {}, {}
         for name, source in old_inputs.items():
@@ -259,19 +255,19 @@ class IdealSourceComparisonTests(unittest.TestCase):
             destination.write_bytes(source.read_bytes())
             hashes[name] = file_sha256(destination)
             frozen[name] = str(destination)
-        identity = run_comparison._digest({"inputs": hashes, "seed": 73, "python": run_comparison.python_runtime_version(),
-            "numpy": np.__version__, "scipy": run_comparison.scipy.__version__})
+        identity = replay._digest({"inputs": hashes, "seed": 73, "python": replay.python_runtime_version(),
+            "numpy": np.__version__, "scipy": replay.scipy.__version__})
         config_document = {"schema_version": 2, "run_id": parent.name, "project": run_comparison.PROJECT_ID, "mode": "ideal_source_comparison",
             "inputs": frozen, "input_sha256": hashes, "numerical_identity": identity, "run_instance": {"seed": 73, "resume_from": None},
             "artifact_retention": {"policy_version": 1, "class": "compact", "reason": None}}
         (parent / "run_config.json").write_text(json.dumps(config_document), encoding="utf-8")
-        cases = run_comparison.build_case_plan(config, 73)
-        points = run_comparison._working_points(config)
-        settings = run_comparison._settings(Path(frozen["analysis_contract"]))
+        cases = worker.build_case_plan(config, 73)
+        points = working_points._working_points(config)
+        settings = worker._settings(Path(frozen["analysis_contract"]))
         for case in cases:
-            document = run_comparison._run_case(case, config, points, settings, parent / "results")
+            document = worker._run_case(case, config, points, settings, parent / "results")
             document["identity"] = identity
-            document["record_sha256"] = run_comparison._digest(document)
+            document["record_sha256"] = replay._digest(document)
             (parent / "results" / (case["case_id"] + ".json")).write_text(json.dumps(document), encoding="utf-8")
         (parent / "summary.json").write_text(json.dumps({"role": "ideal_source_comparison_summary", "status": "success",
             "completed_cases": len(cases), "planned_cases": len(cases)}), encoding="utf-8")
@@ -281,8 +277,17 @@ class IdealSourceComparisonTests(unittest.TestCase):
 
     def test_legacy_numeric_csv_with_changed_mass_constant_requires_recomputation(self):
         """Frozen legacy science cannot be reused under the public u constant."""
+        from msplatform.execution.resources import resource_path
         with retained_workspace() as root:
-            _, parent, config_path, _, input_root, context = self.legacy_ideal_parent(root)
+            # Same explicit software policy fixture as the host-admission test.
+            # This rejection must never acquire a lease or open a host database.
+            unused_host_state = root / "unused-host-resources.sqlite3"
+            with patch.dict(os.environ, {
+                "MASS_SPECTROMETRY_HOST_CONTEXT_JSON": json.dumps({
+                    "policy_path": str(resource_path("host_resource_policy.json"))}),
+                "MASS_SPECTROMETRY_HOST_RESOURCE_STATE_PATH": str(unused_host_state),
+            }):
+                _, parent, config_path, _, input_root, context = self.legacy_ideal_parent(root)
             before = {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()}
             store = ArtifactStore(root / "store")
             with owned_workflow_environment(), self.assertRaisesRegex(
@@ -292,6 +297,7 @@ class IdealSourceComparisonTests(unittest.TestCase):
                     run_id="20261031_150200__analysis__python__legacy-projected", resume_from=parent,
                     artifact_store=store)
             self.assertEqual(before, {path: path.read_bytes() for path in parent.rglob("*") if path.is_file()})
+            self.assertFalse(unused_host_state.exists())
 
     def test_execute_requires_store_or_protected_parent_before_source_reads(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -346,34 +352,39 @@ class IdealSourceComparisonTests(unittest.TestCase):
             self.assertIsNone(result["store_run_path"])
 
     def test_store_recovery_replays_stage_then_run_and_rejects_other_workflows(self):
+        # Real Store publication/claim codec only; empty software operations prove
+        # lifecycle identity, never OA physics or native completion.
+        from msplatform.execution.owner import recover_store_stage
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            run = root / "stage/runs/20261128_160002__analysis__python__store-recovery"
-            run.mkdir(parents=True)
-            manifest = run / "run_manifest.json"
-            manifest.write_text(json.dumps(dict(role="simulation_run_manifest",
-                project=run_comparison.PROJECT_ID, mode="ideal_source_comparison", run_id=run.name)),
-                encoding="utf-8")
-            store = Mock()
-            store.asset_status.return_value = {"path": str(root / "stage"), "state": "ready"}
-            store.recover_run_publication.return_value = True
-            store.run_status.return_value = {"execution_status": "succeeded"}
-            context = object()
-            with patch("msplatform.execution.owner.recover_managed_native_store_stage", return_value=True) as stage:
-                result = run_comparison.recover_finalization(context, artifact_store=store,
-                    stage_asset_id="source-stage", store_run_id="outer-store-run")
-                stage.assert_called_once_with(store, "source-stage", context=context)
-                store.recover_run_publication.assert_called_once_with("outer-store-run")
-            self.assertEqual((result["stage_recovered"], result["run_recovered"]), (True, True))
-            manifest.write_text(json.dumps(dict(role="simulation_run_manifest",
-                project=run_comparison.PROJECT_ID, mode="other", run_id=run.name)), encoding="utf-8")
-            store.recover_run_publication.reset_mock()
-            with patch("msplatform.execution.owner.recover_managed_native_store_stage") as stage:
-                with self.assertRaisesRegex(ValueError, "not an OA source comparison"):
-                    run_comparison.recover_finalization(context, artifact_store=store,
-                        stage_asset_id="source-stage", store_run_id="outer-store-run")
-                stage.assert_not_called()
-                store.recover_run_publication.assert_not_called()
+            store = ArtifactStore(Path(directory)/'store')
+            with store.inplace_asset('native_stage', 'oa-software-recovery-codec') as (stage, root, _, seal):
+                run = root/'runs/terminal-stage'
+                for name, value in (
+                    ('run_manifest.json', dict(role='simulation_run_manifest', project=run_comparison.PROJECT_ID,
+                        mode='ideal_source_comparison', run_id=run.name, status='success')),
+                    ('inputs/execution_request.json', dict(schema_version=2, role='managed_stage_request',
+                        stage={'run_id': run.name}, action={},
+                        paths={'artifact_root': str(store.root)}, expected_operation_ids=[])),
+                    ('results/execution_completion.json', dict(schema_version=2, role='managed_stage_completion',
+                        runtime={}, run_id=run.name, status='success',
+                        writer_completion={'operations': [], 'resource_releases': []}))):
+                    path = run/name; path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(value), encoding='utf8')
+                payload = run/'results/software.txt'; payload.write_bytes(b'codec-only')
+                seal()
+            work = store.new_work(); (work/'summary').write_bytes(b'lifecycle-only')
+            parent, _ = store.publish_run(work, required_assets=(stage,))
+            options = dict(artifact_store=store, stage_asset_id=stage, store_run_id=parent,
+                           project=run_comparison.PROJECT_ID, modes={'ideal_source_comparison'})
+            result = recover_store_stage(None, **options)
+            self.assertFalse(result['stage_recovered'] or result['run_recovered'])
+            with self.assertRaisesRegex(ValueError, 'requested operation'):
+                recover_store_stage(None, **dict(options, modes={'other'}))
+            payload.write_bytes(b'forged')
+            with self.assertRaisesRegex(ValueError, 'incomplete or modified'):
+                recover_store_stage(None, **options)
+            self.assertEqual(store.run_status(parent)['publication_status'], 'ready')
+            self.assertFalse(hasattr(run_comparison, 'recover_finalization'))
 
     def test_legacy_association_requires_both_exact_source_identities(self):
         for name, original, current in (
@@ -383,10 +394,31 @@ class IdealSourceComparisonTests(unittest.TestCase):
             ("ideal_source_experiment", "7E29AC168E92E2B04ED6E403A6D7BA35823B8C725D8B7298A4BE7D3304EE9ECB", "124774594D4A242B0A9307CF837784E3E5EA4371238338FD0CD0F651015F4CA8"),
         ):
             with self.subTest(source=name):
-                self.assertTrue(run_comparison._legacy_scientific_binding(name, original, current))
-                self.assertFalse(run_comparison._legacy_scientific_binding(name, "F" * 64, current))
-                self.assertFalse(run_comparison._legacy_scientific_binding(name, original, "F" * 64))
-                self.assertFalse(run_comparison._legacy_scientific_binding("another_role", original, current))
+                self.assertTrue(replay._legacy_scientific_binding(name, original, current))
+                self.assertFalse(replay._legacy_scientific_binding(name, "F" * 64, current))
+                self.assertFalse(replay._legacy_scientific_binding(name, original, "F" * 64))
+                self.assertFalse(replay._legacy_scientific_binding("another_role", original, current))
+
+    def test_split_source_experiment_binds_all_actual_sources_and_rejects_mixtures(self):
+        sources = run_comparison._source_files(
+            PROJECT_ROOT / "config/experiments/ideal_source_comparison.json",
+            PROJECT_ROOT / "config/analysis_contract.json")
+        identities = {name: file_sha256(path) for name, path in sources.items()}
+        original = "7E29AC168E92E2B04ED6E403A6D7BA35823B8C725D8B7298A4BE7D3304EE9ECB"
+        current = replay._source_experiment_scientific_identity(identities)
+        self.assertTrue(replay._legacy_scientific_binding("ideal_source_experiment", original, current))
+        self.assertNotIn("ideal_source_experiment", identities)
+        for name in ("source_experiment_input", "source_comparison_conclusions", "numerical_case"):
+            with self.subTest(source=name):
+                changed = dict(identities, **{name: "F" * 64})
+                self.assertFalse(replay._legacy_scientific_binding("ideal_source_experiment", original,
+                                 replay._source_experiment_scientific_identity(changed)))
+                missing = dict(identities)
+                del missing[name]
+                with self.assertRaisesRegex(ValueError, "lacks exact source identity"):
+                    replay._source_experiment_scientific_identity(missing)
+        self.assertFalse(replay._legacy_scientific_binding("another_role", original, current))
+        self.assertFalse(replay._legacy_scientific_binding("ideal_source_experiment", "F" * 64, current))
 
     def test_frozen_package_matches_the_already_bound_scientific_source(self):
         from msplatform.execution.inputs import freeze_file
@@ -397,13 +429,16 @@ class IdealSourceComparisonTests(unittest.TestCase):
                 provider = root / "provider/msplatform"
                 provider.mkdir(parents=True)
                 (provider / "__init__.py").write_text("", encoding="utf-8")
-                for relative in ("analysis", "contracts", "execution", "io", "assembly", "components/orthogonal_accelerator",
+                for relative in ("analysis", "contracts", "execution", "io", "assembly", "inputs", "components/orthogonal_accelerator",
                                  "components/single_reflection_oa_tof", "components/single_reflection_tof",
-                                 "components/rf_multipole", "workflows/oa_tof_design"):
+                                 "components/rf_multipole", "components/multi_reflection_tof", "applications", "results", "visualization"):
                     package = provider / relative
                     package.mkdir(parents=True, exist_ok=True)
                     (package / "__init__.py").write_text("", encoding="utf-8")
-                for relative in ("components/catalog.py", "components/model.py", "components/registry.py"):
+                for relative in ("components/catalog.py", "components/model.py", "components/registry.py",
+                                 "applications/operations.py", "applications/oa_ideal_source.py", "applications/oa_ideal_case.py", "applications/oa_ideal_worker.py",
+                                 "applications/oa_ideal_worker_context.py", "applications/oa_ideal_replay.py",
+                                 "applications/oa_ideal_acceptance.py", "applications/oa_ideal_slope.py", "inputs/oa_ideal_source_experiment.py"):
                     (provider / relative).write_text("", encoding="utf-8")
                 source = provider / "components/single_reflection_oa_tof/selected_science.py"
                 source.write_text("VALUE = 1\n", encoding="utf-8")
@@ -471,9 +506,12 @@ class IdealSourceComparisonTests(unittest.TestCase):
                 identity="selected-closure-test", resume_from=None, max_workers=None)
             package = json.loads(Path(records["analysis_package"]["path"]).read_text(encoding="utf-8"))
             selected = {entry["relative_path"]: entry for entry in package["files"]}
-            module = "msplatform/workflows/oa_tof_design/numerical_case.py"
+            module = "msplatform/applications/oa_ideal_case.py"
             resource = "msplatform/execution/resources/frozen_python_package.ps1"
             self.assertIn(module, selected)
+            self.assertIn("msplatform/inputs/oa_ideal_source_experiment.py", selected)
+            self.assertIn("msplatform/analysis/oa_ideal_source_conclusions.py", selected)
+            self.assertIn("msplatform/assembly/models/oa_tof/ideal_source_comparison.py", selected)
             self.assertIn(resource, selected)
             self.assertIn("msplatform/components/rf_multipole/grounded_shield.py", selected)
             self.assertIn("msplatform/assembly/models/oa_tof/accelerator_reflectron.py", selected)
@@ -487,8 +525,8 @@ $ErrorActionPreference = 'Stop'
 . $Executor
 $p = Get-Content -LiteralPath $Package -Raw -Encoding UTF8 | ConvertFrom-Json
 $r = Invoke-IsolatedFrozenPythonModule -Python $Python -Package $p `
-  -Module 'msplatform.workflows.oa_tof_design.source_comparison' -Arguments @('--help') `
-  -RequiredModuleNames @('msplatform.workflows.oa_tof_design.numerical_case') `
+  -Module 'msplatform.applications.oa_ideal_worker' -Arguments @('--help') `
+  -RequiredModuleNames @('msplatform.applications.oa_ideal_case') `
   -ForbiddenRoots @($Forbidden) -ProbeOnly
 $r | ConvertTo-Json -Depth 20 -Compress
 """, encoding="utf-8")
@@ -502,7 +540,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
             self.assertEqual(positive.returncode, 0, positive.stderr)
             observation = json.loads(positive.stdout)
             origins = {row["name"]: Path(row["origin"]).resolve() for row in observation["frozen_modules"]}
-            self.assertEqual(origins["msplatform.workflows.oa_tof_design.numerical_case"],
+            self.assertEqual(origins["msplatform.applications.oa_ideal_case"],
                              (run / "inputs/analysis_code" / module).resolve())
             session.run_process = Mock()
             original_executor = executor.read_bytes()
@@ -536,12 +574,12 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 "sys.path.insert(0,sys.argv[1]); "
                 "sys.path=[p for p in sys.path if not p or not pathlib.Path(p).resolve().is_relative_to(pathlib.Path(sys.argv[2]).resolve())]; "
                 "sys.meta_path=[f for f in sys.meta_path if not getattr(f,'__module__','').startswith('__editable__')]; "
-                "importlib.import_module('msplatform.workflows.oa_tof_design.numerical_case')")
+                "importlib.import_module('msplatform.applications.oa_ideal_case')")
             cold = subprocess.run([sys.executable, "-I", "-B", "-c", isolated,
                 str(run / "inputs/analysis_code"), str(provider.parent)], cwd=root, capture_output=True,
                 text=True, encoding="utf-8", timeout=60)
             self.assertNotEqual(cold.returncode, 0)
-            self.assertIn("ModuleNotFoundError: No module named 'msplatform.workflows.oa_tof_design.numerical_case'", cold.stderr)
+            self.assertIn("ModuleNotFoundError: No module named 'msplatform.applications.oa_ideal_case'", cold.stderr)
             self.assertTrue(provider.is_dir())
             self.assertTrue(request.is_file())
 
@@ -552,10 +590,10 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 ({"role": "store_native_stage_capacity", "status": "released"}, False)):
             with self.subTest(capacity=capacity):
                 if accepted:
-                    self.assertIsNone(run_comparison._require_store_capacity(capacity))
+                    self.assertIsNone(worker._require_store_capacity(capacity))
                 else:
                     with self.assertRaisesRegex(ValueError, "active Store capacity"):
-                        run_comparison._require_store_capacity(capacity)
+                        worker._require_store_capacity(capacity)
 
     def test_worker_rejects_environment_or_numerical_role_mismatch_before_science(self):
         from msplatform.io.manifest_records import file_record
@@ -566,7 +604,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 source.write_text("{}", encoding="utf-8")
                 frozen = {"experiment": file_record(source)}
                 numerical = {name: record["sha256"] for name, record in frozen.items()}
-                identity = run_comparison._numerical_identity(numerical, seed=73)
+                identity = replay._numerical_identity(numerical, seed=73)
                 if scenario == "role_record":
                     numerical["experiment"] = "F" * 64
                 request = root / "request.json"
@@ -576,15 +614,15 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     numerical_identity=identity, seed=73)), encoding="utf-8")
                 # Direct rejection at the actual worker boundary; no process or
                 # arbitrary host-environment support is claimed by this control.
-                with patch.object(run_comparison, "python_runtime_version",
+                with patch.object(replay, "python_runtime_version",
                                   return_value="explicit-other-worker-python" if scenario == "environment"
-                                  else run_comparison.python_runtime_version()), \
-                        patch.object(run_comparison, "_settings") as settings, \
-                        patch.object(run_comparison, "_require_store_capacity") as capacity, \
-                        patch.object(run_comparison, "_run_comparison_cases") as science:
+                                  else replay.python_runtime_version()), \
+                        patch.object(worker, "_settings") as settings, \
+                        patch.object(worker, "_require_store_capacity") as capacity, \
+                        patch.object(worker, "_run_comparison_cases") as science:
                     reason = "worker Python/NumPy/SciPy environment differs" if scenario == "environment" else "numerical input identity differs"
                     with self.assertRaisesRegex(ValueError, reason):
-                        run_comparison._scientific_worker(request)
+                        worker._scientific_worker(request)
                     settings.assert_not_called()
                     capacity.assert_not_called()
                     science.assert_not_called()
@@ -605,7 +643,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 payload = dict(schema_version=1, role="oa_tof_design_scientific_request",
                     scientific_inputs=frozen, package_receipt=self.worker_package_record(root),
                     numerical_input_sha256=numerical,
-                    numerical_identity=run_comparison._numerical_identity(numerical, seed=73),
+                    numerical_identity=replay._numerical_identity(numerical, seed=73),
                     seed=73, run_directory=str(root), capacity_session={}, resume_from=None,
                     max_workers=None, outputs={"completion": str(completion)})
                 request = root / "explicit_request.json"
@@ -617,8 +655,8 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 failure = RuntimeError("original direct scientific failure")
 
                 def cases(config, **kwargs):
-                    self.assertEqual(run_comparison._BOUND_SCIENTIFIC_REQUEST, payload)
-                    self.assertTrue(run_comparison._WORKER_ORIGIN_REPORTED)
+                    self.assertEqual(worker_context._BOUND_SCIENTIFIC_REQUEST, payload)
+                    self.assertTrue(worker_context._WORKER_ORIGIN_REPORTED)
                     self.assertEqual(kwargs["run_dir"], root)
                     if fail:
                         raise failure
@@ -627,21 +665,21 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 # Direct scientific dispatch: selected package metadata is real;
                 # only scientific work/capacity checks are isolated, not OS completion.
                 with patch.dict(os.environ, {"OA_TOF_SCIENTIFIC_REQUEST": str(ambient)}), \
-                        patch.object(run_comparison, "_BOUND_SCIENTIFIC_REQUEST", prior), \
-                        patch.object(run_comparison, "_WORKER_ORIGIN_REPORTED", True), \
-                        patch.object(run_comparison, "_require_store_capacity"), \
-                        patch.object(run_comparison, "_run_comparison_cases", side_effect=cases) as science:
+                        patch.object(worker_context, "_BOUND_SCIENTIFIC_REQUEST", prior), \
+                        patch.object(worker_context, "_WORKER_ORIGIN_REPORTED", True), \
+                        patch.object(worker, "_require_store_capacity"), \
+                        patch.object(worker, "_run_comparison_cases", side_effect=cases) as science:
                     if fail:
                         with self.assertRaises(RuntimeError) as caught:
-                            run_comparison._scientific_worker(request)
+                            worker._scientific_worker(request)
                         self.assertIs(caught.exception, failure)
                         self.assertFalse(completion.exists())
                     else:
-                        run_comparison._scientific_worker(request)
+                        worker._scientific_worker(request)
                         self.assertEqual(json.loads(completion.read_text())["result"]["summary"]["status"], "success")
                     science.assert_called_once()
-                    self.assertIs(run_comparison._BOUND_SCIENTIFIC_REQUEST, prior)
-                    self.assertTrue(run_comparison._WORKER_ORIGIN_REPORTED)
+                    self.assertIs(worker_context._BOUND_SCIENTIFIC_REQUEST, prior)
+                    self.assertTrue(worker_context._WORKER_ORIGIN_REPORTED)
                 self.assertEqual(ambient.read_bytes(), ambient_before)
 
     def test_legacy_ideal_projection_rejects_unproven_inputs_environment_settings_and_owner(self):
@@ -676,8 +714,8 @@ $r | ConvertTo-Json -Depth 20 -Compress
                         self.assertEqual(content.count(old), 1)
                         path.write_text(content.replace(old, changed), encoding="utf-8")
                         original_config["input_sha256"]["entrypoint"] = file_sha256(path)
-                        original_config["numerical_identity"] = run_comparison._digest({"inputs":original_config["input_sha256"], "seed":73,
-                            "python":run_comparison.python_runtime_version(), "numpy":np.__version__, "scipy":run_comparison.scipy.__version__})
+                        original_config["numerical_identity"] = replay._digest({"inputs":original_config["input_sha256"], "seed":73,
+                            "python":replay.python_runtime_version(), "numpy":np.__version__, "scipy":replay.scipy.__version__})
                         (parent / "run_config.json").write_text(json.dumps(original_config), encoding="utf-8")
                     paths = [path for path in parent.rglob("*") if path.is_file() and path.name not in {"run_config.json", "run_manifest.json"}]
                     if scenario == "missing_source":
@@ -693,14 +731,14 @@ $r | ConvertTo-Json -Depth 20 -Compress
                     protection["source_reference"]["manifest_record"] = file_record(parent / "run_manifest.json")
                     before = {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()}
                     with self.assertRaises((ValueError, AssertionError, OSError)):
-                        run_comparison._legacy_ideal_projection(parent, identities, 73, "ideal_source_comparison", protection)
+                        replay._legacy_ideal_projection(parent, identities, 73, "ideal_source_comparison", protection)
                     self.assertEqual(before, {path:path.read_bytes() for path in parent.rglob("*") if path.is_file()})
                     for path,content in originals.items():
                         path.write_bytes(content)
             document = json.loads((parent / "results" / (cases[0]["case_id"] + ".json")).read_text(encoding="utf-8"))
             bad = AnalysisSettings(grid_points=203, bandwidth_multiplier=1.25)
             with self.assertRaisesRegex(ValueError, "frozen analysis contract"):
-                run_comparison._legacy_csv_analysis(parent, document, json.loads(config_path.read_text(encoding="utf-8")), bad)
+                replay._legacy_csv_analysis(parent, document, json.loads(config_path.read_text(encoding="utf-8")), bad)
             for scenario in ("unfinished_journal", "active_writer", "missing_owner"):
                 with self.subTest(scenario=scenario):
                     if scenario == "unfinished_journal":
@@ -718,7 +756,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
                         (parent / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
                     protection["source_reference"]["manifest_record"] = file_record(parent / "run_manifest.json")
                     with self.assertRaises((RuntimeError, ValueError, AssertionError)):
-                        run_comparison._legacy_ideal_projection(parent, identities, 73,
+                        replay._legacy_ideal_projection(parent, identities, 73,
                             "ideal_source_comparison", protection)
                     (parent / ".run_terminal_publication.json").unlink(missing_ok=True)
                     for path,content in originals.items():
@@ -737,7 +775,7 @@ $r | ConvertTo-Json -Depth 20 -Compress
             config.write_text(json.dumps(dict(scope='inert dependency fixture')), encoding='utf-8')
             inputs = dict(experiment=config, **paths)
             identities = {name: file_sha256(path) for name, path in inputs.items()}
-            identity = run_comparison._numerical_identity(identities, seed=7)
+            identity = replay._numerical_identity(identities, seed=7)
             parent = root/'parent'
             (parent/'results').mkdir(parents=True)
             (parent/'inputs').mkdir()
@@ -752,17 +790,17 @@ $r | ConvertTo-Json -Depth 20 -Compress
             particles.write_text('particle_id,tof_us\n1,2\n', encoding='utf-8')
             document = dict(identity=identity, case=case,
                 particles=dict(path=particles.name, bytes=particles.stat().st_size, sha256=file_sha256(particles)))
-            document['record_sha256'] = run_comparison._digest(document)
+            document['record_sha256'] = replay._digest(document)
             (parent/'results/fixture.json').write_text(json.dumps(document), encoding='utf-8')
             before = {path: path.read_bytes() for path in parent.rglob('*') if path.is_file()}
             paths['entrypoint'].write_text('changed reporting only\n', encoding='utf-8')
             paths['ideal_source_comparison_plot'].write_text('changed display only\n', encoding='utf-8')
             changed = {name: file_sha256(path) for name, path in inputs.items()}
-            child_identity = run_comparison._numerical_identity(changed, seed=7)
+            child_identity = replay._numerical_identity(changed, seed=7)
             child = root/'child'
             (child/'results').mkdir(parents=True)
             self.assertEqual(child_identity, identity)
-            self.assertEqual(run_comparison._reuse_case(parent, case, child_identity, child/'results',
+            self.assertEqual(replay._reuse_case(parent, case, child_identity, child/'results',
                 frozen_inputs={}, settings=self.settings), document)
             self.assertEqual((child/'results/fixture.csv').read_bytes(), particles.read_bytes())
             self.assertIn('entrypoint', changed)
@@ -772,11 +810,11 @@ $r | ConvertTo-Json -Depth 20 -Compress
             self.assertNotIn('entrypoint', scientific)
             self.assertNotIn('ideal_source_comparison_plot', scientific)
             paths['numerical_case'].write_text('changed propagation formula\n', encoding='utf-8')
-            different = run_comparison._numerical_identity(
+            different = replay._numerical_identity(
                 {name: file_sha256(path) for name, path in inputs.items()}, seed=7)
             self.assertNotEqual(different, child_identity)
             with self.assertRaisesRegex(ValueError, 'checkpoint identity/content mismatch'):
-                run_comparison._reuse_case(parent, case, different, child/'results',
+                replay._reuse_case(parent, case, different, child/'results',
                     frozen_inputs={}, settings=self.settings)
             self.assertEqual({path: path.read_bytes() for path in before}, before)
 
@@ -826,24 +864,24 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 request.write_text(json.dumps(dict(schema_version=1, role='oa_tof_design_scientific_request',
                     scientific_inputs=frozen, package_receipt=self.worker_package_record(root),
                     seed=7, run_directory=str(run), numerical_input_sha256=numerical,
-                    numerical_identity=run_comparison._numerical_identity(numerical, seed=7),
+                    numerical_identity=replay._numerical_identity(numerical, seed=7),
                     capacity_session={}, resume_from=None, max_workers=None,
                     outputs=dict(completion=str(run/'results/completion.json')))), encoding='utf-8')
                 # Direct scientific-dispatch unit boundary: no owner/process or
                 # OS completion is claimed by the Store-capacity isolation.
-                with patch.object(run_comparison, '_settings', wraps=run_comparison._settings) as settings, \
-                     patch.object(run_comparison, '_require_store_capacity'), \
-                     patch.object(run_comparison, '_run_comparison_cases', return_value=dict(summary=dict(status='success'))) as cases, \
-                     patch.object(run_comparison, '_run_case', side_effect=AssertionError('propagation must not start')) as propagation:
+                with patch.object(worker, '_settings', wraps=worker._settings) as settings, \
+                     patch.object(worker, '_require_store_capacity'), \
+                     patch.object(worker, '_run_comparison_cases', return_value=dict(summary=dict(status='success'))) as cases, \
+                     patch.object(worker, '_run_case', side_effect=AssertionError('propagation must not start')) as propagation:
                     if scenario == 'active_drift':
-                        run_comparison._scientific_worker(request)
+                        worker._scientific_worker(request)
                         self.assertEqual(json.loads((run/'results/completion.json').read_text())['result']['summary']['status'], 'success')
                     elif scenario == 'frozen_tamper':
                         with self.assertRaises(AssertionError):
-                            run_comparison._scientific_worker(request)
+                            worker._scientific_worker(request)
                     else:
                         with self.assertRaisesRegex(ValueError, 'grid_points must be an integer of at least three'):
-                            run_comparison._scientific_worker(request)
+                            worker._scientific_worker(request)
                     if scenario == 'frozen_tamper':
                         settings.assert_not_called()
                     else:
@@ -933,17 +971,17 @@ $r | ConvertTo-Json -Depth 20 -Compress
                 request.write_text(json.dumps(dict(schema_version=1, role='oa_tof_design_scientific_request',
                     scientific_inputs=frozen, package_receipt=self.worker_package_record(root),
                     seed=73, run_directory=str(run), numerical_input_sha256=numerical,
-                    numerical_identity=run_comparison._numerical_identity(numerical, seed=73),
+                    numerical_identity=replay._numerical_identity(numerical, seed=73),
                     capacity_session={}, resume_from=None, max_workers=1,
                     outputs=dict(completion=str(run/'results/completion.json')))), encoding='utf-8')
                 # These two original transport-purpose branches exercise actual
                 # scientific dispatch, not a fabricated managed owner or receipt.
-                stack.enter_context(patch.object(run_comparison, '_require_store_capacity'))
-                settings = stack.enter_context(patch.object(run_comparison, '_settings', wraps=run_comparison._settings))
+                stack.enter_context(patch.object(worker, '_require_store_capacity'))
+                settings = stack.enter_context(patch.object(worker, '_settings', wraps=worker._settings))
                 consumer = stack.enter_context(patch.object(module,
                     '_run_slope_cases' if mode=='slope' else '_run_theory_cases',
                     return_value=dict(summary=dict(status='success'))))
-                run_comparison._scientific_worker(request)
+                worker._scientific_worker(request)
                 settings.assert_called_once_with(contract)
                 consumer.assert_called_once()
                 self.assertIsInstance(consumer.call_args.kwargs['settings'], AnalysisSettings)

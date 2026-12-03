@@ -96,12 +96,10 @@ def retained_workspace() -> Iterator[Path]:
             owners = {}
             artifact_roots = set()
             store_roots = set()
-            for path in root.rglob('result.json'):
-                if path.parent.parent.name != 'workflow_results':
-                    continue
+            from msplatform.contracts.stage_wire import require_current_stage_wire
+            for path in root.rglob('native-result-*.json'):
                 value = json.loads(path.read_text(encoding='utf-8-sig'))
-                if value.get('role') != 'run_artifact_workflow_result':
-                    continue
+                require_current_stage_wire(value, 'result')
                 results.append(str(path))
                 run = Path(value['run_directory']).resolve()
                 if not run.is_relative_to(root.resolve()) or run in owners:

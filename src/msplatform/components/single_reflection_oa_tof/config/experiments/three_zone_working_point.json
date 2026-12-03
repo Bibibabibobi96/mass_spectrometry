@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "role": "oa_tof_three_zone_working_point",
+  "source": {
+    "mass_to_charge_th": 100,
+    "charge_sign": 1,
+    "center_x_mm": 1.498375640839315,
+    "center_velocity_m_per_s": -2.9323518410018137,
+    "velocity_slope_m_per_s_per_mm": 228.80604377795845,
+    "nominal_energy_per_charge_v": 2000
+  },
+  "outer": {
+    "d1_mm": 3.25,
+    "l23_mm": 17,
+    "lambda": 0.3,
+    "delta_v1_v": 250
+  },
+  "inner": {
+    "eta": -1.0391326394747527,
+    "u_r1_v": 1701.7426470171715,
+    "f_r2_v_per_mm": 9.880402594968652
+  },
+  "reflectron_geometry": {
+    "stage1_length_mm": 120,
+    "stage2_length_mm": 96.1563,
+    "upstream_drift_mm": 600,
+    "downstream_drift_mm": 600
+  }
+}

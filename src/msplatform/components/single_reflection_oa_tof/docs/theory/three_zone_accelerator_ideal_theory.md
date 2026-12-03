@@ -1,4 +1,4 @@
-# oa-TOF 三区加速器—反射器联合理论与验证漏斗
+# oa-TOF 三区加速器与反射器联合理论
 
 > `ASSESSMENT_STATUS: POST_PILOT`
 >
@@ -20,7 +20,7 @@
 - [5. 精确全宽和失效关闭](#5-精确全宽和失效关闭)
 - [6. 全局焦面与长度策略](#6-全局焦面与长度策略)
 - [7. 科学模型与工程拓扑边界](#7-科学模型与工程拓扑边界)
-- [8. T0—T5阶段漏斗](#8-t0t5阶段漏斗)
+- [8. 理想场计算与研究依据](#8-理想场计算与研究依据)
 - [9. 晋级与停止条件](#9-晋级与停止条件)
 - [10. 有限束宽接受的理论设计（理想场，不是机械约束）](#10-有限束宽接受的理论设计理想场不是机械约束)
 
@@ -30,16 +30,13 @@
 
 三区局部加速器公式已归属独立项目的
 [`three_zone_accelerator_ideal_theory.md`](../../../orthogonal_accelerator/docs/theory/three_zone_accelerator_ideal_theory.md)。
-本文只维护它与单次反射 oa-TOF 的反射器联合闭合、阶段化验证及整机有限束宽设计。机器精确的
-campaign、阈值、seed、前驱关系和输出结构由
-[`three_zone_solver_free_funnel_v2.json`](../../config/experiments/three_zone_solver_free_funnel_v2.json)
-管理；公式参考实现为
-[`three_zone_ideal_theory.py`](../../../../../../src/msplatform/components/single_reflection_oa_tof/three_zone_ideal_theory.py)。外部输入的审阅与处置记录见
+本文维护它与单次反射 oa-TOF 的反射器联合闭合、适用域验证及整机有限束宽设计。阈值、种子和输入
+来源由具名计算合同冻结。联合时间和导数由
+[`ideal_time_of_flight.py`](../../../../../../src/msplatform/assembly/models/oa_tof/ideal_time_of_flight.py)计算。外部输入的审阅与处置记录见
 [`20260817__three-zone-accelerator-external-document-review.md`](../../../../../../docs/history/projects/single_reflection_oa_tof_mass_analyzer/20260817__three-zone-accelerator-external-document-review.md)。
 
-本工作流的 `Functional` 只表示一维精确时间、解析导数、冻结离散域和阶段receipt能够在不调用商业
-求解器的条件下闭合；`PROVISIONAL` 表示它仍是既见过先导结果后的受控理论评估。它不是COMSOL、
-SIMION或CAD Candidate，不构成三维真实场、栅透过、传输、制造可行性或性能资格。
+这里的验证范围包含一维精确时间、解析导数和已声明的离散域。`PROVISIONAL` 表示先导试验后冻结的受控理论评估。
+三维场、栅透过、真实传输和制造可行性需要各自的求解或工程验证。
 
 项目当前524 Da、+1、`5±0.4 eV`双区Formal release、baseline、resolved几何、求解器资产和既有
 Formal验证全部不变。此次理论评估冻结的是100 Th集成问题身份；该身份及2.2 mm先导观察不得外推为
@@ -49,7 +46,7 @@ Formal验证全部不变。此次理论评估冻结的是100 Th集成问题身�
 
 局部提取坐标、$\chi$、$\beta$、$p$、$w_2$ 和SI换算由独立项目
 [三区局部理论第2节](../../../orthogonal_accelerator/docs/theory/three_zone_accelerator_ideal_theory.md#2-坐标单位和不冲突符号)
-统一定义。本项目T0另外冻结质量电荷、cohort、源与时钟，不在这里另定义局部轴或能量公式。
+统一定义。各具名计算冻结质量、电荷、粒子批、源与时钟，局部轴和能量公式沿用独立加速器定义。
 
 ## 3. 精确局部时间与二区退化
 
@@ -119,36 +116,28 @@ $\ell_1,\ell_{23},\lambda$ 和第一段压降作为受控外层离散域；这�
 `accelerator_stage1/accelerator_stage2`、`repeller/grid1/grid2`及 `accel1/accel2`；其中现有
 `grid2` 是双区出口，不是三区新增中间边界。
 
-T5 receipt的显式桥接由
-[`three_zone_t5_simion_candidate.py`](../../../../workflows/oa_tof_design/three_zone_t5_simion_candidate.py)编译为
-`CANDIDATE_ONLY` resolved；integration region-field schema v2只在显式
+`msplatform oa-three-zone-design --working-point FILE --output FILE` 将显式已选工作点转换为 v2 resolved design。
+作者输入写明源、外层尺寸、选定内根和反射镜。参考[工作点输入](../../config/experiments/three_zone_working_point.json)。
+integration region-field schema v2只在显式
 `three_zone_accelerator_ideal_v1`拓扑下接受三区region/plane/field；电极拓扑注册表保持旧双区
 `0..19`不变，仅为三区新增ID `20`。隔离理论不得直接复用双区profile，也不得把现有`grid2`静默改成
 中间电极。successor布局、真实PA与N=1/N=100完成结果只查
 [冻结完成快照](../../../../../../docs/history/projects/single_reflection_oa_tof_mass_analyzer/20260823__three-zone-completed-results-snapshot.md)；当前资格查[PROJECT](../PROJECT.md)。
 
-## 8. T0—T5阶段漏斗
+## 8. 理想场计算与研究依据
 
-机器合同声明的唯一公开入口为
-`python -m msplatform.workflows.oa_tof_design.run_theory`。
-只有该模块、campaign及schema同时存在并通过门禁时才可执行；文档本身不构成可执行入口。每次只允许
-显式选择一个stage和一个新run ID；没有 `--all`，无自动重试，也不调用SIMION或COMSOL。每个stage
-独立写入run-local plan、report、receipt、summary和manifest，后继stage必须消费获准的前驱receipt。
+每项计算校验并冻结自己的作者输入。模型、尺度、源、焦面、离散域、根初值和阈值沿用各具名合同。
+结果通过 `ArtifactStore` 发布。可直接使用符合身份和科学条件的既有结果，作者审批文件绑定所审阅结果及其哈希。
 
-| 阶段 | 目的 | 允许的结论边界 |
+| 公开计算 | 依赖及物理含义 | 结果与继续条件 |
 |---|---|---|
-| T0 | 冻结100 Th质量电荷身份、电荷符号、名义能量、affine源/cohort/权重、有效pulse时钟、全局焦面、离散域、seed、阈值和权威SHA | 只判断合同能否进入oracle |
-| T1 | 验证精确公式、SI换算、符号、$g=0/\eta=0$、$\beta=0$、解析导数、阶乘、能量极值和后向折返 | 只判断理论oracle是否获支持 |
-| T2 | 在完整冻结外层域上确定同一baseline连接分支内的最佳可行二区基准 | 二区若已满足目标，不自动授权三区 |
-| G1 | 人工审阅T2 receipt | 授权第三方向、停止，或要求后继合同 |
-| T3 | 检查低对比锚点、$\Gamma_3$、满秩/条件数及冻结的 `32+8+1` 稀疏面板 | 只判断第三方向和有限宽度信号 |
-| T4a | 执行确定性的 $5^4=625$ 点粗网格 | 识别粗候选或关闭粗搜索 |
-| T4b | 对预注册排名前八个粗候选做去重的 $3^4$ 邻域细化 | 形成待冻结primary，不作Formal声明 |
-| G2 | 人工冻结primary、停止，或授权T4c；若授权，T4c按冻结排名确定primary后直接进入T5，不再执行第二次G2 | 只有明确receipt可开启全域扩展 |
-| T4c | 可选完整外层网格覆盖扩展 | 只在G2人工授权后运行；不是默认路径 |
-| T5 | 用冻结primary独立对比最佳可行二区基准并报告稳健性 | 最多支持一维理想场理论结论或递交求解器后继 |
+| `oa-three-zone-oracle` | 独立检查精确公式、SI 换算、$g=0/\eta=0$、$\beta=0$、导数、能量极值和后向折返 | 已发布的 100 Th 算例仍报告焦距超差。适用容差保持原值 |
+| `oa-two-zone-benchmark` | 使用同源、反射镜、能量和实现身份的通过解析验证，在显式域中寻找最佳可行二区结果 | 原研究只有基准目标未达后才审议第三方向 |
+| `oa-three-zone-response` | 检查低对比锚点、$\Gamma_3$、条件数及有限束宽。原研究固定 `32+8+1` 比较面板，使用合格二区基准和明确的人工授权 | 独立响应可指定自身参照。原研究可决定授权第三方向、停止或修改科学合同 |
+| `oa-three-zone-search` | 粗扫、邻域细化和全域扩展使用同一评价和排名。原研究粗扫包括 625 个格点，筛查选点参加排名且单独计数。邻域细化使用排名前八 | 原研究细化后可锁定首选、停止，或在边界或覆盖不足时一次授权全域扩展。扩展使用冻结域并按同一规则选点 |
+| `oa-three-zone-robustness` | 比较锁定三区工作点、最佳可行二区、同几何二区和当前精确基线，报告有限束宽与采样稳健性 | 输出一维理想场证据。选择合格的既有设计后可单独比较 |
 
-T4c的 `32,955` 只是离散外层域笛卡尔积的点数：
+原研究全域扩展的 `32,955` 表示下列离散格点数。
 
 ```math
 13\;(\ell_1=3.00{:}0.25{:}6.00)\times
@@ -157,8 +146,8 @@ T4c的 `32,955` 只是离散外层域笛卡尔积的点数：
 15\;(\Delta V_1=150{:}25{:}500)=32{,}955.
 ```
 
-它不是性能指标、不是外部文档结论、不是已执行点数，也不是32,955次SIMION/COMSOL运行。T4a/T4b
-足以给出可冻结primary时，默认不执行T4c；只有边界或覆盖不足触发并取得G2人工授权后才可扩展。
+该值只反映声明的解析域，对应实际完成与失败点数以发布报告为准。普通粗扫和邻域细化可独立执行，
+全域扩展需要显式请求及人工授权。理想场计算不启动 SIMION 或 COMSOL，真实模型建造接收明确的设计参数。
 
 ### 已完成结果的历史边界
 
@@ -174,22 +163,19 @@ Paper 1投稿结论。
 
 ## 9. 晋级与停止条件
 
-任何stage都必须保留完整失败行、全部根和分支选择依据，不得按低FWHM后筛选。branch选择只按baseline
+每次计算保留完整失败行、全部根和分支选择依据，不得按低FWHM后筛选。branch选择只按baseline
 连续性和参数距离，不按性能。先导结果只作为高对比上界和post-pilot设计输入，不能作为warm start或
 确认数据。
 
-T5通过也只允许报告`PRIMARY_THEORY_ONLY_SUPPORTED`、
-`PRIMARY_CONFIRMATION_PASSED_OVER_BEST_TWO_ZONE`或同等的求解器无关结论。即使已存在
-T5→Candidate resolved编译边界，也必须另行预注册并执行三区工程拓扑、当前电压包络、真实边缘场、
-栅网、传输、容差、COMSOL、SIMION和CAD关闭条件；在该后继完成前，项目Formal及所有现有工程资产
-保持不变。
+稳健性比较只支持求解器无关的理想场结论。工程验证须以显式工作点为输入，分别核对三区拓扑、
+电压包络、真实边缘场、栅网、传输和容差，并复验 COMSOL、SIMION 和 CAD。
 
 ## 10. 有限束宽接受的理论设计（理想场，不是机械约束）
 
-本节扩展的是精确理想场理论，不修改上述历史T0—T5合同。场区边界表示分段均匀场的作用范围；旧
+本节扩展精确理想场理论的有限接受模型。场区边界表示分段均匀场的作用范围；旧
 电极尺寸、孔径、厚度和边缘场不得成为这里的理论上限。有限接受设计应先解聚焦方程，再用精确时间
 和独立粒子检验，而不是先按峰宽寻优、再倒推解释。解析展开的维护入口为
-[`ideal_acceptance_theory.py`](../../../../../../src/msplatform/components/single_reflection_oa_tof/ideal_acceptance_theory.py)。
+[`ideal_acceptance_theory.py`](../../../../../../src/msplatform/assembly/models/oa_tof/ideal_acceptance_theory.py)。
 
 ### 10.1 直接在位置域展开，保留残差投影
 
@@ -284,7 +270,7 @@ $u_2,u_3,u_R$。正场解对应的长度随后由
 在前三阶线性解上对剩余的 $U_1$求此方程的根。必须排除矩阵极点、负场与不满足长度残差的伪根，
 保留全部检测到的正场根。固定旧总长只是公平对照，不是理论设计的普适尺寸限制；有限电压网格没有
 检测到根也不能证明连续域无根。实现见
-[`ideal_acceptance_linear_design.py`](../../../../../../src/msplatform/components/single_reflection_oa_tof/ideal_acceptance_linear_design.py)。
+[`ideal_acceptance_linear_design.py`](../../../../../../src/msplatform/assembly/models/oa_tof/ideal_acceptance_linear_design.py)。
 
 ### 10.4 “最大接受尺度”的范围必须明示
 
@@ -310,7 +296,7 @@ f_T(t)=\frac{1}{W}\int_{-W/2}^{W/2}
 {|\partial t/\partial\epsilon|_{\epsilon_k}}\,dy.
 ```
 
-当前维护实现[`ideal_acceptance_density.py`](../../../../../../src/msplatform/components/single_reflection_oa_tof/ideal_acceptance_density.py)在显式有限残差
+当前维护实现[`ideal_acceptance_density.py`](../../../../../../src/msplatform/assembly/models/oa_tof/ideal_acceptance_density.py)在显式有限残差
 包络内检查每个位置积分节点的残差到时间映射单调性，反演唯一根并积分，不使用KDE带宽。映射折叠时
 明确报告模型方法不支持，不删除该位置，也不冒充无粒子损失；位置求积、时间网格和概率积分须检查
 收敛。包络外Gaussian尾概率单独报告，不能称无限Gaussian严格全体可达。

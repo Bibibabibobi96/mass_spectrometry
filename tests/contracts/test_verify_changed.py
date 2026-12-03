@@ -909,7 +909,7 @@ ConvertTo-Json -Compress -InputObject $paths
                  ("src/msplatform/analysis/peak_metrics.py", "tests.contracts.test_installed_scientific_core"),
                  ("src/msplatform/contracts/particle_physics.py", "tests.contracts.test_installed_scientific_core"),
                  ("src/msplatform/contracts/schemas/composition_plan.schema.json", "tests.contracts.test_installed_scientific_core"),
-                 ("src/msplatform/contracts/schemas/oatof_three_zone_stage_report.schema.json", "tests.contracts.test_machine_contracts_paths"))
+                 ("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json", "tests.contracts.test_machine_contracts_paths"))
         for path, module in cases:
             with self.subTest(path=path):
                 request, _ = self.plan("-ChangedPath", path)
@@ -1859,7 +1859,7 @@ $full.parameters.PSObject.Properties.Remove('PreflightOnly')
                     self.assertEqual(sidecar["status"], "FAIL" if failed else "PASS")
 
     def test_specialized_schemas_use_owner_and_metadata_without_directory_fanout(self) -> None:
-        stages = self.routed_stages("src/msplatform/contracts/schemas/oatof_three_zone_stage_report.schema.json")
+        stages = self.routed_stages("src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json")
         self.assertEqual(set(stages), {"machine_contracts", "single_reflection_oa_tof_mass_analyzer_static",
                                       "instrument_assembly"})
         for path in ("src/msplatform/contracts/schemas/future_unknown.schema.json",

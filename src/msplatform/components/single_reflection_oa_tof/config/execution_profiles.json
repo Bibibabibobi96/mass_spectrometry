@@ -26,47 +26,56 @@
         "validation_report"
       ],
       "required_bindings": [
+        "configuration",
+        "input_root",
         "particle_source_seed",
         "workspace",
         "execution_environment",
-        "environment_profile"
+        "environment_profile",
+        "artifact_root"
       ],
       "steps": [
         {
           "step_id": "ideal_source_comparison",
           "kind": "analyze",
           "shell": "python",
-          "entrypoint": "src/msplatform/workflows/oa_tof_design/source_comparison.py",
+          "entrypoint": "src/msplatform/cli.py",
           "run_id_template": null,
           "arguments": [
+            "oa-ideal-source",
             "--config",
-            "src/msplatform/components/single_reflection_oa_tof/config/experiments/ideal_source_comparison.json",
+            "{configuration}",
             "--seed",
             "{particle_source_seed}",
             "--run-id",
             "{run_id}",
             "--input-root",
-            "src/msplatform/components/single_reflection_oa_tof",
+            "{input_root}",
             "--workspace",
             "{workspace}",
-            "--environment",
+            "--execution-environment",
             "{execution_environment}",
-            "--profile",
-            "{environment_profile}"
+            "--environment-profile",
+            "{environment_profile}",
+            "--artifact-root",
+            "{artifact_root}"
           ]
         }
       ],
       "limitations": [
-        "Exact axial ideal fields and synthetic sources only; no commercial solver or Formal qualification",
+        "Exact axial ideal fields and synthetic sources only",
         "Residual scan recomputes mirror voltages at fixed accelerator fields and geometry; width scan compares the declared same-outer two-zone control and three-zone anchor, not global optima",
         "Science is owned by config/experiments/ideal_source_comparison.json; numerical peak settings by config/analysis_contract.json; seed and run identity are explicit run bindings",
-        "Execution uses the sole installed owner and an explicitly selected engineering deployment; the fixed author preset supplies its input base, while the package API requires an explicit input_root."
+        "Execution uses an explicitly selected engineering deployment, input root and ArtifactStore."
       ],
       "binding_types": {
+        "configuration": "file",
+        "input_root": "directory",
         "particle_source_seed": "integer",
         "workspace": "directory",
         "execution_environment": "file",
-        "environment_profile": "string"
+        "environment_profile": "string",
+        "artifact_root": "directory"
       },
       "purpose": "source_comparison",
       "action": "analyze",
@@ -74,11 +83,7 @@
         "python"
       ],
       "model": "理想场源尺寸与时间响应对照",
-      "scientific_status": "not_evaluated",
-      "fixed_inputs": {
-        "experiment": "config/experiments/ideal_source_comparison.json",
-        "analysis_contract": "config/analysis_contract.json"
-      }
+      "scientific_status": "not_evaluated"
     },
     {
       "profile_id": "recorded_release_cross_solver_diagnostics",

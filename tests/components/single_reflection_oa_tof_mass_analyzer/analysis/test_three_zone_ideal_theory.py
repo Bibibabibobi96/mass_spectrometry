@@ -17,7 +17,7 @@ import numpy as np
 from msplatform.analysis.peak_metrics import (
     compute_peak_metrics,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_root_solver import (
+from msplatform.assembly.models.oa_tof.ideal_root_solver import (
     JacobianLimits,
     JacobianSettings,
     RootBounds,
@@ -37,7 +37,7 @@ from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import
     exact_accelerator_normalized_time_from_state,
     source_energy_per_charge,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     PhysicsGateLimits,
     ReflectronGeometry,
@@ -413,8 +413,8 @@ class ThreeZoneIdealTheoryTests(unittest.TestCase):
             request = dict(snapshot=str(snapshot / "src"), competing=str(competing / "src"),
                 source=asdict(self.source()), outer=asdict(self.outer()),
                 reflectron=asdict(self.reflectron()), inner=asdict(self.candidate()))
-            request["modules"] = {name: hashlib.sha256((snapshot / "src/msplatform/components/single_reflection_oa_tof" / (name + ".py")).read_bytes()).hexdigest()
-                                  for name in ("three_zone_ideal_theory", "three_zone_ideal_root_solver")}
+            request["modules"] = {name: hashlib.sha256((snapshot / "src/msplatform/assembly/models/oa_tof" / (name + ".py")).read_bytes()).hexdigest()
+                                  for name in ("ideal_time_of_flight", "ideal_root_solver")}
             code = r"""import hashlib,importlib.abc,json,math,sys
 from pathlib import Path
 request=json.load(sys.stdin)
@@ -425,7 +425,7 @@ class NoExecution(importlib.abc.MetaPathFinder):
    raise AssertionError('PURE_TOF_IMPORTED_EXECUTION_OR_CHECKOUT: '+fullname)
 sys.meta_path.insert(0,NoExecution())
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource,OuterGeometry,derive_three_zone_state
-from msplatform.components.single_reflection_oa_tof import three_zone_ideal_theory as theory,three_zone_ideal_root_solver as roots
+from msplatform.assembly.models.oa_tof import ideal_time_of_flight as theory,ideal_root_solver as roots
 for module in (theory,roots):
  name=module.__name__.rsplit('.',1)[-1];path=Path(module.__file__).resolve()
  assert path.is_relative_to(Path(request['snapshot']).resolve()),path
@@ -448,7 +448,7 @@ print('COLD_TOF_ROOT_AND_TIME=PASS')
             self.assertIn("COLD_TOF_ROOT_AND_TIME=PASS", result.stdout)
             for name in request["modules"]:
                 with self.subTest(missing=name):
-                    path = snapshot / "src/msplatform/components/single_reflection_oa_tof" / (name + ".py")
+                    path = snapshot / "src/msplatform/assembly/models/oa_tof" / (name + ".py")
                     original = path.read_bytes()
                     path.unlink()
                     try:

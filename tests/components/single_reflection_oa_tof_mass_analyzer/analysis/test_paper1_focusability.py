@@ -1,4 +1,5 @@
 from __future__ import annotations
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
 
 import unittest
 import csv
@@ -17,29 +18,26 @@ from msplatform.workflows.oa_tof_design.analyze_paper1_c1_source import (
 from msplatform.workflows.oa_tof_design.analyze_paper1_c1_stage import (
     assess_c1_stage,
 )
-from msplatform.workflows.oa_tof_design.paper1_focusability import (
+from msplatform.assembly.models.oa_tof.conditional_focusability import (
     FocusabilityProblem,
     assess_source_condition,
-    assign_detector_blind_cohorts,
     choose_detector_blind_model,
     evaluate_focusability,
     fit_source_condition_model,
-    load_frozen_pre_pulse_source,
     stack_focusability_problems,
 )
-from msplatform.workflows.oa_tof_design.paper1_c2_axial_oracle import (
+from msplatform.results.oa_pre_pulse_source import load_frozen_pre_pulse_source
+from msplatform.applications.oa_axial_focusability import load_c2_axial_source
+from msplatform.assembly.models.oa_tof.axial_focusability import (
     AxialC2Design,
-    load_c2_axial_source,
-    run_axial_c2_screen,
-)
-from msplatform.workflows.oa_tof_design.analyze_paper1_c2_stage import (
     _target_gates,
+    run_axial_c2_screen,
 )
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
     AffineSource,
     OuterGeometry,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     ReflectronGeometry,
 )

@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_two_zone_benchmark_input.schema.json",
+  "title": "Explicit two-zone benchmark physical and numerical input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "source",
+    "reflectron",
+    "nominal_energy_per_charge_v",
+    "domain",
+    "reference_baseline",
+    "physics_limits",
+    "root_search",
+    "numerical_limits",
+    "sampling",
+    "ranking",
+    "sufficiency_limits"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_two_zone_benchmark_input"
+    },
+    "source": {
+      "$ref": "oa_three_zone_oracle_input.schema.json#/properties/source"
+    },
+    "reflectron": {
+      "$ref": "oa_three_zone_oracle_input.schema.json#/properties/reflectron"
+    },
+    "nominal_energy_per_charge_v": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zone1_length_mm",
+        "downstream_length_mm",
+        "zone1_voltage_drop_v"
+      ],
+      "properties": {
+        "zone1_length_mm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum",
+            "maximum",
+            "step"
+          ],
+          "properties": {
+            "minimum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maximum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "downstream_length_mm": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum",
+            "maximum",
+            "step"
+          ],
+          "properties": {
+            "minimum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maximum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "zone1_voltage_drop_v": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum",
+            "maximum",
+            "step"
+          ],
+          "properties": {
+            "minimum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "maximum": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "step": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        }
+      }
+    },
+    "reference_baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zone1_length_mm",
+        "downstream_length_mm",
+        "zone1_voltage_drop_v"
+      ],
+      "properties": {
+        "zone1_length_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "downstream_length_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "zone1_voltage_drop_v": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "physics_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum_zone_length_mm",
+        "minimum_electrode_clearance_mm",
+        "minimum_energy_margin_v",
+        "minimum_abs_energy_slope_v_per_mm",
+        "minimum_focus_drift_mm",
+        "maximum_accelerator_focus_envelope_mm",
+        "minimum_stage1_voltage_v",
+        "maximum_stage1_voltage_v",
+        "maximum_accelerator_field_v_per_mm",
+        "maximum_accelerator_field_contrast",
+        "minimum_stage2_depth_margin_mm"
+      ],
+      "properties": {
+        "minimum_zone_length_mm": {
+          "type": "number"
+        },
+        "minimum_electrode_clearance_mm": {
+          "type": "number"
+        },
+        "minimum_energy_margin_v": {
+          "type": "number"
+        },
+        "minimum_abs_energy_slope_v_per_mm": {
+          "type": "number"
+        },
+        "minimum_focus_drift_mm": {
+          "type": "number"
+        },
+        "maximum_accelerator_focus_envelope_mm": {
+          "type": "number"
+        },
+        "minimum_stage1_voltage_v": {
+          "type": "number"
+        },
+        "maximum_stage1_voltage_v": {
+          "type": "number"
+        },
+        "maximum_accelerator_field_v_per_mm": {
+          "type": "number"
+        },
+        "maximum_accelerator_field_contrast": {
+          "type": "number"
+        },
+        "minimum_stage2_depth_margin_mm": {
+          "type": "number"
+        }
+      }
+    },
+    "root_search": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scaled_bounds",
+        "two_zone_seeds",
+        "newton_central_difference_step",
+        "newton_convergence_tolerance",
+        "maximum_iterations",
+        "maximum_backtracks",
+        "root_cluster_scaled_distance",
+        "rank_relative_tolerance",
+        "minimum_reciprocal_condition",
+        "post_root_composite_audit",
+        "minimum_gamma3_uncertainty_multiple"
+      ],
+      "properties": {
+        "scaled_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "u",
+            "f"
+          ],
+          "properties": {
+            "u": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "minimum",
+                "maximum"
+              ],
+              "properties": {
+                "minimum": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "maximum": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            },
+            "f": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "minimum",
+                "maximum"
+              ],
+              "properties": {
+                "minimum": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "maximum": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          }
+        },
+        "two_zone_seeds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "newton_central_difference_step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "newton_convergence_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_iterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maximum_backtracks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "root_cluster_scaled_distance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rank_relative_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minimum_reciprocal_condition": {
+          "type": "number",
+          "minimum": 0
+        },
+        "post_root_composite_audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "central_difference_steps_h",
+            "maximum_cross_step_relative_change"
+          ],
+          "properties": {
+            "central_difference_steps_h": {
+              "const": [
+                5e-05,
+                0.0001,
+                0.0002
+              ]
+            },
+            "maximum_cross_step_relative_change": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        "minimum_gamma3_uncertainty_multiple": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "numerical_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maximum_scaled_derivative_residual",
+        "maximum_scaled_jacobian_condition"
+      ],
+      "properties": {
+        "maximum_scaled_derivative_residual": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "maximum_scaled_jacobian_condition": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_full_widths_mm",
+        "primary_sample_count"
+      ],
+      "properties": {
+        "source_full_widths_mm": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "primary_sample_count": {
+          "type": "integer",
+          "minimum": 3
+        }
+      }
+    },
+    "ranking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contrast_tier_upper_bounds",
+        "ranking_tuple"
+      ],
+      "properties": {
+        "contrast_tier_upper_bounds": {
+          "const": [
+            3.0,
+            4.0,
+            6.0,
+            10.0
+          ]
+        },
+        "ranking_tuple": {
+          "const": [
+            "contrast_tier_index",
+            "boundary_limited",
+            "target_gate_failed",
+            "sigma_2p2_population_ns",
+            "fwhm_2p2_ns",
+            "sigma_1p0_population_ns",
+            "jacobian_condition",
+            "d1_mm",
+            "l23_mm",
+            "delta_v1_v",
+            "lambda"
+          ]
+        }
+      }
+    },
+    "sufficiency_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum_2p2mm_population_sigma_reduction",
+        "minimum_2p2mm_direct_fwhm_reduction",
+        "maximum_1p0mm_population_sigma_degradation",
+        "mode_count_must_not_increase"
+      ],
+      "properties": {
+        "minimum_2p2mm_population_sigma_reduction": {
+          "type": "number"
+        },
+        "minimum_2p2mm_direct_fwhm_reduction": {
+          "type": "number"
+        },
+        "maximum_1p0mm_population_sigma_degradation": {
+          "type": "number"
+        },
+        "mode_count_must_not_increase": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    }
+  }
+}

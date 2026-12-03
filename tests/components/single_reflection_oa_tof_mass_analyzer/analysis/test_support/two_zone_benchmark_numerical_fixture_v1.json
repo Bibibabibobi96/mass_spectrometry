@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "role": "oa_two_zone_benchmark_input",
+  "source": {
+    "charge_sign": 1,
+    "mass_to_charge_th": 100.00000013971305,
+    "center_extraction_position_mm": 1.498375640839315,
+    "center_velocity_m_per_s": -2.9323518410018137,
+    "velocity_slope_m_per_s_per_mm": 228.80604377795845
+  },
+  "reflectron": {
+    "stage1_length_mm": 120.0,
+    "stage2_length_mm": 96.1563,
+    "upstream_drift_mm": 600.0,
+    "downstream_drift_mm": 600.0
+  },
+  "nominal_energy_per_charge_v": 2000.0,
+  "domain": {
+    "zone1_length_mm": {
+      "minimum": 3.0,
+      "maximum": 3.0,
+      "step": 0.25
+    },
+    "downstream_length_mm": {
+      "minimum": 16.8,
+      "maximum": 16.8,
+      "step": 1.0
+    },
+    "zone1_voltage_drop_v": {
+      "minimum": 315.077618429449,
+      "maximum": 315.077618429449,
+      "step": 25.0
+    }
+  },
+  "reference_baseline": {
+    "zone1_length_mm": 3.0,
+    "downstream_length_mm": 16.8,
+    "zone1_voltage_drop_v": 315.077618429449
+  },
+  "physics_limits": {
+    "minimum_zone_length_mm": 0.84,
+    "minimum_electrode_clearance_mm": 0.1,
+    "minimum_energy_margin_v": 1.0,
+    "minimum_abs_energy_slope_v_per_mm": 1.0,
+    "minimum_focus_drift_mm": 0.0,
+    "maximum_accelerator_focus_envelope_mm": 67.3503680966,
+    "minimum_stage1_voltage_v": 0.0,
+    "maximum_stage1_voltage_v": 2000.0,
+    "maximum_accelerator_field_v_per_mm": 420.103491,
+    "maximum_accelerator_field_contrast": 10.0,
+    "minimum_stage2_depth_margin_mm": 0.0
+  },
+  "root_search": {
+    "scaled_bounds": {
+      "u": {
+        "minimum": 1e-06,
+        "maximum": 0.999999
+      },
+      "f": {
+        "minimum": 1e-06,
+        "maximum": 2.0
+      }
+    },
+    "two_zone_seeds": [
+      [
+        0.7,
+        0.4
+      ],
+      [
+        0.7,
+        0.6
+      ],
+      [
+        0.82,
+        0.5
+      ],
+      [
+        0.9,
+        0.4
+      ],
+      [
+        0.9,
+        0.6
+      ]
+    ],
+    "newton_central_difference_step": 1e-05,
+    "newton_convergence_tolerance": 1e-10,
+    "maximum_iterations": 80,
+    "maximum_backtracks": 12,
+    "root_cluster_scaled_distance": 1e-08,
+    "rank_relative_tolerance": 1e-10,
+    "minimum_reciprocal_condition": 0.0001,
+    "post_root_composite_audit": {
+      "central_difference_steps_h": [
+        5e-05,
+        0.0001,
+        0.0002
+      ],
+      "maximum_cross_step_relative_change": 0.01
+    },
+    "minimum_gamma3_uncertainty_multiple": 1.0
+  },
+  "numerical_limits": {
+    "maximum_scaled_derivative_residual": 1e-10,
+    "maximum_scaled_jacobian_condition": 10000.0
+  },
+  "sampling": {
+    "source_full_widths_mm": [
+      0.25,
+      0.5,
+      0.75,
+      1.0,
+      1.25,
+      1.5,
+      1.8,
+      2.2
+    ],
+    "primary_sample_count": 1001
+  },
+  "ranking": {
+    "contrast_tier_upper_bounds": [
+      3.0,
+      4.0,
+      6.0,
+      10.0
+    ],
+    "ranking_tuple": [
+      "contrast_tier_index",
+      "boundary_limited",
+      "target_gate_failed",
+      "sigma_2p2_population_ns",
+      "fwhm_2p2_ns",
+      "sigma_1p0_population_ns",
+      "jacobian_condition",
+      "d1_mm",
+      "l23_mm",
+      "delta_v1_v",
+      "lambda"
+    ]
+  },
+  "sufficiency_limits": {
+    "minimum_2p2mm_population_sigma_reduction": 0.5,
+    "minimum_2p2mm_direct_fwhm_reduction": 0.3,
+    "maximum_1p0mm_population_sigma_degradation": 0.1,
+    "mode_count_must_not_increase": true
+  }
+}

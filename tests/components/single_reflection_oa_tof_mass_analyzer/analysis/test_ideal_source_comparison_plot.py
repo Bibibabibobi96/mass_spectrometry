@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from msplatform.workflows.oa_tof_design.figures import (
+from msplatform.visualization.oa_ideal_source import (
     build_residual_gain_figure,
     export_comparison_figures,
     prepare_comparison_series,

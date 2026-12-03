@@ -59,49 +59,51 @@ def _derive_three_zone_ring_placement(
         "ring_z_mm": centers,
     }
 
-def _compile_three_zone_candidate(
+def _compile_three_zone_design(
     base_geometry: dict[str, Any],
     profile: dict[str, Any],
-    candidate: dict[str, Any],
-    candidate_binding: dict[str, str],
+    design: dict[str, Any],
+    design_binding: dict[str, str],
     *, design_catalog: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Map one hash-bound three-zone Candidate into the layout surface."""
+    """Map one hash-bound three-zone design into the layout surface."""
 
     if (
-        candidate.get("role") != "oatof_three_zone_simion_candidate_resolved"
-        or candidate.get("qualification") != "CANDIDATE_ONLY"
-        or candidate.get("compiler_mode") not in {
-            "T5_FROZEN_PRIMARY_AND_BRANCH_ONLY",
-            "C3_J3_EXACT_LOCAL_DIRECTION_V1",
-            "J2_REAL_FIELD_CANDIDATE_POOL_V1",
-            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V1",
-            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V1",
+        type(design.get("schema_version")) is not int or design["schema_version"] != 2
+        or design.get("role") != "oa_tof_three_zone_resolved_design"
+        or design.get("scientific_qualification") != "not_granted"
+        or design.get("derivation_method") not in {
+            "EXPLICIT_WORKING_POINT_V2",
+            "C3_J3_EXACT_LOCAL_DIRECTION_V2",
+            "J2_REAL_FIELD_CONTROL_POOL_V2",
+            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
+            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
+            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",
+            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V2",
         }
-        or set(candidate_binding) != {"path", "sha256"}
+        or set(design_binding) != {"path", "sha256"}
     ):
-        raise ContractError("three-zone Candidate identity is invalid")
-    identities = candidate.get("identities", {})
+        raise ContractError("three-zone design identity is invalid")
+    validate_schema(design, "oa_three_zone_resolved_design.schema.json")
+    identities = design.get("identities", {})
     expected_identities = {
         "topology_id": profile["topology_id"],
         "geometry_id": profile["geometry_id"],
-        "field_id": profile["candidate_field_id"],
+        "field_id": profile["design_field_id"],
     }
     if identities != expected_identities:
-        raise ContractError("three-zone Candidate scientific identity differs")
-    topology = candidate.get("accelerator_topology")
+        raise ContractError("three-zone design scientific identity differs")
+    topology = design.get("accelerator_topology")
     if (
         not isinstance(topology, dict)
         or topology.get("topology_id") != profile["topology_id"]
     ):
-        raise ContractError("three-zone Candidate topology differs")
+        raise ContractError("three-zone design topology differs")
     planes = topology.get("planes_global_z_mm", {})
     potentials = topology.get("potentials_v", {})
     plane_keys = {"repeller", "intermediate1", "intermediate2", "exit"}
     if set(planes) != plane_keys or set(potentials) != plane_keys:
-        raise ContractError("three-zone Candidate planes or potentials are incomplete")
+        raise ContractError("three-zone design planes or potentials are incomplete")
     order = ("repeller", "intermediate1", "intermediate2", "exit")
     plane_values = {key: float(planes[key]) for key in order}
     potential_values = {key: float(potentials[key]) for key in order}
@@ -119,12 +121,12 @@ def _compile_three_zone_candidate(
             for left, right in zip(order, order[1:])
         )
     ):
-        raise ContractError("three-zone Candidate topology is not ordered")
+        raise ContractError("three-zone design topology is not ordered")
 
-    physics = candidate.get("accelerator_physics", {})
+    physics = design.get("accelerator_physics", {})
     lengths = physics.get("lengths_mm", {})
     if set(lengths) != {"d1", "d2", "d3"}:
-        raise ContractError("three-zone Candidate lengths are incomplete")
+        raise ContractError("three-zone design lengths are incomplete")
     d1 = float(lengths["d1"])
     d2 = float(lengths["d2"])
     d3 = float(lengths["d3"])
@@ -132,15 +134,15 @@ def _compile_three_zone_candidate(
     if not all(
         math.isfinite(value) and value > 0.0 for value in (d1, d2, d3)
     ):
-        raise ContractError("three-zone Candidate lengths must be positive")
+        raise ContractError("three-zone design lengths must be positive")
     axial_translation_z_mm = 0.0
-    if candidate["compiler_mode"] in {
-        "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V1",
-        "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V1",
-        "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V1",
-        "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V1",
+    if design["derivation_method"] in {
+        "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
+        "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
+        "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",
+        "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V2",
     }:
-        source_center = float(candidate["source_identity"]["frozen_source"]["center_x_mm"])
+        source_center = float(design["source_identity"]["frozen_source"]["center_x_mm"])
         axial_translation_z_mm = float(base_geometry["particle_source"]["center_z_mm"]) - (
             plane_values["repeller"] + source_center
         )
@@ -153,23 +155,23 @@ def _compile_three_zone_candidate(
         ("d3", plane_values["exit"] - plane_values["intermediate2"], d3),
     ):
         if not math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-9):
-            raise ContractError(f"three-zone Candidate {label} geometry differs")
+            raise ContractError(f"three-zone design {label} geometry differs")
     if (
-        candidate["compiler_mode"] not in {
-            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V1",
-            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V1",
+        design["derivation_method"] not in {
+            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V2",
+            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V2",
+            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V2",
+            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V2",
         }
         and not math.isclose(-plane_values["exit"], focus_drift, rel_tol=0.0, abs_tol=1e-9)
     ):
-        raise ContractError("three-zone Candidate focus geometry differs")
+        raise ContractError("three-zone design focus geometry differs")
 
     geometry = copy.deepcopy(base_geometry)
     geom = geometry["geometry_mm"]
     accelerator = geometry["geometry_derivation"]["accelerator"]
-    source = candidate.get("source_identity", {}).get("frozen_source", {})
-    reflectron = candidate.get("reflectron", {})
+    source = design.get("source_identity", {}).get("frozen_source", {})
+    reflectron = design.get("reflectron", {})
     source_center = float(source.get("center_x_mm", math.nan))
     source_width = float(profile["source_release_full_width_mm"])
     stage1_voltage = float(reflectron.get("u_r1_v", math.nan))
@@ -234,7 +236,7 @@ def _compile_three_zone_candidate(
                 f"three-zone realization compilation failed: {error}"
             ) from error
         # The design compiler returns a fresh resolved object.  Rebind these
-        # handles before restoring the Candidate-owned longitudinal topology;
+        # handles before restoring the design-owned longitudinal topology;
         # otherwise the restoration mutates the discarded pre-override map.
         geom = geometry["geometry_mm"]
         accelerator = geometry["geometry_derivation"]["accelerator"]
@@ -264,7 +266,7 @@ def _compile_three_zone_candidate(
             "source_center_from_repeller_mm": source_center,
             "source_release_full_width_mm": source_width,
             "rule": (
-                "Consume the hash-bound three-zone Candidate and preserve its "
+                "Consume the hash-bound three-zone design and preserve its "
                 "exact four-plane topology."
             ),
             "realization_id": profile.get("accelerator_realization_id", "square_3d"),
@@ -273,7 +275,7 @@ def _compile_three_zone_candidate(
     reflectron_derivation = geometry["geometry_derivation"]["reflectron"]
     reflectron_derivation.update(
         {
-            "model_id": "oatof.three_zone_t5_frozen_reflectron.v1",
+            "model_id": "oatof.three_zone_reflectron.v1",
             "total_field_free_length_mm": 2.0 * focus_to_reflectron,
             "outbound_field_free_length_mm": focus_to_reflectron,
             "return_field_free_length_mm": focus_to_reflectron,
@@ -285,7 +287,7 @@ def _compile_three_zone_candidate(
             ),
             "source_release_full_width_mm": source_width,
             "rule": (
-                "Consume the hash-bound Candidate U_R1 and F_R2; retain "
+                "Consume the hash-bound design U_R1 and F_R2; retain "
                 "the published reflectron lengths."
             ),
         }
@@ -293,24 +295,21 @@ def _compile_three_zone_candidate(
     derive_shield_bounds(
         geometry, derive_accelerator_outer_envelope_min_z(geometry)
     )
-    evidence_identity = (
-        {"candidate_plan_sha256": candidate["t5_evidence"]["plan_sha256"]}
-        if candidate["compiler_mode"] not in {
-            "IDEAL_ACCEPTANCE_250MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_250MM_GRID_REALIZED_V1",
-            "IDEAL_ACCEPTANCE_300MM_SELECTED_POINT_V1",
-            "IDEAL_ACCEPTANCE_300MM_GRID_REALIZED_V1",
-        }
-        else {
-            "ideal_acceptance_selected_design_id": candidate[
-                "ideal_acceptance_evidence"
-            ]["selected_design_id"]
-        }
-    )
+    if "working_point" in design:
+        evidence_identity = {"source_working_point_sha256": design["working_point"]["sha256"]}
+    elif "ideal_acceptance_evidence" in design:
+        evidence_identity = {"ideal_acceptance_selected_design_id": design["ideal_acceptance_evidence"]["selected_design_id"]}
+    elif "j2_evidence" in design:
+        evidence_identity = {"j2_candidate_id": design["j2_evidence"]["candidate_id"]}
+    else:
+        raise ContractError("three-zone design source identity is missing")
+    if "c3_j3_evidence" in design:
+        evidence_identity["c3_physical_family"] = copy.deepcopy(design["c3_j3_evidence"])
     compilation = {
+        "schema_version": 2,
+        "role": "oa_tof_three_zone_layout_derivation",
         "method": profile["method"],
-        "candidate": copy.deepcopy(candidate_binding),
-        "candidate_campaign_id": candidate["campaign"]["campaign_id"],
+        "resolved_design": copy.deepcopy(design_binding),
         **evidence_identity,
         "changed_variables": [
             "three_zone_accelerator_topology",
@@ -327,18 +326,16 @@ def _compile_three_zone_candidate(
         "accelerator_realization_id": profile.get(
             "accelerator_realization_id", "square_3d"
         ),
-        "candidate_axial_translation_z_mm": axial_translation_z_mm,
+        "axial_translation_z_mm": axial_translation_z_mm,
         "simion_rebuild_plan": {
             "frontend_pa": True,
             "flight_tube_pa": True,
             "reflectron_pa": False,
         },
     }
-    # T5 geometry was already published and can be consumed by manifest-bound
-    # post-pulse restarts.  Preserve that resolved surface byte-for-byte;
-    # later controlled candidate families declare their compiler identity.
-    if candidate["compiler_mode"] != "T5_FROZEN_PRIMARY_AND_BRANCH_ONLY":
-        compilation["candidate_compiler_mode"] = candidate["compiler_mode"]
+    # Current provenance is explicit; archived layout dictionaries keep their
+    # original bytes and are not normalized by this compiler.
+    compilation["resolved_design_derivation_method"] = design["derivation_method"]
     return geometry, compilation
 
 def compile_geometry_and_port(
@@ -346,8 +343,8 @@ def compile_geometry_and_port(
     base_port: dict[str, Any],
     profile: dict[str, Any],
     *,
-    three_zone_candidate: dict[str, Any] | None = None,
-    three_zone_candidate_binding: dict[str, str] | None = None,
+    three_zone_design: dict[str, Any] | None = None,
+    three_zone_design_binding: dict[str, str] | None = None,
     design_catalog: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, float]]:
     if base_geometry.get("role") != "oa_tof_resolved_contract_do_not_edit":
@@ -368,21 +365,21 @@ def compile_geometry_and_port(
     port_x = axis_x + port_offset
 
     overrides = profile.get("design_overrides", [])
-    if profile["method"] == "t5_frozen_three_zone_candidate_v1":
-        if three_zone_candidate is None or three_zone_candidate_binding is None:
+    if profile["method"] == "three_zone_resolved_design_v2":
+        if three_zone_design is None or three_zone_design_binding is None:
             raise ContractError(
-                "three-zone Candidate layout requires a hash-bound Candidate"
+                "three-zone design layout requires a hash-bound design"
             )
-        geometry, design_derivation = _compile_three_zone_candidate(
+        geometry, design_derivation = _compile_three_zone_design(
             base_geometry,
             profile,
-            three_zone_candidate,
-            three_zone_candidate_binding,
+            three_zone_design,
+            three_zone_design_binding,
             design_catalog=design_catalog,
         )
-    elif three_zone_candidate is not None or three_zone_candidate_binding is not None:
+    elif three_zone_design is not None or three_zone_design_binding is not None:
         raise ContractError(
-            "three-zone Candidate is only valid for the T5 layout"
+            "three-zone design requires its explicit layout profile"
         )
     elif overrides:
         try:

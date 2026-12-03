@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
+import subprocess
+import sys
 import contextlib
 import copy
 import io
@@ -15,10 +18,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msplatform.contracts.machine_contracts import load_json, validate_schema
-from msplatform.workflows.oa_tof_design.source_experiment import (
-    build_case_plan, summarize_stage, validate_experiment,
-)
-from msplatform.workflows.oa_tof_design import source_comparison as runner
+from msplatform.applications.oa_ideal_case import build_case_plan
+from msplatform.inputs.oa_ideal_source_experiment import validate_experiment
+from msplatform.analysis.oa_ideal_source_conclusions import assess_source_comparison
+from msplatform.applications import oa_ideal_source as runner
+from msplatform.applications import oa_ideal_replay as replay
+from msplatform.assembly.models.oa_tof import ideal_source_working_points as source_points
 from msplatform.storage import ArtifactStore
 
 
@@ -43,36 +48,55 @@ class IdealExperimentTests(unittest.TestCase):
         self.assertEqual(len({c["case_id"] for c in plan}), 84)
 
     def test_registered_entry_resolves_to_the_science_authority(self) -> None:
-        profiles = load_json(PROJECT_ROOT / "config/execution_profiles.json")
-        validate_schema(profiles, "execution_profiles.schema.json")
-        profile = next(p for p in profiles["profiles"] if p["profile_id"] == "ideal_source_comparison")
-        self.assertEqual(profile["action"], "analyze")
-        self.assertNotIn("qualification_support", profile)
-        self.assertEqual(profile["tools"], ["python"])
-        self.assertEqual(profile["required_bindings"],
-                         ["particle_source_seed", "workspace", "execution_environment", "environment_profile"])
-        self.assertEqual(profile["binding_types"], {"particle_source_seed": "integer",
-                         "workspace": "directory", "execution_environment": "file", "environment_profile": "string"})
-        self.assertEqual(profile["deliverable_outputs"], ["simulation_results", "validation_report"])
-        self.assertEqual(profile["fixed_inputs"]["experiment"], "config/experiments/ideal_source_comparison.json")
-        self.assertEqual(profile["fixed_inputs"]["analysis_contract"], "config/analysis_contract.json")
-        self.assertEqual(len(profile["steps"]), 1)
-        step = profile["steps"][0]
-        self.assertEqual((step["kind"], step["shell"]), ("analyze", "python"))
-        self.assertEqual(step["arguments"][2:], ["--seed", "{particle_source_seed}", "--run-id", "{run_id}",
-                         "--input-root", "src/msplatform/components/single_reflection_oa_tof",
-                         "--workspace", "{workspace}", "--environment", "{execution_environment}",
-                         "--profile", "{environment_profile}"])
-        self.assertTrue((REPO_ROOT / step["entrypoint"]).is_file())
-        registered_module = (REPO_ROOT / step["entrypoint"]).resolve().relative_to(REPO_ROOT / "src")
-        self.assertEqual(runner.__name__, registered_module.with_suffix("").as_posix().replace("/", "."))
-        # Ordinary installs select the same source through a different absolute root.
-        self.assertEqual((REPO_ROOT / step["entrypoint"]).read_text(encoding="utf-8"),
-                         Path(runner.__file__).read_text(encoding="utf-8"))
-        self.assertEqual((REPO_ROOT / step["entrypoint"]).resolve().relative_to(REPO_ROOT / "src")
-                         .with_suffix("").as_posix().replace("/", "."),
-                         "msplatform.workflows.oa_tof_design.source_comparison")
-        self.assertEqual((REPO_ROOT / step["arguments"][1]).resolve(), PROJECT_ROOT / "config/experiments/ideal_source_comparison.json")
+        profiles = load_json(PROJECT_ROOT/'config/execution_profiles.json')
+        validate_schema(profiles, 'execution_profiles.schema.json')
+        profile = next(p for p in profiles['profiles'] if p['profile_id'] == 'ideal_source_comparison')
+        self.assertEqual((profile['action'], profile['tools']), ('analyze', ['python']))
+        self.assertNotIn('qualification_support', profile)
+        self.assertEqual(profile['required_bindings'], ['configuration', 'input_root', 'particle_source_seed',
+            'workspace', 'execution_environment', 'environment_profile', 'artifact_root'])
+        self.assertEqual(profile['deliverable_outputs'], ['simulation_results', 'validation_report'])
+        self.assertEqual(len(profile['steps']), 1)
+        step = profile['steps'][0]
+        self.assertEqual((step['kind'], step['shell'], step['entrypoint']),
+            ('analyze', 'python', 'src/msplatform/cli.py'))
+        self.assertEqual(step['arguments'], ['oa-ideal-source', '--config', '{configuration}',
+            '--seed', '{particle_source_seed}', '--run-id', '{run_id}', '--input-root', '{input_root}',
+            '--workspace', '{workspace}', '--execution-environment', '{execution_environment}',
+            '--environment-profile', '{environment_profile}', '--artifact-root', '{artifact_root}'])
+        self.assertTrue((REPO_ROOT/step['entrypoint']).is_file())
+        self.assertEqual(runner.__name__, 'msplatform.applications.oa_ideal_source')
+
+    def test_public_preview_off_checkout_preserves_authors_and_rejects_invalid_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            authors = copy_input_root(PROJECT_ROOT, root/'author')
+            config = authors/'config/experiments/ideal_source_comparison.json'
+            before = {path: path.read_bytes() for path in authors.rglob('*') if path.is_file()}
+            command = [sys.executable, '-I', '-B', '-m', 'msplatform.cli', 'oa-ideal-source-preview',
+                '--config', str(config), '--input-root', str(authors), '--seed', '71']
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout), build_case_plan(self.config, 71))
+            self.assertEqual(before, {path: path.read_bytes() for path in before})
+            changed = load_json(config); changed['unknown_physics'] = True
+            config.write_text(json.dumps(changed), encoding='utf8')
+            refused = subprocess.run(command, cwd=root, capture_output=True, timeout=30, check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual({path.name for path in root.iterdir()}, {'author'})
+
+    def test_retired_source_modules_cannot_import_or_execute(self):
+        for leaf in ('source_comparison', 'source_experiment', 'numerical_case', 'figures',
+                     'acceptance_theory', 'slope_scan'):
+            retired = 'msplatform.workflows.oa_tof_design.' + leaf
+            self.assertIsNone(importlib.util.find_spec(retired))
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = subprocess.run([sys.executable, '-I', '-B', '-m', retired],
+                    cwd=root, capture_output=True, timeout=20, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'No module named ' + retired.encode(), result.stderr)
+                self.assertEqual(list(root.iterdir()), [])
 
     def test_contract_rejects_unknown_missing_nonfinite_and_duplicate(self) -> None:
         for key, value in (("three_zone_eta", 0), ("focus_drift_mm", float("nan")), ("extra", 1)):
@@ -96,7 +120,7 @@ class IdealExperimentTests(unittest.TestCase):
                 for case in build_case_plan(self.config, 71) if case["stage"] == stage]
 
     def test_negative_scientific_result_is_not_execution_failure(self) -> None:
-        result = summarize_stage("residual_scan", self._records("residual_scan"), self.config)
+        result = assess_source_comparison("residual_scan", self._records("residual_scan"), self.config)
         self.assertEqual(result["execution_status"], "success")
         self.assertEqual(result["scientific_status"], "NOT_SUPPORTED")
 
@@ -105,14 +129,14 @@ class IdealExperimentTests(unittest.TestCase):
             records = self._records(stage)
             for broken in (records[:-1], records + records[:1], []):
                 with self.subTest(stage=stage), self.assertRaises(ValueError):
-                    summarize_stage(stage, broken, self.config)
+                    assess_source_comparison(stage, broken, self.config)
 
     def test_acceptance_stops_at_first_failing_width(self) -> None:
         records = self._records("width_scan")
         for record in records:
             if record["case"]["full_width_mm"] == 1.0:
                 record["arms"]["two_zone_matched"]["model_arrival_fraction"] = 0.99
-        result = summarize_stage("width_scan", records, self.config)
+        result = assess_source_comparison("width_scan", records, self.config)
         row = result["acceptance"][0]
         self.assertEqual(row["contiguous_tested_accepted_width_mm"], 0.5)
         self.assertEqual(row["first_failing_width_mm"], 1.0)
@@ -123,7 +147,7 @@ class IdealExperimentTests(unittest.TestCase):
         for record in records:
             if record["case"]["full_width_mm"] == 1.0:
                 record["arms"]["two_zone_matched"]["resolution"] = None
-        row = summarize_stage("width_scan", records, self.config)["acceptance"][0]
+        row = assess_source_comparison("width_scan", records, self.config)["acceptance"][0]
         self.assertIsNone(row["first_failing_width_mm"])
         self.assertEqual(row["first_inconclusive_width_mm"], 1.0)
         self.assertFalse(row["upper_limit_bracketed"])
@@ -164,25 +188,26 @@ class IdealExperimentTests(unittest.TestCase):
             self.assertEqual(len(load_json(request)["outputs"]), 168)
 
     def test_finalization_cli_recovers_store_stage_and_outer_publication(self) -> None:
+        from msplatform.cli import main
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            # This dispatch-only context requires no host policy or lease.
-            context = SimpleNamespace(workspace=root / "study")
-            store = SimpleNamespace()
-            recovered = {"run": {"execution_status": "succeeded"}}
-            with patch("msplatform.execution.context.load_environment", return_value=context) as environment, \
-                    patch("msplatform.storage.ArtifactStore", return_value=store) as selected_store, \
-                    patch.object(runner, "recover_finalization", return_value=recovered) as resume, \
-                    patch.object(runner, "execute", side_effect=AssertionError("finalization cannot rerun science")) as science:
-                self.assertEqual(runner.main(["--workspace", str(context.workspace), "--environment", str(root / "machine.json"),
-                                              "--profile", "explicit-test", "--artifact-root", str(root / "store"),
-                                              "--resume-finalization", "outer-store-run",
-                                              "--stage-asset-id", "source-stage"]), 0)
-                selected_store.assert_called_once_with(root / "store")
+            context, store = object(), object()
+            recovered = {'stage': {'state': 'ready'}, 'run': {'execution_status': 'succeeded'}}
+            with patch('msplatform.execution.context.execution_context_from_record', return_value=context) as environment, \
+                    patch('msplatform.storage.ArtifactStore', return_value=store), \
+                    patch('msplatform.execution.owner.recover_store_stage', return_value=recovered) as resume, \
+                    patch.object(runner, 'execute', side_effect=AssertionError('recovery cannot rerun science')) as science, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(['recover-store-stage', '--host-context', str(root/'host.json'),
+                    '--artifact-root', str(root/'store'), '--project', runner.PROJECT_ID,
+                    '--mode', 'ideal_source_comparison', '--store-run-id', 'outer-store-run',
+                    '--stage-asset-id', 'source-stage']), 0)
                 resume.assert_called_once_with(context, artifact_store=store,
-                    stage_asset_id="source-stage", store_run_id="outer-store-run")
+                    project=runner.PROJECT_ID, modes={'ideal_source_comparison'},
+                    stage_asset_id='source-stage', store_run_id='outer-store-run')
                 environment.assert_called_once()
                 science.assert_not_called()
+            self.assertFalse(hasattr(runner, 'recover_finalization'))
 
     def test_run_failure_resume_manifest_and_tamper_detection(self) -> None:
         config = copy.deepcopy(self.config)
@@ -199,7 +224,7 @@ class IdealExperimentTests(unittest.TestCase):
             source_provider = runner._source_package_root()
             provider = root / "controlled-provider/msplatform"
             shutil.copytree(source_provider, provider, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-            kernel = provider / "workflows/oa_tof_design/numerical_case.py"
+            kernel = provider / "applications/oa_ideal_case.py"
             source = kernel.read_text(encoding="utf-8")
             original_node = next(node for node in ast.parse(source).body
                                  if isinstance(node, ast.FunctionDef) and node.name == "_run_case")
@@ -272,7 +297,7 @@ class IdealExperimentTests(unittest.TestCase):
                 self.assertFalse((resumed / "results/resolved_plan.json").exists())
                 self.assertEqual(load_json(resumed / "results/working_points.json"),
                                  {"schema_version": 2, "role": "ideal_source_working_points",
-                                  "working_points": {name: point.to_dict() for name, point in runner._working_points(config).items()}})
+                                  "working_points": {name: point.to_dict() for name, point in source_points._working_points(config).items()}})
                 working_points = load_json(resumed / "results/working_points.json")
                 for point in working_points["working_points"].values():
                     self.assertIn("center_extraction_position_mm", point["design_source"])
@@ -308,7 +333,7 @@ class IdealExperimentTests(unittest.TestCase):
             destination.mkdir(parents=True)
             frozen_analysis = Path(load_json(failed / "run_config.json")["inputs"]["analysis_contract"])
             with self.assertRaisesRegex(ValueError, "mismatch"):
-                runner._reuse_case(failed, data["case"], data["identity"], destination,
+                replay._reuse_case(failed, data["case"], data["identity"], destination,
                     frozen_inputs={}, settings=runner._settings(frozen_analysis))
 
 

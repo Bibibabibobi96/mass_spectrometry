@@ -68,14 +68,14 @@ class OaThreeZoneOracleTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'positive integer'):
                 oracle.evaluate_three_zone_oracle(OaThreeZoneOracleRequest(FIXTURE,budget_bytes=True),artifact_store=store)
 
-    def test_old_t1_cli_cannot_start_a_run(self):
+    def test_retired_theory_cli_cannot_start_a_run(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
             result=subprocess.run([sys.executable,'-I','-B','-m','msplatform.workflows.oa_tof_design.run_theory',
                 str(root/'never_read_campaign.json'),'--execute','--stage','T1','--output-dir',str(root/'no_run')],
                 cwd=root,capture_output=True,timeout=30)
             self.assertNotEqual(result.returncode,0)
-            self.assertIn(b'T1 execution retired',result.stderr)
+            self.assertIn(b'No module named msplatform.workflows.oa_tof_design.run_theory',result.stderr)
             self.assertFalse((root/'no_run').exists())
 
     def test_public_calculate_and_cli_publish_real_scientific_fail_with_exit_one(self):

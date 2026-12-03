@@ -3741,9 +3741,9 @@ class PureSource(importlib.abc.MetaPathFinder):
   if any(fullname==name or fullname.startswith(name+'.') for name in ('common','projects','integrations','msplatform.backends','msplatform.execution')):raise AssertionError('TOF source imported host/checkout: '+fullname)
 sys.meta_path.insert(0,PureSource())
 import numpy as np
-from msplatform.components.single_reflection_oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
+from msplatform.assembly.models.oa_tof import ideal_source_comparison as source,ideal_acceptance_theory as acceptance
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import AffineSource,ThreeZoneState
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import ReflectronGeometry,InnerSolution
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution
 from msplatform.analysis.peak_metrics import AnalysisSettings
 purelib=Path(sysconfig.get_path('purelib')).resolve()
 origins={module.__name__:str(Path(module.__file__).resolve()) for module in (source,acceptance)}
@@ -5987,19 +5987,19 @@ def main():
     sys.meta_path.insert(0,PureOnly())
     fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
     names=('ideal_acceptance_design','ideal_acceptance_density','ideal_acceptance_linear_design','ideal_acceptance_experiment')
-    modules={name:importlib.import_module('msplatform.components.single_reflection_oa_tof.'+name) for name in names}
+    modules={name:importlib.import_module('msplatform.assembly.models.oa_tof.'+name) for name in names}
     purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve();origins={}
     for name,module in modules.items():
         path=pathlib.Path(module.__file__).resolve()
-        assert path==purelib/'msplatform/components/single_reflection_oa_tof'/(name+'.py')
+        assert path==purelib/'msplatform/assembly/models/oa_tof'/(name+'.py')
         content=path.read_bytes()
         assert len(content)==fixture['sources'][name]['bytes']
         assert hashlib.sha256(content).hexdigest()==fixture['sources'][name]['sha256']
         origins[name]=str(path)
     design,density,linear,population=(modules[name] for name in names)
-    from msplatform.components.single_reflection_oa_tof.ideal_source_comparison import NumericalSourceSpec,IdealWorkingPoint
-    from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import ReflectronGeometry,InnerSolution,exact_total_normalized_time_from_state
-    from msplatform.components.single_reflection_oa_tof.ideal_acceptance_theory import coefficient_report
+    from msplatform.assembly.models.oa_tof.ideal_source_comparison import NumericalSourceSpec,IdealWorkingPoint
+    from msplatform.assembly.models.oa_tof.ideal_time_of_flight import ReflectronGeometry,InnerSolution,exact_total_normalized_time_from_state
+    from msplatform.assembly.models.oa_tof.ideal_acceptance_theory import coefficient_report
     from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import OuterGeometry,derive_three_zone_state
     check=unittest.TestCase()
     spec=NumericalSourceSpec(**fixture['spec']);outer=OuterGeometry(**fixture['outer'])
@@ -6176,12 +6176,12 @@ def main():
                 raise AssertionError('installed TOF workflow imported forbidden owner '+fullname)
     sys.meta_path.insert(0,InstalledOnly())
     fixture=json.loads(pathlib.Path(sys.argv[2]).read_text(encoding='utf-8'))
-    module_names=('source_comparison','numerical_case','source_experiment','acceptance_theory','slope_scan','figures')
-    modules={name:importlib.import_module('msplatform.workflows.oa_tof_design.'+name) for name in module_names}
+    module_names=('oa_ideal_source','oa_ideal_worker','oa_ideal_case','oa_ideal_acceptance','oa_ideal_slope','oa_ideal_replay')
+    modules={name:importlib.import_module('msplatform.applications.'+name) for name in module_names}
     purelib=pathlib.Path(sysconfig.get_path('purelib')).resolve();origins={}
     for name,module in modules.items():
         source=pathlib.Path(module.__file__).resolve()
-        assert source==purelib/'msplatform/workflows/oa_tof_design'/(name+'.py')
+        assert source==purelib/'msplatform/applications'/(name+'.py')
         raw=source.read_bytes();expected=fixture['sources'][name]
         assert len(raw)==expected['bytes'] and hashlib.sha256(raw).hexdigest()==expected['sha256']
         origins[name]=str(source)
@@ -6226,7 +6226,7 @@ def main():
         profiles=dict(installed_tof_test=dict(stage_policy_path=str(stage_path))))),encoding='utf-8')
     context=load_environment(deployment,workspace=workspace,profile='installed_tof_test')
     assert context.capacity_policy_path==capacity_path and context.stage_policy_path==stage_path
-    api=modules['source_comparison'];store=ArtifactStore(case_root/'store')
+    api=modules['oa_ideal_source'];store=ArtifactStore(case_root/'store')
     from unittest.mock import patch as _timing_patch
     timing_counts={}
     timing_case=[None]
@@ -6354,7 +6354,7 @@ def main():
             assert config['parameters']['scientific_role']==configs[selected]['role']
             scientific_request=json.loads((run/'inputs/scientific_request.json').read_text(encoding='utf-8'))
             assert scientific_request['schema_version']==1 and scientific_request['role']=='oa_tof_design_scientific_request'
-            assert scientific_request['module']=='msplatform.workflows.oa_tof_design.source_comparison'
+            assert scientific_request['module']=='msplatform.applications.oa_ideal_worker'
             for role,record in scientific_request['scientific_inputs'].items():
                 verify_record('installed TOF frozen '+role,record)
                 assert pathlib.Path(record['path']).is_relative_to(run/'inputs')
@@ -6389,7 +6389,7 @@ def main():
                 for origin in row['modules'].values():assert str(pathlib.Path(origin).resolve()) in files
             if name in ('single_candidate','fixed_length'):
                 assert len({row['pid'] for row in worker_origins})>=2
-                assert any('msplatform.workflows.oa_tof_design.acceptance_theory' in row['modules'] for row in worker_origins)
+                assert any('msplatform.applications.oa_ideal_acceptance' in row['modules'] for row in worker_origins)
             scientific=json.loads(pathlib.Path(scientific_request['outputs']['completion']).read_text(encoding='utf-8'))
             assert scientific['request_sha256']==hashlib.sha256((run/'inputs/scientific_request.json').read_bytes()).hexdigest().upper()
             assert scientific['result']['summary']['status']=='success'
@@ -6492,7 +6492,7 @@ tof_workflow_report=json.loads(tof_workflow_reports[0])
 assert tof_workflow_report['status']=='PASS' and tof_workflow_report['native_executions']==0
 assert [row['case'] for row in tof_workflow_report['cases']]==['basic','resume','single_candidate','fixed_length','slope']
 assert all(row['operations']==1 for row in tof_workflow_report['cases'])
-for tof_workflow_name in ('source_comparison','numerical_case','source_experiment','acceptance_theory','slope_scan','figures'):
+for tof_workflow_name in ('oa_ideal_source','oa_ideal_worker','oa_ideal_case','oa_ideal_acceptance','oa_ideal_slope','oa_ideal_replay'):
     tof_workflow_selected=pathlib.Path(tof_workflow_report['origins'][tof_workflow_name])
     tof_workflow_original=tof_workflow_selected.read_bytes()
     tof_workflow_held=tof_workflow_selected.with_name(tof_workflow_selected.name+'.missing-installed-test-held')
@@ -6501,7 +6501,7 @@ for tof_workflow_name in ('source_comparison','numerical_case','source_experimen
     try:
         tof_workflow_missing=subprocess.run([*tof_workflow_args,str(root/('tof-workflow-'+sys.argv[2])),'origins'],
             cwd=root,capture_output=True,text=True,encoding='utf-8',timeout=30,check=False)
-        assert tof_workflow_missing.returncode!=0 and 'ModuleNotFoundError' in tof_workflow_missing.stderr and ('msplatform.workflows.oa_tof_design.'+tof_workflow_name) in tof_workflow_missing.stderr,tof_workflow_missing.stderr
+        assert tof_workflow_missing.returncode!=0 and 'ModuleNotFoundError' in tof_workflow_missing.stderr and ('msplatform.applications.'+tof_workflow_name) in tof_workflow_missing.stderr,tof_workflow_missing.stderr
         missing_rejected.append('tof_workflow_'+tof_workflow_name)
     finally:tof_workflow_held.rename(tof_workflow_selected)
     assert tof_workflow_selected.read_bytes()==tof_workflow_original
@@ -6589,8 +6589,8 @@ class InstalledScientificCoreTests(unittest.TestCase):
         slope["historical_slope_receipt"]["sha256"] = hashlib.sha256(receipt).hexdigest().upper()
         host_policy = (REPO_ROOT / "src/msplatform/execution/resources/host_resource_policy.json").read_bytes()
         sources = {}
-        for name in ("source_comparison", "numerical_case", "source_experiment", "acceptance_theory", "slope_scan", "figures"):
-            source = REPO_ROOT / "src/msplatform/workflows/oa_tof_design" / (name + ".py")
+        for name in ("oa_ideal_source", "oa_ideal_worker", "oa_ideal_case", "oa_ideal_acceptance", "oa_ideal_slope", "oa_ideal_replay"):
+            source = REPO_ROOT / "src/msplatform/applications" / (name + ".py")
             raw = source.read_bytes()
             sources[name] = dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())
         return dict(reference=reference, configs=dict(basic=basic, single_candidate=theory, fixed_length=fixed, slope=slope),
@@ -6606,7 +6606,7 @@ class InstalledScientificCoreTests(unittest.TestCase):
         tof_acceptance_input['sources']={}
         for tof_acceptance_name in ('ideal_acceptance_design','ideal_acceptance_density',
                                     'ideal_acceptance_linear_design','ideal_acceptance_experiment'):
-            tof_acceptance_source=REPO_ROOT/'src/msplatform/components/single_reflection_oa_tof'/(tof_acceptance_name+'.py')
+            tof_acceptance_source=REPO_ROOT/'src/msplatform/assembly/models/oa_tof'/(tof_acceptance_name+'.py')
             tof_acceptance_body=tof_acceptance_source.read_bytes()
             tof_acceptance_input['sources'][tof_acceptance_name]=dict(bytes=len(tof_acceptance_body),sha256=hashlib.sha256(tof_acceptance_body).hexdigest())
         return tof_acceptance_input
@@ -7479,12 +7479,12 @@ print("HOSTED_STDLIB_ALLOWED_AUTHOR_DENIED")
     "scope": "local series and first-order residual projection; exact finite-width propagation must verify remainder"
   }
 }''' )
-        campaign = json.loads((REPO_ROOT / "src/msplatform/components/single_reflection_oa_tof/config/experiments/three_zone_solver_free_funnel_v2.json").read_text(encoding="utf-8"))
+        witness = json.loads((REPO_ROOT / "tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_support/three_zone_numeric_parity_witness_v1.json").read_text(encoding="utf-8"))
         return dict(source=asdict(case.source()), outer=asdict(case.outer()),
             reflectron=asdict(case.reflectron()), inner=asdict(case.candidate()),
             physics_limits=asdict(case.permissive_ideal_limits()),
-            two_zone_seeds=campaign["root_policy"]["two_zone_seeds"],
-            two_zone_bounds=campaign["root_policy"]["scaled_bounds"],
+            two_zone_seeds=witness["root_policy"]["two_zone_seeds"],
+            two_zone_bounds=witness["root_policy"]["scaled_bounds"],
             # Root-set coordinates from the exact pre-move574 arithmetic proof.
             expected_coordinates={"2": [[0.7275719512760808, 0.40842784458225045]],
                                   "3": [[0.8812865043851961, 0.4992181711713726, -0.9622913764817468]]},

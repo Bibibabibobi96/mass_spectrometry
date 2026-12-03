@@ -11,6 +11,10 @@ from .reference_trace import (
 )
 
 if TYPE_CHECKING:
+    from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+    from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
+    from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
     from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest
     from msplatform.results.artifacts import OpenedArtifact
     from .cad import CadExportRequest, CadInspectionRequest
@@ -34,7 +38,9 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
                        | CadExportRequest | CadInspectionRequest | SimionDetectorAnalysisRequest
                        | PairedStaticFieldRequest | TrajectoryAnalysisRequest | TrajectoryComparisonRequest
                        | OaTwoZoneComsolRequest | OaTwoZoneSimionEvaluationRequest | SavedOaModelCadRequest
-                       | OaThreeZoneOracleRequest,
+                       | OaThreeZoneOracleRequest
+                       | OaIdealSourceRequest | OaTwoZoneBenchmarkRequest | OaThreeZoneResponseRequest
+                       | OaThreeZoneSearchRequest | OaThreeZoneRobustnessRequest,
               **execution_options: Any) -> OaDesignProduct | ReferenceFieldReference | OpenedArtifact | dict:
     """Run a domain request without a research container or study directory."""
     if isinstance(request, ReferenceTraceRequest):
@@ -45,6 +51,26 @@ def calculate(request: OaDesignRequest | ReferenceTraceRequest | ReferenceFieldR
     if isinstance(request, OaThreeZoneOracleRequest):
         from msplatform.applications.oa_three_zone_oracle import evaluate_three_zone_oracle
         return evaluate_three_zone_oracle(request, **execution_options)
+    from msplatform.inputs.oa_two_zone_benchmark import OaTwoZoneBenchmarkRequest
+    if isinstance(request, OaTwoZoneBenchmarkRequest):
+        from msplatform.applications.oa_two_zone_benchmark import evaluate_two_zone_benchmark
+        return evaluate_two_zone_benchmark(request, **execution_options)
+    from msplatform.inputs.oa_three_zone_response import OaThreeZoneResponseRequest
+    if isinstance(request, OaThreeZoneResponseRequest):
+        from msplatform.applications.oa_three_zone_response import evaluate_three_zone_response
+        return evaluate_three_zone_response(request, **execution_options)
+    from msplatform.inputs.oa_ideal_design import OaThreeZoneSearchRequest, OaThreeZoneRobustnessRequest
+    if isinstance(request, OaThreeZoneSearchRequest):
+        from msplatform.applications.oa_three_zone_search import evaluate_three_zone_search
+        return evaluate_three_zone_search(request, **execution_options)
+    if isinstance(request, OaThreeZoneRobustnessRequest):
+        from msplatform.applications.oa_three_zone_robustness import evaluate_three_zone_robustness
+        return evaluate_three_zone_robustness(request, **execution_options)
+    from msplatform.inputs.oa_ideal_source import OaIdealSourceRequest
+    if isinstance(request, OaIdealSourceRequest):
+        from msplatform.applications.oa_ideal_source import execute
+        return execute(request.config_path, input_root=request.input_root, seed=request.seed,
+                       receipt_root=request.receipt_root, **execution_options)
     from .trajectory_analysis import (
         TrajectoryAnalysisRequest, TrajectoryComparisonRequest,
         calculate_trajectory_analysis, calculate_trajectory_comparison,

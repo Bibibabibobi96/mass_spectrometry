@@ -11,11 +11,9 @@ from typing import Any
 
 import numpy as np
 
-from msplatform.workflows.oa_tof_design.paper1_focusability import (
-    assess_source_condition,
-    assign_detector_blind_cohorts,
-    load_frozen_pre_pulse_source,
-)
+from msplatform.assembly.models.oa_tof.conditional_focusability import assess_source_condition
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
+from msplatform.results.oa_pre_pulse_source import load_frozen_pre_pulse_source
 
 
 def _json(path: Path) -> dict[str, Any]:

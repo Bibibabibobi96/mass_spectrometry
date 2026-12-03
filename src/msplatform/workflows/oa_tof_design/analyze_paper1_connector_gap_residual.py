@@ -24,11 +24,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from msplatform.workflows.oa_tof_design.paper1_focusability import (
-    FrozenPrePulseSource,
-    assign_detector_blind_cohorts,
-    load_frozen_pre_pulse_source,
-)
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
+from msplatform.results.oa_pre_pulse_source import FrozenPrePulseSource, load_frozen_pre_pulse_source
 from msplatform.workflows.oa_tof_design.paper1_stage_evidence import (
     StageEvidence,
     publish_stage_evidence,

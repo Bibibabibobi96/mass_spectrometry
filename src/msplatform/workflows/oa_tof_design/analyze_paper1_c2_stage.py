@@ -8,18 +8,17 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.stats import spearmanr
 
-from msplatform.workflows.oa_tof_design.paper1_c2_axial_oracle import (
+from msplatform.applications.oa_axial_focusability import load_c2_axial_source
+from msplatform.assembly.models.oa_tof.axial_focusability import (
     AxialC2Design,
-    load_c2_axial_source,
-    run_axial_c2_screen,
+    evaluate_axial_focusability,
 )
 from msplatform.components.orthogonal_accelerator.three_zone_ideal_theory import (
     AffineSource,
     OuterGeometry,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     ReflectronGeometry,
 )
@@ -60,57 +59,6 @@ def _designs(campaign: dict[str, Any], phase: dict[str, Any]) -> tuple[AxialC2De
     )
 
 
-def _direction_summary(rows: list[dict[str, Any]], *, bootstrap_seed: int, replicates: int) -> dict[str, Any]:
-    predicted: list[float] = []
-    observed: list[float] = []
-    total_time_samples: list[np.ndarray] = []
-    for row in rows:
-        if row["architecture"] != "three_zone":
-            continue
-        for direction in ("improve", "zero", "worsen"):
-            record = row["directions"][direction]
-            residual = np.asarray(record.pop("locked_exact_conditional_residual_us"), dtype=float)
-            total_time = np.asarray(record.pop("locked_exact_total_time_us"), dtype=float)
-            predicted.append(float(record["predicted_total_objective_us2"]))
-            observed.append(float(np.var(total_time, ddof=0)))
-            total_time_samples.append(total_time)
-            record["locked_exact_conditional_residual_variance_us2"] = float(np.var(residual, ddof=0))
-            record["locked_exact_total_variance_us2"] = observed[-1]
-    correlation = float(spearmanr(predicted, observed).statistic)
-    generator = np.random.default_rng(bootstrap_seed)
-    samples: list[float] = []
-    for _ in range(replicates):
-        bootstrap_variance = [
-            float(np.var(values[generator.integers(0, values.size, values.size)], ddof=0))
-            for values in total_time_samples
-        ]
-        samples.append(float(spearmanr(predicted, bootstrap_variance).statistic))
-    return {
-        "three_zone_direction_count": len(predicted),
-        "spearman_point_estimate": correlation,
-        "spearman_bootstrap_lower_95": float(np.quantile(samples, 0.025)),
-        "bootstrap_replicates": replicates,
-    }
-
-
-def _target_gates(
-    *, target: str, base_gates: dict[str, bool],
-    source_distribution_beats_simple_baselines: bool,
-) -> dict[str, bool]:
-    """Select a preregistered claim gate without silently changing evidence."""
-
-    if target == "source_weighted_focus_prediction":
-        return {
-            **base_gates,
-            "source_distribution_weighted_locked_exact_better_than_simple_baselines": bool(
-                source_distribution_beats_simple_baselines
-            ),
-        }
-    if target == "additional_control_direction":
-        return base_gates
-    raise ValueError("C2 claim target is unsupported")
-
-
 def analyze_c2_stage(
     *, first_assessment: Path, second_assessment: Path, theory_campaign: Path,
     phase_match: Path, bootstrap_seed: int = 20260825, bootstrap_replicates: int = 200,
@@ -129,67 +77,18 @@ def analyze_c2_stage(
         )
         for path in (first_assessment, second_assessment)
     ]
-    if len({source.source_id for source in sources}) != 2:
-        raise ValueError("C2 requires two distinct C1 source conditions")
-    rows = [run_axial_c2_screen(source, design) for source in sources for design in (two_zone, three_zone)]
-    derivative_error = max(
-        max(item["gradient_relative_error"] for item in row["derivative_audits"])
-        for row in rows
-    )
-    response_platform_error = max(
-        max(item["design_response_step_platform_relative_error"] for item in row["derivative_audits"])
-        for row in rows
-    )
-    direction = _direction_summary(rows, bootstrap_seed=bootstrap_seed, replicates=bootstrap_replicates)
-    source_distribution_beats_simple_baselines = all(
-        row["directions"]["improve"]["locked_exact_total_variance_us2"]
-        < min(
-            row[baseline]["locked_exact_total_variance_us2"]
-            for baseline in ("nominal", "unweighted", "total_covariance")
-        )
-        for row in rows if row["architecture"] == "three_zone"
-    )
-    base_gates = {
-        "independent_g_derivative_le_1_percent": bool(derivative_error <= 0.01),
-        "G_step_platform_le_1_percent": bool(response_platform_error <= 0.01),
-        "direction_spearman_ge_0p7": bool(direction["spearman_point_estimate"] >= 0.7),
-        "direction_bootstrap_lower_gt_zero": bool(direction["spearman_bootstrap_lower_95"] > 0.0),
-        "two_zone_is_zero_control_reference": bool(all(
-            row["source_distribution_weighted"]["prediction"]["effective_rank"] == 0
-            for row in rows if row["architecture"] == "two_zone"
-        )),
-    }
-    gates = _target_gates(
-        target=claim_target,
-        base_gates=base_gates,
-        source_distribution_beats_simple_baselines=(
-            source_distribution_beats_simple_baselines
-        ),
-    )
-    conclusion = "PASS_CONTINUE" if all(gates.values()) else "INCONCLUSIVE_REVISE"
-    claims_supported = (
-        [
-            "Within the frozen ideal axial oracle, the constrained two-zone "
-            "control space has zero remaining D1/D2-preserving direction while "
-            "the three-zone arm has one source-weighted direction."
-        ]
-        if claim_target == "source_weighted_focus_prediction" else [
-            "Within the frozen ideal axial oracle and two frozen source "
-            "conditions, the three-zone D1/D2-preserving direction has a "
-            "locked improve/zero/worsen ordering while the two-zone reference "
-            "has no remaining local control direction."
-        ]
-    )
+    evaluated = evaluate_axial_focusability(sources, (two_zone, three_zone), bootstrap_seed=bootstrap_seed, bootstrap_replicates=bootstrap_replicates, claim_target=claim_target)
     return {
         "stage_id": "C2" if claim_target == "source_weighted_focus_prediction" else "C2_ADDITIONAL_CONTROL_DIRECTION",
-        "conclusion": conclusion,
+        "conclusion": evaluated["conclusion"],
         "claim_limit": "Exact ideal-field axial z-vz oracle only; not a full 6D source, real field, transmission, peak-width, or Formal conclusion.",
         "inputs": {"c1_assessments": [str(path.resolve()) for path in (first_assessment, second_assessment)], "theory_campaign": str(theory_campaign.resolve()), "phase_match": str(phase_match.resolve())},
-        "metrics": {"claim_target": claim_target, "maximum_g_derivative_relative_error": derivative_error, "maximum_G_step_platform_relative_error": response_platform_error, "direction_prediction": direction, "gates": gates, "rows": rows},
-        "failures": [name for name, passed in gates.items() if not passed],
-        "claims_supported": claims_supported,
+        "metrics": evaluated["metrics"],
+        "failures": evaluated["failures"],
+        "claims_supported": evaluated["claims_supported"],
         "claims_prohibited": ["Any 6D, 3D, detector, FWHM, transmission, cross-mass, or Formal claim."],
     }
+
 
 
 def main() -> None:

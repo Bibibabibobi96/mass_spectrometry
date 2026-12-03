@@ -1,0 +1,15 @@
+{
+  "role": "immutable_test_source_bytes_only",
+  "sources": {
+    "ideal_source_experiment.py.txt": {
+      "original_git_path": "src/msplatform/components/single_reflection_oa_tof/ideal_source_experiment.py",
+      "sha256": "7e29ac168e92e2b04ed6e403a6d7ba35823b8c725d8b7298a4be7d3304ee9ecb",
+      "use": "Data-only original source witness; never imported or executed"
+    },
+    "ideal_source_comparison.py.txt": {
+      "original_git_path": "src/msplatform/components/single_reflection_oa_tof/ideal_source_comparison.py",
+      "sha256": "8a0358b39edf3b614c3af04454e4926b66dd72ea709089e96cdcadea54b87d98",
+      "use": "Data-only original source witness; never imported or executed"
+    }
+  }
+}

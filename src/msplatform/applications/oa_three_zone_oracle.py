@@ -1,7 +1,6 @@
 """Publish one independent analytic OA鈥揟OF oracle with the common ArtifactStore."""
 from __future__ import annotations
 from dataclasses import asdict
-import importlib
 from importlib.resources import files
 from pathlib import Path
 import sys
@@ -9,7 +8,7 @@ import numpy as np
 from msplatform.inputs.oa_three_zone_oracle import OaThreeZoneOracleRequest, load_oracle_input
 from msplatform.assembly.models.oa_tof.three_zone_oracle import validate_three_zone_oracle
 from msplatform.io.manifest_records import file_record, guarded_input_records
-from msplatform.execution.inputs import freeze_file
+from msplatform.execution.inputs import freeze_file, resolve_python_module_sources
 from msplatform.execution.recorded_file_removal import write_json_atomic
 
 
@@ -17,7 +16,7 @@ _SOURCE_MODULES = (
     'msplatform.inputs.oa_three_zone_oracle', 'msplatform.applications.oa_three_zone_oracle',
     'msplatform.assembly.models.oa_tof.three_zone_oracle',
     'msplatform.components.orthogonal_accelerator.three_zone_ideal_theory',
-    'msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory',
+    'msplatform.assembly.models.oa_tof.ideal_time_of_flight',
     'msplatform.contracts.particle_physics', 'msplatform.contracts.machine_contracts',
     'msplatform.io.strict_json',
 )
@@ -25,8 +24,8 @@ _SOURCE_MODULES = (
 
 def _source_records():
     package = Path(str(files('msplatform'))).resolve()
-    sources = {module.replace('.', '/')+'.py': Path(importlib.import_module(module).__file__).resolve()
-               for module in _SOURCE_MODULES}
+    sources = {module.replace('.', '/') + '.py': path
+               for module, path in resolve_python_module_sources(_SOURCE_MODULES).items()}
     for relative in ('contracts/schemas/oa_three_zone_oracle_input.schema.json',
                      'physics/data/reference.json', 'physics/data/electron.json'):
         sources['msplatform/'+relative] = package/relative

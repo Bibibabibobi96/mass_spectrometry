@@ -846,23 +846,47 @@
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_resolved_plan.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_simion_candidate_resolved.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_two_zone_benchmark_input.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_solver_free_funnel.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_oracle_input.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_receipt.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_response_input.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_report.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_extension_decision.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_search_input.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_robustness_input.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_working_point.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
+          "reason": "specialized_schema_metadata_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
           "reason": "specialized_schema_metadata_changed"
         },
         {
@@ -1538,28 +1562,67 @@
                 "reason": "specialized_schema_metadata_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_three_zone_resolved_plan.schema.json",
+                "exact": "src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_three_zone_simion_candidate_resolved.schema.json",
+                "exact": "src/msplatform/contracts/schemas/oa_two_zone_benchmark_input.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_three_zone_solver_free_funnel.schema.json",
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_oracle_input.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_receipt.schema.json",
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_response_input.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               },
               {
-                "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_report.schema.json",
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_extension_decision.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_search_input.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_robustness_input.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_working_point.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
+                "reason": "specialized_schema_metadata_changed"
+              },
+              {
+                "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
                 "reason": "specialized_schema_metadata_changed"
               }
             ],
             "modules": [
               "tests/contracts/test_machine_contracts_paths.py"
+            ],
+            "dependency_profile": "locked"
+          },
+          {
+            "matches": [
+              {
+                "regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$",
+                "reason": "named_oa_ideal_calculations_changed"
+              }
+            ],
+            "modules": [
+              "tests/contracts/test_oa_three_zone_oracle.py",
+              "tests/contracts/test_oa_two_zone_benchmark.py",
+              "tests/contracts/test_oa_three_zone_response.py",
+              "tests/contracts/test_oa_named_design_applications.py"
             ],
             "dependency_profile": "locked"
           },
@@ -5635,8 +5698,8 @@
       "project_id": "single_reflection_oa_tof_mass_analyzer",
       "matches": [
         {
-          "regex": "^src/msplatform/(?:(?:applications|inputs)/oa_three_zone_oracle\\.py|assembly/models/oa_tof/three_zone_oracle\\.py|contracts/schemas/oa_three_zone_oracle_input\\.schema\\.json)$",
-          "reason": "oa_analytic_three_zone_oracle_changed"
+          "regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$",
+          "reason": "named_oa_ideal_calculations_changed"
         },
         {
           "regex": "^src/msplatform/(?:(?:compute|applications)/(?:oa_two_zone_(?:comsol|simion)|oa_saved_model_cad)|adapters/comsol/oa_two_zone_model|adapters/simion/oa_two_zone_evaluation|results/oa_two_zone_products)\\.py$",
@@ -5743,23 +5806,47 @@
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_resolved_plan.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_ideal_numerics.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_simion_candidate_resolved.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_two_zone_benchmark_input.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_solver_free_funnel.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_oracle_input.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_receipt.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_response_input.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
-          "exact": "src/msplatform/contracts/schemas/oatof_three_zone_stage_report.schema.json",
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_extension_decision.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_search_input.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_robustness_input.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_working_point.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_c3_input.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_three_zone_resolved_design.schema.json",
+          "reason": "owned_domain_schema_changed"
+        },
+        {
+          "exact": "src/msplatform/contracts/schemas/oa_parameter_search_decision.schema.json",
           "reason": "owned_domain_schema_changed"
         },
         {
@@ -5852,8 +5939,8 @@
         "module_parameter": "SelectedTestModules",
         "dependencies": [
           {
-            "matches": [{"regex": "^src/msplatform/(?:(?:applications|inputs)/oa_three_zone_oracle\\.py|assembly/models/oa_tof/three_zone_oracle\\.py|contracts/schemas/oa_three_zone_oracle_input\\.schema\\.json)$", "reason": "oa_analytic_three_zone_oracle_changed"}],
-            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_theory_experiment.py"],
+            "matches": [{"regex": "^src/msplatform/(?:(?:applications/(?:oa_ideal_publication|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response|search|robustness|design))|inputs/(?:oa_ideal_(?:numerics|design|selection)|oa_two_zone_benchmark|oa_three_zone_(?:oracle|response))|assembly/models/oa_tof/(?:ideal_time_of_flight|ideal_root_solver|paired_control_derivative|three_zone_(?:numerics|oracle|response|search|robustness|resolved_design))|results/oa_ideal_evaluations)\\.py|contracts/schemas/(?:oa_ideal_numerics|oa_two_zone_benchmark_input|oa_three_zone_(?:oracle_input|response_input|extension_decision|search_input|robustness_input|working_point|c3_input|resolved_design)|oa_parameter_search_decision)\\.schema\\.json)$", "reason": "named_oa_ideal_calculations_changed"}],
+            "modules": ["tests/components/single_reflection_oa_tof_mass_analyzer/analysis/test_three_zone_ideal_theory.py"],
             "dependency_profile": "locked"
           },
           {
@@ -6184,8 +6271,6 @@
           "test_static_partition_entry": 8.225596,
           "test_sync_geometry_contract": 0.099424,
           "test_three_zone_ideal_theory": 0.527316,
-          "test_three_zone_t5_simion_candidate": 1.010002,
-          "test_three_zone_theory_experiment": 13.661716,
           "test_validate_simion_pa_family": 0.005762,
           "test_oatof_analyzer_component": 0.000676,
           "test_finite_pulse_field_superposition_contract": 0.000674

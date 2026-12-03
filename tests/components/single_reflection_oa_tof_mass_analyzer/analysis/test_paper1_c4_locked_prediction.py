@@ -8,9 +8,7 @@ from pathlib import Path
 from msplatform.workflows.oa_tof_design.paper1_c4_locked_prediction import (
     analyze_c4_locked_prediction,
 )
-from msplatform.workflows.oa_tof_design.paper1_focusability import (
-    assign_detector_blind_cohorts,
-)
+from msplatform.components.single_reflection_oa_tof.source_cohorts import assign_detector_blind_cohorts
 
 
 class Paper1C4LockedPredictionTest(unittest.TestCase):

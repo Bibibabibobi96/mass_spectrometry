@@ -6,13 +6,13 @@ import unittest
 
 import numpy as np
 
-from msplatform.components.single_reflection_oa_tof.ideal_acceptance_design import (
+from msplatform.assembly.models.oa_tof.ideal_acceptance_design import (
     DesignDomainError, finite_source_envelope, prepare_source_quadrature,
 )
-from msplatform.components.single_reflection_oa_tof.ideal_source_comparison import (
+from msplatform.assembly.models.oa_tof.ideal_source_comparison import (
     IdealWorkingPoint, NumericalSourceSpec,
 )
-from msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory import (
+from msplatform.assembly.models.oa_tof.ideal_time_of_flight import (
     InnerSolution,
     ReflectronGeometry,
 )

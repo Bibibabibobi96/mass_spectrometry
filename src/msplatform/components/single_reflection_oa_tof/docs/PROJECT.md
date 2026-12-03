@@ -642,16 +642,12 @@ the journal constant from its canonical I/O owner; publication and recovery asse
 项目粒子物理消费者及Candidate闭包直接使用`msplatform.contracts.particle_physics`，常量、公式和冻结身份边界不变。
 机器合同科学函数直接使用安装实现；真实checkout根从`common.paths.repository_root`取得，不进入可安装科学核心。
 
-活动三区理论campaign v2只通过既有`render_campaign_authorities`刷新实际声明的源码身份，
-科学数值、阶段、资格与阈值保持；旧run和冻结输入不回写，缺失、过期或篡改来源仍拒绝。
-The exact total-time oracle and deterministic root collection now belong solely to
-`msplatform.components.single_reflection_oa_tof.three_zone_ideal_theory` and
-`three_zone_ideal_root_solver`. Live callers use the actual OA-owned source/state APIs
-and these TOF implementations directly; the two old root bodies are retired. The active
-v2 author contract is refreshed through its existing compiler, while v1 and historical
-source/receipt identities remain unchanged. This ownership change preserves equations,
-constants, root clustering, branch information and caller-defined limits. The root funnel
-controller and remaining research orchestration still require their own P4 closure.
+独立解析验证、二区基准、三区调节量检查、参数搜索和稳健性比较从
+[理想场计算入口](theory/three_zone_accelerator_ideal_theory.md#8-理想场计算与研究依据)进入。
+各入口冻结实际作者输入、实现来源与所用的已发布结果。旧研究计划和回执留作历史证据。
+Joint exact flight-time and deterministic root collection live in `assembly.models.oa_tof.ideal_time_of_flight`
+and `ideal_root_solver`. They use the accelerator component’s source and state APIs and preserve the original
+equations, constants, root clustering, branch evidence and caller-defined limits.
 `ideal_source_comparison` now owns explicit paired axial sources, fixed-geometry working
 points, complete mother-cohort fates and total-instrument pulse-relative propagation;
 `ideal_acceptance_theory` owns the matching Taylor coefficients (including factorials),
@@ -875,7 +871,7 @@ MATLAB 原生输出的写入授权现复用公共真实路径身份解析：现�
 理想源入口测试按实际 analyze 动作、工具、输入、seed／run 绑定及输出验收，不再读取已退役的验证等级字段。
 这项维护只修复源码／合同 CI，不产生商业求解、科学资格或重新授权。
 
-The current executable three-zone funnel is v2. Its active authoring contract is refreshed
+The retired three-zone study used a v2 plan. In the archived implementation its authoring contract was refreshed
 through the existing `run_theory --refresh-authorities` compiler when repository-source imports change;
 strict authority byte/SHA checks remain in force. The approved canonical-detector
 numerical projection changed the generated geometry to 10,603 bytes without
@@ -886,7 +882,7 @@ other authorities. Both original mapping and theory modules passed 22 tests /
 tampered bindings still refuse. This source repair does not establish a full
 Repository, native or scientific result.
 
-V1 is retained as historical input under the C3/J3 contract and is not refreshed for current execution.
+The v1 plan remains frozen historical evidence, and current C3/J3 authoring uses explicit working-point inputs.
 Its current file bytes are preserved; strict loading rejects its stale source binding. Earlier maintenance
 (including the 2026-10-31 geometry refresh and later source migrations) had already updated this repository
 copy, so it must not be described as the original historical freeze. Original run/receipt snapshots retain

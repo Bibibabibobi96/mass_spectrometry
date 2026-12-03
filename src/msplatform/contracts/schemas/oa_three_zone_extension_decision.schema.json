@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msplatform.local/schemas/oa_three_zone_extension_decision.schema.json",
+  "title": "Explicit human decision for one benchmark-bound third-direction request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "role",
+    "decision",
+    "benchmark_run_id",
+    "benchmark_input_sha256",
+    "benchmark_report_sha256",
+    "approved_by",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "role": {
+      "const": "oa_three_zone_extension_decision"
+    },
+    "decision": {
+      "enum": [
+        "authorize_third_direction",
+        "stop",
+        "require_successor"
+      ]
+    },
+    "benchmark_run_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "benchmark_input_sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{64}$"
+    },
+    "benchmark_report_sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{64}$"
+    },
+    "approved_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
